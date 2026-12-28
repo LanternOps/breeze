@@ -1,5 +1,7 @@
 import type { Patch, PatchSeverity, PatchApprovalStatus, PatchInstallFailure } from './PatchList';
-import { DEFAULT_RING_FEATURE_UPDATES, type RingFeatureUpdates, type UpdateRingItem } from './UpdateRingList';
+import type { RingFeatureUpdates, UpdateRingItem } from './UpdateRingList';
+
+const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
 const severityMap: Record<string, PatchSeverity> = {
   critical: 'critical',
@@ -111,7 +113,9 @@ export function normalizePatch(raw: Record<string, unknown>, index: number): Pat
     firstSeenAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
     category: typeof raw.category === 'string' && raw.category.trim() ? raw.category : null,
     installFailure: readInstallFailure(raw.installFailure),
-    // #8728: only GET /patches supplies it; the ring list leaves it undefined.
+    deferUntil: typeof raw.deferUntil === 'string' && raw.deferUntil ? raw.deferUntil : null,
+    approvedByRing: raw.approvedByRing === true,
+    // #8728: devices in the caller's scope that still need the patch.
     outstandingDeviceCount: typeof raw.outstandingDeviceCount === 'number' ? raw.outstandingDeviceCount : undefined,
     externalId: typeof raw.externalId === 'string' && raw.externalId.trim() ? raw.externalId : undefined,
     version: typeof raw.version === 'string' && raw.version.trim() ? raw.version : null,
@@ -251,174 +255,8 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
   };
 }
 
-export type DevicePatchRow = {
-  id: string;
-  hostname: string;
-  /** Operator-set name from /devices; the UI leads with it when set (#9533). */
-  displayName?: string;
-  osType: string;
-  lastSeenAt?: string;
-  pendingPatches: number;
-  approvedMissing: number;
-  unapprovedMissing: number;
-  /** Outstanding patches whose latest install attempt failed (#7214). Disjoint from approved/unapprovedMissing. */
-  failedMissing: number;
-  criticalMissing: number;
-  importantMissing: number;
-  osMissing: number;
-  thirdPartyMissing: number;
-  lastInstalledAt?: string;
-  lastScannedAt?: string;
-  pendingReboot: boolean;
-  /** W06: distinct container images behind their registry tag; a stale image is an outstanding update. */
-  staleImages?: number;
-  /** Device status from the /devices API ('online' | 'offline' | ...). Used to
-   *  mute the pending-reboot badge for offline devices, whose reboot flag is
-   *  frozen at the last heartbeat and may be stale (#2219). */
-  status?: string;
-  /** The org this device belongs to, as returned by the /devices API. Used to
-   *  derive the true target scope for bulk-action confirmation messages. */
-  orgId?: string;
-};
-
-export function formatRelativeTime(isoString: string): string {
-  const date = new Date(isoString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return 'just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return `${diffDays}d ago`;
-  return date.toLocaleDateString();
-}
-
-export function lastActivity(installed?: string, scanned?: string): { label: string; tooltip: string } {
-  const inst = installed ? new Date(installed).getTime() : 0;
-  const scan = scanned ? new Date(scanned).getTime() : 0;
-  if (!inst && !scan) return { label: '\u2014', tooltip: 'No activity recorded' };
-  if (inst >= scan) {
-    const label = formatRelativeTime(installed!);
-    return { label: `Installed ${label}`, tooltip: scanned ? `Last scanned ${formatRelativeTime(scanned)}` : 'No scan recorded' };
-  }
-  const label = formatRelativeTime(scanned!);
-  return { label: `Scanned ${label}`, tooltip: installed ? `Last installed ${formatRelativeTime(installed)}` : 'No install recorded' };
-}
-
 export function toNumber(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-export type PatchSeveritySummary = {
-  total: number;
-  patched: number;
-  pending: number;
-};
-
-export type DevicePatchNeed = {
-  id: string;
-  name: string;
-  os: string;
-  missingCount: number;
-  approvedMissing: number;
-  unapprovedMissing: number;
-  criticalCount: number;
-  importantCount: number;
-  osMissing: number;
-  thirdPartyMissing: number;
-  lastInstalledAt?: string;
-  lastScannedAt?: string;
-  pendingReboot: boolean;
-  lastSeen?: string;
-};
-
-export type PatchComplianceData = {
-  totalDevices: number;
-  compliantDevices: number;
-  criticalSummary: PatchSeveritySummary;
-  importantSummary: PatchSeveritySummary;
-  devicesNeedingPatches: DevicePatchNeed[];
-};
-
-export function normalizeSummary(raw?: Record<string, unknown>): PatchSeveritySummary {
-  if (!raw) {
-    return { total: 0, patched: 0, pending: 0 };
-  }
-
-  return {
-    total: toNumber(raw.total ?? raw.totalCount ?? raw.count),
-    patched: toNumber(raw.patched ?? raw.approved ?? raw.installed),
-    pending: toNumber(raw.pending ?? raw.awaiting)
-  };
-}
-
-export function normalizeDeviceNeed(raw: Record<string, unknown>, index: number): DevicePatchNeed {
-  const id = raw.id ?? raw.deviceId ?? raw.device_id ?? `device-${index}`;
-  const name = raw.name ?? raw.hostname ?? raw.deviceName ?? 'Unknown device';
-  const os = raw.os ?? raw.osName ?? raw.osType ?? raw.platform ?? 'Unknown OS';
-
-  return {
-    id: String(id),
-    name: String(name),
-    os: String(os),
-    missingCount: toNumber(raw.missingCount ?? raw.missing ?? raw.patchesMissing),
-    approvedMissing: toNumber(raw.approvedMissing ?? raw.approved_missing ?? 0),
-    unapprovedMissing: toNumber(raw.unapprovedMissing ?? raw.unapproved_missing ?? 0),
-    criticalCount: toNumber(raw.criticalCount ?? raw.critical ?? raw.criticalMissing),
-    importantCount: toNumber(raw.importantCount ?? raw.important ?? raw.importantMissing),
-    osMissing: toNumber(raw.osMissing ?? raw.os_missing ?? 0),
-    thirdPartyMissing: toNumber(raw.thirdPartyMissing ?? raw.third_party_missing ?? 0),
-    lastInstalledAt: raw.lastInstalledAt ? String(raw.lastInstalledAt) : raw.last_installed_at ? String(raw.last_installed_at) : undefined,
-    lastScannedAt: raw.lastScannedAt ? String(raw.lastScannedAt) : raw.last_scanned_at ? String(raw.last_scanned_at) : undefined,
-    pendingReboot: Boolean(raw.pendingReboot ?? raw.pending_reboot ?? false),
-    lastSeen: raw.lastSeen ? String(raw.lastSeen) : raw.last_seen ? String(raw.last_seen) : undefined
-  };
-}
-
-export function normalizeCompliance(raw: Record<string, unknown>): PatchComplianceData {
-  const summary = raw.summary && typeof raw.summary === 'object' ? (raw.summary as Record<string, unknown>) : undefined;
-  const severitySummary = raw.severitySummary && typeof raw.severitySummary === 'object'
-    ? (raw.severitySummary as Record<string, unknown>)
-    : undefined;
-  const severity = raw.severity && typeof raw.severity === 'object'
-    ? (raw.severity as Record<string, unknown>)
-    : undefined;
-  const totalDevices = toNumber(raw.totalDevices ?? raw.total_devices ?? raw.total ?? summary?.total);
-  const compliantDevices = toNumber(raw.compliantDevices ?? raw.compliant_devices ?? raw.compliant ?? summary?.approved);
-  const criticalSummary = normalizeSummary(
-    (raw.criticalSummary ?? raw.critical_summary ?? severitySummary?.critical ?? severity?.critical) as
-      | Record<string, unknown>
-      | undefined
-  );
-  const importantSummary = normalizeSummary(
-    (raw.importantSummary ?? raw.important_summary ?? severitySummary?.important ?? severity?.important) as
-      | Record<string, unknown>
-      | undefined
-  );
-
-  const deviceList = raw.devicesNeedingPatches ?? raw.devices_needing_patches ?? raw.devices ?? [];
-  const devicesNeedingPatches = Array.isArray(deviceList)
-    ? deviceList.map((device: Record<string, unknown>, index: number) => normalizeDeviceNeed(device, index))
-    : [];
-
-  return {
-    totalDevices,
-    compliantDevices,
-    criticalSummary,
-    importantSummary,
-    devicesNeedingPatches
-  };
-}
-
-/**
- * A device needs updates when it has an outstanding OS/software patch or a
- * container image behind its registry tag (W06, spec §10.1 — the API's
- * compliant-device count uses the same rule).
- */
-export function deviceNeedsUpdates(device: Pick<DevicePatchRow, 'pendingPatches' | 'staleImages'>): boolean {
-  return device.pendingPatches > 0 || (device.staleImages ?? 0) > 0;
 }

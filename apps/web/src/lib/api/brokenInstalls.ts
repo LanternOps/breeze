@@ -5,6 +5,8 @@ export interface BrokenInstall {
   id: string;
   provider: string;
   packageId: string;
+  /** The app's name when the record opened (#14618); null when nothing named it. */
+  displayName: string | null;
   status: 'open' | 'restored' | 'recovered' | 'dismissed';
   fromVersion: string | null;
   failedVersion: string | null;

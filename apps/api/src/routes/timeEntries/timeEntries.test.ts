@@ -337,6 +337,51 @@ describe('POST /time-entries billed-state admission', () => {
   });
 });
 
+describe('the limits on start, end and length (an invoice bills these minutes)', () => {
+  const send = (path: string, method: string, body: unknown) => timeEntriesRoutes.request(path, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  it('POST takes 24 hours and refuses one second more, with the field, the message and the code', async () => {
+    serviceMocks.createTimeEntry.mockResolvedValue({ id: TIME_ENTRY_ID });
+    const startedAt = '2026-06-11T09:00:00+02:00';
+    expect((await send('/', 'POST', { startedAt, endedAt: '2026-06-12T02:00:00-05:00' })).status).toBe(201);
+    serviceMocks.createTimeEntry.mockClear();
+
+    const res = await send('/', 'POST', { startedAt, endedAt: '2026-06-12T02:00:01-05:00' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'endedAt: A time entry can be at most 24 hours long', code: 'TIME_ENTRY_TOO_LONG',
+      details: { formErrors: [], fieldErrors: { endedAt: ['A time entry can be at most 24 hours long'] } },
+    });
+    expect(serviceMocks.createTimeEntry).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 0, false, true])('PATCH refuses %j as an end and names the field', async (endedAt) => {
+    const res = await send(`/${TIME_ENTRY_ID}`, 'PATCH', { endedAt });
+    expect(res.status).toBe(400);
+    expect((await res.json()).details.fieldErrors).toEqual({ endedAt: ['endedAt must be a valid date'] });
+    expect(serviceMocks.updateTimeEntry).not.toHaveBeenCalled();
+  });
+
+  it('PATCH lets the end of a timer of 55 hours through to the service', async () => {
+    serviceMocks.updateTimeEntry.mockResolvedValue({ id: TIME_ENTRY_ID });
+    expect((await send(`/${TIME_ENTRY_ID}`, 'PATCH', { endedAt: '2020-06-13T16:00:00Z' })).status).toBe(200);
+    expect(serviceMocks.updateTimeEntry).toHaveBeenCalledWith(
+      TIME_ENTRY_ID, { endedAt: new Date('2020-06-13T16:00:00Z') }, expect.anything());
+  });
+
+  it('PATCH answers a refusal of the service with its message and code', async () => {
+    serviceMocks.updateTimeEntry.mockRejectedValue(
+      new TimeEntryServiceError('This entry is longer than 24 hours. Its times can only be changed to make it shorter', 400, 'TIME_ENTRY_ONLY_SHORTER'));
+    const res = await send(`/${TIME_ENTRY_ID}`, 'PATCH', { endedAt: '2026-06-13T16:00:00Z' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'This entry is longer than 24 hours. Its times can only be changed to make it shorter', code: 'TIME_ENTRY_ONLY_SHORTER',
+    });
+  });
+});
+
 describe('POST /time-entries workTypeId admission', () => {
   const WORK_TYPE_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
   const span = { startedAt: '2026-06-11T09:00:00Z', endedAt: '2026-06-11T09:30:00Z' };

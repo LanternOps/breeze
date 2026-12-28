@@ -18,6 +18,10 @@ import {
   type DeployKeyRow,
   type DeployKeyState,
 } from '../../../lib/deployKeyResource';
+import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
+import { replaceUrl } from '../../../lib/replaceUrl';
+import { useHashState } from '../../../lib/useHashState';
+import { DEPLOY_KEY_NAME_HASH } from './deployKeyHash';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
 import TechnicianTriageSwitch from './TechnicianTriageSwitch';
 import { deployKeyIneligibleMessage, deployKeyRefusalMessage } from './deployKeyCopy';
@@ -55,6 +59,13 @@ interface RevokeResult {
  */
 export default function DeployKeysPanel({ partnerId = null }: { partnerId?: string | null }) {
   const { t } = useTranslation('devices');
+  const [onlyName, setOnlyName] = useHashState<string | null>(null, (hash) =>
+    parseHashGrammar(hash, ['deploy-keys']).params[DEPLOY_KEY_NAME_HASH]?.join(',') ?? null);
+  const showAllKeys = () => {
+    setOnlyName(null);
+    replaceUrl(window.location.pathname + window.location.search
+      + writeHashKeys(window.location.hash, { [DEPLOY_KEY_NAME_HASH]: null }, ['deploy-keys']));
+  };
   const [listing, setListing] = useState<DeployKeyListing | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -187,6 +198,9 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
     : state === 'expired' ? t('deployKeys.state.expired') : t('deployKeys.state.revoked'));
 
   const keys = listing?.deployKeys ?? [];
+  // A name that no key has any more narrows nothing.
+  const named = keys.filter((key) => key.name === onlyName);
+  const shownKeys = named.length > 0 ? named : keys;
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
 
   if (denial) return <PreAssignmentDenied denial={denial} testId="deploy-keys-denied" />;
@@ -302,7 +316,16 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
               testId="deploy-keys-empty"
             />
           ) : (
-            <div className="overflow-x-auto rounded-md border">
+            <>
+            {shownKeys.length < keys.length && (
+              <p className="text-sm text-muted-foreground" data-testid="deploy-keys-only">
+                {t('deployKeys.onlyNamed', { name: onlyName })}{' '}
+                <button type="button" onClick={showAllKeys} className="font-medium text-foreground underline underline-offset-4">
+                  {t('deployKeys.showAll')}
+                </button>
+              </p>
+            )}
+            <div className="relative overflow-x-auto rounded-md border">
               <table className="w-full text-sm" data-testid="deploy-keys-table">
                 <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                   <tr>
@@ -318,7 +341,7 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {keys.map((key) => {
+                  {shownKeys.map((key) => {
                     const state = deployKeyState(key);
                     return (
                       <tr key={key.id} className="hover:bg-muted/40" data-testid={`deploy-key-row-${key.id}`}>
@@ -361,6 +384,7 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
                 </tbody>
               </table>
             </div>
+            </>
           )}
 
           {issue && (

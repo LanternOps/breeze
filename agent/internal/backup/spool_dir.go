@@ -47,6 +47,7 @@ func projectSpoolRows(previous, base, journalBytes, perBase uint64) uint64 {
 // base and decision sorts borrow Dir. The run closes their shared workspace
 // after all of them have finished, including on failure or cancellation.
 type fileSpool struct {
+	names *autoSelection
 	*extsort.Dir
 	// leaf is the verified .breeze-file-spool directory and run is a locked slot below it,
 	// opened through it. Every create, open and removal in the workspace
@@ -64,6 +65,7 @@ type fileSpool struct {
 	publicationDir string
 	seedCoverage   bool
 	seedMerge      bool
+	autoSlice      bool
 }
 
 // Before journal replay and the walk, any workspace failure (including
@@ -383,6 +385,21 @@ func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
 // fileSpoolFreeSpace is the workspace free-space test seam.
 var fileSpoolFreeSpace extsort.FreeSpace
 
+// Mark local probe failures at their source. A storage provider can
+// independently return a similar error and must never trigger a retry.
+func trialFreeSpace(probe extsort.FreeSpace) extsort.FreeSpace {
+	if probe == nil {
+		probe = extsort.Available
+	}
+	return func(dir string) (uint64, uint64, error) {
+		free, total, err := probe(dir)
+		if err != nil {
+			err = errors.Join(errTrialUnavailable, err)
+		}
+		return free, total, err
+	}
+}
+
 // streamSpoolVolumes separates scratch space from the private publication copy.
 func streamSpoolVolumes(previous, base, journalBytes uint64) (workspace, temp uint64) {
 	workspace = projectWorkspaceSpool(previous, base, journalBytes)
@@ -488,7 +505,18 @@ func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 			workspace += count * row
 		}
 	}
-	if s.seedMerge {
+	if s.autoSlice {
+		// A trial can reuse the space for the walk and decision runs
+		// before building a merged manifest. Reserve the base object
+		// key and both sides of the evidence sort. The sort and manifest
+		// writers still check each write, including on a disjoint merge.
+		const extra = projectedKeyBytes + 4 + 2*(projectedKeyBytes+5+16)
+		if count := max(previous, base); count > (math.MaxUint64-workspace)/extra {
+			workspace = math.MaxUint64
+		} else {
+			workspace += count * extra
+		}
+	} else if s.seedMerge {
 		// Sort input and compaction output can coexist. The ordinary estimate
 		// already includes max(walk,base) manifest rows on both volumes.
 		add := func(n, count, row uint64) uint64 {

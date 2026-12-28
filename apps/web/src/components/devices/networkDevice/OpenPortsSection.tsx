@@ -5,14 +5,15 @@
 // whenever the Monitoring tab is active — local state would silently reset
 // "Show all" on every tab round-trip.
 
-import type { RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
+import type { WebPage } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { describePort } from '../../discovery/portCatalog';
 import type { OpenPortEntry } from '../../discovery/DiscoveredAssetList';
 import { Section } from './primitives';
 import { PORT_KIND_LABEL_KEYS } from './format';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
-import type { DeviceOption } from './types';
+import type { DeviceOption, MoreAgents } from './types';
 
 // A wide scan can turn up dozens of open ports; cap the row list at this many
 // before it dominates the section, behind a "Show all" toggle.
@@ -21,30 +22,52 @@ const PORTS_VISIBLE_LIMIT = 12;
 export function OpenPortsSection({
   sectionRef,
   openPorts,
+  webPages,
+  lastSeenAt,
+  timezone,
   assetId,
   assetIp,
   suggestedBridgeDeviceId,
   devices,
   devicesError,
   onRetryDevices,
+  moreAgents,
   onAnnounce,
   expanded,
   onToggle,
 }: {
   sectionRef?: RefObject<HTMLDivElement | null>;
   openPorts: OpenPortEntry[];
+  /** The pages the scan found: only their ports get an Open button. */
+  webPages: readonly WebPage[];
+  lastSeenAt: string | null;
+  timezone: string;
   assetId: string;
   assetIp: string;
   suggestedBridgeDeviceId: string | null;
   devices: DeviceOption[];
   devicesError: boolean;
   onRetryDevices: () => void;
+  moreAgents?: MoreAgents | null;
   onAnnounce: (message: string) => void;
   expanded: boolean;
   onToggle: () => void;
 }) {
   const { t } = useTranslation('devices');
-  const visiblePorts = expanded ? openPorts : openPorts.slice(0, PORTS_VISIBLE_LIMIT);
+  const list = useRef<HTMLDivElement>(null);
+  // The row whose panel is open. It stays where it was until the panel is
+  // closed, also when a refresh no longer brings its port or its page.
+  const [held, setHeld] = useState<{ entry: OpenPortEntry; index: number } | null>(null);
+  const rows = expanded ? [...openPorts] : openPorts.slice(0, PORTS_VISIBLE_LIMIT);
+  if (held && !rows.some((p) => p.port === held.entry.port)) rows.splice(held.index, 0, held.entry);
+  // One port can be listed twice (tcp and udp), so a key is its number and
+  // which one of them it is; the place in the list changes with a refresh.
+  const seen = new Map<number, number>();
+  const keyOf = (port: number) => {
+    const nth = seen.get(port) ?? 0;
+    seen.set(port, nth + 1);
+    return `${port}-${nth}`;
+  };
 
   return (
     <Section
@@ -59,18 +82,19 @@ export function OpenPortsSection({
       }
       testId="network-detail-ports"
     >
-      {openPorts.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.emptyPorts')}</p>
       ) : (
-        <>
+        <div ref={list}>
           <div className="divide-y divide-border">
-            {visiblePorts.map((p, index) => {
+            {rows.map((p, index) => {
               const info = describePort(p.port, p.service);
+              const page = webPages.find((w) => w.port === p.port);
               const kindLabelKey = PORT_KIND_LABEL_KEYS[info.kind];
               const kindLabel = kindLabelKey ? t(/* i18n-dynamic */ kindLabelKey) : '';
               return (
                 <div
-                  key={`${p.port}-${(p as { protocol?: string }).protocol ?? 'tcp'}-${index}`}
+                  key={keyOf(p.port)}
                   className={`flex gap-3 py-1.5 ${info.risky ? 'items-start' : 'items-center'}`}
                 >
                   <span
@@ -87,16 +111,20 @@ export function OpenPortsSection({
                       </p>
                     )}
                   </div>
-                  {info.kind === 'web' ? (
+                  {page || held?.entry.port === p.port ? (
                     <ProxyConnectPopover
                       assetId={assetId}
                       assetIp={assetIp}
-                      port={p.port}
-                      service={p.service}
+                      pages={page ? [page] : []}
+                      onOpenChange={(open) => setHeld(open ? { entry: p, index } : null)}
+                      focusFallback={() => list.current?.querySelector('button')}
+                      lastSeenAt={lastSeenAt}
+                      timezone={timezone}
                       suggestedBridgeDeviceId={suggestedBridgeDeviceId}
                       devices={devices}
                       devicesError={devicesError}
                       onRetryDevices={onRetryDevices}
+                      moreAgents={moreAgents}
                       onAnnounce={onAnnounce}
                     />
                   ) : info.risky ? (
@@ -122,7 +150,7 @@ export function OpenPortsSection({
                 : t('networkDeviceDetailPage.showAllPorts', { count: openPorts.length })}
             </button>
           )}
-        </>
+        </div>
       )}
     </Section>
   );

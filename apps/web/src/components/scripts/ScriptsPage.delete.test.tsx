@@ -5,7 +5,7 @@ import '@/lib/i18n';
 import ScriptsPage from './ScriptsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ user: null, tokens: null }),
@@ -79,5 +79,42 @@ describe('ScriptsPage row delete', () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
     expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(0);
+  });
+});
+
+describe('ScriptsPage row delete, when the person leaves or Undo is late', () => {
+  const deletes = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  const undoToast = () => showToastMock.mock.calls.map(([t]) => t).find((t) => t.type === 'undo');
+  beforeEach(async () => {
+    vi.mocked(fetchWithAuth).mockReset();
+    showToastMock.mockReset();
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => json({ data: String(input).startsWith('/scripts?') ? [row] : [] }));
+    render(<ScriptsPage />);
+    fireEvent.click(await screen.findByText('Delete Cleanup'));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('script-delete-confirm'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('sends the confirmed DELETE at once when the page goes away, and only once', async () => {
+    window.dispatchEvent(new Event('pagehide'));
+    expect(deletes()).toEqual([['/scripts/s1', { method: 'DELETE', keepalive: true }]]);
+    window.dispatchEvent(new Event('pagehide'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it('says that Undo came too late once the DELETE is on its way', async () => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    act(() => undoToast().onUndo());
+    expect(showToastMock).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Cleanup') }));
+    expect(showToastMock.mock.calls.some(([t]) => /cancelled/i.test(t.message))).toBe(false);
+  });
+
+  it('sends nothing after an Undo in time, also when the page goes away', async () => {
+    act(() => undoToast().onUndo());
+    window.dispatchEvent(new Event('pagehide'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(deletes()).toHaveLength(0);
   });
 });

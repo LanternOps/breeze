@@ -117,7 +117,7 @@ describe('afterOutcomesStored (#14129 W2a Task 7)', () => {
   it('hands every stored row to the own-fleet hold evaluation, after the events and alerts (#14133)', async () => {
     const rows = [outcome({ id: 'a', outcome: 'missing', toVersion: null }), outcome({ id: 'b', kind: 'verify', outcome: 'missing' })];
     await afterOutcomesStored({ ...base, outcomes: rows, changes: [change({ change: 'opened' })] });
-    expect(holdFromOwnFleetOutcomes).toHaveBeenCalledWith({ orgId: 'org-1', outcomes: rows });
+    expect(holdFromOwnFleetOutcomes).toHaveBeenCalledWith({ orgId: 'org-1', deviceId: base.deviceId, outcomes: rows });
     const holdOrder = vi.mocked(holdFromOwnFleetOutcomes).mock.invocationCallOrder[0]!;
     expect(holdOrder).toBeGreaterThan(vi.mocked(emitAppMissingAlert).mock.invocationCallOrder[0]!);
   });

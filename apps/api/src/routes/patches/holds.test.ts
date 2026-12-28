@@ -87,12 +87,13 @@ type TestAuth = {
   partnerId: string | null;
   orgId: string | null;
   partnerOrgAccess?: 'all' | 'selected' | 'none' | null;
+  accessibleOrgIds: string[] | null;
 };
 
-const ORG_USER: TestAuth = { scope: 'organization', partnerId: PARTNER_ID, orgId: ORG_ID };
-const PARTNER_LIMITED: TestAuth = { scope: 'partner', partnerId: PARTNER_ID, orgId: null, partnerOrgAccess: 'selected' };
-const PARTNER_WIDE: TestAuth = { scope: 'partner', partnerId: PARTNER_ID, orgId: null, partnerOrgAccess: 'all' };
-const SYSTEM_USER: TestAuth = { scope: 'system', partnerId: null, orgId: null, partnerOrgAccess: null };
+const ORG_USER: TestAuth = { scope: 'organization', partnerId: PARTNER_ID, orgId: ORG_ID, accessibleOrgIds: [ORG_ID] };
+const PARTNER_LIMITED: TestAuth = { scope: 'partner', partnerId: PARTNER_ID, orgId: null, partnerOrgAccess: 'selected', accessibleOrgIds: [ORG_ID] };
+const PARTNER_WIDE: TestAuth = { scope: 'partner', partnerId: PARTNER_ID, orgId: null, partnerOrgAccess: 'all', accessibleOrgIds: [ORG_ID] };
+const SYSTEM_USER: TestAuth = { scope: 'system', partnerId: null, orgId: null, partnerOrgAccess: null, accessibleOrgIds: null };
 
 function mountApp(auth: TestAuth) {
   const app = new Hono();

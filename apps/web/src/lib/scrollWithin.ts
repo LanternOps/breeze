@@ -17,8 +17,8 @@ function nearestScroller(el: HTMLElement): HTMLElement | null {
   return root && root.scrollHeight > root.clientHeight ? root : null;
 }
 
-/** Pans the nearest sideways scroller by the least amount that shows `el`. */
-function panIntoView(el: HTMLElement): void {
+/** Pans the nearest sideways scroller by the least amount that shows `el`, and scrolls nothing up or down. */
+export function panIntoView(el: HTMLElement): void {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
     const style = getComputedStyle(p);
     if (SCROLLS.has(style.overflowX) && p.scrollWidth > p.clientWidth) {

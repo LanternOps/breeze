@@ -52,6 +52,7 @@
       "reconsent": "Yeniden onay ver",
       "retest": "Tekrar test edin",
       "disconnect": "Breeze bağlantısını kes",
+      "disconnectTitle": "Müşteri Grafiği Okuması: {{tenant}} ile Breeze bağlantısı kesilsin mi?",
       "permissionRequired": "Bu eylemler için kuruluş yazma izni gereklidir.",
       "consentFailed": "Onay başlatılamadı.",
       "retestFailed": "Bağlantı yeniden test edilemedi.",
@@ -64,7 +65,8 @@
       "syncNow": "Şimdi eşitle",
       "syncFailed": "Kiracı eşitlemesi istenemedi.",
       "syncSucceeded": "Kiracı eşitlemesi istendi.",
-      "connectTenant": "Kiracıyı bağla"
+      "connectTenant": "Kiracıyı bağla",
+      "retestNeedsAttention": "Yeniden test tamamlandı, ancak bağlantı hâlâ dikkat gerektiriyor."
     },
     "sync": {
       "lastSynced": "Son eşitleme {{relative}}",
@@ -167,6 +169,7 @@
       "reconsent": "Yeniden onay ver",
       "retest": "Tekrar test edin",
       "disconnect": "Breeze bağlantısını kes",
+      "disconnectTitle": "Müşteri Grafiği Eylemleri: {{tenant}} ile Breeze bağlantısı kesilsin mi?",
       "permissionRequired": "Bu eylemler için kuruluş yazma izni gereklidir.",
       "consentFailed": "Onay başlatılamadı.",
       "retestFailed": "Bağlantı yeniden test edilemedi.",
@@ -284,8 +287,9 @@
   },
   "connectionHealthPanel": {
     "title": "Bağlantı durumu",
-    "allHealthy": "Tüm bağlantılar sağlıklı",
-    "allHealthyDetail": "Bağlı entegrasyonlar otomatik olarak denetlenir. Sorunlar burada ve listede entegrasyonun yanında görünür.",
+    "allHealthy": "Görebildiğiniz bağlantılarda sorun yok",
+    "allHealthyDetail": "Bu, Breeze'in otomatik denetlediği ve erişiminiz olan bağlı entegrasyonları kapsar. Sorunlar burada ve listede entegrasyonun yanında gösterilir.",
+    "nextCheck": "Onarılan bağlantı, art arda iki denetimde çalıştığı görülünce bu listeden çıkar. Bu iki saat veya daha uzun sürebilir.",
     "loadError": "Bağlantı durumu yüklenemedi.",
     "retry": "Yeniden dene",
     "since": "{{time}} beri",
@@ -394,7 +398,17 @@
     "hideKey": "Anahtarı gizle",
     "showKey": "Tuşu göster",
     "updateConnection": "Bağlantıyı güncelle",
-    "saveAndVerify": "Kaydet ve doğrula"
+    "saveAndVerify": "Kaydet ve doğrula",
+    "chooseOrganization": "Bir Google Workspace tek bir kuruluşa aittir. Workspace'ini görmek veya bağlamak için kuruluşu seçin.",
+    "needsAttention": "İlgilenilmesi gerekiyor",
+    "checkFailedAt": "Bu bağlantının son denetimi başarısız oldu ({{time}}). Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
+    "checkFailed": "Bu bağlantının son denetimi başarısız oldu. Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
+    "loadFailed": "Google Workspace bağlantısı yüklenemedi",
+    "disconnectConfirm": {
+      "title": "Google Workspace bağlantısı kesilsin mi?",
+      "message": "Breeze, {{domain}} için saklanan hizmet hesabı anahtarını siler ve Google Workspace araçları bu kuruluş için çalışmaz. Yeniden bağlanmak için anahtar dosyası gerekir. Google tarafında hiçbir şey değişmez."
+    },
+    "pasteTheKeyAgain": "(yeniden yapıştırın: saklanan anahtar önceki etki alanına veya yöneticiye ait)"
   },
   "huntressIntegration": {
     "disconnect": "Bağlantıyı kes",
@@ -587,6 +601,7 @@
     "level": "Düzey",
     "selectOrganization": "Kuruluş seçin",
     "keepUnmapped": "Eşlenmemiş (korunuyor)",
+    "notDecidedYet": "Henüz karar verilmedi",
     "auto": "Otomatik",
     "autoTitle": "{{source}} ile otomatik eşlendi",
     "mappingEmpty": "Henüz müşteri bulunamadı. Bir eşitleme çalıştırın.",
@@ -596,6 +611,7 @@
     "testVisible": "{{value}} müşteri görünüyor",
     "savedToast": "Yedekleme bağlantısı kaydedildi",
     "deletedToast": "Yedekleme bağlantısı silindi",
+    "deleteTitle": "Yedekleme bağlantısı silinsin mi?",
     "syncQueuedToast": "Eşitleme sıraya alındı",
     "mappedToast": "Eşleme güncellendi",
     "errorLoad": "Yedekleme bağlantıları yüklenemedi",
@@ -621,7 +637,14 @@
     "unmappedWorkloads": "Eşlenmemiş iş yükleri",
     "unmappedWorkloadsSummary": "{{customers}} eşlenmemiş müşteri, {{devices}} iş yükü",
     "workloadMappingHelp": "Her sağlayıcı müşterisini bir Breeze kuruluşuyla eşleyin. Eşlenmemiş müşterilerin iş yükleri sayılır ancak saklanmaz.",
-    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz."
+    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz.",
+    "errorLoadCustomers": "Bu bağlantının müşterileri yüklenemedi",
+    "remapConfirm": {
+      "title": "{{customer}} için kuruluş değiştirilsin mi?",
+      "message": "{{customer}}, {{from}} kuruluşundan {{to}} hedefine geçer. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. Sonraki eşitleme cihazları yeni kuruluş altında geri getirir, önceki geçmişi getirmez. Sağlayıcıdaki yedeklere dokunulmaz.",
+      "confirm": "Değiştir ve sil",
+      "unmapMessage": "{{customer}} artık {{from}} kuruluşuna ait olmaz. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. {{customer}} için yeniden bir kuruluş seçene kadar cihazlar geri gelmez; önceki geçmiş geri getirilmez. Sağlayıcıdaki yedeklere dokunulmaz."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Bu kuruluş için sözleşmeler yüklenemedi. Kapatıp yeniden deneyin.",
@@ -642,7 +665,8 @@
     "billingQuantityRequired": "Breeze fatura miktarını girin.",
     "billingQuantityInvalid": "Sıfır veya iki ondalık basamağa kadar pozitif bir sayı girin.",
     "trackQuantityForDrift": "Drift için Pax8 tarafından bildirilen miktarı takip edin (asla Breeze faturalandırmasının üzerine yazmayın)",
-    "linkSubscription": "Bağlantı aboneliği"
+    "linkSubscription": "Bağlantı aboneliği",
+    "lineCreatedNotLinked": "Sözleşme satırı oluşturuldu, ancak abonelik henüz bağlanmadı. Yeniden deneme yalnızca bağlamayı yineler, ikinci bir satır eklemez."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Bağlantı doğrulandı ve kaydedildi.",
@@ -701,7 +725,9 @@
     "saveAndVerify": "Kaydet ve doğrula",
     "legacyBadge": "Eski yöntem",
     "precedenceNote": "Bu eski doğrudan bağlantı, bu kiracı için onaya dayalı bağlantıya göre önceliklidir.",
-    "disconnectConfirm": "Eski doğrudan bağlantı kesilsin mi? Breeze, kayıtlı uygulama kaydı kimlik bilgilerini siler. Uygulama kaydının kendisi Microsoft Entra'da kalır.",
+    "disconnectConfirm": "Breeze, kayıtlı uygulama kaydı kimlik bilgilerini siler. Uygulama kaydının kendisi Microsoft Entra'da kalır.",
+    "disconnectTitle": "Eski doğrudan bağlantı kesilsin mi?",
+    "disconnectedToast": "Eski doğrudan bağlantı kesildi",
     "legacyHeading": "Microsoft 365: eski uygulama kaydı (yalnızca Breeze AI)",
     "legacyHeadingForOrg": "Microsoft 365: eski uygulama kaydı (yalnızca Breeze AI) – {{orgName}}",
     "legacyScopeSummary": "Bu kuruluşun kiracısı için bir Entra uygulama kaydı ve istemci gizli anahtarı. Yalnızca aşağıda listelenen Breeze AI eylemlerini çalıştırır.",
@@ -719,7 +745,9 @@
     "tenantIdGuidHint": "contoso.onmicrosoft.com alan adını değil, Entra uygulama kaydının Genel Bakış sayfasındaki Dizin (tenant) Kimliğini (bir GUID) kullanın.",
     "savingRequiresMfa": " Kaydetmek için MFA doğrulaması gerekir.",
     "clientSecretPlaceholder": "uygulama istemci sırrı",
-    "clientSecretStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)"
+    "clientSecretStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)",
+    "loadFailed": "Microsoft 365 bağlantısı yüklenemedi",
+    "enterTheSecretAgain": "(yeniden girin: saklanan sır önceki kiracıya veya uygulamaya ait)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Biletler, şirketler ve yapılandırmalar",
@@ -874,7 +902,9 @@
     "observingQuantity": "miktarı gözlemleyerek",
     "observationPaused": "gözlem duraklatıldı",
     "pauseObservations": "Gözlemleri duraklat",
-    "resumeObservations": "Gözlemlere devam edin"
+    "resumeObservations": "Gözlemlere devam edin",
+    "searchSubscriptions": "Ürün, satıcı veya şirkete göre ara",
+    "subscriptionsLoadFailed": "Abonelikler yüklenemedi"
   },
   "accountingProviders": {
     "connected": "Bağlı",
@@ -900,6 +930,14 @@
     "failedToScheduleASentinelOneSync": "SentinelOne senkronizasyonu planlanamadı.",
     "sentineloneSyncTriggered": "SentinelOne senkronizasyonu tetiklendi",
     "syncTriggered": "Senkronizasyon tetiklendi",
+    "syncFailed": "SentinelOne senkronizasyonu başarısız oldu",
+    "syncFailedReason": "SentinelOne senkronizasyonu başarısız oldu: {{reason}}",
+    "syncRetrying": "Son deneme başarısız oldu. Breeze yeniden deniyor.",
+    "syncRetryingReason": "Son deneme başarısız oldu: {{reason}}. Breeze yeniden deniyor.",
+    "syncEnded": "Bir SentinelOne senkronizasyonu sona erdi: {{time}}",
+    "syncEndedPartial": "Bir SentinelOne senkronizasyonu eksik verilerle sona erdi ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne artık bağlı değil.",
+    "syncStillRunning": "Eşitleme hâlâ sürüyor veya durumu alınamıyor. Birkaç dakika sonra tekrar kontrol edin.",
     "failedToMapTheSentinelOneSite": "SentinelOne sitesi eşlenemedi.",
     "sentineloneIntegration": "SentinelOne Entegrasyonu",
     "connectOnePartnerLevelSentinelOneTenantAndMap": "İş ortağı düzeyinde bir SentinelOne kiracısını bağlayın ve SentinelOne sitelerini Breeze kuruluşlarla eşleştirin. ",
@@ -915,6 +953,8 @@
     "syncStatus": "Senkronizasyon durumu",
     "lastSync": "Son senkronizasyon",
     "coverage": "Kapsama Alanı",
+    "coverageAllOrganizations": "Tüm kuruluşlara ait sayılar",
+    "highCriticalIncludingResolved": "Yüksek/kritik tehditler, çözülenler dahil",
     "s1Agents": "S1 Temsilcileri",
     "mappedDevices": "Eşlenen Cihazlar",
     "infected": "Etkilendi",
@@ -974,7 +1014,11 @@
     "reconciliationError": "Ödeme ters ibraz mutabakatı çalışmıyor: {{reason}} Stripe anahtarını Olayları okuyabilen bir anahtarla değiştirin.",
     "revocationCredentialUnavailable": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi çünkü bunları oluşturan Stripe anahtarı artık kullanılamıyor. Bu bağlantılar Stripe üzerinde hâlâ ödenebilir olabilir — Stripe panonuzdan iptal edin ve faturaları yeniden düzenleyin.",
     "revocationChargedRepair": "{{count}} çevrimiçi ödeme bağlantısı, Breeze Stripe'tan iptal etmesini istedikten sonra ödendi. Para gerçek — bu ödemeleri mutabık kılın (ve fatura başka bir yolla zaten kapatıldıysa iade edin).",
-    "revocationBlocked": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi — Stripe, kayıtlı anahtarla yapılan isteği reddetti. Yeniden denemek için çalışan bir Stripe anahtarı kaydedin veya bağlantıları Stripe panonuzdan iptal edin."
+    "revocationBlocked": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi — Stripe, kayıtlı anahtarla yapılan isteği reddetti. Yeniden denemek için çalışan bir Stripe anahtarı kaydedin veya bağlantıları Stripe panonuzdan iptal edin.",
+    "disconnectConfirm": {
+      "title": "Stripe bağlantısı kesilsin mi?",
+      "message": "Müşteriler artık faturaları çevrimiçi ödeyemez, açık ödeme bağlantıları iptal edilir ve saklanan anahtar kaldırılır. Alınmış ödemeler kalır. Yeniden bağlanmak için Stripe’tan bir anahtar girersiniz."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Site eşlemeleri kaydedilemedi.",
@@ -985,6 +1029,8 @@
     "pickABreezeSiteACollectorAgentAnd": "Bir Breeze sitesi, bir toplayıcı aracı seçin ve denetleyici URL'sini ve yerel API anahtarını girin.",
     "failedToSaveTheUniFiCollector": "UniFi toplayıcı kaydedilemedi.",
     "unifiCollectorSaved": "UniFi toplayıcı kaydedildi",
+    "collectorRemoved": "{{name}} için derin telemetri kaldırıldı",
+    "failedToRemoveCollector": "UniFi toplayıcısı kaldırılamadı",
     "enterAUniFiSiteManagerAPIKeyTo": "Bağlanmak için bir UniFi Site Yöneticisi API anahtarını girin.",
     "failedToConnectToUniFi": "UniFi ile bağlantı kurulamadı.",
     "unifiConnected": "UniFi bağlanıldı",
@@ -992,6 +1038,12 @@
     "selfHostedUniFiControllerConnected": "Kendi kendine barındırılan UniFi kurulumu. Denetleyicilerinizi aşağıda kaydedin.",
     "failedToSyncUniFiSites": "UniFi site senkronize edilemedi.",
     "unifiSyncStarted": "UniFi senkronizasyon başlatıldı",
+    "syncFinished": "UniFi senkronizasyonu tamamlandı",
+    "syncFailed": "UniFi senkronizasyonu başarısız oldu",
+    "syncFailedReason": "UniFi senkronizasyonu başarısız oldu: {{reason}}",
+    "syncPartial": "UniFi senkronizasyonu eksik verilerle tamamlandı",
+    "syncPartialReason": "UniFi senkronizasyonu eksik verilerle tamamlandı: {{reason}}",
+    "syncStillRunning": "Eşitleme hâlâ sürüyor veya durumu alınamıyor. Birkaç dakika sonra tekrar kontrol edin.",
     "failedToDisconnectUniFi": "UniFi bağlantısı kesilemedi.",
     "unifiDisconnected": "UniFi bağlantısı kesildi",
     "theUniFiNetworkIntegrationIsAvailableToPartner": "UniFi entegrasyonu iş ortağı düzeyinde kurulur. Yapılandırmak için iş ortağı kapsamınıza geçin.",
@@ -1089,6 +1141,11 @@
     "never": "Hiçbir zaman",
     "pickSiteFirst": "Önce bir site seçin",
     "updateCollector": "Güncelleme toplayıcı",
+    "removeCollector": "Toplayıcıyı kaldır",
+    "removeCollectorConfirm": {
+      "title": "{{name}} için derin telemetri kaldırılsın mı?",
+      "message": "Breeze, {{name}} için {{url}} adresindeki denetleyiciyi okumayı bırakır. Bu denetleyiciden gelen ağ haritası verileri de kesilir. Bu denetleyicinin kayıtlı anahtarı ve ondan okunan port, aktarım hızı ve istemci verileri silinir. Bulut senkronizasyonundan gelen cihazlar kalır."
+    },
     "enableDeepTelemetry": "Derin telemetriyi etkinleştir",
     "wired": "Kablolu",
     "agentListTruncated": "Bu temsilci listesi güvenlik sınırı nedeniyle kısaltılmıştır ve eksik olabilir.",
@@ -1161,7 +1218,12 @@
     "runKeyResults": "Anahtar bazında sonuçları göster",
     "runKeySeen": "Ana makine {{hosts}}, site {{sites}}",
     "saveNeedsReload": "Bu eşlemeler başka bir sekmede veya oturumda değişti. Sayfayı yeniden yükleyin, ardından tekrar kaydedin.",
-    "viaKey": "{{label}} üzerinden"
+    "viaKey": "{{label}} üzerinden",
+    "mappingsLoadFailed": "Kayıtlı site eşlemeleri yüklenemedi",
+    "disconnectConfirm": {
+      "title": "UniFi bağlantısı kesilsin mi?",
+      "message": "Eşitleme durur ve tüm kuruluşlar için şunlar silinir: saklanan API anahtarları, tüm site eşlemeleri, denetleyici anahtarlarıyla birlikte toplayıcılar, telemetrileriyle birlikte eşitlenen UniFi cihazları ve eşitleme geçmişi. Bu işlem geri alınamaz."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Webhook kaydedilemedi",
@@ -1309,7 +1371,9 @@
     "disconnectConfirm": {
       "title": "{{provider}} bağlantısı kesilsin mi?",
       "message": "Breeze, {{provider}} ile senkronizasyonu durduracak ve {{provider}} tarafındaki bağlantıyı kaldıracak. İstediğiniz zaman tekrar bağlanabilirsiniz.",
-      "confirm": "Bağlantıyı kes"
+      "confirm": "Bağlantıyı kes",
+      "messageLocal": "Breeze, {{provider}} ile eşitlemeyi durdurur. İstediğiniz zaman yeniden bağlanabilirsiniz.",
+      "deletes": "Breeze içinde silinenler: saklanan oturum, eşitleme ayarları ve müşteri, ürün, fatura ve ödemelerin tüm eşlemeleri. {{provider}} içindeki kayıtlar kalır."
     },
     "reconnectKeepsOrganisation": "Yeniden bağlanmak mevcut {{provider}} kuruluşunuzu korur. {{provider}} ekranında işaretlediğiniz başka bir kuruluş serbest bırakılır.",
     "pendingTenant": "Bir kuruluş seçin",
@@ -1340,10 +1404,12 @@
     "suggestedMatch": "Önerilen eşleşme",
     "ambiguousMatch": "Belirsiz eşleşme",
     "noMatch": "Eşleşme yok",
+    "remoteRecord": "{{provider}} kaydı",
     "linkedMatch": "Bağlandı",
     "confirmed": "Onaylandı",
     "createNew": "Yeni oluştur",
     "unlink": "Bağlantıyı kaldır",
+    "notLinked": "Bağlı değil",
     "syncNow": "Şimdi senkronize et",
     "notSynced": "Eşitlenmedi",
     "notSyncedHint": "Breeze'de onaylandı, henüz {{provider}} hizmetine gönderilmedi",
@@ -1430,9 +1496,7 @@
     "errorLink": "Uç nokta bağlanamadı.",
     "errorLoadTenants": "Sağlayıcı kiracıları yüklenemedi. Tekrar deneyin.",
     "errorLoadEndpoints": "Uç noktalar yüklenemedi. Tekrar deneyin.",
-    "errorLoadDevices": "Cihazlar yüklenemedi",
     "tenantRemapConfirm": "{{tenant}} eşlemesini {{from}} kurumundan {{to}} olarak değiştirmek, bu kiracının eşitlenmiş uç noktalarını {{from}} kurumundan kaldırır ve algılamalarının bağlantısını keser. Yeni eşlemeyle yeniden eşitlenirler. Devam edilsin mi?",
-    "devicesTruncated": "İlk 200 cihaz gösteriliyor.",
     "createdToast": "Bağlantı eklendi",
     "savedToast": "Bağlantı kaydedildi",
     "deletedToast": "Bağlantı silindi",
@@ -1474,6 +1538,7 @@
     "test": "Test et",
     "syncNow": "Şimdi eşitle",
     "deleteConfirm": "\"{{name}}\" kalıcı olarak silinsin mi? Bu işlem, bu bağlantıdan eşitlenen {{detections}} tespiti, {{endpoints}} uç noktayı ve {{tenants}} sağlayıcı kiracısını kaldırır. Bu işlem geri alınamaz.",
+    "deleteTitle": "Bu EDR bağlantısı silinsin mi?",
     "testSuccess": "Bağlantı çalışıyor",
     "testFailed": "Bağlantı testi başarısız",
     "testSignedIn": "{{name}} hesabında oturum açıldı.",
@@ -1517,7 +1582,6 @@
     "stateAsOf": "okunma: {{time}}",
     "health": "Sağlık",
     "device": "Cihaz",
-    "selectDevice": "Cihaz seçin",
     "link": "Bağla",
     "healthValue": {
       "healthy": "Sağlıklı",
@@ -1552,7 +1616,9 @@
     "pushTestError": "Test olayı gönderilemedi.",
     "pushTestNote": "Test olayının ulaşması birkaç dakika sürebilir.",
     "pushLast": "Son push olayı: {{relative}}",
-    "pushNone": "Henüz push olayı alınmadı"
+    "pushNone": "Henüz push olayı alınmadı",
+    "linkDevice": "Bir cihaza bağla",
+    "linkEndpointTitle": "{{name}} uç noktasını bir cihaza bağla"
   },
   "externalMatch": {
     "suggested": "Önerilen: {{target}}",

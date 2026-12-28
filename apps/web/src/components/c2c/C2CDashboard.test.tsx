@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import C2CDashboard from './C2CDashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -10,8 +10,8 @@ vi.mock('@/hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
   getOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
 }));
-vi.mock('../../stores/auth', () => ({
-  registerOrgIdProvider: vi.fn(),
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -35,12 +35,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 describe('C2CDashboard', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'write' }] } as never });
     vi.clearAllMocks();
     // Cloud Backup is a hidden feature in the feature maturity registry; these tests preview it.
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url === '/c2c/connections' || url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/connections' || url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -92,7 +93,7 @@ describe('C2CDashboard', () => {
 
     fireEvent.click(screen.getByTestId('c2c-tab-more'));
     fireEvent.click(screen.getByTestId('c2c-tab-items'));
-    await screen.findByText('No items found. Run a sync to populate backup items.');
+    await screen.findByText('No items found. Items appear here once a cloud backup has run.');
   });
 
   it('wraps every tab table in a horizontally scrollable container so mobile content stays inside the card (#7155)', async () => {
@@ -116,7 +117,7 @@ describe('C2CDashboard', () => {
 
     fireEvent.click(screen.getByTestId('c2c-tab-more'));
     fireEvent.click(screen.getByTestId('c2c-tab-items'));
-    const itemsMessage = await screen.findByText('No items found. Run a sync to populate backup items.');
+    const itemsMessage = await screen.findByText('No items found. Items appear here once a cloud backup has run.');
     expect(itemsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
   });
 
@@ -137,7 +138,7 @@ describe('C2CDashboard', () => {
           ],
         });
       }
-      if (url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -155,7 +156,7 @@ describe('C2CDashboard', () => {
       if (url === '/c2c/connections') {
         return makeJsonResponse({}, false, 500);
       }
-      if (url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -163,7 +164,7 @@ describe('C2CDashboard', () => {
 
     render(<C2CDashboard />);
 
-    expect(await screen.findByText(/Failed to fetch connections/i)).toBeTruthy();
+    expect(await screen.findByText(/Failed to load connections/i)).toBeTruthy();
   });
 
   it('opens the add connection wizard when the button is clicked', async () => {

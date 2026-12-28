@@ -79,6 +79,16 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
   }),
   // ── email ───────────────────────────────────────────────────────────────
   defineEntry({
+    id: 'ticket-mailbox-imap',
+    group: 'email',
+    label: 'Ticket mailbox (self-hosted IMAP)',
+    docsUrl: '/deploy/environment/#ticket-mailbox-self-hosted-imap',
+    vars: [
+      // Report presence without exposing internal mail server names.
+      { name: 'TICKET_MAILBOX_IMAP_ALLOWED_HOSTS', required: true },
+    ],
+  }),
+  defineEntry({
     id: 'email',
     group: 'email',
     label: 'Outbound email',
@@ -640,7 +650,6 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
       { name: 'TURN_PORT', secret: false },
       { name: 'TURN_TLS_HOST', secret: false },
       { name: 'TURN_TLS_PORT', secret: false },
-      { name: 'TURN_TLS_DIR', secret: false },
     ],
   }),
   // ── agent-releases ──────────────────────────────────────────────────────

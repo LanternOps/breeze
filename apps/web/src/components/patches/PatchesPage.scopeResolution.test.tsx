@@ -15,10 +15,7 @@ import '@/lib/i18n';
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 // Real auth store (the subject), stubbed network helper.
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -33,9 +30,10 @@ vi.mock('../../stores/orgStore', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -48,7 +46,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 const emptyDataFetch = async (input: unknown): Promise<Response> => {
   const url = String(input);
   if (url === '/update-rings') return makeJsonResponse({ data: [] });
-  if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+  if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
   if (url === '/patches/compliance') {
     return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
   }
@@ -234,7 +232,7 @@ describe('PatchApprovalModal opened after a cold load of PatchesPage (#4013)', (
     useAuthStore.setState({ tokens: null });
     window.history.replaceState({}, '', '/#patches');
     fetchMock.mockImplementation(async (input: unknown) => {
-      if (String(input) === '/patches?limit=200') {
+      if (String(input) === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {

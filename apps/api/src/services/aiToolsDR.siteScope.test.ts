@@ -81,9 +81,9 @@ describe('execute_dr_plan — durable authorization subject handoff', () => {
     const auth = makeAuth(['site-A']);
     seqSelect([
       [PLAN],                                            // loadPlanWithAccess
-      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A', 'dev-B'], restoreConfig: {}, estimatedDurationMinutes: null }], // groups
+      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a', 'dev-b'], restoreConfig: {}, estimatedDurationMinutes: null }], // groups
     ]);
-    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, auth, approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A', 'dev-B'], restoreConfig: {}, estimatedDurationMinutes: null }]));
+    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, auth, approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a', 'dev-b'], restoreConfig: {}, estimatedDurationMinutes: null }]));
     expect(JSON.parse(result).success).toBe(true);
     expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ auth }));
   });
@@ -91,9 +91,9 @@ describe('execute_dr_plan — durable authorization subject handoff', () => {
   it('does not persist a mutable device-list snapshot as authority', async () => {
     seqSelect([
       [PLAN],
-      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A'], restoreConfig: {}, estimatedDurationMinutes: null }],
+      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a'], restoreConfig: {}, estimatedDurationMinutes: null }],
     ]);
-    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, makeAuth(['site-A']), approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A'], restoreConfig: {}, estimatedDurationMinutes: null }]));
+    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, makeAuth(['site-A']), approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a'], restoreConfig: {}, estimatedDurationMinutes: null }]));
     const parsed = JSON.parse(result);
     expect(parsed.success).toBe(true);
     expect(mockEnqueue).toHaveBeenCalledTimes(1);
@@ -104,9 +104,9 @@ describe('execute_dr_plan — durable authorization subject handoff', () => {
     const auth = makeAuth(undefined);
     seqSelect([
       [PLAN],
-      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A', 'dev-B'], restoreConfig: {}, estimatedDurationMinutes: null }],
+      [{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a', 'dev-b'], restoreConfig: {}, estimatedDurationMinutes: null }],
     ]);
-    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, auth, approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-A', 'dev-B'], restoreConfig: {}, estimatedDurationMinutes: null }]));
+    const result = await handlerFor('execute_dr_plan')({ planId: 'p1', executionType: 'failover' }, auth, approvedContext([{ id: 'g1', name: 'G1', sequence: 0, devices: ['dev-a', 'dev-b'], restoreConfig: {}, estimatedDurationMinutes: null }]));
     const parsed = JSON.parse(result);
     expect(parsed.success).toBe(true);
     expect(mockEnqueue.mock.calls[0]![0].auth).toBe(auth);
@@ -122,10 +122,10 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
   it('hides a plan whose devices are all outside the caller\'s site scope', async () => {
     seqSelect([
       [{ id: 'p1', name: 'P1', groupCount: 1 }, { id: 'p2', name: 'P2', groupCount: 1 }], // plans
-      [{ planId: 'p1', devices: ['dev-A'] }, { planId: 'p2', devices: ['dev-B'] }],       // groups per plan
+      [{ planId: 'p1', devices: ['dev-a'] }, { planId: 'p2', devices: ['dev-b'] }],       // groups per plan
       // Both ids resolve to a live device; only dev-A sits in the ceiling. Every
       // id is looked up in ONE chunked query, so both rows come back together.
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
     const result = await handlerFor('query_dr_plans')({}, makeAuth(['site-A']));
     const parsed = JSON.parse(result);
@@ -136,9 +136,9 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
   it('omits a mixed plan and filters before applying the requested limit', async () => {
     seqSelect([
       [{ id: 'mixed', name: 'Mixed', groupCount: 1 }, { id: 'visible', name: 'Visible', groupCount: 1 }],
-      [{ planId: 'mixed', devices: ['dev-A', 'dev-B'] }, { planId: 'visible', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'mixed', devices: ['dev-a', 'dev-b'] }, { planId: 'visible', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
     const parsed = JSON.parse(await handlerFor('query_dr_plans')({ limit: 1 }, makeAuth(['site-A'])));
     expect(parsed.plans.map((p: any) => p.id)).toEqual(['visible']);
@@ -153,8 +153,8 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
   it('ignores a stale device identity that no longer resolves to any org device', async () => {
     seqSelect([
       [{ id: 'stale', name: 'Stale', groupCount: 1 }],
-      [{ planId: 'stale', devices: ['missing-device', 'dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'stale', devices: ['missing-device', 'dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
     const parsed = JSON.parse(await handlerFor('query_dr_plans')({}, makeAuth(['site-A'])));
     expect(parsed.plans.map((plan: any) => plan.id)).toEqual(['stale']);
@@ -163,8 +163,8 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
   it('still denies when a SURVIVING member device sits outside the ceiling', async () => {
     seqSelect([
       [{ id: 'mixed', name: 'Mixed', groupCount: 1 }],
-      [{ planId: 'mixed', devices: ['missing-device', 'dev-A', 'dev-B'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'mixed', devices: ['missing-device', 'dev-a', 'dev-b'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
     const parsed = JSON.parse(await handlerFor('query_dr_plans')({}, makeAuth(['site-A'])));
     expect(parsed.plans).toEqual([]);
@@ -173,8 +173,8 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
   it('denies when a surviving member device carries no site at all', async () => {
     seqSelect([
       [{ id: 'orphan', name: 'Orphan', groupCount: 1 }],
-      [{ planId: 'orphan', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: null }],
+      [{ planId: 'orphan', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: null }],
     ]);
     const parsed = JSON.parse(await handlerFor('query_dr_plans')({}, makeAuth(['site-A'])));
     expect(parsed.plans).toEqual([]);
@@ -232,11 +232,11 @@ describe('query_dr_plans — requires whole-plan site visibility', () => {
     }));
     seqSelect([
       hiddenPlans,
-      hiddenPlans.map((plan) => ({ planId: plan.id, devices: ['dev-B'] })),
-      [{ id: 'dev-B', siteId: 'site-B' }],
+      hiddenPlans.map((plan) => ({ planId: plan.id, devices: ['dev-b'] })),
+      [{ id: 'dev-b', siteId: 'site-B' }],
       [{ id: 'visible', name: 'Visible', createdAt: new Date(1), groupCount: 1 }],
-      [{ planId: 'visible', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'visible', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
 
     const parsed = JSON.parse(await handlerFor('query_dr_plans')({ limit: 1 }, makeAuth(['site-A'])));
@@ -277,8 +277,8 @@ describe('DR detail reads — current and historical site visibility', () => {
   it('returns an opaque denial for mixed plan details', async () => {
     seqSelect([
       [PLAN],
-      [{ planId: 'p1', devices: ['dev-A', 'dev-B'], restoreConfig: { secretRef: 'hidden' } }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a', 'dev-b'], restoreConfig: { secretRef: 'hidden' } }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_plan_details')({ planId: 'p1' }, makeAuth(['site-A'])));
     expect(parsed).toEqual({ error: 'Plan not found or access denied' });
@@ -288,14 +288,14 @@ describe('DR detail reads — current and historical site visibility', () => {
   it('denies execution history when an immutable result names a hidden device', async () => {
     const results = {
       plannedGroups: [{ id: 'g1', deviceCount: 1 }],
-      groupResults: [{ groupId: 'g1', devices: [{ id: 'dev-B', status: 'completed' }] }],
+      groupResults: [{ groupId: 'g1', devices: [{ id: 'dev-b', status: 'completed' }] }],
       queuedCommands: [], failedDispatches: [],
     };
     seqSelect([
       [{ id: 'e1', planId: 'p1', orgId: 'org-1', results }],
       [PLAN],
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
     expect(parsed).toEqual({ error: 'Execution not found or access denied' });
@@ -304,14 +304,14 @@ describe('DR detail reads — current and historical site visibility', () => {
   it('denies an execution whose recorded group holds a hidden device', async () => {
     const results = {
       plannedGroups: [], groupResults: [], queuedCommands: [], failedDispatches: [],
-      definition: { version: 1, groups: [{ id: 'g1', name: 'Tier 1', sequence: 0, devices: ['dev-B'] }] },
+      definition: { version: 1, groups: [{ id: 'g1', name: 'Tier 1', sequence: 0, devices: ['dev-b'] }] },
     };
     seqSelect([
       [{ id: 'e1', planId: 'p1', orgId: 'org-1', results }],
       [PLAN],
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
-      [{ id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
+      [{ id: 'dev-b', siteId: 'site-B' }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
     expect(parsed).toEqual({ error: 'Execution not found or access denied' });
@@ -320,7 +320,7 @@ describe('DR detail reads — current and historical site visibility', () => {
   it('denies malformed legacy execution results', async () => {
     seqSelect([
       [{ id: 'e1', planId: 'p1', orgId: 'org-1', results: { plannedGroups: [{ restoreConfig: { x: 1 } }] } }],
-      [PLAN], [{ planId: 'p1', devices: ['dev-A'] }],
+      [PLAN], [{ planId: 'p1', devices: ['dev-a'] }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
     expect(parsed.error).toMatch(/access denied/i);
@@ -337,15 +337,15 @@ describe('DR detail reads — current and historical site visibility', () => {
       id: `hidden-exec-${String(index).padStart(3, '0')}`,
       planId: 'p1',
       createdAt: new Date(200_000 - index),
-      results: resultFor('dev-B'),
+      results: resultFor('dev-b'),
     }));
     seqSelect([
       hiddenExecutions,
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
-      [{ id: 'visible-exec', planId: 'p1', createdAt: new Date(1), results: resultFor('dev-A') }],
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
+      [{ id: 'visible-exec', planId: 'p1', createdAt: new Date(1), results: resultFor('dev-a') }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
 
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ limit: 1 }, makeAuth(['site-A'])));
@@ -372,11 +372,11 @@ describe('manage_dr_plan — stored group membership is site-scoped', () => {
   const GROUP_SPANNING_SITES = {
     id: 'g1',
     orgId: 'org-1',
-    devices: ['dev-A', 'dev-B'],
+    devices: ['dev-a', 'dev-b'],
   };
   const ORG_DEVICES = [
-    { id: 'dev-A', siteId: 'site-A' },
-    { id: 'dev-B', siteId: 'site-B' },
+    { id: 'dev-a', siteId: 'site-A' },
+    { id: 'dev-b', siteId: 'site-B' },
   ];
 
   it('refuses an update that would silently drop an out-of-site device', async () => {
@@ -384,7 +384,7 @@ describe('manage_dr_plan — stored group membership is site-scoped', () => {
     seqSelect([[GROUP_SPANNING_SITES], ORG_DEVICES]);
 
     const result = await handlerFor('manage_dr_plan')(
-      { action: 'update_group', planId: 'p1', groupId: 'g1', devices: ['dev-A'] },
+      { action: 'update_group', planId: 'p1', groupId: 'g1', devices: ['dev-a'] },
       makeAuth(['site-A']),
     );
 
@@ -408,7 +408,7 @@ describe('manage_dr_plan — stored group membership is site-scoped', () => {
   it('allows updating a group confined to the caller sites', async () => {
     mockDb.update.mockImplementation(() => writeChain([{ id: 'g1', name: 'Renamed' }]));
     // group read, site partition, then the plan write path: lock row, no active execution
-    seqSelect([[{ id: 'g1', orgId: 'org-1', devices: ['dev-A'] }], ORG_DEVICES, [{ id: 'p1' }], []]);
+    seqSelect([[{ id: 'g1', orgId: 'org-1', devices: ['dev-a'] }], ORG_DEVICES, [{ id: 'p1' }], []]);
 
     const result = await handlerFor('manage_dr_plan')(
       { action: 'update_group', planId: 'p1', groupId: 'g1', name: 'Renamed' },
@@ -447,8 +447,8 @@ describe('manage_dr_plan — plan mutations are site-scoped', () => {
   }
 
   const ORG_DEVICES = [
-    { id: 'dev-A', siteId: 'site-A' },
-    { id: 'dev-B', siteId: 'site-B' },
+    { id: 'dev-a', siteId: 'site-A' },
+    { id: 'dev-b', siteId: 'site-B' },
   ];
 
   it('refuses to archive a plan reaching sites the caller cannot access', async () => {
@@ -456,7 +456,7 @@ describe('manage_dr_plan — plan mutations are site-scoped', () => {
     seqSelect([
       [PLAN],                                  // loadPlanWithAccess
       ORG_DEVICES,                             // site partition
-      [{ devices: ['dev-A', 'dev-B'] }],       // the plan's groups
+      [{ devices: ['dev-a', 'dev-b'] }],       // the plan's groups
     ]);
 
     const result = await handlerFor('manage_dr_plan')(
@@ -473,7 +473,7 @@ describe('manage_dr_plan — plan mutations are site-scoped', () => {
     seqSelect([
       [PLAN],
       ORG_DEVICES,
-      [{ devices: ['dev-A'] }],
+      [{ devices: ['dev-a'] }],
       [{ id: 'p1' }],                          // plan row lock
       [],                                      // no pending or running execution
     ]);

@@ -162,7 +162,7 @@ func (s *store) validateRecords() error {
 }
 
 func (s *store) reset() error {
-	s.batch = nil
+	s.batch, s.accepted = nil, 0
 	s.pathBytes = 0
 	s.cursor = cursor{Version: formatVersion, RootHash: s.rootHash(), Layout: s.LayoutFingerprint, Filter: s.FilterFingerprint, Progress: Progress{SeedPhase: "inventorying"}}
 	for _, f := range []*stream{&s.data, &s.queue, &s.skipped} {

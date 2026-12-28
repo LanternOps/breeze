@@ -173,3 +173,20 @@ describe('file_delete cleanup result ingestion', () => {
     expect(recordLateCleanupResult).not.toHaveBeenCalled();
   });
 });
+
+// The websocket runs every handler of the registry. A type the HTTP route
+// neither lists nor handles inline has its result dropped there without a trace.
+describe('every registered result handler also runs over HTTP', () => {
+  /** Handled by a branch of their own in the route, so listing them too would run them twice. */
+  const INLINE = [
+    'backup_verify', 'backup_test_restore', 'backup_restore', 'bmr_recover', 'vm_restore_from_backup', 'vm_instant_boot', 'vault_sync',
+    'sensitive_data_scan', 'encrypt_file', 'secure_delete_file', 'quarantine_file', 'cis_benchmark', 'apply_cis_remediation',
+    'security_collect_status', 'security_scan', 'security_threat_quarantine', 'security_threat_remove', 'security_threat_restore',
+    'filesystem_analysis',
+  ];
+
+  it('through the route\'s list or a branch of its own, never both', () => {
+    const listed = setLiteralEntries(read('../routes/agents/commands.ts'), 'REGISTRY_DISPATCHED_COMMAND_TYPES');
+    expect([...listed, ...INLINE].sort()).toEqual(Object.keys(commandResultHandlers).sort());
+  });
+});

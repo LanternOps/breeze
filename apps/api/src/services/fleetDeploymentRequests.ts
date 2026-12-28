@@ -28,7 +28,8 @@
  * organizations the caller can access.
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { deploymentResults, organizations, softwareDeployments, softwareInstallMethods } from '../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
@@ -51,8 +52,10 @@ import {
 import {
   computeSoftwareDeploymentAggregateStatus,
   emptyStatusCounts,
+  softwareDeploymentAggregateStatusSql,
   type SoftwareDeploymentAggregateStatus,
 } from './softwareDeploymentQueries';
+import { POLICY_WINDOW_SCHEDULE_TYPE } from './softwareDeploymentScheduleTypes';
 
 export type FleetOrgOutcomeKind = 'created' | 'existing' | 'failed' | 'not_created';
 
@@ -424,14 +427,62 @@ export interface FleetRequestRow {
   status: SoftwareDeploymentAggregateStatus;
 }
 
-/** `GET /software/deployment-requests`: one row per request, newest first. */
+/**
+ * The schedule type of a request and whether it has started, as aggregates over
+ * its deployments. They are created with one schedule type; should one of them
+ * be `policy_window` beside others, that rule counts, because it is the one
+ * that shows waiting devices.
+ */
+function requestScheduleSql(scheduleType: SQL, dispatchedAt: SQL): { scheduleType: SQL<string>; started: SQL<boolean> } {
+  return {
+    scheduleType: sql<string>`coalesce(min(${scheduleType}) FILTER (WHERE ${scheduleType} = ${POLICY_WINDOW_SCHEDULE_TYPE}), min(${scheduleType}))`,
+    started: sql<boolean>`bool_or(${dispatchedAt} IS NOT NULL)`,
+  };
+}
+
+/**
+ * The status of the outer `software_deployments.request_id` group, over the
+ * deployments the caller can access — the rows its status is computed from.
+ */
+function fleetRequestStatusSql(auth: AuthContext): SQL {
+  const member = alias(softwareDeployments, 'status_deployment');
+  return sql`(
+    SELECT ${softwareDeploymentAggregateStatusSql(
+      sql`status_result.status`,
+      requestScheduleSql(sql`status_deployment.schedule_type`, sql`status_deployment.dispatched_at`),
+    )}
+    FROM ${softwareDeployments} AS status_deployment
+    LEFT JOIN ${deploymentResults} AS status_result ON status_result.deployment_id = status_deployment.id
+    WHERE status_deployment.request_id = ${softwareDeployments}.request_id
+      AND ${auth.orgCondition(member.orgId) ?? sql`true`}
+  )`;
+}
+
+/**
+ * `GET /software/deployment-requests`: one row per request, newest first. A
+ * request is dated by its first deployment (`createdFrom` included,
+ * `createdBefore` not), and the total counts the requests of the same filter.
+ */
 export async function listFleetDeploymentRequests(input: {
   auth: AuthContext;
+  status?: SoftwareDeploymentAggregateStatus;
+  createdFrom?: Date;
+  createdBefore?: Date;
   page: number;
   limit: number;
 }): Promise<{ data: FleetRequestRow[]; pagination: { page: number; limit: number; total: number } }> {
-  const { auth, page, limit } = input;
+  const { auth, status, createdFrom, createdBefore, page, limit } = input;
   const scope = and(isNotNull(softwareDeployments.requestId), auth.orgCondition(softwareDeployments.orgId));
+
+  // `created_at` is a UTC timestamp without a zone; an aggregate has no column
+  // codec, so the instants are converted here.
+  const firstCreatedAt = sql`min(${softwareDeployments.createdAt})`;
+  const instant = (value: Date) => sql`${value.toISOString()}::timestamptz AT TIME ZONE 'UTC'`;
+  const filter = and(
+    createdFrom && sql`${firstCreatedAt} >= ${instant(createdFrom)}`,
+    createdBefore && sql`${firstCreatedAt} < ${instant(createdBefore)}`,
+    status && sql`${fleetRequestStatusSql(auth)} = ${status}`,
+  );
 
   const groups = await db
     .select({
@@ -441,17 +492,25 @@ export async function listFleetDeploymentRequests(input: {
       createdBy: sql<string | null>`(array_agg(${softwareDeployments.createdBy} ORDER BY ${softwareDeployments.createdAt}, ${softwareDeployments.id}))[1]`,
       createdAt: sql<string | Date>`min(${softwareDeployments.createdAt})`,
       organizationCount: sql<number>`count(DISTINCT ${softwareDeployments.orgId})::int`,
+      ...requestScheduleSql(sql`${softwareDeployments.scheduleType}`, sql`${softwareDeployments.dispatchedAt}`),
     })
     .from(softwareDeployments)
     .where(scope)
     .groupBy(softwareDeployments.requestId)
+    .having(filter)
     .orderBy(desc(sql`min(${softwareDeployments.createdAt})`), desc(softwareDeployments.requestId))
     .limit(limit)
     .offset((page - 1) * limit);
   const [totalRow] = await db
-    .select({ total: sql<number>`count(DISTINCT ${softwareDeployments.requestId})::int` })
-    .from(softwareDeployments)
-    .where(scope);
+    .select({ total: sql<number>`count(*)::int` })
+    .from(
+      db.select({ requestId: softwareDeployments.requestId })
+        .from(softwareDeployments)
+        .where(scope)
+        .groupBy(softwareDeployments.requestId)
+        .having(filter)
+        .as('matching_requests'),
+    );
 
   const requestIds = groups.map((row) => row.requestId);
   const statusRows = requestIds.length === 0 ? [] : await db
@@ -482,7 +541,7 @@ export async function listFleetDeploymentRequests(input: {
         createdBy: row.createdBy,
         organizationCount: Number(row.organizationCount),
         deviceCount: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
-        status: computeSoftwareDeploymentAggregateStatus(buckets),
+        status: computeSoftwareDeploymentAggregateStatus(buckets, { scheduleType: row.scheduleType, started: row.started }),
       };
     }),
     pagination: { page, limit, total: Number(totalRow?.total ?? 0) },
@@ -505,7 +564,7 @@ export async function getFleetDeploymentRequest(input: { auth: AuthContext; requ
     .from(organizations)
     .where(inArray(organizations.id, orgIds));
   const orgNames = new Map(orgRows.map((row) => [row.id, row.name]));
-  const statusMap = await getDeploymentStatusMap(rows.map((row) => row.id));
+  const statusMap = await getDeploymentStatusMap(rows);
 
   const byOrg = new Map<string, Array<Record<string, unknown>>>();
   for (const row of rows) {

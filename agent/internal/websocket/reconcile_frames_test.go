@@ -80,7 +80,8 @@ func TestReconcileConstantsMatchFixture(t *testing.T) {
 		},
 		"limits": map[string]any{
 			"commandsPerRequest":      ReconcileCommandsPerRequest,
-			"requestsPerConnection":   ReconcileRequestsPerConnection,
+			"requestsPerWindow":       ReconcileRequestsPerWindow,
+			"requestWindowMs":         ReconcileRequestWindow.Milliseconds(),
 			"answerTtlMs":             ReconcileAnswerTTL.Milliseconds(),
 			"inFlightWindowMs":        ReconcileInFlightWindow.Milliseconds(),
 			"lostHeartbeatAskAfterMs": ReconcileLostHeartbeatAskAfter.Milliseconds(),
@@ -149,6 +150,7 @@ func TestReadLoopRunsOnlyTheResendAsACommand(t *testing.T) {
 	}
 	select {
 	case got := <-received:
+		got.Reconcile = nil // of the connection, not of the frame
 		if !reflect.DeepEqual(got, want) || got.RedeliveryOf == "" {
 			t.Fatalf("command = %+v, want the re-send %+v", got, want)
 		}

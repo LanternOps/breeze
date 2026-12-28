@@ -23,6 +23,7 @@ export * from './invoiceLineDetail';
 export * from './csvExport';
 export * from './deviceOsDisplay';
 export * from './deviceDisplayLabels';
+export * from './deviceMaintenance';
 export * from './softwareRemovalReason';
 export * from './reportRunCsv';
 export * from './xlsxExport';
@@ -69,6 +70,7 @@ export * from './backupJobAccounting';
 export * from './backupFileIndexNote';
 export * from './backupSkippedOccurrence';
 export * from './restoreTargetRoot';
+export * from './vmRestoreEligibility';
 export * from './identityAccess';
 export * from './threatDetection';
 export * from './threatDetectionDisplay';
@@ -84,6 +86,7 @@ export * from './discoverySubnetLimit';
 export * from './networkProxyOptIn';
 export * from './forceReboot';
 export * from './deviceLock';
+export * from './deviceFileName';
 export * from './restartBitLocker';
 export * from './networkIsolation';
 export * from './businessTime';
@@ -98,3 +101,6 @@ export * from './wispConcernFold';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcomes';
+
+// Web pages of a network device from its stored scan (#15481)
+export * from './networkPorts';

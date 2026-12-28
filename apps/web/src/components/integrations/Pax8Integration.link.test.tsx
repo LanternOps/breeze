@@ -16,6 +16,7 @@ vi.mock("../../lib/authScope", () => ({
     orgId: null,
     partnerId: "partner-1",
   }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
 }));
 vi.mock("./LinkSubscriptionPicker", () => ({
   default: ({ onDone }: { onDone: () => void }) => (

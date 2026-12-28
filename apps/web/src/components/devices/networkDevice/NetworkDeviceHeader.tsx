@@ -4,11 +4,13 @@
 
 import { Settings, MapPin, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { WebPages } from '@breeze/shared';
 import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
 import { typeConfig, approvalStatusConfig } from '../../discovery/DiscoveredAssetList';
+import { EntityLink } from '../../shared/EntityLink';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { formatReachability, type ReachabilityTone, type TFn } from './reachabilityCopy';
-import type { Reachability, DeviceOption } from './types';
+import type { Reachability, DeviceOption, MoreAgents } from './types';
 
 export function NetworkDeviceHeader({
   asset,
@@ -17,17 +19,20 @@ export function NetworkDeviceHeader({
   timezone,
   nicVendor,
   displayName,
+  siteId,
   siteName,
   typeMeta,
   typeLabel,
   approvalMeta,
   approvalLabel,
   TypeIcon,
-  defaultWebPort,
+  webPages,
+  lastSeenAt,
   suggestedBridgeDeviceId,
   devices,
   devicesError,
   onRetryDevices,
+  moreAgents,
   onAnnounce,
   onOpenSettings,
 }: {
@@ -37,22 +42,29 @@ export function NetworkDeviceHeader({
   timezone: string;
   nicVendor: string | null;
   displayName: string;
+  siteId: string | null;
   siteName: string | null;
   typeMeta?: (typeof typeConfig)[keyof typeof typeConfig];
   typeLabel: string;
   approvalMeta?: (typeof approvalStatusConfig)[keyof typeof approvalStatusConfig];
   approvalLabel: string;
   TypeIcon: LucideIcon;
-  defaultWebPort?: { port: number; service?: string };
+  webPages: WebPages;
+  lastSeenAt: string | null;
   suggestedBridgeDeviceId: string | null;
   devices: DeviceOption[];
   devicesError: boolean;
   onRetryDevices: () => void;
+  moreAgents?: MoreAgents | null;
   onAnnounce: (message: string) => void;
   onOpenSettings: () => void;
 }) {
   const { t } = useTranslation('devices');
   const reach = formatReachability(reachability, t as TFn, timezone);
+  const proxy = {
+    assetId: asset.id, assetIp: asset.ip, lastSeenAt, timezone,
+    suggestedBridgeDeviceId, devices, devicesError, onRetryDevices, moreAgents, onAnnounce,
+  };
   const TONE_CLASSES: Record<ReachabilityTone, string> = {
     success: 'bg-success/15 text-success border-success/30',
     destructive: 'bg-destructive/15 text-destructive border-destructive/30',
@@ -100,9 +112,9 @@ export function NetworkDeviceHeader({
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               {[
                 siteName ? (
-                  <span key="site" className="flex items-center gap-1" data-testid="network-detail-site">
+                  <span key="site" className="flex min-w-0 max-w-full items-center gap-1" data-testid="network-detail-site">
                     <MapPin aria-hidden="true" className="h-3.5 w-3.5" />
-                    {siteName}
+                    <EntityLink kind="site" id={siteId ?? ''} name={siteName} tone="muted" />
                   </span>
                 ) : null,
                 <span key="ip" className="font-mono">{asset.ip}</span>,
@@ -136,19 +148,17 @@ export function NetworkDeviceHeader({
         {/* The device page owns this asset now (spec §10, D7): Settings is the
             one way in, and the old "Manage in Discovery" hand-off is gone —
             Discovery links HERE, not the other way round. */}
-        <div className="flex items-center gap-2">
-          <ProxyConnectPopover
-            variant="header"
-            assetId={asset.id}
-            assetIp={asset.ip}
-            port={defaultWebPort?.port ?? 443}
-            service={defaultWebPort?.service}
-            suggestedBridgeDeviceId={suggestedBridgeDeviceId}
-            devices={devices}
-            devicesError={devicesError}
-            onRetryDevices={onRetryDevices}
-            onAnnounce={onAnnounce}
-          />
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {/* Draws nothing without a page; mounted all the same, so that a refresh cannot take an open panel away. */}
+          <ProxyConnectPopover variant="header" pages={webPages.pages} {...proxy} />
+          {webPages.state !== 'found' && (
+            <p className="text-sm text-muted-foreground" data-testid="network-detail-no-web-page">
+              {webPages.state === 'none'
+                ? t('networkDeviceDetailPage.webPages.none')
+                : t('networkDeviceDetailPage.webPages.unchecked')}
+            </p>
+          )}
+          <ProxyConnectPopover variant="other" {...proxy} />
           <button
             type="button"
             data-testid="network-detail-settings"

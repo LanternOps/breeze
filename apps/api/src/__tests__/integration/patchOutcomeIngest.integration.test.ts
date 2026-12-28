@@ -216,6 +216,24 @@ describe('patch outcome ingestion (#14129 W2a Task 3)', () => {
     expect(rows.find((r) => r.kind === 'verify' && r.packageId === '7zip.7zip')).toMatchObject({ toVersion: '24.09' });
   });
 
+  runDb('verify: an install is settled once per package; a later check that settles it again stores only its own row', async () => {
+    const ctx = await seed();
+    const zoom = ref('Zoom.Zoom');
+    const install = await insertCommand(ctx.deviceId, 'install_patches', { patches: [zoom], outcomeVerification: 1 });
+    const check = async (actedVersion: string) => {
+      const verify = await insertCommand(ctx.deviceId, 'verify_packages', {
+        outcomeVerification: 1, packages: [{ provider: 'winget', packageId: 'Zoom.Zoom' }],
+      });
+      const stored = await ingest(ctx, verify, JSON.stringify({ outcomeVerification: 1, results: [
+        { provider: 'winget', packageId: 'Zoom.Zoom', state: 'absent', installedVersion: '', availableVersion: '',
+          settled: { commandId: install.id, ...installEntry(zoom, { outcome: 'missing', toVersion: '', actedVersion }) } },
+      ] }));
+      return stored.map((s) => [s.kind, s.actedVersion]);
+    };
+    expect(await check('6.4.1')).toEqual([['verify', null], ['install', '6.4.1']]);
+    expect(await check('7.0.0')).toEqual([['verify', null]]);
+  });
+
   runDb('verify: a settled block naming an install that did not name the package is dropped', async () => {
     const ctx = await seed();
     const install = await insertCommand(ctx.deviceId, 'install_patches', { patches: [ref('7zip.7zip')], outcomeVerification: 1 });

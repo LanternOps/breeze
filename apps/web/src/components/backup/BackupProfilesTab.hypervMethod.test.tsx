@@ -7,6 +7,9 @@ import { resetHypervCheckpointAvailabilityCache } from '../../hooks/useHypervChe
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

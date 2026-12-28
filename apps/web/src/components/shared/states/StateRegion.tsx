@@ -14,13 +14,14 @@ export const useStateRegion = (): StateRegionApi | null => useContext(StateRegio
 
 const RETRY = '[data-state-retry]';
 const LOADING = '[data-state-loading]';
-const HEADING = 'h1, h2, h3, h4, h5, h6, [data-state-title]';
+// Not a heading that only stands in for a record's title.
+const HEADING = 'h1:not([data-stand-in-heading]), h2, h3, h4, h5, h6, [data-state-title]';
 
 /**
  * Sets what `el` lacks until it loses focus: a click beside a control never
  * lands on it, and the region is no extra group around the content.
  */
-function borrow(el: HTMLElement, attributes: Record<string, string>): void {
+export function borrow(el: HTMLElement, attributes: Record<string, string>): void {
   const added = Object.keys(attributes).filter((name) => !el.hasAttribute(name));
   if (added.length === 0) return;
   for (const name of added) el.setAttribute(name, attributes[name]!);

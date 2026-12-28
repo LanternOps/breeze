@@ -17,25 +17,101 @@
       "receivedAnInvalidResponseFromTheServer": "Ricevuta una risposta non valida dal server.",
       "breezeDefaults": "Valori predefiniti Breeze",
       "howDevicesBehaveOutOfTheBox": "Come si comportano i dispositivi appena pronti all'uso senza un criterio di configurazione assegnato. Questi valori sono di sola lettura: crea un criterio per sovrascriverli.",
+      "searchFeatures": "Cerca funzionalità",
+      "features": "funzionalità",
       "createOverridePolicy": "Crea criterio di override",
       "activeDefault": "Predefinito attivo",
-      "notEnforced": "Non applicato"
+      "offByDefault": "Disattivato per impostazione predefinita",
+      "notEnforced": "Non applicato",
+      "on": "attivato",
+      "off": "disattivato",
+      "settingLine": "{{setting}}: {{value}}",
+      "items_one": "{{count}} elemento",
+      "items_other": "{{count}} elementi",
+      "settings": {
+        "webrtcDesktop": "Desktop WebRTC",
+        "vncRelay": "Inoltro VNC",
+        "remoteTools": "Strumenti remoti",
+        "clipboardHostToViewer": "Appunti dal dispositivo al tecnico",
+        "clipboardViewerToHost": "Appunti dal tecnico al dispositivo",
+        "enableProxy": "Proxy di rete",
+        "defaultAllowedPorts": "Porte consentite",
+        "autoEnableProxy": "Attiva il proxy automaticamente",
+        "maxConcurrentTunnels": "Tunnel simultanei",
+        "idleTimeoutMinutes": "Timeout di inattività (minuti)",
+        "maxSessionDurationHours": "Sessione più lunga (ore)",
+        "uacInterceptionEnabled": "Acquisizione delle elevazioni UAC",
+        "enabled": "Raccolta",
+        "pollIntervalMinutes": "Intervallo (minuti)",
+        "diskHealthIntervalMinutes": "Intervallo dello stato dei dischi (minuti)",
+        "enforceNtp": "Applicazione di NTP",
+        "ntpServers": "Server NTP",
+        "timezone_expected": "Fuso orario previsto",
+        "timezone_pinnedTimezone": "Fuso orario fisso",
+        "timezone_autoFix": "Correggi il fuso orario automaticamente",
+        "dockerEnabled": "Elenca i container Docker",
+        "podmanEnabled": "Elenca i container Podman",
+        "hypervEnabled": "Elenca le macchine Hyper-V",
+        "proxmoxEnabled": "Elenca le macchine Proxmox",
+        "intervalMinutes": "Intervallo (minuti)"
+      },
+      "settingValues": {
+        "timezone_expected_site": "quello del sito"
+      },
+      "behaviors": {
+        "remote_access": "Desktop remoto, VNC e strumenti remoti sono ATTIVI per impostazione predefinita; si applicano limiti di sessione.",
+        "pam": "L’acquisizione delle elevazioni UAC è DISATTIVATA per impostazione predefinita (si attiva con un criterio).",
+        "hardware_monitoring": "La raccolta hardware è ATTIVA per impostazione predefinita: RAID ogni 10 minuti e stato dei dischi ogni 60 minuti.",
+        "time_sync": "L’applicazione di NTP e la correzione automatica del fuso orario sono DISATTIVATE per impostazione predefinita; il fuso orario previsto è quello del sito.",
+        "workload_inventory": "L’elenco dei carichi di lavoro è DISATTIVATO per impostazione predefinita: i runtime di container e macchine virtuali vengono rilevati, ma i loro carichi non sono elencati finché un criterio non lo attiva.",
+        "patch": "Non applicato: nessuna distribuzione di patch viene creata dai criteri.",
+        "backup": "Non applicato: nessun backup è pianificato.",
+        "security": "Non applicato: nessuna impostazione di sicurezza viene applicata.",
+        "maintenance": "Non applicato: non vale alcuna finestra di manutenzione.",
+        "compliance": "Non applicato: non viene eseguito alcun controllo di conformità.",
+        "automation": "Non applicato: non viene eseguita alcuna automazione.",
+        "event_log": "Non applicato: non vale alcuna regolazione della raccolta dei registri eventi.",
+        "software_policy": "Non applicato: non vale alcuna regola per consentire o bloccare software.",
+        "sensitive_data": "Non applicato: non viene eseguita alcuna scansione di dati sensibili.",
+        "peripheral_control": "Non applicato: le periferiche non hanno restrizioni.",
+        "warranty": "Non applicato: non vale alcun avviso di garanzia.",
+        "helper": "Non applicato: Breeze Assist usa i propri valori predefiniti integrati.",
+        "onedrive_helper": "Non applicato: non vale alcuna configurazione di OneDrive Helper.",
+        "vulnerability": "Non applicato: la correlazione delle vulnerabilità non viene eseguita per questi dispositivi.",
+        "device_lifecycle": "Non applicato: i dispositivi rimossi vengono conservati finché non vengono eliminati manualmente.",
+        "monitors": "Non applicato: nessun monitor viene valutato per questi dispositivi.",
+        "system_protection": "Non applicato: le installazioni di patch tentano comunque di creare un punto di ripristino di Windows; script e installazioni di software no.",
+        "containment": "Non applicato: l’isolamento usa i valori fissi: durata di 72 ore, inoltro remoto attivo, nessuna autorizzazione aggiuntiva, nessun dispositivo di uomo morto.",
+        "security_agents": "Non applicato: nessun agente di sicurezza di terze parti viene installato dai criteri.",
+        "wake_on_lan": "Non applicato: il pulsante di riattivazione appare su ogni dispositivo offline; Breeze non controlla né modifica le impostazioni WOL.",
+        "oem_updates": "Non applicato: nessun aggiornamento del produttore (Dell, Surface, HP, Lenovo) è pianificato per questi dispositivi."
+      }
     },
     "complianceStatusTab": {
       "failedToLoadComplianceStatus": "Impossibile caricare lo stato di conformità",
       "loadingComplianceStatus": "Caricamento stato di conformità...",
       "complianceStatus": "Stato di conformità",
       "perDeviceEvaluationOfThisPolicyS": "Valutazione per dispositivo delle regole di conformità di questo criterio (rivalutata automaticamente).",
+      "coverageNote": "I numeri sono gli ultimi risultati delle regole attuali del criterio. Un dispositivo a cui il criterio non si applica più conserva qui il suo ultimo risultato.",
+      "coverageMspOwnRules": "Questo criterio è gestito dall'MSP: i numeri comprendono i dispositivi che può vedere qui. Contano anche i dispositivi dei criteri che ereditano queste regole.",
+      "coverageMspInheritedRules": "Questo criterio è gestito dall'MSP: i numeri comprendono i dispositivi che può vedere qui. Le regole sono ereditate: contano anche i dispositivi del criterio padre e degli altri criteri che le ereditano.",
+      "noRulesTitle": "Questo criterio non ha regole di conformità",
+      "noRulesDescription": "Aggiunga regole nella funzione Conformità di questo criterio. I risultati appariranno qui.",
+      "notEvaluatedTitle": "Ancora nessuna valutazione",
+      "notEvaluatedDescription": "Assegni questo criterio a dei dispositivi se non si applica ancora a nessuno. I risultati appaiono qui dopo la loro prossima valutazione.",
+      "noneHereTitle": "Nessun risultato per i dispositivi che può vedere qui",
+      "noneHereDescription": "Assegni loro questo criterio se non si applica ancora. I risultati appaiono qui dopo la loro prossima valutazione.",
+      "statuses": {
+        "compliant": "Conforme",
+        "non_compliant": "Non conforme",
+        "pending": "In sospeso",
+        "error": "Errore"
+      },
       "total": "Totale",
-      "compliant": "Conforme",
-      "nonCompliant": "Non conforme",
       "check": "Controllo",
       "lastChecked": "Ultimo controllo",
-      "noComplianceResultsYetAssignThisPolicy": "Non ci sono ancora risultati di conformità. Assegna questo criterio ai dispositivi e aggiungi regole di conformità; lo stato apparirà dopo la prossima valutazione.",
-      "summary": "L'elenco mostra i primi {{shown}} di {{total}} risultati. I numeri comprendono tutti i risultati.",
       "notCollectedProbeLimit": "Non raccolto (limite di rilevamenti)",
-      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio.",
-      "notAvailableForMspManagedPolicy": "Lo stato di conformità non è disponibile qui per un criterio gestito dall'MSP. Per vedere i risultati di un dispositivo per questo criterio, apra la scheda Conformità del dispositivo."
+      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviato",
@@ -43,7 +119,6 @@
       "failedToFetchFeatures": "Impossibile recuperare le funzionalità",
       "failedToUpdatePolicy": "Impossibile aggiornare il criterio",
       "complianceStatus": "Stato conformità",
-      "loadingPolicy": "Caricamento criterio...",
       "backToList": "Torna all'elenco",
       "configurationPolicies": "Criteri di configurazione",
       "policyDetails": "Dettagli criterio",
@@ -79,20 +154,25 @@
       "allStatus": "Tutti gli stati",
       "archived2": "Archiviata",
       "features": "Funzionalità",
-      "noPoliciesFoundTryAdjustingYourSearch": "Nessun criterio trovato. Prova a modificare la ricerca.",
       "noPoliciesYet": "Nessun criterio di configurazione per ora. Creane uno, poi scegli dove si applica.",
-      "page": "Pagina",
-      "of2": "di",
-      "itsOwningOrganization": "la sua organizzazione di appartenenza",
+      "noPolicyAppliesToOrg": "Nessun criterio si applica a {{organization}}",
+      "noPolicyAppliesToThisOrg": "Nessun criterio si applica a questa organizzazione",
+      "noPolicyAppliesHint": "I criteri di altre organizzazioni e i criteri del tuo MSP che si applicano solo ad altre organizzazioni non sono in questo elenco.",
+      "showAllPolicies": "Mostra tutti i criteri",
       "rangeSummary": "{{from}}-{{to}} di {{total}} criteri",
+      "deviceCountsFailed": "Impossibile leggere il numero di dispositivi per criterio.",
       "organizationFilterLabel": "Organizzazione",
       "allOrganizations": "Tutte le organizzazioni",
       "notAppliedFilterLabel": "Non applicato",
       "inheritsBadge": "Eredita",
       "statusFilterLabel": "Stato",
       "appliesToHeader": "Si applica a",
-      "managedByOrganization": "Gestito da {{organization}}",
+      "managedByHeader": "Gestito da",
+      "managedByYourMsp": "Il tuo MSP",
       "notAppliedChip": "Non applicato",
+      "moreActionsFor": "Altre azioni per {{name}}",
+      "openToActivate": "Apri per attivare",
+      "openToActivateHint": "Non si applica ancora da nessuna parte. Scegliere dove nella sua pagina, quindi attivarlo.",
       "inUseChip_one": "In uso tramite {{count}} criterio",
       "inUseChip_other": "In uso tramite {{count}} criteri"
     },
@@ -101,17 +181,12 @@
       "failedToDeletePolicy": "Impossibile eliminare il criterio",
       "orgFilterForbidden": "Non puoi usare questa organizzazione come filtro. Scegli un'altra organizzazione.",
       "loadingConfigurationPolicies": "Caricamento criteri di configurazione...",
-      "tryAgain": "Riprova",
       "configurationPolicies": "Criteri di configurazione",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Raggruppa le impostazioni delle funzionalità in criteri riutilizzabili e assegnali nella gerarchia.",
       "breezeDefaults": "Predefiniti Breeze",
       "newPolicy": "Nuovo criterio",
       "totalPolicies": "Criteri totali",
       "deletePolicy": "Elimina criterio",
-      "areYouSureYouWantToDelete": "Vuoi davvero eliminare",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Verranno rimossi anche tutti i collegamenti alle funzionalità e le assegnazioni. Questa azione non può essere annullata.",
-      "delete": "delete",
-      "deleting": "Eliminazione...",
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
     "featureTabs": {
@@ -128,11 +203,7 @@
         "executeCommand": "Esegui comando",
         "deploySoftware": "Distribuisci software",
         "stop": "Interrompi",
-        "haltExecutionOnFirstFailure": "Interrompi l'esecuzione al primo errore.",
         "continue": "Continua",
-        "skipFailedStepAndContinue": "Ignora il passaggio non riuscito e continua.",
-        "notify": "Notifica",
-        "continueAndSendANotification": "Continua e invia una notifica.",
         "every5Min": "Ogni 5 min",
         "everyHour": "Ogni ora",
         "every6Hours": "Ogni 6 ore",
@@ -177,6 +248,9 @@
         "actionsRequired": "Aggiungi almeno un'azione.",
         "onFailure": "In caso di errore",
         "untitledAutomation": "Automazione senza titolo",
+        "newAutomationName": "Automazione {{number}}",
+        "noSchedule": "Nessuna pianificazione",
+        "noEvent": "Nessun evento",
         "schedule2": "schedule",
         "event2": "event",
         "runScript2": "run_script",
@@ -207,7 +281,7 @@
         "unknownTriggerType": "Questa automazione ha un tipo di trigger che questa versione non riconosce (\"{{type}}\"). Viene mantenuto così com'è salvato; aggiungi un trigger per sostituirlo.",
         "removeLastConfirm": "Rimuovi trigger",
         "quietPeriod": "Periodo di quiete (minuti)",
-        "quietPeriodHelp": "Minuti di attesa dopo un’esecuzione su un dispositivo prima che un trigger possa avviare di nuovo qui questa automazione. 0 lo disattiva.",
+        "quietPeriodHelp": "Un dispositivo esegue questa automazione al massimo una volta in questo numero di minuti, contati dall’orario pianificato o dall’evento. 0: ogni trigger avvia un’esecuzione.",
         "errTriggerLimit": "Un’automazione può avere fino a {{max}} trigger.",
         "errScheduleLimit": "Un’automazione può avere fino a {{max}} trigger di pianificazione.",
         "errCron": "Inserisci un’espressione cron a cinque campi, ad esempio 0 */6 * * *.",
@@ -216,7 +290,14 @@
         "errEventDuplicate": "Ogni evento può essere usato da un solo trigger.",
         "errEventUnsupported": "Questo evento non è più disponibile. Scegli un altro evento.",
         "errTriggerInvalid": "Questo trigger non è valido.",
-        "errQuietPeriod": "Inserisci un numero intero di minuti da {{min}} a {{max}}."
+        "errQuietPeriod": "Inserisci un numero intero di minuti da {{min}} a {{max}}.",
+        "stopHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo.",
+        "continueHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti vengono comunque eseguiti su quel dispositivo.",
+        "stopAndNotify": "Interrompi e notifica",
+        "stopAndNotifyHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo e vengono avvisati i canali dei passaggi «Invia notifica» di questa automazione. Senza un passaggio di questo tipo, nessuno viene avvisato.",
+        "failedStepMeaning": "Conta come non riuscito solo un passaggio che non può essere avviato o inviato; un passaggio saltato per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un passaggio fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno.",
+        "quietPeriodSkipsRuns": "Tra due esecuzioni della pianificazione possono esserci solo {{distance}}. Un dispositivo salta ogni esecuzione che arriva prima della fine del periodo di quiete.",
+        "quietPeriodSetZero": "Imposta il periodo di quiete a 0"
       },
       "backupTab": {
         "daily": "Giornaliero",
@@ -538,6 +619,22 @@
             "inconclusive": "Impossibile contattare il provider di archiviazione per verificare la chiave precedente. Riprova più tardi.",
             "refusedForListing": "La chiave precedente è stata rifiutata per l’elenco, ma potrebbe funzionare ancora per i caricamenti. Disattivala presso il tuo provider di archiviazione, poi verifica di nuovo, oppure conferma di averla disattivata."
           }
+        },
+        "lockDestinationsReading": "Lettura delle destinazioni di backup in corso. Fino ad allora non è noto se il provider supporta il blocco scelto.",
+        "lockDestinationsUnread": "Non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "lockDestinationsDenied": "Non hai l’autorizzazione a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "providerLockOnceRead": "Si saprà se il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
+        "destinationsNotReadNotSaved": "Le destinazioni di backup non erano ancora lette al momento del salvataggio, quindi la destinazione e il blocco scelti non sono stati verificati. Salva di nuovo quando sono state lette.",
+        "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato.",
+        "lastTestFailed": "Ultimo test non riuscito",
+        "testReason": {
+          "host_not_found": "Il nome del server dell'endpoint di archiviazione non è stato trovato. Controlla che sia scritto correttamente.",
+          "refused": "Il server di archiviazione ha rifiutato la connessione. Controlla l'endpoint e la porta.",
+          "unreachable": "Impossibile raggiungere il server di archiviazione.",
+          "timeout": "Il server di archiviazione non ha risposto in tempo.",
+          "certificate": "Impossibile verificare il certificato del server di archiviazione.",
+          "access_denied": "L'archiviazione ha rifiutato la chiave di accesso. Controlla la chiave, il segreto e i diritti sul bucket.",
+          "bucket_not_found": "Bucket non trovato. Controlla il nome e la regione."
         }
       },
       "complianceTab": {
@@ -555,13 +652,11 @@
         "automaticallyRemediateNonCompliance": "Correggi automaticamente la non conformità.",
         "exact": "= (esatto)",
         "minimum": ">= (minimo)",
-        "above": "> (superiore)",
         "maximum": "<= (massimo)",
         "complianceRuleSets": "Set di regole di conformità",
         "addComplianceRule": "Aggiungi regola di conformità",
         "noComplianceRuleSetsConfiguredYet": "Nessun set di regole di conformità ancora configurato.",
         "addComplianceRule2": "Aggiungi regola di conformità",
-        "rule": "regola",
         "ruleSetName": "Nome set di regole",
         "eGRequiredSecuritySoftware": "ad es. Software di sicurezza obbligatorio",
         "complianceRules": "Regole di conformità",
@@ -598,7 +693,6 @@
         "checkIntervalMinutes": "Intervallo di controllo (minuti)",
         "untitledRuleSet": "Set di regole senza titolo",
         "duplicateRuleSetName": "Più di un set di regole si chiama \"{{name}}\". Assegna a ogni set di regole un nome diverso.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -608,7 +702,15 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "none",
-        "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto."
+        "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto.",
+        "anyVersion": "Qualsiasi versione",
+        "ruleValueRequired": "Inserisci un valore. Senza, questa regola fallisce su ogni dispositivo.",
+        "ruleVersionRequired": "Inserisci una versione o scegli «Qualsiasi versione».",
+        "ruleNumberRequired": "Inserisci un numero. Senza, questa regola fallisce su ogni dispositivo.",
+        "rulesIncomplete": "A una regola di «{{name}}» manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati.",
+        "ruleSetIncomplete": "Incompleto",
+        "ruleCount_one": "{{count}} regola",
+        "ruleCount_other": "{{count}} regole"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Elimina definitivamente i dispositivi rimossi",
@@ -641,6 +743,7 @@
         "rateLimitPerHour": "Limite di frequenza orario",
         "aPISidePerDeviceRateLimitEvents": "Limite di frequenza lato API per dispositivo (eventi/ora).",
         "collectCategories": "Categorie da raccogliere",
+        "lastCategoryKept": "Almeno una categoria deve rimanere selezionata.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -748,11 +851,23 @@
         "brandingErrorColor": "Usa un colore nel formato #RRGGBB, ad esempio #1A3C8F.",
         "brandingErrorContrast": "Questo colore è difficile da leggere sullo sfondo di Assist. Scegli un colore più scuro o più chiaro."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Interroga gli strumenti RAID installati e le fonti sullo stato dei dischi. La raccolta è attivata per impostazione predefinita. Aggiungere separatamente i monitor hardware per ricevere avvisi.",
+        "enable": "Attiva la raccolta hardware",
+        "raidInterval": "Intervallo RAID (minuti, 5–60)",
+        "diskInterval": "Intervallo dello stato dei dischi (minuti, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Cerca...",
+        "select": "Seleziona...",
         "noneAvailable": "Nessuno disponibile",
         "noMatches": "Nessuna corrispondenza",
-        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})"
+        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})",
+        "partial": "Qui ci sono i primi {{shown}} di {{total}}. La ricerca riguarda solo questi.",
+        "shownOfAll": "Mostra {{shown}} di {{total}}. Digita per cercare tra tutti.",
+        "shownOfMatches": "Mostra {{shown}} di {{total}} corrispondenze.",
+        "listMoved": "L’elenco è cambiato durante la lettura. Alcune voci potrebbero mancare.",
+        "showMore": "Mostra altri"
       },
       "maintenanceTab": {
         "once": "Una volta",
@@ -805,8 +920,10 @@
         "noMonitorsAttached": "Nessun monitor ancora collegato a questa policy.",
         "inherited": "Ereditato",
         "overrideValue": "Valore di override",
+        "overrideIgnored": "Questo tipo di monitor non usa un valore di sostituzione. Svuotare il campo per rimuoverlo.",
         "overridesLabel": "Override:",
         "failedToLoadMonitors": "Impossibile caricare i monitor",
+        "monitorsUnread": "Impossibile caricare i monitor tra cui scegliere.",
         "createMonitor": "Crea monitor",
         "helpText": "Le definizioni dei monitor si trovano in Avvisi > Monitor. Questa scheda sceglie quali monitor si applicano a questa policy e permette di sostituire il valore di un monitor.",
         "notAttachable": "Questo monitor non può essere associato a questa policy. Le policy del partner possono usare solo monitor validi per tutto il partner.",
@@ -825,6 +942,45 @@
         },
         "ignoredInherited_one": "{{count}} monitor ereditato viene ignorato durante la sostituzione:",
         "ignoredInherited_other": "{{count}} monitor ereditati vengono ignorati durante la sostituzione:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Configurazione automatica dell’account",
+        "silentDescription": "Collega automaticamente l’utente a OneDrive con la sua identità Windows (Entra), senza richieste.",
+        "filesOnDemandTitle": "File su richiesta",
+        "filesOnDemandDescription": "Mantiene i file solo online finché non vengono aperti, risparmiando spazio sul disco locale.",
+        "kfmTitle": "Spostamento delle cartelle note (KFM)",
+        "kfmDescription": "Reindirizza Desktop, Documenti e Immagini in OneDrive senza richieste.",
+        "redirectedFolders": "Cartelle reindirizzate",
+        "folders": {
+          "Desktop": "Desktop",
+          "Documents": "Documenti",
+          "Pictures": "Immagini"
+        },
+        "blockOptOut": "Impedisci l’annullamento",
+        "blockOptOutDescription": "Impedisce agli utenti di spostare di nuovo le cartelle note fuori da OneDrive.",
+        "tenantLabel": "ID di associazione del tenant",
+        "tenantPlaceholder": "GUID del tenant (facoltativo, limita KFM al proprio tenant)",
+        "tenantHint": "Limita KFM agli account di questo tenant. Lasciare vuoto per consentirli tutti.",
+        "restartTitle": "Riavvia OneDrive dopo una modifica",
+        "restartDescription": "Riavvia il client OneDrive dopo le modifiche al criterio, in modo che abbiano effetto subito.",
+        "libraries": "Raccolte di SharePoint",
+        "librariesDescription": "Monta automaticamente queste raccolte documenti per gli utenti interessati.",
+        "addLibrary": "Aggiungi raccolta",
+        "noLibraries": "Nessuna raccolta associata.",
+        "removeLibrary": "Rimuovi raccolta",
+        "targeting": "Destinatari",
+        "targetingModes": {
+          "everyone": "Tutti",
+          "graph_group": "Gruppo Entra (Graph)",
+          "local_ad_group": "Gruppo locale o AD"
+        },
+        "groupId": "ID gruppo",
+        "groupIdPlaceholder": "ID oggetto del gruppo Entra",
+        "groupName": "Nome del gruppo",
+        "localGroupPlaceholder": "Nome del gruppo locale o AD",
+        "entraGroupPlaceholder": "Nome visualizzato del gruppo Entra",
+        "graphGroupRequired": "Un gruppo Graph richiede un ID o un nome di gruppo.",
+        "localGroupRequired": "Un gruppo locale o AD richiede un nome di gruppo."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Acquisisci prompt di elevazione UAC di Windows",
@@ -941,7 +1097,8 @@
         "rebootPreviewPostponeUntil": "Rinvia alle {{time}}",
         "rebootPreviewDeadline": "Posticipare non sposta mai il riavvio oltre le {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto."
+        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto.",
+        "updateRingsDenied": "Non hai accesso agli anelli di aggiornamento. Li gestisce il tuo fornitore di servizi."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Collega criterio periferiche",
@@ -954,9 +1111,12 @@
         "loadingPolicies": "Caricamento criteri...",
         "noExistingPoliciesFound": "Nessun criterio esistente trovato.",
         "selectAPolicy": "Seleziona un criterio...",
+        "chooseFirst": "Scegliere prima un criterio da collegare.",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
-        "currentChoiceKept": "La scelta attuale viene mantenuta."
+        "otherOrg": "altra organizzazione",
+        "currentChoiceKept": "La scelta attuale viene mantenuta.",
+        "partial": "Mostra {{shown}} criteri su {{total}}. Gli altri non possono essere scelti qui."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -968,9 +1128,11 @@
         "chooseAScriptToRunWhenThis": "Scegli uno script da eseguire quando questa regola non supera la conformità",
         "searchScripts": "Cerca script...",
         "allCategories": "Tutte le categorie",
-        "scriptSAvailable": "script disponibili",
         "noScriptsAvailable": "Nessuno script disponibile",
-        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca"
+        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca",
+        "partial": "Mostra i primi {{shown}} script. Gli altri non possono essere scelti qui.",
+        "scriptsAvailable_one": "{{count}} script disponibile",
+        "scriptsAvailable_other": "{{count}} script disponibili"
       },
       "remoteAccessTab": {
         "desktopAccess": "Accesso desktop",
@@ -1054,7 +1216,7 @@
         "dayOfWeek": "Giorno della settimana",
         "exclusions": "Esclusioni",
         "skipTrustedLocationsDuringScans": "Ignora le posizioni attendibili durante le scansioni.",
-        "addPathOrProcess": "Aggiungi percorso o processo",
+        "addPath": "Aggiungi il percorso di un file o di una cartella",
         "autoQuarantine": "Quarantena automatica",
         "moveThreatsToQuarantineImmediately": "Sposta immediatamente le minacce in quarantena.",
         "autoQuarantineReapproval": "La quarantena automatica è in pausa: le scansioni eseguono solo il rilevamento finché un utente con l'autorizzazione devices:execute non salva di nuovo queste impostazioni.",
@@ -1104,6 +1266,7 @@
         "financial": "Finanziari",
         "bankAccountsRoutingNumbers": "Conti bancari, codici di routing",
         "detectionClasses": "Classi di rilevamento",
+        "lastClassKept": "Almeno una classe di rilevamento deve rimanere selezionata.",
         "selectWhichTypesOfSensitiveDataTo": "Seleziona i tipi di dati sensibili da cercare.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1200,6 +1363,7 @@
           "chipAll": "Tutti ({{count}})",
           "loading": "Caricamento dello stato dei dispositivi...",
           "loadFailed": "Impossibile caricare lo stato dei dispositivi.",
+          "loadStale": "Impossibile rileggere lo stato dei dispositivi. Le righe qui sotto potrebbero non essere aggiornate.",
           "empty": "Nessun dispositivo di questa policy corrisponde.",
           "noAttempts": "Nessun tentativo di riattivazione",
           "flagged": "Segnalato: {{count}} timeout consecutivi",
@@ -1372,7 +1536,7 @@
         "gateClosedRefusal": "Una delle categorie di aggiornamento selezionate non è ancora disponibile, quindi la policy non è stata salvata. Rimuovila e salva di nuovo.",
         "invalid": "Controlla la pianificazione: la finestra va da 1 a 8 ore intere, il recupero da 0 a 14 notti e l’ora di inizio è nel formato HH:MM.",
         "storedInvalid": "Le impostazioni salvate di questo criterio non sono valide, quindi gli aggiornamenti dei produttori sono disattivati sui dispositivi interessati. Controlla le impostazioni qui sotto e salva per correggerle.",
-        "gatesError": "Impossibile caricare quali categorie di aggiornamento sono disponibili, quindi il salvataggio è disattivato. Ricarica la pagina per riprovare.",
+        "gatesError": "Impossibile caricare quali categorie di aggiornamento sono disponibili, quindi il salvataggio è disattivato.",
         "stillGated": "Nessuna categoria di aggiornamento è ancora disponibile, quindi per ora questa policy non installa nulla. Le categorie si aprono qui man mano che ogni produttore completa la validazione.",
         "armingNotice": "Breeze esegue lo strumento firmato del produttore e non ospita mai file del produttore. Un dispositivo che non ha ripreso a comunicare dopo un aggiornamento del BIOS genera un avviso."
       },
@@ -1429,65 +1593,96 @@
       "duplicate": {
         "title": "I dispositivi di questa policy genereranno avvisi doppi",
         "body": "Queste condizioni esistono sia come monitor collegato sia come regola o controllo legacy: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Scelta salvata, non in questo elenco",
+        "open": "Apri {{name}}",
+        "notInFirst": "Scelta salvata {{id}}, non tra i primi {{shown}}",
+        "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
+      },
+      "removedDone": "Rimosso da questo criterio",
+      "resetToParentDone": "Ripristinato: valgono di nuovo le impostazioni del criterio padre",
+      "linkedPolicyFailed": "Impossibile caricare il criterio collegato.",
+      "numberInput": {
+        "corrected": "{{typed}} è stato cambiato in {{to}}. Valori ammessi: numeri interi da {{min}} a {{max}}."
       }
     },
     "featureNames": {
       "patch": {
-        "label": "Patch"
+        "label": "Patch",
+        "description": "Impostazioni di gestione delle patch"
       },
       "monitors": {
-        "label": "Monitor"
+        "label": "Monitor",
+        "description": "Monitor di questo criterio: condizione, risposta, recapito ed escalation in un solo oggetto"
       },
       "backup": {
-        "label": "Backup"
+        "label": "Backup",
+        "description": "Pianificazione e conservazione dei backup"
       },
       "security": {
-        "label": "Sicurezza"
+        "label": "Sicurezza",
+        "description": "Impostazioni di sicurezza"
       },
       "maintenance": {
-        "label": "Manutenzione"
+        "label": "Manutenzione",
+        "description": "Impostazioni della finestra di manutenzione"
       },
       "compliance": {
-        "label": "Conformità"
+        "label": "Conformità",
+        "description": "Regole di conformità e loro applicazione"
       },
       "automation": {
-        "label": "Automazioni"
+        "label": "Automazioni",
+        "description": "Attività e risposte automatizzate"
       },
       "event_log": {
-        "label": "Registri eventi"
+        "label": "Registri eventi",
+        "description": "Raccolta e conservazione dei registri eventi"
       },
       "software_policy": {
-        "label": "Criterio software"
+        "label": "Criterio software",
+        "description": "Regole per il software consentito e bloccato"
       },
       "sensitive_data": {
-        "label": "Individuazione dati"
+        "label": "Individuazione dati",
+        "description": "Ricerca di dati sensibili"
       },
       "peripheral_control": {
-        "label": "Controllo periferiche"
+        "label": "Controllo periferiche",
+        "description": "Criteri per dispositivi USB, Bluetooth e Thunderbolt"
       },
       "warranty": {
-        "label": "Garanzia"
+        "label": "Garanzia",
+        "description": "Soglie di avviso per la scadenza della garanzia"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Applicazione Breeze Assist nell’area di notifica dell’utente"
       },
       "remote_access": {
-        "label": "Accesso remoto"
+        "label": "Accesso remoto",
+        "description": "Desktop remoto, tunnel proxy e limiti di sessione"
       },
       "pam": {
-        "label": "Accesso privilegiato"
+        "label": "Accesso privilegiato",
+        "description": "Acquisizione delle richieste di elevazione UAC di Windows (PAM)"
       },
       "vulnerability": {
-        "label": "Scansione delle vulnerabilità"
+        "label": "Scansione delle vulnerabilità",
+        "description": "Correlazione CVE per dispositivo (rilevamento delle vulnerabilità)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Accesso silenzioso a OneDrive, File su richiesta e spostamento delle cartelle note obbligatori, raccolte SharePoint montate per ogni utente."
       },
       "device_lifecycle": {
-        "label": "Ciclo di vita dei dispositivi"
+        "label": "Ciclo di vita dei dispositivi",
+        "description": "Elimina definitivamente i dispositivi rimossi dopo un periodo di conservazione"
       },
       "hardware_monitoring": {
-        "label": "Monitoraggio hardware"
+        "label": "Monitoraggio hardware",
+        "description": "Intervalli di raccolta dello stato di RAID e dischi"
       }
     },
     "levelNames": {
@@ -1600,6 +1795,7 @@
       "loading": "Caricamento…",
       "loadFailed": "Impossibile caricare le destinazioni",
       "noResults": "Nessuna corrispondenza",
+      "moreExist": "Sono elencati solo i primi {{shown}}. Eseguire una ricerca per trovare gli altri.",
       "alreadyListed": "Già in elenco",
       "changeOrganization": "Cambia organizzazione",
       "chooseOrganizationFirst": "Scegli prima l’organizzazione.",
@@ -1706,6 +1902,7 @@
       "restoreAction": "Ripristina",
       "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
+      "deactivateNamedTitle": "Disattivare “{{name}}”?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
       "deactivateImpactNoneVisible": "Non si applica direttamente a nessun dispositivo che puoi vedere.",
@@ -1717,6 +1914,12 @@
       "deactivatedToast": "Criterio disattivato",
       "archivedToast": "Criterio archiviato",
       "restoredToast": "Criterio ripristinato come Inattivo"
+    },
+    "deletePolicy": {
+      "message": "Eliminare “{{name}}”? Vengono eliminate anche le impostazioni delle funzionalità e le assegnazioni. L’operazione non può essere annullata.",
+      "deleted": "Criterio “{{name}}” eliminato.",
+      "notActive": "Non è attivo, quindi al momento nessun dispositivo ne usa le impostazioni.",
+      "devicesUnknown": "Impossibile leggere il numero di dispositivi a cui si applica."
     },
     "policyCreate": {
       "title": "Nuovo criterio di configurazione",
@@ -1744,7 +1947,8 @@
       "fixedAtFirstSave": "«Gestito da» e «Basato su» vengono fissati al primo salvataggio del criterio.",
       "fixedNote": "«Gestito da» e «Basato su» sono stati fissati al primo salvataggio di questo criterio.",
       "firstSaveFailed": "Il criterio è stato salvato come Inattivo e non si applica ad alcun dispositivo, ma {{feature}} non è stato salvato. Correggi il problema qui sotto e salva di nuovo.",
-      "savedInactiveToast": "Salvato come Inattivo. Non si applica ancora ad alcun dispositivo."
+      "savedInactiveToast": "Salvato come Inattivo. Non si applica ancora ad alcun dispositivo.",
+      "noPermission": "Il tuo ruolo può leggere i criteri di configurazione, ma non crearli."
     },
     "activation": {
       "drawerTitle": "Attiva questo criterio",
@@ -1914,7 +2118,8 @@
       "selectAtLeastOnePackage": "Seleziona almeno un pacchetto",
       "failedToImportPackage": "Impossibile aggiungere il pacchetto",
       "installMethods": "Metodi di installazione",
-      "addedPackage": "{{name}} aggiunto",
+      "addedPackage": "{{name}} aggiunto. La libreria mostra ora la ricerca di questo nome.",
+      "addedPackageVersion": "{{name}} aggiunto, versione {{version}}. La libreria mostra ora la ricerca di questo nome.",
       "installerType": "Tipo di installer",
       "autoDetectFromUrl": "Rilevamento automatico dall'URL",
       "autoDetectedType": "Rilevamento automatico ({{type}})",
@@ -1937,6 +2142,22 @@
       "issueScriptsRequireSingleOs": "Gli script di installazione richiedono esattamente un sistema operativo di destinazione.",
       "issueScriptTooLarge": "Ogni script di installazione deve essere di 64 KiB o meno.",
       "issueArgsUnsupportedForFileType": "Gli argomenti di installazione silenziosa non sono supportati per questo tipo di installer."
+    },
+    "editPackageDialog": {
+      "title": "Modifica pacchetto",
+      "editNamed": "Modifica {{name}}",
+      "sharedByAll": "Tutte le organizzazioni condividono questo pacchetto. La modifica vale per ognuna.",
+      "noCategory": "Nessuna categoria",
+      "nameHint": "I flussi confrontano questo nome con il software installato. Finché nessun software installato ha il nuovo nome, un flusso installa di nuovo il pacchetto a ogni esecuzione.",
+      "website": "Sito web",
+      "icon": "Indirizzo dell’icona",
+      "iconHint": "Viene salvato con il pacchetto. La libreria non mostra ancora l’icona.",
+      "managed": "Pacchetto gestito",
+      "managedHint": "Un contrassegno per i tuoi registri. Non installa né aggiorna nulla.",
+      "addressInvalid": "Inserisci un indirizzo che inizi con https:// o http://",
+      "addressCannotBeRemoved": "L’indirizzo può essere modificato, ma non rimosso.",
+      "saved": "“{{name}}” salvato",
+      "failed": "Impossibile salvare il pacchetto"
     },
     "builtinPackageDetail": {
       "website": "sito web",
@@ -1967,7 +2188,6 @@
       "failedToScheduleComplianceCheck": "Impossibile pianificare il controllo di conformità",
       "loadingSoftwarePolicyCompliance": "Caricamento conformità criterio software...",
       "createPolicy": "Crea criterio",
-      "policies": "Criteri",
       "devicesChecked": "Dispositivi controllati",
       "compliant": "Conforme",
       "violations": "Violazioni",
@@ -1980,6 +2200,20 @@
       "deactivate": "Disattiva",
       "noSoftwarePoliciesFoundCreateOneTo": "Nessun criterio software trovato. Creane uno per iniziare.",
       "recentViolations": "Violazioni recenti",
+      "showActivePolicies": "Mostra i criteri attivi: {{count}}",
+      "showViolatingDevices": "Mostra i dispositivi con violazioni: {{count}}",
+      "violationsAllShown": "Sono mostrate tutte le voci: {{shown}}.",
+      "violationsNewestShown": "Sono mostrate le voci più recenti: {{shown}}. Possono essercene altre.",
+      "violationsLimitReached": "Sono mostrate le voci più recenti: {{shown}}. Questo elenco non può mostrarne di più. Possono essercene di meno recenti.",
+      "loadMoreViolations": "Carica altro",
+      "violationsFailed": "Impossibile leggere le violazioni.",
+      "violationsFromEarlierRead": "Le voci qui sotto provengono da una lettura precedente.",
+      "policyNotShown": "Questo criterio non può essere mostrato.",
+      "policyNameNotLoaded": "Nome non caricato",
+      "policyReadFailed": "Impossibile leggere il criterio.",
+      "policyNamesFailed": "Impossibile leggere i nomi di alcuni criteri.",
+      "violationApplications": "Applicazioni: {{names}}",
+      "showAllApplications": "Mostra tutte le applicazioni: {{total}}",
       "noCurrentSoftwareViolations": "Nessuna violazione software corrente.",
       "remediation": "Correzione: {{value}}",
       "checked": "Controllato: {{date}}",
@@ -2034,7 +2268,21 @@
       "uninstallStatusInProgress": "Disinstallazione in corso…",
       "uninstallStatusCompleted": "Disinstallata",
       "uninstallStatusFailed": "Disinstallazione non riuscita",
-      "uninstallStatusGaveUp": "Rinuncia dopo 5 tentativi"
+      "uninstallStatusGaveUp": "Rinuncia dopo 5 tentativi",
+      "activePolicies": "Criteri attivi",
+      "policyStatusLabel": "Criteri visualizzati",
+      "statusActive": "Attivi",
+      "statusInactive": "Inattivi",
+      "statusAll": "Tutti",
+      "inactiveFailed": "Impossibile caricare i criteri inattivi",
+      "noInactivePolicies": "Nessun criterio inattivo.",
+      "policyRowsNote": "Visualizzati {{shown}} criteri su {{total}}. Quelli modificati meno di recente non sono elencati qui.",
+      "switchOn": "Attiva",
+      "switchOnTitle": "Attivare {{name}}?",
+      "switchOnMessage": "Il criterio torna in vigore e viene verificata la conformità dei suoi dispositivi.",
+      "policySwitchedOn": "{{name}} è di nuovo attivo",
+      "failedToSwitchOnPolicy": "Impossibile attivare il criterio",
+      "policySwitchedOnNoCheck": "{{name}} è di nuovo attivo, ma la verifica dei suoi dispositivi non è stata pianificata. Avvia la verifica dall'elenco."
     },
     "deploymentList": {
       "running": "In esecuzione",
@@ -2061,7 +2309,6 @@
       "software": "Software",
       "progress": "Avanzamento",
       "createdBy": "Creato da",
-      "noDeploymentsMatchYourFilters": "Nessuna distribuzione corrisponde ai filtri.",
       "running3": "running",
       "pending": "pending",
       "inProgress": "In corso",
@@ -2074,7 +2321,8 @@
       "deploymentCancelled": "Distribuzione annullata",
       "pageOf": "Pagina {{page}} di {{pages}}",
       "policyOwned": "Gestito da criterio",
-      "policyOwnedTooltip": "Creato automaticamente dalla remediation di installazione automatica di un criterio software"
+      "policyOwnedTooltip": "Creato automaticamente dalla remediation di installazione automatica di un criterio software",
+      "waitingForWindow": "In attesa della finestra di manutenzione"
     },
     "deploymentProgress": {
       "queued": "In coda",
@@ -2102,6 +2350,7 @@
       "autoRefreshing": "Aggiornamento automatico ogni 5 secondi",
       "queuedOffline": "In coda — dispositivo offline",
       "cancelled": "Annullata",
+      "notFinished": "Non terminato",
       "downloading": "Download in corso",
       "installing": "Installazione in corso",
       "sentToAgent": "Inviato all'agente",
@@ -2113,29 +2362,31 @@
       "exitCode": "Codice di uscita",
       "retryStarted": "Nuovo tentativo avviato",
       "failedToRetryDeployment": "Impossibile ripetere la distribuzione",
-      "failedToCancelDeployment": "Impossibile annullare la distribuzione",
-      "deploymentCancelled": "Distribuzione annullata",
       "failedToLoadDeployment": "Impossibile caricare la distribuzione",
+      "failedToLoadResults": "Impossibile caricare i risultati dei dispositivi",
+      "resultsNotRefreshed": "Impossibile rileggere i risultati. I dati visualizzati potrebbero non essere aggiornati.",
       "loadingDeployment": "Caricamento della distribuzione…",
       "devicesFinished": "{{finished}} dispositivi su {{total}} completati",
       "setupNeeded": "Configurazione necessaria",
       "managerUnavailableSummary_one": "Su {{count}} dispositivo manca il gestore di pacchetti. È una configurazione una tantum del dispositivo: installa winget (Windows) o Homebrew (macOS); fino ad allora ogni distribuzione tramite gestore di pacchetti fallirà.",
       "managerUnavailableSummary_other": "Su {{count}} dispositivi manca il gestore di pacchetti. È una configurazione una tantum dei dispositivi: installa winget (Windows) o Homebrew (macOS); fino ad allora ogni distribuzione tramite gestore di pacchetti fallirà.",
-      "deviceOutputTail": "Output del dispositivo (ultime righe)"
+      "countedOnThisPage": "Conteggio relativo solo a questa pagina.",
+      "managerUnavailableNoneOnPage": "A nessun dispositivo di questa pagina manca il gestore di pacchetti. Le altre pagine non sono conteggiate.",
+      "deviceOutputTail": "Output del dispositivo (ultime righe)",
+      "object": "distribuzione"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo preselezionato è stato escluso: è in quarantena.",
       "preselectedQuarantinedLeftOut_other": "{{count}} dispositivi preselezionati sono stati esclusi: sono in quarantena.",
+      "preselectedNotFoundLeftOut_one": "{{count}} dispositivo preselezionato è stato escluso: non è stato trovato in questa organizzazione.",
+      "preselectedNotFoundLeftOut_other": "{{count}} dispositivi preselezionati sono stati esclusi: non sono stati trovati in questa organizzazione.",
       "selectSoftware": "Seleziona software",
       "selectTargets": "Seleziona destinazioni",
       "configure": "Configura",
       "review": "Rivedi",
       "deployImmediately": "Distribuisci subito",
-      "startRolloutAsSoonAsApproved": "Avvia il rollout non appena viene approvato.",
       "scheduleForLater": "Pianifica per dopo",
       "pickASpecificDateAndTime": "Scegli una data e un'ora specifiche.",
-      "nextMaintenanceWindow": "Prossima finestra di manutenzione",
-      "queueForTheNextMaintenanceWindow": "Accoda per la prossima finestra di manutenzione.",
       "selectASoftwareVersionBeforeDeploying": "Seleziona una versione del software prima della distribuzione",
       "deploymentFailed": "Distribuzione non riuscita",
       "deploymentStarted": "Distribuzione avviata",
@@ -2158,13 +2409,10 @@
       "hierarchy": "Gerarchia",
       "advanced": "Avanzate",
       "organizationTargets": "Destinazioni organizzazione",
-      "selectGroupsOrDevicesForDeployment": "Seleziona gruppi o dispositivi per la distribuzione.",
       "noTargetsAvailable": "Nessuna destinazione disponibile.",
       "selectedTargets": "Destinazioni selezionate",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Suggerimento: selezionando un gruppo vengono inclusi automaticamente tutti i dispositivi al suo interno.",
       "deploymentSchedule": "Pianificazione distribuzione",
       "scheduledDateTime": "Data/ora pianificata",
-      "devicesWillBeQueuedForTheNext": "I dispositivi verranno accodati per la prossima finestra di manutenzione disponibile.",
       "reinstallEvenIfAlreadyPresent": "Reinstalla anche se già presente",
       "bypassesThePackageSDetectionRuleSkip": "Ignora la regola di rilevamento del pacchetto (salta se già installato). Si applica solo ai pacchetti con regole di rilevamento.",
       "reviewDeployment": "Rivedi distribuzione",
@@ -2172,18 +2420,13 @@
       "version2": "Versione",
       "targets": "Destinazioni",
       "schedule": "Pianificazione",
-      "changeWindow": "Finestra di modifica",
-      "standard": "Standard",
-      "notificationsEnabled": "Notifiche abilitate",
       "creatingDeployment": "Creazione distribuzione...",
       "deploymentWizard": "Procedura guidata distribuzione",
       "guideADeploymentThroughSelectionTargetingAnd": "Guida una distribuzione attraverso selezione, targeting e revisione.",
       "selectedDirectlyFromTheHierarchy": "Selezionato direttamente dalla gerarchia.",
       "allDevices": "Tutti i dispositivi",
-      "targetsTheFullOrganizationScope": "Include l'intero ambito dell'organizzazione.",
       "deviceMembershipIsResolvedWhenTheDeployment": "L'appartenenza dei dispositivi viene risolta alla creazione della distribuzione.",
       "dynamicFilter": "Filtro dinamico",
-      "targetsDevicesMatchingTheSelectedFilter": "Include i dispositivi che corrispondono al filtro selezionato.",
       "selectedDirectlyInAdvancedTargeting": "Selezionato direttamente nel targeting avanzato.",
       "noVersions": "Nessuna versione",
       "latest": "(più recente)",
@@ -2200,8 +2443,6 @@
       "immediate2": "Immediata",
       "scheduled2": "Pianificata",
       "maintenanceWindow": "Finestra di manutenzione",
-      "nextAvailableMaintenanceWindow": "Prossima finestra di manutenzione disponibile",
-      "startsAfterApproval": "Inizia dopo l'approvazione.",
       "creatingDeployment2": "Creazione distribuzione...",
       "createDeployment": "Crea distribuzione",
       "review2": "review",
@@ -2223,10 +2464,77 @@
       "osLinux": "Linux",
       "osUnknown": "SO sconosciuto",
       "deployingTo": "Distribuzione a",
-      "customer": "Cliente",
-      "allTargetsBelongToThisCustomer": "Tutti i target selezionati appartengono a questo cliente.",
-      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione.",
-      "savedWithNotes": "Salvato. Note del server: {{notes}}"
+      "savedWithNotes": "Salvato. Note del server: {{notes}}",
+      "startsWhenCreated": "Inizia non appena la distribuzione viene creata.",
+      "startsAt": "Inizia il {{time}}.",
+      "countingDevices": "Conteggio dei dispositivi…",
+      "deviceCountFailed": "Impossibile contare i dispositivi.",
+      "aboutDevices_one": "Circa {{count}} dispositivo al momento",
+      "aboutDevices_other": "Circa {{count}} dispositivi al momento",
+      "upToDevices_one": "Fino a {{count}} dispositivo al momento",
+      "upToDevices_other": "Fino a {{count}} dispositivi al momento",
+      "startsWhenWindowOpens": "Scegli una finestra; la distribuzione inizia quando si apre.",
+      "windowStartNote": "Se la finestra è già aperta, la distribuzione inizia poco dopo la creazione. Viene eseguita nel periodo indicato qui, non nelle ripetizioni successive.",
+      "chooseWindow": "Scegli una finestra di manutenzione",
+      "windowOption": "{{name}}: da {{start}} a {{end}}",
+      "loadingWindows": "Caricamento delle finestre di manutenzione…",
+      "windowsFailed": "Impossibile caricare le finestre di manutenzione.",
+      "noWindows": "Questa organizzazione non ha finestre di manutenzione utilizzabili da una distribuzione. Le ripetizioni di una finestra passata e le finestre valide per tutto il partner non sono disponibili qui.",
+      "windowNeedsOneOrganization": "Una finestra di manutenzione appartiene a una sola organizzazione. Seleziona un'organizzazione per usarla.",
+      "windowEnded": "Questa finestra di manutenzione è terminata o sta per terminare. Scegline un'altra.",
+      "catalogFailed": "Impossibile caricare il catalogo software",
+      "packageReadFailed": "Impossibile caricare le versioni di alcuni pacchetti, che quindi non possono essere scelti",
+      "versionsFailed": "Impossibile caricare le versioni",
+      "atLeastDevices_one": "Almeno {{count}} dispositivo al momento",
+      "atLeastDevices_other": "Almeno {{count}} dispositivi al momento",
+      "deploymentCreatedScheduled": "Distribuzione creata. Inizia il {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} distribuzioni create. Iniziano il {{time}}.",
+      "deploymentCreatedWindow": "Distribuzione creata. Viene eseguita nella finestra di manutenzione {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} distribuzioni create. Vengono eseguite nella finestra di manutenzione {{window}}.",
+      "windowTimeZone": "Gli orari sono indicati nel fuso orario {{timeZone}}.",
+      "windowFor": {
+        "all": "per tutti i dispositivi",
+        "sites_one": "per {{count}} sede",
+        "sites_other": "per {{count}} sedi",
+        "groups_one": "per {{count}} gruppo",
+        "groups_other": "per {{count}} gruppi",
+        "devices_one": "per {{count}} dispositivo",
+        "devices_other": "per {{count}} dispositivi",
+        "someSites": "per sedi selezionate",
+        "someGroups": "per gruppi selezionati",
+        "someDevices": "per dispositivi selezionati"
+      },
+      "askedPackage": {
+        "title": "“{{name}}” non è stato selezionato",
+        "titleNoName": "Il pacchetto scelto non è stato selezionato",
+        "notFound": "Non è presente nel catalogo software.",
+        "unread": "Non è stato possibile caricarlo, quindi non si sa se può essere installato.",
+        "versionsUnread": "Non è stato possibile caricarne le versioni, quindi non si sa se può essere installato.",
+        "noVersion": "Non ha alcuna versione installabile.",
+        "oneOrganization": "Appartiene a una sola organizzazione e una distribuzione di flotta installa solo pacchetti del tuo account partner.",
+        "pickOne": "Scegli dall'elenco il pacchetto da distribuire.",
+        "titleTakenOut": "“{{name}}” non è più selezionato"
+      },
+      "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari.",
+      "organization": "Organizzazione",
+      "allTargetsBelongToThisOrganization": "Tutti i target selezionati appartengono a questa organizzazione.",
+      "allOrgsSelectOrganization": "Una distribuzione riguarda una sola organizzazione. Sceglila prima di selezionare il software e i dispositivi. Anche la parte superiore della pagina passa a quella organizzazione.",
+      "allOrgsDevicesChosen": "Una distribuzione riguarda una sola organizzazione. Dei dispositivi selezionati restano selezionati solo quelli di questa organizzazione. Anche la parte superiore della pagina passa a quella organizzazione.",
+      "organizationOwnsPackage": "{{name}} appartiene a {{organization}}, quindi può essere distribuito solo lì. Anche la parte superiore della pagina passa a quella organizzazione.",
+      "continueWithOrganization": "Continua",
+      "selectDevicesForDeployment": "Seleziona i dispositivi per la distribuzione.",
+      "tipGroupsInAdvanced": "Suggerimento: per distribuire a un gruppo, scegli Avanzate.",
+      "chosen": {
+        "reading": "Lettura dei nomi…",
+        "allOf": "Devono essere soddisfatte tutte queste condizioni:",
+        "failed": "Impossibile leggere i nomi.",
+        "unnamedDevices_one": "Impossibile leggere il nome di {{count}} dispositivo.",
+        "unnamedDevices_other": "Impossibile leggere i nomi di {{count}} dispositivi.",
+        "unnamedGroups_one": "Impossibile leggere il nome di {{count}} gruppo.",
+        "unnamedGroups_other": "Impossibile leggere i nomi di {{count}} gruppi."
+      },
+      "startInThePast": "Quest'ora è già passata. Scegline una successiva.",
+      "noFleetPackageOnPage": "Nessun pacchetto in questa pagina può essere usato in una distribuzione di flotta."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
@@ -2281,6 +2589,10 @@
       "permittedOnly": "Consentito, non richiesto",
       "permittedOnlyHelp": "Consentito dove è installato, mai segnalato come mancante né installato.",
       "permittedOnlyCleared": "«Consentito, non richiesto» vale solo per le regole della lista consentita, quindi è stato deselezionato.",
+      "executableRulesKept_one": "Questo criterio contiene anche {{count}} regola sugli eseguibili. Resta invariata al salvataggio.",
+      "executableRulesKept_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio.",
+      "executableRulesKeptNewMode_one": "Questo criterio contiene anche {{count}} regola sugli eseguibili. Resta invariata al salvataggio e segue la nuova modalità.",
+      "executableRulesKeptNewMode_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio e seguono la nuova modalità.",
       "autoRemove": "Disinstalla se trovata",
       "autoRemoveHelp": "La rimuove da ogni dispositivo governato da questa lista ogni volta che viene trovata, mentre Applica è attivo.",
       "scope": "Ambito",
@@ -2343,6 +2655,7 @@
       "setupNeeded": "Configurazione necessaria",
       "checking": "Controllo…",
       "failedToFetchSoftwareCatalog": "Impossibile recuperare il catalogo software",
+      "categoriesNotLoaded": "Impossibile caricare le categorie, quindi non vengono proposte tutte.",
       "failedToDeletePackage": "Impossibile eliminare il pacchetto",
       "loadingSoftwareCatalog": "Caricamento catalogo software...",
       "softwareLibrary": "Libreria software",
@@ -2350,7 +2663,6 @@
       "libraryScopeNote": "Questa libreria elenca i pacchetti che puoi distribuire sui dispositivi su richiesta. Non è un elenco del software che Breeze mantiene aggiornato. Gli aggiornamenti delle app installate provengono dalle origini delle patch di un criterio di configurazione, da un anello di aggiornamento e da ciò che winget, Chocolatey o Homebrew segnalano su ciascun dispositivo.",
       "addPackage": "Aggiungi pacchetto",
       "bulkDeploy": "Distribuzione massiva",
-      "dismiss": "Ignora",
       "searchSoftwareVendor": "Cerca software, vendor...",
       "allCategories": "Tutte le categorie",
       "builtIn": "Integrato",
@@ -2358,14 +2670,15 @@
       "deploy": "Distribuisci",
       "details": "Dettagli",
       "versions": "Versioni",
+      "packageGone": "Questo pacchetto non è nella libreria",
+      "packageGoneInOrganization": "Questo pacchetto non è nella libreria di {{organization}}. Se appartiene a un’altra organizzazione, sceglila nella parte superiore della pagina e apri di nuovo il link.",
+      "packageNotLoaded": "Impossibile caricare il pacchetto",
       "deploy2": "Distribuisci",
       "deletePackage": "Eliminare il pacchetto?",
-      "deletePackage2": "Eliminare il pacchetto?",
-      "thisRemoves": "Questa operazione rimuove",
-      "fromTheSoftwareLibraryAlongWithAll": "dalla libreria software, insieme a tutte le sue versioni e ai riferimenti agli installer archiviati. L'azione non può essere annullata.",
+      "deletePackageMeaning": "“{{name}}” viene rimosso dalla libreria software, insieme a tutte le versioni e ai riferimenti agli installer salvati. Questa azione non può essere annullata.",
+      "packageDeleted": "“{{name}}” è stato eliminato",
       "softwareDeployment": "Distribuzione software",
       "noSoftwarePackagesYetAddOneTo": "Non ci sono ancora pacchetti software. Aggiungine uno per iniziare.",
-      "noPackagesMatchYourSearch": "Nessun pacchetto corrisponde alla ricerca.",
       "details2": "details",
       "enter": "Invio",
       "unknownVendor": "Vendor sconosciuto",
@@ -2376,13 +2689,13 @@
       "versions2": "versions",
       "deletePackageTitle": "delete-package-title",
       "md": "md",
-      "deleting": "Eliminazione...",
       "deployWizardTitle": "deploy-wizard-title",
       "deploySoftware": "Distribuisci software",
       "bulkSoftwareDeployment": "Distribuzione software massiva",
       "catalogTab": "Catalogo",
       "summaryCompleted7d": "Completate (7 gg)",
       "summaryFailed7d": "Non riuscite (7 gg)",
+      "summaryFailedToLoad": "Impossibile caricare i numeri delle distribuzioni.",
       "categoryFilterLabel": "Categoria",
       "sourceFilterLabel": "Origine",
       "allSources": "Tutte le origini",
@@ -2403,7 +2716,6 @@
       "failedToApprove": "Impossibile approvare",
       "failedToDeny": "Impossibile negare",
       "failedToClearStatus": "Impossibile cancellare lo stato",
-      "searchSoftware": "Cerca software...",
       "uniqueSoftwareSummary": "{{total}} software univoco",
       "vendor": "Fornitore",
       "devices": "Dispositivi",
@@ -2431,21 +2743,29 @@
       "theWinningConfigPolicy": "il criterio di configurazione che prevale",
       "nowOverridesPolicies": "\"{{policy}}\" ora prevale su {{names}} sui dispositivi di questa organizzazione.",
       "defaultListNotLinked": "\"{{policy}}\" è stata salvata, ma non è stata collegata al criterio di configurazione predefinito di questa organizzazione: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" aggiunto all’elenco consentiti",
+      "addedToAllowlist": "\"{{name}}\" approvato e consentito",
+      "takenOffBlocklist": "\"{{name}}\" rimosso dall’elenco bloccati. Non è stato aggiunto all’elenco consentiti perché sui dispositivi di questa organizzazione vale un’altra policy software.",
+      "stillCovered": "\"{{name}}\" è ancora coperto da un'altra regola dell'elenco bloccati predefinito: {{rules}}. Può ancora essere rimosso.",
+      "stillBlocked": "\"{{name}}\" è ancora bloccato da un'altra regola dell'elenco bloccati predefinito: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" aggiunto all’elenco bloccati",
       "statusCleared": "Stato del criterio di \"{{name}}\" cancellato",
       "clearKeepRemovingTitleOne": "Cancellare lo stato di \"{{name}}\"?",
       "clearKeepRemovingTitleMany": "Cancellare lo stato di {{formatted}} applicazioni?",
       "clearKeepRemovingMessage": "«Continua a rimuovere» termina e le disinstallazioni automatiche che nessun dispositivo ha ancora preso in carico vengono annullate. Un dispositivo che sta già eseguendo la disinstallazione la completa.",
       "chooseOrganizationToChange": "Scegli un’organizzazione per modificarne gli elenchi software",
-      "filterByName": "Filtra questo elenco per nome del software...",
       "tableLabel": "Titoli software",
       "bulk": {
         "codeNotFound": "non presente nell'inventario di questa organizzazione",
         "codeGovernedByOtherPolicy": "ancora regolato da un'altra policy software",
         "codeMovedFromOtherList": "rimosso dall'altro elenco predefinito",
+        "codeTakenOffBlocklist": "solo rimosso dall'elenco bloccati predefinito",
+        "codeAllowlistWouldNotApply": "l'elenco consentiti predefinito non si applicherebbe a nessun dispositivo",
         "governedDetail": "{{formatted}} ancora regolati da un'altra policy software",
         "movedDetail": "{{formatted}} rimossi da \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} approvati e consentiti",
+        "takenOffBlocklistDetail": "{{formatted}} rimossi dall'elenco bloccati predefinito, non aggiunti all'elenco consentiti predefinito",
+        "stillCovered": "Titoli approvati ancora coperti da un'altra regola dell'elenco bloccati predefinito: {{formatted}}. Regole: {{rules}}. Questi titoli possono ancora essere rimossi.",
+        "stillBlocked": "Titoli approvati ancora bloccati da un'altra regola dell'elenco bloccati predefinito: {{formatted}}. Regole: {{rules}}.",
         "resolveFailed": "Impossibile contare i titoli corrispondenti. Riprova.",
         "confirmApproveTitle": "Approvare i titoli corrispondenti?",
         "confirmDenyTitle": "Negare i titoli corrispondenti?",
@@ -2470,10 +2790,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Impossibile recuperare il catalogo software",
       "failedToCreateVersion": "Impossibile creare la versione",
       "loadingSoftwareVersions": "Caricamento versioni software...",
-      "tryAgain": "Riprova",
       "softwareVersionManager": "Gestione versioni software",
       "manageVersionHistoryLatestBuildsAndRelease": "Gestisci cronologia versioni, build più recenti e note di rilascio.",
       "addVersion": "Aggiungi versione",
@@ -2510,6 +2828,8 @@
       "architecture2": "Architettura",
       "latest2": "Più recente",
       "noVersionsFound": "Nessuna versione trovata.",
+      "versionsFailedToLoad": "Impossibile caricare le versioni",
+      "versionsStale": "Impossibile rileggere le versioni. Quelle qui sotto potrebbero non essere aggiornate.",
       "v": "v",
       "whatSNew": "Novità",
       "selectedReleaseHighlights": "Punti salienti della release selezionata.",
@@ -2531,6 +2851,20 @@
       "uploadSave": "Carica e salva",
       "saveVersion": "Salva versione",
       "setAsLatest": "Imposta come più recente",
+      "setLatestQuestion": "Impostare la versione {{version}} come più recente?",
+      "setLatestMeaning": "La versione {{version}} di {{name}} diventa la più recente al posto di {{current}}. Le nuove distribuzioni la propongono per prima, e i criteri e le automazioni che installano la versione più recente di questo pacchetto installano questa. Le distribuzioni già esistenti mantengono la propria versione.",
+      "setLatestManaged": "Dove {{managers}} installa questo pacchetto, i criteri seguono quel gestore e non questo contrassegno.",
+      "versionMayBeAdded": "La versione {{version}} potrebbe essere stata aggiunta comunque; in tal caso è la più recente. Controlla l’elenco prima di aggiungerla di nuovo.",
+      "checkVersionsAgain": "Controlla di nuovo",
+      "leaveQuestion": "Uscire durante l’invio di una versione?",
+      "leaveMeaning": "Una versione è ancora in fase di caricamento o salvataggio. Il caricamento si interrompe se esci, ma una versione quasi completata può essere aggiunta comunque.",
+      "leave": "Esci",
+      "stay": "Resta",
+      "latestChanged": "La versione {{version}} è ora la più recente",
+      "failedToSetLatest": "Impossibile modificare la versione più recente",
+      "versionAdded": "La versione {{version}} è stata aggiunta ed è ora la più recente",
+      "versionSaved": "La versione {{version}} è stata salvata",
+      "failedToUploadVersion": "Impossibile caricare la versione",
       "installerType": "Tipo di installer",
       "autoDetectFromUrl": "Rilevamento automatico dall'URL",
       "autoDetectedType": "Rilevamento automatico ({{type}})",
@@ -2570,6 +2904,8 @@
       "automatic": "Automatiche:",
       "keepRemovingOn": "Continua a rimuovere: attivo",
       "recentFailures": "{{formatted}} non riuscite nelle ultime 24 ore",
+      "region": "Stato della rimozione",
+      "failedToLoad": "Impossibile leggere lo stato della rimozione.",
       "counts": {
         "queued": "{{formatted}} in coda",
         "running": "{{formatted}} in esecuzione",
@@ -2580,7 +2916,17 @@
         "failed": "{{formatted}} non riuscite",
         "expired": "{{formatted}} scadute",
         "cancelled": "{{formatted}} annullate"
-      }
+      },
+      "waitingForWindow": "{{formatted}} in attesa di una finestra di manutenzione",
+      "waitingForWindowUntil": "{{formatted}} in attesa di una finestra di manutenzione (termina: {{time}})",
+      "listInactive": "La blocklist predefinita non è attiva: non viene rimosso nulla finché non torna attiva.",
+      "givenUpRestarted_one": "La disinstallazione automatica si era arresa su {{count}} dispositivo e lì ricomincia.",
+      "givenUpRestarted_other": "La disinstallazione automatica si era arresa su {{count}} dispositivi e lì ricomincia.",
+      "keepRemovingNotEnforced": "Continua a rimuovere: attivo, ma l'applicazione forzata è disattivata, quindi non viene rimosso nulla",
+      "keepRemovingGaveUp_one": "Continua a rimuovere: attivo, tentativi interrotti su {{formatted}} dispositivo",
+      "keepRemovingGaveUp_other": "Continua a rimuovere: attivo, tentativi interrotti su {{formatted}} dispositivi",
+      "notKept": "\"Continua a rimuovere\" non è attivo",
+      "keepRemovingInactive": "Continua a rimuovere: attivo, ma la blocklist predefinita non è attiva, quindi non viene rimosso nulla"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserisci una variabile di distribuzione",
@@ -2614,8 +2960,7 @@
       "modeAllowlist": "lista consentiti",
       "modeBlocklist": "lista bloccati",
       "queuedNone": "Nulla è stato messo in coda: i dispositivi dell'anteprima non richiedono più la correzione o l'hanno già in sospeso.",
-      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso.",
-      "previewFailedWithReason": "Impossibile caricare l'anteprima della correzione: {{reason}}"
+      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso."
     },
     "builtinPackagesPanel": {
       "title": "Pacchetti integrati",
@@ -2660,7 +3005,7 @@
       "review": {
         "title": "Copertura",
         "loading": "Verifica di cosa raggiungerebbe questa richiesta…",
-        "failed": "Impossibile verificare cosa raggiungerebbe questa richiesta. Torna indietro e riprova."
+        "failed": "Impossibile verificare cosa raggiungerebbe questa richiesta."
       },
       "outcome": {
         "title": "Richiesta di distribuzione di flotta",
@@ -2676,7 +3021,9 @@
       "submit": {
         "started_one": "Distribuzione di flotta avviata in {{count}} organizzazione",
         "started_other": "Distribuzione di flotta avviata in {{count}} organizzazioni",
-        "unavailable": "Le distribuzioni di flotta non sono disponibili al momento. Nulla è stato inviato due volte; riprova tra poco."
+        "unavailable": "Le distribuzioni di flotta non sono disponibili al momento. Nulla è stato inviato due volte; riprova tra poco.",
+        "scheduled_one": "Distribuzione di flotta creata in {{count}} organizzazione. Inizia il {{time}}.",
+        "scheduled_other": "Distribuzione di flotta creata in {{count}} organizzazioni. Inizia il {{time}}."
       },
       "list": {
         "requestsFound": "richieste di flotta trovate",
@@ -2752,13 +3099,16 @@
         "failed": "Non riuscita",
         "expired": "Scaduta",
         "cancelled": "Annullata",
-        "skipped": "Saltata"
+        "skipped": "Saltata",
+        "waitingForWindow": "In attesa di una finestra di manutenzione"
       },
       "automatic": {
         "label": "Disinstallazione automatica",
         "queued": "Disinstallazione automatica in coda",
         "running": "Disinstallazione automatica in esecuzione",
-        "failed": "Disinstallazione automatica non riuscita"
+        "failed": "Disinstallazione automatica non riuscita",
+        "waiting": "Disinstallazione automatica in attesa di una finestra di manutenzione",
+        "windowEnds": "La finestra termina: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Nessun programma di disinstallazione silenzioso: rimuovila manualmente o con uno script",
@@ -2776,7 +3126,93 @@
       "stopped_one": "Rimozione interrotta: {{count}} disinstallazione annullata.",
       "stopped_other": "Rimozione interrotta: {{count}} disinstallazioni annullate.",
       "stopFailed": "Impossibile interrompere la rimozione",
-      "summaryFailed": "Impossibile leggere l'avanzamento della rimozione."
+      "summaryFailed": "Impossibile leggere l'avanzamento della rimozione.",
+      "replacesWaiting_one": "Su {{count}} dispositivo una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
+      "replacesWaiting_other": "Su {{count}} dispositivi una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
+      "allSkipped": "Tutti i dispositivi con questa applicazione sono stati saltati. I motivi sono indicati sotto."
+    },
+    "cancelDeployment": {
+      "title": "Annullare {{name}}?",
+      "waiting_one": "{{count}} dispositivo è ancora in attesa. Viene annullato e un'installazione non ancora inviata non verrà inviata.",
+      "waiting_other": "{{count}} dispositivi sono ancora in attesa. Vengono annullati e le installazioni non ancora inviate non verranno inviate.",
+      "started": "Un'installazione già inviata a un dispositivo o già iniziata su di esso non viene interrotta: prosegue fino alla fine e il suo risultato non viene registrato qui.",
+      "confirm": "Annulla distribuzione",
+      "keep": "Mantieni distribuzione",
+      "nothingEnded": "Non è stato annullato nulla: la distribuzione era già terminata.",
+      "nothingAllStarted": "Non è stato annullato nulla: tutte le installazioni rimaste sono già iniziate.",
+      "notKnown": "Il server non ha risposto, quindi non si sa se la distribuzione è stata annullata. Il suo stato viene letto di nuovo.",
+      "running_one": "{{count}} dispositivo sta già eseguendo l'installazione e non viene annullato.",
+      "running_other": "{{count}} dispositivi stanno già eseguendo l'installazione e non vengono annullati.",
+      "nonePending": "Nessun dispositivo è più in attesa, quindi non resta nulla da annullare."
+    },
+    "switchOnPolicy": {
+      "forAll": "Si applica ai dispositivi di tutte le organizzazioni del tuo partner a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
+      "forOrganization": "Si applica ai dispositivi di {{name}} a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
+      "forItsOrganization": "Si applica ai dispositivi della sua organizzazione a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
+      "uninstallsListed": "Disinstalla automaticamente il software del suo elenco.",
+      "uninstallsNotListed": "Disinstalla automaticamente tutto il software che non è nel suo elenco.",
+      "uninstallsMarked": "Disinstalla automaticamente il software contrassegnato con “Disinstalla se trovata” nel suo elenco.",
+      "installs": "Installa automaticamente il software mancante del suo elenco che è collegato a un pacchetto.",
+      "onlyReports": "Segnala soltanto: non disinstalla né installa nulla automaticamente.",
+      "startsAtOnce": "Questo inizia con la prima verifica, subito dopo l’attivazione.",
+      "startsAfter_one": "Questo inizia {{count}} ora dopo che una verifica trova per la prima volta qualcosa da modificare. Se una verifica precedente lo ha già trovato, può essere prima.",
+      "startsAfter_other": "Questo inizia {{count}} ore dopo che una verifica trova per la prima volta qualcosa da modificare. Se una verifica precedente lo ha già trovato, può essere prima.",
+      "alreadyActive": "{{name}} è già attivo.",
+      "couldNotRead": "Impossibile rileggere {{name}}, che quindi non è stato attivato. Riprova.",
+      "versionLimits": "Una versione fuori dai limiti del suo elenco è considerata non presente nell’elenco.",
+      "approvesRequests": "Approva automaticamente le richieste di eseguire come amministratore i programmi del suo elenco.",
+      "deniesRequests": "Rifiuta automaticamente le richieste di eseguire come amministratore i programmi del suo elenco."
+    },
+    "installRefusal": {
+      "decommissioned": "Il dispositivo è dismesso, quindi non gli è stato inviato nulla.",
+      "quarantined": "Il dispositivo è in quarantena, quindi non gli è stato inviato nulla.",
+      "offline": "Il dispositivo era offline, quindi non gli è stato inviato nulla.",
+      "notFound": "Il dispositivo non è stato trovato, quindi non gli è stato inviato nulla.",
+      "unassigned": "Il dispositivo non è ancora assegnato a un'organizzazione, quindi non gli è stato inviato nulla.",
+      "tenantInactive": "L'organizzazione o il partner del dispositivo non è attivo, quindi non gli è stato inviato nulla.",
+      "trustDenied": "L'account partner non è autorizzato a eseguire comandi sui dispositivi, quindi a questo non è stato inviato nulla.",
+      "deviceNotEligible": "Il dispositivo non poteva più ricevere installazioni quando è arrivato il suo turno, quindi non gli è stato inviato nulla.",
+      "movedOrganization": "Il dispositivo è stato spostato in un'altra organizzazione, quindi non gli è stato inviato nulla.",
+      "requesterInactive": "L'utente che ha creato la distribuzione non è più attivo, quindi al dispositivo non è stato inviato nulla."
     }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Cerca nomi di software",
+    "rowsLoading": "Non disponibile finché l’elenco non è caricato.",
+    "refused": {
+      "notHere": "L’elenco dei software non può essere filtrato in base a questo",
+      "twice": "L’elenco accetta una sola condizione sullo stato del criterio",
+      "value": "Lo stato del criterio accetta uno o più stati dell’elenco"
+    }
+  },
+  "policyRecord": {
+    "object": "criterio di configurazione",
+    "changingState": "È in corso la modifica dello stato del criterio.",
+    "unsavedKept": "Le modifiche non salvate vengono mantenute."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Impossibile leggere la connessione a Microsoft 365.",
+    "librariesFailed": "Impossibile leggere le raccolte di SharePoint.",
+    "label": "Raccolte di SharePoint",
+    "title": "Aggiungi raccolta di SharePoint",
+    "description": "Scegliere una raccolta documenti da montare automaticamente oppure incollare un ID composito di raccolta.",
+    "search": "Cerca raccolte o siti…",
+    "noConnection": "Nessuna connessione a Microsoft 365",
+    "noConnectionHint": "Collegare questa organizzazione a Microsoft 365 per sfogliare le sue raccolte di SharePoint. Nel frattempo è possibile incollare qui sotto un ID composito di raccolta.",
+    "openConnectionSettings": "Apri le impostazioni della connessione a Microsoft 365 →",
+    "skippedSites_one": "Impossibile leggere {{count}} sito.",
+    "skippedSites_other": "Impossibile leggere {{count}} siti.",
+    "noneFound": "Nessuna raccolta documenti trovata.",
+    "noMatches": "Nessuna raccolta corrisponde alla ricerca.",
+    "notMountable": "Questa raccolta non ha un ID montabile e non può essere aggiunta.",
+    "showManual": "Incolla invece un ID di raccolta",
+    "hideManual": "Nascondi inserimento manuale",
+    "compositeId": "ID composito della raccolta",
+    "displayName": "Nome visualizzato",
+    "namePlaceholder": "es. Condivisione Marketing",
+    "idFormat": "L’ID della raccolta deve iniziare con \"tenantId=\" (incollare l’ID composito da SharePoint).",
+    "nameRequired": "Il nome visualizzato è obbligatorio.",
+    "siteLimit": "Sono elencate le raccolte di al massimo 100 siti SharePoint. Incollare l’ID della raccolta per aggiungerne una di un altro sito."
   }
 }

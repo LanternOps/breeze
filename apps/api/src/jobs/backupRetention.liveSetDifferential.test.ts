@@ -48,7 +48,7 @@ vi.mock('../db', () => ({
 vi.mock('../services/redis', () => ({ isRedisAvailable: () => false }));
 vi.mock('../services/sentry', () => ({ captureException: () => {} }));
 vi.mock('../services/backupSnapshotIdReservations', () => ({
-  loadReservationGcState: async () => ({ protectedIds: new Set(), reclaimable: [] }),
+  loadReservationGcState: async () => ({ protectedIds: new Set(), reclaimable: givenUp.map(snapshotId => ({ snapshotId, storageIdentity: 'any', root: null })) }),
   reclaimAbandonedReservations: async () => 0,
   tombstoneRetiredReservations: async () => 0,
 }));
@@ -60,6 +60,7 @@ vi.mock('../services/backupKeyRoots', async original => ({
   }),
 }));
 
+const givenUp: string[] = [];
 const fenced = new Map<string, string>();
 vi.mock('../services/backupErasureFence', () => ({
   loadBackupErasureFences: async (ids: Iterable<string>) => {
@@ -103,6 +104,7 @@ function fixture(seed: number, identities = 3, groups = 40) {
   const state: unknown[][] = [];
   const now = Date.now();
   fenced.clear();
+  givenUp.length = 0;
   const configs = Array.from({ length: identities }, (_, index) => {
     const bucket = 'bucket-' + index;
     const objects: Listing = [];
@@ -136,7 +138,10 @@ function fixture(seed: number, identities = 3, groups = 40) {
         add(own, kind === 5);
         continue;
       }
-      add(manifest, kind === 2); // young orphan (2) and expired orphan (3)
+      // Without a record: 2 (young) and every other 3 (old) are kept whole, the rest of 3 were given up.
+      const kept = kind === 2 || i % 16 === 11;
+      if (kind === 3 && !kept) givenUp.push(id);
+      add(manifest, kind === 2);
       add(layout);
       add(own);
       add(base + 'files/garbage');
@@ -152,11 +157,13 @@ function fixture(seed: number, identities = 3, groups = 40) {
           add(key);
         }
       }
-      if ([0, 2, 6, 7].includes(kind)) {
+      if (kept || [0, 6, 7].includes(kind)) {
         for (const key of [manifest, layout, ...refs]) protectedKeys.add(key);
       }
+      if (kept) protectedKeys.add(base + 'files/garbage');
     }
-    state.push(roots, [], retired, []);
+    // The last three: what is over among the ids without a record (no retirement elsewhere, issued until now, no live row).
+    state.push(roots, [], retired, [], [], givenUp.filter(id => id.startsWith(bucket + '-')).map(snapshotId => ({ snapshotId, until: new Date(now) })), []);
     return { id: 'cfg-' + index, orgId: 'org-' + index, provider: 's3', providerConfig: { bucket, region: 'us-east-1' } };
   });
   const usage = configs.map(c => ({ storageIdentity: normalizeStorageIdentity(c.provider, c.providerConfig), count: 1 }));
@@ -217,7 +224,8 @@ it('matches exact decisions in listing order across three identities through a b
   const all = await run(data, 'exact');
   expect(all.retiredSweptIds).toEqual(['gone-0', 'gone-1', 'gone-2']);
   expect(all.counters.blockedIdentities).toBe(0);
-  expect(all.counters.orphansSwept).toBe(15);
+  expect(all.counters.orphansSwept).toBe(9);
+  expect(all.counters.unrecordedKept).toBe(21);
   expect(all.attempts.length).toBeGreaterThan(10);
   const cap = all.attempts.length - 2;
   const exact = await run(data, 'exact', cap);

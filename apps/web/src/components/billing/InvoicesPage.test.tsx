@@ -44,9 +44,15 @@ const INVOICES = [
   },
 ];
 
+const TOTALS = {
+  totalCount: 2, openCount: 1, overdueCount: 1, draftCount: 1,
+  outstanding: [{ currencyCode: 'USD', amount: '100.00' }], fallbackCurrencyCode: 'USD',
+};
+
 function wireDefault() {
   fetchMock.mockImplementation(async (input: string) => {
     if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+    if (input.startsWith('/invoices/totals')) return json({ data: TOTALS });
     if (input.startsWith('/invoices')) return json({ data: INVOICES });
     if (input.startsWith('/orgs/sites')) return json({ data: [] });
     return json({}, false, 404);
@@ -57,6 +63,19 @@ describe('InvoicesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.location.hash = '';
+  });
+
+  it('a void invoice shows no open balance, in the table and on the phone card', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/invoices/totals')) return json({ data: TOTALS });
+      if (input.startsWith('/invoices')) return json({ data: [{ ...INVOICES[0], status: 'void', total: '120.00', balance: '95.00' }] });
+      return json({ data: [] });
+    });
+    render(<InvoicesPage />);
+    expect((await screen.findAllByText('INV-0001')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('$95.00')).toBeNull();
+    expect(screen.getAllByText('$120.00').length).toBeGreaterThan(0);
   });
 
   it('opens the new-invoice dialog when it arrives with a "c then i" create intent', async () => {
@@ -74,7 +93,8 @@ describe('InvoicesPage', () => {
 
     const row = screen.getByTestId('invoices-row-inv-1');
     expect(within(row).getByText('INV-0001')).toBeInTheDocument();
-    expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('invoices-heading')).toHaveTextContent('Invoices');
     // Total + balance both render $100.00 in this row.
     expect(within(row).getAllByText('$100.00')).toHaveLength(2);
     // Overdue badge label + restrained overdue cue (red dot indicator + due tone),
@@ -168,47 +188,6 @@ describe('InvoicesPage', () => {
     expect(window.location.hash).toContain('status=draft');
   });
 
-  it('labels a single-currency Outstanding total from the OPEN subset, not rows[0]', async () => {
-    // rows[0] is a void EUR invoice (excluded from the open subset); every open
-    // invoice is USD. The strip must read $…, never €… — labeling the USD sum
-    // with rows[0]'s currency was the original mislabeling bug.
-    const mixed = [
-      {
-        ...INVOICES[0], id: 'inv-void', invoiceNumber: 'INV-VOID', status: 'void',
-        currencyCode: 'EUR', balance: '999.00', createdAt: '2026-06-02T00:00:00Z',
-      },
-      { ...INVOICES[0], id: 'inv-open', invoiceNumber: 'INV-OPEN', status: 'sent', currencyCode: 'USD', balance: '100.00' },
-    ];
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/invoices')) return json({ data: mixed });
-      return json({}, false, 404);
-    });
-    render(<InvoicesPage />);
-    await waitFor(() => expect(screen.getByTestId('invoices-outstanding-strip')).toBeInTheDocument());
-
-    const strip = screen.getByTestId('invoices-outstanding-strip');
-    expect(strip).toHaveTextContent('$100.00');
-    expect(strip.textContent).not.toContain('€');
-  });
-
-  it('excludes drafts (unissued, priced) from the Outstanding total and open count', async () => {
-    const data = [
-      { ...INVOICES[0], id: 'inv-a', invoiceNumber: 'INV-A', status: 'sent', balance: '100.00' },
-      { ...INVOICES[0], id: 'inv-b', invoiceNumber: 'INV-B', status: 'overdue', balance: '189.09' },
-      { ...INVOICES[0], id: 'inv-d', invoiceNumber: null, status: 'draft', balance: '560.00' },
-    ];
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/invoices')) return json({ data });
-      return json({}, false, 404);
-    });
-    render(<InvoicesPage />);
-    const card = await screen.findByTestId('invoices-outstanding-card');
-    expect(card).toHaveTextContent('$289.09');
-    expect(card).toHaveTextContent('2 open');
-  });
-
   it('hides the filter toolbar on a genuinely empty list', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -286,7 +265,7 @@ describe('InvoicesPage', () => {
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    const listCalls = fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/invoices'));
+    const listCalls = fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/invoices?'));
     expect(listCalls).toHaveLength(1);
   });
 
@@ -508,13 +487,13 @@ describe('InvoicesPage', () => {
       expect(orgSelect).toBeDisabled();
     });
 
-    it('skips hash-filter writes so the host page keeps its own hash-based tab routing', async () => {
+    it('keeps its filter beside the tab of the host page', async () => {
       wireDefault();
       window.location.hash = '#billing';
       render(<InvoicesPage lockedOrgId="org-1" />);
       await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
       fireEvent.change(screen.getByTestId('invoices-filter-status'), { target: { value: 'overdue' } });
-      expect(window.location.hash).toBe('#billing');
+      expect(window.location.hash).toBe('#billing&invoices.status=overdue');
     });
 
     it('demotes the page title to an h2 instead of duplicating the host page\'s own h1', async () => {

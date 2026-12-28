@@ -615,6 +615,18 @@ describe('storage-destination delivery refreshers', () => {
     }
   });
 
+  it('delivers the pinned incremental without the automatic block after a downgrade', async () => {
+    checkSeedDeliveryMock.mockResolvedValueOnce('ordinary');
+    deliveryRefreshers.backup_run = async p => p;
+    const ordinary = { jobId: CLAIM_DEVICE, baseSnapshotId: 'parent', baseAttestation: {manifestSha256: 'a'.repeat(64)} };
+    const result = await prepareClaimedCommandsForDelivery([{
+      id: 'cmd-auto', deviceId: CLAIM_DEVICE, type: 'backup_run', executedAt: claimedAt,
+      payload: { ...ordinary, seed: { autoSlice: true } },
+    }], { reportedBackupSeedProtocolVersion: 1 });
+    expect(result[0]?.payload).toEqual(ordinary);
+    expect(checkSeedDeliveryMock).toHaveBeenCalledWith(CLAIM_DEVICE, CLAIM_DEVICE, 1, ordinary.baseSnapshotId);
+  });
+
   it.each([0, null])('refuses a seed command after a %p beat without dropping siblings', async (reported) => {
     const refresh = vi.fn(async (payload: Record<string, unknown>) => payload);
     deliveryRefreshers.backup_run = refresh;

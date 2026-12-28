@@ -20,15 +20,18 @@ vi.mock('./RecoveryKeysPanel', () => ({
   default: ({ deviceId }: { deviceId: string }) => <div data-testid="recovery-keys-stub">{deviceId}</div>,
 }));
 
-import EncryptionPage from './EncryptionPage';
+import EncryptionPage, { ENCRYPTION_TILES } from './EncryptionPage';
+import { encryptionStatusLabel } from './encryptionLabels';
+import { i18n } from '@/lib/i18n';
 import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'encryption-list';
 const ORG_A = 'org-a';
 
-// The tiles' counts: the states and Not reported are the whole list (10).
-const TILES = { encrypted: 4, partial: 1, unencrypted: 2, notReported: 3, bitlocker: 3, filevault: 1, luks: 0, unknown: 0 };
+// The tiles' counts: the states and Not reported are the whole list (12). The
+// two devices whose state is unknown have an unknown method.
+const TILES = { encrypted: 4, partial: 1, unencrypted: 2, stateUnknown: 2, notReported: 3, bitlocker: 3, filevault: 1, luks: 0, unknown: 2 };
 
 const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over: Partial<DeviceSummary> = {}) =>
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
@@ -119,6 +122,7 @@ describe('EncryptionPage on the shared device list', () => {
     ['Encrypted', { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'encrypted' }],
     ['Partial', { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'partial' }],
     ['Unencrypted', { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'unencrypted' }],
+    ['Unknown', { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'unknown' }],
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
@@ -136,6 +140,7 @@ describe('EncryptionPage on the shared device list', () => {
     const KEY_MISSING = [
       { field: 'securityStatus.recoveryKeyEscrowed', operator: 'equals', value: false },
       { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unencrypted' },
+      { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unknown' },
       { field: 'osType', operator: 'notEquals', value: 'linux' },
     ];
 
@@ -157,11 +162,14 @@ describe('EncryptionPage on the shared device list', () => {
       const rows = [
         ...ROWS(),
         summary(5, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } }),
+        device(6, { encryptionStatus: 'unknown', encryptionMethod: 'unknown', recoveryKeyEscrowed: false }),
       ];
       const server = serve({ rows });
       render(<EncryptionPage />);
       const t = await table();
       expect(within(t).getByTestId(`encryption-escrow-${uuid(5)}`)).toHaveTextContent(/^-$/);
+      // Nor one whose state is unknown: it is not known to be encrypted.
+      expect(within(t).getByTestId(`encryption-escrow-${uuid(6)}`)).toHaveTextContent(/^-$/);
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Key missing' }));
       await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: KEY_MISSING }));
       // The chip's own condition alone would take the device (no key escrowed); its
@@ -264,29 +272,35 @@ describe('EncryptionPage on the shared device list', () => {
     const server = serve();
     render(<EncryptionPage />);
     await table();
-    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('10'));
+    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('12'));
+    // Six tiles beside each other are too narrow for their labels below 1280 px.
+    expect(screen.getByTestId('encryption-state-total').parentElement!.className).not.toContain('lg:grid-cols-6');
     expect(screen.getByTestId('encryption-state-encrypted')).toHaveTextContent('4');
     expect(screen.getByTestId('encryption-state-partial')).toHaveTextContent('1');
     expect(screen.getByTestId('encryption-state-unencrypted')).toHaveTextContent('2');
+    expect(screen.getByTestId('encryption-state-unknown')).toHaveTextContent('Unknown2');
     expect(screen.getByTestId('encryption-state-not-reported')).toHaveTextContent('Not reported3');
     expect(screen.getByTestId('encryption-method-bitlocker')).toHaveTextContent('3');
     // Method none is exactly an unencrypted device.
     expect(screen.getByTestId('encryption-method-none')).toHaveTextContent('2');
-    expect(screen.getByTestId('encryption-method-unknown')).toHaveTextContent('Unknown0');
-    // Other is what the named methods leave of the encrypted and partial devices: 4 + 1 - 3 - 1 - 0 - 0.
+    expect(screen.getByTestId('encryption-method-unknown')).toHaveTextContent('Unknown2');
+    // Other is what the named methods and Unknown leave of the devices that are not unencrypted: 4 + 1 + 2 - 3 - 1 - 0 - 2.
     expect(screen.getByTestId('encryption-method-other')).toHaveTextContent('Other1');
-    // The endpoint's summary is not read: one counts request, over the list's query.
+    // The endpoint's summary is not read: counts requests over the list's query, at most 8 counts each.
     expect(server.calls.filter((c) => c.url.startsWith('/security/'))).toEqual([]);
-    const [request, ...more] = countsCalls(server);
-    expect(more).toEqual([]);
-    expect(request!.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
-    expect(request!.query.filter).toBeUndefined();
-    expect(request!.query.search).toBeUndefined();
-    expect(request!.counts.map((c) => c.key)).toEqual(['encrypted', 'partial', 'unencrypted', 'notReported', 'bitlocker', 'filevault', 'luks', 'unknown']);
+    const requests = countsCalls(server);
+    for (const request of requests) {
+      expect(request.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
+      expect(request.query.filter).toBeUndefined();
+      expect(request.query.search).toBeUndefined();
+      expect(request.counts.length).toBeLessThanOrEqual(8);
+    }
+    const counts = requests.flatMap((request) => request.counts);
+    expect(counts.map((c) => c.key)).toEqual(['encrypted', 'partial', 'unencrypted', 'stateUnknown', 'notReported', 'bitlocker', 'filevault', 'luks', 'unknown']);
     // Each state tile is its quick filter's condition: clicking the chip lists the tile's devices.
-    for (const [key, label] of [['encrypted', 'Encrypted'], ['partial', 'Partial'], ['unencrypted', 'Unencrypted'], ['notReported', 'Not reported']]) {
+    for (const [key, label] of [['encrypted', 'Encrypted'], ['partial', 'Partial'], ['unencrypted', 'Unencrypted'], ['stateUnknown', 'Unknown'], ['notReported', 'Not reported']]) {
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
-      const chip = request!.counts.find((c) => c.key === key)!.filter;
+      const chip = counts.find((c) => c.key === key)!.filter;
       await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
       await waitFor(() => expect(lastQuery(server).filter).toBeUndefined());
@@ -296,7 +310,7 @@ describe('EncryptionPage on the shared device list', () => {
   it('switching organization asks for that organization\'s tiles', async () => {
     const server = serve();
     render(<EncryptionPage />);
-    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('10'));
+    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('12'));
     act(() => useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never));
     await waitFor(() => expect(countsCalls(server).at(-1)!.query.scope).toEqual({ orgIds: [ORG_A] }));
   });
@@ -310,7 +324,25 @@ describe('EncryptionPage on the shared device list', () => {
     expect(screen.getByTestId('encryption-state-not-reported')).toHaveTextContent('—');
   });
 
-  it('a device with no security report is blank in every column, never Unencrypted or None (#13852)', async () => {
+  it('a report whose state could not be read is Unknown, never Unencrypted', async () => {
+    serve({ rows: [device(9, { encryptionStatus: 'unknown', encryptionMethod: 'unknown', recoveryKeyEscrowed: false })] });
+    render(<EncryptionPage />);
+    const t = await table();
+    const pill = within(t).getByTestId(`encryption-status-${uuid(9)}`);
+    expect(pill).toHaveTextContent(/^Unknown$/);
+    expect(pill.className).toContain('bg-muted');
+    expect(within(t).getByTestId(`encryption-method-${uuid(9)}`)).toHaveTextContent(/^Unknown$/);
+  });
+
+  it('offers Unknown in the status filter', async () => {
+    const { encryptionFilterFields } = await import('./EncryptionPage');
+    const { i18n } = await import('@/lib/i18n');
+    const status = encryptionFilterFields(i18n.getFixedT('en', 'security')).find((f) => f.key === 'securityStatus.encryptionStatus');
+    expect(status!.enumValues).toEqual(['encrypted', 'partial', 'unencrypted', 'unknown']);
+    expect(status!.enumLabels).toMatchObject({ unknown: 'Unknown' });
+  });
+
+  it('a device with no security report says so, never Unencrypted or None (#13852)', async () => {
     serve({ rows: [
       summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } }),
       summary(8, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture(true) } }),
@@ -318,7 +350,7 @@ describe('EncryptionPage on the shared device list', () => {
     render(<EncryptionPage />);
     const t = await table();
     expect(within(t).getByTestId(`encryption-method-${uuid(7)}`)).toHaveTextContent(/^-$/);
-    expect(within(t).getByTestId(`encryption-status-${uuid(7)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`encryption-status-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
     // Not "Missing": the device is not known to be encrypted.
     expect(within(t).getByTestId(`encryption-escrow-${uuid(7)}`)).toHaveTextContent(/^-$/);
     // The escrow value is the keys', not the report's.
@@ -339,6 +371,7 @@ describe('EncryptionPage on the shared device list', () => {
       encryptionVolumes: [
         { drive: 'C:', encrypted: true, method: 'BitLocker', status: 'encrypted', percentEncrypted: 100 },
         { drive: 'D:', encrypted: false, method: 'None', status: null, percentEncrypted: null },
+        { drive: 'E:', encrypted: null, method: 'unknown', status: null, percentEncrypted: null },
       ],
     })] });
     render(<EncryptionPage />);
@@ -349,7 +382,8 @@ describe('EncryptionPage on the shared device list', () => {
     const rows = within(drawer).getAllByTestId(/^encryption-volume-/);
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^C:YesBitLockerEncrypted \(100%\)$/),
-      expect.stringMatching(/^D:NoNone-$/),
+      expect.stringMatching(/^D:NoNoneNot reported$/),
+      expect.stringMatching(/^E:UnknownUnknownNot reported$/),
     ]);
     expect(within(drawer).getByTestId('recovery-keys-stub')).toHaveTextContent(uuid(1));
   });
@@ -370,21 +404,169 @@ describe('EncryptionPage on the shared device list', () => {
     const drawer = await screen.findByTestId('encryption-details');
     expect(within(drawer).getAllByTestId(/^encryption-volume-/).map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^YesBitLockerEncrypted \(100%\)$/),
-      expect.stringMatching(/^NoNone-$/),
+      expect.stringMatching(/^NoNoneNot reported$/),
     ]);
     expect(error.mock.calls.filter(([msg]) => String(msg).includes('same key'))).toEqual([]);
     error.mockRestore();
+  });
+
+  it('Details of a device that sent no volumes name none', async () => {
+    // The row the API puts in for a report without volumes.
+    serve({ rows: [device(1, {
+      encryptionStatus: 'encrypted',
+      encryptionMethod: 'bitlocker',
+      encryptionVolumes: [{ drive: 'C:', encrypted: true, method: 'BitLocker', status: null, percentEncrypted: null }],
+    })] });
+    render(<EncryptionPage />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(1)}`)[0]!);
+    const drawer = await screen.findByTestId('encryption-details');
+    expect(drawer).toHaveTextContent('This device did not report its volumes.');
+    expect(drawer).not.toHaveTextContent('C:');
+  });
+
+  it('BitLocker\'s volume states are words, not its codes', () => {
+    const t = i18n.getFixedT('en', 'security');
+    expect(['FullyDecrypted', 'FullyEncrypted', 'EncryptionInProgress', 'DecryptionInProgress', 'EncryptionSuspended', 'DecryptionSuspended',
+      'FullyEncryptedWipeInProgress', 'FullyEncryptedWipeSuspended', 'Unknown'].map((status) => encryptionStatusLabel(status, t))).toEqual([
+      'Fully decrypted', 'Fully Encrypted', 'Encryption in progress', 'Decryption in progress', 'Encryption paused', 'Decryption paused',
+      'Fully encrypted, free space being wiped', 'Fully encrypted, free space wipe paused', 'Unknown',
+    ]);
+  });
+
+  describe('the details in the address', () => {
+    const open = () => fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(1)}`)[0]!);
+
+    it('name the open device beside the list\'s own keys, and leave when it closes', async () => {
+      window.history.replaceState(null, '', '/security/encryption#q=host');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      open();
+      await screen.findByTestId('encryption-details');
+      expect(window.location.hash).toMatch(/^#q=host(&|$)/);
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('details')).toBe(uuid(1));
+      fireEvent.click(within(screen.getByTestId('encryption-details')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(screen.queryByTestId('encryption-details')).toBeNull());
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.hash).toMatch(/^#q=host/);
+      expect(window.location.hash).not.toContain('details');
+    });
+
+    it('close with Back, and closing them takes their step with it: the next Back leaves the page', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/encryption');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      const details = () => screen.queryByTestId('encryption-details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      act(() => window.history.back());
+      await waitFor(() => expect(details()).toBeNull());
+      expect(window.location.hash).not.toContain('details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      fireEvent.click(within(details()!).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(details()).toBeNull();
+      expect(window.location.pathname).toBe('/security/encryption');
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/before'));
+    });
+
+    it('step back once when they are closed twice', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/encryption');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      open();
+      const drawer = await screen.findByTestId('encryption-details');
+      const back = vi.spyOn(window.history, 'back');
+      const close = within(drawer).getByRole('button', { name: /close/i });
+      act(() => { close.click(); close.click(); });
+      expect(back).toHaveBeenCalledTimes(1);
+      back.mockRestore();
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+      // And they open and close again.
+      open();
+      fireEvent.click(within(await screen.findByTestId('encryption-details')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+    });
+
+    it('stay on the page when details opened by a link are closed', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', `/security/encryption#details=${uuid(1)}`);
+      serve();
+      render(<EncryptionPage />);
+      const drawer = await screen.findByTestId('encryption-details');
+      fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+    });
+
+    it('ignore an address that names no device', async () => {
+      window.history.replaceState(null, '', '/security/encryption#details=..%2F..%2Fusers');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      expect(screen.queryByTestId('security-details-not-listed')).toBeNull();
+    });
+
+    it('open that device again from a copied link, its name leading to the device', async () => {
+      window.history.replaceState(null, '', `/security/encryption#details=${uuid(1)}`);
+      serve();
+      render(<EncryptionPage />);
+      const drawer = await screen.findByTestId('encryption-details');
+      expect(within(drawer).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    });
+
+    it('say so when the list of the link does not hold the device', async () => {
+      window.history.replaceState(null, '', `/security/encryption#details=${uuid(99)}`);
+      serve();
+      render(<EncryptionPage />);
+      const drawer = await screen.findByTestId('security-details-not-listed');
+      expect(drawer).toHaveTextContent('This device is not on the page of the list that this link opens.');
+      expect(within(drawer).getByRole('link', { name: 'Open the device' })).toHaveAttribute('href', `/devices/${uuid(99)}`);
+    });
+  });
+
+  it('each tile opens the devices it counts, in the list below', async () => {
+    const server = serve();
+    render(<EncryptionPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('12'));
+    for (const [testId, key] of [
+      ['encryption-state-encrypted', 'encrypted'], ['encryption-state-partial', 'partial'], ['encryption-state-unencrypted', 'unencrypted'],
+      ['encryption-state-unknown', 'stateUnknown'], ['encryption-state-not-reported', 'notReported'], ['encryption-method-bitlocker', 'bitlocker'],
+      ['encryption-method-filevault', 'filevault'], ['encryption-method-luks', 'luks'], ['encryption-method-none', 'unencrypted'], ['encryption-method-unknown', 'unknown'],
+    ]) {
+      const link = screen.getByTestId(testId).closest('a')!;
+      fireEvent.click(link);
+      const condition = ENCRYPTION_TILES[key as keyof typeof ENCRYPTION_TILES];
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(condition ? { operator: 'AND', conditions: [condition] } : undefined));
+    }
+    // Other is no filter of the list; the total is the list without one.
+    expect(screen.getByTestId('encryption-method-other').closest('a')).toBeNull();
+    fireEvent.click(screen.getByTestId('encryption-state-total').closest('a')!);
+    await waitFor(() => expect(lastQuery(server).filter).toBeUndefined());
   });
 
   it('Refresh reads the tiles and the list again', async () => {
     const server = serve();
     render(<EncryptionPage />);
     await table();
-    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('10'));
+    await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('12'));
     const before = server.queries.length;
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await waitFor(() => expect(server.queries.length).toBeGreaterThan(before));
-    await waitFor(() => expect(countsCalls(server)).toHaveLength(2));
+    // Two counts requests a read.
+    await waitFor(() => expect(countsCalls(server)).toHaveLength(4));
   });
   it('tiles the user may not read are the access-denied state, before the list answers', async () => {
     serve({ other: (url) => (url === COUNTS_URL ? json({ error: 'Forbidden' }, 403) : undefined) });

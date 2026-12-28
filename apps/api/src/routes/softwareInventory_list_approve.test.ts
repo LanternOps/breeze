@@ -78,6 +78,11 @@ vi.mock('../db/schema', () => ({
     assignedBy: 'configPolicyAssignments.assignedBy',
   },
 }));
+vi.mock('../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -102,7 +107,8 @@ vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../services/softwarePolicyService', () => ({
+vi.mock('../services/softwarePolicyService', async (orig) => ({
+  ...(await orig<typeof import('../services/softwarePolicyService')>()),
   recordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined),
 }));
 

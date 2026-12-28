@@ -15,6 +15,7 @@ import type { AiAgentMode, AiAgentProtectedResources, RiskTier } from '@breeze/s
 import { changesOrgBillingContact } from '@breeze/shared';
 import { getToolTier } from './aiTools';
 import { getUserPermissions, hasPermission } from './permissions';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_MESSAGE, savedRunAs } from './scriptRunAsAuthority';
 import { rateLimiter } from './rate-limit';
 import { TOOL_RATE_LIMITS, resolveToolRateLimitMultiplier, scaleToolRateLimit, type ToolRateLimitScope } from './aiToolRateLimits';
 export { listEffectiveToolRateLimits, type EffectiveToolRateLimit } from './aiToolRateLimits';
@@ -1124,7 +1125,8 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   //   rate-card assignment picks what that org is billed (the manage_billing_catalog:set_org_price precedent);
   // - partner billing settings rewrite every org's invoice defaults and customer-facing text; org billing settings
   //   change one org's tax, terms and the contact its invoices are emailed to;
-  // - an org-owned agreement template's draft versions are append-only, and publish / archive cannot be undone
+  // - an org-owned agreement template's draft versions are append-only, publish cannot be undone, and an
+  //   archived template comes back only in the web app
   //   (the partner-wide ones are refused in the handler, W14-D5); filing a signed agreement cannot be undone.
   // Every write's result and audit row carries the previous values (QW3).
   manage_billing_profiles: [
@@ -1870,7 +1872,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     void: { resource: 'invoices', action: 'send' },
     record_payment: { resource: 'invoices', action: 'send' },
     void_payment: { resource: 'invoices', action: 'send' },
-    create_pay_link: { resource: 'invoices', action: 'write' },
+    create_pay_link: { resource: 'invoices', action: 'send' }, // POST /invoices/:id/pay-link (routes/invoices/stripe.ts)
   },
   search_catalog: { resource: 'catalog', action: 'read' },
   get_catalog_item: { resource: 'catalog', action: 'read' },
@@ -2064,11 +2066,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     restore: { resource: 'devices', action: 'execute' },
     vulnerabilities: { resource: 'devices', action: 'read' },
   },
-  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, create/cancel
+  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, preview/create/cancel
   // devices:execute) and routes/security/yaraIocImport.ts (devices:write).
   ioc_hunt: {
     list_rule_sets: { resource: 'devices', action: 'read' },
-    preview_sweep: { resource: 'devices', action: 'read' },
+    preview_sweep: { resource: 'devices', action: 'execute' }, // POST /security/sweeps/preview
     list_sweeps: { resource: 'devices', action: 'read' },
     sweep_status: { resource: 'devices', action: 'read' },
     sweep: { resource: 'devices', action: 'execute' },
@@ -2080,7 +2082,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // /devices/:id/filesystem/scan).
   analyze_disk_usage: { resource: 'devices', action: 'read' },
   disk_cleanup: {
-    preview: { resource: 'devices', action: 'read' },
+    preview: { resource: 'devices', action: 'execute' }, // POST /devices/:id/filesystem/cleanup-preview
     execute: { resource: 'devices', action: 'execute' },
   },
   system_cleanup: {
@@ -2230,7 +2232,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // the old mapping let a seeded role generate reports it cannot generate
     // over HTTP (2026-09-17 audit §2.5).
     generate: { resource: 'reports', action: 'export' },
-    data: { resource: 'reports', action: 'read' },
+    data: { resource: 'reports', action: 'export' }, // GET /reports/data/* (routes/reports/data.ts)
     create: { resource: 'reports', action: 'write' },
     update: { resource: 'reports', action: 'write' },
     delete: { resource: 'reports', action: 'write' },
@@ -2268,7 +2270,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Event log tools
   search_logs: { resource: 'devices', action: 'read' },
   get_log_trends: { resource: 'devices', action: 'read' },
-  detect_log_correlations: { resource: 'devices', action: 'read' },
+  detect_log_correlations: { resource: 'devices', action: 'execute' }, // POST /logs/correlation/detect (routes/logs.ts)
   // Execution plane
   export_dataset: { resource: 'devices', action: 'read' },
   // Configuration policy tools
@@ -2582,7 +2584,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // bootstrap tool omits an entry here. configure_defaults touches three product
   // surfaces (device groups, alert rules, notification channels), so its extra
   // permissions live in TOOL_EXTRA_PERMISSIONS below.
-  send_deployment_invites: { resource: 'devices', action: 'write' },
+  // POST /enrollment-keys/:id/installer-link (routes/enrollmentKeys.ts).
+  send_deployment_invites: { resource: 'organizations', action: 'write' },
   configure_defaults: { resource: 'organizations', action: 'write' },
 
   // Registration-debt payoff: RBAC entries for tools that were registered in
@@ -2628,7 +2631,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Security visibility (analogy: get_security_posture devices:read; PAM entries mirror
   // routes/pam.ts requirePamRead/Execute)
   get_dns_security: { resource: 'devices', action: 'read' },
-  manage_dns_policy: { resource: 'devices', action: 'write' },
+  // PATCH /dns-security/policies/:id/domains (routes/dnsSecurity.ts): an organization-wide filter, not a device setting.
+  manage_dns_policy: { resource: 'organizations', action: 'write' },
   get_browser_security: { resource: 'devices', action: 'read' },
   manage_browser_policy: {
     list: { resource: 'devices', action: 'read' },
@@ -3248,6 +3252,15 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
     write: [{ resource: 'scripts', action: 'execute' }],
     rename: [{ resource: 'scripts', action: 'execute' }],
     mkdir: [{ resource: 'scripts', action: 'execute' }],
+  },
+  registry_operations: {
+    // set_value/create_key/delete_key change the device's registry with the
+    // agent's own privileges: the same grant as script execution. Mirrors
+    // requireScriptsExecute on PUT /system-tools/devices/:id/registry/value and
+    // POST/DELETE …/registry/key (registry.ts).
+    set_value: [{ resource: 'scripts', action: 'execute' }],
+    create_key: [{ resource: 'scripts', action: 'execute' }],
+    delete_key: [{ resource: 'scripts', action: 'execute' }],
   },
 };
 
@@ -4461,7 +4474,25 @@ export async function checkToolPermission(
   // One getUserPermissions resolution covers the base requirement and every
   // extra permission; denials keep the same first-failure ordering as the
   // old per-requirement loop.
-  return checkRoleRequirements(auth, resolution.requirements);
+  return await checkRoleRequirements(auth, resolution.requirements)
+    ?? await runAsChoiceDenial(toolName, input, auth);
+}
+
+/**
+ * Running a saved script as another identity than its own needs
+ * `scripts:write` on top (scriptRunAsAuthority.ts). It depends on the script's
+ * row, so it is not one of the input-conditional requirements above. A
+ * proposal names no script: it runs only as it was reviewed.
+ */
+async function runAsChoiceDenial(
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: AuthContext,
+): Promise<string | null> {
+  if (toolName !== 'run_script' && toolName !== 'execute_script_on_device') return null;
+  if (input.runAs === undefined || input.runAs === null || input.scriptId === undefined) return null;
+  if (await callerMayChooseRunAs(auth)) return null;
+  return choosesAnotherRunAs(input.runAs, await savedRunAs(input.scriptId)) ? RUN_AS_CHOICE_MESSAGE : null;
 }
 
 /** Check a tool against an already-fresh permission resolution. */
@@ -5389,7 +5420,9 @@ export function buildApprovalDescription(
       break;
     }
     case 'execute_dr_plan':
-      parts.push(`Run a ${w03Cap(nonEmptyText(input.executionType) ?? 'DR')} of DR plan ${w03Id(input.planId)} (every group's restore runs on its devices)`);
+      parts.push(`Run a ${w03Cap(nonEmptyText(input.executionType) ?? 'DR')} of DR plan ${w03Id(input.planId)} (${input.executionType === 'rehearsal'
+        ? "rebuilds each device's latest snapshot into a disk image on the rebuild host; nothing is restored onto the plan's devices"
+        : "every group's restore runs on its devices"})`);
       break;
     case 'manage_hyperv_vm': {
       const verb = HYPERV_VM_VERBS[action ?? ''];

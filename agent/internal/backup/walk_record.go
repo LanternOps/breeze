@@ -40,6 +40,9 @@ func encodeWalkRecord(f backupFile, seq uint64) ([]byte, error) {
 	if f.owner != nil {
 		size += 16
 	}
+	if f.pathUsers != nil {
+		size += binary.MaxVarintLen64 * (1 + len(f.pathUsers.UIDs))
+	}
 	for _, s := range fields {
 		if len(s) > walkPathLimit {
 			return nil, errInvalidWalkRecord
@@ -64,10 +67,21 @@ func encodeWalkRecord(f backupFile, seq uint64) ([]byte, error) {
 	if f.placeholder {
 		flags |= 2
 	}
+	if f.pathUsers != nil {
+		flags |= 4
+	}
 	b = append(b, flags)
 	if f.owner != nil {
 		b = walkOrder.AppendUint64(b, uint64(f.owner.UID))
 		b = walkOrder.AppendUint64(b, uint64(f.owner.GID))
+	}
+	if u := f.pathUsers; u != nil && u.Unknown {
+		b = binary.AppendUvarint(b, 0)
+	} else if u != nil {
+		b = binary.AppendUvarint(b, 1+uint64(len(u.UIDs)))
+		for _, uid := range u.UIDs {
+			b = binary.AppendUvarint(b, uint64(uid))
+		}
 	}
 	return append(b, slot[:n]...), nil
 }
@@ -101,9 +115,27 @@ func decodeWalkRecord(b []byte) (backupFile, uint64, error) {
 		f.owner = &FileOwner{UID: int(walkOrder.Uint64(b)), GID: int(walkOrder.Uint64(b[8:]))}
 		b = b[16:]
 	}
+	if flags&4 != 0 {
+		count, n := binary.Uvarint(b)
+		if n <= 0 || count > uint64(len(b)) {
+			return backupFile{}, 0, errInvalidWalkRecord
+		}
+		b = b[n:]
+		f.pathUsers = &PathUsers{Unknown: count == 0}
+		if count > 0 {
+			f.pathUsers.UIDs = make([]int, count-1)
+		}
+		for i := range f.pathUsers.UIDs {
+			uid, n := binary.Uvarint(b)
+			if n <= 0 {
+				return backupFile{}, 0, errInvalidWalkRecord
+			}
+			f.pathUsers.UIDs[i], b = int(uid), b[n:]
+		}
+	}
 	slot, n := binary.Varint(b)
 	f.walkSlot = int(slot)
-	if n <= 0 || n != len(b) || flags > 3 || slot < sdOverflow || int64(f.walkSlot) != slot {
+	if n <= 0 || n != len(b) || flags > 7 || slot < sdOverflow || int64(f.walkSlot) != slot {
 		return backupFile{}, 0, errInvalidWalkRecord
 	}
 	return f, seq, nil

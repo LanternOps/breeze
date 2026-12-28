@@ -91,6 +91,23 @@ describe('SoftwareRemovalDialog', () => {
     expect(lines[1]!.textContent).toContain('3');
   });
 
+  it('says how many waiting automatic uninstalls the removal replaces, over every organization (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 2 }), org(ORG_B, 'Globex', range(10, 3), { replacesWaiting: 1 }),
+    ])));
+    renderDialog({ orgId: null });
+    expect(await screen.findByTestId('software-removal-replaces-waiting')).toHaveTextContent(
+      'On 3 devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.',
+    );
+  });
+
+  it('says nothing about waiting uninstalls when there is none (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 0 })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-replaces-waiting')).toBeNull();
+  });
+
   it('organization lines use real plurals', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 1)), org(ORG_B, 'Globex', range(10, 12))])));
     renderDialog({ orgId: null });
@@ -261,7 +278,9 @@ describe('SoftwareRemovalDialog', () => {
   it('nothing to remove still says why devices were skipped', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', [], { skipped: { approved: 4 } })])));
     renderDialog();
-    expect(await screen.findByTestId('software-removal-empty')).toBeInTheDocument();
+    // The devices have the application, so the dialog never says that none has it.
+    expect(await screen.findByTestId('software-removal-empty')).toHaveTextContent('Every device with this application was skipped.');
+    expect(dialogText()).not.toContain('No device in your scope');
     expect(screen.getByTestId('software-removal-skip-approved').textContent).toMatch(/4/);
     expect(screen.queryByTestId('software-removal-count')).toBeNull();
     expect(isBlocked()).toBe(true);
@@ -535,6 +554,22 @@ describe('keep removing (#14640 W4b)', () => {
     });
   });
 
+  it('says that keep removing is on, and that a list that is not active removes nothing', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({
+      ...queued,
+      keepRemoving: { policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, defaultBlocklistInactive: true, devicesRestarted: 1 },
+    }));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: 'Keep removing is on for "Zoom".',
+      detail: 'Automatic uninstall had given up on 1 device and starts again there. The Default Blocklist is not active: nothing is removed until it is active again.',
+    }));
+  });
+
   it('unticked posts no keepRemoving key', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     renderDialog();
@@ -559,12 +594,12 @@ describe('keep removing (#14640 W4b)', () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     const { onClose, onQueued } = renderDialog();
     fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
-    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST' }, 409));
+    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST', titles: [{ name: 'Paused App' }, { name: 'Other App' }] }, 409));
     fireEvent.click(confirm());
     await screen.findByTestId('software-removal-keep-refused');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error',
-      message: expect.stringContaining('Turning on keep removing would remove every application on it'),
+      message: expect.stringMatching(/would start removing them too.*\(Paused App, Other App\)/),
     }));
     expect(onClose).not.toHaveBeenCalled();
     expect(onQueued).not.toHaveBeenCalled();

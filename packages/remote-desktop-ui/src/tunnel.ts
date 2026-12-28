@@ -1,5 +1,7 @@
 import { parseClipboardPolicy } from './vncClipboard';
 import type { ClipboardDirectionPolicy } from './clipboardChip';
+import { formatViewerString, type ViewerStrings } from './strings/types';
+import { ViewerTextError, serverTextOr, type ViewerText } from './strings/viewerText';
 
 export interface TunnelAuth {
   apiUrl: string;
@@ -15,6 +17,14 @@ export interface VncTunnelInfo {
    * enforces it on VNC; absent means clipboard off (see lib/vncClipboard.ts).
    */
   clipboard?: ClipboardDirectionPolicy;
+}
+
+/** The API refused to create a tunnel or its ticket, with this HTTP status. */
+export class TunnelRequestError extends ViewerTextError {
+  constructor(text: string | ViewerText, readonly status: number) {
+    super(text);
+    this.name = 'TunnelRequestError';
+  }
 }
 
 /**
@@ -34,7 +44,10 @@ export async function createVncTunnel(deviceId: string, auth: TunnelAuth): Promi
   });
   if (!tunnelRes.ok) {
     const err = await tunnelRes.json().catch(() => null) as { error?: string } | null;
-    throw new Error(err?.error ?? `Tunnel create failed (${tunnelRes.status})`);
+    const { status } = tunnelRes;
+    throw new TunnelRequestError(
+      serverTextOr(err?.error, (s: ViewerStrings) => formatViewerString(s.tunnelCreateFailed, { status })), status,
+    );
   }
   const tunnelBody = await tunnelRes.json() as { id: string };
   const tunnelId = tunnelBody.id;
@@ -45,7 +58,8 @@ export async function createVncTunnel(deviceId: string, auth: TunnelAuth): Promi
   });
   if (!ticketRes.ok) {
     await closeTunnel(tunnelId, auth);
-    throw new Error(`Failed to get tunnel ws-ticket (${ticketRes.status})`);
+    const { status } = ticketRes;
+    throw new TunnelRequestError((s) => formatViewerString(s.tunnelTicketFailed, { status }), status);
   }
   const ticketBody = await ticketRes.json() as { ticket: string };
   const ticket = ticketBody.ticket;

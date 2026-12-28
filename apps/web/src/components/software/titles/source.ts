@@ -1,7 +1,7 @@
 import { fetchWithAuth } from '../../../stores/auth';
 import { i18n } from '../../../lib/i18n';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '../../shared/list/types';
-import { policyStatusesFromFilter } from './StatusFilter';
+import { policyStatusesFromFilter, supportsSoftwareTitleFilter } from './titleFilterQuery';
 import {
   SOFTWARE_TITLE_SORT_KEYS,
   type SoftwareTitleQuery,
@@ -29,6 +29,7 @@ function failedToLoad(): string {
 export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): SoftwareTitleSource {
   return {
     kind: 'server',
+    supports: supportsSoftwareTitleFilter,
     toServerQuery(state: ListQueryState): SoftwareTitleQuery {
       const sort =
         state.sort && isSortKey(state.sort.key)
@@ -78,15 +79,20 @@ export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): Sof
         }
         throw failure;
       }
-      let json: { data?: unknown; pagination?: { total?: unknown } };
+      let json: { data?: unknown; pagination?: { total?: unknown } } | null;
       try {
         json = await res.json();
       } catch {
         const failure: ListLoadError = { kind: 'network', message: failedToLoad() };
         throw failure;
       }
+      // An answer without a list says nothing about the software: not "none collected yet".
+      if (!Array.isArray(json?.data)) {
+        const failure: ListLoadError = { kind: 'network', message: failedToLoad() };
+        throw failure;
+      }
       return {
-        rows: Array.isArray(json.data) ? (json.data as SoftwareTitleRow[]) : [],
+        rows: json.data as SoftwareTitleRow[],
         total: typeof json.pagination?.total === 'number' ? json.pagination.total : null,
       };
     },

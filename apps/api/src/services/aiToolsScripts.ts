@@ -45,6 +45,7 @@ import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { approvalMethodForRelease, assertProposalRunnable, consumeProposalForUnattendedMcpRun, lockMcpUnattendedLane, lockMcpUnattendedProposalCeiling, mcpUnattendedProposalRefusal, type McpUnattendedRefusal, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import { executeScriptSchema, AI_RUN_CONTEXT_JSON_SCHEMA_PROPERTIES } from './scriptRunRequest';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { captureException } from './sentry';
 import { scriptNeedsVariableScope } from './sourcedParameters';
@@ -625,6 +626,14 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
     return JSON.stringify({ error: 'Script not found or has no content' });
   }
 
+  // Asked again on the row that runs: `checkToolPermission` read it earlier,
+  // and does not judge sessions that carry no role of their own.
+  if (!isUnattendedAgentDispatch
+    && choosesAnotherRunAs(runContext.data.runAs, script.runAs)
+    && !(await callerMayChooseRunAs(auth))) {
+    return JSON.stringify({ error: RUN_AS_CHOICE_MESSAGE, code: RUN_AS_CHOICE_CODE });
+  }
+
   // Optional content pin. Hashed from THIS row, the one whose content is
   // dispatched below, so a library edit between the caller's
   // get_script_details and this call can never run unverified code.
@@ -746,31 +755,29 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
       //   the identical 0-row bug under a different (system-scoped)
       //   transaction: the INSERT wouldn't commit until the 60s wait
       //   finished either.
-      // Task 4 (#3409 PR2): the variable-scope preload joins this SAME
-      // escape rather than getting its own — it must run inside the
-      // identical system-context transaction as dispatchScriptToDevice
-      // (see the long comment above for why a bare/contextless read
-      // would reproduce the 0-row trap this escape exists to avoid). One
-      // device per iteration here (max 10, capped above), so one org per
-      // preload — there is no wider fan-out to batch it against.
+      // #15416: the variable scope is loaded BEFORE that transaction. The
+      // loader opens its own system context, and a dispatch holds no
+      // transaction while it opens a second connection. One device per
+      // iteration (max 10, capped above), so one org per load.
+      //
+      // #3409 PR3 P1: gated on `scriptNeedsVariableScope`, not content tokens
+      // alone — a `tenantVariable`-bound parameter lives in
+      // `scripts.parameters`, and a content-only gate would hand dispatch an
+      // empty scope for it.
+      //
+      // #3409 PR4c-1: with a verified release, the scope is the one the
+      // digest's variable references were pinned from — reusing it is the
+      // point of the whole exercise. It was loaded through the SAME gate over
+      // the SAME row, for every device org in the call, so it is a superset of
+      // what this per-device load would have produced (and equally empty when
+      // the script needs none).
+      const variableScope = verified
+        ? verified.scope
+        : await loadTenantVariableScope(
+            scriptNeedsVariableScope(script) ? [access.device.orgId] : []
+          );
       const created = await runOutsideDbContext(() =>
         withSystemDbAccessContext(async () => {
-          // #3409 PR3 P1: gated on `scriptNeedsVariableScope`, not
-          // content tokens alone — a `tenantVariable`-bound parameter
-          // lives in `scripts.parameters`, and a content-only gate would
-          // hand dispatch an empty scope for it.
-          //
-          // #3409 PR4c-1: with a verified release, the scope is the one
-          // the digest's variable references were pinned from — reusing
-          // it is the point of the whole exercise. It was loaded through
-          // the SAME gate over the SAME row, for every device org in the
-          // call, so it is a superset of what this per-device load would
-          // have produced (and equally empty when the script needs none).
-          const variableScope = verified
-            ? verified.scope
-            : await loadTenantVariableScope(
-                scriptNeedsVariableScope(script) ? [access.device.orgId] : []
-              );
           return aiDispatchScriptToDevice(auth, 'run_script', {
             device: access.device,
             source: { kind: 'saved', script },

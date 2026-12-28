@@ -50,7 +50,14 @@ export interface PrinterFleetSummary {
 
 export interface PrinterFleetResponse {
   generatedAt: string;
+  /** The list holds the first printers only. */
   truncated: boolean;
+  /**
+   * The supply history was too long to read. No supply then has a run-out
+   * estimate or a replacement date, so `summary.runsOutSoon` is not a count,
+   * and a printer that is low only by its estimate is not counted as low.
+   */
+  supplyHistoryTruncated: boolean;
   summary: PrinterFleetSummary;
   printers: PrinterFleetRow[];
 }

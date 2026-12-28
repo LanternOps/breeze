@@ -1385,7 +1385,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     data.backupHypervCheckpointProtocolVersion,
   );
 
-  deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  const seedCapability = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion, data.backupSeedAutoSlice);
+  deviceUpdates.backupSeedProtocolVersion = seedCapability;
   deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
@@ -2599,7 +2600,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
-    reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    // A failed probe still defers an ordinary seed on this beat.
+    reportedBackupSeedProtocolVersion: seedCapability,
     reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,

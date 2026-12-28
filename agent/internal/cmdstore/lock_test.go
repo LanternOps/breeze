@@ -172,6 +172,31 @@ func TestLockIsHeldFromOpenToClose(t *testing.T) {
 	mustOpen(t, root, testAgent, c.options())
 }
 
+func TestInUse(t *testing.T) {
+	root := t.TempDir()
+	if InUse(root) {
+		t.Fatal("no store is in use")
+	}
+	s, _ := mustOpen(t, root, testAgent, Options{})
+	for range 2 { // asking does not take it away either
+		if !InUse(root) {
+			t.Fatal("an open store does not count as in use")
+		}
+	}
+	must(t, s.Close())
+	if InUse(root) {
+		t.Fatal("a closed store counts as in use")
+	}
+	mustOpen(t, root, testAgent, Options{}) // asking left nothing locked
+
+	// A lock that cannot be tried says nothing about the other process.
+	odd := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(odd, lockName), 0o700))
+	if !InUse(odd) {
+		t.Fatal("a lock that cannot be tried counts as free")
+	}
+}
+
 func TestFailedOpenReleasesTheLock(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	path := filepath.Join(root, dirName)

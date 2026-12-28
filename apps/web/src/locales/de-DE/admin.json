@@ -113,7 +113,7 @@
       "noReasonGiven": "Keine Begründung angegeben",
       "review": "Prüfen",
       "pagination": {
-        "showing": "{{from}}–{{to}} werden angezeigt",
+        "showing": "{{from}}–{{to}} von {{total}} werden angezeigt",
         "previous": "Zurück",
         "next": "Weiter"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "„{{name}}“ aus dem Katalog löschen?",
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
         "deleteEntry": "Eintrag konnte nicht gelöscht werden",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "createEntry": "Anbieter konnte nicht erstellt werden",
         "createRevision": "Revision konnte nicht erstellt werden",
         "activate": "Revision konnte nicht aktiviert werden",
         "setStatus": "Status konnte nicht aktualisiert werden",
-        "verify": "Verifizierungsanfrage fehlgeschlagen"
+        "verify": "Verifizierungsanfrage fehlgeschlagen",
+        "loadModels": "Die zuordenbaren Modelle konnten nicht geladen werden"
       },
       "notice": {
         "entryCreated": "Anbieter „{{name}}“ erstellt.",
@@ -506,7 +505,8 @@
         "submit": "Revision erstellen",
         "cancel": "Abbrechen",
         "errors": {
-          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen."
+          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen.",
+          "priceMissing": "Geben Sie jeden Preis als ganze Zahl in Cent ein. Geben Sie 0 nur ein, wenn das Modell nichts kostet."
         }
       },
       "verifyForm": {
@@ -894,10 +894,111 @@
         "empty": "Keine Prompt-Varianten registriert.",
         "error": "Der Bericht zu den Prompt-Varianten konnte nicht geladen werden."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} wurde gesperrt",
+      "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
+      "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "suspendConfirm": {
+        "title": "{{domain}} sperren?",
+        "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",
+        "confirm": "Sperren"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zwangsweise freigeben?",
+        "message": "Breeze gibt damit den Anspruch auf {{domain}} auf und entfernt die Zeile für {{partner}}. Das kann nicht rückgängig gemacht werden.",
+        "confirm": "Zwangsweise freigeben"
+      }
     }
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Korrektur eines früheren Eintrags",
+      "script.execute_group_target": "Skriptausführung für Gerätegruppen angefordert",
+      "automation.run.cancel": "Automatisierungslauf abgebrochen",
+      "alert.suppress": "Warnung unterdrückt",
+      "deployment.create": "Bereitstellung erstellt",
+      "deployment.start": "Bereitstellung gestartet",
+      "deployment.cancel": "Bereitstellung abgebrochen",
+      "software.deployment.create": "Softwarebereitstellung erstellt",
+      "software.deployment.cancel": "Softwarebereitstellung abgebrochen",
+      "software.uninstall.queue": "Software-Deinstallation eingereiht",
+      "patch.approve": "Patch genehmigt",
+      "patch.decline": "Patch abgelehnt",
+      "patch.defer": "Patch zurückgestellt",
+      "patch.bulk_approve": "Mehrere Patches genehmigt",
+      "discovery.scan.queue": "Erkennungsscan eingereiht",
+      "admin.device.approve": "Gerät genehmigt",
+      "admin.device.deny": "Gerät abgelehnt",
+      "monitor.check.queue": "Überwachungsprüfung eingereiht",
+      "agent.heartbeat.state_change": "Gerätestatus geändert",
+      "agent.mtls.renewed": "Agent-Zertifikat erneuert",
+      "agent.mtls.quarantined": "Gerät unter Quarantäne gestellt: Zertifikat",
+      "agent.recovery_keys.submit": "Wiederherstellungsschlüssel hinterlegt",
+      "agent.command.install_patches": "Befehl in Warteschlange: Patches installieren",
+      "agent.command.rollback_patches": "Befehl in Warteschlange: Patches zurücksetzen",
+      "agent.command.script": "Befehl in Warteschlange: Skript ausführen",
+      "agent.command.script_cancel": "Befehl in Warteschlange: Skript abbrechen",
+      "agent.command.software_uninstall": "Befehl in Warteschlange: Software deinstallieren",
+      "agent.command.software_update": "Befehl in Warteschlange: Software aktualisieren",
+      "device.command.queue": "Befehl eingereiht",
+      "device.command.cancel": "Befehl abgebrochen",
+      "device.agent_recovery.request": "Neustart des Agents über den Watchdog angefordert",
+      "device.agent_token.rotate": "Agent-Token erneuert",
+      "device.move_org.source": "Gerät in eine andere Organisation verschoben",
+      "device.move_org.target": "Gerät aus einer anderen Organisation übernommen",
+      "device.move_org.failed": "Verschieben in eine andere Organisation fehlgeschlagen",
+      "device.site_move": "Gerät an einen anderen Standort verschoben",
+      "device.site_assignment_confirmed": "Standortzuweisung bestätigt",
+      "device.site_assignment_unconfirmed": "Bestätigung der Standortzuweisung aufgehoben",
+      "device.decommission": "Gerät entfernt",
+      "device.permanent_delete": "Gerät endgültig gelöscht",
+      "device.restore": "Gerät wiederhergestellt",
+      "device.reinstall_suspected": "Mögliche Neuinstallation erkannt",
+      "device.reinstall.requested": "Wiederverknüpfung eines neu installierten Geräts angefordert",
+      "device.reinstall.staged": "Wiederverknüpfung durch die neue Installation vorbereitet",
+      "device.reinstall.cancelled": "Wiederverknüpfung abgebrochen",
+      "device.reinstall.expired": "Anfrage zur Wiederverknüpfung abgelaufen",
+      "device.reinstall.reattached": "Neu installiertes Gerät wieder verknüpft",
+      "device.tpm_baseline.mismatch_accepted": "Neuen TPM-Schlüssel als Referenz akzeptiert",
+      "device.tpm_baseline.mismatch_dismissed": "Zurückgehaltene TPM-Schlüsseländerung verworfen",
+      "device.patch.install.queue": "Patch-Installation eingereiht",
+      "device.patch.rollback.queue": "Patch-Rücknahme eingereiht",
+      "device.software.uninstall.queue": "Software-Deinstallation eingereiht",
+      "device.software.update.queue": "Software-Aktualisierung eingereiht",
+      "device.filesystem.scan": "Dateisystem-Scan gestartet",
+      "device.filesystem.cleanup.preview": "Vorschau der Datenträgerbereinigung angezeigt",
+      "device.filesystem.cleanup.execute": "Datenträgerbereinigung ausgeführt",
+      "device.maintenance.enable": "Wartungsmodus eingeschaltet",
+      "device.maintenance.extend": "Wartungsmodus verlängert",
+      "device.maintenance.disable": "Wartungsmodus ausgeschaltet",
+      "device.reliability.baseline_set": "Zuverlässigkeits-Ausgangswert festgelegt",
+      "device.reliability.baseline_cleared": "Zuverlässigkeits-Ausgangswert gelöscht",
+      "device.reboot.user_postponed": "Neustart am Gerät verschoben",
+      "device.reboot.user_restart_now": "Sofortiger Neustart am Gerät gewählt",
+      "device.reboot.expired": "Geplanter Neustart abgelaufen, nicht ausgeführt",
+      "device.reboot.expired_audit_log_disabled": "Geplanter Neustart abgelaufen, nicht ausgeführt: Überwachungsprotokoll deaktiviert",
+      "device.reboot.bitlocker_suspended": "BitLocker für einen Neustart angehalten",
+      "device.reboot.bitlocker_not_needed": "Anhalten von BitLocker für einen Neustart nicht nötig",
+      "device.reboot.bitlocker_suspend_failed": "Neustart gestoppt: BitLocker konnte nicht angehalten werden",
+      "device.reboot.bitlocker_resumed": "BitLocker-Schutz wieder aktiv",
+      "device.reboot.bitlocker_released": "BitLocker unverändert belassen",
+      "device.reboot.bitlocker_resume_failed": "BitLocker konnte nicht wieder eingeschaltet werden",
+      "device.reboot.bitlocker_other": "BitLocker-Meldung zum Neustart",
+      "device.reboot.bitlocker_agent_too_old": "Neustart nicht gesendet: Der Agent ist zu alt, um BitLocker anzuhalten",
+      "device.reboot.bitlocker_policy_unavailable": "BitLocker-Richtlinie konnte nicht gelesen werden; wie üblich neu gestartet",
+      "script.execution.cancel": "Skriptausführung abgebrochen",
+      "script.execution.cancel.unconfirmed": "Stopp des Skripts konnte nicht bestätigt werden",
+      "config_policy.assign": "Konfigurationsrichtlinie zugewiesen",
+      "config_policy.unassign": "Zuweisung der Konfigurationsrichtlinie aufgehoben",
+      "config_policy.assignment_update": "Zuweisung der Konfigurationsrichtlinie geändert",
+      "backup.job.run": "Sicherung gestartet",
+      "backup.job.cancel": "Sicherung abgebrochen",
+      "maintenance_occurrence.start": "Wartungsfenster begonnen",
+      "maintenance_occurrence.end": "Wartungsfenster beendet",
       "agent.sessions.submit": "Sitzungen gemeldet",
       "agent.security_status.submit": "Sicherheitsstatus gemeldet",
       "agent.management_posture.submit": "Verwaltungsstatus gemeldet",
@@ -1335,7 +1436,8 @@
         "today": "Heute",
         "last7Days": "Letzte 7 Tage",
         "last30Days": "Letzte 30 Tage",
-        "custom": "Benutzerdefiniert"
+        "custom": "Benutzerdefiniert",
+        "any": "Beliebiger Zeitraum"
       },
       "actions": {
         "login": "Anmeldung",
@@ -1352,12 +1454,13 @@
         "identity": "Identität",
         "automation": "Automatisierung",
         "asset": "Asset"
-      }
+      },
+      "userNotPicked": "Wählen Sie den Benutzer aus der Liste aus. Der Filter wird nicht angewendet.",
+      "result": "Ergebnis"
     },
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
       "subtitle": "{{action}} für {{resource}}",
-      "close": "Schließen",
       "activitySummary": "Aktivitätsübersicht",
       "changesSnapshot": "Momentaufnahme der Änderungen",
       "before": "Vorher",
@@ -1372,13 +1475,26 @@
         "details": "Einzelheiten:",
         "ip": "IP:",
         "userAgent": "User-Agent:",
-        "session": "Sitzung:"
+        "session": "Sitzung:",
+        "result": "Ergebnis:"
       }
+    },
+    "correction": {
+      "notSaved": "Anfrage nicht gespeichert",
+      "unknown": "Ausgang der Anfrage unbekannt",
+      "notSavedSentence": "Die Anfrage, die dies aufgezeichnet hat, hat ihre Datenbankänderungen nicht gespeichert.",
+      "partNotSavedSentence": "Der Teil der Anfrage, der dies aufgezeichnet hat, hat seine Datenbankänderungen nicht gespeichert.",
+      "unknownSentence": "Es ist nicht bekannt, ob die Anfrage, die dies aufgezeichnet hat, ihre Datenbankänderungen gespeichert hat.",
+      "correctsAction": "Korrigiert den Eintrag: {{action}}",
+      "showCorrecting": "Korrigierenden Eintrag anzeigen",
+      "showCorrected": "Korrigierten Eintrag anzeigen",
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden.",
+      "totalWithCorrected_one": "{{total}}, davon {{count}} korrigiert",
+      "totalWithCorrected_other": "{{total}}, davon {{count}} korrigiert"
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
       "description": "Benutzeraktionen, sensible Vorgänge und Systemänderungen nachverfolgen.",
-      "retry": "Erneut versuchen",
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
@@ -1386,8 +1502,7 @@
       "viewDetails": "Details anzeigen",
       "errors": {
         "export": "Audit-Protokolle konnten nicht exportiert werden",
-        "fetch": "Auditprotokolle konnten nicht abgerufen werden",
-        "load": "Auditprotokolle konnten nicht geladen werden"
+        "fetch": "Auditprotokolle konnten nicht abgerufen werden"
       },
       "columns": {
         "timestamp": "Zeitstempel",
@@ -1395,7 +1510,8 @@
         "action": "Aktion",
         "resource": "Ressource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Ergebnis"
       },
       "expanded": {
         "fullDetails": "Vollständige Details",
@@ -1406,12 +1522,19 @@
         "fieldsUpdated_other": "{{count}} Felder aktualisiert",
         "reviewFullSnapshot": "Vollständige Momentaufnahme prüfen"
       },
-      "pagination": {
-        "showingRange": "{{from}}-{{to}} werden angezeigt",
-        "showingOf": "{{from}}-{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "page": "Seite {{page}}",
-        "next": "Weiter"
+      "results": {
+        "success": "Erfolgreich",
+        "failure": "Fehlgeschlagen",
+        "denied": "Verweigert",
+        "dispatched": "Gesendet"
+      },
+      "object": "Auditprotokolle",
+      "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",
+      "exportLimit": "Ein Export schreibt höchstens die neuesten {{limit}} Zeilen. Gibt es mehr Treffer, steht das in der Datei.",
+      "timeout": {
+        "addDates": "Mit einem Zeitraum geht die Suche schneller.",
+        "lastSevenDays": "Die letzten 7 Tage anzeigen",
+        "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1666,6 @@
       "hp_warranty_collection": {
         "name": "HP-Garantieerfassung",
         "description": "HP-Garantiedetails vom Gerät erfassen."
-      },
-      "remote_multi_monitor": {
-        "name": "Bildschirmauswahl (Viewer)",
-        "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
     }
   },

@@ -121,6 +121,30 @@ describe('patch_version_holds RLS (#14133)', () => {
     expect(bRows).toEqual([{ note: null }]);
   });
 
+  runDb('a hold limited to one org is read and enforced for that org only', async () => {
+    const { partnerA, orgA } = await seed();
+    const sibling = await createOrganization({ partnerId: partnerA.id });
+    await withSystemDbAccessContext(() => db.insert(patchVersionHolds).values({
+      partnerId: partnerA.id, source: 'winget', packageId: 'Limited.App', version: '5.5', origin: 'auto', reasonCode: 'removes_app',
+      expiresAt: new Date(Date.now() + DAY), limitedToOrgId: orgA.id,
+    }));
+    const seen = (orgId: string) => withDbAccessContext(orgCtx(orgId, partnerA.id), async () => ({
+      rows: (await db.select({ version: patchVersionHolds.version }).from(patchVersionHolds).where(eq(patchVersionHolds.packageId, 'Limited.App'))).length,
+      held: await callResolver(orgId, true, ['limited.app']),
+    }));
+    expect(await seen(orgA.id)).toEqual({ rows: 1, held: ['5.5:auto'] });
+    expect(await seen(sibling.id)).toEqual({ rows: 0, held: [] });
+    // Asked about its own org, a partner or system caller gets the same answer.
+    expect(await withSystemDbAccessContext(() => callResolver(sibling.id, true, ['limited.app']))).toEqual([]);
+    expect(await withSystemDbAccessContext(() => callResolver(orgA.id, true, ['limited.app']))).toEqual(['5.5:auto']);
+    // Only an active automatic hold may be limited.
+    for (const over of [{ origin: 'manual' as const, reasonCode: 'manual' as const }, { state: 'released' as const, releasedAt: new Date() }]) {
+      await expect(withSystemDbAccessContext(() => db.insert(patchVersionHolds).values({
+        partnerId: partnerA.id, source: 'winget', packageId: 'Bad.App', version: '1', origin: 'auto', reasonCode: 'removes_app', limitedToOrgId: orgA.id, ...over,
+      }))).rejects.toMatchObject({ cause: { code: '23514' } });
+    }
+  });
+
   runDb('an org-scoped context reads its own partner holds and cannot insert, update or delete', async () => {
     const { partnerA, orgA } = await seed();
     const ctx = orgCtx(orgA.id, partnerA.id);

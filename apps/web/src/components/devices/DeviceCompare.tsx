@@ -28,9 +28,14 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { shownDeviceStatus } from '../../lib/maintenanceResource';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import { showToast } from '../shared/Toast';
 import { EntityLink, type EntityLinkTone } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list/DeviceCell';
 import Breadcrumbs from '../layout/Breadcrumbs';
@@ -53,20 +58,12 @@ import {
 } from './deviceCompareData';
 import { buildCsv, buildPdfHtml, type ReportSection } from './deviceCompareExport';
 import { useDeviceReads } from './useDeviceReads';
+import { DeviceMenuOnDemand } from './DeviceMenu';
+import { STATUS_ROLE } from './DeviceRecordHeader';
+import { STATUS_PILL } from '../billing/shared/statusPillRoles';
 
 type DeviceCompareProps = {
   timezone?: string;
-};
-
-const statusColors: Record<DeviceStatus, string> = {
-  online: "bg-success/15 text-success border-success/30",
-  offline: "bg-destructive/15 text-destructive border-destructive/30",
-  maintenance: "bg-warning/15 text-warning border-warning/30",
-  decommissioned: "bg-muted text-muted-foreground border-border",
-  quarantined: "bg-warning/15 text-warning border-warning/30",
-  updating: "bg-info/15 text-info border-info/30",
-  pending: "bg-muted text-muted-foreground border-border",
-  unknown: "bg-muted text-muted-foreground border-border",
 };
 
 const metricColors = ["#3b82f6", "#22c55e", "#f97316", "#a855f7"];
@@ -77,6 +74,10 @@ const patchStateStyles: Record<PatchState, string> = {
   installFailed: "text-red-700",
   awaitingRestart: "text-emerald-700",
 };
+
+const METRIC_KEYS: readonly MetricKey[] = ["cpu", "ram", "disk"];
+const DEFAULT_METRIC: MetricKey = "cpu";
+const DEFAULT_RANGE: TimeRange = "6h";
 
 const MAX_READ_AGE_MS = 5 * 60 * 1000;
 
@@ -172,10 +173,11 @@ function ReadProgress({ message }: { message: string }) {
 
 /** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
 export default function DeviceCompare(props: DeviceCompareProps = {}) {
+  const { t } = useTranslation("devices");
   return (
     <FeatureGate feature="device_compare" mode="page">
       {/* Inside the gate: the not-found panel must not sit under a Devices / Compare trail. */}
-      <Breadcrumbs items={[{ label: 'Devices', href: '/devices' }, { label: 'Compare' }]} />
+      <Breadcrumbs items={[{ label: t('deviceDetailPage.devices'), href: '/devices' }, { label: t('deviceCompare.deviceComparison') }]} />
       <DeviceCompareContent {...props} />
     </FeatureGate>
   );
@@ -183,19 +185,6 @@ export default function DeviceCompare(props: DeviceCompareProps = {}) {
 
 function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
-  const statusLabels: Record<DeviceStatus, string> = {
-    online: t("deviceCompare.status.online"),
-    offline: t("deviceCompare.status.offline"),
-    maintenance: t("deviceCompare.status.maintenance"),
-    decommissioned: t("deviceCompare.status.decommissioned"),
-    quarantined: t("deviceCompare.status.quarantined"),
-    updating: t("deviceCompare.status.updating"),
-    pending: t("deviceCompare.status.pending"),
-    // No compare entry point exists for a manual asset (#4622 W04) and the
-    // `unknown` status is only produced for unprobed network rows (#5213) —
-    // kept for the shared DeviceStatus exhaustiveness.
-    unknown: t("deviceCompare.status.unknown"),
-  };
   const osLabels: Record<OSType, string> = {
     windows: t("deviceCompare.operatingSystems.windows"),
     macos: t("deviceCompare.operatingSystems.macos"),
@@ -212,9 +201,11 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const patchReads = useDeviceReads(selectedIds, readPatches);
   const showOrganization = useOrgScope().scope === "all";
   const [query, setQuery] = useState("");
-  const [metricKey, setMetricKey] = useState<MetricKey>("cpu");
-  const [timeRange, setTimeRange] = useState<TimeRange>("6h");
+  const [metricKey, setMetricKey] = useState<MetricKey>(DEFAULT_METRIC);
+  const [timeRange, setTimeRange] = useState<TimeRange>(DEFAULT_RANGE);
   const [copied, setCopied] = useState(false);
+  /** The link, shown to be copied by hand when the browser refused to copy it. */
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
   const deviceOptions = useDeviceOptions({
     search: query,
     includeIds: selectedIds,
@@ -224,7 +215,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     id: device.id,
     hostname: device.displayName ?? device.hostname,
     os: !device.osType || device.osType === 'unknown' ? null : device.osType,
-    status: device.status as DeviceStatus,
+    status: shownDeviceStatus({ status: device.status as DeviceStatus, maintenanceUntil: device.maintenanceUntil }),
     siteName: device.siteName,
   })), [deviceOptions.options]);
 
@@ -256,35 +247,34 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const canCompare = devices.length >= 2;
   const selectionLimitReached = selectedIds.length >= 4;
 
+  // The comparison lives in the hash: `#ids=<id>,<id>&metric=ram&range=24h`.
+  // An older link names its devices in the query string, which is still read.
+  const [adopted, setAdopted] = useState(false);
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const idsParam = params.get("ids");
-    if (idsParam) {
-      const ids = Array.from(
-        new Set(
-          idsParam
-            .split(",")
-            .map((value) => value.trim())
-            .filter(Boolean),
-        ),
-      ).slice(0, 4);
-      if (ids.length > 0) {
-        setSelectedIds(ids);
-      }
-    }
+    const adopt = () => {
+      const { ids, metric, range } = parseHashGrammar(window.location.hash, []).params;
+      const named = ids ?? new URLSearchParams(window.location.search).get("ids")?.split(",") ?? [];
+      setSelectedIds([...new Set(named.map((id) => id.trim()).filter(Boolean))].slice(0, 4));
+      setMetricKey(METRIC_KEYS.find((key) => key === metric?.[0]) ?? DEFAULT_METRIC);
+      setTimeRange(TIME_RANGES.find((key) => key === range?.[0]) ?? DEFAULT_RANGE);
+      setAdopted(true);
+    };
+    adopt();
+    window.addEventListener("hashchange", adopt);
+    return () => window.removeEventListener("hashchange", adopt);
   }, []);
 
   useEffect(() => {
+    if (!adopted) return;
     const params = new URLSearchParams(window.location.search);
-    if (selectedIds.length > 0) {
-      params.set("ids", selectedIds.join(","));
-    } else {
-      params.delete("ids");
-    }
-    const queryString = params.toString();
-    const nextUrl = `${window.location.pathname}${queryString ? `?${queryString}` : ""}`;
-    replaceUrl(nextUrl);
-  }, [selectedIds]);
+    params.delete("ids");
+    const hash = writeHashKeys(window.location.hash, {
+      ids: selectedIds,
+      metric: metricKey === DEFAULT_METRIC ? null : [metricKey],
+      range: timeRange === DEFAULT_RANGE ? null : [timeRange],
+    }, []);
+    replaceUrl(`${window.location.pathname}${params.size > 0 ? `?${params}` : ""}${hash}`);
+  }, [adopted, selectedIds, metricKey, timeRange]);
 
   // The devices share one range, which ends at the newest read: older answers are read again with it.
   const refreshOldReads = () =>
@@ -314,7 +304,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      window.prompt(t("deviceCompare.sharePrompt"), url);
+      setShareUrl(url);
     }
   };
 
@@ -599,6 +589,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     const printWindow = window.open(blobUrl, "_blank", "width=900,height=700");
     if (!printWindow) {
       URL.revokeObjectURL(blobUrl);
+      showToast({ type: "error", message: t("deviceCompare.pdfWindowBlocked") });
       return;
     }
     printWindow.addEventListener("afterprint", () =>
@@ -625,19 +616,11 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t("deviceCompare.deviceComparison")}{" "}
-            <MaturityBadge feature="device_compare" />
-          </h1>
-          <p className="text-muted-foreground">
-            {t(
-              "deviceCompare.compareHardwareSoftwarePatchesAndPerformance",
-            )}{" "}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        title={t("deviceCompare.deviceComparison")}
+        badge={<MaturityBadge feature="device_compare" />}
+        description={t("deviceCompare.compareHardwareSoftwarePatchesAndPerformance")}
+        actions={<>
           <button
             type="button"
             onClick={handleExportPdf}
@@ -666,8 +649,27 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               ? t("deviceCompare.linkCopied")
               : t("deviceCompare.shareLink")}
           </button>
+        </>}
+      />
+
+      <Dialog open={shareUrl !== null} onClose={() => setShareUrl(null)} title={t("deviceCompare.shareLink")} maxWidth="lg" className="space-y-4 p-6">
+        <h2 className="text-lg font-semibold">{t("deviceCompare.shareLink")}</h2>
+        <label className="block text-sm text-muted-foreground">
+          {t("deviceCompare.sharePrompt")}
+          <input
+            readOnly
+            value={shareUrl ?? ""}
+            onFocus={(event) => event.target.select()}
+            data-testid="compare-share-link"
+            className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+          />
+        </label>
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setShareUrl(null)} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+            {t("common:actions.close")}
+          </button>
         </div>
-      </div>
+      </Dialog>
 
       {deviceOptions.state === 'error' && (
         <div className="flex items-center justify-between rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
@@ -745,10 +747,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                             <span className="font-medium">
                               {device.hostname}
                             </span>
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-xs ${statusColors[device.status]}`}
-                            >
-                              {statusLabels[device.status]}
+                            <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_PILL[STATUS_ROLE[device.status]]}`}>
+                              {t(/* i18n-dynamic */ `deviceList.statuses.full.${device.status}`)}
                             </span>
                           </div>
                           <div className="mt-1 text-xs text-muted-foreground">
@@ -812,6 +812,20 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                             {specRows[0].value(read.data)}
                           </div>
                         )}
+                      </div>
+                      <div className="ml-auto mr-2">
+                        <DeviceMenuOnDemand
+                          deviceId={id}
+                          name={name}
+                          testId={`compare-device-actions-${id}`}
+                          nameOrganization={new Set(devices.map((device) => device.orgName)).size > 1}
+                          // Taken out of the fleet while it was compared: there is nothing left to compare. One that was
+                          // already removed when its menu was first opened stays, for Restore is in that menu.
+                          onRead={(device, _asked, before) => {
+                            const removed = device?.status === 'decommissioned' && before !== undefined && before.status !== 'decommissioned';
+                            if (!device || removed) setSelectedIds((prev) => prev.filter((other) => other !== id));
+                          }}
+                        />
                       </div>
                       <button
                         type="button"
@@ -1101,7 +1115,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex rounded-md border">
-                  {(["cpu", "ram", "disk"] as MetricKey[]).map((key) => (
+                  {METRIC_KEYS.map((key) => (
                     <button
                       key={key}
                       type="button"

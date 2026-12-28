@@ -60,7 +60,7 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
   it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
     render(<BackupFailureCategoryBadge category={category} />);
     expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
-      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive-ink']),
     );
   });
 

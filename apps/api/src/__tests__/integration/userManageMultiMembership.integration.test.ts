@@ -801,6 +801,8 @@ describe('invite of a disabled account that has no password', () => {
     const reference = await orgInvite(s, elsewhere.email);
     expect(reference.status).toBe(201);
     const referenceBody = await body(reference);
+    // Each answer carries its own invite link, as a real invite's does.
+    const link = referenceBody.inviteUrl === undefined ? undefined : expect.stringMatching(/\/accept-invite\?token=/);
 
     // Homed in org A, so its row is visible there, but a member only elsewhere.
     const inOrgB = await seedDisabled(s, 'in-org-b', s.orgA.id);
@@ -812,7 +814,7 @@ describe('invite of a disabled account that has no password', () => {
       const before = await snapshot(account.id);
       const res = await orgInvite(s, account.email);
       expect(res.status).toBe(201);
-      expect(await body(res)).toEqual({ ...referenceBody, id: expect.any(String), email: account.email });
+      expect(await body(res)).toEqual({ ...referenceBody, id: expect.any(String), inviteUrl: link, email: account.email });
       expect(await snapshot(account.id)).toEqual(before);
     }
 
@@ -824,7 +826,7 @@ describe('invite of a disabled account that has no password', () => {
     const res = await partnerInvite(s, inOtherPartner.email);
     expect(res.status).toBe(201);
     expect(await body(res)).toEqual({
-      ...referenceBody, id: expect.any(String), email: inOtherPartner.email, roleId: s.partnerStaffRole.id,
+      ...referenceBody, id: expect.any(String), inviteUrl: link, email: inOtherPartner.email, roleId: s.partnerStaffRole.id,
     });
     expect(await snapshot(inOtherPartner.id)).toEqual(before);
   });

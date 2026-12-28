@@ -444,6 +444,7 @@ describe('ApplicationDevicesDrawer', () => {
     it.each([
       ['a stopped removal\'s devices settle', { stoppedCounts: { uninstalled: 2 } }, { stoppedCounts: { uninstalled: 1 } }],
       ['a finished removal\'s devices settle', { finishedCounts: { uninstalled: 2 } }, { finishedCounts: { uninstalled: 1 } }],
+      ['an automatic uninstall no longer waits for a window', { automatic: { waiting: 1 } }, { automatic: { running: 1 } }],
       ['an automatic uninstall moves', { automatic: { queued: 1 } }, { automatic: { failed: 1 } }],
     ])('offers Refresh when %s, with no removal running (#14796)', async (_what, before, after) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });

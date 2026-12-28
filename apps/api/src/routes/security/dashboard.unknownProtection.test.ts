@@ -29,6 +29,11 @@ vi.mock('../../services/securityPosture', () => ({
 
 const { listStatusRowsMock } = vi.hoisted(() => ({ listStatusRowsMock: vi.fn() }));
 
+vi.mock('./passwordPolicyShare', async () => ({
+  ...(await vi.importActual<any>('./passwordPolicyShare')),
+  listUnlistedDeviceIds: vi.fn(async () => new Set()),
+}));
+
 vi.mock('./helpers', async () => {
   const actual = await vi.importActual<any>('./helpers');
   return {

@@ -111,6 +111,8 @@ import { wellKnownRoutes } from './routes/oauthWellKnown';
 import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
+import { orgUserRoutes } from './routes/orgUsers';
+import { userMoveToOrgRoutes } from './routes/userMoveToOrg';
 import { userListPreferenceRoutes } from './routes/userListPreferences';
 import { userDashboardGroupRoutes } from './routes/userDashboardGroups';
 import { roleRoutes } from './routes/roles';
@@ -187,6 +189,7 @@ import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
 import { systemToolsRoutes } from './routes/systemTools';
+import { navCountRoutes } from './routes/navCounts';
 import { notificationRoutes } from './routes/notifications';
 import { metricsRoutes, metricsMiddleware } from './routes/metrics';
 import { groupRoutes } from './routes/groups';
@@ -1070,8 +1073,10 @@ api.route('/orgs', trustPageContentRoutes); // /orgs/:orgId/trust-page/{faq,subp
 api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (Trust Center W2, W02d)
 api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
+api.route('/orgs', orgUserRoutes);            // /orgs/:orgId/users/* — partner-side org member management (#12683)
 api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
 api.route('/users', userDashboardGroupRoutes); // /users/me/preferences/dashboard-groups (#13139); before userRoutes
+api.route('/users', userMoveToOrgRoutes);       // POST /users/:id/move-to-org (#12683 D6); before userRoutes
 api.route('/users', userRoutes);
 api.route('/roles', roleRoutes);
 api.route('/permissions', permissionsCatalogRoutes);
@@ -1255,6 +1260,7 @@ api.route('/vulnerabilities', vulnerabilityRoutes);
 api.route('/system', systemRoutes);
 api.route('/system-tools', systemToolsRoutes);
 api.route('/notifications', notificationRoutes);
+api.route('/nav', navCountRoutes);
 api.route('/groups', groupRoutes);
 api.route('/device-groups', groupRoutes);
 api.route('/integrations', integrationRoutes);

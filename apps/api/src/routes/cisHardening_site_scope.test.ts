@@ -209,7 +209,7 @@ describe('CIS hardening — site-scope enforcement', () => {
       expect(conditionText(rankedWhere)).toContain(DEVICE_SITE_ID);
       // No results means no score, never a perfect one.
       expect((await res.json()).summary).toEqual({
-        devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0,
+        devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0,
       });
     });
 
@@ -253,7 +253,13 @@ describe('CIS hardening — site-scope enforcement', () => {
         // latest per-device scores (shared averageCisScore helper)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ score: 79 }, { score: 80 }, { score: 79 }]),
+            where: vi.fn().mockResolvedValue([
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              { score: 80, passedChecks: 80, totalChecks: 100 },
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              // Evaluated nothing: stored as 100, but it is not a score.
+              { score: 100, passedChecks: 0, totalChecks: 0 },
+            ]),
           }),
         } as never)
         .mockReturnValueOnce({
@@ -337,7 +343,7 @@ describe('CIS hardening — site-scope enforcement', () => {
   });
 
   describe('POST /cis/remediate', () => {
-    it('returns 403 when caller is site-restricted away from the device site', async () => {
+    it.each(['apply', 'rollback'])('returns 403 for %s when caller is site-restricted away from the device site', async (action) => {
       rigDeviceLookup({
         id: DEVICE_ID,
         orgId: ORG_ID,
@@ -355,6 +361,7 @@ describe('CIS hardening — site-scope enforcement', () => {
         body: JSON.stringify({
           deviceId: DEVICE_ID,
           checkIds: ['1.1.1'],
+          action,
         }),
       });
       expect(res.status).toBe(403);
@@ -490,10 +497,11 @@ describe('CIS hardening — site-scope enforcement', () => {
       } as never);
     }
 
-    it('returns 403 when an action targets a device outside the site allowlist', async () => {
+    it.each(['apply', 'rollback'])('returns 403 when an action (%s) targets a device outside the site allowlist', async (action) => {
       rigActionsLookup([
         {
           id: ACTION_ID,
+          action,
           orgId: ORG_ID,
           deviceId: DEVICE_ID,
           status: 'pending_approval',

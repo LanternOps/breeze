@@ -59,7 +59,7 @@ import {
 import { reportScopeFromAuthority } from '../services/reportScope';
 import { reportTypeDef } from '../services/reportRegistry';
 import { reportGroupIds, resolveReportDeviceGroups } from '../services/reportDeviceGroups';
-import { ReportDeviceGroupUnavailableError } from '../services/reportErrors';
+import { ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../services/reportErrors';
 import {
   emailReportFailure,
   emailReportRun,
@@ -84,6 +84,7 @@ import {
   resolveTimezoneFromRows,
 } from '../services/portal/timezone';
 import { captureException } from '../services/sentry';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import { isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import { reconcileAllSeries, seriesChildGate } from '../services/reportSeries/reconcile';
 import { isValidRecipientEmail, resolveSeriesChildRecipients } from '../services/reportSeries/recipients';
@@ -296,17 +297,22 @@ export async function findDueReports(
 
   const due: Array<{ id: string; occurrenceKey: number; lastGeneratedAt: Date | null }> = [];
   for (const row of rows) {
-    const candidate: DueCandidate = {
-      id: row.id,
-      schedule: row.schedule as ScheduleCadence,
-      lastGeneratedAt: row.lastGeneratedAt,
-      createdAt: row.createdAt,
-      config: (row.config ?? {}) as Record<string, unknown>,
-      timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
-    };
-    const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
-    if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
-      due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+    try {
+      const candidate: DueCandidate = {
+        id: row.id,
+        schedule: row.schedule as ScheduleCadence,
+        lastGeneratedAt: row.lastGeneratedAt,
+        createdAt: row.createdAt,
+        config: (row.config ?? {}) as Record<string, unknown>,
+        timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
+      };
+      const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
+      if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
+        due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+      }
+    } catch {
+      // Pure date arithmetic on this row's own values (no query to roll back).
+      reportUnevaluableSchedule({ kind: 'report', id: row.id }, 'malformed_schedule');
     }
   }
   return due;
@@ -1160,9 +1166,15 @@ export async function processRunScheduledReport(
       return;
     }
 
+    // #14914: deterministic too, so it also resolves: a retry would count the
+    // same rows again. Unlike the refusal above the recipients are told, with
+    // the reason, because narrowing the report is theirs to do. The occurrence
+    // is stamped already, so the schedule goes on.
+    const tooManyRows = err instanceof ReportTooManyRowsError;
+
     // Only once the job is out of retries: an earlier attempt may still succeed,
     // and this occurrence will not be re-enqueued after the last one fails.
-    if (opts.finalAttempt) {
+    if (opts.finalAttempt || tooManyRows) {
       const recipients = (await resolveRunRecipientSets({
         reportId: report.id,
         seriesId: report.seriesId,
@@ -1171,11 +1183,19 @@ export async function processRunScheduledReport(
       })).recipients;
       if (recipients.length > 0) {
         try {
-          await emailReportFailure({ reportName: report.name, recipients });
+          await emailReportFailure({
+            reportName: report.name,
+            recipients,
+            ...(tooManyRows ? { reason: err.message } : {}),
+          });
         } catch (notifyErr) {
           console.error(`[ReportScheduleWorker] Failure notice undeliverable for report ${report.id}:`, notifyErr);
         }
       }
+    }
+    if (tooManyRows) {
+      console.warn('[ReportScheduleWorker] Report has too many rows', { reportId: report.id, type: report.type, maxRows: err.maxRows });
+      return;
     }
     throw err;
   }

@@ -85,6 +85,7 @@
     "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
     "openInApprovals": "In Genehmigungen öffnen",
     "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "noApproverDevice": "Zum Genehmigen der eigenen Anfrage ist Touch ID / Windows Hello erforderlich.",
     "freshFactorRequired": "Diese Prüfung erfordert eine neue Passkey-Bestätigung (Touch ID, Windows Hello oder ein Hardwareschlüssel) für genau diese Freigabe. Versuchen Sie es erneut.",
@@ -183,7 +184,9 @@
       "session": "Direkte Sitzung",
       "sessionHint": "Arbeiten Sie selbst daran. Breeze AI handelt in diesem Chat und fragt hier nach jeder benötigten Genehmigung.",
       "wispHint": "Ihr ständiger Assistent. Wisp übergibt längere Aufgaben an Spezialisten und berichtet zurück."
-    }
+    },
+    "listTruncated": "Hier werden nur Ihre {{count}} neuesten Unterhaltungen gelesen. Ältere finden Sie über die Suche.",
+    "searchTruncated": "Es kann weitere Treffer geben. Geben Sie mehr ein, um die Suche einzugrenzen."
   },
   "aiConversationMove": {
     "openInAssistant": "In Breeze AI öffnen",
@@ -257,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktiv",
+      "consentedOff": "Zustimmung erteilt, KI aus",
       "consentPending": "Zustimmung ausstehend",
       "notProvisioned": "Nicht bereitgestellt"
     },
@@ -335,7 +339,11 @@
       "ruleNameRequired": "Jede benutzerdefinierte DLP-Regel benötigt einen Namen",
       "invalidPattern": "Die DLP-Regel „{{ruleName}}“ enthält ein ungültiges Muster – vor dem Speichern korrigieren",
       "save": "Richtlinie konnte nicht gespeichert werden",
-      "load": "Organisationsrichtlinie konnte nicht geladen werden."
+      "load": "Organisationsrichtlinie konnte nicht geladen werden.",
+      "loadUsers": "Die Benutzer dieser Organisation konnten nicht geladen werden.",
+      "limitRange": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein.",
+      "wholeOrBlank": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein oder lassen Sie das Feld leer.",
+      "amountOrBlank": "Geben Sie einen Betrag von {{min}} bis {{max}} mit höchstens zwei Nachkommastellen ein oder lassen Sie das Feld für kein Limit leer."
     },
     "messages": {
       "saved": "Richtlinie gespeichert"
@@ -408,7 +416,12 @@
     "matchCount_other": "{{count}} Treffer im Beispiel",
     "patternCompiles": "Muster ist gültig – oben ein Testbeispiel hinzufügen, um Treffer anzuzeigen",
     "patternError": "Musterfehler: {{error}}",
-    "savePolicy": "Richtlinie speichern"
+    "savePolicy": "Richtlinie speichern",
+    "titleFor": "Richtlinie für {{organization}}",
+    "unsavedConfirm": "Diese Richtlinie enthält nicht gespeicherte Änderungen. Verlassen und verwerfen?",
+    "discardTitle": "Änderungen an dieser Richtlinie verwerfen?",
+    "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Verlassen der Richtlinie gehen sie verloren.",
+    "discardConfirm": "Änderungen verwerfen"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -423,6 +436,8 @@
       "flag": "Sitzung konnte nicht markiert werden",
       "unflag": "Sitzungsmarkierung konnte nicht aufgehoben werden",
       "load": "Sitzungen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
+      "users": "Die Benutzer konnten nicht geladen werden, daher kann hier kein Benutzer gewählt werden.",
       "loadTranscript": "Sitzungstranskript konnte nicht geladen werden."
     },
     "messages": {
@@ -478,6 +493,7 @@
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
       "load": "Vorlagen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "update": "Vorlage konnte nicht aktualisiert werden",
       "create": "Vorlage konnte nicht erstellt werden"
     },
@@ -512,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Export fehlgeschlagen",
-      "load": "Nutzungsbericht konnte nicht geladen werden."
+      "load": "Nutzungsbericht konnte nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl."
     },
     "fromMonth": "Startmonat",
     "toMonth": "Endmonat",
+    "utcMonths": "Monate werden in UTC gezählt. Nutzung am Anfang oder Ende eines Monats kann daher zum Nachbarmonat zählen.",
     "allOrganizations": "Alle Organisationen",
     "exporting": "Wird exportiert…",
     "exportCsv": "CSV exportieren",
@@ -537,10 +555,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
-      "createTicket": "Ticket konnte nicht erstellt werden."
+      "createTicket": "Ticket konnte nicht erstellt werden.",
+      "restore": "Diese Unterhaltung konnte nicht geladen werden.",
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen.",
+      "rename": "Der Chat konnte nicht umbenannt werden.",
+      "start": "Die Unterhaltung konnte nicht gestartet werden.",
+      "send": "Die Nachricht konnte nicht gesendet werden.",
+      "abortPlan": "Der Plan konnte nicht abgebrochen werden.",
+      "pause": "Die KI konnte nicht angehalten werden.",
+      "interrupt": "Die Antwort konnte nicht unterbrochen werden.",
+      "flag": "Die Unterhaltung konnte nicht markiert werden.",
+      "unflag": "Die Markierung konnte nicht entfernt werden."
     },
     "createTicket": "Ticket erstellen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "conversation": "Unterhaltung",
+    "sessionClosed": "Die Unterhaltung in diesem Tab wurde geschlossen. Ihre nächste Nachricht beginnt eine neue.",
+    "openTicket": "Ticket öffnen",
+    "ticketCreated": "Ticket {{number}} erstellt",
+    "ticketCreatedResolved": "Ticket {{number}} erstellt und gelöst",
+    "ticketNotResolved": "Das Ticket wurde erstellt, konnte aber nicht automatisch gelöst werden. Bitte lösen Sie es manuell.",
+    "ticketTimeNotLogged": "Das Ticket wurde erstellt, aber der Zeiteintrag konnte nicht erfasst werden.",
+    "newChat": "Neuer Chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -905,7 +941,8 @@
     },
     "live": {
       "checking": "{{org}} wird geprüft…",
-      "checkingUnnamed": "Ein Kunde wird geprüft…"
+      "checkingUnnamed": "Ein Kunde wird geprüft…",
+      "unread": "Was Wisp gerade prüft, konnte nicht gelesen werden"
     },
     "thread": {
       "notFound": "Dieser Wisp-Thread existiert nicht oder gehört Ihnen nicht.",
@@ -945,6 +982,8 @@
       "threadEnded": "Diese Berechtigung ist beendet. Starten Sie eine neue, um mit Wisp zu sprechen.",
       "threadOpening": "Unterhaltung wird geöffnet…",
       "threadOpenFailed": "Die Unterhaltung konnte nicht geöffnet werden.",
+      "threadMoved": "Die Seitenleiste zeigt diese Unterhaltung nicht mehr.",
+      "threadContinueHere": "Hier fortsetzen",
       "threadDismissError": "Schließen",
       "openChats": "Alle Chats",
       "memory": "Gedächtnis",
@@ -1082,6 +1121,8 @@
     "rail": {
       "workersTitle": "Worker",
       "workersEmpty": "Keine Spezialisten aktiv.",
+      "workersNoneRecent_one": "Keine Spezialisten in der letzten {{count}} Aktivität.",
+      "workersNoneRecent_other": "Keine Spezialisten in den letzten {{count}} Aktivitäten.",
       "allRuns": "Alle Läufe",
       "details": "Einzelheiten",
       "ended": "Diese Berechtigung ist beendet, daher werden ihre Anliegen, Worker und Aktivitäten nicht mehr angezeigt.",
@@ -1191,6 +1232,16 @@
       "withheld": "Sie sehen nur einen Teil dieser Organisation und können dies hier nicht bestätigen."
     },
     "openLink": "Öffnen",
+    "openSubject": {
+      "ticket": "Supportanfrage öffnen",
+      "device": "Gerät öffnen",
+      "alert": "Warnung öffnen",
+      "site": "Standort öffnen",
+      "quote": "Angebot öffnen",
+      "invoice": "Rechnung öffnen",
+      "contract": "Vertrag öffnen"
+    },
+    "severalOrgs": "Mehrere Organisationen",
     "useful": "Nützlich",
     "notUseful": "Nicht nützlich",
     "feedbackNotePlaceholder": "Was wäre besser gewesen? (optional)",

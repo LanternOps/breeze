@@ -15,8 +15,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { M365_PERMISSION_PROFILES } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { handleActionError, runAction } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
@@ -431,8 +432,8 @@ export default function M365CustomerGraphActionsCard({
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const { can } = usePermissions();
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const scopeRef = useRef<OrgGeneration>({ orgId, generation: 0, requestSequence: 0 });
   if (scopeRef.current.orgId !== orgId) {
     scopeRef.current = {
@@ -455,6 +456,8 @@ export default function M365CustomerGraphActionsCard({
   const preflightTriggerRef = useRef<HTMLButtonElement>(null);
   const preflightHeadingRef = useRef<HTMLHeadingElement>(null);
   const preflightId = useId();
+  // Keeps the connection it was opened for; an organization switch closes it.
+  const [disconnectQuestion, setDisconnectQuestion] = useState<{ scope: OrgGeneration; connection: Connection } | null>(null);
   const canWrite = can("organizations", "write");
   const isCurrent = useCallback((target: OrgGeneration) => scopeRef.current === target, []);
 
@@ -649,11 +652,14 @@ export default function M365CustomerGraphActionsCard({
     });
   }, [canWrite, data, isCurrent, load, orgId, perform, scope, scopedRequest, t]);
 
-  const disconnect = useCallback(() => {
+  const askDisconnect = useCallback(() => {
     if (!orgId || !data?.connection || !canWrite) return;
-    if (!window.confirm(t("m365CustomerGraphActions.actions.disconnectWarning"))) return;
-    const target = scope;
-    const connectionId = data.connection.id;
+    setDisconnectQuestion({ scope, connection: data.connection });
+  }, [canWrite, data, orgId, scope]);
+
+  const disconnect = useCallback((target: OrgGeneration, connectionId: string) => {
+    setDisconnectQuestion(null);
+    if (!isCurrent(target)) return;
     void perform(target, "disconnect", async () => {
       try {
         await runAction({
@@ -674,7 +680,7 @@ export default function M365CustomerGraphActionsCard({
         }
       }
     });
-  }, [canWrite, data, isCurrent, load, orgId, perform, scope, scopedRequest, t]);
+  }, [isCurrent, load, perform, scopedRequest, t]);
 
   const connection = data?.connection ?? null;
 
@@ -997,7 +1003,7 @@ export default function M365CustomerGraphActionsCard({
                     <RefreshCw aria-hidden="true" className={`h-4 w-4 ${action === "retest" ? "animate-spin" : ""}`} />{t("m365CustomerGraphActions.actions.retest")}
                   </button>
                 )}
-                <button type="button" onClick={disconnect} disabled={!canWrite || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" onClick={askDisconnect} disabled={!canWrite || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-50">
                   <Unplug aria-hidden="true" className="h-4 w-4" />{t("m365CustomerGraphActions.actions.disconnect")}
                 </button>
               </>
@@ -1066,6 +1072,20 @@ export default function M365CustomerGraphActionsCard({
             <a href="https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions" target="_blank" rel="noreferrer noopener" className="font-medium text-primary underline-offset-4 hover:underline">{t("m365CustomerGraphActions.microsoftConsentDocs")}</a>
           </p>
         </div>
+      )}
+      {disconnectQuestion?.scope === scope && (
+        <ConfirmDialog
+          open
+          onClose={() => setDisconnectQuestion(null)}
+          onConfirm={() => disconnect(disconnectQuestion.scope, disconnectQuestion.connection.id)}
+          title={t("m365CustomerGraphActions.actions.disconnectTitle", {
+            tenant: disconnectQuestion.connection.displayName ?? disconnectQuestion.connection.tenantId,
+          })}
+          message={t("m365CustomerGraphActions.actions.disconnectWarning")}
+          confirmLabel={t("m365CustomerGraphActions.actions.disconnect")}
+          confirmTestId="m365-actions-disconnect-confirm"
+          dialogTestId="m365-actions-disconnect-dialog"
+        />
       )}
     </section>
   );

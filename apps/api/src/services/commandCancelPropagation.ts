@@ -1,10 +1,12 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
+import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans, securityThreats } from '../db/schema';
 import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
+import { threatDetailsWithActionFailure } from './threatActions';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
+import { PG_UUID_REGEX } from '../utils/uuid';
 // Type-only: this module stays a leaf at runtime (see the header comment).
 import type { ClaimCancelReason } from './commandClaimEligibility';
 import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExecutionTerminal';
@@ -46,14 +48,17 @@ export type DeviceCommandCancelSubject = {
    * action show (see {@link cancelledMessage}).
    */
   claimCancelReason?: ClaimCancelReason;
+  /** The sentence the claim wrote on the command, for an owning record that shows it (a threat). */
+  sentence?: string;
 };
 
 const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
 
-/** Plain words for the claim-time reasons a requester re-check gives. */
+/** Plain words for the claim-time reasons a requester or approver re-check gives. */
 const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
   scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
   requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+  approver_not_authorized: 'no active approver of this fix holds devices:execute for this device, its organization or its site',
   authorization_revoked: 'the person who requested it no longer has the permission it needs for this device, its organization or its site',
 };
 
@@ -69,6 +74,16 @@ export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string 
 }
 
 /**
+ * One order for everyone who closes installs of several patch jobs: each close
+ * locks its job's row until the transaction ends, so two devices with the same
+ * jobs queued in different order would wait for each other.
+ */
+function byPatchJob(a: DeviceCommandCancelSubject, b: DeviceCommandCancelSubject): number {
+  const job = ({ payload }: DeviceCommandCancelSubject) => (typeof payload?.patchJobId === 'string' ? payload.patchJobId : '');
+  return job(a) < job(b) ? -1 : job(a) > job(b) ? 1 : 0;
+}
+
+/**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
  * paths (org move, decommission), which cancel every pending row for a device
  * in one UPDATE. Takes the caller's transaction so the owning records are
@@ -79,7 +94,7 @@ export async function propagateCancelledDeviceCommands(
   completedAt: Date,
   executor: DbExecutor = db,
 ): Promise<void> {
-  for (const row of rows) {
+  for (const row of [...rows].sort(byPatchJob)) {
     await propagateCancelledDeviceCommand({
       commandId: row.id,
       type: row.type,
@@ -88,6 +103,7 @@ export async function propagateCancelledDeviceCommands(
       executor,
       ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
       ...(row.claimCancelReason ? { claimCancelReason: row.claimCancelReason } : {}),
+      ...(row.sentence ? { sentence: row.sentence } : {}),
     });
   }
 }
@@ -209,6 +225,24 @@ export async function cancelDeviceCommands(params: {
   return subjects;
 }
 
+/**
+ * A claim delivers a command without a part of it (`CommandRevalidationNarrowed`
+ * in commandClaimEligibility.ts): record that part on the rows that waited for
+ * it, in the claim's transaction. Only `install_patches` has such rows. Imported
+ * on use for the reason given at its cancel branch below, and not caught either.
+ */
+export async function propagateNarrowedDeviceCommand(params: {
+  type: string;
+  deviceId: string;
+  payload: Readonly<Record<string, unknown>>;
+  completedAt: Date;
+  executor: DbExecutor;
+}): Promise<void> {
+  if (params.type !== 'install_patches') return;
+  const { recordPatchesLeftOutByDecision } = await import('./patchJobFinalizer');
+  await recordPatchesLeftOutByDecision(params);
+}
+
 export async function propagateCancelledDeviceCommand(params: {
   commandId: string;
   type: string;
@@ -226,6 +260,8 @@ export async function propagateCancelledDeviceCommand(params: {
   patchCancelReason?: string;
   /** A claim-time re-check's reason, named in the message (see {@link cancelledMessage}). */
   claimCancelReason?: ClaimCancelReason;
+  /** The sentence the claim wrote on the command (see {@link DeviceCommandCancelSubject}). */
+  sentence?: string;
 }): Promise<void> {
   const { commandId, type, payload, completedAt } = params;
   const executor: DbExecutor = params.executor ?? db;
@@ -374,6 +410,23 @@ export async function propagateCancelledDeviceCommand(params: {
       .where(and(eq(securityScans.commandId, commandId), inArray(securityScans.status, ['queued', 'running'])));
   }
 
+  // The restore of a quarantined file that the claim did not send: the threat
+  // stays in quarantine and its page says why. Only on the command's device, as
+  // for a result. In the caller's transaction, like every branch above.
+  const threatId = payload?.threatId;
+  if (type === 'security_threat_restore' && params.sentence && typeof threatId === 'string' && PG_UUID_REGEX.test(threatId)) {
+    await executor
+      .update(securityThreats)
+      .set({ details: threatDetailsWithActionFailure('restore', params.sentence, completedAt) })
+      .where(and(
+        eq(securityThreats.id, threatId),
+        inArray(
+          securityThreats.deviceId,
+          executor.select({ deviceId: deviceCommands.deviceId }).from(deviceCommands).where(eq(deviceCommands.id, commandId)),
+        ),
+      ));
+  }
+
   // #5137 — a cancelled sensitive_data_scan leaves its scan row `running`
   // otherwise, holding a scan slot. In the caller's transaction, like every
   // branch above.
@@ -442,6 +495,14 @@ export async function propagateCancelledDeviceCommand(params: {
       });
       captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.cancelSettle' });
     }
+  }
+
+  // #15470: a cancelled CIS fix leaves its remediation action `in_progress`
+  // forever otherwise. DYNAMIC import to keep this module a leaf; in the
+  // caller's transaction and not try/caught, like the branches above.
+  if (type === 'apply_cis_remediation') {
+    const { settleCisRemediationWithoutResult } = await import('./cisRemediationSettle');
+    await settleCisRemediationWithoutResult(executor, { commandId, actionId: payload?.actionId, end: 'cancelled', completedAt });
   }
 
   await executor

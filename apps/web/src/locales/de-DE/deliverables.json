@@ -56,6 +56,7 @@
     "contract": "Vertrag",
     "noContract": "Keinem Vertrag zugeordnet",
     "contractsUnavailable": "Die Verträge dieser Organisation konnten nicht geladen werden. Laden Sie die Seite neu, bevor Sie speichern.",
+    "contractsCut": "{{shown}} von {{total}} Verträgen werden angezeigt. Für einen anderen fügen Sie die Leistung auf der Seite dieses Vertrags hinzu.",
     "cadence": "Turnus",
     "anchorDueDate": "Erste Fälligkeit",
     "effectiveFrom": "Gültig ab",
@@ -201,9 +202,20 @@
       "addItem": "Leistung hinzufügen",
       "apply": "Vorlagenset anwenden",
       "edit": "Bearbeiten",
+      "editSet": "Vorlagenset bearbeiten",
       "delete": "Löschen",
       "save": "Speichern",
       "cancel": "Abbrechen"
+    },
+    "deleteSet": {
+      "title": "„{{name}}“ löschen?",
+      "message_one": "Das Vorlagenset und seine {{count}} Leistung werden gelöscht. Leistungen, die Organisationen bereits haben, bleiben unverändert.",
+      "message_other": "Das Vorlagenset und seine {{count}} Leistungen werden gelöscht. Leistungen, die Organisationen bereits haben, bleiben unverändert."
+    },
+    "removeItem": {
+      "title": "„{{name}}“ entfernen?",
+      "message": "Es wird mit seinen Einstellungen und Anweisungen aus dem Vorlagenset „{{set}}“ entfernt. Leistungen, die Organisationen bereits haben, bleiben unverändert.",
+      "confirm": "Leistung entfernen"
     },
     "form": {
       "name": "Setname",
@@ -212,7 +224,6 @@
       "cadence": "Turnus",
       "leadDays": "So viele Tage vor Fälligkeit öffnen",
       "graceDays": "So viele Tage nach Fälligkeit als versäumt markieren",
-      "artifactRequired": "Nachweis erforderlich",
       "completionMode": "Abschluss",
       "autoEvidenceReportType": "Nachweisberichtstyp"
     },
@@ -243,6 +254,7 @@
       "collision": "Diese Leistungen existieren bereits im Ziel: {{names}}",
       "duplicateSetName": "Ein Vorlagenset mit diesem Namen existiert bereits.",
       "duplicateItemName": "Ein Eintrag mit diesem Namen existiert bereits in diesem Set.",
+      "daysRange": "Geben Sie eine ganze Zahl von Tagen von 0 bis 365 ein.",
       "partnerWideDenied": "Zum Verwalten partnerweiter Vorlagen ist vollständiger Zugriff auf die Partnerorganisation erforderlich.",
       "loadFailed": "Vorlagensets konnten nicht geladen werden.",
       "saveFailed": "Vorlagenset konnte nicht gespeichert werden.",

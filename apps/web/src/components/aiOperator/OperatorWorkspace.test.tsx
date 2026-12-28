@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvi
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import OperatorWorkspace from './OperatorWorkspace';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -48,6 +49,9 @@ beforeEach(() => {
   useOrgStore.setState({ currentOrgId: ORG });
 });
 afterEach(() => vi.clearAllMocks());
+
+// jsdom has no layout: without a width the tab strip puts its tabs behind "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
 
 describe('OperatorWorkspace (MOUNT)', () => {
   it('#tab=library renders the offboarding card through the component the page mounts', async () => {
@@ -89,9 +93,48 @@ describe('OperatorWorkspace (MOUNT)', () => {
     await waitFor(() => expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding'));
   });
 
+  it.each([
+    ['tab=tasks&state=failed', 'tab=tasks&state=failed'],
+    ['state=failed', 'state=failed'],
+    // A recipe is what one organization can start, and its form is half filled in for it.
+    ['tab=library&recipe=identity_offboarding&state=waiting', 'tab=library&state=waiting'],
+    ['recipe=identity_offboarding', null],
+    // The header says whose tasks are shown from here on.
+    ['tab=tasks&state=failed&org=org-2', 'tab=tasks&state=failed'],
+  ])('a change of the organization keeps the tab and the filter of "%s", not the open recipe', async (hash, kept) => {
+    window.location.hash = hash;
+    const { unmount } = render(<OperatorWorkspace />);
+    await act(async () => {});
+    expect(orgSwitchKeptHash()).toBe(kept);
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('with all organizations in view, lists the tasks of all, and the Library asks for one', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    try {
+      render(<OperatorWorkspace />);
+      await screen.findByTestId('operator-task-list-empty');
+      fireEvent.click(screen.getByTestId('operator-tab-library'));
+      expect(await screen.findByTestId('recipe-library-no-org')).toHaveTextContent('Select an organization to see which recipes it can run.');
+      expect(workflowCalls()).toBe(0);
+    } finally {
+      useOrgStore.setState({ allOrgs: false });
+    }
+  });
+
   it('the Astro page imports the workspace with an island directive', () => {
     const page = readFileSync(join(here, '../../pages/operator/index.astro'), 'utf8');
     expect(page).toContain("import OperatorWorkspace from '../../components/aiOperator/OperatorWorkspace'");
     expect(page).toMatch(/<OperatorWorkspace[^>]*client:load/);
+  });
+
+  it('has the shared page header and tab strip', async () => {
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-empty');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI Tasks');
+    fireEvent.keyDown(screen.getByTestId('operator-tab-tasks'), { key: 'ArrowRight' });
+    await waitFor(() => expect(window.location.hash).toBe('#tab=library'));
+    expect(screen.getByTestId('operator-tab-library')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
   });
 });

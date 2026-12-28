@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useHashState } from "@/lib/useHashState";
-import { parseThreatsHash } from "./threatsHash";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
+import ThreatFilterBar from "./ThreatFilterBar";
+import { THREATS_PAGE_LINK, threatsHashAcrossOrgSwitch } from "./threatsHash";
+import { useThreatFilter } from "./useThreatFilter";
+import { threatHref } from "./scansHash";
 import {
   AlertTriangle,
-  Loader2,
-  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -14,26 +15,39 @@ import {
 import {
   cn,
   formatNumber,
-  formatSafeDate,
-  friendlyFetchError,
 } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { fetchWithAuth } from "@/stores/auth";
-import { FilterSelect } from "../shared/FilterSelect";
+import { formatDate } from "@/lib/dateTimeFormat";
 import AccessDenied from "../shared/AccessDenied";
+import { EmptyState } from "../shared/EmptyState";
+import ReadFailed from "../shared/ReadFailed";
+import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
+import { LoadErrorState, LoadingState, MissingValue, NoMatchState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import ThreatsPager from "./ThreatsPager";
+import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
 import {
   ResponsiveTable,
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
-import { replaceUrl } from '../../lib/replaceUrl';
+import { writeHashKeys } from '../../lib/hashParams';
 import { DeviceCell } from '../shared/list';
+import { useListSelection } from '../shared/list/useListSelection';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { ActionError, runAction } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
+import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
+import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Threat = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
   deviceDisplayName?: string | null;
   name: string;
@@ -49,200 +63,317 @@ type Pagination = {
   total: number;
   totalPages: number;
 };
+type ThreatAction = "quarantine" | "remove";
+/** The device has carried the request out once the status says so. */
+const isSettled = (action: ThreatAction, status: string): boolean =>
+  status === "removed" || status === "restored" || (action === "quarantine" && status === "quarantined");
 const severityBadge: Record<string, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const statusBadge: Record<string, string> = {
-  active: "bg-red-500/15 text-red-700 border-red-500/30",
-  quarantined: "bg-amber-500/15 text-amber-800 border-amber-500/30",
-  removed: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
+  active: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  quarantined: "bg-warning/15 text-warning-ink border-warning/30",
+  removed: "bg-success/15 text-success-ink border-success/30",
+  restored: "bg-muted text-muted-foreground border-border",
 };
+const PAGE_SIZE = 50;
+type Summary = { total: number; active: number; quarantined: number; critical: number };
+const NO_THREATS: Threat[] = [];
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const threatId = (threat: Threat) => threat.id;
 export default function VulnerabilitiesPage() {
   const { t } = useTranslation("security");
-  const [threats, setThreats] = useState<Threat[]>([]);
+  const [readThreats, setThreats] = useState<Threat[]>(NO_THREATS);
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
     limit: 50,
     total: 0,
     totalPages: 1,
   });
-  const [summary, setSummary] = useState({
-    total: 0,
-    active: 0,
-    quarantined: 0,
-    critical: 0,
-  });
+  // Null when the answer counts none: the list of one device has no summary.
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
+  const [error, setError] = useState<LoadError | null>(null);
   // Separate from `error`: a refetch clears the load error, not the action error.
   const [actionError, setActionError] = useState<string>();
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  // Deep-linkable severity filter (#severity=critical), see dashboard severity rows.
-  // Adopted post-mount to avoid an SSR hydration mismatch (#2421).
-  const [severity, setSeverity] = useHashState<string>(
-    "",
-    (h) => parseThreatsHash(h).severity || undefined,
+  // Every filter is in the address, for the dashboard's links and for Back from a threat.
+  const { state: filterState, supports, path, deviceName, rememberDevices } = useThreatFilter(THREATS_PAGE_LINK, PAGE_SIZE);
+  const { held } = filterState;
+  useEffect(
+    () => keepHashAcrossOrgSwitch(() => writeHashKeys("", threatsHashAcrossOrgSwitch(window.location.hash, THREATS_PAGE_LINK), [])),
+    [],
   );
-  // `#status=active` (dashboard "N active threats" link) seeds the status filter.
-  const [status, setStatus] = useHashState<string>(
-    "",
-    (h) => parseThreatsHash(h).status || undefined,
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  // Which list is asked for, and which one is on screen.
+  const listKey = JSON.stringify([currentOrgId, path]);
+  const [shownListKey, setShownListKey] = useState<string | null>(null);
+  const shownRef = useRef({ listKey: "", page: 1 });
+  const refused = error?.kind === "forbidden";
+  // The rows of another filter, or of a refused list, are not shown, counted or acted on.
+  const listIsCurrent = !held && !refused && shownListKey === listKey;
+  const threats = listIsCurrent ? readThreats : NO_THREATS;
+  useEffect(() => rememberDevices(threats), [threats, rememberDevices]);
+  // Another filter, search or organization clears the selection together with
+  // the rows it was made on; ticks on other pages of the same list stay.
+  const presentIds = useMemo(
+    () =>
+      pagination.totalPages <= 1
+        ? new Set(threats.map((row) => row.id))
+        : undefined,
+    [pagination.totalPages, threats],
   );
-  const [category, setCategory] = useState("");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const isSelectable = useCallback(
+    (row: Threat): true | { reason: string } =>
+      row.status === "active" ||
+      { reason: t("threatActionDialog.onlyActive") },
+    [t],
+  );
+  const selection = useListSelection<Threat>({
+    getRowId: threatId,
+    isSelectable,
+    resetKey: `${listKey}|${refused}`,
+    presentIds,
+  });
+  const ticked = selection.tickedRows();
+  const { untickRows } = selection;
+  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  // A question about rows that are no longer the list's goes with them.
+  useIsomorphicLayoutEffect(() => setQuestion(null), [listKey, refused]);
+  const [sending, setSending] = useState(false);
+  const inFlight = useThreatRequests();
+  // A request from anywhere on the page blocks a second one for the same threat.
+  const acting =
+    sending || [...ticked.keys()].some((id) => inFlight.has(threatRequestKey(id)));
+  // Requests sent from this page that the device has not confirmed, by threat id.
+  // It may also have refused or failed one: the list does not say. The server's answer has no such state, so a reload loses it.
+  const [sent, setSent] = useState<Record<string, ThreatAction>>({});
   const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
+  const requestedPageRef = useRef(1);
+  const failedRef = useRef<string | null>(null);
   const fetchData = useCallback(
     async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
       abortRef.current?.abort();
+      if (path === null) {
+        // Nothing to ask for: the filter is held, or not complete yet.
+        failedRef.current = null;
+        setError(null);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
       const controller = new AbortController();
       abortRef.current = controller;
+      requestedPageRef.current = page;
+      // What failed before was another list or page.
+      const asked = `${listKey}|${page}`;
+      if (failedRef.current !== asked) setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-        if (severity) params.set("severity", severity);
-        if (status) params.set("status", status);
-        if (category) params.set("category", category);
-        const res = await fetchWithAuth(`/security/threats?${params}`, {
+        const res = await fetchWithAuth(`${path}&page=${page}`, {
           signal: controller.signal,
         });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
+        const json = await readBody<any>(res);
+        // A newer read has taken over; this answer is for another question.
+        if (controller.signal.aborted) return;
         if (!Array.isArray(json.data))
-          throw new Error(
-            t("securityVulnerabilitiesPage.invalidResponseFromServer"),
-          );
-        setThreats(json.data);
+          throw new Error("[VulnerabilitiesPage] the answer holds no list");
+        const rows = json.data as Threat[];
+        // A page past the last one is not an empty list: read the last one.
+        const lastPage = Math.max(1, json.pagination?.totalPages ?? 1);
+        if (rows.length === 0 && page > lastPage) return void fetchDataRef.current(lastPage);
+        setError(null);
+        setShownListKey(listKey);
+        shownRef.current = { listKey, page };
+        // A ticked threat that the device has dealt with meanwhile is let go.
+        untickRows(rows.filter((row) => row.status !== "active"));
+        setThreats(rows);
+        const statusById = new Map(
+          rows.map((row) => [row.id, row.status]),
+        );
+        setSent((marks) =>
+          Object.fromEntries(
+            Object.entries(marks).filter(([id, action]) => {
+              const current = statusById.get(id);
+              return current === undefined || !isSettled(action, current);
+            }),
+          ),
+        );
         if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
+        setSummary(json.summary ?? null);
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         console.error("[VulnerabilitiesPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        // An aborted request must NOT drop the spinner — a superseding request
-        // is still in flight. On a `#severity=` deep link the hook's post-mount
-        // adoption (#2421) aborts the seed fetch, and clearing `loading` here
-        // would paint the settled "No vulnerabilities found" empty state (rows
-        // are still []) for the whole duration of the real request.
-        if (!controller.signal.aborted) setLoading(false);
+        const failure = loadErrorFromThrown(err);
+        // Null: the session ended, and the auth redirect takes over.
+        if (failure === null) return;
+        setError(failure);
+        failedRef.current = asked;
+        if (failure.kind === "forbidden") {
+          // Nothing that was read before may come back while another list, or this one, is read.
+          shownRef.current = { listKey: "", page: 1 };
+          setShownListKey(null);
+          setThreats(NO_THREATS);
+          setLoading(false);
+          return;
+        }
+        // The pager still leads back from a page that could not be read.
+        if (shownRef.current.listKey === listKey) setPagination((known) => ({ ...known, page }));
+        // Rows may stay after a failed refresh, but only of this list and page.
+        if (shownRef.current.listKey !== listKey || shownRef.current.page !== page) setThreats(NO_THREATS);
+        if (shownRef.current.listKey !== listKey) setShownListKey(null);
       }
+      setLoading(false);
     },
-    [debouncedSearch, severity, status, category],
+    [listKey],
   );
   useEffect(() => {
     fetchData();
     return () => abortRef.current?.abort();
   }, [fetchData]);
-  const handleBulkAction = async (action: "quarantine" | "remove") => {
+  // The filters stay usable while a batch goes out, so the read after it must be
+  // the one for the filters and page of that moment.
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
+  const ask = (action: ThreatAction) => {
+    if (acting || !listIsCurrent || ticked.size === 0) return;
+    setQuestion({
+      action,
+      targets: [...ticked.values()].map(({ row }) => ({ ...row, threatName: row.name })),
+    });
+  };
+  // Sends exactly what the question named, whatever the list shows by now.
+  const handleBulkAction = async (action: ThreatAction, targets: ThreatTarget[]) => {
     setActionError(undefined);
+    setSending(true);
+    const doneIds = new Set<string>();
+    const held = claimThreatRequests(targets.map(({ id }) => threatRequestKey(id)));
+    let failedCount = 0;
+    let failureReason = "";
+    let sentCount = 0;
     try {
-      for (const id of selectedIds) {
-        const res = await fetchWithAuth(`/security/threats/${id}/${action}`, {
-          method: "POST",
-        });
-        throwIfNotOk(res);
+      for (const { id } of targets) {
+        const key = threatRequestKey(id);
+        if (!held.has(key)) {
+          failedCount += 1;
+          failureReason = t("threatActionDialog.threatInFlight");
+          continue;
+        }
+        try {
+          // One toast and one error line for the whole batch, not one per threat.
+          await runAction({
+            request: () =>
+              fetchWithAuth(`/security/threats/${id}/${action}`, {
+                method: "POST",
+              }),
+            errorFallback: t("securityVulnerabilitiesPage.requestFailed"),
+            suppressErrorToast: () => true,
+          });
+          doneIds.add(id);
+          sentCount += 1;
+          setSent((marks) => ({ ...marks, [id]: action }));
+        } catch (err) {
+          if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+          console.error("[VulnerabilitiesPage] bulk action error:", err);
+          failedCount += 1;
+          failureReason =
+            err instanceof ActionError
+              ? err.message
+              : t("securityVulnerabilitiesPage.requestFailed");
+        } finally {
+          releaseThreatRequests([key]);
+        }
       }
-      setSelectedIds(new Set());
-    } catch (err) {
-      console.error("[VulnerabilitiesPage] bulk action error:", err);
-      // NOT `setError`: the unconditional `fetchData` below opens with
-      // `setError(undefined)`, and React batches both writes into one render — so
-      // a failed quarantine/remove was wiped before it ever painted and the user
-      // saw NOTHING while the threat stayed listed as active. Keep action failures
-      // in their own state, which the refetch does not clear. (#2472)
-      setActionError(friendlyFetchError(err));
+      // The failed ones stay selected, unless the list has dropped them meanwhile.
+      untickRows([...ticked.values()].flatMap(({ row }) => (doneIds.has(row.id) ? [row] : [])));
+      if (sentCount > 0) {
+        showToast({
+          type: "success",
+          message:
+            action === "quarantine"
+              ? t("securityVulnerabilitiesPage.quarantineSentCount", {
+                  count: sentCount,
+                })
+              : t("securityVulnerabilitiesPage.removalSentCount", {
+                  count: sentCount,
+                }),
+        });
+      }
+      if (failedCount > 0) {
+        // NOT `setError`: the refetch below opens with `setError(undefined)`, so
+        // the failure would be gone before it ever painted. (#2472)
+        setActionError(
+          t("securityVulnerabilitiesPage.requestsFailed", {
+            count: failedCount,
+            reason: failureReason,
+          }),
+        );
+      }
+      void fetchDataRef.current(requestedPageRef.current);
+    } finally {
+      releaseThreatRequests(held);
+      setSending(false);
     }
-    fetchData(pagination.page);
   };
-  const allSelected =
-    threats.length > 0 && threats.every((t) => selectedIds.has(t.id));
-  const someSelected = threats.some((t) => selectedIds.has(t.id));
-  const toggleAll = (checked: boolean) => {
-    setSelectedIds(checked ? new Set(threats.map((t) => t.id)) : new Set());
+  const pageState = selection.pageState(threats);
+  const allSelected = pageState === "all";
+  const someSelected = pageState === "some";
+  // Numbers of another filter, or of no answer at all, are not this list's: an
+  // em dash then, never a zero. A list that is empty keeps its real 0s (#2485).
+  const filtered = filterState.filter !== null || filterState.search.trim() !== "";
+  const retry = () => {
+    if (threats.length === 0) setError(null);
+    return fetchData(requestedPageRef.current);
   };
-  const toggleOne = (id: string, checked: boolean) => {
-    const next = new Set(selectedIds);
-    if (checked) next.add(id);
-    else next.delete(id);
-    setSelectedIds(next);
-  };
-  const { active, quarantined, critical } = summary;
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant (errorKind "none") keeps its real 0s. Mirrors AntivirusPage
-  // (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
+  const stat = (value: number | undefined) => (listIsCurrent && value !== undefined ? formatNumber(value) : "—");
+  const variant = (value: number | undefined, tone: "danger" | "warning" | "success") =>
+    listIsCurrent && value !== undefined ? tone : "default";
   // Cell pieces shared by the desktop table and the mobile cards.
-  const renderSeverity = (t: Threat) => (
+  const renderName = (threat: Threat) => (
+    <a
+      href={threatHref(threat.id, window.location.hash)}
+      onClick={(event) => claimSamePageHashClick(event)}
+      className="font-medium text-primary hover:underline"
+      data-testid={`security-threat-link-${threat.id}`}
+    >
+      {threat.name}
+    </a>
+  );
+  const renderDetected = (threat: Threat) =>
+    formatDate(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />;
+  const renderSeverity = (threat: Threat) => (
     <span
       className={cn(
-        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
-        severityBadge[t.severity],
+        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
+        severityBadge[threat.severity],
       )}
     >
-      {t.severity}
+      {severityLabel(threat.severity, t)}
     </span>
   );
-  const renderStatus = (t: Threat) => (
-    <span
-      className={cn(
-        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
-        statusBadge[t.status],
+  const renderStatus = (threat: Threat) => (
+    <>
+      <span
+        className={cn(
+          "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
+          statusBadge[threat.status],
+        )}
+      >
+        {threatStatusLabel(threat.status, t)}
+      </span>
+      {sent[threat.id] && (
+        <span
+          className="mt-1 block text-xs text-muted-foreground"
+          data-testid={`security-threat-sent-${threat.id}`}
+        >
+          {sent[threat.id] === "quarantine"
+            ? t("securityVulnerabilitiesPage.quarantineSent")
+            : t("securityVulnerabilitiesPage.removalSent")}
+        </span>
       )}
-    >
-      {t.status}
-    </span>
+    </>
   );
-  if (loading && threats.length === 0) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityVulnerabilitiesPage.vulnerabilities")}
-          subtitle={t(
-            "securityVulnerabilitiesPage.detectedThreatsAcrossAllDevices",
-          )}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 threats are
-  // active. Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityVulnerabilitiesPage.vulnerabilities")}
-          subtitle={t(
-            "securityVulnerabilitiesPage.detectedThreatsAcrossAllDevices",
-          )}
-        />
-        <AccessDenied testId="security-vulnerabilities-denied" />
-      </div>
-    );
-  }
   return (
     <div className="space-y-6">
       <SecurityPageHeader
@@ -251,9 +382,11 @@ export default function VulnerabilitiesPage() {
           "securityVulnerabilitiesPage.detectedThreatsAcrossAllDevices",
         )}
         loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
+        onRefresh={held || refused ? undefined : () => fetchData(listIsCurrent ? pagination.page : 1)}
       />
 
+      {/* Not after a refusal: numbers there would tell someone who may not see the data that there is none (#2472). */}
+      {!refused && (
       <div className="grid gap-4 sm:grid-cols-4">
         <SecurityStatCard
           icon={AlertTriangle}
@@ -263,27 +396,22 @@ export default function VulnerabilitiesPage() {
         <SecurityStatCard
           icon={Shield}
           label={t("securityVulnerabilitiesPage.critical")}
-          value={stat(critical)}
-          variant={hasData ? "danger" : "default"}
+          value={stat(summary?.critical)}
+          variant={variant(summary?.critical, "danger")}
         />
         <SecurityStatCard
           icon={ShieldAlert}
           label={t("securityVulnerabilitiesPage.active")}
-          value={stat(active)}
-          variant={hasData ? "warning" : "default"}
+          value={stat(summary?.active)}
+          variant={variant(summary?.active, "warning")}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityVulnerabilitiesPage.quarantined")}
-          value={stat(quarantined)}
-          variant={hasData ? "success" : "default"}
+          value={stat(summary?.quarantined)}
+          variant={variant(summary?.quarantined, "success")}
         />
       </div>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
       )}
 
       {actionError && (
@@ -296,113 +424,44 @@ export default function VulnerabilitiesPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            placeholder={t("securityVulnerabilitiesPage.searchThreats")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.severityFilterLabel")}
-            value={severity}
-            onChange={(e) => {
-              const value = e.target.value;
-              setSeverity(value);
-              replaceUrl(value ? `#severity=${value}` : window.location.pathname);
-            }}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allSeverities")}
-            </option>
-            <option value="critical">
-              {t("securityVulnerabilitiesPage.critical")}
-            </option>
-            <option value="high">
-              {t("securityVulnerabilitiesPage.high")}
-            </option>
-            <option value="medium">
-              {t("securityVulnerabilitiesPage.medium")}
-            </option>
-            <option value="low">{t("securityVulnerabilitiesPage.low")}</option>
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.statusFilterLabel")}
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allStatuses")}
-            </option>
-            <option value="active">
-              {t("securityVulnerabilitiesPage.active")}
-            </option>
-            <option value="quarantined">
-              {t("securityVulnerabilitiesPage.quarantined")}
-            </option>
-            <option value="removed">
-              {t("securityVulnerabilitiesPage.removed")}
-            </option>
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.categoryFilterLabel")}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allCategories")}
-            </option>
-            <option value="trojan">
-              {t("securityVulnerabilitiesPage.trojan")}
-            </option>
-            <option value="ransomware">
-              {t("securityVulnerabilitiesPage.ransomware")}
-            </option>
-            <option value="malware">
-              {t("securityVulnerabilitiesPage.malware")}
-            </option>
-            <option value="spyware">
-              {t("securityVulnerabilitiesPage.spyware")}
-            </option>
-            <option value="pup">{t("securityVulnerabilitiesPage.pup")}</option>
-          </FilterSelect>
-        </div>
+      <div className="flex">
+        <ThreatFilterBar state={filterState} supports={supports} deviceName={deviceName} />
       </div>
 
-      {selectedIds.size > 0 && (
+      <p className="sr-only" aria-live="polite">
+        {selection.announcement}
+      </p>
+
+      {selection.selectedCount > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-4 py-3">
-          <span className="text-sm font-medium">
+          <span data-testid="threats-selected-count" className="text-sm font-medium">
             {t("securityVulnerabilitiesPage.selectedCount", {
-              count: selectedIds.size,
+              count: selection.selectedCount,
             })}
           </span>
           <button
             type="button"
-            onClick={() => handleBulkAction("quarantine")}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            onClick={() => ask("quarantine")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting || !listIsCurrent}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldAlert className="h-4 w-4" />
-            {t("securityVulnerabilitiesPage.quarantine")}
+            {threatActionLabel(t, "quarantine")}
           </button>
           <button
             type="button"
-            onClick={() => handleBulkAction("remove")}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            onClick={() => ask("remove")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting || !listIsCurrent}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
-            {t("securityVulnerabilitiesPage.remove")}
+            {threatActionLabel(t, "remove")}
           </button>
           <button
             type="button"
-            onClick={() => setSelectedIds(new Set())}
+            onClick={selection.clear}
             className="text-sm text-muted-foreground hover:text-foreground"
           >
             {t("securityVulnerabilitiesPage.clear")}
@@ -410,6 +469,39 @@ export default function VulnerabilitiesPage() {
         </div>
       )}
 
+      <StateRegion label={t("securityVulnerabilitiesPage.vulnerabilities")} className="space-y-6">
+      {held ? (
+        <UnreadableFilterState onClear={filterState.clearFilters} testId="security-vulnerabilities-held" />
+      ) : refused ? (
+        <AccessDenied testId="security-vulnerabilities-denied" />
+      ) : error && threats.length === 0 ? (
+        <LoadErrorState
+          error={error}
+          onRetry={retry}
+          title={t("securityVulnerabilitiesPage.loadFailed")}
+          size="sm"
+          testId="security-vulnerabilities-error"
+        />
+      ) : threats.length === 0 && (loading || !listIsCurrent) ? (
+        <LoadingState layout="rows" columns={7} testId="security-vulnerabilities-loading" />
+      ) : threats.length === 0 ? (
+        filtered ? (
+          <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
+        ) : (
+          <EmptyState size="sm" title={t("securityVulnerabilitiesPage.noThreatsFound")} testId="security-vulnerabilities-none" />
+        )
+      ) : (
+        <>
+      {error && (
+        <ReadFailed
+          variant="warning"
+          message={t("securityVulnerabilitiesPage.refreshFailed")}
+          onRetry={retry}
+          retrying={loading}
+          testId="security-vulnerabilities-stale"
+          retryTestId="security-vulnerabilities-stale-retry"
+        />
+      )}
       <ResponsiveTable
         table={
           <table className="min-w-full divide-y bg-card">
@@ -420,10 +512,11 @@ export default function VulnerabilitiesPage() {
                     type="checkbox"
                     aria-label={t("securityVulnerabilitiesPage.selectAllThreats")}
                     checked={allSelected}
+                    disabled={acting}
                     ref={(el) => {
-                      if (el) el.indeterminate = someSelected && !allSelected;
+                      if (el) el.indeterminate = someSelected;
                     }}
-                    onChange={(e) => toggleAll(e.target.checked)}
+                    onChange={() => selection.togglePage(threats)}
                     className="h-4 w-4 rounded border-border"
                   />
                 </th>
@@ -448,17 +541,7 @@ export default function VulnerabilitiesPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {threats.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityVulnerabilitiesPage.noThreatsFound")}
-                  </td>
-                </tr>
-              ) : (
-                threats.map((threat) => (
+              {threats.map((threat) => (
                   <tr key={threat.id} className="transition hover:bg-muted/40">
                     <td className="px-4 py-3">
                       <input
@@ -466,37 +549,31 @@ export default function VulnerabilitiesPage() {
                         aria-label={t("securityVulnerabilitiesPage.selectThreat", {
                           name: threat.name,
                         })}
-                        checked={selectedIds.has(threat.id)}
-                        onChange={(e) => toggleOne(threat.id, e.target.checked)}
+                        checked={selection.isSelected(threat.id)}
+                        disabled={acting || selection.selectableReason(threat) !== null}
+                        title={selection.selectableReason(threat) ?? undefined}
+                        onChange={() => selection.toggleRow(threat)}
                         className="h-4 w-4 rounded border-border"
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">
                       <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
                     </td>
-                    <td className="px-4 py-3 text-sm">{threat.name}</td>
-                    <td className="px-4 py-3 text-sm capitalize text-muted-foreground">
-                      {threat.category}
+                    <td className="px-4 py-3 text-sm">{renderName(threat)}</td>
+                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                      {threatCategoryLabel(threat.category, t)}
                     </td>
                     <td className="px-4 py-3">{renderSeverity(threat)}</td>
                     <td className="px-4 py-3">{renderStatus(threat)}</td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatSafeDate(threat.detectedAt)}
+                      {renderDetected(threat)}
                     </td>
                   </tr>
-                ))
-              )}
+                ))}
             </tbody>
           </table>
         }
         cards={
-          threats.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityVulnerabilitiesPage.noThreatsFound")}
-              </p>
-            </DataCard>
-          ) : (
             threats.map((threat) => (
               <DataCard
                 key={threat.id}
@@ -512,14 +589,16 @@ export default function VulnerabilitiesPage() {
                     aria-label={t("securityVulnerabilitiesPage.selectThreat", {
                       name: threat.name,
                     })}
-                    checked={selectedIds.has(threat.id)}
-                    onChange={(e) => toggleOne(threat.id, e.target.checked)}
+                    checked={selection.isSelected(threat.id)}
+                    disabled={acting || selection.selectableReason(threat) !== null}
+                    title={selection.selectableReason(threat) ?? undefined}
+                    onChange={() => selection.toggleRow(threat)}
                     className="mt-1 h-4 w-4 shrink-0 rounded border-border"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <span className="min-w-0 wrap-break-word text-sm font-semibold">
-                        {threat.name}
+                        {renderName(threat)}
                       </span>
                       {renderSeverity(threat)}
                     </div>
@@ -532,8 +611,8 @@ export default function VulnerabilitiesPage() {
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <CardField label={t("securityVulnerabilitiesPage.category")}>
-                    <span className="text-sm capitalize text-muted-foreground">
-                      {threat.category}
+                    <span className="text-sm text-muted-foreground">
+                      {threatCategoryLabel(threat.category, t)}
                     </span>
                   </CardField>
                   <CardField label={t("securityVulnerabilitiesPage.status")}>
@@ -541,44 +620,40 @@ export default function VulnerabilitiesPage() {
                   </CardField>
                   <CardField label={t("securityVulnerabilitiesPage.detected")}>
                     <span className="text-sm text-muted-foreground">
-                      {formatSafeDate(threat.detectedAt)}
+                      {renderDetected(threat)}
                     </span>
                   </CardField>
                 </div>
               </DataCard>
             ))
-          )
         }
       />
+        </>
+      )}
+      </StateRegion>
 
-      {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t("securityVulnerabilitiesPage.pageOfTotal", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
-              total: pagination.total,
-            })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityVulnerabilitiesPage.previous")}
-            </button>
-            <button
-              type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityVulnerabilitiesPage.next")}
-            </button>
-          </div>
-        </div>
+      {(threats.length > 0 || (error && listIsCurrent)) && (
+        <ThreatsPager
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          onPageChange={(page) => void fetchData(page)}
+          testId="security-vulnerabilities-pager"
+        />
+      )}
+
+      {question && (
+        <ThreatActionDialog
+          request={question}
+          onClose={() => setQuestion(null)}
+          onConfirm={() => {
+            setQuestion(null);
+            void handleBulkAction(
+              question.action as ThreatAction,
+              question.targets,
+            );
+          }}
+        />
       )}
     </div>
   );

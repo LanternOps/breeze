@@ -8,6 +8,8 @@ export type DeviceOptionPickerProps = {
   result: UseDeviceOptionsResult;
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
+  /** Select all, when the caller tells it from a single tick (it drops the ticks of `outsideIds`). Default: `onSelectedIdsChange`. */
+  onSelectAll?: (ids: string[]) => void;
   search: string;
   onSearchChange: (search: string) => void;
   selectionMode?: 'single' | 'multiple';
@@ -15,6 +17,8 @@ export type DeviceOptionPickerProps = {
   /** Selected devices shown beside the offered list, not part of it: marked with `outsideLabel`, and left out of Select all. */
   outsideIds?: ReadonlySet<string>;
   outsideLabel?: string;
+  /** Why the list failed, when the caller can say it to the person. Default: that the devices could not be loaded. */
+  errorText?: string;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
@@ -24,12 +28,14 @@ export function DeviceOptionPicker({
   result,
   selectedIds,
   onSelectedIdsChange,
+  onSelectAll = onSelectedIdsChange,
   search,
   onSearchChange,
   selectionMode = 'multiple',
   showSelectAll = false,
   outsideIds,
   outsideLabel,
+  errorText,
   onCanSubmitChange,
   disabled = false,
   className = '',
@@ -70,52 +76,51 @@ export function DeviceOptionPicker({
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
           type="search"
-          aria-label="Search devices"
+          aria-label={t('deviceOptionPicker.search')}
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search devices"
-          disabled={disabled || result.state === 'loading'}
+          placeholder={t('deviceOptionPicker.search')}
+          // Open while devices load: the person may be typing, or was just brought here.
+          disabled={disabled}
           className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
       {result.state === 'loading' && (
         <p role="status" className="py-3 text-center text-sm text-muted-foreground">
-          Loading devices…
+          {t('deviceOptionPicker.loading')}
         </p>
       )}
       {result.state === 'stale' && (
         <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-          Updating device choices. Existing labels are stale until this request completes.
+          {t('deviceOptionPicker.stale')}
         </p>
       )}
       {result.state === 'error' && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <span>{result.error?.message ?? 'Unable to load devices.'}</span>
+          <span>{errorText ?? t('deviceOptionPicker.failed')}</span>
           <button type="button" onClick={result.retry} className="font-medium underline underline-offset-2">
-            Retry
+            {t('common:actions.retry')}
           </button>
         </div>
       )}
       {unresolvedIds.length > 0 && result.state !== 'loading' && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {unresolvedIds.length === 1
-            ? 'A selected device could not be resolved in the authorized scope.'
-            : `${unresolvedIds.length} selected devices could not be resolved in the authorized scope.`}
+          {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length })}
         </p>
       )}
       {result.state === 'truncated' && unresolvedIds.length === 0 && (
         <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-          More devices must be loaded before this complete selection can be submitted.
+          {t('deviceOptionPicker.truncated')}
         </p>
       )}
 
       {result.state === 'empty' && (
-        <p className="py-4 text-center text-sm text-muted-foreground">No devices found.</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">{t('deviceOptionPicker.empty')}</p>
       )}
 
       {result.options.length > 0 && (
-        <div className="max-h-64 space-y-1 overflow-y-auto" aria-label="Device choices">
+        <div className="max-h-64 space-y-1 overflow-y-auto" aria-label={t('deviceOptionPicker.choices')}>
           {result.options.map((device) => {
             const checked = selectedIds.includes(device.id);
             const label = device.displayName?.trim() || device.hostname;
@@ -164,16 +169,16 @@ export function DeviceOptionPicker({
             disabled={disabled || result.state === 'loading' || result.state === 'stale'}
             className="text-sm font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Load more
+            {t('deviceOptionPicker.loadMore')}
           </button>
         )}
         {showSelectAll && complete && canSubmit && selectAllIds.length > 0 && selectionMode === 'multiple' && (
           <button
             type="button"
-            onClick={() => onSelectedIdsChange(selectAllIds)}
+            onClick={() => onSelectAll(selectAllIds)}
             className="ml-auto text-sm font-medium text-primary hover:underline"
           >
-            Select all
+            {t('deviceOptionPicker.selectAll')}
           </button>
         )}
       </div>

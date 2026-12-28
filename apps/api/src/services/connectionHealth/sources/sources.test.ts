@@ -162,6 +162,11 @@ describe('vendor sources', () => {
       fixHref: '/integrations#backup',
     });
   });
+  it('backup: internal text stored by an earlier sync is not the detail', () => {
+    const detail = backupProviderObservation({ ...backup, status: 'reauth_required', lastSyncError: `[backup-provider-reauth] connection ${ID} has no vendor root id — re-test the connection` }, NOW).detail;
+    expect(detail).toMatch(/Test the connection, then sync again/);
+    expect(detail).not.toMatch(/reauth|vendor root/);
+  });
   it('backup: a retry in progress is unknown, never a recovery', () => {
     expect(backupProviderObservation({ ...backup, lastSyncStatus: 'running', lastSyncError: null }, NOW).state).toBe('unknown');
   });

@@ -79,10 +79,10 @@ describe('isAccountingProviderVisible', () => {
 
 describe('ACCOUNTING_PROVIDER_UI', () => {
   it('QuickBooks keeps the pre-W02 unbranded, unconfirmed treatment', () => {
-    expect(ACCOUNTING_PROVIDER_UI.quickbooks).toEqual({ brandedConnect: false, confirmDisconnect: false });
+    expect(ACCOUNTING_PROVIDER_UI.quickbooks).toEqual({ brandedConnect: false, releasesOnDisconnect: false });
   });
   it('Xero follows its app-certification rules: branded connect + confirmed disconnect', () => {
-    expect(ACCOUNTING_PROVIDER_UI.xero).toEqual({ brandedConnect: true, confirmDisconnect: true });
+    expect(ACCOUNTING_PROVIDER_UI.xero).toEqual({ brandedConnect: true, releasesOnDisconnect: true });
   });
 });
 

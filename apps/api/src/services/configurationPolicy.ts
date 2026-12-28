@@ -109,11 +109,15 @@ import type { AutomationAction } from './automationRuntime';
 import { automationRowInEffect } from './configPolicyAutomationRows';
 import {
   readItemTriggers,
+  AutomationTriggerError,
   resolveItemTriggers,
+  automationItemName,
+  matchLiveAutomationItems,
   type ConfigPolicyTrigger,
   type LiveItemTriggers,
   type StoredTriggerRow,
 } from './configPolicyAutomationTriggers';
+import { ScheduleTimeZoneError, refusesScheduleTimeZone, withTrimmedTimeZone } from './scheduleTimeZone';
 import {
   assertConfigPolicyCodeAuthoringAllowed,
   assertCodeHandoffAllowed,
@@ -2334,6 +2338,7 @@ async function readLiveAutomationItems(
     .select({
       itemKey: configPolicyAutomations.itemKey,
       name: configPolicyAutomations.name,
+      enabled: configPolicyAutomations.enabled,
       triggerType: configPolicyAutomations.triggerType,
       cronExpression: configPolicyAutomations.cronExpression,
       timezone: configPolicyAutomations.timezone,
@@ -2374,6 +2379,7 @@ async function readLiveAutomationItems(
     return {
       itemKey: row.itemKey,
       name: row.name,
+      enabled: row.enabled,
       legacy,
       triggers: readItemTriggers(triggers, legacy, row.itemKey),
       quietPeriodMinutes: row.quietPeriodMinutes,
@@ -2414,34 +2420,27 @@ async function normalizeConfigPolicyAutomationSettings(
   const rows = sourceItems.map((item) => (
     item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
   ));
-  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
-  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+  const names = rows.map(automationItemName);
 
-  // Pass 1: keys the caller sent that may be kept.
+  // The key each item keeps: with the live rows at hand, the one of the live
+  // item it is; without them, a well-formed key the caller sent, once each.
   const usedKeys = new Set<string>();
-  const keys: (string | null)[] = rows.map((row) => {
-    if (options.freshKeys) return null;
-    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
-    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
-    if (liveKeys && !liveKeys.has(sent)) return null;
-    usedKeys.add(sent);
-    return sent;
-  });
-
-  // Pass 2: an item without a kept key takes a live item's key by unique
-  // name, else a new one.
-  const countBy = (list: readonly string[]) => list.reduce(
-    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
-    new Map<string, number>(),
-  );
-  const incomingNameCounts = countBy(names);
-  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
-  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const keys: Array<string | null> = options.freshKeys
+    ? rows.map(() => null)
+    : options.liveItems
+      ? matchLiveAutomationItems(rows.map((row, index) => ({ itemKey: row.itemKey, name: names[index]! })), options.liveItems)
+      : rows.map((row) => {
+        const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+        if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+        usedKeys.add(sent);
+        return sent;
+      });
   const liveTriggersByKey = new Map<string, LiveItemTriggers>();
   for (const live of options.liveItems ?? []) {
     if (live.legacy) {
       liveTriggersByKey.set(live.itemKey, {
         itemKey: live.itemKey,
+        enabled: live.enabled,
         legacy: live.legacy,
         triggers: live.triggers ?? [],
         quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
@@ -2451,16 +2450,7 @@ async function normalizeConfigPolicyAutomationSettings(
   const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
-    let itemKey = keys[index];
-    if (!itemKey && !options.freshKeys) {
-      const name = names[index]!;
-      const byName = liveKeyByName.get(name);
-      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
-        itemKey = byName;
-      }
-    }
-    itemKey ??= randomUUID();
-    usedKeys.add(itemKey);
+    const itemKey = keys[index] ?? randomUUID();
     // The item's trigger list and its keys, judged against the live item that
     // has the same key (none for a new link or a new item).
     const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);
@@ -2789,6 +2779,59 @@ function withHelperCreateDefaults(inlineSettings: unknown): Record<string, unkno
 }
 
 /**
+ * The inline schedules that carry a time zone of their own: where it is, and the fields that decide when it runs.
+ * `runsByZone`: whether this one does, for a feature where not every schedule does.
+ */
+const INLINE_SCHEDULES: Partial<Record<ConfigFeatureType, {
+  at: readonly string[];
+  keys: readonly string[];
+  runsByZone?: (schedule: Record<string, unknown>) => boolean;
+}>> = {
+  backup: { at: ['schedule'], keys: ['frequency', 'time', 'timezone', 'dayOfWeek', 'dayOfMonth', 'windowStart', 'windowEnd'] },
+  sensitive_data: {
+    at: [],
+    keys: ['scheduleType', 'intervalMinutes', 'cron', 'timezone'],
+    runsByZone: (schedule) => schedule.scheduleType === 'cron',
+  },
+};
+
+function inlineScheduleOf(settings: unknown, at: readonly string[]): Record<string, unknown> | null {
+  let value = settings;
+  for (const key of at) value = (value as Record<string, unknown> | null | undefined)?.[key];
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** The settings with the spaces around their schedule's time zone removed: its readers ignore them. */
+function withTrimmedInlineTimeZone<T>(featureType: ConfigFeatureType, settings: T): T {
+  const at = INLINE_SCHEDULES[featureType]?.at;
+  if (!at || !inlineScheduleOf(settings, at)) return settings;
+  const trim = (value: unknown, path: readonly string[]): unknown => {
+    const [key, ...rest] = path;
+    if (key === undefined) return withTrimmedTimeZone(value);
+    const parent = value as Record<string, unknown>;
+    return { ...parent, [key]: trim(parent[key], rest) };
+  };
+  return trim(settings, at) as T;
+}
+
+/**
+ * The refusal for an inline schedule with an unknown time zone, or null.
+ * `stored` is what the link holds now (absent for a new link): a schedule sent
+ * back as it is stored is not refused. Checked here and not in the route
+ * schemas because the assistant's `manage_policy_feature_link` reaches the
+ * service with settings no schema has seen. An empty zone means the default.
+ * `maintenance` has its own schema, `automation` its trigger list
+ * (configPolicyAutomationTriggers.ts).
+ */
+function inlineTimeZoneRefusal(featureType: ConfigFeatureType, settings: unknown, stored?: unknown): ScheduleTimeZoneError | null {
+  const schedule = INLINE_SCHEDULES[featureType];
+  const next = schedule && inlineScheduleOf(settings, schedule.at);
+  if (!next?.timezone || schedule!.runsByZone?.(next) === false) return null;
+  if (!refusesScheduleTimeZone(schedule!.keys, next, inlineScheduleOf(stored, schedule!.at))) return null;
+  return new ScheduleTimeZoneError([...schedule!.at, 'timezone']);
+}
+
+/**
  * Whether `addFeatureLink` would accept these settings for a new link: the
  * same per-feature schema and rule-set-name checks it and
  * `decomposeInlineSettings` run, read-only. Copy (#12309) runs it before any
@@ -2816,6 +2859,11 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
     if (featureType === 'containment') containmentInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'wake_on_lan') wakeOnLanInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
+    if (featureType === 'automation') {
+      const items = (inlineSettings as { items?: unknown } | null | undefined)?.items;
+      for (const item of Array.isArray(items) ? items : []) resolveItemTriggers((item ?? {}) as Record<string, unknown>, undefined);
+    }
+    if (inlineTimeZoneRefusal(featureType, withTrimmedInlineTimeZone(featureType, inlineSettings))) return false;
     assertDecomposableInlineSettings(featureType, inlineSettings);
     return true;
   } catch (err) {
@@ -2824,6 +2872,7 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
       || err instanceof DuplicateComplianceItemNameError
       || err instanceof ComplianceItemNameTooLongError
       || err instanceof ComplianceRegistryPathNotCollectedError
+      || err instanceof AutomationTriggerError
     ) {
       return false;
     }
@@ -2900,6 +2949,10 @@ export async function addFeatureLink(
   }
 
   if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
+
+  inlineSettings = withTrimmedInlineTimeZone(featureType, inlineSettings);
+  const timeZoneRefusal = inlineTimeZoneRefusal(featureType, inlineSettings);
+  if (timeZoneRefusal) throw timeZoneRefusal;
 
   // #6960: service-level backstop for the route/AI checks (arming authorization,
   // NULL featurePolicyId, strict settings, enableable vendors). A link without
@@ -3301,14 +3354,20 @@ export async function updateFeatureLink(
     // Judged on the settings being saved: an edit that keeps a script or a
     // command needs the writer's script authority; one that removes them does not.
     if (updates.inlineSettings !== undefined) {
-      await assertConfigPolicyCodeAuthoringAllowed(tx, existing.featureType, updates.inlineSettings, options.codeAuthority);
+      await assertConfigPolicyCodeAuthoringAllowed(
+        tx, existing.featureType, updates.inlineSettings, options.codeAuthority,
+        // The rows in effect, not the link's JSON mirror.
+        async () => (await tx.select({ actions: configPolicyAutomations.actions }).from(configPolicyAutomations)
+          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), automationRowInEffect())))
+          .flatMap((row) => (Array.isArray(row.actions) ? row.actions : [])),
+      );
     }
 
     const setValues: Record<string, unknown> = { updatedAt: new Date() };
     const normalizedInlineSettings =
       existing.featureType === 'patch' && updates.inlineSettings !== undefined
         ? normalizePatchInlineSettings(updates.inlineSettings)
-        : updates.inlineSettings;
+        : withTrimmedInlineTimeZone(existing.featureType as ConfigFeatureType, updates.inlineSettings);
     if (updates.featurePolicyId !== undefined) setValues.featurePolicyId = updates.featurePolicyId;
     if (updates.inlineSettings !== undefined) {
       // Keep JSONB as a compatibility/UI mirror; runtime must read normalized settings.
@@ -3324,7 +3383,13 @@ export async function updateFeatureLink(
     // throws — so without this the delete would already have run against an
     // invalid payload.
     if (updates.inlineSettings !== undefined) {
-      assertDecomposableInlineSettings(existing.featureType as ConfigFeatureType, normalizedInlineSettings);
+      const featureType = existing.featureType as ConfigFeatureType;
+      assertDecomposableInlineSettings(featureType, normalizedInlineSettings);
+      if (inlineTimeZoneRefusal(featureType, normalizedInlineSettings)) {
+        const stored = await assembleInlineSettings(featureType, existing.id, tx) ?? existing.inlineSettings;
+        const refusal = inlineTimeZoneRefusal(featureType, normalizedInlineSettings, stored);
+        if (refusal) throw refusal;
+      }
     }
 
     const [updated] = await tx

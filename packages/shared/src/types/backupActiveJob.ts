@@ -30,6 +30,8 @@ export type ActiveBackupJob = {
   verifiedFiles?: number | null;
   lastProgressAt: string | null;
   lastKeepaliveAt: string | null;
+  /** A pending job that has not been sent because its device is not connected. Absent on an older API. */
+  waitingForDevice?: boolean;
   /** Latest `resumed_at` of this job's `snapshot_write` storage sessions. */
   resumedAt: string | null;
   /**
@@ -40,4 +42,9 @@ export type ActiveBackupJob = {
   writerWaitUntil?: string | null;
   /** The agent is waiting even when the API cannot estimate the release time. */
   writerPhase?: 'waiting_for_previous_writer';
+  /** The earlier unfinished backup was too old to continue, so this run began again. */
+  startedOver?: boolean;
 };
+
+/** An interrupted backup that clearly cannot finish in the time it has, in hours. */
+export type BackupFinishForecast = { needHours: number; leftHours: number };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { checkListFilterBounds } from '@breeze/shared';
+import { checkListFilterBounds, MAX_LIST_FILTER_CONDITIONS } from '@breeze/shared';
 import type { DeviceListQuery, DeviceOption, FilterConditionGroup } from '@breeze/shared';
 import { combinePresetFilter, loadDevicePage } from '@/lib/deviceList/deviceListClient';
 import type { DeviceRow } from '@/lib/deviceList/types';
@@ -39,9 +39,19 @@ const toOption = (row: DeviceRow): DeviceOption => ({
   displayName: row.displayName,
   osType: row.os ?? '',
   status: row.status,
+  maintenanceUntil: row.maintenanceUntil ?? null,
   siteId: row.siteId,
   siteName: row.siteName,
 });
+
+/**
+ * The list reads a connected device in maintenance as Maintenance, not Online.
+ * A picker that asks for Online means the devices that can be reached now, and
+ * its unfiltered read (`/devices/options`) offers these, so they stay.
+ */
+const statusCondition = (status: string) => (status === 'online'
+  ? { field: 'status', operator: 'in' as const, value: ['online', 'maintenance'] }
+  : { field: 'status', operator: 'equals' as const, value: status });
 
 const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
@@ -121,7 +131,7 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
         operator: 'AND',
         conditions: [
           { field: 'osType', operator: 'in', value: [...osTypes] },
-          ...(status ? [{ field: 'status', operator: 'equals' as const, value: status }] : []),
+          ...(status ? [statusCondition(status)] : []),
           ...(search
             ? [{
               operator: 'OR' as const,
@@ -130,6 +140,7 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
             : []),
         ],
       };
+      const narrowingCount = narrowing.conditions.reduce((n, node) => n + ('conditions' in node ? node.conditions.length : 1), 0);
       // The organization `fetchWithAuth` would put on the unfiltered read.
       const scopeOrgId = orgId ?? getAmbientOrgId();
       const query: DeviceListQuery = {
@@ -140,7 +151,14 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
         pageSize: PAGE_SIZE,
       };
       try {
-        if (checkListFilterBounds(query.filter)) throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.tooLarge'));
+        const issue = checkListFilterBounds(query.filter);
+        if (issue?.kind === 'conditions') {
+          throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.tooManyConditions', {
+            left: MAX_LIST_FILTER_CONDITIONS - narrowingCount,
+            max: MAX_LIST_FILTER_CONDITIONS,
+          }));
+        }
+        if (issue) throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.tooLarge'));
         const pages = await readFromFirst(query, 1, controller.signal);
         if (!controller.signal.aborted) setLoaded({ key, ...pages, error: null });
       } catch (error) {

@@ -24,7 +24,9 @@ import { resolvePartnerIdForOrg } from './helpers';
 /**
  * Third-party patch version holds (#14129, plan W3a Task 7; spec §8.2).
  *
- * `patch_version_holds` is partner-axis: a hold applies to every org under the partner. Anyone who
+ * `patch_version_holds` is partner-axis: a hold applies to every org under the partner, unless it is
+ * an automatic one limited to the org whose devices evidenced it (`limited_to_org_id`), which only a
+ * caller with access to that org is shown. Holding a version here always means every org. Anyone who
  * can see a device's patches sees that a version is held, its reason and expiry. The device counts
  * span the whole partner, and a manual hold's note and author are a technician's, so those four keys
  * go only to a caller with partner-wide access — the same predicate that gates writing a hold.
@@ -102,6 +104,8 @@ type HeldVersionRow = {
   held_by_name: string | null;
   name: string | null;
   cve_ids: string[] | null;
+  limited_to_org_id: string | null;
+  limited_to_org_name: string | null;
 };
 
 type HoldWriteRow = {
@@ -145,6 +149,7 @@ function toHeldVersion(row: HeldVersionRow, partnerWide: boolean) {
     origin: row.origin,
     expiresAt: isoOrNull(row.expires_at),
     fixesCves: Array.isArray(row.cve_ids) ? row.cve_ids : [],
+    limitedToOrg: row.limited_to_org_id ? { id: row.limited_to_org_id, name: row.limited_to_org_name ?? null } : null,
   };
   // Omitted, not nulled or zeroed, for a caller limited to some of the partner's organizations.
   if (!partnerWide) return base;
@@ -181,15 +186,22 @@ function toHoldWriteResponse(row: HoldWriteRow) {
  * One bounded read. The display name and CVE lists are looked up once for the whole (limited) set
  * of held packages rather than per row; both matches are case-insensitive because winget ids are.
  */
-function selectHeldVersions(partnerId: string) {
+function selectHeldVersions(partnerId: string, accessibleOrgIds: string[] | null) {
+  // A hold limited to one org is shown only to a caller who reaches it (null = every org).
+  const reach = accessibleOrgIds === null
+    ? sql`TRUE`
+    : !accessibleOrgIds?.length
+      ? sql`h.limited_to_org_id IS NULL`
+      : sql`(h.limited_to_org_id IS NULL OR h.limited_to_org_id IN (${sql.join(accessibleOrgIds.map((id) => sql`${id}::uuid`), sql`, `)}))`;
   return db.execute<HeldVersionRow>(sql`
     WITH h AS (
       SELECT h.id, h.source, h.package_id, h.version, h.reason_code, h.origin, h.expires_at,
-             h.damaged_devices, h.failed_devices, h.note, h.created_by
+             h.damaged_devices, h.failed_devices, h.note, h.created_by, h.limited_to_org_id
       FROM patch_version_holds h
       WHERE h.partner_id = ${partnerId}::uuid
         AND h.state = 'held'
         AND (h.expires_at IS NULL OR h.expires_at > now())
+        AND ${reach}
       ORDER BY lower(h.package_id), lower(h.version)
       LIMIT ${HELD_VERSIONS_LIST_LIMIT}
     ),
@@ -210,13 +222,14 @@ function selectHeldVersions(partnerId: string) {
     )
     SELECT h.id, h.source, h.package_id, h.version, h.reason_code, h.origin, h.expires_at,
            h.damaged_devices, h.failed_devices, h.note, h.created_by,
-           u.name AS held_by_name, wn.name, pc.cve_ids
+           u.name AS held_by_name, wn.name, pc.cve_ids, h.limited_to_org_id, lo.name AS limited_to_org_name
     FROM h
     LEFT JOIN wn ON h.source = 'winget' AND wn.key = lower(h.package_id)
     LEFT JOIN pc ON h.source = 'winget'
       AND pc.key = 'winget:' || lower(h.package_id)
       AND pc.version = lower(h.version)
     LEFT JOIN users u ON u.id = h.created_by
+    LEFT JOIN organizations lo ON lo.id = h.limited_to_org_id
     ORDER BY lower(h.package_id), lower(h.version)
   `);
 }
@@ -313,7 +326,7 @@ holdsRoutes.get(
 
     // patch_version_holds carries the SELECT-only own-partner branch, so an organization-scoped
     // session reads its own MSP's holds in place; the partner is server-derived and pins the query.
-    const rows = await readOwnPartnerAxisRows(partnerId, () => selectHeldVersions(partnerId));
+    const rows = await readOwnPartnerAxisRows(partnerId, () => selectHeldVersions(partnerId, auth.accessibleOrgIds));
     const partnerWide = canManagePartnerWidePolicies(auth);
 
     // Advisories: the fleet is read in the caller's own context, never an elevated one; the
@@ -376,6 +389,7 @@ holdsRoutes.post(
           expires_at = NULL,
           note = EXCLUDED.note,
           created_by = EXCLUDED.created_by,
+          limited_to_org_id = NULL,
           released_by = NULL,
           released_at = NULL,
           updated_at = now()
@@ -389,6 +403,7 @@ holdsRoutes.post(
                 ${userId}::uuid, now())
         ON CONFLICT (partner_id, source, lower(package_id), lower(version)) DO UPDATE SET
           state = 'released',
+          limited_to_org_id = NULL,
           released_by = EXCLUDED.released_by,
           released_at = now(),
           updated_at = now()
@@ -413,6 +428,7 @@ holdsRoutes.post(
       origin: row.origin,
       reasonCode: row.reason_code,
       expiresAt: dateOrNull(row.expires_at),
+      limitedToOrgId: null,
       actorUserId: userId,
     };
     runAfterDbContextCommit(`patchHolds.${body.state}.publish`, () => publishVersionHoldEvent(body.state, holdEvent));

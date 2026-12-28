@@ -8,10 +8,14 @@ import { buildWsUrl } from '../protocol';
 import { createDesktopWsTicket } from '../api';
 import type { AuthenticatedConnectionParams } from '../webrtc';
 import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
+import { PasteHold, type PasteHoldEvent } from '../pasteHold';
 import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
+import type { ViewerStrings } from '../strings/types';
+import { serverTextOr } from '../strings/viewerText';
 
 export interface WebSocketDeps {
+  strings: ViewerStrings;
   canvasElement: HTMLCanvasElement;
   // Lifecycle
   onConnected: (info: { hostname: string; osType: string | null }) => void;
@@ -19,6 +23,10 @@ export interface WebSocketDeps {
   onError: (message: string) => void;
   /** #14258: the agent moved to another API process; the session is over for good. Fires at most once. */
   onAgentMoved: () => void;
+  /** The server began to refuse clicks and keys, and goes on for a while. The session goes on. */
+  onInputRefused: () => void;
+  /** A paste, or keys typed during one, will not be sent any more. */
+  onInputLost: () => void;
   // Frames
   onFrame: (data: ArrayBuffer) => void;
 }
@@ -26,7 +34,11 @@ export interface WebSocketDeps {
 export interface WebSocketSessionWrapper extends TransportSession {
   kind: 'websocket';
   canvasElement: HTMLCanvasElement;
-  inputChannel: { send(json: string): void };
+  /**
+   * `send` returns false when the socket is closed and the event is lost. Keys
+   * typed during a paced paste are sent after it (see pasteHold.ts).
+   */
+  inputChannel: { send(json: string): boolean; readonly readyState: 'open' | 'closed' };
   /** For non-input messages like {type:'config', ...} */
   sendRaw(text: string): void;
 }
@@ -67,6 +79,12 @@ export async function connectWebSocket(
   let hadError = false;
   let pingInterval: ReturnType<typeof setInterval> | null = null;
 
+  const hold = new PasteHold((event) => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: 'input', event }));
+    return true;
+  }, deps.onInputLost);
+
   const clearPing = () => {
     if (pingInterval !== null) {
       clearInterval(pingInterval);
@@ -84,6 +102,7 @@ export async function connectWebSocket(
     if (closed) return;
     closed = true;
     clearPing();
+    hold.drop();
     if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
       ws.close();
     }
@@ -97,6 +116,7 @@ export async function connectWebSocket(
   const disposeRejectedHandshake = () => {
     closed = true;
     clearPing();
+    hold.drop();
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
@@ -119,12 +139,17 @@ export async function connectWebSocket(
       switch (msg.type) {
         case 'connected': {
           const device = msg.device as Record<string, unknown> | undefined;
-          const hostname = (device?.hostname as string) || 'Unknown';
+          const hostname = (device?.hostname as string) || deps.strings.hostnameUnknown;
           const osType = (device?.osType as string | null) ?? null;
           deps.onConnected({ hostname, osType });
           break;
         }
         case 'pong':
+          break;
+        case 'notice':
+          console.warn('Server notice:', msg.code, msg.message);
+          // Sent for more than one reason; the text of the viewer fits them all.
+          if (msg.code === 'INPUT_OVERFLOW') deps.onInputRefused();
           break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {
@@ -134,7 +159,7 @@ export async function connectWebSocket(
           console.error('Server error:', msg.message);
           hadError = true;
           cleanup();
-          deps.onError((msg.message as string) || 'Remote desktop error');
+          deps.onError(serverTextOr(msg.message as string | undefined, deps.strings.remoteDesktopError));
           break;
         }
       }
@@ -148,10 +173,9 @@ export async function connectWebSocket(
     capabilities: capabilitiesFor('websocket'),
     canvasElement: deps.canvasElement,
     inputChannel: {
-      send: (json: string) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', event: JSON.parse(json) as unknown }));
-        }
+      send: (json: string) => hold.send(JSON.parse(json) as PasteHoldEvent),
+      get readyState() {
+        return ws.readyState === WebSocket.OPEN ? 'open' as const : 'closed' as const;
       },
     },
     sendRaw: (text: string) => {
@@ -213,7 +237,7 @@ export async function connectWebSocket(
       }
       hadError = true;
       cleanup();
-      deps.onError('WebSocket connection error');
+      deps.onError(deps.strings.webSocketError);
     };
   });
 }

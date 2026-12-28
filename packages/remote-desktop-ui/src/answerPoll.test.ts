@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyAnswerPoll,
-  CONSENT_DENIED_DEFAULT_MESSAGE,
   MAX_ANSWER_TIMEOUT_MS,
   resolveAnswerTimeoutMs,
 } from './answerPoll';
@@ -65,9 +64,9 @@ describe('classifyAnswerPoll — consent denial (#6818)', () => {
     })).toEqual({ kind: 'denied', message: 'The end user declined the remote session.' });
   });
 
-  it('falls back to a consent-specific message when no reason was recorded', () => {
+  it('says that no reason was recorded, so the viewer shows its own text', () => {
     expect(classifyAnswerPoll({ status: 'denied', webrtcAnswer: null }))
-      .toEqual({ kind: 'denied', message: CONSENT_DENIED_DEFAULT_MESSAGE });
+      .toEqual({ kind: 'denied', message: null });
   });
 });
 

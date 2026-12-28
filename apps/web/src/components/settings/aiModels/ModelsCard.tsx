@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import OfferingDrawer from './OfferingDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
+import OrgNameList from './OrgNameList';
 import ManualModelForm from './ManualModelForm';
 import { ENABLE_BLOCKER_KEYS, SURFACE_LABEL_KEYS, registryFriendly } from './surfaceLabels';
 
@@ -27,9 +28,9 @@ function ratePair(rates: NonNullable<AiOfferingDto['rates']>, t: TFunction<'sett
   });
 }
 
-function surfaceSummary(inUse: DefaultFor, t: TFunction<'settings'>): { surfaces: string; orgCount: number } {
+function surfaceSummary(inUse: DefaultFor, t: TFunction<'settings'>): { surfaces: string; orgIds: string[] } {
   const surfaces = [...new Set(inUse.map((u) => u.surface))].map((s) => t(/* i18n-dynamic */ SURFACE_LABEL_KEYS[s]));
-  return { surfaces: surfaces.join(', '), orgCount: inUse.filter((u) => u.level === 'org').length };
+  return { surfaces: surfaces.join(', '), orgIds: [...new Set(inUse.flatMap((u) => (u.level === 'org' && u.orgId !== null ? [u.orgId] : [])))] };
 }
 
 interface Group { key: string; name: string; offerings: AiOfferingDto[]; /** Set for a gateway connection the admin can add models to by hand. */ manualConnectionId: string | null }
@@ -260,7 +261,12 @@ export default function ModelsCard({
         {summary && (
           <div data-testid="ai-offering-disable-confirm-surfaces" className="mt-2 space-y-1 text-sm">
             <p>{summary.surfaces}</p>
-            {summary.orgCount > 0 && <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgCount })}</p>}
+            {summary.orgIds.length > 0 && (
+              <>
+                <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgIds.length })}</p>
+                <OrgNameList orgIds={summary.orgIds} />
+              </>
+            )}
           </div>
         )}
       </ConfirmDialog>

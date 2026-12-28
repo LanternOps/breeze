@@ -1,5 +1,5 @@
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
-import { hasPermission } from '@/lib/permissions';
+import { permittedTabs, recordTabInHash } from '@/components/shared/record/recordTabHash';
 import type { Permission } from '@/stores/auth';
 
 /**
@@ -29,26 +29,23 @@ export const TAB_PERMISSION: Record<SiteRecordTab, ReadonlyArray<Grant>> = {
   details: [],
 };
 
-const TAB_IDS = new Set<string>(SITE_RECORD_TABS);
-
 /**
  * `'#devices'` / `'devices'` → `'devices'`; a list's own `&key=value` hash keys
  * and a nested `/selection` keep the owning tab; anything else → undefined.
+ * The record page reads its hash with the same function.
  */
 export function tabFromHash(hash: string): SiteRecordTab | undefined {
-  const raw = hash.replace(/^#/, '').split(/[/&]/)[0] ?? '';
-  return TAB_IDS.has(raw) ? (raw as SiteRecordTab) : undefined;
+  return recordTabInHash(hash, SITE_RECORD_TABS);
 }
 
 /**
- * Which tabs this user sees, in declaration order. `permissions` is undefined
- * while `/users/me` is in flight; gated tabs stay hidden until it resolves
- * rather than appearing and vanishing.
+ * Which tabs this user sees, in declaration order, by the record page's own
+ * rule. `permissions` is undefined while `/users/me` is in flight; gated tabs
+ * stay hidden until it resolves rather than appearing and vanishing.
  */
 export function visibleTabs(permissions: Permission[] | undefined): SiteRecordTab[] {
-  return SITE_RECORD_TABS.filter((tab) => {
-    const grants = TAB_PERMISSION[tab];
-    if (grants.length === 0) return true;
-    return grants.some((g) => hasPermission(permissions, g.resource, g.action));
-  });
+  return permittedTabs(
+    SITE_RECORD_TABS.map((id) => ({ id, permission: TAB_PERMISSION[id] })),
+    permissions,
+  ).map(({ id }) => id);
 }

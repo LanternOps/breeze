@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
+import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
 import { startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction } from '../../lib/timerActions';
@@ -105,6 +106,12 @@ function toReportingGroups(amounts: CurrencyAmount[]): { code: string; amount: s
   return amounts.map((a) => ({ code: a.currencyCode, amount: a.amount }));
 }
 
+/** The rail opens with the newest few; each press of "Show more" adds a step. */
+const FIRST_ENTRIES = 5;
+const MORE_ENTRIES = 20;
+/** The most entries the API gives in one answer. */
+const ENTRIES_PER_READ = 200;
+
 /** `refused` (403) is an answer: this user may not read time, which says nothing
  *  about invoicing. `failed` means that nobody knows what the totals are. */
 export type BillingReadState = 'loading' | 'read' | 'refused' | 'failed';
@@ -125,6 +132,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   readOnly?: boolean;
 }) {
   const { t } = useTranslation('tickets');
+  const messageText = useTicketMessageText();
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
   // Billing summary and time entries are partner-only on the API; skip them for
@@ -150,6 +158,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const totalMinutes = summary?.time.totalMinutes ?? null;
   useEffect(() => { onTotalRef.current?.(totalMinutes); }, [totalMinutes]);
   const [entries, setEntries] = useState<EntryRow[]>([]);
+  /** How many entries the ticket has; `entries` holds the newest `wanted` of them. */
+  const [entryTotal, setEntryTotal] = useState(0);
+  const [wanted, setWanted] = useState(FIRST_ENTRIES);
   // Both time routes need time_entries:read; a ticket reader without it gets
   // 403 and sees a note here rather than an unexplained empty block.
   const [timeAccessDenied, setTimeAccessDenied] = useState(false);
@@ -167,6 +178,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     setShownTicketId(ticketId);
     setSummary(null);
     setEntries([]);
+    setEntryTotal(0);
+    setWanted(FIRST_ENTRIES);
     setTimeAccessDenied(false);
     setLoadFailed(false);
     setBillingRead('loading');
@@ -192,9 +205,24 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       fetchWithAuth(url)
         .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
         .catch(() => ({ forbidden: false, body: null }));
+    // One answer holds at most ENTRIES_PER_READ, so a long list takes several.
+    const loadEntries = async () => {
+      const rows: EntryRow[] = [];
+      let total = 0;
+      do {
+        const limit = Math.min(ENTRIES_PER_READ, wanted - rows.length);
+        const res = await load(`/tickets/${ticketId}/time-entries?limit=${limit}${rows.length > 0 ? `&offset=${rows.length}` : ''}`);
+        const page = res.body?.data as EntryRow[] | undefined;
+        if (!Array.isArray(page)) return { forbidden: res.forbidden, rows: null, total: 0 };
+        rows.push(...page);
+        total = Math.max(Number(res.body.total) || 0, rows.length);
+        if (page.length < limit) break;
+      } while (rows.length < Math.min(wanted, total));
+      return { forbidden: false, rows, total };
+    };
     const [sumRes, listRes] = await Promise.all([
       load(`/tickets/${ticketId}/billing-summary`),
-      load(`/tickets/${ticketId}/time-entries?limit=5`),
+      loadEntries(),
     ]);
     // The workbench swaps this component's ticketId prop without remounting, so
     // a response for the PREVIOUSLY selected ticket can land after the switch.
@@ -211,12 +239,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       return;
     }
     const summaryRead = Boolean(sumRes.body?.data);
-    const entriesRead = Array.isArray(listRes.body?.data);
+    const entriesRead = listRes.rows !== null;
     if (summaryRead) setSummary(sumRes.body.data as BillingSummary);
-    if (entriesRead) setEntries(listRes.body.data as EntryRow[]);
+    if (listRes.rows !== null) { setEntries(listRes.rows); setEntryTotal(listRes.total); }
     setLoadFailed(!summaryRead || !entriesRead);
     setBillingRead(summaryRead ? 'read' : 'failed');
-  }, [ticketId, orgScope]);
+  }, [ticketId, orgScope, wanted]);
 
   useEffect(() => {
     void refresh();
@@ -245,6 +273,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         ...(opts.nonBillable ? { isBillable: false } : {}),
       },
       approvalFriendly(t),
+      messageText(),
     )
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
@@ -267,7 +296,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       }, (code) => {
         const key = DELETE_REFUSALS[code];
         return key ? t(/* i18n-dynamic */ `ticketTimeBilling.deleteRefusal.${key}`) : undefined;
-      });
+      }, messageText());
     } catch (err) {
       handleActionError(err, t('ticketTimeBilling.toast.deleteFailed'));
       // A refusal may mean it was approved or invoiced since the list loaded.
@@ -359,6 +388,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         </dl>
       )}
 
+      {canWriteTime && <>
       <label className="mt-2 block text-[11px] text-muted-foreground">
         {t('workType.label')}
         <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
@@ -383,6 +413,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {t('ticketTimeBilling.logTime')}
         </button>
       </div>
+      </>}
 
       {approvalBlocked && !readOnly && (
         <div className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground" role="alert" data-testid="ticket-billing-approval-required">
@@ -409,7 +440,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
             key={ticketId}
             ticketId={ticketId}
             defaults={summary?.defaults ?? null}
-            onLogged={async () => { setQuickAddOpen(false); await refresh(); }}
+            onLogged={async (_logged, stillOpen) => { if (stillOpen) setQuickAddOpen(false); await refresh(); }}
           />
         </div>
       )}
@@ -469,6 +500,27 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
             </li>
           ))}
         </ul>
+      )}
+
+      {entries.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span data-testid="ticket-billing-entry-count">
+            {entryTotal > entries.length
+              ? t('ticketTimeBilling.entriesShown', { shown: entries.length, total: entryTotal })
+              : t('ticketTimeBilling.entryCount', { count: entryTotal })}
+          </span>
+          {entryTotal > entries.length && (
+            <button
+              type="button"
+              // After a failed read more are wanted than shown: read them again.
+              onClick={() => { if (wanted > entries.length) void refresh(); else setWanted(entries.length + MORE_ENTRIES); }}
+              className="rounded-md border px-2 py-0.5 text-foreground hover:bg-muted"
+              data-testid="ticket-billing-more-entries"
+            >
+              {t('ticketTimeBilling.showMoreEntries')}
+            </button>
+          )}
+        </div>
       )}
 
       {/* #10073: a confirm left open when the ticket turns read-only (merged

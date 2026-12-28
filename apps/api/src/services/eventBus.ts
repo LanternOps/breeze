@@ -79,6 +79,8 @@ export type EventType =
   | 'incident.contained'
   | 'incident.escalated'
   | 'incident.closed'
+  // A step without an event of its own (analyzing, recovering).
+  | 'incident.status_changed'
   // Script events
   | 'script.started'
   | 'script.completed'
@@ -719,6 +721,7 @@ export const EVENT_TYPES = {
   INCIDENT_CONTAINED: 'incident.contained' as const,
   INCIDENT_ESCALATED: 'incident.escalated' as const,
   INCIDENT_CLOSED: 'incident.closed' as const,
+  INCIDENT_STATUS_CHANGED: 'incident.status_changed' as const,
   // Script
   SCRIPT_STARTED: 'script.started' as const,
   SCRIPT_COMPLETED: 'script.completed' as const,

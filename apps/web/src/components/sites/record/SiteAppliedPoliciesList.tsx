@@ -7,9 +7,12 @@ import { getDeviceRoleLabel } from '@/lib/deviceRoles';
 import { formatNumber, resolvedFormattingLocale } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { configFeatureLabel, configTargetLevelLabel } from '@/components/configurationPolicies/configPolicyLabels';
+import { groupReference } from '@/components/devices/deviceGroupMenuData';
+import { devicesListHref } from '@/components/devices/list/devicesHref';
 import { OS_TYPE_LABELS } from '@/components/filters/filterValueLabels';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { ObjectList, type ListColumn, type ListLoadError } from '@/components/shared/list';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 const COLUMNS = ['policy', 'level', 'devices', 'features'];
 
@@ -95,7 +98,17 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
         cell: (row) => (
           <div>
             <div>{configTargetLevelLabel(row.level)}</div>
-            {row.group && <div className="text-xs text-muted-foreground">{row.group.name}</div>}
+            {row.group && (
+              <div className="text-xs text-muted-foreground">
+                <a
+                  href={devicesListHref({ orgId, cls: 'agent', filter: groupReference(row.group.id) })}
+                  onClick={(event) => claimSamePageHashClick(event)}
+                  className="underline underline-offset-4 decoration-border hover:decoration-current"
+                >
+                  {row.group.name}
+                </a>
+              </div>
+            )}
           </div>
         ),
         exportValue: (row) => [configTargetLevelLabel(row.level), ...(row.group ? [row.group.name] : [])].join(': '),
@@ -109,7 +122,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
           return (
             <div>
               {href ? (
-                <a href={href} className="underline underline-offset-4 decoration-border hover:decoration-current">
+                <a href={href} onClick={(event) => claimSamePageHashClick(event)} className="underline underline-offset-4 decoration-border hover:decoration-current">
                   {devicesText(row)}
                 </a>
               ) : (
@@ -141,6 +154,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
           listId="sites.applied-policies"
           hashPrefix="applied"
           label={t('settings:siteDetailPage.policies.appliedTitle')}
+          object={t('common:stateParts.objects.configurationPolicies')}
           columns={columns}
           defaultColumns={COLUMNS}
           source={{ kind: 'static', rows: applied?.rows ?? [], loading: !applied && !error, error, onRetry: () => void load() }}

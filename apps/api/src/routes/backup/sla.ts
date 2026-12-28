@@ -153,10 +153,10 @@ slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async
   const perms = c.get('permissions') as UserPermissions | undefined;
   const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
   if (allowedDeviceIds) {
-    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms) });
+    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms), canWrite: canMutateOrgWideGovernance(auth) });
   }
 
-  return c.json({ data: rows });
+  return c.json({ data: rows, canWrite: canMutateOrgWideGovernance(auth) });
 });
 
 // ── PATCH /configs/:id — update SLA config ───────────────────────────────────

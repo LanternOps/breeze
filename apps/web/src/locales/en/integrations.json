@@ -52,6 +52,7 @@
       "reconsent": "Re-consent",
       "retest": "Retest",
       "disconnect": "Disconnect from Breeze",
+      "disconnectTitle": "Customer Graph Read: disconnect {{tenant}} from Breeze?",
       "permissionRequired": "Organization write permission is required for these actions.",
       "consentFailed": "Consent could not be started.",
       "retestFailed": "The connection could not be retested.",
@@ -64,7 +65,8 @@
       "syncNow": "Sync now",
       "syncFailed": "Tenant sync could not be requested.",
       "syncSucceeded": "Tenant sync requested.",
-      "connectTenant": "Connect tenant"
+      "connectTenant": "Connect tenant",
+      "retestNeedsAttention": "Retest finished, but the connection still needs attention."
     },
     "sync": {
       "lastSynced": "Last synced {{relative}}",
@@ -167,6 +169,7 @@
       "reconsent": "Re-consent",
       "retest": "Retest",
       "disconnect": "Disconnect from Breeze",
+      "disconnectTitle": "Customer Graph Actions: disconnect {{tenant}} from Breeze?",
       "permissionRequired": "Organization write permission is required for these actions.",
       "consentFailed": "Consent could not be started.",
       "retestFailed": "The connection could not be retested.",
@@ -284,8 +287,9 @@
   },
   "connectionHealthPanel": {
     "title": "Connection health",
-    "allHealthy": "All connections are healthy",
-    "allHealthyDetail": "Connected integrations are checked automatically. Problems show here and beside the integration in the list.",
+    "allHealthy": "No problems in the connections you can see",
+    "allHealthyDetail": "This covers connected integrations that Breeze checks automatically and that your access includes. Problems show here and beside the integration in the list.",
+    "nextCheck": "A repaired connection leaves this list once two checks in a row have found it working. This can take two hours or more.",
     "loadError": "Could not load connection health.",
     "retry": "Retry",
     "since": "since {{time}}",
@@ -373,7 +377,17 @@
     "hideKey": "Hide key",
     "showKey": "Show key",
     "updateConnection": "Update connection",
-    "saveAndVerify": "Save & verify"
+    "saveAndVerify": "Save & verify",
+    "chooseOrganization": "A Google Workspace belongs to one organization. Choose the organization to see or connect its Workspace.",
+    "needsAttention": "Needs attention",
+    "checkFailedAt": "The last check of this connection failed ({{time}}). Breeze cannot use the Workspace until this is fixed.",
+    "checkFailed": "The last check of this connection failed. Breeze cannot use the Workspace until this is fixed.",
+    "loadFailed": "The Google Workspace connection could not be loaded",
+    "disconnectConfirm": {
+      "title": "Disconnect Google Workspace?",
+      "message": "Breeze deletes the stored service-account key for {{domain}}, and the Google Workspace tools stop working for this organization. To connect again you need the key file. Nothing changes in Google."
+    },
+    "pasteTheKeyAgain": "(paste it again: the stored key belongs to the previous domain or admin)"
   },
   "huntressIntegration": {
     "disconnect": "Disconnect",
@@ -566,6 +580,7 @@
     "level": "Level",
     "selectOrganization": "Select organization",
     "keepUnmapped": "Unmapped (kept)",
+    "notDecidedYet": "Not decided yet",
     "auto": "Auto",
     "autoTitle": "Matched automatically by {{source}}",
     "mappingEmpty": "No customers discovered yet. Run a sync.",
@@ -575,6 +590,7 @@
     "testVisible": "{{value}} customers visible",
     "savedToast": "Backup connection saved",
     "deletedToast": "Backup connection deleted",
+    "deleteTitle": "Delete backup connection?",
     "syncQueuedToast": "Sync queued",
     "mappedToast": "Mapping updated",
     "errorLoad": "Could not load backup connections",
@@ -600,7 +616,14 @@
     "unmappedWorkloads": "Unmapped workloads",
     "unmappedWorkloadsSummary": "{{customers}} unmapped customers, {{devices}} workloads",
     "workloadMappingHelp": "Map each provider customer to a Breeze organization. Workloads under unmapped customers are counted but never stored.",
-    "deleteWorkloadsConfirm": "Delete \"{{name}}\"? Its synced workloads and history are removed from Breeze. The backup product itself is untouched."
+    "deleteWorkloadsConfirm": "Delete \"{{name}}\"? Its synced workloads and history are removed from Breeze. The backup product itself is untouched.",
+    "errorLoadCustomers": "The customers of this connection could not be loaded",
+    "remapConfirm": {
+      "title": "Change the organization of {{customer}}?",
+      "message": "{{customer}} moves from {{from}} to {{to}}. Breeze deletes its stored devices ({{devices}}) and their backup history now. The next sync brings the devices back under the new organization, but not the earlier history. The backups at the provider are not touched.",
+      "confirm": "Change and delete",
+      "unmapMessage": "{{customer}} will no longer belong to {{from}}. Breeze deletes its stored devices ({{devices}}) and their backup history now. The devices stay away until you choose an organization for {{customer}} again; the earlier history does not come back. The backups at the provider are not touched."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Could not load contracts for this organization. Close and retry.",
@@ -621,7 +644,8 @@
     "billingQuantityRequired": "Enter a Breeze billing quantity.",
     "billingQuantityInvalid": "Enter zero or a positive number with up to two decimal places.",
     "trackQuantityForDrift": "Track Pax8 reported quantity for drift (never overwrite Breeze billing)",
-    "linkSubscription": "Link subscription"
+    "linkSubscription": "Link subscription",
+    "lineCreatedNotLinked": "The contract line was created, but the subscription is not linked yet. Link subscription tries the link again and adds no second line."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Connection verified and saved.",
@@ -680,7 +704,9 @@
     "saveAndVerify": "Save & verify",
     "legacyBadge": "Legacy",
     "precedenceNote": "This legacy direct connection takes precedence over the consent-based connection for this tenant.",
-    "disconnectConfirm": "Disconnect the legacy direct connection? Breeze deletes the stored app registration credentials. The app registration itself stays in Microsoft Entra.",
+    "disconnectConfirm": "Breeze deletes the stored app registration credentials. The app registration itself stays in Microsoft Entra.",
+    "disconnectTitle": "Disconnect the legacy direct connection?",
+    "disconnectedToast": "Legacy direct connection disconnected",
     "legacyHeading": "Microsoft 365: legacy app registration (Breeze AI only)",
     "legacyHeadingForOrg": "Microsoft 365: legacy app registration (Breeze AI only) for {{orgName}}",
     "legacyScopeSummary": "An Entra app registration plus client secret for this organization's tenant. It powers only the Breeze AI actions listed below.",
@@ -698,7 +724,9 @@
     "tenantIdGuidHint": "Use the Directory (tenant) ID (a GUID) from the Entra app registration Overview, not the contoso.onmicrosoft.com domain.",
     "savingRequiresMfa": " Saving requires MFA verification.",
     "clientSecretPlaceholder": "app client secret",
-    "clientSecretStoredPlaceholder": "•••••••••• (stored, encrypted)"
+    "clientSecretStoredPlaceholder": "•••••••••• (stored, encrypted)",
+    "loadFailed": "The Microsoft 365 connection could not be loaded",
+    "enterTheSecretAgain": "(enter it again: the stored secret belongs to the previous tenant or app)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, companies, and configs",
@@ -853,7 +881,9 @@
     "observingQuantity": "observing quantity",
     "observationPaused": "observation paused",
     "pauseObservations": "Pause observations",
-    "resumeObservations": "Resume observations"
+    "resumeObservations": "Resume observations",
+    "searchSubscriptions": "Search by product, vendor or company",
+    "subscriptionsLoadFailed": "The subscriptions could not be loaded"
   },
   "accountingProviders": {
     "connected": "Connected",
@@ -879,6 +909,14 @@
     "failedToScheduleASentinelOneSync": "Failed to schedule a SentinelOne sync.",
     "sentineloneSyncTriggered": "SentinelOne sync triggered",
     "syncTriggered": "Sync triggered",
+    "syncFailed": "SentinelOne sync failed",
+    "syncFailedReason": "SentinelOne sync failed: {{reason}}",
+    "syncRetrying": "The last try failed. Breeze tries again.",
+    "syncRetryingReason": "The last try failed: {{reason}}. Breeze tries again.",
+    "syncEnded": "A SentinelOne sync ended at {{time}}",
+    "syncEndedPartial": "A SentinelOne sync ended at {{time}}, with gaps: {{reason}}",
+    "syncNotConnected": "SentinelOne is not connected any more.",
+    "syncStillRunning": "The sync is still running or its status is unavailable. Check back in a few minutes.",
     "failedToMapTheSentinelOneSite": "Failed to map the SentinelOne site.",
     "sentineloneIntegration": "SentinelOne Integration",
     "connectOnePartnerLevelSentinelOneTenantAndMap": "Connect one partner-level SentinelOne tenant and map SentinelOne sites to Breeze organizations. ",
@@ -894,6 +932,8 @@
     "syncStatus": "Sync status",
     "lastSync": "Last sync",
     "coverage": "Coverage",
+    "coverageAllOrganizations": "Numbers for all organizations",
+    "highCriticalIncludingResolved": "High/critical threats, including resolved",
     "s1Agents": "S1 Agents",
     "mappedDevices": "Mapped Devices",
     "infected": "Infected",
@@ -953,7 +993,11 @@
     "reconciliationError": "Payment reversal reconciliation is not running: {{reason}} Replace the Stripe key with one that can read Events.",
     "revocationCredentialUnavailable": "{{count}} online payment link(s) could not be cancelled because the Stripe key that created them is no longer available. Those links may still be payable on Stripe — cancel them in your Stripe dashboard and reissue the invoices.",
     "revocationChargedRepair": "{{count}} online payment link(s) were paid after Breeze asked Stripe to cancel them. The money is real — reconcile those payments (and refund if the invoice was already settled another way).",
-    "revocationBlocked": "{{count}} online payment link(s) could not be cancelled — Stripe rejected the request with the key on file. Save a working Stripe key to retry them, or cancel the links in your Stripe dashboard."
+    "revocationBlocked": "{{count}} online payment link(s) could not be cancelled — Stripe rejected the request with the key on file. Save a working Stripe key to retry them, or cancel the links in your Stripe dashboard.",
+    "disconnectConfirm": {
+      "title": "Disconnect Stripe?",
+      "message": "Customers can no longer pay invoices online, open payment links are cancelled, and the stored key is removed. Payments already received stay. To connect again you enter a key from Stripe."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Failed to save site mappings.",
@@ -964,6 +1008,8 @@
     "pickABreezeSiteACollectorAgentAnd": "Pick a Breeze site, a collector agent, and enter the controller URL and local API key.",
     "failedToSaveTheUniFiCollector": "Failed to save the UniFi collector.",
     "unifiCollectorSaved": "UniFi collector saved",
+    "collectorRemoved": "Deep telemetry removed from {{name}}",
+    "failedToRemoveCollector": "Failed to remove the UniFi collector",
     "enterAUniFiSiteManagerAPIKeyTo": "Enter a UniFi Site Manager API key to connect.",
     "failedToConnectToUniFi": "Failed to connect to UniFi.",
     "unifiConnected": "UniFi connected",
@@ -971,6 +1017,12 @@
     "selfHostedUniFiControllerConnected": "Self-hosted UniFi set up. Register your controllers below.",
     "failedToSyncUniFiSites": "Failed to sync UniFi sites.",
     "unifiSyncStarted": "UniFi sync started",
+    "syncFinished": "UniFi sync finished",
+    "syncFailed": "UniFi sync failed",
+    "syncFailedReason": "UniFi sync failed: {{reason}}",
+    "syncPartial": "UniFi sync finished with gaps",
+    "syncPartialReason": "UniFi sync finished with gaps: {{reason}}",
+    "syncStillRunning": "The sync is still running or its status is unavailable. Check back in a few minutes.",
     "failedToDisconnectUniFi": "Failed to disconnect UniFi.",
     "unifiDisconnected": "UniFi disconnected",
     "theUniFiNetworkIntegrationIsAvailableToPartner": "The UniFi integration is set up at the partner level. Switch to your partner scope to configure it.",
@@ -1068,6 +1120,11 @@
     "never": "Never",
     "pickSiteFirst": "Pick a site first",
     "updateCollector": "Update collector",
+    "removeCollector": "Remove collector",
+    "removeCollectorConfirm": {
+      "title": "Remove deep telemetry from {{name}}?",
+      "message": "Breeze stops reading the controller at {{url}} for {{name}}. The network map data that comes from this controller stops too. The stored key of this controller and the port, throughput and client data read from it are deleted. The devices from the cloud sync stay."
+    },
     "enableDeepTelemetry": "Enable deep telemetry",
     "wired": "Wired",
     "agentListTruncated": "This agent list was cut short at a safety limit and may be incomplete.",
@@ -1140,7 +1197,12 @@
     "runKeyResults": "Show per-key results",
     "runKeySeen": "Hosts {{hosts}}, sites {{sites}}",
     "saveNeedsReload": "These mappings changed in another tab or session. Reload the page, then save again.",
-    "viaKey": "via {{label}}"
+    "viaKey": "via {{label}}",
+    "mappingsLoadFailed": "The saved site mappings could not be loaded",
+    "disconnectConfirm": {
+      "title": "Disconnect UniFi?",
+      "message": "Syncing stops, and this is deleted for every organization: the stored API keys, all site mappings, the collectors with their controller keys, the synced UniFi devices with their telemetry, and the sync history. This cannot be undone."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Failed to save webhook",
@@ -1288,7 +1350,9 @@
     "disconnectConfirm": {
       "title": "Disconnect from {{provider}}?",
       "message": "Breeze will stop syncing with {{provider}} and remove its connection in {{provider}}. You can reconnect at any time.",
-      "confirm": "Disconnect"
+      "confirm": "Disconnect",
+      "messageLocal": "Breeze stops syncing with {{provider}}. You can reconnect at any time.",
+      "deletes": "Deleted in Breeze: the stored sign-in, the sync settings, and all mappings of customers, items, invoices and payments. Records in {{provider}} stay."
     },
     "reconnectKeepsOrganisation": "Reconnecting keeps your current {{provider}} organisation. Any other organisation you tick on the {{provider}} screen is released.",
     "pendingTenant": "Choose an organisation",
@@ -1319,10 +1383,12 @@
     "suggestedMatch": "Suggested match",
     "ambiguousMatch": "Ambiguous match",
     "noMatch": "No match",
+    "remoteRecord": "{{provider}} record",
     "linkedMatch": "Linked",
     "confirmed": "Confirmed",
     "createNew": "Create new",
     "unlink": "Unlink",
+    "notLinked": "Not linked",
     "syncNow": "Sync now",
     "notSynced": "Not synced",
     "notSyncedHint": "Confirmed in Breeze, not sent to {{provider}} yet",
@@ -1409,9 +1475,7 @@
     "errorLink": "Could not link the endpoint.",
     "errorLoadTenants": "Could not load the vendor tenants. Try again.",
     "errorLoadEndpoints": "Could not load the endpoints. Try again.",
-    "errorLoadDevices": "Could not load devices",
     "tenantRemapConfirm": "Changing the mapping for {{tenant}} from {{from}} to {{to}} removes this tenant's synced endpoints from {{from}} and detaches its detections. They re-sync under the new mapping. Continue?",
-    "devicesTruncated": "Showing the first 200 devices.",
     "createdToast": "Connection added",
     "savedToast": "Connection saved",
     "deletedToast": "Connection deleted",
@@ -1453,6 +1517,7 @@
     "test": "Test",
     "syncNow": "Sync now",
     "deleteConfirm": "Permanently delete \"{{name}}\"? This removes the {{detections}} detections, {{endpoints}} endpoints and {{tenants}} vendor tenants synced from it. This cannot be undone.",
+    "deleteTitle": "Delete this EDR connection?",
     "testSuccess": "Connection works",
     "testFailed": "Connection test failed",
     "testSignedIn": "Signed in to {{name}}.",
@@ -1496,7 +1561,6 @@
     "stateAsOf": "as of {{time}}",
     "health": "Health",
     "device": "Device",
-    "selectDevice": "Select device",
     "link": "Link",
     "healthValue": {
       "healthy": "Healthy",
@@ -1531,7 +1595,9 @@
     "pushTestError": "Could not send the test event.",
     "pushTestNote": "The test event can take a few minutes to arrive.",
     "pushLast": "Last push event: {{relative}}",
-    "pushNone": "No push events received yet"
+    "pushNone": "No push events received yet",
+    "linkDevice": "Link to a device",
+    "linkEndpointTitle": "Link {{name}} to a device"
   },
   "connectionHealthSettings": {
     "title": "Health notifications",

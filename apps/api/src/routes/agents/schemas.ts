@@ -352,6 +352,7 @@ export const heartbeatSchema = z.object({
   // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
   backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   backupSeedProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupSeedAutoSlice: z.boolean().optional().catch(undefined),
   backupManifestProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   // partialRecord: zod 4's z.record with enum keys requires every key, and the
   // agent leaves out components that are not installed.
@@ -789,6 +790,10 @@ export const AGENT_COMMAND_ERROR_CODES = [
   'isolation_stale_generation',
   'isolation_invalid_spec',
   'isolation_busy',
+  // Network guard (#12369): the refusals of a guarded network command, which
+  // carry nothing the command found (services/commandResultHandlers.ts).
+  'network_mismatch',
+  'network_changed',
   // A verification failed on the agent without being started: it waited on
   // the verification lane past a useful run's budget (#11813). Persisted as
   // the verification's reasonCode (routes/backup/verificationScheduled.ts).
@@ -1653,9 +1658,11 @@ export const filesystemDiskThresholdPercent = parseEnvBoundedNumber(
   50,
   100
 );
+// One day: an automatic scan reads the whole volume, which takes hours of CPU on
+// a disk with many files, and the disk stays over the threshold afterwards (#15467).
 export const filesystemThresholdCooldownMinutes = parseEnvBoundedNumber(
   process.env.FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES,
-  120,
+  1440,
   5,
   1440
 );

@@ -29,8 +29,6 @@ export type {
   TaskStatus,
   TaskTrigger,
   TaskAction,
-  TaskCondition,
-  TaskSettings,
   ScheduledTask,
   TaskDetails,
   TaskHistory,

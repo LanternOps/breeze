@@ -558,7 +558,9 @@ export type PatchApprovalDecision =
    * is held until it can.
    */
   | { denied: 'held_by_deferral'; holdUntil: Date | null }
-  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
+  /** Somebody deferred the patch; null = without an end date. */
+  | { denied: 'deferred_by_decision'; holdUntil: Date | null }
+  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'deferred_by_decision' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
 
 export function evaluatePatchApproval(
   patch: PatchCandidate,
@@ -579,7 +581,9 @@ export function decidePatchApproval(
   categoryRuleMap: Map<string, CategoryRule>,
   ringAutoApprove: RingAutoApproveConfig,
   now: Date,
-  declinedSet: Set<string> = new Set()
+  declinedSet: Set<string> = new Set(),
+  /** Fleet-wide read-only counts pass `quiet`: no log line per held patch. Never changes the decision. */
+  opts: { quiet?: boolean; deferred?: ReadonlyMap<string, Date | null> } = {}
 ): PatchApprovalDecision {
   const MANUAL: PatchApprovalDecision = { denied: 'awaiting_manual_approval' };
 
@@ -588,6 +592,14 @@ export function decidePatchApproval(
   // later re-approval into the two sets, so a patch is in at most one.
   if (declinedSet.has(patch.patchId)) {
     return { denied: 'explicitly_declined' };
+  }
+
+  // Priority 0b: a person deferred it, and the date has not come. Like the
+  // decline it beats every rule of the ring; a newer approval has already
+  // taken it out of this map (patchManualDecisions.ts).
+  const deferredUntil = opts.deferred?.get(patch.patchId);
+  if (deferredUntil !== undefined) {
+    return { denied: 'deferred_by_decision', holdUntil: deferredUntil };
   }
 
   // Priority 1: Manual approval
@@ -670,7 +682,7 @@ export function decidePatchApproval(
       }
     }
     const deferralDays = rule.deferralDaysOverride ?? ringConfig.deferralDays;
-    const hold = deferralHold(patch, deferralDays, now, 'category');
+    const hold = deferralHold(patch, deferralDays, now, 'category', opts);
     if (hold.held) {
       return { denied: 'held_by_deferral', holdUntil: hold.until };
     }
@@ -700,7 +712,7 @@ export function decidePatchApproval(
       if (!ringAutoApprove.thirdPartyApps) {
         return MANUAL;
       }
-      const tpHold = deferralHold(patch, ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays, now, 'ring');
+      const tpHold = deferralHold(patch, ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays, now, 'ring', opts);
       if (tpHold.held) {
         return { denied: 'held_by_deferral', holdUntil: tpHold.until };
       }
@@ -720,7 +732,7 @@ export function decidePatchApproval(
     } else if (!ringAutoApprove.severities.includes(patch.severity as string)) {
       return MANUAL;
     }
-    const osHold = deferralHold(patch, ringAutoApprove.deferralDays, now, 'ring');
+    const osHold = deferralHold(patch, ringAutoApprove.deferralDays, now, 'ring', opts);
     if (osHold.held) {
       return { denied: 'held_by_deferral', holdUntil: osHold.until };
     }
@@ -770,7 +782,8 @@ export function deferralHold(
   patch: PatchCandidate,
   deferralDays: number,
   now: Date,
-  source: 'policy' | 'category' | 'ring'
+  source: 'policy' | 'category' | 'ring',
+  opts: { quiet?: boolean } = {}
 ): { held: false } | { held: true; until: Date | null } {
   if (deferralDays <= 0) return { held: false };
 
@@ -802,14 +815,16 @@ export function deferralHold(
     // broken first-seen fallback (e.g. the column dropped from the select, a
     // malformed timestamp) is distinguishable in logs from the routine
     // "this source has no releaseDate at all" case.
-    const reason = ageAnchor
-      ? `its ${anchorLabel} value is unparseable`
-      : firstSeenFallback
-        ? 'it has no releaseDate and no first-seen fallback timestamp'
-        : 'it has no releaseDate';
-    console.warn(
-      `[PatchApproval] patch ${patch.patchId} held: ${source} deferral of ${deferralDays} day(s) configured but ${reason}, so it cannot prove its age`
-    );
+    if (!opts.quiet) {
+      const reason = ageAnchor
+        ? `its ${anchorLabel} value is unparseable`
+        : firstSeenFallback
+          ? 'it has no releaseDate and no first-seen fallback timestamp'
+          : 'it has no releaseDate';
+      console.warn(
+        `[PatchApproval] patch ${patch.patchId} held: ${source} deferral of ${deferralDays} day(s) configured but ${reason}, so it cannot prove its age`
+      );
+    }
     return { held: true, until: null };
   }
 

@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organisation",
     "header": {
       "type": {
         "customer": "Kunde",
@@ -21,13 +20,12 @@
       "workingHere": "Hier aktiv",
       "workingHereLabel": "Aktiv in {{orgName}}",
       "scopeLine": "Aktiv in {{currentOrg}} · dieser Datensatz ist {{orgName}}",
-      "created": "Kunde seit {{date}}"
+      "created": "Hinzugefügt am {{date}}"
     },
     "actions": {
       "workHere": "In dieser Organisation arbeiten",
       "workHereToast": "Zu {{orgName}} gewechselt",
       "settings": "Einstellungen",
-      "more": "Weitere Aktionen",
       "archive": "Archivieren",
       "merge": "Zusammenführen",
       "restore": "Wiederherstellen",
@@ -44,35 +42,53 @@
       "service": "Leistungen",
       "documents": "Dokumente",
       "trust": "Vertrauenszentrum",
+      "users": "Benutzer",
       "activity": "Aktivität"
     },
-    "comingSoon": {
-      "title": "Demnächst verfügbar",
-      "description": "Dieser Tab wird im nächsten Update des Organisationsdatensatzes verfügbar sein."
+    "users": {
+      "loadError": "Die Benutzer der Organisation konnten nicht geladen werden",
+      "rolesError": "Die Rollen der Organisation konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie es erneut.",
+      "empty": {
+        "title": "Noch keine Benutzer",
+        "description": "Für {{orgName}} meldet sich noch niemand an. Laden Sie die erste Person ein."
+      },
+      "invite": {
+        "title": "Benutzer zu {{orgName}} einladen",
+        "description": "Die Person meldet sich bei Breeze nur für diese Organisation an."
+      },
+      "changeRole": {
+        "title": "Rolle ändern",
+        "description": "Wählen Sie die neue Rolle für {{name}}. Beim Speichern wird die Person überall abgemeldet."
+      },
+      "remove": {
+        "message": "{{person}} verliert den Zugriff auf {{orgName}} und wird überall abgemeldet. Sie können die Person später erneut einladen."
+      },
+      "resetMfa": {
+        "message": "Dies entfernt alle zweiten Faktoren von {{person}}. Die Person wird überall abgemeldet, meldet sich nur mit dem Passwort an und muss MFA erneut einrichten."
+      },
+      "refusals": {
+        "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Um sie hierher zu holen, verwenden Sie „In Organisation verschieben…“, unten angeboten oder in der Zeile der Person unter Einstellungen > Benutzer. Dafür brauchen Sie Zugriff auf alle Organisationen und die Berechtigung, Benutzer einzuladen und zu entfernen.",
+        "otherOrgMember": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen. Ein Konto kann nur zu einer Organisation gehören: Entfernen Sie die Person zuerst dort oder laden Sie eine andere E-Mail-Adresse ein.",
+        "alreadyMember": "Diese Person ist bereits Mitglied dieser Organisation.",
+        "outsideAccess": "Diese Person hat auch außerhalb dieser Organisation Zugriff, zum Beispiel in Ihrem Team oder in einer anderen Organisation. Die Änderung betrifft das gesamte Konto und ist deshalb hier nicht möglich. Wenden Sie sich an den Support.",
+        "mfaRequired": "Diese Aktion erfordert eine Multi-Faktor-Authentifizierung. Bitte melden Sie sich erneut an.",
+        "fullAccessRequired": "Nur Partnermitglieder mit Zugriff auf alle Organisationen können diese Benutzer verwalten. Ihr Zugriff hat sich möglicherweise geändert.",
+        "accessChanged": "Ihr eigener Zugriff hat sich währenddessen geändert, daher wurde nichts gespeichert. Versuchen Sie es erneut.",
+        "memberChanged": "Dieser Benutzer hat sich währenddessen geändert, daher wurde nichts gespeichert. Prüfen Sie die Liste und versuchen Sie es erneut.",
+        "inviteChanged": "Dieses Konto hat sich geändert, während die Einladung verarbeitet wurde. Versuchen Sie es erneut.",
+        "roleUnavailable": "Diese Rolle kann in dieser Organisation nicht verwendet werden. Wählen Sie eine andere.",
+        "roleAboveYours": "Diese Rolle hat Berechtigungen, die Ihre eigene Rolle nicht hat. Sie können sie daher weder vergeben noch Personen mit dieser Rolle verwalten.",
+        "siteUnavailable": "Einer der gewählten Standorte gehört nicht mehr zu dieser Organisation. Wählen Sie die Standorte erneut aus.",
+        "permissionDenied": "Ihre Rolle erlaubt diese Aktion nicht. Wenden Sie sich an einen Administrator Ihres Teams.",
+        "memberGone": "Dieser Benutzer ist kein Mitglied dieser Organisation mehr.",
+        "orgUnavailable": "Diese Organisation kann derzeit nicht verwaltet werden. Möglicherweise wurde sie gesperrt oder archiviert.",
+        "mfaNotEnrolled": "Dieser Benutzer hat keine MFA, die zurückgesetzt werden könnte.",
+        "notInvited": "Dieser Benutzer hat die Einladung bereits angenommen."
+      }
     },
     "devices": {
-      "loadError": "Die Geräte dieser Organisation konnten nicht geladen werden.",
-      "searchPlaceholder": "Geräte suchen",
-      "searchLabel": "Geräte nach Hostname suchen",
-      "statusFilterLabel": "Nach Status filtern",
-      "siteFilterLabel": "Nach Standort filtern",
       "noneEnrolled": "In {{orgName}} sind noch keine Geräte registriert",
-      "addDevice": "Gerät hinzufügen",
-      "noMatches": "Keine passenden Geräte",
-      "clearFilters": "Filter zurücksetzen",
-      "capNotice": "Die ersten {{limit}} Geräte werden angezeigt",
-      "openInDevices": "In Geräte öffnen",
-      "allStatuses": "Alle Status",
-      "allSites": "Alle Standorte",
-      "status": {
-        "online": "Online",
-        "offline": "Offline",
-        "maintenance": "Wartung",
-        "decommissioned": "Entfernt",
-        "quarantined": "Unter Quarantäne gestellt",
-        "updating": "Aktualisierung",
-        "pending": "Ausstehend"
-      }
+      "addDevice": "Gerät hinzufügen"
     },
     "overview": {
       "tiles": {
@@ -87,9 +103,7 @@
         "invoicesOverdue_other": "{{count}} überfällig",
         "invoicesNothingDue": "Nichts fällig",
         "contacts": "Kontakte",
-        "portalUsers": "Portalnutzer",
-        "sites": "Standorte",
-        "lastActivity": "Letzte Aktivität"
+        "portalUsers": "Portalnutzer"
       },
       "activity": {
         "title": "Letzte Aktivität",
@@ -100,8 +114,12 @@
       "criticalAlerts": {
         "title": "Offene kritische Warnungen",
         "empty": "Keine offenen kritischen Warnungen.",
+        "mismatch_one": "Die Übersicht zählt {{count}} offene kritische Warnung, die Liste ist jedoch leer. Die Warnungen haben sich inzwischen geändert.",
+        "mismatch_other": "Die Übersicht zählt {{count}} offene kritische Warnungen, die Liste ist jedoch leer. Die Warnungen haben sich inzwischen geändert.",
+        "more_one": "{{shown}} von {{count}} Warnung wird angezeigt.",
+        "more_other": "{{shown}} von {{count}} Warnungen werden angezeigt.",
         "failed": "Offene kritische Warnungen konnten nicht abgerufen werden.",
-        "viewAll": "Alle Warnungen anzeigen"
+        "viewAll": "Alle kritischen Warnungen anzeigen"
       },
       "lastActivity": "Letzte Aktivität {{date}}",
       "noSummary": "Zusammenfassende Zahlen sind derzeit nicht verfügbar.",
@@ -120,11 +138,14 @@
       },
       "account": {
         "title": "Konto",
-        "invoices": "Offene Rechnungen"
+        "invoices": "Offene Rechnungen",
+        "invoicesFailed": "Betrag konnte nicht geladen werden"
       }
     },
     "archived": {
       "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen.",
+      "restored": "{{orgName}} wurde wiederhergestellt.",
+      "restoreNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{orgName}} wiederhergestellt wurde. Der Datensatz wird neu gelesen.",
       "restoreError": "Diese Organisation konnte nicht wiederhergestellt werden."
     },
     "lifecycle": {
@@ -143,8 +164,12 @@
       "empty": "Keine Berichte oder Berichtsläufe gefunden.",
       "definitionsTitle": "Berichtsdefinitionen",
       "definitionsEmpty": "Keine Berichtsdefinitionen.",
+      "definitionsMore_one": "{{shown}} von {{count}} Berichtsdefinition wird angezeigt.",
+      "definitionsMore_other": "{{shown}} von {{count}} Berichtsdefinitionen werden angezeigt.",
       "runsTitle": "Letzte Ausführungen",
       "runsEmpty": "Keine Berichtsläufe.",
+      "runsMore_one": "Neueste Ausführungen: {{shown}} von {{count}}.",
+      "runsMore_other": "Neueste Ausführungen: {{shown}} von {{count}}.",
       "lastGenerated": "Zuletzt erstellt am {{date}}",
       "neverGenerated": "Nie erstellt",
       "rowCount_one": "{{count}} Zeile",
@@ -155,16 +180,9 @@
       "description": "Organisationsdatensätze sind eine Ansicht auf Partnerebene. Ihre Anmeldung ist auf eine einzelne Organisation beschränkt, daher gibt es hier nichts zum Wechseln.",
       "action": "Zum Dashboard"
     },
-    "notFound": {
-      "title": "Organisation nicht gefunden",
-      "description": "Diese Organisation existiert nicht mehr, oder Sie haben keinen Zugriff mehr darauf.",
-      "action": "Zurück zu den Organisationen"
-    },
     "error": {
-      "title": "Diese Organisation konnte nicht geladen werden",
-      "description": "Beim Abrufen des Datensatzes ist ein Fehler aufgetreten. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+      "title": "Diese Organisation konnte nicht geladen werden"
     },
-    "loading": "Organisation wird geladen…",
     "tickets": {
       "tabs": {
         "open": "Offen",
@@ -173,8 +191,7 @@
       },
       "newTicket": "Neues Ticket",
       "loadFailed": "Die Tickets konnten nicht geladen werden.",
-      "forbidden": "Sie sind nicht berechtigt, Tickets anzuzeigen.",
-      "truncated": "{{shown}} von {{total}} Tickets werden angezeigt."
+      "forbidden": "Sie sind nicht berechtigt, Tickets anzuzeigen."
     },
     "billing": {
       "sections": {
@@ -595,14 +612,40 @@
       "subtitle": "Runbooks, Baselines, Richtlinien und Servicenachweise für diese Organisation.",
       "empty": "Noch keine Dokumente. Laden Sie ein Runbook, eine Baseline oder eine unterschriebene Richtlinie hoch, um die Bibliothek zu starten.",
       "emptyPortalHint": "Ihr Kunde sieht Dokumente, die als „Im Portal sichtbar“ markiert sind. Ein unterschriebenes Angebot oder eine Vereinbarung und eine Sicherheits-Baseline sind gute erste Dokumente.",
-      "emptyFiltered": "Keine Dokumente in dieser Kategorie.",
-      "loadFailed": "Dokumente konnten nicht geladen werden.",
       "upload": "Dokument hochladen",
       "uploading": "Wird hochgeladen…",
       "replace": "Ersetzen",
       "download": "Herunterladen",
       "delete": "Löschen",
+      "deleteTitle": "Dokument löschen?",
       "deleteConfirm": "„{{title}}“ löschen? Dadurch werden die Datei und alle früheren Versionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+      "portal": {
+        "showTitle": "Dieses Dokument im Portal anzeigen?",
+        "showMessage": "„{{title}}“ wird für {{orgName}} sichtbar: Personen mit Portalzugang können es öffnen, solange Dokumente im Portal aktiviert sind.",
+        "showConfirm": "Im Portal anzeigen",
+        "shown": "„{{title}}“ ist jetzt für {{orgName}} im Portal sichtbar.",
+        "hideTitle": "Dieses Dokument im Portal ausblenden?",
+        "hideMessage": "„{{title}}“ ist dann für {{orgName}} im Portal nicht mehr sichtbar. Es bleibt in dieser Bibliothek.",
+        "hideNewestMessage": "Diese Version von „{{title}}“ wird im Portal verborgen. {{orgName}} sieht dort dann eine frühere Version: {{files}}.",
+        "hideConfirm": "Im Portal ausblenden",
+        "hidden": "„{{title}}“ ist für {{orgName}} im Portal nicht mehr sichtbar.",
+        "hiddenOne": "Diese Version von „{{title}}“ ist jetzt im Portal verborgen.",
+        "hideStopped": "Nicht alle Versionen wurden verborgen: {{reason}}. Noch als im Portal sichtbar markiert: {{files}}.",
+        "hideNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{file}} verborgen ist, und es wurde nichts weiter gesendet. Noch als im Portal sichtbar markiert: {{files}}. Die Liste wird neu gelesen."
+      },
+      "earlier": {
+        "loading": "Frühere Versionen werden gelesen…",
+        "visible": "Frühere Versionen, die als im Portal sichtbar markiert sind:",
+        "hideToo": "Auch die früheren Versionen verbergen",
+        "visibleDelete": "Frühere Versionen, die als im Portal sichtbar markiert sind und mit gelöscht werden:",
+        "failedHide": "Die früheren Versionen konnten nicht gelesen werden. Ist eine davon als sichtbar markiert, sieht {{orgName}} sie im Portal, sobald diese verborgen ist.",
+        "failedDelete": "Die früheren Versionen konnten nicht gelesen werden. Sie werden mit dieser gelöscht."
+      },
+      "notKnown": {
+        "show": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ jetzt im Portal sichtbar ist. Die Liste wird neu gelesen.",
+        "hide": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ im Portal ausgeblendet ist. Die Liste wird neu gelesen.",
+        "delete": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ gelöscht wurde. Die Liste wird neu gelesen."
+      },
       "edit": "Bearbeiten",
       "save": "Speichern",
       "cancel": "Abbrechen",
@@ -613,6 +656,9 @@
         "description": "Beschreibung",
         "category": "Kategorie",
         "portalVisible": "Im Kundenportal sichtbar",
+        "portalNowVisible": "Dieses Dokument wurde im Portal sichtbar, während dieses Formular offen war. Es wurde noch nichts hochgeladen. Prüfen Sie das Kästchen oben und klicken Sie erneut auf „Ersetzen“.",
+        "portalNowHidden": "Dieses Dokument wurde im Portal verborgen, während dieses Formular offen war. Es wurde noch nichts hochgeladen. Prüfen Sie das Kästchen oben und klicken Sie erneut auf „Ersetzen“.",
+        "portalNotRead": "Es konnte nicht geprüft werden, ob dieses Dokument jetzt im Portal sichtbar ist. Es wurde nichts hochgeladen. Versuchen Sie es erneut.",
         "file": "Datei",
         "fileHint": "PDF, JPEG, PNG oder WebP, bis zu 10 MB.",
         "replaceHint": "Die aktuelle Version wird als Verlauf aufbewahrt, und die neue Datei wird zur aktuellen Version."
@@ -634,8 +680,7 @@
         "category": "Kategorie",
         "size": "Größe",
         "uploaded": "Hochgeladen",
-        "portal": "Kundenportal",
-        "actions": "Aktionen"
+        "portal": "Kundenportal"
       },
       "badge": {
         "superseded": "Frühere Version",
@@ -655,22 +700,24 @@
       "toast": {
         "uploaded": "Dokument hochgeladen",
         "replaced": "Neue Version hochgeladen",
-        "updated": "Dokument aktualisiert",
         "deleted": "Dokument gelöscht"
       }
     }
   },
+  "orgRecordPage": {
+    "object": "Organisation",
+    "breadcrumb": "Organisationen",
+    "forbidden": "Sie haben keinen Zugriff auf diese Organisation."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} Organisationen)",
     "partnerOption_one": "{{id}}… ({{count}} Organisation)",
-    "partnerScopeHint": "Die Konten eines Partners werden angezeigt; die Summen unten gelten nur für diesen Partner",
+    "partnerScopeHint": "Die Organisationen eines Partners werden angezeigt; die Summen unten gelten nur für diesen Partner",
     "title": "Organisationen",
     "description": "Jeder Kunde, was ihm noch fehlt und was offen ist.",
-    "loading": "Organisationen werden geladen…",
     "actions": {
       "addOrganization": "Organisation hinzufügen",
       "tryAgain": "Erneut versuchen",
-      "clearFilters": "Filter zurücksetzen",
       "openRecord": "Datensatz öffnen",
       "contact": "{{name}} kontaktieren",
       "newTicket": "Neues Ticket",
@@ -681,32 +728,30 @@
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
-    "rowMenu": { "label": "Aktionen für {{name}}" },
     "search": { "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen" },
-    "lens": { "label": "Ansicht", "setup": "Einrichtung", "account": "Konto", "both": "Beide" },
     "filters": {
-      "label": "Filtern",
-      "all": "Alle",
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
       "openTickets": "Offene Tickets",
       "trial": "Testphase",
       "archived": "Archiviert",
-      "unlinked": "Nicht verknüpft"
+      "unlinked": "Nicht verknüpft",
+      "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "sort": { "label": "Sortieren", "manual": "Manuelle Reihenfolge", "name": "A bis Z", "tickets": "Offene Tickets" },
-    "columns": { "organization": "Organisation", "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "actions": "Zeilenaktionen", "integrations": "Integrationen" },
+    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
     "band": {
-      "label": "Kontobereitschaft",
-      "all": "Konten",
+      "label": "Bereitschaft der Organisationen",
+      "all": "Organisationen",
       "allSub": "{{trial}} in Testphase · {{suspended}} gesperrt",
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
-      "openTickets": "Offene Tickets",
-      "openTicketsSub": "{{count}} SLA verletzt",
+      "openTickets": "Mit offenen Tickets",
+      "openTicketsSub": "Tickets: {{open}} offen, {{breached}} SLA verletzt",
+      "denied": "Sie haben keinen Zugriff auf den Einrichtungsstand dieser Organisationen.",
       "pending": "Organisationen werden geprüft…",
       "partial": "Einige Organisationen konnten nicht geprüft werden.",
-      "unlinked": "Nicht verknüpft"
+      "unlinked": "Nicht verknüpft",
+      "partialMark": "Zahlen mit einem + enthalten sie nicht."
     },
     "chips": {
       "noSite": "Kein Standort",
@@ -727,7 +772,6 @@
       "complete": "Vollständig",
       "notApplicable": "Nicht zutreffend",
       "unavailable": "Nicht verfügbar",
-      "stillNeeded": "Noch offen",
       "link": "{{chip}} für {{orgName}}",
       "noActiveContract": "Kein aktiver Vertrag",
       "noBackup": "Kein Backup konfiguriert"
@@ -735,7 +779,7 @@
     "repair": {
       "sites": "Registerkarte „Standorte“ für {{orgName}} öffnen",
       "devices": "Registerkarte „Geräte“ für {{orgName}} öffnen",
-      "policies": "Konfigurationsrichtlinien öffnen",
+      "policies": "Konfigurationsrichtlinien für {{orgName}} öffnen",
       "contacts": "Registerkarte „Kontakte“ für {{orgName}} öffnen",
       "settings": "Einstellungen für {{orgName}} öffnen",
       "billing": "Registerkarte „Abrechnung“ für {{orgName}} öffnen",
@@ -788,24 +832,21 @@
     },
     "reorder": {
       "handle": "{{name}} neu anordnen",
-      "hint": "Verschieben Sie diese Organisation mit den Pfeiltasten nach oben und unten.",
+      "hint": "Verschieben Sie diese Organisation mit den Pfeiltasten nach oben und unten, auch auf die nächste oder vorherige Seite.",
       "dragToReorder": "Zum Neuanordnen ziehen",
-      "moved": "{{name}} wurde an Position {{position}} von {{total}} verschoben"
+      "moved": "{{name}} wurde an Position {{position}} von {{total}} verschoben",
+      "notSaved": "{{name}} wurde nicht verschoben: Die neue Reihenfolge wurde nicht gespeichert."
     },
     "footer": {
-      "summary": "{{accounts}} aktive Konten · {{devices}} Geräte",
-      "summaryWithTickets": "{{accounts}} aktive Konten · {{devices}} Geräte · {{tickets}} offene Tickets",
-      "manualHint": "Manuelle Reihenfolge: Zeile ziehen oder die Pfeiltasten auf dem Griff verwenden."
+      "summary": "{{organizations}} aktive Organisationen · {{devices}} Geräte",
+      "summaryWithTickets": "{{organizations}} aktive Organisationen · {{devices}} Geräte · {{tickets}} offene Tickets",
+      "manualHint": "Manuelle Reihenfolge: Zeile innerhalb ihrer Seite ziehen oder die Pfeiltasten auf dem Griff verwenden, auch um auf eine andere Seite zu wechseln."
     },
     "empty": {
       "title": "Noch keine Organisationen",
-      "description": "Fügen Sie Ihren ersten Kunden hinzu, um Einrichtung und Kontodaten im Blick zu behalten.",
-      "noMatches": "Keine Organisationen entsprechen Ihrer Suche oder Ihrem Filter."
+      "description": "Fügen Sie Ihren ersten Kunden hinzu, um Einrichtung und Kontodaten im Blick zu behalten."
     },
     "archived": {
-      "loading": "Archivierte Organisationen werden geladen…",
-      "empty": "Keine archivierten Organisationen.",
-      "noMatches": "Keine archivierten Organisationen entsprechen Ihrer Suche.",
       "truncatedNote": "Zeigt die ersten {{count}} archivierten Organisationen. Suchen Sie, um die Liste einzugrenzen.",
       "fetchError": "Archivierte Organisationen konnten nicht geladen werden"
     },
@@ -829,8 +870,24 @@
       "fetchOrganizations": "Organisationen konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveOrder": "Organisationsreihenfolge konnte nicht gespeichert werden",
-      "saveOrganization": "Die Organisation konnte nicht gespeichert werden",
-      "readiness": "Die Kontobereitschaft einiger Organisationen konnte nicht geprüft werden."
+      "saveOrganization": "Die Organisation konnte nicht gespeichert werden"
+    },
+    "unchecked": {
+      "title_one": "{{count}} Organisation konnte nicht geprüft werden",
+      "title_other": "{{count}} Organisationen konnten nicht geprüft werden",
+      "hint": "Sie fehlen in dieser Liste, obwohl sie dazugehören könnten.",
+      "object": "geprüfte Organisationen"
+    },
+    "mergeNotice": {
+      "dismiss": "Ausblenden",
+      "unknown": "Der Fortschritt der Zusammenführung von {{loser}} mit {{survivor}} konnte nicht gelesen werden. Die Zusammenführung läuft weiter. Prüfen Sie erneut, um zu sehen, wann sie fertig ist.",
+      "running": "{{loser}} wird noch mit {{survivor}} zusammengeführt.",
+      "done": "{{loser}} wurde mit {{survivor}} zusammengeführt.",
+      "failed": "{{loser}} wurde nicht mit {{survivor}} zusammengeführt.",
+      "back": "{{loser}} steht wieder in der Organisationsliste.",
+      "selectionMoved": "Ihre Auswahl wechselte während der Zusammenführung zu {{name}}.",
+      "check": "Erneut prüfen",
+      "notFound": "Das Ergebnis der Zusammenführung von {{loser}} mit {{survivor}} ist nicht bekannt: Der Server hat keine Aufzeichnung mehr davon. Prüfen Sie die Organisationsliste unten."
     }
   },
   "shared": {

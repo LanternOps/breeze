@@ -1,3 +1,4 @@
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { useEffect, useId, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
@@ -6,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatSeedFiles } from './backupDashboardHelpers';
 import SnapshotIntegrityBadge, { isUnverifiedSnapshotStatus } from './SnapshotIntegrityBadge';
+import { ShowMoreSnapshots, snapshotTitle, useShownSnapshots } from './snapshotCards';
 import '../../lib/i18n';
 
 type SeriesPoint = {
@@ -146,9 +148,10 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
 }
 
 export type RestoreSnapshot = {
+  seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
-  label: string;
+  label: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
   size?: string;
@@ -228,11 +231,12 @@ export default function RestoreSnapshotStep({
   const { t } = useTranslation('backup');
   const deviceLabel = (group: SnapshotDeviceGroup) => group.deviceName || t('restoreWizard.unknownDevice');
   const activeGroup = deviceKey === null ? undefined : groups.find((group) => group.key === deviceKey);
+  const { shown, total, showMore } = useShownSnapshots(activeGroup?.snapshots ?? [], snapshotId, activeGroup?.key ?? '');
 
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectASnapshot')}</h3>
+        <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.selectASnapshot')}</h3>
         <p className="text-sm text-muted-foreground">
           {t('restoreWizard.chooseTheRecoveryPointYouWantToRestore')} </p>
       </div>
@@ -240,7 +244,7 @@ export default function RestoreSnapshotStep({
         <div
           data-testid="restore-carried-snapshot-missing"
           role="status"
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         >
           {t('restoreWizard.carriedSnapshotUnavailable')}
         </div>
@@ -281,11 +285,13 @@ export default function RestoreSnapshotStep({
               {t('restoreWizard.chooseTheDeviceToRestore')}
             </div>
           ) : (
+            <>
             <div className="grid gap-4 md:grid-cols-3">
-              {activeGroup.snapshots.map((snapshot) => (
+              {shown.map((snapshot) => (
                 <button
                   type="button"
                   key={snapshot.id}
+                  data-testid="restore-snapshot"
                   aria-pressed={snapshotId === snapshot.id}
                   onClick={() => onSnapshotChange(snapshot.id)}
                   className={cn(
@@ -301,26 +307,29 @@ export default function RestoreSnapshotStep({
                         ? formatBytes(snapshot.sizeBytes)
                         : snapshot.size ?? '--'}
                     </span>
-                    {snapshot.createdAt ? <span>{formatDateTime(snapshot.createdAt)}</span> : null}
+                    {snapshot.label && snapshot.createdAt ? <span>{formatDateTime(snapshot.createdAt)}</span> : null}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                    {snapshot.label}
+                    {snapshotTitle(snapshot)}
                     {snapshot.coverageKind === 'seed_checkpoint' && (
                       <span data-testid="seed-restore-label" className="text-xs text-warning-ink">{t('seedRestore.partial')}</span>
                     )}
                     <SnapshotIntegrityBadge status={snapshot.integrityStatus} />
                     {secondFactorMissing && isUnverifiedSnapshotStatus(snapshot.integrityStatus) ? (
-                      <span data-testid="snapshot-second-factor-hint" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                      <span data-testid="snapshot-second-factor-hint" className="text-xs font-medium text-warning-ink">
                         {t('restoreWizard.snapshotNeedsSecondFactor')}
                       </span>
                     ) : null}
                   </div>
+                  {snapshot.seedProtectedSince && <ProtectedRestorePoint since={snapshot.seedProtectedSince} />}
                   {snapshot.deviceName ? (
                     <div className="mt-1 text-xs text-muted-foreground">{snapshot.deviceName}</div>
                   ) : null}
                 </button>
               ))}
             </div>
+            <ShowMoreSnapshots shown={shown.length} total={total} onMore={showMore} />
+            </>
           )}
         </>
       )}

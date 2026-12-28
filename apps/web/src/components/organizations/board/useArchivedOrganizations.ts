@@ -12,14 +12,19 @@ export const ARCHIVED_SEARCH_DEBOUNCE_MS = 300;
 
 export interface ArchivedOrganizationsApi {
   archivedOrgs: Organization[];
+  /** Also while a new search waits for its read. */
   loading: boolean;
   error?: string;
   /** Mirrors the list endpoint's `archivedTruncated` (archived rows are capped at the page limit, not paginated). */
   truncated: boolean;
-  /** True once any fetch has landed — the Archived filter chip shows its count from then on. */
+  /** True once any fetch has landed. */
   loaded: boolean;
+  /** The archived organizations read without a search, or null before such a read. `truncated` = there are more. */
+  all: { count: number; truncated: boolean } | null;
   /** Drop a row locally (after a restore) without waiting for a refetch. */
   remove: (orgId: string) => void;
+  /** Reads again after an error. */
+  retry: () => void;
 }
 
 /**
@@ -39,11 +44,19 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
   const [error, setError] = useState<string>();
   const [truncated, setTruncated] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [readAll, setReadAll] = useState<ArchivedOrganizationsApi['all']>(null);
   const requestIdRef = useRef(0);
+  /** The search of the last read that ended, well or not; null before there is one. */
+  const [answeredTerm, setAnsweredTerm] = useState<string | null>(null);
+  const term = search.trim();
+  const now = useRef({ enabled, term, running: false });
+  now.current.enabled = enabled;
+  now.current.term = term;
 
   const fetchArchived = useCallback(
     async (term: string) => {
       const requestId = ++requestIdRef.current;
+      now.current.running = true;
       setLoading(true);
       setError(undefined);
       let wasTruncated = false;
@@ -65,14 +78,20 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
           return body;
         }, { order: 'server' });
         if (requestId !== requestIdRef.current || all === null) return;
-        setArchivedOrgs(all.filter((org) => org.archived === true));
+        const rows = all.filter((org) => org.archived === true);
+        setArchivedOrgs(rows);
+        if (!term) setReadAll({ count: rows.length, truncated: wasTruncated });
         setTruncated(wasTruncated);
         setLoaded(true);
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
       } finally {
-        if (requestId === requestIdRef.current) setLoading(false);
+        if (requestId === requestIdRef.current) {
+          now.current.running = false;
+          setAnsweredTerm(term);
+          setLoading(false);
+        }
       }
     },
     [stableT],
@@ -81,12 +100,28 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
   useEffect(() => {
     if (!enabled) return;
     const timer = setTimeout(() => {
-      void fetchArchived(search.trim());
+      void fetchArchived(term);
     }, ARCHIVED_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [enabled, search, fetchArchived]);
+  }, [enabled, term, fetchArchived]);
 
-  const remove = useCallback((orgId: string) => setArchivedOrgs((prev) => prev.filter((o) => o.id !== orgId)), []);
+  const remove = useCallback((orgId: string) => {
+    setArchivedOrgs((prev) => prev.filter((o) => o.id !== orgId));
+    setReadAll((prev) => (prev ? { ...prev, count: Math.max(0, prev.count - 1) } : prev));
+    // An answer on its way can still hold the organization: it is void, and asked for again.
+    if (!now.current.running) return;
+    if (now.current.enabled) {
+      void fetchArchived(now.current.term);
+      return;
+    }
+    requestIdRef.current += 1;
+    now.current.running = false;
+    setLoading(false);
+  }, [fetchArchived]);
 
-  return { archivedOrgs, loading, error, truncated, loaded, remove };
+  const retry = useCallback(() => void fetchArchived(now.current.term), [fetchArchived]);
+  /** The search is another one than the rows and the error are of; its read starts after the debounce. */
+  const outdated = enabled && answeredTerm !== null && answeredTerm !== term;
+
+  return { archivedOrgs, loading: loading || outdated, error: outdated ? undefined : error, truncated, loaded, all: readAll, remove, retry };
 }

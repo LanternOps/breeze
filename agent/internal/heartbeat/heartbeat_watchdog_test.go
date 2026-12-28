@@ -32,6 +32,23 @@ func (s *syncBuffer) String() string {
 	return s.buf.String()
 }
 
+func (s *syncBuffer) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.buf.Reset()
+}
+
+// captureLog sends the agent log to a buffer for one test. The buffer is
+// guarded because the log is the whole process's: a goroutine that an earlier
+// test left behind writes to it too.
+func captureLog(t *testing.T, level string) *syncBuffer {
+	t.Helper()
+	buf := &syncBuffer{}
+	logging.Init("text", level, buf)
+	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	return buf
+}
+
 // watchdogTestHarness installs a tiny heartbeatWatchdogTimeout, clears the
 // cross-invocation dump rate-limit state, and redirects the logger into a
 // buffer. Everything is restored via t.Cleanup.
@@ -43,9 +60,7 @@ func watchdogTestHarness(t *testing.T, timeout time.Duration) *syncBuffer {
 	resetHeartbeatWatchdogDumpState()
 	t.Cleanup(resetHeartbeatWatchdogDumpState)
 
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	return buf
 }
 

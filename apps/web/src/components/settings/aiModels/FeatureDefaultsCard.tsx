@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiModelsSnapshotDto, AiOfferingDto, AiSurfaceDefaultsDto } from '@breeze/shared';
+import OrgNameList from './OrgNameList';
 import { ROLE_LABEL_KEYS, SURFACE_LABEL_KEYS, unavailableIds, unavailableModelLabel } from './surfaceLabels';
 import { FallbackListEditor } from './FallbackListEditor';
 import { usePartnerSettingsDraftStore, type Slice } from '../partnerSettings/partnerSettingsDraftStore';
@@ -81,6 +82,30 @@ function normalize(draft: RowDraft, eligible: AiOfferingDto[], d: AiSurfaceDefau
     display: next.display && opts.display.includes(next.display) ? next.display : '',
     speed: next.speed && opts.speed.includes(next.speed) ? next.speed : '',
   };
+}
+
+/**
+ * The organizations behind `orgOverrideCount`, or null when the snapshot does
+ * not say: it lists them per surface, not per role, and leaves out a default
+ * whose connection is gone.
+ */
+function overridingOrgIds(snapshot: AiModelsSnapshotDto, row: AiSurfaceDefaultsDto): string[] | null {
+  if (snapshot.defaults.some((d) => d !== row && d.surface === row.surface && d.orgOverrideCount > 0)) return null;
+  const ids = new Set(snapshot.offerings.flatMap((o) => o.defaultFor.flatMap((use) => (
+    use.surface === row.surface && use.level === 'org' && use.orgId !== null ? [use.orgId] : []))));
+  return ids.size === row.orgOverrideCount ? [...ids] : null;
+}
+
+function OrgOverrides({ id, count, orgIds }: { id: string; count: number; orgIds: string[] | null }) {
+  const { t } = useTranslation('settings');
+  const label = t('aiModels.defaults.orgOverrides', { count });
+  if (!orgIds) return <span data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs text-muted-foreground">{label}</span>;
+  return (
+    <details data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs">
+      <summary className="cursor-pointer text-primary hover:underline">{label}</summary>
+      <OrgNameList orgIds={orgIds} linked />
+    </details>
+  );
 }
 
 export default function FeatureDefaultsCard({
@@ -182,13 +207,7 @@ export default function FeatureDefaultsCard({
                   </span>
                 )}
                 {d.orgOverrideCount > 0 && (
-                  <a
-                    data-testid={`ai-defaults-org-overrides-${id}`}
-                    href="/settings/organizations"
-                    className="text-xs text-primary hover:underline"
-                  >
-                    {t('aiModels.defaults.orgOverrides', { count: d.orgOverrideCount })}
-                  </a>
+                  <OrgOverrides id={id} count={d.orgOverrideCount} orgIds={overridingOrgIds(snapshot, d)} />
                 )}
               </div>
               {problem && (

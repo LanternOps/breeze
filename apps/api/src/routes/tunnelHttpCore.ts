@@ -9,7 +9,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'crypto';
 import { brotliDecompress, gunzip, inflate } from 'node:zlib';
 import { promisify } from 'node:util';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices } from '../db/schema';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -24,7 +24,12 @@ import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { getSignKey, getVerifyKey, buildHeader } from '../services/jwt';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { PERMISSIONS } from '../services/permissions';
+import { captureException } from '../services/sentry';
 import type { TunnelCookieContext } from '../config/tunnelOrigin';
+import {
+  TUNNEL_TARGET_CODES, classifyTunnelFailure, isTunnelTargetCode, isUntrustedCertificateFailure, tunnelFailureReply,
+  type TunnelFailureCode, type TunnelTargetCode,
+} from './tunnelTargetFailure';
 
 export const HTTP_REQUEST_TIMEOUT_MS = 25_000;
 export const HTTP_TUNNEL_COOKIE_TTL_SECONDS = 300;
@@ -122,10 +127,11 @@ export function collectForwardableHeaders(reqHeaders: Record<string, string>): R
 export async function signTunnelCookie(
   userId: string,
   tunnelId: string,
-  opts: { audience?: string; context?: TunnelCookieContext } = {},
+  opts: { audience?: string; context?: TunnelCookieContext; first?: boolean } = {},
 ): Promise<string> {
   const { key, kid } = getSignKey();
-  const claims: Record<string, string> = { tunnelId };
+  const claims: Record<string, string | boolean> = { tunnelId };
+  if (opts.first) claims.first = true;
   if (opts.context) claims.ctx = opts.context;
   return new SignJWT(claims)
     .setProtectedHeader(buildHeader(kid))
@@ -137,11 +143,19 @@ export async function signTunnelCookie(
     .sign(key);
 }
 
-export async function verifyTunnelCookie(
+export interface TunnelCookie {
+  userId: string;
+  /** Signed for the embedded frame, whose first page has not been answered yet. */
+  first: boolean;
+  /** Seconds since the epoch. */
+  issuedAt: number;
+}
+
+export async function readTunnelCookie(
   token: string | undefined,
   tunnelId: string,
   opts: { audience?: string; context?: TunnelCookieContext } = {},
-): Promise<string | null> {
+): Promise<TunnelCookie | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getVerifyKey, {
@@ -153,10 +167,34 @@ export async function verifyTunnelCookie(
     if (payload.tunnelId !== tunnelId) return null;
     if ((payload.ctx ?? undefined) !== opts.context) return null;
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) return null;
-    return payload.sub;
+    return { userId: payload.sub, first: payload.first === true, issuedAt: payload.iat ?? 0 };
   } catch {
     return null;
   }
+}
+
+export async function verifyTunnelCookie(...args: Parameters<typeof readTunnelCookie>): Promise<string | null> {
+  return (await readTunnelCookie(...args))?.userId ?? null;
+}
+
+/** A redirect is not the page yet. A 304 is: the browser shows the one it has. */
+const isRedirect = (status: number) => status >= 300 && status < 400 && status !== 304;
+
+/**
+ * The cookie to send with an answered request, or null to leave the browser's
+ * as it is. The first page's answer ends the claim; its redirects keep it.
+ *
+ * Any other request may run beside the first page, and its answer may come
+ * later, so it sends no cookie with the claim: that would bring it back. Only
+ * once the cookie is half used up, so that it does not run out in use.
+ */
+export function nextTunnelCookie(
+  cookie: Pick<TunnelCookie, 'first' | 'issuedAt'>,
+  request: { firstPage: boolean; status: number },
+): { first: boolean } | null {
+  if (!cookie.first) return { first: false };
+  if (request.firstPage) return { first: isRedirect(request.status) };
+  return Date.now() / 1000 - cookie.issuedAt > HTTP_TUNNEL_COOKIE_TTL_SECONDS / 2 ? { first: true } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +279,9 @@ const AGENT_MOVED = {
 const agentMovedAway = (agentId: string) =>
   apiSlotsConfigured() && !holdsLiveAgentSocket(agentId) && !isAwaitingAgentReturn(agentId);
 
+/** The bridge computer cannot take a request now; the session waits for it. */
+const AGENT_OFFLINE = { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' } as const;
+
 /**
  * Authz: live authority + owner + absolute cap + device online + agent
  * connected + policy (fail-closed). Same gates, same order, same responses as
@@ -253,6 +294,8 @@ export async function runTunnelRequestGates(tunnelId: string, userId: string): P
     // opened a new one. Only to a user who could still use the tunnel.
     if (liveAuthority.reason === 'session_inactive' && apiSlotsConfigured()
       && (await authorizeTunnelContinuation(tunnelId, userId, 'ended-by-move')).ok) return AGENT_MOVED;
+    // Its row says so already, so the gate for that below is not reached.
+    if (liveAuthority.reason === 'device_offline') return AGENT_OFFLINE;
     return { ok: false, status: liveAuthority.status as ContentfulStatusCode, message: 'Access denied', reason: 'live_authority' };
   }
   const session = await loadOwnedTunnelSession(tunnelId, userId);
@@ -276,7 +319,7 @@ export async function runTunnelRequestGates(tunnelId: string, userId: string): P
     return AGENT_MOVED;
   }
   if (session.deviceStatus !== 'online' || !session.agentId || !holdsLiveAgentSocket(session.agentId)) {
-    return { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' };
+    return AGENT_OFFLINE;
   }
   const policy = await checkRemoteAccess(session.deviceId, 'proxy');
   if (!policy.allowed) {
@@ -320,7 +363,37 @@ export interface UpstreamHttpResponse {
 export type TunnelDispatchOutcome =
   | { ok: true; upstream: UpstreamHttpResponse }
   | { ok: false; status: 409 | 502 | 504; message: string;
-      reason: 'agent_moved' | 'timeout' | 'tls_cert_untrusted' | 'agent_error' | 'malformed_response' | 'tunnel_closed' };
+      reason: TunnelFailureCode | 'agent_moved' | 'tls_cert_untrusted' | 'malformed_response' | 'tunnel_closed' };
+
+/**
+ * Keep what the device did to the first page of the embedded frame on the
+ * session row, where the app page around it reads it; null: the device answered
+ * it. The session stays as
+ * it is, so the person can try again in it. Only over an empty value or
+ * another of these codes, and only while the row is connectable: how a session
+ * ended is never overwritten.
+ *
+ * A failure here is reported and goes no further: the person still gets the
+ * page, or the message, that the request itself had.
+ */
+async function noteFirstPageOutcome(tunnelId: string, code: TunnelTargetCode | null): Promise<void> {
+  // The database compares, not this process: the row it read may be old by now.
+  const replaceable = code === null
+    ? inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])
+    : or(isNull(tunnelSessions.errorMessage), inArray(tunnelSessions.errorMessage, TUNNEL_TARGET_CODES.filter((c) => c !== code)));
+  try {
+    // System context for the reason given at `tls_cert_untrusted` below.
+    await withSystemDbAccessContext(async () => {
+      await db.update(tunnelSessions)
+        .set({ errorMessage: code })
+        .where(and(eq(tunnelSessions.id, tunnelId), inArray(tunnelSessions.status, [...CONNECTABLE_TUNNEL_STATUSES]), replaceable));
+    });
+  } catch (err) {
+    // The name only: a database error's message holds the statement.
+    console.error(`[tunnel-http] could not store ${code ?? 'the cleared state'} tunnel=${tunnelId}: ${err instanceof Error ? err.name : typeof err}`);
+    captureException(err);
+  }
+}
 
 /**
  * Allowlist lookup + http_request dispatch + error mapping. Callers MUST obtain
@@ -330,7 +403,13 @@ export type TunnelDispatchOutcome =
 export async function dispatchTunnelHttpRequest(
   tunnelId: string,
   session: ReachableTunnel,
-  request: { method: string; path: string; headers: Record<string, string[]>; bodyB64: string },
+  request: {
+    method: string; path: string; headers: Record<string, string[]>; bodyB64: string;
+    /** The first page of the embedded frame (cookie claim `first`): its outcome is kept on the session row. */
+    firstPage?: boolean;
+    /** Aborts when the browser leaves. A page nobody waits for any more says nothing about the next one. */
+    signal?: AbortSignal;
+  },
 ): Promise<TunnelDispatchOutcome> {
   // These routes have no request-scoped DB context. The session lookup
   // established trusted org/device/site values under a bounded system read;
@@ -385,10 +464,7 @@ export async function dispatchTunnelHttpRequest(
     const err = awaitResult.error ?? '';
     if (apiSlotsConfigured() && err === AGENT_MOVED_REASON) return AGENT_MOVED;
     if (err === TUNNEL_CLOSED_ERROR) return { ok: false, status: 502, message: 'Tunnel closed', reason: 'tunnel_closed' };
-    if (/timeout/i.test(err)) {
-      return { ok: false, status: 504, message: 'Upstream timeout', reason: 'timeout' };
-    }
-    if (err === 'tls_cert_untrusted') {
+    if (isUntrustedCertificateFailure(err)) {
       // Surface via the session row so ProxyTunnelPage's existing poll renders
       // the "recreate with self-signed allowed" banner. A cert failure on load
       // is terminal for the session — the cert won't become trusted on retry.
@@ -404,15 +480,22 @@ export async function dispatchTunnelHttpRequest(
       });
       return { ok: false, status: 502, message: 'Untrusted upstream certificate', reason: 'tls_cert_untrusted' };
     }
-    return { ok: false, status: 502, message: 'Bridge agent error', reason: 'agent_error' };
+    const code = classifyTunnelFailure(err);
+    if (request.firstPage && isTunnelTargetCode(code) && !request.signal?.aborted) {
+      await noteFirstPageOutcome(tunnelId, code);
+    }
+    return { ok: false, ...tunnelFailureReply(code), reason: code };
   }
 
   // Parse the agent's structured HTTP response (carried in stdout).
+  let upstream: UpstreamHttpResponse;
   try {
-    return { ok: true, upstream: JSON.parse(awaitResult.stdout ?? '') as UpstreamHttpResponse };
+    upstream = JSON.parse(awaitResult.stdout ?? '') as UpstreamHttpResponse;
   } catch {
     return { ok: false, status: 502, message: 'Malformed upstream response', reason: 'malformed_response' };
   }
+  if (request.firstPage && !isRedirect(upstream.status)) await noteFirstPageOutcome(tunnelId, null);
+  return { ok: true, upstream };
 }
 
 /**
@@ -455,9 +538,18 @@ export function upstreamHeaderValue(headers: Record<string, string[]> | undefine
  * Ticket-exchange activation, CONDITIONAL on the row still being connectable
  * (spec §4): an exchange racing Close can never flip a closed row back to
  * active. Returns false when nothing matched (caller answers 404, no cookie).
+ *
+ * `retry`: the ticket is the embedded frame's, so a new attempt of the page
+ * begins and what the device did in the one before goes: if the agent fails this
+ * time, the page must not tell the old reason. A tab's ticket leaves it.
  */
-export async function activateTunnelSessionOnExchange(tunnelId: string, setStartedAt: boolean): Promise<boolean> {
+export async function activateTunnelSessionOnExchange(
+  tunnelId: string, setStartedAt: boolean, opts: { retry?: boolean } = {},
+): Promise<boolean> {
   const updates: Record<string, unknown> = { status: 'active' };
+  if (opts.retry) {
+    updates.errorMessage = sql`CASE WHEN ${inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])} THEN NULL ELSE ${tunnelSessions.errorMessage} END`;
+  }
   if (setStartedAt) updates.startedAt = new Date();
   const rows = await withSystemDbAccessContext(async () =>
     db.update(tunnelSessions)

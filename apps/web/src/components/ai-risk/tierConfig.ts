@@ -32,6 +32,28 @@ export type ToolCategory =
   | 'AI Governance'
   | 'Other';
 
+/** `security` locale key of each category, resolved with t() at render. */
+export const TOOL_CATEGORY_LABEL_KEYS: Record<ToolCategory, string> = {
+  'Devices & Hardware': 'aiRisk.categories.devices',
+  'Network & DNS': 'aiRisk.categories.network',
+  'Security & Compliance': 'aiRisk.categories.security',
+  'Alerts & Notifications': 'aiRisk.categories.alerts',
+  'Files, Disk & Registry': 'aiRisk.categories.files',
+  'Logs & Audit': 'aiRisk.categories.logs',
+  'Services & Processes': 'aiRisk.categories.services',
+  'Scripts & Automation': 'aiRisk.categories.scripts',
+  'Configuration Policies': 'aiRisk.categories.policies',
+  'Fleet Operations': 'aiRisk.categories.fleet',
+  'Backup & Recovery': 'aiRisk.categories.backup',
+  'Monitoring & Analytics': 'aiRisk.categories.monitoring',
+  'Remote Access & Control': 'aiRisk.categories.remote',
+  'Integrations': 'aiRisk.categories.integrations',
+  'Ticketing': 'aiRisk.categories.ticketing',
+  'Billing': 'aiRisk.categories.billing',
+  'AI Governance': 'aiRisk.categories.aiGovernance',
+  'Other': 'aiRisk.categories.other',
+};
+
 export interface ToolEntry {
   name: string;
   description: string;
@@ -44,6 +66,7 @@ export interface TierDefinition {
   tier: 1 | 2 | 3 | 4;
   /** `security` locale key (aiRisk.tiers.<id>.label), resolved with t() at render. */
   label: string;
+  /** `security` locale key (aiRisk.tiers.<id>.description), like `label`. */
   description: string;
   iconName: TierIconName;
   borderColor: string;
@@ -56,7 +79,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 1,
     label: 'aiRisk.tiers.tier1.label',
-    description: 'Read-only operations that execute automatically without any approval or logging overhead.',
+    description: 'aiRisk.tiers.tier1.description',
     iconName: 'eye',
     borderColor: 'border-l-green-500',
     badgeBg: 'bg-green-500/15',
@@ -329,8 +352,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 2,
     label: 'aiRisk.tiers.tier2.label',
-    description:
-      'Low-risk mutations and audited reads, always logged to the audit trail. Read-only entries auto-execute in every approval mode; mutations auto-execute except under per-step approval, which asks a quick confirmation.',
+    description: 'aiRisk.tiers.tier2.description',
     iconName: 'shield-check',
     borderColor: 'border-l-blue-500',
     badgeBg: 'bg-blue-500/15',
@@ -475,7 +497,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 3,
     label: 'aiRisk.tiers.tier3.label',
-    description: 'Destructive or mutating operations that require explicit user approval before execution.',
+    description: 'aiRisk.tiers.tier3.description',
     iconName: 'shield-alert',
     borderColor: 'border-l-amber-500',
     badgeBg: 'bg-amber-500/15',
@@ -663,7 +685,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 4,
     label: 'aiRisk.tiers.tier4.label',
-    description: 'Operations that are never allowed, such as cross-organization data access or unknown tools.',
+    description: 'aiRisk.tiers.tier4.description',
     iconName: 'shield-off',
     borderColor: 'border-l-red-500',
     badgeBg: 'bg-red-500/15',
@@ -713,7 +735,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_scheduled_tasks', tier: 1, permission: 'devices.execute', category: 'Services & Processes' },
   // Security & Compliance
   { toolName: 'security_scan', tier: 3, permission: 'devices.execute', category: 'Security & Compliance' },
-  { toolName: 'ioc_hunt', tier: 1, permission: 'devices.read', category: 'Security & Compliance' },
+  { toolName: 'ioc_hunt', tier: 1, permission: 'devices.read / devices.write / devices.execute', category: 'Security & Compliance' },
   // Files, Disk & Registry
   { toolName: 'file_operations', tier: 3, permission: 'devices.execute', category: 'Files, Disk & Registry' },
   { toolName: 'analyze_disk_usage', tier: 1, permission: 'devices.read', category: 'Files, Disk & Registry' },
@@ -726,7 +748,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   // Logs & Audit
   { toolName: 'search_logs', tier: 1, permission: 'devices.read', category: 'Logs & Audit' },
   { toolName: 'get_log_trends', tier: 1, permission: 'devices.read', category: 'Logs & Audit' },
-  { toolName: 'detect_log_correlations', tier: 2, permission: 'devices.read', category: 'Logs & Audit' },
+  { toolName: 'detect_log_correlations', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   { toolName: 'set_agent_log_level', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   { toolName: 'capture_agent_pprof', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   // Configuration Policies
@@ -757,7 +779,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_maintenance_windows', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
   { toolName: 'manage_automations', tier: 1, permission: 'automations.write', category: 'Fleet Operations' },
   { toolName: 'manage_alert_rules', tier: 1, permission: 'alerts.write', category: 'Alerts & Notifications' },
-  { toolName: 'generate_report', tier: 1, permission: 'reports.read', category: 'Fleet Operations' },
+  { toolName: 'generate_report', tier: 1, permission: 'reports.read / reports.write / reports.export', category: 'Fleet Operations' },
   // The 33 entries below were missing outright (sweep E3, #6932): every
   // rate-limited tool the API returns from GET /ai/tool-rate-limits that has
   // no row here renders under "Other" with tier/permission "—", even though
@@ -1139,7 +1161,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   get_dns_security: 'devices.read',
   acknowledge_network_device: 'devices.write',
   configure_network_baseline: 'devices.write',
-  manage_dns_policy: 'devices.write',
+  manage_dns_policy: 'organizations.write',
   // Commands
   execute_command: 'devices.execute',
   run_script: 'scripts.execute',
@@ -1158,7 +1180,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   manage_scheduled_tasks: { list: 'devices.execute', run: 'devices.execute', disable: 'devices.execute', enable: 'devices.execute' },
   // Security
   security_scan: { scan: 'devices.execute', status: 'devices.execute', quarantine: 'devices.execute', remove: 'devices.execute', restore: 'devices.execute', vulnerabilities: 'devices.read' },
-  ioc_hunt: { list_rule_sets: 'devices.read', preview_sweep: 'devices.read', list_sweeps: 'devices.read', sweep_status: 'devices.read', sweep: 'devices.execute', cancel_sweep: 'devices.execute', import_iocs: 'devices.write' },
+  ioc_hunt: { list_rule_sets: 'devices.read', preview_sweep: 'devices.execute', list_sweeps: 'devices.read', sweep_status: 'devices.read', sweep: 'devices.execute', cancel_sweep: 'devices.execute', import_iocs: 'devices.write' },
   get_security_posture: 'devices.read',
   get_trust_page_status: 'organizations.read',
   get_partner_settings_inheritance: 'organizations.read',
@@ -1177,7 +1199,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   list_ticket_routing_rules: 'tickets.read',
   test_ticket_routing_rule: 'tickets.read',
   // Files & disk
-  disk_cleanup: { preview: 'devices.read', execute: 'devices.execute' },
+  disk_cleanup: { preview: 'devices.execute', execute: 'devices.execute' },
   system_cleanup: { list: 'devices.execute', run: 'devices.execute', cancel: 'devices.execute', status: 'devices.read' },
   file_operations: { list: 'devices.read', read: 'devices.read', write: 'devices.execute', delete: 'devices.execute', mkdir: 'devices.execute', rename: 'devices.execute' },
   // Registry
@@ -1190,7 +1212,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   query_change_log: 'devices.read',
   search_logs: 'devices.read',
   get_log_trends: 'devices.read',
-  detect_log_correlations: 'devices.read',
+  detect_log_correlations: 'devices.execute',
   search_agent_logs: 'devices.read',
   set_agent_log_level: 'devices.execute',
   capture_agent_pprof: 'devices.execute',
@@ -1372,7 +1394,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   generate_report: {
     list: 'reports.read',
     generate: 'reports.export',
-    data: 'reports.read',
+    data: 'reports.export',
     create: 'reports.write',
     update: 'reports.write',
     delete: 'reports.write',

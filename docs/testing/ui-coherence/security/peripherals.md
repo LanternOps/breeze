@@ -86,7 +86,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/peripherals/PeripheralPoliciesList.tsx:183-191`, verified in code.
 - Cost: C. Size: S.
-- Fix: `NoMatchState`. Filed: . Fixed: .
+- Fix: `NoMatchState`. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F9. The policy form is a hand-made panel, and its close button has no name.

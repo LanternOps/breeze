@@ -50,7 +50,7 @@ function queueSelects(...resultSets: unknown[][]) {
     capturedWhere.push(mine);
     const rows = queue.shift() ?? [];
     const chain: Record<string, unknown> = {};
-    for (const method of ['from', 'innerJoin', 'leftJoin', 'orderBy', 'groupBy', 'limit']) {
+    for (const method of ['from', 'innerJoin', 'leftJoin', 'orderBy', 'groupBy', 'limit', 'as']) {
       chain[method] = () => chain;
     }
     chain.where = (condition: SQL) => {
@@ -209,6 +209,14 @@ describe('filters.groupIds (#13138)', () => {
     queueSelects([]);
     await generateComplianceReport(ORG_ID, { filters: { groupIds: [GROUP_A], siteIds: [SITE] } }, authority());
     expect(paramsOf(capturedWhere[0]!)).toEqual(expect.arrayContaining([GROUP_A, SITE]));
+
+    // The software report counts and then reads, under the same conditions (#14914).
+    capturedWhere.length = 0;
+    queueSelects([]);
+    await generateSoftwareInventoryReport(ORG_ID, { filters: { groupIds: [GROUP_A], siteIds: [SITE] } }, authority());
+    const [counted, read] = [capturedWhere[0], capturedWhere.at(-1)];
+    expect(paramsOf(read!)).toEqual(expect.arrayContaining([GROUP_A, SITE]));
+    expect([sqlOf(counted!), paramsOf(counted!)]).toEqual([sqlOf(read!), paramsOf(read!)]);
   });
 
   it('groupIds drops the manual-asset branch', async () => {

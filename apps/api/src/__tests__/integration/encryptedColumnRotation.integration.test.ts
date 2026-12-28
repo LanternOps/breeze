@@ -111,6 +111,8 @@ describe('reencryptRegisteredSecrets (real Postgres)', () => {
     await createOrganization({ partnerId: partner.id });
     class Rollback extends Error {}
     await getTestDb().transaction(async (tx) => {
+      // The whole registry is rotated here: a signing key that another file of the shard left is sealed with its key, not ours.
+      await tx.execute(sql`DELETE FROM manifest_signing_keys`);
       await tx.execute(sql`ALTER TABLE ${sql.identifier(table)} DROP COLUMN ${sql.identifier(column)} CASCADE`);
       const [integration] = await tx.execute(sql`
         INSERT INTO unifi_integrations (partner_id, connection_type) VALUES (${partner.id}::uuid, 'cloud') RETURNING id::text AS id

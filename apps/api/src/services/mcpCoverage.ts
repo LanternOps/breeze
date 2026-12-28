@@ -357,6 +357,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'ai/dataPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Org override of the AI data policy (device file read level, tool-output retention) -- the AI must not loosen the limits on what it may read or how long its outputs persist.' },
   'ai/scriptPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Unattended script-lane grant plus lane reset (approvals:decide + step-up) -- the AI must not widen its own authority.' },
   'ai/scriptProposals.ts': { tools: ['propose_script', 'get_script_proposal'] },
+  'aiActionRequests.ts': { exempt: 'human_only_ai_governance', note: 'AI risk dashboard, Approvals and Denials tabs: the action requests of agents, flows and MCP clients that the caller may already see on the Approvals page -- a person reviewing what the AI asked for, like the ai.ts admin sub-routes; not an agent workflow.' },
   'aiAttach.ts': { exempt: 'ai_transport', note: 'Chat session transport (#9427): a read-only SSE attach to the caller\'s own running chat turn; a browser surface, not an agent action.' },
   'aiAgentSchedules.ts': { tools: ['list_ai_agent_schedules', 'manage_ai_agent_schedules'] }, // W10 (#6780) read; W16 PR B (#6786): create, update, four-eyes delete. Left human (Decision 3): arming act mode (actMode: true) stays on the AI Agents page
   'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report, canary report (#12956 W03b: the numbers that decide whether Wisp keeps acting unattended) and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never judge its own canary or clear its own suspension.' },
@@ -581,6 +582,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
+  'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
   'devices/placement.ts': { tools: ['get_device_details'] },
   'devices/patches.ts': { tools: ['manage_patches'] },
   'devices/posture.ts': { tools: ['get_management_posture'] }, // W13 (#6783)
@@ -639,6 +641,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'helper/requests.ts': { exempt: 'device_helper', note: 'Requests belong to the authenticated account on this install.' },
   'huntress.ts': { tools: ['get_huntress_status', 'get_huntress_incidents', 'get_huntress_agents', 'sync_huntress_data'] },
   'incidentActions.ts': { tools: ['execute_containment'] },
+  'incidentWorkflow.ts': { exempt: 'tool_in_later_wave', note: 'POST /incidents/:id/status and /:id/notes, mounted by incidents.ts: a person moves the incident along and writes notes; the MCP tool is tracked on #14905.' },
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
   'installer.ts': { exempt: 'internal_plumbing' },
   'integrations.ts': { exempt: 'vendor_console_admin' },
@@ -673,6 +676,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
   'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
   'monitors.ts': { tools: ['query_monitors', 'manage_monitors'] },
+  'navCounts.ts': { exempt: 'internal_plumbing', note: 'The two capped numbers in the web menu; manage_alerts and manage_tickets read the same records in full.' },
   'networkBaselines.ts': { tools: ['configure_network_baseline'] },
   'networkChanges.ts': { tools: ['get_network_changes', 'acknowledge_network_device'] },
   'networkKnownGuests.ts': { tools: ['manage_known_guests'] }, // W09 (#6779): partner-wide list / add / delete; agent-human-only
@@ -695,6 +699,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgContactResponsibilities.ts': { exempt: 'tool_in_later_wave', note: 'Read-only resolved responsibilities for a Site/Device (UI view, spec #8087). No AI tool yet.' },
   'orgDocuments.ts': { tools: ['list_org_documents', 'manage_org_documents'] },
   'orgKeyDates.ts': { tools: ['manage_key_dates'] },
+  'userMoveToOrg.ts': { exempt: 'identity', note: 'Moving a partner team member into one of the partner\'s orgs (#12683 D6): ends a partner identity, signs the person out and revokes their API keys, behind an interactive session, the full-partner gate and a user_move_org step-up grant. Spec D1/D2 give it no AI tool.' },
+  'orgUsers.ts': { exempt: 'identity', note: 'Partner-side member management of one org (#12683): invite, role change, removal, MFA reset and resend stay human, as on users.ts (W18-1). Spec D1 adds no tool; a later org option on list_users must go through the same full-partner gate.' },
   'orgMerge.ts': { exempt: 'human_only_tenant_restructure', note: 'Org merge preview/merge/run status -- rewrites which tenant owns the data.' },
   'orgPortalAccessPolicy.ts': { exempt: 'identity', note: 'Portal sign-in policy, partner default and org override (#11380 W3): which sign-in methods an org\'s portal accepts is authentication configuration and stays human. The W3 plan gives it no AI tool, and manage_org_portal_settings does not gain it.' },
   'orgCustomerDomains.ts': { exempt: 'identity', note: 'Customer domain verification (#11382 W5): proving a customer owns an email domain feeds portal self-registration and Google sign-in trust, so it stays a human decision; the W5 plan gives it no AI tool. Domain CRUD stays reachable through manage_ticket_config.' },
@@ -706,6 +712,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgPortalPreview.ts': { exempt: 'staff_ui_render', note: 'Staff read-only Customer view of the portal read models (#9350). Permanently no AI action (#11129): it is a human-facing render that adds no capability over the per-domain read tools (it shows the customer-flag-filtered view of the same data); manage_org_portal_settings stays get/update/set_sensitive_access. Revisit if an agent workflow needs the customer-as-seen view.' },
   'orgPortalSettings.ts': { tools: ['manage_org_portal_settings'] }, // W18 PR B (#6789): get, update, four-eyes set_sensitive_access; customCss stays human
   'orgPortalUsers.ts': { tools: ['list_portal_users'] }, // W18 (#6789): invite / disable / delete stay identity, no tool action (W18-1)
+  'orgSettingsSections.ts': { tools: ['manage_organizations'] }, // one card of the organization PATCH in orgs.ts; no tool writes a settings section
   'orgSummary.ts': { tools: ['get_org_summary'] }, // W18 (#6789)
   'orgTicketSettings.ts': { tools: ['manage_ticket_config'] }, // W06 (#6776): get_org_settings / update_org_settings
   'orgs.ts': { tools: ['list_sites', 'get_site', 'list_organizations', 'manage_organizations'] },
@@ -726,6 +733,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/ticketWrites.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API ticket writes for service principals; in-product ticket writes already have tools (manage_tickets).' },
   'partnerApi/audit.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'partnerApi/configuration.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
+  'partnerApi/configurationFlows.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API flows export for service principals (#12444), read-only; in-product flow reads already have tools.' },
   'partnerApi/contracts.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/deviceStatus.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/devices.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
@@ -826,9 +834,11 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'scripts.ts': { tools: ['list_scripts', 'get_script_details', 'run_script', 'cancel_script_execution', 'get_script_execution_history', 'get_script_execution', 'list_script_templates'] },
   // #7947: POST /bulk deletes or re-categorizes many scripts at once from the list's multi-select bar.
   'scriptsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk delete / change category of scripts (#7947), the list multi-select bar. Script edits and deletes stay human one at a time too: no AI tool writes them (propose_script only drafts a new script for review).' },
+  'scriptsGroupTarget.ts': { tools: ['run_script'] },
   'search.ts': { exempt: 'internal_plumbing' },
   'security/compliance.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): trends, firewall, encryption, password policy, admin audit
   'security/dashboard.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): dashboard and score breakdown
+  'security/fleetScans.ts': { exempt: 'tool_in_later_wave', note: 'The scans of all devices for the IOC Scans page; security_scan answers for one device, and no tool lists them for all yet (#14905).' },
   'security/helpers.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'security/policies.ts': { tools: ['manage_security_policies'] }, // W11 (#6781)
   'security/posture.ts': { tools: ['get_security_posture'] },

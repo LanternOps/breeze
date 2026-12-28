@@ -5,17 +5,17 @@ import { siteAlerts } from './siteLinks';
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
 describe('siteLinks: siteAlerts (#14520)', () => {
-  it('opens the open alerts the site owns', () => {
-    expect(siteAlerts(SITE)).toBe(`/alerts#status=active,acknowledged&site=${SITE}`);
+  it('builds the new keys', () => {
+    expect(siteAlerts(SITE)).toMatch(new RegExp(`^/alerts#filters=[\\w-]+&site=${SITE}$`));
   });
 
   it('feeds the alerts page parser the site and both open statuses', () => {
     const href = siteAlerts(SITE)!;
     expect(href.startsWith('/alerts#')).toBe(true);
     expect(parseAlertsHash(href.slice(href.indexOf('#')))).toEqual({
-      status: ['active', 'acknowledged'],
-      severity: [],
-      hideAiNoise: false,
+      filter: { operator: 'AND', conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }] },
+      search: '',
+      unreadable: false,
       site: SITE,
     });
   });

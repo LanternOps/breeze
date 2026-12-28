@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Loader2, PlayCircle, ShieldAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { asList } from '@/lib/asList';
 import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -69,6 +70,8 @@ async function readPlanToConfirm(planId: string): Promise<ConfirmedPlan | string
 
 type DRExecuteDialogProps = {
   plan: { id: string; name: string };
+  /** Names of the groups a rehearsal cannot run. Undefined when not known: the server then decides. */
+  rehearsalBlockers?: string[];
   onClose: () => void;
   onStarted: (executionId: string | null) => void;
 };
@@ -79,7 +82,7 @@ type DRExecuteDialogProps = {
  * failover or failback reads the plan again, shows it, and is confirmed by
  * typing its name. The server refuses it if the plan has changed since.
  */
-export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogProps) {
+export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStarted }: DRExecuteDialogProps) {
   const { t } = useTranslation('backup');
   const inputId = useId();
   const [executionType, setExecutionType] = useState<ExecutionType>('rehearsal');
@@ -89,6 +92,13 @@ export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogPro
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string>();
   const needsConfirm = executionType !== 'rehearsal';
+  const rehearsalBlocked = !needsConfirm && rehearsalBlockers.length > 0;
+  const rehearsalBlockedText = (groups: string[]) =>
+    [
+      t('dRDashboard.rehearsalBlocked'),
+      ...(groups.length > 0 ? [t('dRDashboard.rehearsalBlockedGroups', { groups: groups.join(', ') })] : []),
+      t('dRDashboard.rehearsalBlockedNext'),
+    ].join(' ');
 
   const askToConfirm = async () => {
     setReading(true);
@@ -114,7 +124,10 @@ export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogPro
             body: JSON.stringify({ executionType, ...(toConfirm && { updatedAt: toConfirm.updatedAt }) }),
           }),
         errorFallback: t('dRDashboard.executeErrorFallback'),
-        friendly: (code) => {
+        friendly: (code, _message, body) => {
+          if (code === 'rehearsal_not_supported') {
+            return rehearsalBlockedText(asList<string>((body as { groups?: unknown }).groups ?? []));
+          }
           const key = EXECUTE_ERROR_KEYS[code];
           if (key) return t(/* i18n-dynamic */ key);
           return /^[a-z]+(_[a-z]+)+$/.test(code) ? `${t('dRDashboard.executeErrorFallback')} (${code})` : undefined;
@@ -175,6 +188,16 @@ export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogPro
           ))}
         </div>
 
+        {rehearsalBlocked && (
+          <p
+            role="note"
+            data-testid="dr-rehearsal-blocked"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+          >
+            {rehearsalBlockedText(rehearsalBlockers)}
+          </p>
+        )}
+
         {refusal && (
           <p role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {refusal}
@@ -193,7 +216,7 @@ export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogPro
           <button
             type="button"
             onClick={() => void (needsConfirm ? askToConfirm() : start())}
-            disabled={starting || reading}
+            disabled={starting || reading || rehearsalBlocked}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {starting || reading

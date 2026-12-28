@@ -98,12 +98,12 @@ export function orgPolicies(orgId: string): string | null {
 }
 
 /**
- * Tickets on the site's devices (`/tickets#site=<id>`): the queue filtered by
- * each ticket's device's current site. Tickets with no device are not in it.
+ * Open tickets on the site's devices (`/tickets#site=<id>&queue=open`): the
+ * open queue, not the tab last used, filtered by each ticket's device's current site. Tickets with no device are not in it.
  */
 export function siteDeviceTickets(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
-  return `/tickets${ticketsQueueHash({ selection: null, siteId })}`;
+  return `/tickets${ticketsQueueHash({ selection: null, siteId, queue: 'open' })}`;
 }
 
 /**
@@ -116,7 +116,7 @@ export function orgTickets(orgId: string, scope: 'partner' | 'organization' | 's
   return scope === 'organization' ? '/tickets' : `/organizations/${orgId}#tickets`;
 }
 
-/** The open (active and acknowledged) alerts the site owns: `#status=active,acknowledged&site=<id>`. */
+/** The open (active and acknowledged) alerts the site owns: `#filters=<active or acknowledged>&site=<id>`. */
 export function siteAlerts(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], site: siteId })}`;
@@ -179,7 +179,7 @@ export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'a
   return `${recordPath(site.id)}${hash}`;
 }
 
-/** The site's open alerts of one severity (`#status=active,acknowledged&severity=<s>&site=<id>`). */
+/** The site's open alerts of one severity (`#filters=<open and of that severity>&site=<id>`). */
 export function siteAlertsBySeverity(siteId: string, severity: 'critical' | 'high'): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: [severity], site: siteId })}`;

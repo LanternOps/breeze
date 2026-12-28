@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChangeSiteModal, { type ChangeSiteSubject } from './ChangeSiteModal';
@@ -53,10 +54,10 @@ describe('ChangeSiteModal', () => {
 
     await waitFor(() => {
       // `fetchAllSites` (#6412) pages to exhaustion, so the request also
-      // carries explicit `page`/`limit` params and an (undefined) init arg.
+      // carries explicit `page`/`limit` params, pinned to that organization.
       expect(fetchWithAuthMock).toHaveBeenCalledWith(
         `/orgs/sites?organizationId=${device.orgId}&page=1&limit=100`,
-        undefined,
+        { orgIdOverride: device.orgId },
       );
     });
   });
@@ -117,6 +118,20 @@ describe('ChangeSiteModal', () => {
         body: JSON.stringify({ siteId: 'site-b', expectedSiteId: 'site-a' }),
       })
     );
+  });
+
+  it('stays open on Escape while its request is under way', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse({ data: [SITE_A, SITE_B] }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ChangeSiteModal device={device} isOpen onClose={onClose} onSaved={vi.fn()} />);
+    await user.selectOptions(await screen.findByLabelText(/new site/i), 'site-b');
+    await user.click(screen.getByRole('button', { name: /move device/i }));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('surfaces API error to the user and does not close', async () => {
@@ -197,7 +212,7 @@ describe('ChangeSiteModal — generalised subject + submit (network assets)', ()
     await waitFor(() => {
       expect(fetchWithAuthMock).toHaveBeenCalledWith(
         `/orgs/sites?organizationId=${subject.orgId}&page=1&limit=100`,
-        undefined,
+        { orgIdOverride: subject.orgId },
       );
     });
     expect(screen.getByText('Core switch')).toBeInTheDocument();

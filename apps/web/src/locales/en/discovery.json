@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Asset Info",
     "confirmUnlink": "Unlink this device?",
-    "detailsUnavailableDescription": "We couldn’t load this device’s record. It may have been removed or you may not have access to it.",
+    "detailsUnavailableDescription": "We couldn’t load this network asset. It may have been removed or you may not have access to it.",
     "detailsUnavailableTitle": "Details unavailable",
-    "deviceDetailsTitle": "Device details",
+    "deviceDetailsTitle": "Network asset details",
     "errors": {
       "generic": "An error occurred"
     },
@@ -17,13 +17,13 @@
       "tags": "Tags (comma-separated)"
     },
     "lastSeen": "Last seen {{time}}",
-    "loadingDetails": "Loading device details…",
+    "loadingDetails": "Loading network asset details…",
     "networkDetailsTitle": "Network Details",
     "noOpenPorts": "No open ports detected.",
-    "noSnmpData": "No SNMP data was collected — the device may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
+    "noSnmpData": "No SNMP data was collected — the asset may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
     "openPorts": "Open Ports",
     "proxy": {
-      "manageOnDevicePage": "Manage proxy access on the network device page",
+      "manageOnDevicePage": "Manage proxy access on the network asset page",
       "title": "Proxy Access"
     },
     "snmpDataTitle": "SNMP Data",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Same device as {{name}}",
     "peek": {
       "manageTitle": "Manage this asset",
-      "manageDescription": "Identity, monitoring, linking and removal all live on the device page.",
-      "openDevicePage": "Open device page",
+      "manageDescription": "Identity, monitoring, linking and removal all live on the page of the asset.",
+      "openDevicePage": "Open network asset",
       "settings": "Settings…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Last seen · {{source}} {{age}}",
@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Approve",
       "approveSelected": "Approve selected ({{count}})",
       "approving": "Approving...",
       "clearAll": "Clear all",
       "clearSelection": "Clear selection",
       "deselectAllVisible": "Deselect all visible",
-      "dismiss": "Dismiss",
       "dismissSelected": "Dismiss selected ({{count}})",
       "dismissing": "Dismissing...",
       "selectAllVisible": "Select all visible",
       "selectAllVisibleAssets": "Select all visible assets",
       "selectAsset": "Select asset {{asset}}",
-      "viewDetails": "View details",
-      "settings": "Settings…"
+      "viewDetails": "View details"
     },
     "columns": {
       "approval": "Approval",
@@ -76,22 +73,41 @@
       "lastSeen": "Last seen"
     },
     "description": "Review assets detected in your environment.",
+    "search": "Search name, IP or MAC address",
     "empty": "No assets discovered yet.",
     "emptyFiltered": "No assets match the current filters.",
     "errors": {
       "approve": "Failed to approve asset",
       "bulkApprove": "Failed to approve selected assets",
+      "bulkApproveUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were approved. The list is being read again: check it before you try again.",
       "bulkDismiss": "Failed to dismiss selected assets",
+      "bulkDismissUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were dismissed. The list is being read again: check it before you try again.",
       "dismiss": "Failed to dismiss asset",
       "fetch": "Failed to fetch discovered assets",
       "generic": "An error occurred"
     },
     "filters": {
       "profile": "Profile",
-      "subnet": "Subnet"
+      "subnet": "Subnet",
+      "noAddress": "No address",
+      "otherSubnets": "Other subnets"
     },
     "loading": "Loading discovered assets...",
     "monitored": "Monitored",
+    "neverSeen": "No sighting recorded",
+    "tooManySelected": "At most {{limit}} assets can be changed at once. {{count}} are selected.",
+    "toasts": {
+      "approved": "{{count}} assets approved",
+      "approved_one": "{{count}} asset approved",
+      "approved_other": "{{count}} assets approved",
+      "approvedSome": "{{changed}} of {{total}} assets approved. The others were not changed.",
+      "approvedUncounted": "The selected assets were approved",
+      "dismissed": "{{count}} assets dismissed",
+      "dismissed_one": "{{count}} asset dismissed",
+      "dismissed_other": "{{count}} assets dismissed",
+      "dismissedSome": "{{changed}} of {{total}} assets dismissed. The others were not changed.",
+      "dismissedUncounted": "The selected assets were dismissed"
+    },
     "title": "Discovered Assets",
     "tryAgain": "Try again",
     "agentInstalled": "Agent"
@@ -100,6 +116,7 @@
     "actions": {
       "assets": "Assets",
       "cancelJob": "Cancel job",
+      "cancelScanOf": "Cancel the scan of {{name}}",
       "clearAll": "Clear all",
       "clearFilter": "Clear filter",
       "viewDiscoveredAssets": "View discovered assets"
@@ -114,11 +131,19 @@
       "scheduled": "Scheduled",
       "started": "Started"
     },
+    "confirmCancel": {
+      "title": "Cancel this scan?",
+      "message": "The scan of \"{{name}}\" is marked as cancelled, and results that have not arrived yet are not saved. An agent that is already scanning may still finish on its own. Assets that were already found stay.",
+      "confirm": "Cancel scan",
+      "keep": "Keep scanning"
+    },
     "description": "Track running and scheduled scans.",
     "empty": "No discovery jobs yet.",
     "emptyForProfile": "No jobs for this profile yet.",
+    "emptyFiltered": "No jobs match the current filters.",
+    "subnetUnknown": "The profiles could not be loaded, so the jobs of this subnet are not known.",
     "errors": {
-      "cancel": "Failed to cancel job",
+      "cancelNamed": "The scan of \"{{name}}\" could not be cancelled",
       "fetch": "Failed to fetch discovery jobs",
       "generic": "An error occurred"
     },
@@ -127,6 +152,9 @@
       "subnet": "Subnet"
     },
     "loading": "Loading discovery jobs...",
+    "toasts": {
+      "cancelled": "Scan of \"{{name}}\" cancelled"
+    },
     "status": {
       "scheduled": "Scheduled",
       "running": "Running",
@@ -137,7 +165,8 @@
     },
     "title": "Discovery Jobs",
     "tryAgain": "Try again",
-    "unknownProfile": "Unknown profile"
+    "unknownProfile": "Unknown profile",
+    "profileNameUnavailable": "Profile name not available"
   },
   "discoveryPage": {
     "actions": {
@@ -155,12 +184,13 @@
       "loadProfileDetails": "Failed to load profile details",
       "loadProfileDetailsHttp": "Failed to load profile details (HTTP {{status}})",
       "profileDeletedRefresh": "This profile may have been deleted. Please refresh the page.",
-      "profileDetailsUnavailable": "Profile detail endpoint unavailable. SNMP credentials may not be loaded.",
       "runProfile": "Failed to run discovery profile \"{{name}}\"",
       "saveProfile": "Failed to save profile",
       "selectSite": "Please select a site for this discovery profile.",
       "snmpAuthPassphrase": "SNMPv3 auth passphrase is required.",
-      "snmpUsername": "SNMPv3 username is required."
+      "snmpUsername": "SNMPv3 username is required.",
+      "profileChanged": "Someone else changed this profile, so your changes were not saved. The form now shows what is stored: make your changes again.",
+      "profileChangedUnread": "Someone else changed this profile, so your changes were not saved. The profile could not be read again: close this form and open it again."
     },
     "modal": {
       "closeAria": "Close profile settings modal",
@@ -169,15 +199,16 @@
       "description": "Configure network scope, scan methods, and scheduling settings.",
       "editTitle": "Edit Discovery Profile",
       "newTitle": "New Discovery Profile",
+      "unsaved": {
+        "title": "Discard unsaved changes?",
+        "message": "The changes to the discovery profile \"{{name}}\" are not saved. Closing the form discards them.",
+        "messageNew": "The new discovery profile is not saved. Closing the form discards it.",
+        "discard": "Discard changes",
+        "keep": "Keep editing",
+        "leave": "The changes to the discovery profile are not saved. Leave the page?"
+      },
       "updateProfile": "Update Profile",
       "updating": "Updating..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d ago",
-      "hoursAgo": "{{count}}h ago",
-      "justNow": "just now",
-      "minutesAgo": "{{count}}m ago",
-      "monthsAgo": "{{count}}mo ago"
     },
     "schedule": {
       "cron": "Cron schedule",
@@ -205,8 +236,8 @@
       "profileUpdated": "Discovery profile \"{{name}}\" updated",
       "profileDeleted": "Discovery profile \"{{name}}\" deleted",
       "profileMoved": "Profile moved to {{site}}.",
-      "assetsMoved_one": "{{count}} network device moved",
-      "assetsMoved_other": "{{count}} network devices moved",
+      "assetsMoved_one": "{{count}} network asset moved",
+      "assetsMoved_other": "{{count}} network assets moved",
       "agentLinksRemoved_one": "{{count}} agent link removed",
       "agentLinksRemoved_other": "{{count}} agent links removed",
       "monitorsReattached_one": "{{count}} monitor re-attached",
@@ -230,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Changed devices",
-      "alertOnDisappeared": "Disappeared devices",
-      "alertOnNew": "New devices",
-      "description": "Alert when new or changed devices are detected on this subnet.",
+      "alertOnChanged": "Changed assets",
+      "alertOnDisappeared": "Disappeared assets",
+      "alertOnNew": "New assets",
+      "description": "Alert when new or changed assets are detected on this subnet.",
       "enable": "Enable network alerting",
       "title": "Network Alerting"
     },
@@ -242,7 +273,9 @@
       "hourly": "Hourly",
       "interval": "Custom interval",
       "monthly": "Monthly",
-      "weekly": "Weekly"
+      "weekly": "Weekly",
+      "manual": "Manual (only when started by hand)",
+      "stored": "Keep: {{schedule}}"
     },
     "days": {
       "monday": "Monday",
@@ -294,20 +327,27 @@
     },
     "schedule": {
       "description": "Set when discovery jobs should run.",
-      "title": "Schedule"
+      "title": "Schedule",
+      "manualHelp": "This profile has no schedule. It scans only when someone starts it.",
+      "storedHelp": "The stored schedule is {{schedule}}. This form has no fields for it. It stays as it is unless you choose another cadence."
     },
     "snmp": {
       "description": "Credentials used for SNMP discovery probes.",
-      "title": "SNMP Settings"
+      "title": "SNMP Settings",
+      "reentry": "This profile will scan addresses it did not scan before. Enter its stored SNMP secrets again, or remove them, before you save.",
+      "reentryElsewhere": "This profile will scan addresses it did not scan before, so its stored SNMP secrets must be entered again. This form has no field for some of them: change the subnets or the site through the API, together with the secrets."
     },
     "subnetsHelp": "Enter CIDR ranges separated by commas or new lines.",
     "validation": {
       "invalidCidr": "\"{{value}}\": not a valid CIDR range or IP address",
       "nameRequired": "Enter a profile name.",
+      "timeRequired": "Enter a start time.",
       "octet": "\"{{value}}\": octet value exceeds 255",
       "prefix": "\"{{value}}\": prefix length must be 0–32",
       "subnetRequired": "At least one subnet or IP address is required.",
-      "subnetTooLarge": "\"{{value}}\": subnet is too large. The agent skips subnets over {{limit}} addresses (larger than a /16); split it into smaller ranges"
+      "subnetTooLarge": "\"{{value}}\": subnet is too large. The agent skips subnets over {{limit}} addresses (larger than a /16); split it into smaller ranges",
+      "communityRequired": "Without a community, these settings collect no SNMP data. Enter one (many devices use \"public\"), or switch the SNMP method off.",
+      "dayOfMonthRequired": "Enter a day from 1 to 28."
     },
     "actions": {
       "saveProfile": "Save Profile"
@@ -319,17 +359,47 @@
       "portScan": "TCP Port Scan"
     },
     "siteMove": {
-      "notice": "This profile will scan from the new site from now on. Devices it already discovered stay in the current site unless you move them.",
-      "moveAssets_one": "Also move the {{count}} network device this profile discovered to the new site",
-      "moveAssets_other": "Also move the {{count}} network devices this profile discovered to the new site",
-      "moveAssetsUnknown": "Also move the network devices this profile discovered to the new site"
+      "notice": "This profile will scan from the new site from now on. Network assets it already discovered stay in the current site unless you move them.",
+      "moveAssets_one": "Also move the {{count}} network asset this profile discovered to the new site",
+      "moveAssets_other": "Also move the {{count}} network assets this profile discovered to the new site",
+      "moveAssetsUnknown": "Also move the network assets this profile discovered to the new site"
     },
     "scanAgentHelp": {
       "automatic": "An online agent in this site with an address in one of the subnets is preferred.",
       "pinned": "Scans run only from this agent. If it is offline, the scan fails instead of using another agent.",
       "loadError": "Could not load this site's agents. Automatic selection is still available."
     },
-    "subnetTopologyNote": "Subnets here also identify this site's networks on the topology map."
+    "subnetTopologyNote": "Subnets here also identify this site's networks on the topology map.",
+    "secret": {
+      "stored": "Stored",
+      "communitiesStored_one": "{{count}} stored",
+      "communitiesStored_other": "{{count}} stored",
+      "replace": "Replace",
+      "remove": "Remove",
+      "keep": "Keep what is stored",
+      "willBeRemoved": "What is stored will be removed when you save.",
+      "onePerLine": "One per line. Each scan tries them in this order.",
+      "communitiesWithV3": "The scan still tries these communities after the SNMPv3 login. Remove them if it should use SNMPv3 only.",
+      "empty": "Enter a new value, or choose \"Keep what is stored\".",
+      "keepAsWell": "Keep them as well"
+    },
+    "kept": {
+      "title": "Settings this form does not show",
+      "help": "This profile also has these settings. They stay as they are when you save.",
+      "paused": "Paused: the schedule does not run",
+      "description": "Description",
+      "methods": "Other discovery methods: {{methods}}",
+      "excludeIps": "Excluded addresses: {{addresses}}",
+      "portRanges": "Port ranges",
+      "network": "Limited to one learned network",
+      "deepScan": "Deep scan",
+      "identifyOs": "Operating system detection",
+      "resolveHostnames": "Hostname lookup",
+      "timeout": "Scan time limit",
+      "concurrency": "Number of addresses scanned at once",
+      "severalLogins": "Several SNMP logins, tried one after the other",
+      "loginFields": "Other fields of the SNMP login: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -339,6 +409,7 @@
       "runProfile": "Run {{name}}",
       "running": "Running...",
       "runningProfile": "Running {{name}}",
+      "showAll": "Show all profiles",
       "viewJobs": "View jobs"
     },
     "columns": {
@@ -351,10 +422,13 @@
     "configuredCount_one": "{{count}} profile configured",
     "configuredCount_other": "{{count}} profiles configured",
     "empty": "No discovery profiles yet. Create your first profile to start scanning.",
+    "emptySite": "This site has no discovery profile. Remove the site filter to see the profiles of the other sites.",
     "lastRun": "Last run {{time}}",
     "loading": "Loading discovery profiles...",
     "nextRun": "Next: {{time}}",
     "notRunYet": "Not run yet",
+    "onlyProfile": "Only the profile {{name}} is shown.",
+    "profileNotListed": "The profile you opened is not in this list. It may have been deleted, or it belongs to another site.",
     "scheduleHint": "Schedules run automatically or on demand",
     "status": {
       "active": "Active",
@@ -375,10 +449,10 @@
       "viewChanges": "View changes"
     },
     "alertLabels": {
-      "changed": "Device changed",
-      "disappeared": "Device disappeared",
-      "newDevice": "New device",
-      "rogue": "Rogue device"
+      "changed": "Asset changed",
+      "disappeared": "Asset disappeared",
+      "newDevice": "New asset",
+      "rogue": "Rogue asset"
     },
     "alertNames": {
       "changed": "changed",
@@ -388,7 +462,7 @@
     },
     "alertsSummary": "Alerts: {{alerts}}",
     "columns": {
-      "knownDevices": "Known devices",
+      "knownDevices": "Known assets",
       "lastScan": "Last scan",
       "schedule": "Schedule",
       "subnet": "Subnet"
@@ -403,6 +477,7 @@
       "create": "Failed to create baseline",
       "delete": "Failed to delete baseline",
       "load": "Failed to load network baselines",
+      "loadMore": "The next baselines could not be loaded",
       "run": "Failed to trigger baseline scan",
       "save": "Failed to save baseline",
       "update": "Failed to update baseline"
@@ -430,12 +505,14 @@
       "updated": "Baseline settings updated."
     },
     "next": "Next: {{time}}",
+    "shownOf": "{{shown}} of {{total}} baselines shown",
+    "shownMore": "{{shown}} baselines shown, there are more",
     "options": {
       "selectSite": "Select site"
     },
     "paused": "Paused",
     "scheduleBlocked": "Recurring scan paused: re-approval required",
-    "permissionManage": "Mutating actions are disabled after permission check failure. Requires `devices:write`.",
+    "permissionManage": "The server refused the last change, so creating, editing, running and deleting baselines is switched off here. Your role may not be allowed to change devices.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -459,6 +536,7 @@
       "linking": "Linking..."
     },
     "alreadyAcknowledged": "This event is already acknowledged.",
+    "alertRaised": "An alert was raised",
     "currentState": "Current State",
     "errors": {
       "acknowledge": "Failed to acknowledge event",
@@ -468,24 +546,39 @@
     "eventDetailsTitle": "Event Details",
     "fields": {
       "acknowledgedAt": "Acknowledged At",
-      "alertId": "Alert ID",
+      "alert": "Alert",
       "assetType": "Asset Type",
       "linkedDevice": "Linked Device",
       "subnet": "Subnet"
     },
     "linkManagedDeviceTitle": "Link Managed Device",
     "noNotes": "No notes recorded.",
+    "noStates": "Nothing was recorded about this asset before or after the change.",
     "notLinked": "Not linked",
     "notesTitle": "Notes",
     "options": {
       "selectDevice": "Select device"
     },
-    "permissionAcknowledge": "Hidden after permission check failure. Requires `alerts:acknowledge`.",
-    "permissionLinkDevice": "Hidden after permission check failure. Requires `devices:write`.",
+    "openAlert": "Open alert",
     "placeholders": {
       "ackNotes": "Optional acknowledgement notes"
     },
     "previousState": "Previous State",
+    "stateColumns": {
+      "field": "Field"
+    },
+    "stateFields": {
+      "approvalStatus": "Approval",
+      "hostname": "Hostname",
+      "ipAddress": "IP address",
+      "isOnline": "Seen by the scan",
+      "lastSeen": "Last seen",
+      "macAddress": "MAC address",
+      "manufacturer": "Manufacturer",
+      "openPorts": "Open ports"
+    },
+    "stateNotRecorded": "Not recorded",
+    "statesTitle": "What changed",
     "status": {
       "acknowledged": "Acknowledged",
       "unacknowledged": "Unacknowledged"
@@ -495,12 +588,17 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Ack",
+      "allBaselines": "Show all changes",
       "acknowledgeSelected": "Acknowledge Selected",
       "acknowledging": "Acknowledging...",
       "details": "Details",
       "goToProfiles": "Go to Profiles",
       "link": "Link",
-      "resetFilters": "Reset filters"
+      "resetFilters": "Reset filters",
+      "clearFilters": "Clear filters",
+      "loadMore": "Load more",
+      "loadingMore": "Loading more...",
+      "showAcknowledged": "Show acknowledged too"
     },
     "columns": {
       "detected": "Detected",
@@ -513,10 +611,11 @@
       "enableAlerting": "Enable Alerting",
       "filtered": "No change events match the selected filters.",
       "noEventsTitle": "No change events recorded yet.",
-      "noProfilesDescription": "Network change events are created by discovery profiles. Create a profile and enable Alerting to record new, changed, or disappeared devices.",
+      "noProfilesDescription": "Network change events are created by discovery profiles. Create a profile and enable Alerting to record new, changed, or disappeared assets.",
       "noProfilesTitle": "Set up a network discovery profile to start tracking changes.",
       "profileAlertingDisabled": "Discovery scans on “{{profile}}” won’t record changes until Alerting is enabled on that profile.",
-      "enableAlertingSuffix": "in the profile’s settings (Profiles tab) to start tracking network changes."
+      "enableAlertingSuffix": "in the profile’s settings (Profiles tab) to start tracking network changes.",
+      "noneUnacknowledged": "No unacknowledged change events."
     },
     "errors": {
       "acknowledgeEvent": "Failed to acknowledge event",
@@ -525,7 +624,8 @@
       "loadChanges": "Failed to load network changes",
       "loadDevices": "Failed to load devices",
       "loadMetadata": "Failed to load network metadata",
-      "loadProfileFilters": "Failed to load profile filters"
+      "loadProfileFilters": "Failed to load profile filters",
+      "loadMore": "The next events could not be loaded"
     },
     "eventsLoaded": "{{count}} events loaded",
     "fields": {
@@ -542,13 +642,15 @@
     },
     "noMac": "No MAC",
     "notLinked": "Not linked",
+    "onlyBaseline": "Only changes of the baseline {{subnet}} are shown.",
+    "onlyOneBaseline": "Only changes of one baseline are shown.",
     "options": {
       "allProfiles": "All profiles",
       "allSites": "All sites",
       "allTypes": "All types"
     },
-    "permissionAcknowledge": "Acknowledge actions disabled after permission check failure. Requires `alerts:acknowledge`.",
-    "permissionLink": "Device linking disabled after permission check failure. Requires `devices:write`.",
+    "permissionAcknowledge": "The server refused the last acknowledgement, so acknowledging is switched off here. Your role may not be allowed to acknowledge alerts.",
+    "permissionLink": "The server refused to link the device, so linking is switched off here. Your role may not be allowed to change devices.",
     "placeholders": {
       "bulkNotes": "Optional bulk acknowledgement notes"
     },
@@ -558,13 +660,15 @@
       "unacknowledged": "Unacknowledged"
     },
     "title": "Network Changes",
-    "unknownHost": "Unknown host"
+    "unknownHost": "Unknown host",
+    "eventsLoadedOf": "{{shown}} of {{total}} events loaded",
+    "eventsLoadedMore": "{{shown}} events loaded, there are more"
   },
   "networkEvents": {
     "type": {
       "device_changed": "Changed",
       "device_disappeared": "Disappeared",
-      "new_device": "New device",
+      "new_device": "New asset",
       "rogue_device": "Rogue"
     }
   },
@@ -655,7 +759,7 @@
     "pickAgentHint": "Pick an agent on the same network as {{ip}}.",
     "scheme": "Protocol",
     "allowSelfSignedHint": "Skips certificate verification for this session only.",
-    "throughAgentHelp": "Traffic to this device is relayed through the selected Breeze agent, which must be on the same network."
+    "throughAgentHelp": "Traffic to this asset is relayed through the selected Breeze agent, which must be on the same network."
   },
   "assetTypes": {
     "workstation": "Workstation",

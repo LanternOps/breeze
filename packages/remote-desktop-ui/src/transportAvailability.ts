@@ -8,20 +8,12 @@
  * DOM — same shape as `autoHandoff.ts`.
  */
 
-/**
- * Shown when this WebView cannot do WebRTC at all. Unlike the login-window
- * case, this never resolves while the app is running — no amount of waiting or
- * logging in on the remote machine changes it.
- */
-export const WEBRTC_UNSUPPORTED_HINT =
-  "WebRTC unavailable: this system's WebView has no WebRTC support";
-
-export const WEBRTC_LOGIN_WINDOW_HINT = 'WebRTC unavailable: device is at login window';
+import type { PlainStringKey } from './strings/types';
 
 /**
  * Why a switch to WebRTC is unavailable, or `null` when it can be offered.
  *
- * The returned string doubles as the control's tooltip, so a disabled option
+ * The returned text key doubles as the control's tooltip, so a disabled option
  * always carries its reason rather than being inertly greyed out.
  */
 export function webrtcSwitchUnavailableReason(params: {
@@ -33,11 +25,12 @@ export function webrtcSwitchUnavailableReason(params: {
   webrtcSupported: boolean;
   /** Remote macOS session state, when known. */
   desktopState: string | null | undefined;
-}): string | null {
-  // Ordered deliberately: the WebView gap is permanent, so it is the more
-  // useful thing to report when both apply.
-  if (!params.webrtcSupported) return WEBRTC_UNSUPPORTED_HINT;
-  if (params.desktopState === 'loginwindow') return WEBRTC_LOGIN_WINDOW_HINT;
+}): PlainStringKey | null {
+  // Ordered deliberately: the WebView gap is permanent (no amount of waiting or
+  // logging in on the remote machine changes it), so it is the more useful
+  // thing to report when both apply.
+  if (!params.webrtcSupported) return 'webrtcUnsupportedHint';
+  if (params.desktopState === 'loginwindow') return 'webrtcLoginWindowHint';
   return null;
 }
 

@@ -269,6 +269,7 @@ vi.mock('./workerObservability', () => ({
 const captureExceptionMock = vi.fn();
 vi.mock('../services/sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
+  captureMessage: vi.fn(),
 }));
 
 import {
@@ -287,6 +288,7 @@ import {
 import { seriesChildGate } from '../services/reportSeries/reconcile';
 import { persistedSiteScopeValues } from '../services/siteScope';
 import { getEmailService } from '../services/email';
+import { ReportTooManyRowsError } from '../services/reportErrors';
 
 const REPORT_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID = '22222222-2222-2222-2222-222222222222';
@@ -711,6 +713,42 @@ describe('findDueReports', () => {
     selectMock.mockReturnValueOnce(selectChain([{ count: 0 }]));
 
     expect(await findDueReports(now)).toEqual([]);
+  });
+
+  describe('a stored schedule that is not of the shape the builder writes', () => {
+    const NOW = new Date('2026-07-01T15:00:00Z'); // a Wednesday
+    const row = (id: string, over: Record<string, unknown> = {}) => ({
+      id, schedule: 'weekly', lastGeneratedAt: null, createdAt: new Date('2026-06-01T12:00:00Z'),
+      config: { schedule: { time: '09:00', day: 'monday' } }, orgSettings: {}, partnerTimezone: 'UTC', partnerSettings: {}, ...over,
+    });
+    const scan = (rows: unknown[]) => {
+      selectMock.mockReturnValueOnce(selectChain(rows)).mockReturnValueOnce(selectChain([{ count: 0 }]));
+      return findDueReports(NOW);
+    };
+
+    it.each([
+      [{ time: '09:00', day: 1 }], [{ time: 900, day: 'monday' }], [{ time: null, day: null }], [{ time: '09:00', day: ['monday'] }],
+      [[]], ['weekly'], [null],
+    ])('%j is due at the defaults: monday, 09:00', async (schedule) => {
+      expect(await scan([row('report-a', { config: { schedule } })])).toEqual([
+        { id: 'report-a', occurrenceKey: 202606290900, lastGeneratedAt: null },
+      ]);
+    });
+
+    it('a report that cannot be evaluated is skipped and named once a day', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // Every schedule value has a default, so this takes a date JavaScript cannot hold.
+      const rows = [row('report-a'), row('report-b', { createdAt: new Date(Number.NaN) }), row('report-c')];
+      try {
+        expect((await scan(rows)).map((due) => due.id)).toEqual(['report-a', 'report-c']);
+        await scan(rows);
+        expect(error.mock.calls).toEqual([[
+          '[Schedules] report report-b: the stored schedule cannot be evaluated (malformed_schedule); it does not run until it is corrected',
+        ]]);
+      } finally {
+        error.mockRestore();
+      }
+    });
   });
 
   it('observes legacy/null schedules skipped by the complete-scope polling gate', async () => {
@@ -2001,6 +2039,31 @@ describe('scheduled report failure handling', () => {
     // The run row keeps the raw message for operators; the customer-facing
     // email must not carry it (it can hold Zod/PG internals).
     expect(mail.html).not.toContain('boom');
+  });
+
+  // #14914: a deterministic refusal. The reason is safe to show, and a retry
+  // could only write the same failed row again.
+  it('a report with too many rows fails once, with its reason in the run and in the email', async () => {
+    const failed = updateChain();
+    selectMock.mockReturnValueOnce(selectChain([{ ...report, type: 'software_inventory' }]));
+    insertMock.mockReturnValueOnce(insertChain([{ id: RUN_ID }]));
+    const stamp = updateChain();
+    updateMock.mockReturnValueOnce(stamp).mockReturnValueOnce(failed);
+    generateReportMock.mockRejectedValueOnce(new ReportTooManyRowsError(300_000));
+
+    // First attempt of several, and it resolves: BullMQ does not retry it.
+    await processRunScheduledReport(
+      { type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 },
+      { finalAttempt: false },
+    );
+
+    const reason = 'too many rows: narrow it with a device group';
+    expect(failed.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', errorMessage: expect.stringContaining(reason) }));
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect((sendEmailMock.mock.calls[0]![0] as { html: string }).html).toContain(reason);
+    // The occurrence is stamped, so the next one is due as usual; nothing pauses the schedule.
+    expect(stamp.set).toHaveBeenCalledWith(expect.objectContaining({ lastGeneratedAt: expect.any(Date) }));
+    expect(updateMock).toHaveBeenCalledTimes(2);
   });
 
   it('stays quiet on a non-final attempt so a retry can still succeed', async () => {

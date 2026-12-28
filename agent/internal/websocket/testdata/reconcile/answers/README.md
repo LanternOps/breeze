@@ -2,7 +2,8 @@
 
 One file per row of the answer table (command reconcile spec, §5.2) and per rule of §4.3, written
 from the spec. The simulator's store model (`agent/tools/agentsim/sim/cmdstore_model.go`)
-is held to them, and the agent's answerer will be when it lands (plan wave W3c).
+is held to them, and so are the agent's own store, answerer and intake
+(`agent/internal/heartbeat/reconcile_cases_test.go`).
 
 | Field | Meaning |
 |---|---|

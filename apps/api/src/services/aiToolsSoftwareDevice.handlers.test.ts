@@ -468,6 +468,13 @@ describe('manage_custom_fields', () => {
     expect(JSON.stringify(auditRow)).not.toMatch(/SECRET-VALUE/);
   });
 
+  it('set_values checks the new values against the stored ones', async () => {
+    h.verify.mockResolvedValue(device({ customFields: { asset_tag: 'OLD' } }));
+    h.validateMap.mockResolvedValue({ ok: false, rejected: [] });
+    await run('manage_custom_fields', { action: 'set_values', deviceId: DEV, values: { asset_tag: 'OLD' } });
+    expect(h.validateMap.mock.lastCall?.slice(2)).toEqual([{ asset_tag: 'OLD' }, { asset_tag: 'OLD' }]);
+  });
+
   it('set_values with invalid values writes nothing', async () => {
     h.verify.mockResolvedValue(device());
     h.validateMap.mockResolvedValue({ ok: false, rejected: [{ key: 'license_key', reason: 'unknown field' }] });

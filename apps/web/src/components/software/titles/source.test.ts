@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { createSoftwareTitleSource } from './source';
+import { filterForPolicyStatuses } from './titleFilterQuery';
 import { titleKeyFromRowId, titleRowId } from './types';
 import type { ListQueryState } from '../../shared/list/types';
 
@@ -28,6 +29,27 @@ function urlOf(call = 0): URLSearchParams {
 beforeEach(() => {
   fetchMock.mockReset();
   plainFetch.impl = null;
+});
+
+describe('software title source: the filters it takes', () => {
+  const supports = createSoftwareTitleSource({ orgId: 'o1', siteId: null }).supports!;
+  const status = (value: unknown, operator = 'in') => ({ field: 'policyStatus', operator, value });
+  const ok_ = (operator: 'AND' | 'OR', ...conditions: unknown[]) => supports({ operator, conditions } as never).ok;
+
+  it('takes what the status chips write', () => {
+    expect(supports(filterForPolicyStatuses(['blocked', 'audit'])!).ok).toBe(true);
+    expect(ok_('OR', status(['blocked']), status(['audit']))).toBe(true);
+  });
+
+  it('refuses everything it would leave out of the request', () => {
+    expect(ok_('AND', status('blocked', 'equals'))).toBe(false);
+    expect(ok_('AND', status(['blocked'], 'notIn'))).toBe(false);
+    expect(ok_('AND', status(['blocked', 'bogus']))).toBe(false);
+    expect(ok_('AND', status([]))).toBe(false);
+    expect(ok_('AND', status(['blocked']), status(['audit']))).toBe(false);
+    expect(ok_('AND', status(['blocked']), { field: 'name', operator: 'contains', value: 'x' })).toBe(false);
+    expect(ok_('AND', { operator: 'AND', conditions: [status(['blocked'])] })).toBe(false);
+  });
 });
 
 describe('software title source', () => {
@@ -116,6 +138,20 @@ describe('software title source', () => {
     const controller = new AbortController();
     await src.load(src.toServerQuery(state()), controller.signal);
     expect(fetchMock.mock.calls[0]![1]).toEqual({ signal: controller.signal });
+  });
+
+  it.each([
+    ['no data', {}],
+    ['data that is not a list', { data: { rows: [] }, pagination: { total: 0 } }],
+    ['data null', { data: null }],
+    ['an empty answer', null],
+  ])('a 200 with %s rejects with the failed text', async (_name, body) => {
+    fetchMock.mockResolvedValue(ok(body));
+    const src = createSoftwareTitleSource({ orgId: null, siteId: null });
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'network',
+      message: 'Failed to load software inventory',
+    });
   });
 
   it('returns rows and the total', async () => {

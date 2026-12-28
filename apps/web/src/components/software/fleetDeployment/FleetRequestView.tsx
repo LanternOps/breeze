@@ -9,7 +9,8 @@ import { statusConfig } from '../DeploymentList';
 export interface FleetRequestViewProps {
   requestId: string;
   onBack: () => void;
-  onSelectDeployment?: (id: string) => void;
+  /** The deployment with its organization: the server reads a deployment in one organization. */
+  onSelectDeployment?: (id: string, orgId: string) => void;
 }
 
 type LoadState =
@@ -94,7 +95,7 @@ export default function FleetRequestView({ requestId, onBack, onSelectDeployment
                       type="button"
                       data-testid={`fleet-request-deployment-${deployment.id}`}
                       disabled={!onSelectDeployment}
-                      onClick={() => onSelectDeployment?.(deployment.id)}
+                      onClick={() => onSelectDeployment?.(deployment.id, org.orgId)}
                       className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-muted/40 disabled:cursor-default disabled:hover:bg-transparent"
                     >
                       <span className="font-medium">{deployment.name ?? deployment.id}</span>

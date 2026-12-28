@@ -9,11 +9,10 @@
 // Headers are the stable English COLUMN_LABELS (the Column chooser's labels),
 // not the translated table headers, so a file diffs and scripts the same in
 // every locale.
-import { deviceListExportHeader } from '@breeze/shared';
+import { deviceListExportHeader, deviceRoleLabel } from '@breeze/shared';
 import { toCsv } from '../../lib/csvExport';
 import { dropdownChoiceLabel } from '../../lib/customFieldChoice';
 import { isDateOnly } from '../../lib/dateOnly';
-import { getDeviceRoleLabel } from '../../lib/deviceRoles';
 import { getVpnProviderLabel, vpnList } from '../../lib/vpnProviders';
 import type { DeviceAttention } from './deviceAttentionCounts';
 import { ATTENTION_SEVERITIES } from './deviceAttentionCounts';
@@ -90,14 +89,14 @@ function columnCell(id: ColumnId, d: Device, input: DevicesCsvInput): Cell {
   switch (id) {
     case 'hostname': return d.displayName || d.hostname;
     case 'class': return cls === 'manual' ? 'Manual' : cls === 'network' ? 'Network' : 'Agent';
-    case 'type': return cls === 'agent' ? '' : getDeviceRoleLabel(d.assetType ?? 'unknown');
+    case 'type': return cls === 'agent' ? '' : deviceRoleLabel(d.assetType ?? 'unknown');
     case 'organization': return d.orgName;
     case 'site': return d.siteName;
     case 'os': return OS_LABELS[d.os] ?? '';
     case 'osVersion': return formatDeviceOsVersion(d.os, d.osVersion);
     case 'osBuild': return d.osBuild;
     case 'architecture': return d.architecture;
-    case 'role': return cls === 'agent' ? getDeviceRoleLabel(d.deviceRole ?? 'unknown') : '';
+    case 'role': return cls === 'agent' ? deviceRoleLabel(d.deviceRole ?? 'unknown') : '';
     case 'isHeadless': return typeof d.isHeadless === 'boolean' ? (d.isHeadless ? 'Yes' : 'No') : '';
     case 'status': return input.statusLabel(d);
     case 'attention': return isAgent(d) ? formatAttentionForCsv(input.attention?.get(d.id)) : '';

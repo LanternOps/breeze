@@ -16,7 +16,8 @@ vi.mock('../../services/ticketMailbox/graphMailClient', async (importActual) => 
 }));
 vi.mock('../../services/ticketMailbox/mailboxToken', () => ({ getMailboxToken: vi.fn(async () => 'tok') }));
 const enqueue = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
-vi.mock('../../services/inboundEmailQueue', () => ({ enqueueInboundEmail: enqueue }));
+vi.mock('../../services/inboundEmail/intake', () => ({ acceptInboundEmail: enqueue }));
+vi.mock('../../services/inboundEmail/intakeRun', () => ({ runInboundIntakePass: vi.fn(async () => {}) }));
 
 import { eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';

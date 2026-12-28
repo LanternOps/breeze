@@ -11,6 +11,9 @@ import type { BlockLocalInputState } from '../blockLocalInput';
 import type { ViewScaling } from '../displayScaling';
 import type { KeyboardMode, KeyboardModeSupport } from '../keyboardMode';
 import { KeyboardModeControl } from './KeyboardModeControl';
+import { formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
+import { useViewerStrings } from '../strings/StringsContext';
+import { useFullscreen, type Fullscreen } from '../fullscreen';
 
 const VIEWER_OS = detectViewerOs(typeof navigator === 'undefined' ? '' : navigator.userAgent);
 
@@ -23,6 +26,7 @@ interface MonitorInfo {
 }
 
 interface Props {
+  fullscreen: Fullscreen;
   status: 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'error';
   hostname: string;
   connectedAt: Date | null;
@@ -62,6 +66,8 @@ interface Props {
   onToggleAudio: () => void;
   onSendKeys: (key: string, modifiers: string[]) => void;
   onSendSAS: () => void;
+  /** Ctrl+Alt+Del went out a moment ago, and nothing said that it did not work. */
+  sasSent?: boolean;
   onLockWorkstation: () => void;
   onPasteAsKeystrokes: () => void;
   onCancelPaste: () => void;
@@ -81,13 +87,10 @@ interface Props {
   desktopState?: { state: 'loginwindow' | 'user_session' | null; username: string | null };
   /** Called when the user clicks a transport option in the dropdown or Switch pill. */
   onSwitchTransport?: (target: 'webrtc' | 'vnc') => void;
+  /** Whether the host allows switching to VNC; without it there is nothing to switch to. */
+  vncSwitchAllowed?: boolean;
   /** Capabilities of the active transport session; null = no session yet. */
   capabilities?: TransportCapabilities | null;
-  /**
-   * The server previews the multi-display picker (`remote_multi_monitor` in the connect exchange's
-   * `previewFeatures`). Absent (an older API) means hidden.
-   */
-  multiMonitorAvailable?: boolean;
   /** Clipboard status chip and its explicit actions (clipboard v2, C4). */
   clipboardChip?: {
     input: ClipboardChipInput;
@@ -113,45 +116,47 @@ interface Props {
   /** Screenshot of the current frame, kept on this machine. */
   onCopyScreenshot?: () => void;
   onSaveScreenshot?: () => void;
+  /** Gives the keyboard focus back to the remote screen. Called after a mouse click that leaves no menu open. */
+  onReturnFocus?: () => void;
 }
 
 interface KeyCombo {
-  label: string;
+  label: PlainStringKey;
   key: string;
   modifiers: string[];
-  description: string;
+  description: PlainStringKey;
   action?: 'sas' | 'lock';
 }
 
 const WINDOWS_KEY_COMBOS: KeyCombo[] = [
-  { label: 'Ctrl+Alt+Del',    key: 'delete', modifiers: ['ctrl', 'alt'],  description: 'Security screen', action: 'sas' },
-  { label: 'Ctrl+Shift+Esc',  key: 'escape', modifiers: ['ctrl', 'shift'], description: 'Task Manager' },
-  { label: 'Alt+Tab',         key: 'tab',    modifiers: ['alt'],           description: 'Switch windows' },
-  { label: 'Alt+F4',          key: 'f4',     modifiers: ['alt'],           description: 'Close window' },
-  { label: 'Win+L',           key: 'l',      modifiers: ['win'],           description: 'Lock workstation', action: 'lock' },
-  { label: 'Win+R',           key: 'r',      modifiers: ['win'],           description: 'Run dialog' },
-  { label: 'Win+E',           key: 'e',      modifiers: ['win'],           description: 'File Explorer' },
-  { label: 'Win+D',           key: 'd',      modifiers: ['win'],           description: 'Show desktop' },
+  { label: 'keysCtrlAltDel',  key: 'delete', modifiers: ['ctrl', 'alt'],  description: 'actionSecurityScreen', action: 'sas' },
+  { label: 'keysCtrlShiftEsc', key: 'escape', modifiers: ['ctrl', 'shift'], description: 'actionTaskManager' },
+  { label: 'keysAltTab',      key: 'tab',    modifiers: ['alt'],           description: 'actionSwitchWindows' },
+  { label: 'keysAltF4',       key: 'f4',     modifiers: ['alt'],           description: 'actionCloseWindow' },
+  { label: 'keysWinL',        key: 'l',      modifiers: ['win'],           description: 'actionLockWorkstation', action: 'lock' },
+  { label: 'keysWinR',        key: 'r',      modifiers: ['win'],           description: 'actionRunDialog' },
+  { label: 'keysWinE',        key: 'e',      modifiers: ['win'],           description: 'actionFileExplorer' },
+  { label: 'keysWinD',        key: 'd',      modifiers: ['win'],           description: 'actionShowDesktop' },
 ];
 
 const MACOS_KEY_COMBOS: KeyCombo[] = [
-  { label: 'Cmd+Opt+Esc',     key: 'escape', modifiers: ['cmd', 'alt'],           description: 'Force Quit' },
-  { label: 'Cmd+Tab',         key: 'tab',    modifiers: ['cmd'],                  description: 'Switch apps' },
-  { label: 'Cmd+W',           key: 'w',      modifiers: ['cmd'],                  description: 'Close window' },
-  { label: 'Cmd+Q',           key: 'q',      modifiers: ['cmd'],                  description: 'Quit app' },
-  { label: 'Cmd+Space',       key: 'space',  modifiers: ['cmd'],                  description: 'Spotlight' },
-  { label: 'Cmd+Shift+3',     key: '3',      modifiers: ['cmd', 'shift'],         description: 'Screenshot' },
-  { label: 'Ctrl+Cmd+Q',      key: 'q',      modifiers: ['ctrl', 'cmd'],          description: 'Lock screen' },
-  { label: 'Cmd+Opt+D',       key: 'd',      modifiers: ['cmd', 'alt'],           description: 'Show/hide Dock' },
+  { label: 'keysCmdOptEsc',   key: 'escape', modifiers: ['cmd', 'alt'],           description: 'actionForceQuit' },
+  { label: 'keysCmdTab',      key: 'tab',    modifiers: ['cmd'],                  description: 'actionSwitchApps' },
+  { label: 'keysCmdW',        key: 'w',      modifiers: ['cmd'],                  description: 'actionCloseWindow' },
+  { label: 'keysCmdQ',        key: 'q',      modifiers: ['cmd'],                  description: 'actionQuitApp' },
+  { label: 'keysCmdSpace',    key: 'space',  modifiers: ['cmd'],                  description: 'actionSpotlight' },
+  { label: 'keysCmdShift3',   key: '3',      modifiers: ['cmd', 'shift'],         description: 'actionScreenshot' },
+  { label: 'keysCtrlCmdQ',    key: 'q',      modifiers: ['ctrl', 'cmd'],          description: 'actionLockScreen' },
+  { label: 'keysCmdOptD',     key: 'd',      modifiers: ['cmd', 'alt'],           description: 'actionToggleDock' },
 ];
 
 const LINUX_KEY_COMBOS: KeyCombo[] = [
-  { label: 'Ctrl+Alt+Del',    key: 'delete', modifiers: ['ctrl', 'alt'],  description: 'System menu' },
-  { label: 'Ctrl+Alt+T',      key: 't',      modifiers: ['ctrl', 'alt'],  description: 'Terminal' },
-  { label: 'Alt+Tab',         key: 'tab',    modifiers: ['alt'],           description: 'Switch windows' },
-  { label: 'Alt+F4',          key: 'f4',     modifiers: ['alt'],           description: 'Close window' },
-  { label: 'Super+L',         key: 'l',      modifiers: ['win'],           description: 'Lock screen' },
-  { label: 'Super+E',         key: 'e',      modifiers: ['win'],           description: 'File manager' },
+  { label: 'keysCtrlAltDel',  key: 'delete', modifiers: ['ctrl', 'alt'],  description: 'actionSystemMenu' },
+  { label: 'keysCtrlAltT',    key: 't',      modifiers: ['ctrl', 'alt'],  description: 'actionTerminal' },
+  { label: 'keysAltTab',      key: 'tab',    modifiers: ['alt'],           description: 'actionSwitchWindows' },
+  { label: 'keysAltF4',       key: 'f4',     modifiers: ['alt'],           description: 'actionCloseWindow' },
+  { label: 'keysSuperL',      key: 'l',      modifiers: ['win'],           description: 'actionLockScreen' },
+  { label: 'keysSuperE',      key: 'e',      modifiers: ['win'],           description: 'actionFileManager' },
 ];
 
 function getKeyCombos(osType: string | null): KeyCombo[] {
@@ -182,7 +187,20 @@ function formatDuration(startDate: Date): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function monitorTitle(m: MonitorInfo, strings: ViewerStrings): string {
+  const name = m.name || formatViewerString(strings.displayName, { number: m.index + 1 });
+  return formatViewerString(m.isPrimary ? strings.displayTitlePrimary : strings.displayTitle, { name, width: m.width, height: m.height });
+}
+
+function sessionLabel(s: { sessionId: number; username: string; state: string; type: string }, strings: ViewerStrings): string {
+  let name = s.username || formatViewerString(strings.sessionName, { id: s.sessionId });
+  if (s.type === 'rdp') name = formatViewerString(strings.sessionRdp, { name });
+  if (s.state === 'disconnected') name = formatViewerString(strings.sessionDisconnected, { name });
+  return name;
+}
+
 export default function ViewerToolbar({
+  fullscreen,
   status,
   hostname,
   connectedAt,
@@ -213,6 +231,7 @@ export default function ViewerToolbar({
   onToggleAudio,
   onSendKeys,
   onSendSAS,
+  sasSent = false,
   onLockWorkstation,
   onPasteAsKeystrokes,
   onCancelPaste,
@@ -223,8 +242,8 @@ export default function ViewerToolbar({
   remoteUserName = null,
   desktopState,
   onSwitchTransport,
+  vncSwitchAllowed = true,
   capabilities = null,
-  multiMonitorAvailable = false,
   viewOnly = false,
   onViewOnlyChange,
   viewScaling = 'fit',
@@ -239,7 +258,9 @@ export default function ViewerToolbar({
   keyboardMode = 'text',
   keyboardModeSupport,
   onKeyboardModeChange,
+  onReturnFocus,
 }: Props) {
+  const strings = useViewerStrings();
   const MonitorIcon = Monitor as unknown as ComponentType<{ className?: string }>;
   const ConnectedIcon = Wifi as unknown as ComponentType<{ className?: string }>;
   const DisconnectedIcon = WifiOff as unknown as ComponentType<{ className?: string }>;
@@ -270,10 +291,9 @@ export default function ViewerToolbar({
     return <span>WS</span>;
   };
 
-  const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
+  const isFullscreen = useFullscreen(fullscreen);
   const [duration, setDuration] = useState('0:00');
   const [keysOpen, setKeysOpen] = useState(false);
-  const [sasFlash, setSasFlash] = useState(false);
   const [transportDropdownOpen, setTransportDropdownOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -283,6 +303,24 @@ export default function ViewerToolbar({
   const moreDropdownRef = useRef<HTMLDivElement>(null);
   const qualityDropdownRef = useRef<HTMLDivElement>(null);
 
+  // A clicked button keeps the browser's focus, so the next letters would be
+  // lost and the space bar would press it again (#15023). After a mouse click
+  // the focus goes back to the remote screen, unless a menu is open. An
+  // operator who works with the keyboard keeps their place in the toolbar.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const usingPointerRef = useRef(false);
+  const [focusReturns, setFocusReturns] = useState(0);
+  const returnFocusAfterPointer = () => {
+    if (usingPointerRef.current) setFocusReturns((n) => n + 1);
+  };
+  const onReturnFocusRef = useRef(onReturnFocus);
+  onReturnFocusRef.current = onReturnFocus;
+  // In an effect: the click's own state change (a menu opening or closing) is on the page by then.
+  useEffect(() => {
+    if (focusReturns === 0 || rootRef.current?.querySelector('[aria-expanded="true"]')) return;
+    onReturnFocusRef.current?.();
+  }, [focusReturns]);
+
   // Update duration every second
   useEffect(() => {
     if (!connectedAt) return;
@@ -291,15 +329,6 @@ export default function ViewerToolbar({
     }, 1000);
     return () => clearInterval(interval);
   }, [connectedAt]);
-
-  // Sync fullscreen state with browser (handles Escape key exit, etc.)
-  useEffect(() => {
-    function onFullscreenChange() {
-      setIsFullscreen(!!document.fullscreenElement);
-    }
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
-  }, []);
 
   // Close keys dropdown when clicking outside
   useEffect(() => {
@@ -358,6 +387,7 @@ export default function ViewerToolbar({
         setTransportDropdownOpen(false);
         setMoreOpen(false);
         setQualityOpen(false);
+        returnFocusAfterPointer();
       }
     }
     document.addEventListener('keydown', onKeyDown);
@@ -388,11 +418,7 @@ export default function ViewerToolbar({
 
   const toggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
+      await fullscreen.toggle();
     } catch (err) {
       console.warn('Fullscreen toggle failed:', err);
     }
@@ -415,11 +441,23 @@ export default function ViewerToolbar({
   const hasQualityControls = transportHasQualityControls(transport, capabilities);
 
   return (
-    <div className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none">
+    <div
+      ref={rootRef}
+      className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
+      onPointerDownCapture={() => { usingPointerRef.current = true; }}
+      onKeyDownCapture={(e) => { if (e.key !== 'Escape') usingPointerRef.current = false; }}
+      onClick={(e) => {
+        // detail 0: the button was pressed with Enter, Space or an assistive tool.
+        if (e.detail === 0) return;
+        // A list or a slider is still in use after the click on it.
+        if ((e.target as Element).closest('select, input, label')) return;
+        returnFocusAfterPointer();
+      }}
+    >
       {/* Connection info */}
       <div className="flex items-center gap-2">
         <MonitorIcon className="w-4 h-4 text-gray-400" />
-        <span className="text-gray-200 font-medium">{hostname || 'Connecting…'}</span>
+        <span className="text-gray-200 font-medium">{hostname || strings.hostnamePending}</span>
         <StatusIcon className={`w-3.5 h-3.5 ${statusColor}`} />
         {connectedAt && (
           <span className="text-gray-500 text-xs">{duration}</span>
@@ -431,7 +469,7 @@ export default function ViewerToolbar({
       {/* Transport indicator — dropdown on macOS, static badge elsewhere */}
       {transport && (
         <>
-          {remoteOs === 'macos' ? (
+          {remoteOs === 'macos' && vncSwitchAllowed ? (
             <div className="relative" ref={transportDropdownRef}>
               <button
                 onClick={() => setTransportDropdownOpen(!transportDropdownOpen)}
@@ -440,7 +478,8 @@ export default function ViewerToolbar({
                     ? 'bg-green-900/50 text-green-400 border-green-800 hover:bg-green-900/70'
                     : 'bg-blue-900/50 text-blue-400 border-blue-800 hover:bg-blue-900/70'
                 }`}
-                title="Switch transport"
+                title={strings.switchTransport}
+                aria-expanded={transportDropdownOpen}
               >
                 <span className="flex items-center gap-1">{renderTransport(transport)}</span>
                 <ChevronDownIcon className="w-3 h-3" />
@@ -479,7 +518,7 @@ export default function ViewerToolbar({
                           }
                           setTransportDropdownOpen(false);
                         }}
-                        title={unavailableReason ?? undefined}
+                        title={unavailableReason ? strings[unavailableReason] : undefined}
                         className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left ${
                           isActive
                             ? 'text-gray-200 cursor-default'
@@ -515,14 +554,14 @@ export default function ViewerToolbar({
                   setPillDismissed(true);
                 }}
                 className="hover:text-green-100"
-                title="Switch to WebRTC"
+                title={strings.switchToWebRTC}
               >
-                {remoteUserName ? `${remoteUserName} logged in — Switch to WebRTC` : 'User logged in — Switch to WebRTC'}
+                {remoteUserName ? formatViewerString(strings.userLoggedIn, { user: remoteUserName }) : strings.unknownUserLoggedIn}
               </button>
               <button
                 onClick={() => setPillDismissed(true)}
                 className="ml-1 text-green-500 hover:text-green-200"
-                title="Dismiss"
+                title={strings.dismiss}
               >
                 <XIcon className="w-3 h-3" />
               </button>
@@ -534,7 +573,7 @@ export default function ViewerToolbar({
       )}
 
       {/* FPS (read-only telemetry) */}
-      <span className="text-gray-400 text-xs tabular-nums">{fps} FPS</span>
+      <span className="text-gray-400 text-xs tabular-nums">{formatViewerString(strings.fps, { fps })}</span>
 
       {/* Quality popover — groups the per-transport stream tuning so the bar
           shows read-only telemetry, not a row of loose sliders and selects. */}
@@ -547,12 +586,12 @@ export default function ViewerToolbar({
               className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
                 qualityOpen ? 'text-white bg-gray-700' : 'text-gray-300 hover:text-white hover:bg-gray-700'
               }`}
-              title="Stream quality"
+              title={strings.streamQuality}
               aria-haspopup="menu"
               aria-expanded={qualityOpen}
             >
               <SlidersIcon className="w-3.5 h-3.5" />
-              <span>Quality</span>
+              <span>{strings.quality}</span>
               <ChevronDownIcon className="w-3 h-3" />
             </button>
 
@@ -562,9 +601,11 @@ export default function ViewerToolbar({
                 {capabilities?.bitrateControl && transport === 'webrtc' && (
                   <label className="flex flex-col gap-1.5">
                     <span className="flex items-center justify-between text-gray-300 text-xs">
-                      <span>Max bitrate</span>
+                      <span>{strings.maxBitrate}</span>
                       <span className="text-gray-400 tabular-nums">
-                        {bitrate >= 1000 ? `${(bitrate / 1000).toFixed(1)} Mbps` : `${bitrate} Kbps`}
+                        {bitrate >= 1000
+                          ? formatViewerString(strings.maxBitrateMbps, { value: (bitrate / 1000).toFixed(1) })
+                          : formatViewerString(strings.maxBitrateKbps, { value: bitrate })}
                       </span>
                     </span>
                     <input
@@ -584,7 +625,7 @@ export default function ViewerToolbar({
                   <>
                     <label className="flex flex-col gap-1.5">
                       <span className="flex items-center justify-between text-gray-300 text-xs">
-                        <span>Quality</span>
+                        <span>{strings.jpegQuality}</span>
                         <span className="text-gray-400 tabular-nums">{quality}</span>
                       </span>
                       <input
@@ -599,7 +640,7 @@ export default function ViewerToolbar({
                     </label>
 
                     <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
-                      <span>Scale</span>
+                      <span>{strings.scale}</span>
                       <select
                         value={scale}
                         onChange={(e) => onConfigChange(quality, parseFloat(e.target.value), maxFps)}
@@ -613,7 +654,7 @@ export default function ViewerToolbar({
                     </label>
 
                     <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
-                      <span>FPS limit</span>
+                      <span>{strings.fpsLimit}</span>
                       <select
                         value={maxFps}
                         onChange={(e) => onConfigChange(quality, scale, parseInt(e.target.value))}
@@ -636,7 +677,7 @@ export default function ViewerToolbar({
       )}
 
       {/* Monitor picker (only shown with 2+ monitors when transport supports it) */}
-      {multiMonitorAvailable && capabilities?.monitors && monitors.length > 1 && (
+      {capabilities?.monitors && monitors.length > 1 && (
         <>
           <div className="w-px h-5 bg-gray-600" />
           <div className="flex items-center gap-1">
@@ -644,7 +685,7 @@ export default function ViewerToolbar({
               <button
                 key={m.index}
                 onClick={() => onSwitchMonitor(m.index)}
-                title={`${m.name || `Display ${m.index + 1}`}${m.isPrimary ? ' (Primary)' : ''} ${m.width}x${m.height}`}
+                title={monitorTitle(m, strings)}
                 className={`p-1 rounded transition-colors ${
                   activeMonitor === m.index
                     ? 'text-accent-soft bg-accent/20'
@@ -668,18 +709,16 @@ export default function ViewerToolbar({
           <div className="flex items-center gap-1.5">
             <UserIcon className="w-3 h-3 text-gray-400" />
             <select
-              aria-label="Session"
+              aria-label={strings.session}
               value={activeSessionId ?? ''}
               onChange={(e) => onSwitchSession(Number(e.target.value))}
               className="bg-gray-700 text-gray-300 text-xs rounded px-1 py-0.5 border border-gray-600"
             >
               {/* The viewer is not told which session it attached to; never show another user as current. */}
-              {activeSessionId == null && <option value="" disabled>Session</option>}
+              {activeSessionId == null && <option value="" disabled>{strings.session}</option>}
               {sessions.map((s) => (
                 <option key={s.sessionId} value={s.sessionId}>
-                  {s.username || `Session ${s.sessionId}`}
-                  {s.type === 'rdp' ? ' (RDP)' : ''}
-                  {s.state === 'disconnected' ? ' - disconnected' : ''}
+                  {sessionLabel(s, strings)}
                 </option>
               ))}
             </select>
@@ -692,35 +731,39 @@ export default function ViewerToolbar({
       {/* Reconnecting indicator */}
       {status === 'reconnecting' && reconnectSecondsLeft != null && (
         <span className="text-xs text-retry animate-pulse">
-          Reconnecting… ({reconnectSecondsLeft}s)
+          {formatViewerString(strings.reconnectingSeconds, { seconds: reconnectSecondsLeft })}
         </span>
       )}
 
       {/* SAS sent flash */}
-      {sasFlash && (
-        <span className="text-xs text-pending animate-pulse">Ctrl+Alt+Del sent</span>
+      {sasSent && (
+        <span className="text-xs text-pending animate-pulse">{strings.sasSent}</span>
       )}
 
       {/* Paste progress indicator */}
       {pasteProgress && (
         <div className="flex items-center gap-1.5 text-xs text-pending">
-          <span>Pasting {pasteProgress.current}/{pasteProgress.total}</span>
+          <span>{formatViewerString(strings.pasting, { current: pasteProgress.current, total: pasteProgress.total })}</span>
           <button
             onClick={onCancelPaste}
             className="p-0.5 hover:bg-gray-700 rounded"
-            title="Cancel paste"
+            title={strings.cancelPaste}
           >
             <XIcon className="w-3 h-3" />
           </button>
         </div>
       )}
 
-      {/* Paste failure notice — transient, cleared on a timer by DesktopViewer */}
-      {pasteNotice && (
-        <span className="text-xs text-red-400 max-w-xs truncate" title={pasteNotice}>
-          {pasteNotice}
-        </span>
-      )}
+      {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
+          there, so that a screen reader hears of the text; empty, it takes no room. */}
+      <span
+        role="status"
+        data-testid="input-notice"
+        className="text-xs text-red-400 max-w-md truncate empty:-ml-3"
+        title={pasteNotice ?? undefined}
+      >
+        {pasteNotice}
+      </span>
       {!pasteNotice && statusNotice && (
         <span role="status" className="text-xs text-gray-300 max-w-xs truncate" title={statusNotice}>
           {statusNotice}
@@ -745,10 +788,10 @@ export default function ViewerToolbar({
         onClick={onPasteAsKeystrokes}
         disabled={!!pasteProgress || viewOnly}
         className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
-        title={`Paste clipboard text as keystrokes (${shortcutLabel('V', VIEWER_OS)})`}
+        title={formatViewerString(strings.pasteTextTitle, { shortcut: shortcutLabel('V', VIEWER_OS, strings) })}
       >
         <PasteIcon className="w-3.5 h-3.5" />
-        <span>Paste Text</span>
+        <span>{strings.pasteText}</span>
       </button>
 
       {/* Send Keys dropdown */}
@@ -757,10 +800,11 @@ export default function ViewerToolbar({
           onClick={() => setKeysOpen(!keysOpen)}
           disabled={viewOnly}
           className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
-          title={viewOnly ? 'Unavailable in view-only mode' : 'Send key combination'}
+          title={viewOnly ? strings.unavailableInViewOnly : strings.sendKeysTitle}
+          aria-expanded={keysOpen}
         >
           <KeyboardIcon className="w-3.5 h-3.5" />
-          <span>Send Keys</span>
+          <span>{strings.sendKeys}</span>
           <ChevronDownIcon className="w-3 h-3" />
         </button>
 
@@ -780,8 +824,6 @@ export default function ViewerToolbar({
                     switch (combo.action) {
                       case 'sas':
                         onSendSAS();
-                        setSasFlash(true);
-                        setTimeout(() => setSasFlash(false), 2000);
                         break;
                       case 'lock':
                         onLockWorkstation();
@@ -793,8 +835,8 @@ export default function ViewerToolbar({
                   }}
                   className="w-full flex items-center justify-between px-3 py-1.5 text-xs hover:bg-gray-700 text-left"
                 >
-                  <span className="text-gray-200 font-mono">{combo.label}</span>
-                  <span className="text-gray-500">{combo.description}</span>
+                  <span className="text-gray-200 font-mono">{strings[combo.label]}</span>
+                  <span className="text-gray-500">{strings[combo.description]}</span>
                 </button>
               ))}
           </div>
@@ -812,9 +854,10 @@ export default function ViewerToolbar({
       )}
 
       <button
+        data-testid="toggle-fullscreen"
         onClick={toggleFullscreen}
         className="p-1 text-gray-400 hover:text-white hover:bg-gray-700 rounded"
-        title={`${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} (${shortcutLabel('F', VIEWER_OS)})`}
+        title={formatViewerString(isFullscreen ? strings.exitFullscreen : strings.fullscreen, { shortcut: shortcutLabel('F', VIEWER_OS, strings) })}
       >
         {isFullscreen ? <MinimizeIcon className="w-4 h-4" /> : <MaximizeIcon className="w-4 h-4" />}
       </button>
@@ -825,7 +868,7 @@ export default function ViewerToolbar({
         <button
           onClick={() => setMoreOpen(!moreOpen)}
           className={`p-1 rounded ${moreOpen ? 'text-white bg-gray-700' : 'text-gray-400 hover:text-white hover:bg-gray-700'}`}
-          title="More options"
+          title={strings.moreOptions}
           aria-haspopup="menu"
           aria-expanded={moreOpen}
         >
@@ -834,7 +877,7 @@ export default function ViewerToolbar({
 
         {moreOpen && (
           <div role="menu" className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
-            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Session options</div>
+            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{strings.sessionOptions}</div>
 
             {/* Remote audio (only when the transport carries an audio track) */}
             {capabilities?.audio && hasAudioTrack && (
@@ -846,7 +889,7 @@ export default function ViewerToolbar({
               >
                 <span className="flex items-center gap-2">
                   {audioEnabled ? <VolumeOnIcon className="w-3.5 h-3.5" /> : <VolumeOffIcon className="w-3.5 h-3.5" />}
-                  Remote audio
+                  {strings.remoteAudio}
                 </span>
                 {audioEnabled && <CheckIcon className="w-3 h-3 text-accent-soft" />}
               </button>
@@ -861,7 +904,7 @@ export default function ViewerToolbar({
             >
               <span className="flex items-center gap-2">
                 <SwapIcon className="w-3.5 h-3.5" />
-                Cmd↔Ctrl remap
+                {strings.remapCmdCtrl}
               </span>
               {remapCmdCtrl && <CheckIcon className="w-3 h-3 text-accent-soft" />}
             </button>
@@ -871,11 +914,11 @@ export default function ViewerToolbar({
               <button
                 role="menuitem"
                 onClick={() => { onReleaseAllKeys(); setMoreOpen(false); }}
-                title={`Use if a key or mouse button seems stuck down on the remote (${shortcutLabel('R', VIEWER_OS)})`}
+                title={formatViewerString(strings.releaseStuckKeysTitle, { shortcut: shortcutLabel('R', VIEWER_OS, strings) })}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700"
               >
                 <KeyboardIcon className="w-3.5 h-3.5" />
-                Release stuck keys
+                {strings.releaseStuckKeys}
               </button>
             )}
 
@@ -886,12 +929,12 @@ export default function ViewerToolbar({
                 aria-checked={viewOnly}
                 data-testid="toggle-view-only"
                 onClick={() => onViewOnlyChange(!viewOnly)}
-                title="Stop sending your keyboard and mouse to the remote"
+                title={strings.viewOnlyTitle}
                 className="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700"
               >
                 <span className="flex items-center gap-2">
                   <EyeIcon className="w-3.5 h-3.5" />
-                  View only
+                  {strings.viewOnly}
                 </span>
                 {viewOnly && <CheckIcon className="w-3 h-3 text-accent-soft" />}
               </button>
@@ -906,13 +949,13 @@ export default function ViewerToolbar({
                 onClick={onToggleBlockLocalInput}
                 disabled={blockLocalInput?.pending || blockLocalInput?.supported === false}
                 title={blockLocalInput?.supported === false
-                  ? 'The remote device does not support blocking local input'
-                  : 'Block the keyboard and mouse at the remote device while you work'}
+                  ? strings.blockRemoteInputUnsupported
+                  : strings.blockRemoteInputTitle}
                 className="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
                 <span className="flex items-center gap-2">
                   <LockIcon className="w-3.5 h-3.5" />
-                  {blockLocalInput?.pending ? 'Block remote input…' : 'Block remote input'}
+                  {blockLocalInput?.pending ? strings.blockRemoteInputPending : strings.blockRemoteInput}
                 </span>
                 {blockLocalInput?.blocked && <CheckIcon className="w-3 h-3 text-accent-soft" />}
               </button>
@@ -929,7 +972,7 @@ export default function ViewerToolbar({
               >
                 <span className="flex items-center gap-2">
                   <ActivityIcon className="w-3.5 h-3.5" />
-                  Stats overlay
+                  {strings.statsOverlay}
                 </span>
                 {statsOverlay && <CheckIcon className="w-3 h-3 text-accent-soft" />}
               </button>
@@ -945,7 +988,7 @@ export default function ViewerToolbar({
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
                 <CameraIcon className="w-3.5 h-3.5" />
-                Copy screenshot
+                {strings.copyScreenshot}
               </button>
             )}
             {onSaveScreenshot && (
@@ -957,14 +1000,14 @@ export default function ViewerToolbar({
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
                 <CameraIcon className="w-3.5 h-3.5" />
-                Save screenshot
+                {strings.saveScreenshot}
               </button>
             )}
 
             {/* View scaling: fit to window or 100% with scrolling */}
             {onViewScalingChange && (
               <>
-                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Scaling</div>
+                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{strings.scaling}</div>
                 {(['fit', 'actual'] as const).map((mode) => (
                   <button
                     key={mode}
@@ -974,7 +1017,7 @@ export default function ViewerToolbar({
                     onClick={() => onViewScalingChange(mode)}
                     className="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700"
                   >
-                    <span>{mode === 'fit' ? 'Fit to window' : '100% (scroll)'}</span>
+                    <span>{mode === 'fit' ? strings.scalingFit : strings.scalingActual}</span>
                     {viewScaling === mode && <CheckIcon className="w-3 h-3 text-accent-soft" />}
                   </button>
                 ))}
@@ -987,12 +1030,12 @@ export default function ViewerToolbar({
               aria-checked={showRemoteCursor}
               onClick={() => onShowRemoteCursorChange(!showRemoteCursor)}
               disabled={transport !== 'webrtc'}
-              title={transport !== 'webrtc' ? 'Remote cursor overlay requires WebRTC' : undefined}
+              title={transport !== 'webrtc' ? strings.remoteCursorNeedsWebRTC : undefined}
               className="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               <span className="flex items-center gap-2">
                 <CursorIcon className="w-3.5 h-3.5" />
-                Remote cursor
+                {strings.remoteCursor}
               </span>
               {showRemoteCursor && transport === 'webrtc' && <CheckIcon className="w-3 h-3 text-accent-soft" />}
             </button>

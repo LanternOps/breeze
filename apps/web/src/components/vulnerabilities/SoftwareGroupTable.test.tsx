@@ -237,7 +237,7 @@ describe('SoftwareGroupTable', () => {
   it('shows the error state on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroups).mockRejectedValue(new Error('boom'));
     render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('boom');
+    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('Failed to load software groups');
   });
 
   it('recovers from a fetch failure via the Retry button', async () => {
@@ -245,7 +245,7 @@ describe('SoftwareGroupTable', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({ items: [group()], hasMore: false });
     render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    fireEvent.click(await screen.findByTestId('software-group-table-retry'));
+    fireEvent.click(await screen.findByTestId('software-group-table-error-retry'));
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     expect(desktop.getByTestId('software-group-row-sw:google chrome|google llc')).toBeInTheDocument();
     expect(api.fetchSoftwareGroups).toHaveBeenCalledTimes(2);

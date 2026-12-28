@@ -105,7 +105,7 @@ describe('block local input UI (W05, #8241, #966)', () => {
 
   it('times out a request that is never answered', () => {
     const toggle = body('handleToggleBlockLocalInput');
-    expect(toggle).toMatch(/setTimeout\(\(\) => \{[\s\S]*setBlockLocalInput\(blockLocalInputTimedOut\);[\s\S]*\}, BLOCK_LOCAL_INPUT_REPLY_TIMEOUT_MS\)/);
+    expect(toggle).toMatch(/setTimeout\(\(\) => \{[\s\S]*setBlockLocalInput\(state => blockLocalInputTimedOut\(state, strings\)\);[\s\S]*\}, BLOCK_LOCAL_INPUT_REPLY_TIMEOUT_MS\)/);
   });
 
   it('ignores a second toggle while a request is pending, and says so when the channel is down', () => {
@@ -194,6 +194,6 @@ describe('keyboard lock (W05, #8241)', () => {
     expect(source).toMatch(/createKeyboardLockController\(getKeyboardLockApi\(\)\)/);
     expect(source).toMatch(/keyboardLock\.sync\(shouldLockKeyboard\(/);
     expect(source).toMatch(/keyboardLockRef\.current\?\.release\(\)/);
-    expect(source).toMatch(/addEventListener\('fullscreenchange'/);
+    expect(source).toMatch(/fullscreen\.subscribe\(onChange\)/);
   });
 });

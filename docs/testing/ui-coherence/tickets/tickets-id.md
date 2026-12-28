@@ -120,7 +120,7 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: device and its alerts (`components/tickets/TicketEndpointPanel.tsx:155-157`, `:196-197`), signed-in user (`:170-176`), merge search and preview (`components/tickets/MergeTicketDialog.tsx:329-330`, `:373-375`), attachments (`components/tickets/TicketAttachments.tsx:61-70`, `:119-128`). Verified in code.
 - Cost: C. Size: S.
-- Fix: `ErrorState` in its compact form. Filed: . Fixed: .
+- Fix: `ErrorState` in its compact form. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the device, its alerts, the signed-in user, the merge search and preview, and attachments each have Retry; a failed sign-in check reads "Unknown", also on the narrow line.
 
 ### F16. Canned responses are a hand-made menu that Escape or a click outside does not close
 - Rule: 14. Mark: Partial.

@@ -50,7 +50,7 @@ Each is one fault on several pages. The page files name them in one line, with t
 - Rule: 15. Cost: B. Size: S. Belongs to: S1.
 - Every page of the area has one text for all failed reads except, on some, a missing record. The line in each page file says whether Retry is there.
 - Pages: [`/ai-script-proposals/[proposalId]`](ai-script-proposals-proposalId.md), [`/flows/[id]`](flows-id.md), [`/flows/[id]/edit`](flows-id-edit.md), [`/flows`](flows.md), [`/flows/runs/[runId]`](flows-runs-runId.md), [`/scripts/[id]`](scripts-id.md), [`/scripts/[id]/executions`](scripts-id-executions.md), [`/scripts`](scripts.md).
-- Fix: the shared error state, which tells no access from a fault and carries Retry. Filed: . Fixed: .
+- Fix: the shared error state, which tells no access from a fault and carries Retry. Filed: . Fixed: #15225.
 
 ### SF4. The organization is missing, is only the word "Organization", or is plain text instead of a link.
 - Rule: 10. Cost: B. Size: M. Belongs to: this area.

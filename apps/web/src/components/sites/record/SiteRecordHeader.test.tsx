@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import SiteRecordHeader from './SiteRecordHeader';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { RecordHeader } from '@/components/shared/record';
+import { usePermissions } from '@/lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
+import type { SiteRecordSite } from './SiteDevicesTab';
+import { siteBreadcrumbs, siteHeader, type SiteHeaderOptions } from './SiteRecordHeader';
 
 const granted = vi.hoisted(() => new Set<string>());
 const flags = vi.hoisted(() => ({ ENABLE_ENDPOINT_MESSAGING: true }));
@@ -16,6 +21,23 @@ vi.mock('@/lib/permissions', () => ({
 vi.mock('@/lib/authScope', () => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: claims.scope, orgId: null, partnerId: null } }),
 }));
+
+/** The site's header as the record page draws it. */
+function SiteRecordHeader({ site, ...options }: { site: SiteRecordSite } & SiteHeaderOptions) {
+  const { t } = useTranslation('settings');
+  const { can } = usePermissions();
+  return (
+    <RecordHeader
+      kind="site"
+      id={site.id}
+      record={site}
+      spec={siteHeader(t, site, options)}
+      breadcrumbs={siteBreadcrumbs(t, site)}
+      can={can}
+      testId="site-record"
+    />
+  );
+}
 
 const SITE_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const ORG_ID = '11111111-2222-4333-8444-555566667777';

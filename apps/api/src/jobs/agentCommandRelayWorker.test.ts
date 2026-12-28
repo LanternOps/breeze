@@ -65,7 +65,7 @@ const BASE_DATA = {
   sealedCommand: 'sealed-blob',
 };
 
-function fakeJob(overrides: Partial<typeof BASE_DATA & { recordUnderMs: number }> = {}) {
+function fakeJob(overrides: Partial<typeof BASE_DATA & { recordUnderMs: number; permitRunId: string }> = {}) {
   return { name: 'relay-send', data: { ...BASE_DATA, ...overrides } } as any;
 }
 
@@ -166,6 +166,28 @@ describe('processAgentCommandRelayJob', () => {
     expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
+  // #15336: the caller may have handed the command on.
+  it('writes nothing when the relay\'s permit is gone, and does not claim that nothing was ever sent', async () => {
+    vi.mocked(claimRelaySend).mockResolvedValue('no-permit');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await processAgentCommandRelayJob(fakeJob({ permitRunId: 'run-1' }));
+
+    expect(claimRelaySend).toHaveBeenCalledWith('agent-1', 'cmd-1', { relayId: 'relay-1', serverRunId: 'run-1' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
+    // An earlier run of the job may have written it, so not `expired`.
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'indeterminate' });
+    // The claim, if there is one, is another delivery's.
+    expect(releaseRelaySendClaim).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a job of the previous release has no permit, and is claimed without one', async () => {
+    await processAgentCommandRelayJob(fakeJob());
+    expect(claimRelaySend).toHaveBeenCalledWith('agent-1', 'cmd-1', undefined);
+    expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(1);
+  });
+
   it('acks infrastructure_error without sending when the envelope fails to open', async () => {
     vi.mocked(openRelayCommand).mockImplementation(() => {
       throw new Error('tamper');
@@ -251,7 +273,7 @@ describe('processAgentCommandRelayJob', () => {
     await processAgentCommandRelayJob(fakeJob());
 
     expect(vi.mocked(writeRelayAckPayload).mock.calls).toEqual([
-      ['relay-1', { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' }],
+      ['relay-1', { status: 'infrastructure_error', reason: 'not_recorded', message: 'the delivery record could not be written; nothing was sent' }],
     ]);
     expect(vi.mocked(releaseRelaySendClaim).mock.calls).toEqual([['agent-1', 'cmd-1']]);
     expect(markRelaySendComplete).not.toHaveBeenCalled();

@@ -13,7 +13,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { DeviceSummary } from '@breeze/shared';
+import { findWebPages, type DeviceSummary } from '@breeze/shared';
 import {
   deviceCustomFieldValues,
   deviceDisks,
@@ -98,7 +98,7 @@ export function agentRowColumns(fields: ReadonlySet<DeviceListField>, vmGuestRea
   return sql`${devices.id} AS id, ${devices.orgId} AS org_id, ${organizations.name} AS org_name,
            ${devices.siteId} AS site_id, ${sites.name} AS site_name, ${devices.agentId} AS agent_id,
            ${devices.hostname} AS hostname, ${devices.displayName} AS display_name,
-           ${devices.status}::text AS status, ${devices.osType}::text AS os, ${devices.osVersion} AS os_version,
+           ${devices.status}::text AS status, ${devices.maintenanceUntil} AS maintenance_until, ${devices.osType}::text AS os, ${devices.osVersion} AS os_version,
            ${devices.osBuild} AS os_build, ${devices.architecture} AS architecture, ${devices.deviceRole} AS device_role,
            ${devices.isHeadless} AS is_headless, ${devices.pendingReboot} AS pending_reboot,
            list_metric.cpu_percent AS cpu_percent, list_metric.ram_percent AS ram_percent,
@@ -190,6 +190,7 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
     hostname: String(row.hostname),
     displayName: str(row.display_name),
     status: String(row.status),
+    maintenanceUntil: iso(row.maintenance_until),
     os: str(row.os),
     osVersion: str(row.os_version),
     osBuild: str(row.os_build),
@@ -314,7 +315,7 @@ export function networkRowSelect(): { columns: SQL; joins: SQL } {
            host(${da.ipAddress}) AS ip_address, ${da.macAddress} AS mac_address,
            ${da.assetType}::text AS asset_type, ${da.manufacturer} AS manufacturer, ${da.model} AS model,
            ${da.source}::text AS source, ${da.tags} AS tags, ${da.isOnline} AS is_online,
-           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at`,
+           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at, ${da.openPorts} AS open_ports`,
     joins: sql`
       LEFT JOIN ${organizations} ON ${organizations.id} = ${da.orgId}
       LEFT JOIN ${sites} ON ${sites.id} = ${da.siteId}`,
@@ -365,6 +366,7 @@ export function toNetworkSummary(
     macAddress: str(row.mac_address),
     source: str(row.source),
     url: str(row.url),
+    webPages: findWebPages(row.open_ports).pages,
   }, fields);
 }
 

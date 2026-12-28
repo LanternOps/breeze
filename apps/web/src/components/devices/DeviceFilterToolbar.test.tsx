@@ -33,6 +33,7 @@ vi.mock('../shared/Toast', () => ({
 vi.mock('./DeviceGroupMenu', () => ({
   DeviceGroupMenu: () => null,
 }));
+vi.mock('./useDeviceGroupMenuState', () => ({ useDeviceGroupMenuState: () => ({}) }));
 
 describe('DeviceFilterToolbar — device search', () => {
   it('labels the quick search as device search and writes into listFilters.search', () => {
@@ -266,8 +267,8 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
       value: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] },
     });
     fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
-    const select = document.querySelector('[data-testid^="sentence-field-"]') as HTMLSelectElement;
-    const values = Array.from(select.options).map((o) => o.value);
+    fireEvent.click(screen.getByTestId('condition-field-button'));
+    const values = [...document.querySelectorAll('[data-testid^="condition-field-"]')].map((o) => o.getAttribute('data-testid')!.slice('condition-field-'.length));
     expect(values).not.toContain('orgId');
     expect(values).toContain('siteId');
   });

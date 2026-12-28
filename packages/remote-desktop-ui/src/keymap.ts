@@ -105,6 +105,24 @@ export function mapKey(e: KeyboardEvent, mode: KeyNameMode = 'layout'): string |
   return null;
 }
 
+// No key of its own: part of a composition, or a modifier of the keyboard itself.
+const WITHOUT_NAME = new Set([
+  '', 'Unidentified', 'Process', 'Dead', 'Compose', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol', 'SymbolLock',
+]);
+// Media and volume, brightness and power, and what switches an input method.
+const LOCAL_KEY = new RegExp(
+  '^(Audio|Media|Microphone|Volume|LaunchMedia|LaunchMusic|Brightness|KeyboardBacklight|Eject|Power|Sleep|WakeUp'
+  + '|Kana|Eisu|Zenkaku|Hankaku|Hiragana|Katakana|Romaji|Convert|NonConvert|Hangul|Hanja|Junja|ModeChange)',
+);
+
+/**
+ * Whether the operator would expect this key to do something on the remote. A key
+ * that acts on the operator's own machine, like volume, is not one.
+ */
+export function isNamedKey(e: KeyboardEvent): boolean {
+  return !WITHOUT_NAME.has(e.key) && !LOCAL_KEY.test(e.key);
+}
+
 /**
  * Name to send on keyup. In 'layout' mode the name depends on e.key, which can
  * differ between a key's down and up (AltGr or a layout switch while held), so

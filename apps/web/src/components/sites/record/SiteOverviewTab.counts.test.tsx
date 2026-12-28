@@ -77,15 +77,15 @@ describe('SiteOverviewTab: counts (#14524)', () => {
     expect(await screen.findByTestId('record-jump-off-alerts-count')).toHaveTextContent('7');
     expect(screen.getByTestId('record-jump-off-alerts-critical')).toHaveTextContent('2');
     expect(screen.queryByTestId('record-jump-off-alerts-high')).toBeNull();
-    expect(parseAlertsHash(hashOf(link('alerts')))).toMatchObject({ status: ['active', 'acknowledged'], severity: [], site: SITE_ID });
-    expect(parseAlertsHash(hashOf(link('alerts-critical')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['critical'], site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }] }, site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts-critical')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }, { field: 'severity', operator: 'equals', value: 'critical' }] }, site: SITE_ID });
   });
 
   it('the high alerts sub-count links with severity high', async () => {
     fetchMock.mockResolvedValue(ok({ ...full, alerts: { open: 7, critical: 0, high: 5 } }));
     render(<SiteOverviewTab site={site} />);
     await screen.findByTestId('record-jump-off-alerts-high');
-    expect(parseAlertsHash(hashOf(link('alerts-high')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['high'], site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts-high')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }, { field: 'severity', operator: 'equals', value: 'high' }] }, site: SITE_ID });
   });
 
   it('counts discovered assets and policies on their own links', async () => {
@@ -111,7 +111,8 @@ describe('SiteOverviewTab: counts (#14524)', () => {
   });
 
   it('a failed summary shows Could not load with Retry on each count, draws no sub-counts, and leaves every link working', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    // The other tiles have reads of their own.
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/summary') ? { ok: false, status: 503, json: async () => ({}) } : ok({})));
     render(<SiteOverviewTab site={site} />);
     const ids = ['devices', 'alerts', 'networkAssets', 'policies'];
     for (const id of ids) {
@@ -131,11 +132,14 @@ describe('SiteOverviewTab: counts (#14524)', () => {
   });
 
   it('Retry re-reads the summary and draws the counts', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) }).mockResolvedValueOnce(ok(full));
+    let summary: unknown = { ok: false, status: 500, json: async () => ({}) };
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/summary') ? summary : ok({})));
     render(<SiteOverviewTab site={site} />);
-    fireEvent.click(await screen.findByTestId('record-jump-off-alerts-retry'));
+    const retry = await screen.findByTestId('record-jump-off-alerts-retry');
+    summary = ok(full);
+    fireEvent.click(retry);
     expect(await screen.findByTestId('record-jump-off-alerts-count')).toHaveTextContent('7');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/summary'))).toHaveLength(2);
     expect(screen.queryByTestId('record-jump-off-alerts-retry')).toBeNull();
   });
 

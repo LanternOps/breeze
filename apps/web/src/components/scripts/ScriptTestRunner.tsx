@@ -3,18 +3,21 @@ import { useTranslation } from 'react-i18next';
 import { Play, Loader2, CheckCircle, XCircle, AlertTriangle, Clock, Terminal, AlertOctagon, ExternalLink, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '@/lib/runAction';
+import { ActionError } from '@/lib/runAction';
+import { requestScriptRun } from '@/lib/scriptExecute';
+import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { deviceScriptsHref } from '@/lib/deviceScriptsLink';
 import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContextValue } from '../common/RunContext';
+import ReadFailed from '../shared/ReadFailed';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
 import type { ScriptCustomFieldWriteResult } from './ExecutionHistory';
 import type { OSType } from './ScriptList';
 import { runtimeParameters, type ScriptParameter } from './ScriptFormSchema';
-import type { ScriptAdmissionResult, ExecutionStatus } from '@breeze/shared';
+import type { ExecutionStatus } from '@breeze/shared';
 
 export type TestDevice = {
   id: string;
@@ -129,6 +132,10 @@ export default function ScriptTestRunner({
   const [execution, setExecution] = useState<TestRunExecution | null>(null);
   const [executionDeviceId, setExecutionDeviceId] = useState<string>('');
   const [runError, setRunError] = useState<string | null>(null);
+  // Says that no answer came to the last start. While it stands, Run is held
+  // back: the same press could start the script twice. Another device or run
+  // context, or an edited script, is a new choice.
+  const [notKnown, setNotKnown] = useState<string | null>(null);
   // #4888 — null means "send no runAs and let the server resolve the script's
   // saved default". That has to be the initial value, not a prefill of
   // `scriptRunAs`: the launch-time enum has no 'elevated', so prefilling an
@@ -137,10 +144,16 @@ export default function ScriptTestRunner({
   const [runAs, setRunAs] = useState<RunContextChoice | null>(null);
   const [targetSessionId, setTargetSessionId] = useState<number | null>(null);
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  const [sessionsUnread, setSessionsUnread] = useState(false);
+  const sessionReadSeq = useRef(0);
   // Set when polling gave up (permanent poll error / deadline) so the user can
   // re-read THAT execution instead of starting a second run on a real device.
   const [retryExecutionId, setRetryExecutionId] = useState<string | null>(null);
   const pollTokenRef = useRef(0);
+
+  useEffect(() => {
+    setNotKnown(null);
+  }, [scriptId, selectedDeviceId, runAs, targetSessionId, isDirty]);
 
   // Stable key for the OS target list — `osTypes` is a prop array whose identity
   // changes every render, so it can't be an effect dep directly.
@@ -290,37 +303,46 @@ export default function ScriptTestRunner({
   }, [parameters]);
 
   // #4888 — session targeting is only offered where the API will accept it:
-  // one device, `runAs: 'user'`, and an ON-DEMAND helper (an always-on helper
-  // owns whichever session it was started in). Anything else and the picker
-  // stays hidden and `targetSessionId` stays null, rather than rendering a
-  // control whose value the server would reject.
+  // one device, a run as the user (chosen here or saved with the script), and an
+  // ON-DEMAND helper (an always-on helper owns whichever session it was started
+  // in). Anything else and the picker stays hidden and `targetSessionId` stays
+  // null, rather than rendering a control whose value the server would reject.
   const pinnedDevice = compatibleDevices.find(d => d.id === selectedDeviceId);
   const showSessionTarget =
-    runAs === 'user' && !!selectedDeviceId && pinnedDevice?.helperLifecycleMode === 'on-demand';
+    (runAs ?? scriptRunAs) === 'user' && !!selectedDeviceId && pinnedDevice?.helperLifecycleMode === 'on-demand';
   // Listing a device's live sessions needs devices.execute or remote.access on
   // the API; without either the picker offers "any active session" alone.
   const { can } = usePermissions();
   const canListLiveSessions = can('devices', 'execute') || can('remote', 'access');
 
+  // A session belongs to its device: the same number is another person's on the next one.
   useEffect(() => {
+    setTargetSessionId(null);
+    setLiveSessions([]);
+  }, [selectedDeviceId]);
+
+  const readSessions = useCallback(async () => {
+    const mine = ++sessionReadSeq.current;
     if (!showSessionTarget || !selectedDeviceId || !canListLiveSessions) {
       setLiveSessions([]);
+      setSessionsUnread(false);
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const sessions = await fetchLiveSessions(selectedDeviceId);
-        if (!cancelled) setLiveSessions(scriptTargetSessions(sessions));
-      } catch {
-        // A probe failure is not a run failure — offering only "any active
-        // session" is a working degrade, and the run itself will report the
-        // real problem if the helper genuinely is unreachable.
-        if (!cancelled) setLiveSessions([]);
-      }
-    })();
-    return () => { cancelled = true; };
+    let sessions: LiveSession[] | null = null;
+    try {
+      sessions = scriptTargetSessions(await fetchLiveSessions(selectedDeviceId));
+    } catch {
+      // A probe failure is not a run failure: "any active session" can still be
+      // chosen, and the line below the controls says why there is nothing else.
+    }
+    if (mine !== sessionReadSeq.current) return;
+    setLiveSessions(sessions ?? []);
+    setSessionsUnread(sessions === null);
   }, [showSessionTarget, selectedDeviceId, canListLiveSessions]);
+  useEffect(() => {
+    void readSessions();
+    return () => { sessionReadSeq.current += 1; };
+  }, [readSessions]);
 
   // A session id pinned against a device (or context) that no longer supports
   // one must not ride along on the next POST — the API refuses the pair.
@@ -399,7 +421,7 @@ export default function ScriptTestRunner({
   };
 
   const handleRun = async () => {
-    if (!scriptId || !selectedDeviceId || phase !== 'idle') return;
+    if (!scriptId || !selectedDeviceId || phase !== 'idle' || notKnown) return;
     setRunError(null);
     setRetryExecutionId(null);
 
@@ -416,24 +438,20 @@ export default function ScriptTestRunner({
     setPhase('starting');
     setExecution(null);
     try {
-      const data = await runAction<ScriptAdmissionResult>({
-        request: () => fetchWithAuth(`/scripts/${scriptId}/execute`, {
-          method: 'POST',
-          body: JSON.stringify({
-            deviceIds: [selectedDeviceId],
-            parameters: defaultParameters,
-            triggerType: 'manual',
-            // #4888 — omitted entirely on "Script default" so the server keeps
-            // resolving `script.runAs` (which may be 'elevated', a value this
-            // control cannot express). Sending 'system' there would be a
-            // silent downgrade.
-            ...(runAs ? { runAs } : {}),
-            ...(showSessionTarget && targetSessionId != null ? { targetSessionId } : {}),
-          }),
-        }),
-        errorFallback: t('testRunner.errors.execute'),
-        onUnauthorized: () => { void navigateTo('/login', { replace: true }); },
-      });
+      const data = await requestScriptRun(scriptId, {
+        deviceIds: [selectedDeviceId],
+        parameters: defaultParameters,
+        triggerType: 'manual',
+        // #4888 — omitted entirely on "Script default" so the server keeps
+        // resolving `script.runAs` (which may be 'elevated', a value this
+        // control cannot express). Sending 'system' there would be a
+        // silent downgrade.
+        ...(runAs ? { runAs } : {}),
+        // The API takes a session only with the identity named beside it.
+        ...(showSessionTarget && liveSessions.some((session) => session.sessionId === targetSessionId)
+          ? { runAs: 'user', targetSessionId }
+          : {}),
+      }, { errorFallback: t('testRunner.errors.execute') });
 
       const target = data.targets.find(candidate => candidate.requestedDeviceId === selectedDeviceId);
       const executionId = target?.admission === 'admitted' ? target.executionId : undefined;
@@ -451,6 +469,10 @@ export default function ScriptTestRunner({
       void pollExecution(executionId);
     } catch (err) {
       setPhase('idle');
+      if (toastUnknownScriptOutcome(err, scriptId, t)) {
+        setNotKnown((err as Error).message);
+        return;
+      }
       if (err instanceof ActionError && err.status === 401) return;
       // runAction already toasted; keep the inline strip in sync too.
       setRunError(err instanceof Error && !(err instanceof ActionError)
@@ -561,7 +583,7 @@ export default function ScriptTestRunner({
         <button
           type="button"
           onClick={handleRun}
-          disabled={!scriptId || !selectedDeviceId || busy || missingRequiredParams.length > 0}
+          disabled={!scriptId || !selectedDeviceId || busy || notKnown !== null || missingRequiredParams.length > 0}
           data-testid="test-run-button"
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -643,6 +665,14 @@ export default function ScriptTestRunner({
           <Clock className="h-3 w-3" />
           {t('testRunner.offlineWarning')}
         </p>
+      )}
+      {sessionsUnread && (
+        <div className="border-t px-3 py-2">
+          <ReadFailed message={t('testRunner.sessionsUnread')} onRetry={readSessions} testId="test-run-sessions-unread" />
+        </div>
+      )}
+      {notKnown && (
+        <p role="status" data-testid="test-run-not-known" className="border-t px-3 py-2 text-xs text-warning">{notKnown}</p>
       )}
       {runError && (
         <p className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-xs text-destructive">

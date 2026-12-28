@@ -15,6 +15,8 @@ import { metricsRegistry } from './metricsRegistry';
 /**
  * `send_failed`: the owner's socket write threw (the frame may be partly
  * written; never retried). `indeterminate`: no readable ack in time.
+ * `withdrawn`: no ack in time either, but the owner had not taken it, so nothing
+ * was written and the caller was answered `expired` (#15336).
  * `local_write_failed`: the same throw on this process's own socket, with no
  * relay involved (#14621 W2).
  */
@@ -24,6 +26,7 @@ export type AgentRelayOutcome =
   | 'expired'
   | 'owner_mismatch'
   | 'indeterminate'
+  | 'withdrawn'
   | 'send_failed'
   | 'local_write_failed'
   | 'infrastructure_error';
@@ -39,7 +42,7 @@ const outcomesTotal: Counter<'outcome'> =
   existing<Counter<'outcome'>>(AGENT_RELAY_OUTCOMES_METRIC)
   ?? new Counter({
     name: AGENT_RELAY_OUTCOMES_METRIC,
-    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), local_write_failed = this process socket write threw (no relay; never retried), indeterminate = no readable ack in time (#13656 W2b, #4136)',
+    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), local_write_failed = this process socket write threw (no relay; never retried), indeterminate = no readable ack in time, withdrawn = no ack in time and the owner had not taken the relay, so nothing was sent (#13656 W2b, #4136, #15336)',
     labelNames: ['outcome'],
     registers: [metricsRegistry],
   });

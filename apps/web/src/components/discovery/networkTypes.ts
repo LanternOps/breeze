@@ -48,6 +48,8 @@ export type NetworkChangeEvent = {
   acknowledgedAt: string | null;
   alertId: string | null;
   linkedDeviceId: string | null;
+  /** The one network asset of the site that has the address now; null when there is none or it cannot be told. */
+  assetId: string | null;
   notes: string | null;
   createdAt: string;
 };
@@ -121,7 +123,8 @@ function parseScanSchedule(value: unknown): NetworkBaselineScanSchedule {
   return {
     enabled: asBoolean(schedule?.enabled) ?? true,
     intervalHours: interval !== null ? Math.min(Math.max(interval, 1), 168) : 4,
-    nextScanAt: asString(schedule?.nextScanAt) ?? new Date().toISOString()
+    // Empty when the server names no next scan: the time of this read is not one.
+    nextScanAt: asString(schedule?.nextScanAt) ?? ''
   };
 }
 
@@ -214,6 +217,7 @@ export function mapNetworkChangeEvent(raw: unknown): NetworkChangeEvent | null {
     acknowledgedAt: asString(row.acknowledgedAt),
     alertId: asString(row.alertId),
     linkedDeviceId: asString(row.linkedDeviceId),
+    assetId: asString(row.assetId),
     notes: asString(row.notes),
     createdAt
   };

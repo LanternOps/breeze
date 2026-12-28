@@ -126,6 +126,7 @@ vi.mock('../../db/schema', () => ({
     id: 'organizations.id',
     partnerId: 'organizations.partnerId',
   },
+  sites: { id: 'sites.id', name: 'sites.name' },
   patchJobs: {
     orgId: 'patchJobs.orgId',
     status: 'patchJobs.status',
@@ -174,6 +175,9 @@ vi.mock('../../services/patchInstallFailures', () => ({
 // #8728 outstanding-device overlay + drill-down — real SQL and scoping are
 // covered by __tests__/integration/patchOutstandingDevices.integration.test.ts.
 const OUTSTANDING_SCOPE = vi.hoisted(() => [{ op: 'outstandingScope' }]);
+vi.mock('../../services/patchScanEvidence', () => ({
+  loadPatchScannedDevices: vi.fn(async (ids: readonly string[]) => new Set(ids)),
+}));
 vi.mock('../../services/patchOutstandingDevices', () => ({
   resolveOutstandingDeviceScope: vi.fn(() => OUTSTANDING_SCOPE),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
@@ -743,8 +747,13 @@ describe('patch routes', () => {
       lastCheckedAt: '2026-10-01T12:00:00.000Z'
     };
 
-    it('returns the outstanding devices with default pagination', async () => {
-      vi.mocked(listOutstandingDevices).mockResolvedValueOnce({ visible: true, devices: [device], total: 1 });
+    it('returns the outstanding devices with their names, site and organization, read once for the page', async () => {
+      const second = { ...device, deviceId: DEVICE_B, hostname: 'laptop-b' };
+      vi.mocked(listOutstandingDevices).mockResolvedValueOnce({ visible: true, devices: [device, second], total: 2 });
+      const names = { displayName: 'Reception', siteId: REPORT_SITE_A, siteName: 'Head office', orgId: ACCESSIBLE_ORG_ID, orgName: 'Example org' };
+      const other = { ...names, displayName: null, siteName: 'Warehouse' };
+      const capture: ChainCapture = {};
+      vi.mocked(db.select).mockReturnValueOnce(selectChain([{ deviceId: DEVICE_B, ...other }, { deviceId: DEVICE_A, ...names }], capture) as any);
 
       const res = await app.request(`/patches/${PATCH_ID}/devices`, {
         headers: { Authorization: 'Bearer token' }
@@ -752,9 +761,13 @@ describe('patch routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        data: [device],
-        pagination: { page: 1, limit: 50, total: 1 }
+        data: [{ ...device, ...names }, { ...second, ...other }],
+        pagination: { page: 1, limit: 50, total: 2 }
       });
+      expect(db.select).toHaveBeenCalledTimes(1);
+      // Inside the scope the devices themselves were read in.
+      expect(exprContains(capture.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(exprContains(capture.where, PATCH_ID)).toBe(true);
       expect(vi.mocked(listOutstandingDevices)).toHaveBeenCalledWith(PATCH_ID, OUTSTANDING_SCOPE, {
         limit: 50,
         offset: 0
@@ -1124,6 +1137,120 @@ describe('patch routes', () => {
       const severity = (vi.mocked(db.select).mock.calls[0]?.[0] as { severity: unknown }).severity;
       expect(exprContains(severity, 'patches.severity')).toBe(true);
       expect(exprContains(severity, 'devicePatches.reportedSeverity')).toBe(false);
+    });
+  });
+
+  describe('the catalog view (search, filter, sort and page on the server)', () => {
+    const IDS = ['a1', 'a2', 'a3', 'a4'].map((p) => `${p}aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) as [string, string, string, string];
+    const ask = (params: Record<string, string>) => app.request(`/patches?${new URLSearchParams(params)}`, { headers: { Authorization: 'Bearer token' } });
+    const visibleRow = (id: string, source: string, matches: boolean) => ({ id, source, matches });
+
+    it('takes the page, the total and the counts from one read of the caller\'s rows', async () => {
+      const visible: ChainCapture = {};
+      const values: ChainCapture = {};
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectChain([
+          visibleRow(IDS[0], 'apple', true), visibleRow(IDS[1], 'microsoft', true), visibleRow(IDS[2], 'apple', false), visibleRow(IDS[3], 'apple', true),
+        ], visible) as any)
+        .mockReturnValueOnce(selectChain([sortRow(IDS[3], 'apple')], values) as any);
+
+      const res = await ask({
+        view: 'catalog', search: 'x', limit: '1', page: '2',
+        filter: JSON.stringify({ operator: 'AND', conditions: [{ field: 'source', operator: 'equals', value: 'apple' }] }),
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.map((row: { id: string }) => row.id)).toEqual([IDS[3]]);
+      expect(body.pagination).toEqual({ page: 2, limit: 1, total: 2, catalogTotal: 4 });
+      expect(body.counts).toEqual({ microsoft: 1, apple: 2, linux: 0, third_party: 0, custom: 0 });
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(2);
+      // No filter widens what is read: the device scope alone decides which rows there are.
+      expect(exprContains(visible.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(exprContains(values.where, OUTSTANDING_SCOPE[0])).toBe(true);
+      expect(exprContains(values.where, IDS[3])).toBe(true);
+      expect(exprContains(values.where, IDS[0])).toBe(false);
+    });
+
+    it('escapes the wildcards of a search', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(selectChain([]) as any);
+      expect((await ask({ search: ' 100%_\\ ' })).status).toBe(200);
+      const projection = vi.mocked(db.select).mock.calls[0]![0] as Record<string, unknown>;
+      expect(exprContains(projection.matches, '%100\\%\\_\\\\%')).toBe(true);
+    });
+
+    it('sorts by OS and by approval, with the id as the last word', async () => {
+      for (const sortBy of ['os', 'approvalStatus']) {
+        const visible: ChainCapture = {};
+        vi.mocked(db.select).mockReturnValueOnce(selectChain([], visible) as any);
+        expect((await ask({ sortBy, sortDir: 'desc' })).status).toBe(200);
+        expect(JSON.stringify(visible.orderByAll![0])).toContain('DESC NULLS LAST');
+        expect(visible.orderByAll![1]).toEqual({ op: 'desc', value: 'patches.id' });
+      }
+    });
+
+    it('lists nothing and issues no query when the caller can see no devices', async () => {
+      vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce(null);
+      const body = await (await ask({ view: 'catalog', search: 'x' })).json();
+      expect(body.data).toEqual([]);
+      expect(body.pagination).toEqual({ page: 1, limit: 50, total: 0, catalogTotal: 0 });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('a request without the view keeps its answer: no total of the catalog, no other read', async () => {
+      const capture: ChainCapture = {};
+      mockScopedList([sortRow(PATCH_ID)], capture);
+      // An empty search is no search.
+      const body = await (await ask({ search: '  ', severity: 'important' })).json();
+      expect(body.pagination).toEqual({ page: 1, limit: 50, total: 1 });
+      expect(capture.having).toHaveLength(1);
+      expect(Object.keys(vi.mocked(db.select).mock.calls[0]![0] as object)).toEqual(['id', 'source']);
+    });
+
+    it('rows=selection reads every matching patch with one statement, and no page', async () => {
+      const capture: ChainCapture = {};
+      vi.mocked(db.select).mockReturnValueOnce(selectChain([
+        { ...visibleRow(IDS[0], 'apple', true), title: 'A', version: '1', externalId: 'x1' },
+        { ...visibleRow(IDS[1], 'apple', false), title: 'B', version: null, externalId: 'x2' },
+      ], capture) as any);
+      const res = await ask({ view: 'catalog', rows: 'selection', search: 'x' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: [{ id: IDS[0], source: 'apple', title: 'A', version: '1', externalId: 'x1', approvalStatus: 'pending', deferUntil: null }],
+        total: 1,
+        truncated: false,
+      });
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(1);
+      expect(exprContains(capture.where, OUTSTANDING_SCOPE[0])).toBe(true);
+    });
+
+    it('rows=selection stops at 10,000 patches and says so', async () => {
+      const rowsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ ...visibleRow(`row-${i}`, 'apple', true), title: 't', version: null, externalId: 'x' }));
+      for (const [count, truncated] of [[10_000, false], [10_001, true]] as const) {
+        vi.mocked(db.select).mockReturnValueOnce(selectChain(rowsOf(count)) as any);
+        const body = await (await ask({ view: 'catalog', rows: 'selection' })).json();
+        expect([body.data.length, body.total, body.truncated]).toEqual([10_000, count, truncated]);
+      }
+    });
+
+    it.each([
+      ['a selection outside the view', { rows: 'selection' }],
+      ['a selection with a page', { view: 'catalog', rows: 'selection', page: '2' }],
+      ['a selection with a limit', { view: 'catalog', rows: 'selection', limit: '50' }],
+      ['another form of the rows', { view: 'catalog', rows: 'all' }],
+      ['a sort key the list does not have', { sortBy: 'devices' }],
+      ['another view', { view: 'all' }],
+      ['a search that is too long', { search: 'x'.repeat(201) }],
+      ['a search with a character that no text can hold', { search: 'a\0b' }],
+      ['a filter that is no JSON', { filter: '{' }],
+      ['a filter without a condition', { filter: '{"operator":"AND","conditions":[]}' }],
+      ['a field the list does not have', { filter: '{"operator":"AND","conditions":[{"field":"title","operator":"equals","value":"x"}]}' }],
+      ['a value the field does not have', { filter: '{"operator":"AND","conditions":[{"field":"os","operator":"equals","value":"beos"}]}' }],
+      ['another operator', { filter: '{"operator":"AND","conditions":[{"field":"os","operator":"contains","value":"linux"}]}' }],
+      ['a filter that is too long', { filter: `{"operator":"AND","conditions":[${Array(200).fill('{"field":"os","operator":"equals","value":"linux"}').join(',')}]}` }],
+    ])('answers 400 to %s', async (_what, params) => {
+      expect((await ask(params as unknown as Record<string, string>)).status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
     });
   });
 
@@ -2092,7 +2219,7 @@ describe('patch routes', () => {
     // approvedAt is bound as an ISO string (PR #814 fix; postgres-js bind
     // step rejects Date instances). helpers.ts binds order is:
     //   [partnerId, patchId, ringId, status, approvedBy, approvedAtIso,
-    //    deferUntilIso, notes, NIL_UUID]
+    //    deferUntilIso, notes]
     // — so the ISO timestamp lives at values[5]. Assert that, AND scan to
     // catch regressions if the bind order shifts.
     const approvedAt = sqlPayload.values[5];

@@ -93,6 +93,10 @@ vi.mock('../services/drExecutionService', () => ({
     classifyDrExecutionAuthorizationErrorMock(...(args as [])),
 }));
 
+// Real rows: drRebuildHostScope.integration.test.ts.
+const cancelWaitingDrWork = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../services/drRunStop', () => ({ cancelWaitingDrWork }));
+
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', authState);
@@ -203,8 +207,20 @@ describe('dr routes', () => {
       });
     }
 
+    /** The shared device check looks up each group on its own, in request order. */
+    function queueDeviceLookups(...found: Array<Array<{ id: string; siteId: string | null }>>) {
+      for (const rows of found) selectMock.mockReturnValueOnce(chainMock(rows));
+    }
+    function queuePlanAndGroups(...groups: Array<Record<string, unknown>>) {
+      for (const row of [planRow, ...groups]) insertMock.mockReturnValueOnce(chainMock([row]));
+    }
+    const inA = { id: DEVICE_ID, siteId: SITE_A };
+    const inB = { id: OUT_OF_SITE_DEVICE_ID, siteId: SITE_B };
+    const OUTSIDE_ORG = 'One or more devices do not belong to this organization';
+    const rebuildOn = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+
     it('writes the plan and every group, and resolves a dependency given by position', async () => {
-      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: null }]));
+      queueDeviceLookups([inA], [inA]);
       const secondInsert = chainMock([{ id: OTHER_GROUP_ID, name: 'Tier 2' }]);
       insertMock
         .mockReturnValueOnce(chainMock([planRow]))
@@ -214,7 +230,8 @@ describe('dr routes', () => {
       const res = await create({
         groups: [
           { name: 'Tier 1', devices: [DEVICE_ID] },
-          { name: 'Tier 2', devices: [DEVICE_ID], dependsOnIndex: 0, estimatedDurationMinutes: null },
+          // The same device in upper case and twice is stored once, as for a group added alone.
+          { name: 'Tier 2', devices: [DEVICE_ID, DEVICE_ID.toUpperCase()], dependsOnIndex: 0, estimatedDurationMinutes: null },
         ],
       });
 
@@ -223,28 +240,65 @@ describe('dr routes', () => {
       expect(body.data.id).toBe(PLAN_ID);
       expect(body.data.groups.map((group: { id: string }) => group.id)).toEqual([GROUP_ID, OTHER_GROUP_ID]);
       expect(secondInsert.values).toHaveBeenCalledWith(expect.objectContaining({
-        planId: PLAN_ID, orgId: ORG_ID, name: 'Tier 2', sequence: 1, dependsOnGroupId: GROUP_ID, estimatedDurationMinutes: null,
+        planId: PLAN_ID, orgId: ORG_ID, name: 'Tier 2', sequence: 1, dependsOnGroupId: GROUP_ID,
+        estimatedDurationMinutes: null, devices: [DEVICE_ID],
       }));
     });
 
-    it('refuses the whole request when a group names a device of another organization', async () => {
-      selectMock.mockReturnValueOnce(chainMock([]));
+    // The cases of a group added alone, each with a second group that is fine or is the one refused.
+    it.each<[string, string[] | null, Array<Array<typeof inA>>, Record<string, unknown>, string]>([
+      ['a device of another organization', null, [[inA], []], { devices: [OUT_OF_SITE_DEVICE_ID] }, OUTSIDE_ORG],
+      ['a device of another organization, to a caller limited to sites', [SITE_A], [[inA], []], { devices: [OUT_OF_SITE_DEVICE_ID] }, OUTSIDE_ORG],
+      ['a device at a site the caller cannot reach', [SITE_A], [[inA], [inA, inB]], { devices: [DEVICE_ID, OUT_OF_SITE_DEVICE_ID] }, 'site_access_denied'],
+      ['a rebuild host at a site the caller cannot reach', [SITE_A], [[inA], [inA, inB]], { devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }, 'site_access_denied'],
+      ['a rebuild host of another organization', null, [[inA], [inA]], { devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }, OUTSIDE_ORG],
+      ['a rebuild host and no device', [SITE_A], [[inA], [inB]], { restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }, 'site_access_denied'],
+    ])('refuses the whole request when its second group names %s', async (_case, sites, found, second, error) => {
+      if (sites) permissionsState = { allowedSiteIds: sites };
+      queueDeviceLookups(...found);
+      const res = await create({ groups: [{ name: 'Tier 1', devices: [DEVICE_ID] }, { name: 'Tier 2', ...second }] });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe(error);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses the request of a technician granted zero sites', async () => {
+      permissionsState = { allowedSiteIds: [] };
+      queueDeviceLookups([inA]);
       const res = await create({ groups: [{ name: 'Tier 1', devices: [DEVICE_ID] }] });
       expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('site_access_denied');
       expect(insertMock).not.toHaveBeenCalled();
     });
 
-    it('refuses the whole request when a group names a device outside the caller sites', async () => {
+    it('allows groups whose devices and rebuild host are inside the caller sites', async () => {
       permissionsState = { allowedSiteIds: [SITE_A] };
-      selectMock.mockReturnValueOnce(chainMock([
-        { id: DEVICE_ID, siteId: SITE_A },
-        { id: OUT_OF_SITE_DEVICE_ID, siteId: SITE_B },
-      ]));
+      const host = { id: OUT_OF_SITE_DEVICE_ID, siteId: SITE_A };
+      queueDeviceLookups([inA], [inA, host]);
+      queuePlanAndGroups({ id: GROUP_ID }, { id: OTHER_GROUP_ID });
       const res = await create({
-        groups: [{ name: 'Tier 1', devices: [DEVICE_ID] }, { name: 'Tier 2', devices: [OUT_OF_SITE_DEVICE_ID] }],
+        groups: [
+          { name: 'Tier 1', devices: [DEVICE_ID] },
+          { name: 'Tier 2', devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) },
+        ],
       });
-      expect(res.status).toBe(403);
-      expect((await res.json()).error).toBe('site_access_denied');
+      expect(res.status).toBe(201);
+    });
+
+    it('adds a group with a hidden step type when its feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_instant_boot');
+      queuePlanAndGroups({ id: GROUP_ID });
+      try {
+        expect((await create({ groups: [{ name: 'Tier 1', restoreConfig: { commandType: 'vm_instant_boot' } }] })).status).toBe(201);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('refuses a predecessor named by id, which no group of this request has', async () => {
+      const res = await create({ groups: [{ name: 'Tier 1' }, { name: 'Tier 2', dependsOnGroupId: GROUP_ID }] });
+      expect(res.status).toBe(400);
       expect(insertMock).not.toHaveBeenCalled();
     });
 
@@ -743,6 +797,18 @@ describe('dr routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(3);
   });
 
+  it('does not stop an execution that completed in the meantime', async () => {
+    const execution = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running', results: {}, createdAt: new Date('2026-03-29T00:00:00.000Z') };
+    selectMock.mockReturnValueOnce(chainMock([execution])).mockReturnValueOnce(chainMock([{ status: 'completed' }]));
+    updateMock.mockReturnValueOnce(chainMock([]));
+
+    const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Cannot abort execution in completed state' });
+    expect(cancelWaitingDrWork).not.toHaveBeenCalled();
+  });
+
   it('should reject aborting a completed execution', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
       id: EXECUTION_ID,
@@ -918,8 +984,12 @@ describe('dr routes', () => {
         planId: PLAN_ID,
         orgId: ORG_ID,
         status: 'running',
+        results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] },
       }]));
       selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
       selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
       updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
 
@@ -1015,6 +1085,85 @@ describe('dr routes', () => {
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/do not belong to this organization/);
       expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    // The rebuild host is one of the devices a group names.
+    const rebuildOn = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+
+    it.each([
+      ['a site the caller cannot reach', deviceRows, 'site_access_denied'],
+      ['another organization', [deviceRows[0]!], 'One or more devices do not belong to this organization'],
+    ])('rejects a group create whose rebuild host is in %s', async (_case, found, error) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock(found));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Tier 1', devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe(error);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects a group update that proposes only a new out-of-site rebuild host', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: GROUP_ID, planId: PLAN_ID, orgId: ORG_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[1]!]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('site_access_denied');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['PATCH', { name: 'Renamed' }],
+      ['PATCH', { status: 'archived' }],
+      ['DELETE', undefined],
+    ])('allows a plan %s (%j) when only a rebuild host is at another site', async (method, body) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      // The recovered device is the only one looked up; a lookup of the host would find it out of site.
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+      expect(res.status).toBe(200);
+    });
+
+    it('allows aborting a recovery whose rebuild host is at another site', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, status: 'running', results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] } }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
+
+      const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
     });
 
     // An unrestricted principal must not pay for the site barrier, and must not
@@ -1413,6 +1562,26 @@ describe('dr routes', () => {
 
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('site_access_denied');
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('passes the reason and the group names of a refused rehearsal on', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      createDrExecutionAndEnqueueMock.mockRejectedValueOnce(new Error('rehearsal_not_supported'));
+      classifyDrExecutionAuthorizationErrorMock.mockReturnValueOnce({
+        status: 400, code: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ executionType: 'rehearsal' }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
       expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 

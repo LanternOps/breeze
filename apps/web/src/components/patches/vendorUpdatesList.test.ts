@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { decodeListFilter, encodeListFilter } from '../shared/list/useListHashState';
+import type { FilterConditionGroup } from '@breeze/shared';
+import { decodeListFilter, encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { adoptVendorUpdatesLink, fleetCountsView } from './vendorUpdatesList';
 
 const filterOf = (hash: string) => {
   const raw = new URLSearchParams(hash.replace(/^#/, '').split('&').slice(1).join('&')).get('vendor.filters');
   return raw ? decodeListFilter(raw) : null;
 };
+const unreadableIn = (hash: string) => parseListHash(hash, { hashPrefix: 'vendor', knownTabs: ['vendor-updates'] }).unreadableFilter;
 const failing = { field: 'oemUpdate.state', operator: 'equals', value: 'failing' } as const;
 const hp = { field: 'oemUpdate.lane', operator: 'equals', value: 'hp' } as const;
 const listHash = (conditions: unknown[], rest = '') =>
@@ -22,6 +24,14 @@ describe('adoptVendorUpdatesLink', () => {
     expect(adoptVendorUpdatesLink('#state=failing')).toBeNull();
   });
 
+  it.each([
+    ['at the top', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }],
+    ['in a nested group', { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }] }],
+  ] as Array<[string, FilterConditionGroup]>)('keeps a filter held for a condition without a value %s', (_name, filter) => {
+    const held = encodeListFilter(filter);
+    expect(adoptVendorUpdatesLink(`#vendor-updates&state=failing&vendor.filters=${held}`)).toBe(`#vendor-updates&vendor.filters=${held}`);
+  });
+
   it('replaces the list’s filter and its page, and keeps other keys', () => {
     const next = adoptVendorUpdatesLink(`${listHash([hp], '&vendor.page=3&vendor.sort=hostname.asc&foo=1')}&state=failing`)!;
     expect(filterOf(next)).toEqual({ operator: 'AND', conditions: [failing] });
@@ -31,9 +41,23 @@ describe('adoptVendorUpdatesLink', () => {
     expect(next).toContain('foo=1');
   });
 
-  it('a value outside the vocabulary filters nothing, and clears the old filter', () => {
-    const next = adoptVendorUpdatesLink(`${listHash([hp])}&state=bogus`)!;
-    expect(next).toBe('#vendor-updates');
+  it('a value outside the vocabulary holds the list, whatever filter it had', () => {
+    for (const hash of ['#vendor-updates&state=bogus', '#vendor-updates&state=failing&lane=acer', `${listHash([hp])}&state=bogus`]) {
+      const next = adoptVendorUpdatesLink(hash)!;
+      expect(next).not.toMatch(/[&#](state|lane)=/);
+      expect(unreadableIn(next)).toBeTruthy();
+      expect(fleetCountsView(next)).toEqual({ apply: false, lane: null });
+    }
+  });
+
+  it('a filter that cannot be read is kept beside a state, known or not', () => {
+    for (const state of ['bogus', 'failing']) {
+      expect(unreadableIn(adoptVendorUpdatesLink(`#vendor-updates&vendor.filters=broken&state=${state}`)!)).toBe('broken');
+    }
+  });
+
+  it('an empty state is no link', () => {
+    expect(adoptVendorUpdatesLink('#vendor-updates&state=')).toBeNull();
   });
 });
 
@@ -45,6 +69,10 @@ describe('fleetCountsView', () => {
   it('is every lane’s counts with no narrowing, and with state chips only', () => {
     expect(fleetCountsView('#vendor-updates')).toEqual(all);
     expect(fleetCountsView(listHash([failing]))).toEqual(all);
+  });
+
+  it('is no counts while the list is held for a condition without a value', () => {
+    expect(fleetCountsView(listHash([{ ...failing, value: '' }]))).toEqual({ apply: false, lane: null });
   });
 
   it('is one lane’s counts when the list is filtered to exactly one lane, alone or with a state chip', () => {
@@ -77,6 +105,8 @@ describe('fleetCountsView', () => {
     expect(fleetCountsView(`${listHash([hp])}&vendor.q=lap`)).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.q=lap')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.group=g1')).toEqual(hidden);
+    // A filter that cannot be read is not "no filter": the list shows nothing.
+    expect(fleetCountsView('#vendor-updates&vendor.filters=broken')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.class=all')).toEqual(hidden);
   });
 });

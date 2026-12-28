@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/securityDeviceList.tsx:298-301` passes text only, verified in code.
 - Cost: C. Size: S.
-- Fix: the shared empty state with a next step. Filed: . Fixed: .
+- Fix: the shared empty state with a next step. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. The page is the Devices list with a firewall column and a filter, at an address of its own.

@@ -16,6 +16,8 @@ const (
 	// The rebuild's forward timeout is defined beside its run budget, which is
 	// derived from it (backupipc.BareMetalRebuildForwardTimeout).
 	bareMetalRebuildForwardWait = backupipc.BareMetalRebuildForwardTimeout
+	// An hour for the recovery, and the time it can take to report its result.
+	bmrRecoverForwardWait = time.Hour + backupipc.BMRReportBudget + backupipc.HelperResultGrace
 )
 
 func init() {
@@ -39,7 +41,7 @@ func handleVMInstantBoot(h *Heartbeat, cmd Command) tools.CommandResult {
 }
 
 func handleBMRRecover(h *Heartbeat, cmd Command) tools.CommandResult {
-	return forwardToBackupHelper(h, cmd, 60*time.Minute)
+	return forwardToBackupHelper(h, cmd, bmrRecoverForwardWait)
 }
 
 // handleBareMetalRebuild forwards a server-driven rebuild (W05a) to the

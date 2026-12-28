@@ -52,7 +52,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/scripts/ScriptProposalDetail.tsx:93-95`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: the shared loading state. Filed: . Fixed: .
+- Fix: the shared loading state. Filed: . Fixed: #15225.
 
 ### F4. One proposal has two views that show different things: this page, and the card that every other link opens.
 - Rule: 1. Mark: Partial.

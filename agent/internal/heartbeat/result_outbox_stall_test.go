@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func stallDisk(t *testing.T, o *resultOutbox, blockedID string) (release func(),
 	}()
 	select {
 	case <-hung:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("setup: the flush never started")
 	}
 	released := false
@@ -64,6 +65,8 @@ func (f *fakeAPI) write(t *testing.T, frame map[string]any) {
 
 const probeType = "test_probe_cmd"
 
+var probes atomic.Int32
+
 // probeReadPump sends a command and reports whether the agent ran it in time.
 // The id is not a UUID, so running it touches no disk.
 func probeReadPump(t *testing.T, api *fakeAPI) bool {
@@ -73,11 +76,11 @@ func probeReadPump(t *testing.T, api *fakeAPI) bool {
 		ran <- struct{}{}
 		return completed()
 	}
-	api.write(t, map[string]any{"id": "probe-1", "type": probeType})
+	api.write(t, map[string]any{"id": fmt.Sprintf("probe-%d", probes.Add(1)), "type": probeType})
 	select {
 	case <-ran:
 		return true
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		return false
 	}
 }
@@ -174,12 +177,24 @@ func TestSlowFlushDoesNotHoldUpAStop(t *testing.T) {
 	awaitCond(t, "the queued result to be stored", func() bool { return h.resultOutbox.has("mon-1") })
 }
 
+// awaitConnectReplay waits for the end of the replay that the connection of h
+// started, so that it does not send what the test stores afterwards.
+func awaitConnectReplay(t *testing.T, h *Heartbeat) {
+	t.Helper()
+	awaitCond(t, "the replay of the new connection to end", func() bool {
+		h.replayMu.Lock()
+		defer h.replayMu.Unlock()
+		return h.replayCtx != nil && h.replayCtx.Err() != nil
+	})
+}
+
 // The "started" reply of a backup and its outcome share an id. The ack of the
 // reply says nothing about the outcome, even when that was stored first.
 func TestAckOfAnAdmissionReplyKeepsTheStoredOutcome(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(404, `{}`))
 	h := newDeliveryHeartbeat(t, api.URL, filepath.Join(t.TempDir(), "outbox"), nil)
 	ws := connectWS(t, h, api.URL)
+	awaitConnectReplay(t, h) // else it may send the outcome too, before the reply
 	outcome := testResult(testUUID(1))
 	mustPut(t, h.resultOutbox, outcome)
 

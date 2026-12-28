@@ -1,14 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SCRIPT_BULK_MAX, type BulkItemsResult, type ScriptBulkCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
+import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '../../lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
 import type { Script } from './ScriptList';
 
 type BulkBody =
@@ -27,6 +31,8 @@ export interface ScriptListActionOptions {
   onDelete?: (script: Script) => void;
   /** A bulk request changed something: the page reloads the scripts. */
   onChanged: () => void;
+  /** A bulk question opened or closed: the page opens nothing over one. Must keep its identity between renders. */
+  onQuestion?: (open: boolean) => void;
 }
 
 type Targets = ActionTargets<unknown>;
@@ -47,7 +53,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   element: ReactNode;
 } {
   const { t } = useTranslation(['scripts', 'common']);
-  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged } = opts;
+  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onQuestion } = opts;
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,20 +68,32 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     [t],
   );
 
-  const close = () => {
-    setPending(null);
-    setCategory('');
-  };
+  const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
+
+  const close = () => setPending(null);
+  const asking = pending !== null;
+  useEffect(() => {
+    if (!asking) return;
+    onQuestion?.(true);
+    return () => onQuestion?.(false);
+  }, [asking, onQuestion]);
+  // The question is about rows ticked in the list as it was.
+  useListSetChange(close, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const send = async (body: BulkBody) => {
+    const asked = pending;
     setBusy(true);
     try {
       const result = await runAction<BulkItemsResult<string, ScriptBulkCode>>({
         request: () => fetchWithAuth('/scripts/bulk', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('scripts:scriptList.bulk.failed'),
       });
-      close();
-      showBulkResult(result, labels);
+      // Only the question that was answered: a change of the list closed it, and another can be open.
+      setPending((open) => (open === asked ? null : open));
+      showBulkResult(result, labels, {
+        action: body.action === 'delete' ? 'deleted' : 'moved',
+        nameOf: (id) => byId.get(id)?.name,
+      });
       onChanged();
     } catch (err) {
       // An ActionError was toasted by runAction; the dialog stays open to retry.
@@ -87,7 +105,10 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     }
   };
 
-  const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
+  const ask = (kind: 'delete' | 'category', targets: Targets) => {
+    setCategory('');
+    setPending({ kind, ids: tickedIds(targets) });
+  };
 
   const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
     const rowAction = (
@@ -107,11 +128,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       ...extra,
     });
     const list: ObjectAction<Script, unknown>[] = [
-      rowAction('run', t('common:actions.run'), onRun, { primary: true }),
-      rowAction('edit', t('common:actions.edit'), onEdit),
+      ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
+      rowAction('runs', t('scripts:scriptExecutionsPage.title'), (script) => void navigateTo(scriptExecutionsHref(script.id)), { permission: 'scripts:read' }),
+      rowAction('edit', t('common:actions.edit'), onEdit, { permission: 'scripts:write' }),
     ];
-    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate));
-    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { confirm: 'destructive' }));
+    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
+    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
     list.push({
       id: 'changeCategory',
       label: t('scripts:scriptList.bulk.changeCategory'),
@@ -120,7 +142,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       surfaces: ['bulk'],
-      run: async (targets) => setPending({ kind: 'category', ids: tickedIds(targets) }),
+      run: async (targets) => ask('category', targets),
     });
     list.push({
       id: 'bulkDelete',
@@ -131,7 +153,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       matching: false,
       confirm: 'destructive',
       surfaces: ['bulk'],
-      run: async (targets) => setPending({ kind: 'delete', ids: tickedIds(targets) }),
+      run: async (targets) => ask('delete', targets),
     });
     return list;
   }, [t, byId, onRun, onEdit, onDuplicate, onDelete]);

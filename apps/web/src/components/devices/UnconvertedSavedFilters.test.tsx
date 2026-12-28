@@ -95,6 +95,17 @@ describe('UnconvertedSavedFilters', () => {
     expect(parseListHash(href.slice('/devices'.length)).filter).toEqual(rule);
   });
 
+  it.each<[string, unknown]>([
+    ['an operator that does not exist', { field: 'hostname', operator: 'soundsLike', value: 'x' }],
+    ['an empty entry', null],
+    ['a text entry', 'hostname'],
+  ])('a rule with %s opens as a filter that cannot be read, never as the rest of it', async (_name, entry) => {
+    mockFetch.mockResolvedValue(response({ data: [row({ conditions: { operator: 'AND', conditions: [...rule.conditions, entry] } })] }));
+    render(<UnconvertedSavedFilters />);
+    const link = await screen.findByTestId('unconverted-saved-filter-open-filter-1');
+    expect(parseListHash(link.getAttribute('href')!.slice('/devices'.length))).toMatchObject({ filter: null, unreadableFilter: expect.any(String) });
+  });
+
   it('offers no editor link for a rule that is not a condition group', async () => {
     mockFetch.mockResolvedValue(response({ data: [row({ reason: 'invalid_json', conditions: 'not json{' })] }));
     render(<UnconvertedSavedFilters />);

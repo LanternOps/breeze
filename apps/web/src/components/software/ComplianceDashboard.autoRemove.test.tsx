@@ -35,7 +35,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 vi.mock("@/lib/authScope", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/authScope")>("@/lib/authScope");
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) =>
@@ -74,18 +74,18 @@ const POLICY = {
 
 type PatchResult = { status: number; body: unknown } | null;
 
-function mockEndpoints(patch: PatchResult = null) {
+function mockEndpoints(patch: PatchResult = null, policy: object = POLICY) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (url === "/software-policies/pol-1" && init?.method === "PATCH" && patch)
       return Promise.resolve(json(patch.body, false, patch.status));
     if (url === "/software-policies/pol-1")
-      return Promise.resolve(json({ data: POLICY }));
+      return Promise.resolve(json({ data: policy }));
     if (url.startsWith("/software-policies/compliance/overview"))
       return Promise.resolve(json(OVERVIEW));
     if (url.startsWith("/software-policies/violations"))
       return Promise.resolve(json({ data: [] }));
     if (url.startsWith("/software-policies?"))
-      return Promise.resolve(json({ data: [POLICY] }));
+      return Promise.resolve(json({ data: [policy] }));
     return Promise.resolve(json({ data: [] }));
   });
 }
@@ -160,7 +160,7 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
         expect.objectContaining({
           type: "error",
           message: expect.stringContaining(
-            "Turning on automatic removal of an application needs",
+            "Having Breeze uninstall applications automatically needs",
           ),
         }),
       ),
@@ -203,5 +203,23 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
       screen.getByTestId("policy-rule-auto-remove-reason-1"),
     ).toHaveTextContent("devices.execute");
     expect(screen.getByTestId("policy-rule-auto-remove-0")).toBeEnabled();
+  });
+
+  it("without devices.execute, turning Auto-uninstall off is saved as off", async () => {
+    authState.user.permissions = [];
+    mockEndpoints(null, {
+      ...POLICY,
+      remediationOptions: { autoUninstall: true, gracePeriod: 48 },
+    });
+    await openEditor();
+    fireEvent.click(screen.getByTestId("policy-auto-uninstall"));
+    expect(screen.getByTestId("policy-auto-uninstall")).toBeDisabled();
+    save();
+    await savedRules();
+    const body = JSON.parse((patchCall()![1] as RequestInit).body as string);
+    expect(body.remediationOptions).toEqual({
+      autoUninstall: false,
+      gracePeriod: 48,
+    });
   });
 });

@@ -83,7 +83,7 @@ describe('AutomationList managed automations', () => {
 
     expect(screen.getByTestId('automation-edit-automation-1')).toHaveAttribute(
       'title',
-      'This automation is maintained by its AI agent. Configure the agent instead.',
+      'This job is maintained by its AI agent. Configure the agent instead.',
     );
   });
 });
@@ -180,7 +180,7 @@ describe('AutomationList empty state (#7155)', () => {
       />
     );
 
-    const emptyMessage = screen.getByText('No automations found. Try adjusting your search or filters.');
+    const emptyMessage = screen.getByText('No jobs found. Try adjusting your search or filters.');
     expect(emptyMessage.closest('table')).toBeNull();
   });
 });

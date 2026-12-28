@@ -1,17 +1,21 @@
 ---
 title: Maintenance Windows
-description: Schedule maintenance windows that suppress alerts, patching, automations, and scripts for targeted devices via policies or standalone windows.
+description: Schedule configuration policy maintenance windows that suppress alerts, patching, automations, and scripts, and see what the older standalone windows still do.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Maintenance Windows let you define scheduled time periods during which alerts, patching, automations, and script execution are selectively suppressed for targeted devices. This prevents false-positive alerts and unwanted automated actions during planned work such as server reboots, firmware upgrades, or infrastructure migrations.
+Maintenance windows in a configuration policy let you define scheduled time periods during which alerts, patching, automations, and script execution are selectively suppressed for targeted devices. This prevents false-positive alerts and unwanted automated actions during planned work such as server reboots, firmware upgrades, or infrastructure migrations.
 
-The system supports two sources for maintenance settings. **Configuration Policies** are the primary mechanism, resolved through the multi-tenant hierarchy (partner, organization, site, device group, device). **Standalone maintenance windows** are the legacy approach that targets devices by explicit ID lists, site IDs, or group IDs. When both exist, configuration policy settings are checked first; standalone windows serve as a backward-compatible fallback.
+The system supports two sources for maintenance settings. **Configuration Policies** are the primary mechanism, resolved through the multi-tenant hierarchy (partner, organization, site, device group, device). **Standalone maintenance windows** are the legacy approach that targets devices by explicit ID lists, site IDs, or group IDs.
+
+<Aside type="caution">
+**Only a configuration policy maintenance window suppresses anything.** A standalone window does not stop alerts, patching, automations, or scripts, whatever its suppress options are set to. It still serves as the schedule of software deployments. See [What standalone windows do](#what-standalone-windows-do) and [Move to a policy window](#move-to-a-policy-window).
+</Aside>
 
 All maintenance window operations are audit-logged, and every create, update, cancel, and delete action records the actor, resource, and change details.
 
-A standalone maintenance window can also be created **partner-wide** so it applies to devices across every organization the partner manages -- see [Partner-wide Windows](#partner-wide-windows-all-organizations) below.
+A standalone maintenance window can also be created **partner-wide** so it covers devices across every organization the partner manages -- see [Partner-wide Windows](#partner-wide-windows-all-organizations) below.
 
 ---
 
@@ -22,8 +26,8 @@ A standalone maintenance window can also be created **partner-wide** so it appli
 | Status | Meaning |
 |--------|---------|
 | **`scheduled`** | The window is defined but its start time has not yet been reached |
-| **`active`** | The window is currently in effect; suppression rules are being enforced |
-| **`completed`** | The window's end time has passed and normal operations have resumed |
+| **`active`** | The window is currently in effect |
+| **`completed`** | The window's end time has passed |
 | **`cancelled`** | The window was manually cancelled before or during execution |
 
 ### Recurrence Types
@@ -38,18 +42,20 @@ A standalone maintenance window can also be created **partner-wide** so it appli
 
 ### Suppression Flags
 
-Each maintenance window controls four independent suppression toggles:
+A configuration policy maintenance window controls four independent suppression toggles:
 
 | Flag | Default | Effect |
 |------|---------|--------|
 | **`suppressAlerts`** | `true` | Skips server-evaluated monitor alerts during an active configuration policy window. See [Alert Suppression Behavior](#alert-suppression-behavior). |
-| **`suppressPatching`** | `true` (standalone) / `false` (config policy) | Prevents patch jobs from being created or dispatched to affected devices. |
+| **`suppressPatching`** | `false` | Prevents patch jobs from being created or dispatched to affected devices. |
 | **`suppressAutomations`** | `false` | Blocks both scheduled and event-triggered automations from running on affected devices. |
 | **`suppressScripts`** | `false` | Prevents ad-hoc script execution on affected devices. |
 
 <Aside type="tip">
 You can enable alert suppression while leaving patching active, or any other combination. Each flag operates independently, so you can tailor the window to exactly the type of work being performed.
 </Aside>
+
+Standalone windows store options with the same names, but those have no effect.
 
 ### Target Types
 
@@ -99,7 +105,7 @@ A device must be `online`, `offline`, or already in `maintenance`. A device that
 `POST /devices/bulk/maintenance` takes a list of device IDs with one reason and one duration, and costs a **single** second-factor prompt for the whole batch. It covers entry and extension only -- exiting stays per-device. The response reports `succeeded` and `failed` separately, so a call in which every selected device was ineligible still returns `200` with an empty `succeeded` list.
 
 <Aside type="caution">
-**What manual maintenance mode does not do yet.** Entering manual maintenance mode records and audits a window on the device. It does not by itself change which alerts fire, which patches install, or which automations and scripts run. Suppression is still governed by the configuration policy maintenance feature and by the scheduled windows documented above.
+**What manual maintenance mode does not do yet.** Entering manual maintenance mode records and audits a window on the device. It does not by itself change which alerts fire, which patches install, or which automations and scripts run. Suppression is governed only by the configuration policy maintenance feature.
 </Aside>
 
 ---
@@ -128,7 +134,7 @@ The `config_policy_maintenance_settings` table stores:
 | `suppressScripts` | `boolean` | Default: `false` |
 | `rebootIfPending` | `boolean` | Reboot devices that already have a reboot outstanding once the window opens. Default: `false`. See [Rebooting Devices with a Pending Reboot](#rebooting-devices-with-a-pending-reboot) below. |
 
-The table also has `notifyBeforeMinutes`, `notifyOnStart` and `notifyOnEnd`. Breeze sends no notification when a maintenance window is about to open, opens or closes, so the policy form does not offer them. Values stored earlier are kept.
+The table also has `notifyBeforeMinutes`, `notifyOnStart` and `notifyOnEnd`. Breeze sends no notification when a maintenance window is about to open, opens or closes, so the policy form does not offer them. Values stored earlier are kept; a `notifyBeforeMinutes` above 1440 becomes 1440 the next time the policy form is saved.
 
 ### Via Standalone API (Legacy)
 
@@ -136,12 +142,41 @@ The table also has `notifyBeforeMinutes`, `notifyOnStart` and `notifyOnEnd`. Bre
 The standalone maintenance window routes (`POST /maintenance/windows`, `PATCH /maintenance/windows/:id`, etc.) are deprecated. New deployments should use configuration policies. These routes remain available for backward compatibility.
 </Aside>
 
+#### What standalone windows do
+
+A standalone window does **not** suppress alerts, patching, automations, or scripts. These parts of Breeze still read it:
+
+- **Software deployments.** A [software deployment](/features/software-inventory/#scheduling-and-maintenance-windows) with a maintenance schedule starts its installs while its window is open. It takes only a `scheduled` window of its own organization, not a partner-wide one, and uses the window's stored `startTime` and `endTime`, not its later occurrences.
+- **AI agents that respect maintenance windows.** Such an agent starts no run on a device while a `scheduled` standalone window that names the device, its site, or one of its groups is open. A window with `targetType: "all"` and no IDs does not hold it. A window of the device's configuration policy holds the agent too; see [AI Agents](#ai-agents).
+- **The AI patch agent's reboot plans.** When a device has no policy maintenance window in the next 30 days, the agent can plan its reboot in the next standalone window that covers it.
+- **The device status.** `GET /maintenance/device/:deviceId/status` reports an open standalone window, with every suppression flag `false`.
+
+#### Move to a policy window
+
+If you made a standalone window to suppress work, replace it:
+
+<Steps>
+1. **Open or create a configuration policy** and turn on its **Maintenance** feature.
+
+2. **Set the schedule**: recurrence, start time, duration in hours, and timezone. A standalone window that has ended does not open again by itself, but a recurring policy window does.
+
+3. **Turn on what to suppress**: alerts, patching, automations, scripts. Only alert suppression is on by default.
+
+4. **Assign the policy** to the organization, site, device group, or device that the standalone window targeted. For a partner-wide window, assign a partner-wide policy at the partner level.
+
+5. **Check a device** with `GET /maintenance/device/:deviceId/status` while the window is open: `source` must be `"config_policy"`.
+
+6. **Cancel or delete the standalone window**, unless a software deployment uses it as its schedule. A policy window holds AI agent runs too, so you do not need the standalone window for that.
+</Steps>
+
+#### Create a standalone window
+
 <Steps>
 1. **Choose your targets.** Decide whether the window applies to `all` devices, specific `site` IDs, `group` IDs, or individual `device` IDs.
 
 2. **Define the schedule.** Set the `startTime` and `endTime` as ISO-8601 datetimes. The `endTime` must be after `startTime` (enforced by validation). Specify a `timezone` string and a `recurrence` type.
 
-3. **Configure suppression.** Set `suppressAlerts`, `suppressPatches`, and `suppressAutomations` to control which actions are paused.
+3. **Turn the suppress options off.** `suppressAlerts`, `suppressPatches`, and `suppressAutomations` are still accepted, but have no effect. The first two are `true` when you leave them out.
 
 4. **Submit the request.** POST to `/maintenance/windows`. The system creates the window and auto-generates up to 10 upcoming occurrences based on the recurrence rule.
 </Steps>
@@ -162,13 +197,13 @@ POST /maintenance/windows
   },
   "targetType": "site",
   "siteIds": ["site-uuid-1", "site-uuid-2"],
-  "suppressAlerts": true,
-  "suppressPatches": true,
+  "suppressAlerts": false,
+  "suppressPatches": false,
   "suppressAutomations": false
 }
 ```
 
-The response returns the created window object with a `201` status code.
+The response returns the created window object with a `201` status code. When the window is saved with a suppress option on, the response to the create or update request also has a `warnings` array of strings, which says that the option has no effect. The request still succeeds.
 
 <Aside type="note">
 The standalone routes previously accepted `notifyBefore`, `notifyOnStart`, and `notifyOnEnd`. Nothing ever consumed them -- no notification was sent -- so they were removed from the request schema. Sending them is harmless (they are ignored), but they no longer appear in the documented surface. End-user notification for maintenance windows is tracked separately.
@@ -176,12 +211,12 @@ The standalone routes previously accepted `notifyBefore`, `notifyOnStart`, and `
 
 ### Partner-wide Windows (All organizations)
 
-A standalone maintenance window is normally owned by a single organization (`orgId`). A partner-scoped user with access to every organization can instead create it as **partner-wide**, so the same window suppresses alerts, patching, automations, and scripts for devices in *every* organization under the partner -- useful for MSP-wide work like a shared patch-management provider outage window.
+A standalone maintenance window is normally owned by a single organization (`orgId`). A partner-scoped user with access to every organization can instead create it as **partner-wide**, so the same window covers devices in *every* organization under the partner. Like any standalone window it suppresses nothing, and a software deployment cannot use a partner-wide window as its schedule.
 
 To create a partner-wide window, submit `"ownerScope": "partner"` instead of `orgId` in the create request. Ownership is set at creation time only -- it cannot be changed on update. Creating, updating, cancelling, or deleting a partner-wide window (and modifying its occurrences) requires partner-wide management access.
 
 <Aside type="note">
-Partner-wide windows are also recognized by the primary Configuration Policy path: create the config policy itself as partner-wide and attach a `maintenance` feature link, and the resulting maintenance settings apply hierarchy-wide across every org the partner manages. See [Configuration Policies](/features/configuration-policies/).
+To suppress work across every organization, use a configuration policy: create the policy itself as partner-wide, attach a `maintenance` feature link, and assign it at the partner level. The maintenance settings then apply in every org the partner manages. See [Configuration Policies](/features/configuration-policies/).
 </Aside>
 
 ---
@@ -252,6 +287,8 @@ This monitor check uses configuration policy settings; standalone windows and th
 
 ### Automations
 
+Only configuration policy maintenance windows are checked here; standalone windows do not hold automations, patch jobs, or scripts.
+
 The automation worker checks maintenance status before executing any automation on a device. This check applies to both scheduled (cron-based) and event-triggered automations:
 
 - For **scheduled automations**, the worker resolves maintenance config for each target device. Devices with an active window where `suppressAutomations` is `true` are excluded from the run. If all target devices are in maintenance, the job returns `{ skipped: 'all_devices_in_maintenance' }`.
@@ -263,6 +300,12 @@ The maintenance check follows a **fail-closed** policy: if the maintenance statu
 ### Patching
 
 The patch job service checks `checkDeviceMaintenanceWindow()` before creating a patch job for a device. If the device is in an active maintenance window with `suppressPatching: true`, the function returns `null` and no patch job is created.
+
+### AI Agents
+
+An [AI agent](/features/ai-agents/) with **Respect maintenance windows** on does not start a run for a device while a maintenance window is open on it. Both kinds of window count: the window of the device's effective configuration policy, and a `scheduled` standalone window that names the device, its site or one of its groups. The suppression flags make no difference here: any open window holds the run.
+
+The trigger is skipped with the reason `maintenance_window`, not queued: the agent does not start that run later, when the window closes. If the window check itself fails, that attempt starts no run; Breeze may try the trigger again. Runs without a device, and agents with the setting off, do not check maintenance windows.
 
 ---
 
@@ -323,13 +366,13 @@ This endpoint resolves maintenance status using the unified `isDeviceInMaintenan
 <Steps>
 1. **Configuration Policy path**: Resolves the device's maintenance settings through the hierarchy (device > device group > site > organization > partner). If an active configuration policy maintenance window is found, its suppression flags are returned with `source: "config_policy"`.
 
-2. **Standalone window fallback**: Queries the `maintenance_windows` table for any window that is `scheduled` or `active`, whose time range includes the current moment, and whose target (by `targetType`, `deviceIds`, `siteIds`, or `groupIds`) includes the device. This match includes both windows owned by the device's own organization and any partner-wide window owned by that organization's partner. Returns with `source: "standalone"`.
+2. **Standalone windows**, only when no policy window is active: Queries the `maintenance_windows` table for any window that is `scheduled` or `active`, whose time range includes the current moment, and whose target (by `targetType`, `deviceIds`, `siteIds`, or `groupIds`) includes the device. This match includes both windows owned by the device's own organization and any partner-wide window owned by that organization's partner. Returns `active: true` with `source: "standalone"`, all suppression flags `false`, and the open windows in `standaloneWindows`.
 
 3. **No active window**: Returns `active: false` with `source: "none"` and all suppression flags set to `false`.
 </Steps>
 
 <Aside>
-Partner-wide standalone windows are matched by checks that consult standalone maintenance status across the partner's organizations. Server-evaluated monitor alerts instead use the device's effective configuration policy maintenance settings, as described in [Alert Suppression Behavior](#alert-suppression-behavior).
+`active: true` alone does not mean that work is suppressed. Read the suppression flags: they are `true` only for a configuration policy window that has them on.
 </Aside>
 
 **Response:**
@@ -348,9 +391,37 @@ Partner-wide standalone windows are matched by checks that consult standalone ma
 }
 ```
 
+**Response for a device that is only in a standalone window:**
+
+```json
+{
+  "data": {
+    "deviceId": "uuid",
+    "active": true,
+    "source": "standalone",
+    "suppressAlerts": false,
+    "suppressPatching": false,
+    "suppressAutomations": false,
+    "suppressScripts": false,
+    "standaloneWindows": [
+      {
+        "id": "uuid",
+        "name": "Weekend installs",
+        "partnerWide": false,
+        "startTime": "2026-03-01T02:00:00.000Z",
+        "endTime": "2026-03-01T06:00:00.000Z",
+        "usedFor": ["software_deployment_schedule", "ai_agent_run_hold"]
+      }
+    ]
+  }
+}
+```
+
+`standaloneWindows` is present only when `source` is `"standalone"`. `usedFor` says whether a software deployment can use the window as its schedule (`software_deployment_schedule`) and whether it holds AI agent runs on this device (`ai_agent_run_hold`); it is empty when neither is so. The `id` and `name` of a window are `null` when the caller cannot open it with `GET /maintenance/windows/:id`.
+
 ### Active Windows Query
 
-List all currently active maintenance windows for an organization, optionally filtered by a specific device, site, or group:
+List all currently active standalone maintenance windows for an organization, optionally filtered by a specific device, site, or group:
 
 ```bash
 GET /maintenance/active?orgId=uuid&deviceId=uuid
@@ -365,7 +436,7 @@ Query parameters are all optional (except `orgId` for partner/system scope):
 | `siteId` | Filter to windows affecting this specific site |
 | `groupId` | Filter to windows affecting this specific device group |
 
-The endpoint finds occurrences that are either explicitly `active` or `scheduled` with their time range encompassing the current moment. Results include the parent window's suppression flags.
+The endpoint finds occurrences that are either explicitly `active` or `scheduled` with their time range encompassing the current moment. Results include the parent window's stored suppression flags, which have no effect.
 
 ---
 
@@ -440,9 +511,9 @@ All routes are mounted under `/maintenance` and require authentication. Scope re
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/maintenance/windows` | List windows for an organization. Supports `status` and `targetType` query filters. |
-| `POST` | `/maintenance/windows` | Create a new maintenance window with occurrences. Set `ownerScope: "partner"` (instead of `orgId`) for a partner-wide window. *(Deprecated -- use configuration policies.)* |
+| `POST` | `/maintenance/windows` | Create a standalone maintenance window with occurrences. It suppresses nothing; the response has `warnings` when a suppress option is on. Set `ownerScope: "partner"` (instead of `orgId`) for a partner-wide window. *(Deprecated -- use configuration policies.)* |
 | `GET` | `/maintenance/windows/:id` | Get window details including the next 10 upcoming occurrences. |
-| `PATCH` | `/maintenance/windows/:id` | Update window properties. *(Deprecated.)* |
+| `PATCH` | `/maintenance/windows/:id` | Update window properties. The response has `warnings` when the saved window has a suppress option on. *(Deprecated.)* |
 | `DELETE` | `/maintenance/windows/:id` | Delete a window. Future occurrences are removed; past occurrences are preserved for audit. *(Deprecated.)* |
 | `POST` | `/maintenance/windows/:id/cancel` | Cancel a window and all its future occurrences. Already-cancelled windows return a `400` error. *(Deprecated.)* |
 
@@ -460,8 +531,8 @@ All routes are mounted under `/maintenance` and require authentication. Scope re
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/maintenance/device/:deviceId/status` | Resolve the current maintenance status for a device (checks config policy first, then standalone windows). |
-| `GET` | `/maintenance/active` | List currently active maintenance windows, optionally filtered by device, site, or group. |
+| `GET` | `/maintenance/device/:deviceId/status` | Resolve the current maintenance status for a device. Suppression flags come only from a config policy window; an open standalone window is reported without suppression. |
+| `GET` | `/maintenance/active` | List currently active standalone maintenance windows, optionally filtered by device, site, or group. |
 | `POST` | `/devices/:id/maintenance` | Enter, extend, or exit [manual maintenance mode](#manual-maintenance-mode) on one device. Entry and extension require an interactive session and a fresh second factor. |
 | `POST` | `/devices/bulk/maintenance` | Enter or extend manual maintenance mode on many devices, with one second-factor prompt for the batch. |
 
@@ -481,18 +552,18 @@ All routes are mounted under `/maintenance` and require authentication. Scope re
 
 ### Alerts still firing during a maintenance window
 
-- Confirm `suppressAlerts` is set to `true` on the maintenance window or configuration policy maintenance settings.
-- Server-evaluated monitors use configuration policy maintenance settings. Standalone windows and `allowedAlertSeverities` do not control this check.
+- Confirm `suppressAlerts` is set to `true` on the configuration policy maintenance settings.
+- Check that the window is a configuration policy window. A standalone window does not suppress alerts; see [Move to a policy window](#move-to-a-policy-window).
 - Alert suppression only applies to new alerts evaluated during the window. Alerts that were already open before the window started are not retroactively suppressed or resolved.
 
 ### Automations running during maintenance
 
-- Verify `suppressAutomations` is `true`. This flag defaults to `false`, so it must be explicitly enabled.
+- Verify `suppressAutomations` is `true` on the configuration policy maintenance settings. A standalone window does not hold automations. This flag defaults to `false`, so it must be explicitly enabled.
 - The automation worker uses a fail-closed policy: if the maintenance check itself fails (database error, etc.), the device is excluded from the run. Check logs for `Maintenance check failed for device` warnings.
 
 ### Patches deploying during maintenance
 
-- Verify `suppressPatching` is `true` on the effective maintenance settings.
+- Verify `suppressPatching` is `true` on the effective configuration policy maintenance settings. A standalone window does not hold patches.
 - In configuration policies, `suppressPatching` defaults to `false`. It must be explicitly set.
 - In standalone windows, the field is named `suppressPatches` in the API request body and maps to `suppressPatching` in the database.
 

@@ -284,6 +284,52 @@ describe('QuoteEditor — add-form two-way markup and auto-fill pricing', () => 
     expect(summary).toMatch(/20% markup/);
   });
 
+  it('auto-fill with an estimated cost of 0 fills in no price', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (input: unknown) =>
+      (input === '/orgs/partners/me'
+        ? { ok: true, status: 200, statusText: 'OK', json: vi.fn().mockResolvedValue({ defaultMarkupPercent: '20.00' }) }
+        : { ok: true, status: 200, statusText: 'OK', json: vi.fn().mockResolvedValue({ data: {} }) }) as unknown as Response,
+    );
+    vi.mocked(enrichCatalogItemRequest).mockResolvedValue(
+      {
+        ok: true, status: 200, statusText: 'OK',
+        json: vi.fn().mockResolvedValue({
+          data: {
+            draft: {
+              name: 'APC UPS', description: 'Battery backup', itemType: 'hardware',
+              unitOfMeasure: 'each', taxable: true, taxCategory: null,
+            },
+            priceGuidance: 'typically $80–120',
+            estimatedCost: 0,
+            provenance: {
+              source: 'ai_enrich', model: 'm', query: 'APC UPS', suggestion: {},
+              enrichedAt: '2026-06-25T00:00:00Z', enrichedBy: 'u1',
+            },
+          },
+        }),
+      } as unknown as Response,
+    );
+
+    render(<QuoteEditor detail={emptyDetail} onChanged={vi.fn()} />);
+    await waitFor(() => expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith('/orgs/partners/me'));
+    // The full add-line picker collapses behind a disclosure (ghost row is the fast lane).
+    fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
+    fireEvent.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
+
+    const priceBefore = (screen.getByTestId('quote-manual-price-blk-1') as HTMLInputElement).value;
+    fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-blk-1'), { target: { value: 'APC UPS' } });
+    fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-blk-1'));
+
+    await waitFor(() =>
+      expect((screen.getByTestId('quote-manual-name-blk-1') as HTMLInputElement).value).toBe('APC UPS'),
+    );
+    expect((screen.getByTestId('quote-manual-price-blk-1') as HTMLInputElement).value).toBe(priceBefore);
+    expect((screen.getByTestId('quote-manual-markup-blk-1') as HTMLInputElement).value).toBe('');
+    const summary = screen.getByTestId('quote-manual-autofilled-blk-1').textContent ?? '';
+    expect(summary).toMatch(/estimated cost/);
+    expect(summary).not.toMatch(/markup/);
+  });
+
   it('auto-fill never overwrites a cost or price the user already entered', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async (input: unknown) =>
       (input === '/orgs/partners/me'

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -163,7 +164,7 @@ describe('NetworkChangesPanel empty state', () => {
 
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
@@ -183,7 +184,7 @@ describe('NetworkChangesPanel empty state', () => {
     // With p2 recording, the default 'all' view shows the generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -234,7 +235,7 @@ describe('NetworkChangesPanel empty state', () => {
     // 'all' sites + one recording profile → generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -254,7 +255,7 @@ describe('NetworkChangesPanel empty state', () => {
     await waitFor(() => {
       expect(screen.getByText('Profile metadata unavailable')).toBeInTheDocument();
     });
-    expect(desktop().getByText('No change events match the selected filters.')).toBeInTheDocument();
+    expect(desktop().getByText('No unacknowledged change events.')).toBeInTheDocument();
     expect(desktop().queryByTestId('changes-no-profiles-hint')).not.toBeInTheDocument();
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
   });
@@ -305,6 +306,8 @@ describe('NetworkChangesPanel empty state', () => {
       expect(desktop().getByTestId('changes-no-profiles-hint')).toBeInTheDocument();
     });
     expect(desktop().queryByText('Loading network changes...')).not.toBeInTheDocument();
+    // Changes stay when their profile is deleted, so the acknowledged ones are offered here too.
+    expect(within(desktop().getByTestId('changes-no-profiles-hint')).getByRole('button', { name: 'Show acknowledged too' })).toBeInTheDocument();
   });
 
   it('shows a setup prompt when no discovery profiles exist', async () => {
@@ -372,6 +375,25 @@ describe('NetworkChangesPanel linked device', () => {
     expect(await desktop().findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(desktop().getByText('fd-01')).toHaveAttribute('title', 'fd-01');
     expect(desktop().getByRole('link', { name: 'fd-02' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('links a change to its network asset by its name, or by its address when it has none', async () => {
+    mockEndpoints({
+      profiles: [],
+      changes: [
+        { ...change, id: 'c-1', hostname: 'printer-1', ipAddress: '192.0.2.10', assetId: 'asset-1' },
+        { ...change, id: 'c-2', hostname: null, ipAddress: '192.0.2.11', assetId: 'asset-2' },
+        { ...change, id: 'c-3', hostname: 'taken-over', ipAddress: '192.0.2.12', assetId: null },
+      ],
+    });
+    render(<NetworkChangesPanel {...baseProps} />);
+    for (const surface of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(screen.getByTestId(surface));
+      expect(await view.findByRole('link', { name: 'printer-1' })).toHaveAttribute('href', '/devices/network/asset-1');
+      expect(view.getByRole('link', { name: '192.0.2.11' })).toHaveAttribute('href', '/devices/network/asset-2');
+      expect(view.getByText(/taken-over/)).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: /taken-over|192\.0\.2\.12/ })).not.toBeInTheDocument();
+    }
   });
 
   it('keeps plain text for a change with no linked device', async () => {

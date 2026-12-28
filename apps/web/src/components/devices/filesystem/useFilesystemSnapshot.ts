@@ -7,9 +7,8 @@
  *     AbortController that the effect's cleanup aborts, so an unmount — or a
  *     volume switch — cancels the in-flight work instead of resolving into a
  *     dead component.
- *   - `t` was missing from the callbacks' dependency arrays, so a language
- *     switch left the previous language's fallback strings in place. It is
- *     declared here.
+ *   - a failure is a `LoadError`, drawn by the tab in the current language: no
+ *     translated text is stored here.
  *
  * `data: null` is NOT an error: it is the honest answer for a volume that has
  * never been scanned, and the caller renders the "run Analyze" empty state.
@@ -17,16 +16,15 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
-import '@/lib/i18n';
 import {
   readThresholdEvents,
   type CommandRow,
   type FilesystemSnapshot,
   type ThresholdEvent,
 } from './filesystemTabUtils';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { readBody } from '@/components/shared/states/useRead';
+import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
 
 function isAbort(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
@@ -39,15 +37,13 @@ export function useFilesystemSnapshot(
   snapshot: FilesystemSnapshot | null;
   thresholdEvents: ThresholdEvent[];
   loading: boolean;
-  error: string | null;
+  error: LoadError | null;
   reload: (options?: { silent?: boolean }) => Promise<void>;
 } {
-  const { t } = useTranslation('devices');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [snapshot, setSnapshot] = useState<FilesystemSnapshot | null>(null);
   const [thresholdEvents, setThresholdEvents] = useState<ThresholdEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
@@ -72,37 +68,22 @@ export function useFilesystemSnapshot(
 
         if (controller.signal.aborted) return;
 
-        if (!snapshotResponse.ok) {
-          const body = await snapshotResponse.json().catch(() => null);
-          throw new Error(
-            (body && typeof body.error === 'string' && body.error)
-            || stableT('deviceFilesystemTab.failedToFetchFilesystemStatus'),
-          );
-        } else {
-          const body = await snapshotResponse.json();
-          setSnapshot((body?.data ?? null) as FilesystemSnapshot | null);
-        }
+        const body = await readBody<{ data?: FilesystemSnapshot | null }>(snapshotResponse);
+        setSnapshot(body?.data ?? null);
 
-        if (!commandsResponse.ok) {
-          const body = await commandsResponse.json().catch(() => null);
-          throw new Error(
-            (body && typeof body.error === 'string' && body.error)
-            || stableT('deviceFilesystemTab.failedToFetchCommandHistory'),
-          );
-        }
-        const commandsBody = await commandsResponse.json();
-        const rows = Array.isArray(commandsBody?.data) ? (commandsBody.data as CommandRow[]) : [];
+        const commandsBody = await readBody<{ data?: CommandRow[] }>(commandsResponse);
+        const rows = Array.isArray(commandsBody?.data) ? commandsBody.data : [];
         if (controller.signal.aborted) return;
         setThresholdEvents(readThresholdEvents(rows));
       } catch (err) {
         if (isAbort(err) || controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : stableT('deviceFilesystemTab.failedToLoadFilesystemStatus'));
+        setError(loadErrorFromThrown(err));
         setSnapshot(null);
       } finally {
         if (!controller.signal.aborted && !options.silent) setLoading(false);
       }
     },
-    [deviceId, scanPath, stableT],
+    [deviceId, scanPath],
   );
 
   useEffect(() => {

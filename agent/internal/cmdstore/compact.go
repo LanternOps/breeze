@@ -110,12 +110,11 @@ func (s *Store) adopt(l *logFile, recs []record) {
 		_ = os.Remove(s.log.path)
 	}
 	s.log = l
-	s.records = make(map[string]record, len(recs))
-	s.unacked = 0
-	for _, rec := range recs {
-		rec.unsaved = false
-		s.setRecord(rec)
+	saved := slices.Clone(recs)
+	for i := range saved {
+		saved[i].unsaved = false
 	}
+	s.replaceRecords(saved)
 	s.scheduleCompaction()
 }
 
@@ -214,6 +213,31 @@ func (s *Store) cutTail() error {
 		err = s.renew(s.survivors())
 	}
 	return err
+}
+
+// Renew gives the store a new id, session and lineage and keeps its lines, so
+// that nothing handed to an earlier session is ever answered from it. It is for
+// an agent that could not record a command, and may have run it all the same. nil
+// also means that the disk takes writes: Renew always makes some. It waits for
+// the disk.
+func (s *Store) Renew() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.usable(); err != nil {
+		return err
+	}
+	// The header as it is first, for the same reason as in Recover.
+	_, err := s.writeHeader(s.header())
+	if err == nil {
+		err = s.renew(s.survivors())
+	}
+	if err != nil {
+		s.degraded.Store(true)
+		return err
+	}
+	s.degraded.Store(false)
+	s.restoreReserve()
+	return nil
 }
 
 // renew replaces the store by one with a new id, session and lineage that

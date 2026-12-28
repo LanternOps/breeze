@@ -250,3 +250,32 @@ it('excludes pending and dropped selection completions even with a completed job
       { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe('base_job_not_completed');
   }
 });
+
+// The closing backup of a series can be `partial`: it kept or missed files it
+// could not read. It still holds everything the series covered.
+describe('closing backup of a series', () => {
+  const ctx = { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY } as const;
+  const closing = { coverageKind: 'selection_complete', seedPromotedAt: now, jobStatus: 'partial' } as const;
+
+  it.each(['pending', 'running', 'failed', 'cancelled', 'checkpointed', 'completed', 'completed_with_errors', 'partial'])(
+    'accepts a promoted one with job status %s only when it left a restore point', (jobStatus) => {
+      expect(classifyMissingBaseReason(probe({ ...closing, jobStatus }), ctx))
+        .toBe(['completed', 'completed_with_errors', 'partial'].includes(jobStatus) ? 'no_prior_snapshot' : 'base_job_not_completed');
+    },
+  );
+
+  it.each<[string, Partial<BaseCandidateProbe>, string]>([
+    ['ordinary partial', { coverageKind: null }, 'base_job_not_completed'],
+    ['ordinary partial with a promotion date', { coverageKind: null, seedPromotedAt: now }, 'base_job_not_completed'],
+    ['part', { coverageKind: 'seed_checkpoint' }, 'base_job_not_completed'],
+    ['not promoted', { seedPromotedAt: null }, 'base_job_not_completed'],
+    ['dropped', { seedDroppedAt: now }, 'base_job_not_completed'],
+    ['expired', { expiresAt: new Date('2026-09-20T11:59:00Z') }, 'base_expired'],
+    ['retired', { retired: true }, 'base_retired'],
+    ['other destination', { storageIdentity: 'local::/srv/old' }, 'storage_identity_changed'],
+    ['other root', { keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme' }, 'key_root_changed'],
+    ['other type', { backupType: 'system_image' }, 'backup_type_mismatch'],
+  ])('keeps every other condition for a partial one (%s)', (_name, change, expected) => {
+    expect(classifyMissingBaseReason(probe({ ...closing, ...change }), ctx)).toBe(expected);
+  });
+});

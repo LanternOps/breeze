@@ -16,6 +16,12 @@ const base: DeviceSummary = {
 };
 
 describe('deviceRowToLegacyDevice', () => {
+  it('carries the maintenance lease, which the card and the page handlers read', () => {
+    const maintenanceUntil = '2026-12-24T12:00:00.000Z';
+    expect(deviceRowToLegacyDevice({ ...base, maintenanceUntil }).maintenanceUntil).toBe(maintenanceUntil);
+    expect(deviceRowToLegacyDevice(base).maintenanceUntil).toBeNull();
+  });
+
   it('carries what the page handlers read: identity, class, status, organization, site and link group', () => {
     const d = deviceRowToLegacyDevice(base);
     expect(d).toMatchObject({

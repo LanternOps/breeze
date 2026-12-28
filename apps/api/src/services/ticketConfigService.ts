@@ -5,7 +5,7 @@ import { ticketStatuses, ticketPrioritySettings, orgTicketSettings, partners, ti
 import { ticketStatusEnum } from '../db/schema/portal';
 import { getConfig } from '../config/validate';
 import { isHosted } from '../config/env';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import { createTicket, type TicketActor } from './ticketService';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
@@ -513,13 +513,10 @@ export async function updateTicketStatus(partnerId: string, id: string, input: U
     }
   }
 
-  // Pre-check a name change instead of relying on the unique index raising: see
-  // createCatalogItem/updateCatalogItem in catalogService.ts — a raised violation
-  // aborts the surrounding withDbAccessContext transaction and postgres.js
-  // re-throws it at commit even when caught, clobbering the mapped 409 with a raw
-  // 500. Match ticket_statuses_partner_name_uq's case-insensitivity (it's a
-  // lower(name) functional index) via sql`lower(...)`. The isUniqueNameViolation
-  // catch below stays as a concurrent-writer backstop.
+  // Pre-check a name change, so the ordinary case never raises. Match
+  // ticket_statuses_partner_name_uq's case-insensitivity (it's a lower(name)
+  // functional index) via sql`lower(...)`. The isUniqueNameViolation catch
+  // below is the concurrent-writer backstop, on a savepoint.
   if (input.name !== undefined) {
     const dup = await db
       .select({ one: ticketStatuses.id })
@@ -545,11 +542,11 @@ export async function updateTicketStatus(partnerId: string, id: string, input: U
   if (input.isActive !== undefined) patch.isActive = input.isActive;
 
   try {
-    const [updated] = await db
+    const [updated] = await withDbTransactionIfHeld(() => db
       .update(ticketStatuses)
       .set(patch)
       .where(and(eq(ticketStatuses.id, id), eq(ticketStatuses.partnerId, partnerId)))
-      .returning();
+      .returning());
     if (!updated) throw new TicketConfigServiceError('Status not found', 404, 'STATUS_NOT_FOUND');
     return updated;
   } catch (err) {

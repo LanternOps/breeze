@@ -6,6 +6,7 @@ type C = {
   level: 'info' | 'warning' | 'error' | 'critical';
   sourcePattern?: string;
   messagePattern?: string;
+  eventIds?: number[];
   countThreshold: number;
   windowMinutes: number;
 };
@@ -27,6 +28,7 @@ export const eventLogKind: MonitorKindSpec<C> = {
     level: c.level,
     ...(c.sourcePattern ? { sourcePattern: c.sourcePattern } : {}),
     ...(c.messagePattern ? { messagePattern: c.messagePattern } : {}),
+    ...(c.eventIds?.length ? { eventIds: [...new Set(c.eventIds)] } : {}),
     countThreshold: c.countThreshold,
     windowMinutes: c.windowMinutes,
   }),

@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Failed to fetch automation",
+      "fetch": "Failed to load the job",
       "generic": "An error occurred",
-      "save": "Failed to save automation",
+      "save": "Failed to save the job",
       "invalidTarget": "The device target is invalid: {{detail}}"
     },
-    "loading": "Loading automation...",
+    "loading": "Loading job...",
     "breadcrumb": {
       "automations": "Jobs",
-      "new": "New Automation",
-      "edit": "Edit Automation"
+      "new": "New job",
+      "edit": "Edit job"
     },
     "title": {
-      "create": "Create Automation",
-      "edit": "Edit Automation"
+      "create": "Create job",
+      "edit": "Edit job"
     },
     "description": {
-      "create": "Build an automated workflow with triggers, conditions, and actions.",
-      "edit": "Modify the automation configuration."
+      "create": "Build a job with a trigger, conditions and actions.",
+      "edit": "Change what the job does and when it runs."
     },
     "managed": {
       "title": "Managed by AI agent",
-      "description": "This automation is maintained by its AI agent. Configure the agent instead."
+      "description": "This job is maintained by its AI agent. Configure the agent instead."
     },
     "actions": {
-      "create": "Create Automation",
+      "create": "Create job",
       "saveChanges": "Save Changes",
       "backToAutomations": "Back to Jobs"
-    }
+    },
+    "saved": "Job “{{name}}” saved"
   },
   "automationForm": {
     "cron": {
@@ -62,9 +63,9 @@
     },
     "validation": {
       "valueRequired": "Value is required",
-      "nameRequired": "Automation name is required",
+      "nameRequired": "Job name is required",
       "actionRequired": "At least one action is required",
-      "failureChannelRequired": "“Notify & Continue” needs a channel. Choose one, or pick another option above."
+      "failureChannelRequired": "“Stop & Notify” needs a channel. Choose one, or pick another option above."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,22 +130,22 @@
     "failure": {
       "stop": {
         "label": "Stop Execution",
-        "description": "Stop all remaining actions"
+        "description": "If an action cannot be started on a device, the remaining actions do not run on that device."
       },
       "continue": {
         "label": "Continue",
-        "description": "Continue with remaining actions"
+        "description": "If an action cannot be started on a device, the remaining actions still run on that device."
       },
       "notify": {
-        "label": "Notify & Continue",
-        "description": "Send notification and continue",
+        "label": "Stop & Notify",
+        "description": "If an action cannot be started on a device, the remaining actions do not run on that device, and the channel below is told.",
         "alsoNotified": "Also notified:",
-        "unknownChannel": "Unknown channel ({{id}})",
         "removeChannel": "Stop notifying {{name}}"
-      }
+      },
+      "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with Continue."
     },
     "actions": {
-      "saveAutomation": "Save automation",
+      "saveAutomation": "Save job",
       "copyUrl": "Copy URL",
       "addCondition": "Add Condition",
       "addAction": "Add Action",
@@ -153,11 +154,12 @@
     "scope": {
       "title": "Scope",
       "allOrganizations": "All organizations",
-      "partnerWide": "(partner-wide automation)",
-      "organizationOnly": "This organization only"
+      "partnerWide": "(partner-wide job)",
+      "organizationOnly": "This organization only",
+      "orgUnset": "Choose the organization this job belongs to before saving."
     },
     "fields": {
-      "name": "Automation name",
+      "name": "Job name",
       "actionType": "Action type",
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
@@ -182,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip fails the step immediately."
+      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip leaves the device out: the step is recorded as skipped, not failed. With Stop Execution or Stop & Notify, the later actions are skipped on that device too; with Continue they still run."
     },
     "placeholders": {
       "name": "Daily maintenance check",
@@ -220,7 +222,19 @@
       "noActions": "No actions defined. Click \"Add Action\" to create one."
     },
     "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving.",
-    "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving."
+    "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
+    "channels": {
+      "loadFailed": "The notification channels could not be loaded.",
+      "removedAction": "This notification channel no longer exists. Choose another one or remove the action before you save.",
+      "removedFailure": "This notification channel no longer exists. Choose another one before you save.",
+      "removedOther": "No longer exists: remove it before you save."
+    },
+    "lists": {
+      "reading": "More entries are being read: {{shown}} of {{total}} so far.",
+      "failedPart": "Only {{shown}} of {{total}} entries could be read. The others are not offered here.",
+      "changed": "The list changed while it was read. An entry can be missing."
+    },
+    "notInList": "{{name}} (not in the list)"
   },
   "automationList": {
     "elevated": "Elevated",
@@ -230,9 +244,9 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "title": "Automations",
-    "summary": "{{shown}} of {{total}} automations",
-    "searchPlaceholder": "Search automations...",
+    "title": "Jobs",
+    "summary": "{{shown}} of {{total}} jobs",
+    "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
       "allStatus": "All Status",
@@ -249,20 +263,41 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No automations found. Try adjusting your search or filters.",
-    "partnerWideTitle": "Partner-wide automation — applies to every organization",
+    "empty": "No jobs found. Try adjusting your search or filters.",
+    "read": {
+      "reading": "Reading the jobs: {{read}} of {{total}} so far.",
+      "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
+      "monitors": "{{count}} of them belong to a monitor and are not listed here.",
+      "monitors_one": "{{count}} of them belongs to a monitor and is not listed here.",
+      "monitors_other": "{{count}} of them belong to a monitor and are not listed here.",
+      "failed": "Only {{read}} of {{total}} jobs could be read. Search, tabs and filters look only in these.",
+      "changed": "The list changed while it was being read. A job can be missing.",
+      "emptySoFar": "No match in the {{read}} jobs read so far. The rest is still being read.",
+      "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
+    },
+    "partnerWideTitle": "Partner-wide job: applies to every organization",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
-    "managedByAgentHint": "This automation is maintained by its AI agent. Configure the agent instead.",
+    "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
     "never": "Never",
     "actions": {
       "runNow": "Run now",
-      "runHistory": "Run History"
+      "runHistory": "Run History",
+      "runNowNamed": "Run “{{name}}” now",
+      "editNamed": "Edit “{{name}}”",
+      "moreNamed": "More actions for “{{name}}”",
+      "enabledNamed": "“{{name}}” is enabled"
     },
     "pagination": {
       "showing": "Showing {{start}} to {{end}} of {{total}}",
       "page": "Page {{page}} of {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} more moved to Flows",
+    "movedToFlows_one": "{{formatted}} more moved to Flows",
+    "movedToFlows_other": "{{formatted}} more moved to Flows",
+    "managedByAgents": "{{formatted}} more managed by AI agents",
+    "managedByAgents_one": "{{formatted}} more managed by an AI agent",
+    "managedByAgents_other": "{{formatted}} more managed by AI agents"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -391,25 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Untitled Automation"
+      "untitled": "Untitled job"
     },
     "errors": {
-      "fetch": "Failed to fetch automations",
+      "fetch": "Failed to load the jobs",
       "generic": "An error occurred",
-      "run": "Failed to run automation",
-      "enable": "Failed to enable automation",
-      "disable": "Failed to disable automation",
-      "delete": "Failed to delete automation"
+      "run": "Failed to run the job",
+      "enable": "Failed to enable the job",
+      "disable": "Failed to disable the job",
+      "delete": "Failed to delete the job"
     },
-    "loading": "Loading automations...",
+    "loading": "Loading jobs...",
+    "refreshFailed": "The list could not be read again. It shows the jobs as they were before.",
+    "link": {
+      "missing": "The job in this link is not here. It was deleted, belongs to a monitor, or you have no access to it.",
+      "failed": "The job in this link could not be read."
+    },
     "title": "Jobs",
-    "description": "Scheduled, on-demand, webhook and event-driven automations.",
+    "description": "Scheduled, on-demand, webhook and event-driven jobs.",
     "actions": {
-      "new": "New Automation",
+      "new": "New job",
       "deleting": "Deleting..."
     },
     "deleteDialog": {
-      "title": "Delete Automation",
+      "title": "Delete job",
       "confirmPrefix": "Are you sure you want to delete",
       "confirmSuffix": "This action cannot be undone."
     },
@@ -420,6 +460,20 @@
       "on-demand": "On demand",
       "webhooks": "Webhooks",
       "event-rules": "Alert workflows"
+    },
+    "run": {
+      "started": "Run of “{{name}}” started.",
+      "starting": "Starting…",
+      "view": "View run",
+      "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
+      "viewHistory": "View run history"
+    },
+    "toast": {
+      "enabled": "“{{name}}” enabled",
+      "disabled": "“{{name}}” disabled",
+      "deleted": "“{{name}}” deleted",
+      "deletedWithFlow_one": "“{{name}}” deleted. The flow it was moved back from is disabled.",
+      "deletedWithFlow_other": "“{{name}}” deleted. The {{count}} flows it was moved back from are disabled."
     }
   },
   "executionDetails": {
@@ -455,7 +509,10 @@
         "marker_too_large": "Marker exceeded the size limit",
         "forbidden_key": "Key is not allowed",
         "envelope_unparseable": "Structured result could not be parsed",
-        "envelope_unsupported_version": "Structured result used an unsupported version"
+        "envelope_unsupported_version": "Structured result used an unsupported version",
+        "too_short": "Value is shorter than the field allows",
+        "pattern_mismatch": "Value does not match the field's pattern",
+        "required": "The field is required and cannot be emptied"
       }
     },
     "actions": {
@@ -505,7 +562,7 @@
     "relativeTime": {
       "yesterday": "Yesterday {{time}}"
     },
-    "searchPlaceholder": "Search...",
+    "searchPlaceholder": "Search this page…",
     "filters": {
       "allStatus": "All Status",
       "allTime": "All Time",
@@ -532,7 +589,6 @@
       "timeoutCancelTooLate": "Timed out — your stop request arrived too late",
       "cancelFailed": "Stop failed — the device could not stop the process"
     },
-    "summary": "{{shown}} of {{total}}",
     "headers": {
       "script": "Script",
       "started": "Started",
@@ -540,20 +596,23 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "requested": "Requested {{time}}",
+    "pageOnly": {
+      "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
+      "empty": "No run on this page matches. There can be one on the other pages."
+    },
     "errors": {
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
     },
     "actions": {
       "viewDetails": "View details",
+      "runAgainOn": "Run again on {{device}}",
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
+      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
+      "confirmStopOnDevice": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
     }
   },
   "scriptAiInput": {
@@ -640,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
-      "generic": "An error occurred",
       "save": "Failed to save script",
       "duplicate": "Failed to duplicate script"
     },
@@ -648,14 +706,16 @@
       "created": "Script created",
       "saved": "Script saved"
     },
-    "loading": "Loading script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Back to Scripts",
       "executionHistory": "Execution History",
       "duplicate": "Duplicate",
+      "run": "Run on devices",
       "create": "Create Script",
       "saveChanges": "Save Changes"
     },
+    "runUnsaved": "Save your changes to run the script: a run takes the saved version.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "New Script",
@@ -669,10 +729,15 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Please select at least one device",
-      "executionFailed": "Execution failed"
+      "executionFailed": "Execution failed",
+      "sitesUnread": "The sites could not be loaded, so the devices cannot be narrowed to one.",
+      "sitesForbidden": "You do not have access to the sites, so the devices cannot be narrowed to one."
     },
     "toasts": {
-      "runsWhenOnline": "Runs when the device is online"
+      "runsWhenOnline": "Runs when the device is online",
+      "someRunWhenOnline": "{{formatted}} of {{total}} devices are not online: the script runs there when they are",
+      "someRunWhenOnline_one": "{{formatted}} of {{total}} devices is not online: the script runs there when it is",
+      "someRunWhenOnline_other": "{{formatted}} of {{total}} devices are not online: the script runs there when they are"
     },
     "title": "Execute Script",
     "fields": {
@@ -716,7 +781,10 @@
       "selectedOutside_one": "{{count}} selected device is outside the filters. It stays selected, and the script will run on it.",
       "selectedOutside_other": "{{count}} selected devices are outside the filters. They stay selected, and the script will run on them.",
       "listChanged": "The matching devices changed while they were loading. Try again.",
-      "tooLarge": "This filter has too many conditions or nested groups to apply here. Remove some of them."
+      "tooLarge": "This filter has too many conditions or nested groups to apply here. Remove some of them.",
+      "removedOutside_one": "{{count}} selected device outside the filters was removed from the selection.",
+      "removedOutside_other": "{{count}} selected devices outside the filters were removed from the selection.",
+      "tooManyConditions": "Advanced Filters can hold at most {{left}} conditions here. A filter has at most {{max}}, and the search, the status and the operating system use the others. Remove some conditions."
     },
     "matchCount": "{{count}} match",
     "empty": {
@@ -724,6 +792,11 @@
       "offlineFiltered_one": "No {{status}} devices match. {{count}} compatible device is hidden by the status filter — show all devices to include it.",
       "offlineFiltered_other": "No {{status}} devices match. {{count}} compatible devices are hidden by the status filter — show all devices to include them.",
       "showAllDevices": "Show all devices"
+    },
+    "leftOut": {
+      "some": "Only {{status}} devices are listed.",
+      "counted_one": "Only {{status}} devices are listed. {{formatted}} more device can run this script.",
+      "counted_other": "Only {{status}} devices are listed. {{formatted}} more devices can run this script."
     },
     "orSeparator": " or ",
     "progress": {
@@ -816,7 +889,8 @@
         "partnerGroupNeedsAllOrgs": "Running a script on a partner-wide device group requires access to all of the partner's organizations.",
         "partnerGroupNotForThisRun": "Partner-wide device groups cannot be used for this run."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} devices are selected, above the limit of {{max}} per run. Deselect devices or split the run."
   },
   "secretParameters": {
     "requiresSystemContext": "This script uses secret variables, which are only delivered to system-context runs with no session target. Devices will fail with \"not executed\" under Run as user, or when a specific session is targeted."
@@ -824,14 +898,13 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Failed to fetch script",
-      "generic": "An error occurred",
       "fetchExecutions": "Failed to fetch executions",
+      "openRun": "The run of this link could not be opened.",
       "execute": "Failed to execute script"
     },
     "loading": "Loading executions...",
     "actions": {
       "backToScripts": "Back to Scripts",
-      "backToScript": "Back to Script",
       "runScript": "Run Script"
     },
     "breadcrumb": {
@@ -899,6 +972,7 @@
       "source": "Source",
       "fallbackValue": "Fallback value"
     },
+    "categoriesUnread": "The categories of the other scripts could not be loaded, so only the standard ones are offered.",
     "placeholders": {
       "name": "Clear Temp Files",
       "description": "Describe what this script does...",
@@ -978,7 +1052,9 @@
       "insertTitle": "Insert a variable",
       "empty": "No variables yet.",
       "secretUnavailable": "Secret — bind it through a parameter with source \"From a secret variable\".",
-      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it."
+      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it.",
+      "unread": "The variables could not be loaded, so unknown ones in the script are not pointed out.",
+      "forbidden": "You do not have access to the variables, so unknown ones in the script are not pointed out."
     },
     "parameterSources": {
       "runtime": "Asked at run time",
@@ -1024,6 +1100,16 @@
       "docsLink": "Custom fields docs"
     }
   },
+  "scriptFilters": {
+    "category": "Script details",
+    "search": "Search scripts",
+    "builtIn": "Built-in scripts",
+    "unknownOrganization": "Unknown organization",
+    "includesNeverRun": "Includes scripts that never ran",
+    "orNever": "{{condition}}, or never",
+    "wholeMonths": "Months take whole numbers only",
+    "notHere": "The scripts list cannot be filtered by this"
+  },
   "scriptList": {
     "never": "Never",
     "relativeTime": {
@@ -1032,11 +1118,9 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "searchPlaceholder": "Search scripts...",
     "filters": {
       "allCategories": "All Categories",
-      "allLanguages": "All Languages",
-      "allOs": "All OS"
+      "allLanguages": "All Languages"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1055,7 +1139,6 @@
       "os": "OS",
       "lastRun": "Last Run"
     },
-    "empty": "No scripts found. Try adjusting your search or filters.",
     "actions": {
       "duplicateTitle": "Duplicate script"
     },
@@ -1183,17 +1266,19 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
       "execute": "Failed to execute script",
       "delete": "Failed to delete script",
       "deleteTryAgain": "Failed to delete script. Please try again.",
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
       "import": "Failed to import script",
-      "duplicate": "Failed to duplicate script"
+      "duplicate": "Failed to duplicate script",
+      "runLink": "The script of this link is not in the list, so it cannot be run from here.",
+      "linkForbidden": "You do not have the permission that this link needs."
     },
     "toast": {
       "deleting": "Deleting \"{{name}}\"...",
       "deleteCancelled": "Script deletion cancelled",
+      "deleteTooLate": "Too late to undo: “{{name}}” is already being deleted",
       "deleted": "\"{{name}}\" deleted"
     },
     "loading": "Loading scripts...",
@@ -1224,6 +1309,7 @@
       "description": "Import scripts into your organization",
       "searchPlaceholder": "Search system scripts...",
       "empty": "No system scripts available",
+      "loadFailed": "The script library could not be loaded",
       "noMatches": "No scripts match your search",
       "imported": "Imported",
       "import": "Import",
@@ -1239,6 +1325,8 @@
     "clearSelection": "Clear selection",
     "exportSelected": "Export {{count}} selected",
     "exportEmpty": "No scripts available to export.",
+    "incomplete": "This list is not complete: it shows {{shown}} scripts, and there are more. “Select all” takes only the scripts shown.",
+    "loadFailed": "The scripts could not be loaded",
     "exportFailed": "Failed to export scripts",
     "importTitle": "Import script bundle",
     "importDescription": "Upload a bundle (.json) or loose script files (.ps1, .sh, .py, .bat).",
@@ -1269,6 +1357,9 @@
     "exportLimit": "You can export up to {{max}} scripts per bundle.",
     "importDoneTitle": "Import complete",
     "importDoneNothing": "Nothing was imported",
+    "importDonePartly": "Only a part of the scripts was imported. The reasons are below.",
+    "importDoneFailed": "No script was imported. The reasons are below.",
+    "importDoneSkipped": "Nothing was imported: every script was skipped.",
     "importDoneOpen": "Open script",
     "resultActionImported": "Imported",
     "resultActionRenamed": "Renamed from {{name}}",
@@ -1290,6 +1381,7 @@
     "saveFirst": "Save the script once to enable test runs.",
     "requiredParams": "Required parameters without defaults ({{params}}) — use the Run Script dialog instead.",
     "offlineWarning": "The selected device is offline — the run will wait until it reconnects.",
+    "sessionsUnread": "The sessions of this device could not be loaded, so none of them can be chosen.",
     "exitCode": "exit {{code}}",
     "viewHistory": "View history",
     "runAgain": "Run again",
@@ -1306,7 +1398,7 @@
     },
     "errors": {
       "execute": "Failed to start the test run",
-      "save": "Save failed — fix the errors above and try again.",
+      "save": "Save failed — fix what the form points out and try again.",
       "notStarted": "The run was not started (the device may be in maintenance).",
       "pollDeadline": "Still no result — check the execution history for the outcome.",
       "pollFailed": "Could not read the run result — it may have been deleted or your access changed."
@@ -1325,16 +1417,26 @@
     "provenanceTitle": "Provenance",
     "reviewSummary": "Review summary",
     "approvedBy": "Approved by",
-    "evidenceErased": "Review evidence erased",
-    "allOrigins": "All origins"
+    "evidenceErased": "Review evidence erased"
   },
   "scriptProposalDetail": {
     "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
+    "object": "script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "savedScript": "Saved to the library",
+    "openSavedScript": "Open the script",
+    "noReview": "No AI review of this script is recorded.",
+    "dangerousPatterns": "Dangerous patterns found in the script",
+    "scanHits": "Why the security scan rejected the script",
+    "runs": "Runs",
+    "noRuns": "This script has not run on a device you can see.",
+    "noDevices": "No target device that you can see.",
+    "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
+    "deviceUnnamed": "Device without a name",
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",

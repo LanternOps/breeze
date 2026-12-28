@@ -17,25 +17,101 @@
       "receivedAnInvalidResponseFromTheServer": "Received an invalid response from the server.",
       "breezeDefaults": "Breeze Defaults",
       "howDevicesBehaveOutOfTheBox": "How devices behave out of the box with no configuration policy assigned. These are read-only — create a policy to override any of them.",
+      "searchFeatures": "Search features",
+      "features": "features",
       "createOverridePolicy": "Create override policy",
       "activeDefault": "Active default",
-      "notEnforced": "Not enforced"
+      "offByDefault": "Off by default",
+      "notEnforced": "Not enforced",
+      "on": "on",
+      "off": "off",
+      "settingLine": "{{setting}}: {{value}}",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "settings": {
+        "webrtcDesktop": "WebRTC desktop",
+        "vncRelay": "VNC relay",
+        "remoteTools": "Remote tools",
+        "clipboardHostToViewer": "Clipboard from the device to the technician",
+        "clipboardViewerToHost": "Clipboard from the technician to the device",
+        "enableProxy": "Network proxy",
+        "defaultAllowedPorts": "Allowed ports",
+        "autoEnableProxy": "Turn the proxy on automatically",
+        "maxConcurrentTunnels": "Tunnels at the same time",
+        "idleTimeoutMinutes": "Idle timeout (minutes)",
+        "maxSessionDurationHours": "Longest session (hours)",
+        "uacInterceptionEnabled": "UAC elevation capture",
+        "enabled": "Collection",
+        "pollIntervalMinutes": "Interval (minutes)",
+        "diskHealthIntervalMinutes": "Disk health interval (minutes)",
+        "enforceNtp": "NTP enforcement",
+        "ntpServers": "NTP servers",
+        "timezone_expected": "Expected time zone",
+        "timezone_pinnedTimezone": "Fixed time zone",
+        "timezone_autoFix": "Correct the time zone automatically",
+        "dockerEnabled": "List Docker containers",
+        "podmanEnabled": "List Podman containers",
+        "hypervEnabled": "List Hyper-V machines",
+        "proxmoxEnabled": "List Proxmox machines",
+        "intervalMinutes": "Interval (minutes)"
+      },
+      "settingValues": {
+        "timezone_expected_site": "that of the site"
+      },
+      "behaviors": {
+        "remote_access": "Remote Desktop, VNC, and Remote Tools are ON by default; session limits apply.",
+        "pam": "UAC elevation capture is OFF by default (opt-in via a policy).",
+        "hardware_monitoring": "Hardware collection is ON by default: RAID every 10 minutes and disk health every 60 minutes.",
+        "time_sync": "NTP enforcement and timezone auto-fix are OFF by default; expected timezone follows the site.",
+        "workload_inventory": "Workload listing is OFF by default: container and VM runtimes are detected, but their workloads are not listed until a policy enables it.",
+        "patch": "Not enforced — no patch deployments are created from policy.",
+        "backup": "Not enforced — no backups are scheduled.",
+        "security": "Not enforced — no security posture is applied.",
+        "maintenance": "Not enforced — no maintenance windows apply.",
+        "compliance": "Not enforced — no compliance checks run.",
+        "automation": "Not enforced — no automations execute.",
+        "event_log": "Not enforced — no event-log collection tuning applies.",
+        "software_policy": "Not enforced — no allow/block software rules apply.",
+        "sensitive_data": "Not enforced — no sensitive-data scans run.",
+        "peripheral_control": "Not enforced — peripherals are unrestricted.",
+        "warranty": "Not enforced — no warranty alerts apply.",
+        "helper": "Not enforced — Breeze Assist uses its built-in defaults.",
+        "onedrive_helper": "Not enforced — no OneDrive helper config applies.",
+        "vulnerability": "Not enforced — vulnerability correlation does not run for these devices.",
+        "device_lifecycle": "Not enforced — removed devices are kept until deleted manually.",
+        "monitors": "Not enforced — no monitors are evaluated for these devices.",
+        "system_protection": "Not enforced — patch installs still attempt a Windows restore point; scripts and software installs do not.",
+        "containment": "Not enforced — isolation uses the fixed defaults: 72 h TTL, remote relay on, no extra permits, no dead-man.",
+        "security_agents": "Not enforced — no third-party security agents are installed from policy.",
+        "wake_on_lan": "Not enforced — Wake button shows on every offline device; Breeze doesn't check or change WOL settings.",
+        "oem_updates": "Not enforced — no vendor (Dell, Surface, HP, Lenovo) updates are scheduled for these devices."
+      }
     },
     "complianceStatusTab": {
       "failedToLoadComplianceStatus": "Failed to load compliance status",
       "loadingComplianceStatus": "Loading compliance status...",
       "complianceStatus": "Compliance Status",
       "perDeviceEvaluationOfThisPolicyS": "Per-device evaluation of this policy's compliance rules (re-evaluated automatically).",
+      "coverageNote": "The numbers are the last results of the policy's current rules. A device that left the policy keeps its last result here.",
+      "coverageMspOwnRules": "This policy is managed by the MSP: the numbers cover the devices you can see here. Devices of the policies that inherit these rules count too.",
+      "coverageMspInheritedRules": "This policy is managed by the MSP: the numbers cover the devices you can see here. The rules are inherited: devices of the parent policy and of the other policies that inherit them count too.",
+      "noRulesTitle": "This policy has no compliance rules",
+      "noRulesDescription": "Add rules in the Compliance feature of this policy. Their results then appear here.",
+      "notEvaluatedTitle": "Nothing evaluated yet",
+      "notEvaluatedDescription": "Assign this policy to devices if it does not apply to any yet. Results appear here after their next evaluation.",
+      "noneHereTitle": "No results on the devices you can see here",
+      "noneHereDescription": "Assign this policy to them if it does not apply to them yet. Results appear here after their next evaluation.",
+      "statuses": {
+        "compliant": "Compliant",
+        "non_compliant": "Non-compliant",
+        "pending": "Pending",
+        "error": "Error"
+      },
       "total": "Total",
-      "compliant": "Compliant",
-      "nonCompliant": "Non-compliant",
       "check": "Check",
       "lastChecked": "Last Checked",
-      "noComplianceResultsYetAssignThisPolicy": "No compliance results yet. Assign this policy to devices and add compliance rules; status appears after the next evaluation.",
-      "summary": "The list shows the first {{shown}} of {{total}} results. The numbers cover all of them.",
       "notCollectedProbeLimit": "Not collected (probe limit)",
-      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room.",
-      "notAvailableForMspManagedPolicy": "Compliance status is not available here for a policy managed by the MSP. To see a device's results for this policy, open the device's Compliance tab."
+      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room."
     },
     "configPolicyDetailPage": {
       "archived": "Archived",
@@ -43,7 +119,6 @@
       "failedToFetchFeatures": "Failed to fetch features",
       "failedToUpdatePolicy": "Failed to update policy",
       "complianceStatus": "Compliance Status",
-      "loadingPolicy": "Loading policy...",
       "backToList": "Back to list",
       "configurationPolicies": "Configuration Policies",
       "policyDetails": "Policy Details",
@@ -81,18 +156,23 @@
       "statusFilterLabel": "Status",
       "archived2": "Archived",
       "features": "Features",
-      "noPoliciesFoundTryAdjustingYourSearch": "No policies found. Try adjusting your search.",
       "noPoliciesYet": "No configuration policies yet. Create one, then choose where it applies.",
-      "page": "Page",
-      "of2": "of",
-      "itsOwningOrganization": "its owning organization",
+      "noPolicyAppliesToOrg": "No policy applies to {{organization}}",
+      "noPolicyAppliesToThisOrg": "No policy applies to this organization",
+      "noPolicyAppliesHint": "Policies of other organizations, and policies of your MSP that apply only to other organizations, are not in this list.",
+      "showAllPolicies": "Show all policies",
       "rangeSummary": "{{from}}-{{to}} of {{total}} policies",
+      "deviceCountsFailed": "The number of devices per policy could not be read.",
       "organizationFilterLabel": "Organization",
       "allOrganizations": "All organizations",
       "notAppliedFilterLabel": "Not applied",
       "appliesToHeader": "Applies to",
-      "managedByOrganization": "Managed by {{organization}}",
+      "managedByHeader": "Managed by",
+      "managedByYourMsp": "Your MSP",
       "notAppliedChip": "Not applied",
+      "moreActionsFor": "More actions for {{name}}",
+      "openToActivate": "Open to activate",
+      "openToActivateHint": "It applies nowhere yet. Choose where on its page, then activate it.",
       "inUseChip_one": "In use through {{count}} policy",
       "inUseChip_other": "In use through {{count}} policies"
     },
@@ -102,17 +182,12 @@
       "orgFilterForbidden": "You cannot use this organization as a filter. Choose another organization.",
       "deleteBlockedByChildren": "Delete the policies that inherit from this one first:",
       "loadingConfigurationPolicies": "Loading configuration policies...",
-      "tryAgain": "Try again",
       "configurationPolicies": "Configuration Policies",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Bundle feature settings into reusable policies and assign them across your hierarchy.",
       "breezeDefaults": "Breeze Defaults",
       "newPolicy": "New Policy",
       "totalPolicies": "Total Policies",
-      "deletePolicy": "Delete Policy",
-      "areYouSureYouWantToDelete": "Are you sure you want to delete",
-      "thisWillAlsoRemoveAllFeatureLinks": "? This will also remove all feature links and assignments. This action cannot be undone.",
-      "delete": "delete",
-      "deleting": "Deleting..."
+      "deletePolicy": "Delete Policy"
     },
     "featureTabs": {
       "featureHidden": "This option is not available on this server.",
@@ -128,11 +203,7 @@
         "executeCommand": "Execute Command",
         "deploySoftware": "Deploy Software",
         "stop": "Stop",
-        "haltExecutionOnFirstFailure": "Halt execution on first failure.",
         "continue": "Continue",
-        "skipFailedStepAndContinue": "Skip failed step and continue.",
-        "notify": "Notify",
-        "continueAndSendANotification": "Continue and send a notification.",
         "every5Min": "Every 5 min",
         "everyHour": "Every hour",
         "every6Hours": "Every 6 hours",
@@ -177,6 +248,9 @@
         "actionsRequired": "Add at least one action.",
         "onFailure": "On Failure",
         "untitledAutomation": "Untitled Automation",
+        "newAutomationName": "Automation {{number}}",
+        "noSchedule": "No schedule",
+        "noEvent": "No event",
         "schedule2": "schedule",
         "event2": "event",
         "runScript2": "run_script",
@@ -207,7 +281,7 @@
         "unknownTriggerType": "This automation has a trigger type this version does not recognize (\"{{type}}\"). It is kept as stored; add a trigger to replace it.",
         "removeLastConfirm": "Remove trigger",
         "quietPeriod": "Quiet period (minutes)",
-        "quietPeriodHelp": "Minutes to wait after a run on a device before a trigger can start this automation there again. 0 turns it off.",
+        "quietPeriodHelp": "A device runs this automation at most once in this many minutes, counted from the scheduled time or the event. 0: every trigger runs.",
         "errTriggerLimit": "An automation can have up to {{max}} triggers.",
         "errScheduleLimit": "An automation can have up to {{max}} schedule triggers.",
         "errCron": "Enter a five field cron expression, for example 0 */6 * * *.",
@@ -216,7 +290,14 @@
         "errEventDuplicate": "Each event can be used by one trigger only.",
         "errEventUnsupported": "This event is no longer offered. Choose another event.",
         "errTriggerInvalid": "This trigger is not valid.",
-        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}."
+        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}.",
+        "stopHelp": "If a step cannot be started on a device, the remaining steps do not run on that device.",
+        "continueHelp": "If a step cannot be started on a device, the remaining steps still run on that device.",
+        "stopAndNotify": "Stop and notify",
+        "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified.",
+        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what a step does on the device afterwards stops nothing and notifies nobody.",
+        "quietPeriodSkipsRuns": "Two runs of the schedule can be only {{distance}} apart. A device skips every run that comes before the quiet period is over.",
+        "quietPeriodSetZero": "Set quiet period to 0"
       },
       "backupTab": {
         "daily": "Daily",
@@ -538,6 +619,22 @@
             "inconclusive": "The storage provider could not be reached to check the previous key. Try again later.",
             "refusedForListing": "The previous key was refused for listing, but it may still work for uploads. Disable it with your storage provider, then check again, or confirm that you disabled it."
           }
+        },
+        "lockDestinationsReading": "Reading the backup destinations. Until then it is not known whether the provider supports the chosen lock.",
+        "lockDestinationsUnread": "It is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
+        "lockDestinationsDenied": "You are not allowed to read the backup destinations, so it is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
+        "providerLockOnceRead": "Whether provider-enforced WORM can be chosen is known once the backup destinations are read.",
+        "destinationsNotReadNotSaved": "The backup destinations were not read when you pressed Save, so the chosen destination and lock could not be checked. Save again once they are read.",
+        "lockPerOrganization": "The default destination of each organization decides whether its provider supports the chosen lock. This is not checked here.",
+        "lastTestFailed": "Last test failed",
+        "testReason": {
+          "host_not_found": "The server name of the storage endpoint could not be found. Check the endpoint for a typing error.",
+          "refused": "The storage server refused the connection. Check the endpoint and its port.",
+          "unreachable": "The storage server could not be reached.",
+          "timeout": "The storage server did not answer in time.",
+          "certificate": "The certificate of the storage server could not be verified.",
+          "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
+          "bucket_not_found": "The bucket was not found. Check its name and region."
         }
       },
       "complianceTab": {
@@ -555,13 +652,11 @@
         "automaticallyRemediateNonCompliance": "Automatically remediate non-compliance.",
         "exact": "= (exact)",
         "minimum": ">= (minimum)",
-        "above": "> (above)",
         "maximum": "<= (maximum)",
         "complianceRuleSets": "Compliance Rule Sets",
         "addComplianceRule": "Add Compliance Rule",
         "noComplianceRuleSetsConfiguredYet": "No compliance rule sets configured yet.",
         "addComplianceRule2": "Add Compliance Rule",
-        "rule": "rule",
         "ruleSetName": "Rule Set Name",
         "eGRequiredSecuritySoftware": "e.g. Required Security Software",
         "complianceRules": "Compliance Rules",
@@ -598,7 +693,6 @@
         "checkIntervalMinutes": "Check Interval (minutes)",
         "untitledRuleSet": "Untitled Rule Set",
         "duplicateRuleSetName": "More than one rule set is named \"{{name}}\". Give each rule set its own name.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -608,7 +702,15 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "none",
-        "notAvailableYetOnlyReports": "Not available yet, only reports."
+        "notAvailableYetOnlyReports": "Not available yet, only reports.",
+        "anyVersion": "Any version",
+        "ruleValueRequired": "Enter a value. Without it, this rule fails on every device.",
+        "ruleVersionRequired": "Enter a version, or choose “Any version”.",
+        "ruleNumberRequired": "Enter a number. Without it, this rule fails on every device.",
+        "rulesIncomplete": "A rule in “{{name}}” lacks what it needs and could only fail. Complete the marked fields.",
+        "ruleSetIncomplete": "Incomplete",
+        "ruleCount_one": "{{count}} rule",
+        "ruleCount_other": "{{count}} rules"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Permanently delete removed devices",
@@ -641,6 +743,7 @@
         "rateLimitPerHour": "Rate limit per hour",
         "aPISidePerDeviceRateLimitEvents": "API-side per-device rate limit (events/hour).",
         "collectCategories": "Collect Categories",
+        "lastCategoryKept": "At least one category must stay selected.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -748,11 +851,23 @@
         "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
         "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Probes installed RAID tools and disk health sources. Collection is enabled by default. Attach hardware monitors separately to receive alerts.",
+        "enable": "Enable hardware collection",
+        "raidInterval": "RAID interval (minutes, 5–60)",
+        "diskInterval": "Disk health interval (minutes, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Search...",
+        "select": "Select...",
         "noneAvailable": "None available",
         "noMatches": "No matches",
-        "failedToLoadHttp": "Failed to load (HTTP {{status}})"
+        "failedToLoadHttp": "Failed to load (HTTP {{status}})",
+        "partial": "The first {{shown}} of {{total}} are here. The search looks only at these.",
+        "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
+        "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
+        "listMoved": "The list changed while it was read. Some entries may be missing.",
+        "showMore": "Show more"
       },
       "maintenanceTab": {
         "once": "Once",
@@ -805,8 +920,10 @@
         "noMonitorsAttached": "No monitors attached to this policy yet.",
         "inherited": "Inherited",
         "overrideValue": "Override value",
+        "overrideIgnored": "This kind of monitor does not use an override value. Clear it to remove it.",
         "overridesLabel": "Overrides:",
         "failedToLoadMonitors": "Failed to load monitors",
+        "monitorsUnread": "The monitors to choose from could not be loaded.",
         "createMonitor": "Create monitor",
         "helpText": "Monitor definitions live under Alerts > Monitors. This tab picks which monitors apply to this policy and can override a monitor's value.",
         "notAttachable": "This monitor can't be attached to this policy. Partner-owned policies can only use partner-wide monitors.",
@@ -825,6 +942,45 @@
         },
         "ignoredInherited_one": "{{count}} inherited monitor is ignored while replacing:",
         "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Silent account configuration",
+        "silentDescription": "Sign the user into OneDrive automatically with their Windows (Entra) identity — no prompt.",
+        "filesOnDemandTitle": "Files On-Demand",
+        "filesOnDemandDescription": "Keep files online-only until opened, saving local disk space.",
+        "kfmTitle": "Known Folder Move (KFM)",
+        "kfmDescription": "Silently redirect Desktop, Documents, and Pictures into OneDrive.",
+        "redirectedFolders": "Redirected folders",
+        "folders": {
+          "Desktop": "Desktop",
+          "Documents": "Documents",
+          "Pictures": "Pictures"
+        },
+        "blockOptOut": "Block opt-out",
+        "blockOptOutDescription": "Prevent users from moving their known folders back out of OneDrive.",
+        "tenantLabel": "Tenant association ID",
+        "tenantPlaceholder": "Tenant GUID (optional — scopes KFM to your tenant)",
+        "tenantHint": "Restricts KFM to accounts in this tenant. Leave blank to allow any.",
+        "restartTitle": "Restart OneDrive on change",
+        "restartDescription": "Restart the OneDrive client after applying policy changes so they take effect immediately.",
+        "libraries": "SharePoint libraries",
+        "librariesDescription": "Auto-mount these document libraries for targeted users.",
+        "addLibrary": "Add library",
+        "noLibraries": "No libraries mapped yet.",
+        "removeLibrary": "Remove library",
+        "targeting": "Targeting",
+        "targetingModes": {
+          "everyone": "Everyone",
+          "graph_group": "Entra (Graph) group",
+          "local_ad_group": "Local / AD group"
+        },
+        "groupId": "Group ID",
+        "groupIdPlaceholder": "Entra group object ID",
+        "groupName": "Group name",
+        "localGroupPlaceholder": "AD / local group name",
+        "entraGroupPlaceholder": "Entra group display name",
+        "graphGroupRequired": "Graph group targeting requires a group ID or group name.",
+        "localGroupRequired": "Local/AD group targeting requires a group name."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows UAC elevation prompts",
@@ -941,7 +1097,8 @@
         "rebootPreviewPostponeUntil": "Postpone until {{time}}",
         "rebootPreviewDeadline": "Postponing never moves the restart later than {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "The ring linked to this policy is kept."
+        "linkedRingKept": "The ring linked to this policy is kept.",
+        "updateRingsDenied": "You don't have access to the update rings. Your service provider manages them."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link Peripheral Policy",
@@ -954,9 +1111,12 @@
         "loadingPolicies": "Loading policies...",
         "noExistingPoliciesFound": "No existing policies found.",
         "selectAPolicy": "Select a policy...",
+        "chooseFirst": "Choose a policy to link first.",
         "clearSelection": "Clear selection",
         "allOrgs": "All orgs",
-        "currentChoiceKept": "The current choice is kept."
+        "otherOrg": "another organization",
+        "currentChoiceKept": "The current choice is kept.",
+        "partial": "Shows {{shown}} of {{total}} policies. The others cannot be chosen here."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -968,9 +1128,11 @@
         "chooseAScriptToRunWhenThis": "Choose a script to run when this rule fails compliance",
         "searchScripts": "Search scripts...",
         "allCategories": "All Categories",
-        "scriptSAvailable": "script(s) available",
         "noScriptsAvailable": "No scripts available",
-        "noScriptsMatchYourSearch": "No scripts match your search"
+        "noScriptsMatchYourSearch": "No scripts match your search",
+        "partial": "Shows the first {{shown}} scripts. The others cannot be chosen here.",
+        "scriptsAvailable_one": "{{count}} script available",
+        "scriptsAvailable_other": "{{count}} scripts available"
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop Access",
@@ -1054,7 +1216,7 @@
         "dayOfWeek": "Day of week",
         "exclusions": "Exclusions",
         "skipTrustedLocationsDuringScans": "Skip trusted locations during scans.",
-        "addPathOrProcess": "Add path or process",
+        "addPath": "Add a file or folder path",
         "autoQuarantine": "Auto-quarantine",
         "moveThreatsToQuarantineImmediately": "Move threats to quarantine immediately.",
         "autoQuarantineReapproval": "Auto-quarantine is paused: scans run detect-only until a user with the devices:execute permission saves these settings again.",
@@ -1104,6 +1266,7 @@
         "financial": "Financial",
         "bankAccountsRoutingNumbers": "Bank accounts, routing numbers",
         "detectionClasses": "Detection Classes",
+        "lastClassKept": "At least one detection class must stay selected.",
         "selectWhichTypesOfSensitiveDataTo": "Select which types of sensitive data to scan for.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1200,6 +1363,7 @@
           "chipAll": "All ({{count}})",
           "loading": "Loading device status...",
           "loadFailed": "Could not load device status.",
+          "loadStale": "The device status could not be read again. The rows below may be out of date.",
           "empty": "No devices governed by this policy match.",
           "noAttempts": "No wake attempts",
           "flagged": "Flagged: {{count}} timeouts in a row",
@@ -1372,7 +1536,7 @@
         "gateClosedRefusal": "One of the selected update categories is not available yet, so the policy was not saved. Clear it and save again.",
         "invalid": "Check the schedule: the window is 1 to 8 whole hours, catch-up is 0 to 14 nights, and the start time is HH:MM.",
         "storedInvalid": "The saved settings for this policy are not valid, so vendor updates are off for the devices it reaches. Review the settings below and save to fix them.",
-        "gatesError": "Could not load which update categories are available, so saving is turned off. Reload the page to try again.",
+        "gatesError": "Could not load which update categories are available, so saving is turned off.",
         "stillGated": "No update category is available yet, so this policy does not install anything today. Categories open here as each vendor finishes validation.",
         "armingNotice": "Breeze runs the vendor's own signed tool and never hosts vendor files. A device that has not checked in after a BIOS update raises an alert."
       },
@@ -1429,65 +1593,96 @@
       "duplicate": {
         "title": "Devices in this policy will alert twice",
         "body": "These conditions exist both as an attached monitor and as a legacy rule or watch: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Stored choice, not in this list",
+        "open": "Open {{name}}",
+        "notInFirst": "Stored choice {{id}}, not in the first {{shown}}",
+        "nameNotRead": "Stored choice, its name could not be read"
+      },
+      "removedDone": "Removed from this policy",
+      "resetToParentDone": "Reset: the parent policy's settings apply again",
+      "linkedPolicyFailed": "The linked policy could not be loaded.",
+      "numberInput": {
+        "corrected": "Changed {{typed}} to {{to}}. Allowed: whole numbers from {{min}} to {{max}}."
       }
     },
     "featureNames": {
       "patch": {
-        "label": "Patches"
+        "label": "Patches",
+        "description": "Patch management settings"
       },
       "monitors": {
-        "label": "Monitors"
+        "label": "Monitors",
+        "description": "Monitors attached to this policy: condition, response, delivery and escalation in one object"
       },
       "backup": {
-        "label": "Backup"
+        "label": "Backup",
+        "description": "Backup schedule and retention"
       },
       "security": {
-        "label": "Security"
+        "label": "Security",
+        "description": "Security policy settings"
       },
       "maintenance": {
-        "label": "Maintenance"
+        "label": "Maintenance",
+        "description": "Maintenance window settings"
       },
       "compliance": {
-        "label": "Compliance"
+        "label": "Compliance",
+        "description": "Compliance rules and enforcement"
       },
       "automation": {
-        "label": "Automations"
+        "label": "Automations",
+        "description": "Automated tasks and responses"
       },
       "event_log": {
-        "label": "Event Logs"
+        "label": "Event Logs",
+        "description": "Event log collection tuning & retention"
       },
       "software_policy": {
-        "label": "Software Policy"
+        "label": "Software Policy",
+        "description": "Allowlist/blocklist software rules"
       },
       "sensitive_data": {
-        "label": "Data Discovery"
+        "label": "Data Discovery",
+        "description": "Sensitive data scanning configuration"
       },
       "peripheral_control": {
-        "label": "Peripheral Control"
+        "label": "Peripheral Control",
+        "description": "USB, Bluetooth, and Thunderbolt device policies"
       },
       "warranty": {
-        "label": "Warranty"
+        "label": "Warranty",
+        "description": "Warranty expiry alert thresholds"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "End-user Breeze Assist tray application"
       },
       "remote_access": {
-        "label": "Remote Access"
+        "label": "Remote Access",
+        "description": "Remote desktop, proxy tunnels, and session limits"
       },
       "pam": {
-        "label": "Privileged Access"
+        "label": "Privileged Access",
+        "description": "Windows UAC elevation prompt capture (PAM)"
       },
       "vulnerability": {
-        "label": "Vulnerability Scanning"
+        "label": "Vulnerability Scanning",
+        "description": "Enable per-device CVE correlation (vulnerability detection)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Silently sign in OneDrive, enforce Files On-Demand and Known Folder Move, and auto-mount SharePoint libraries per user."
       },
       "device_lifecycle": {
-        "label": "Device Lifecycle"
+        "label": "Device Lifecycle",
+        "description": "Permanently delete removed devices after a retention window"
       },
       "hardware_monitoring": {
-        "label": "Hardware Monitoring"
+        "label": "Hardware Monitoring",
+        "description": "RAID and disk health collection intervals"
       }
     },
     "levelNames": {
@@ -1600,6 +1795,7 @@
       "loading": "Loading…",
       "loadFailed": "Could not load targets",
       "noResults": "No matches",
+      "moreExist": "Only the first {{shown}} are listed. Search to find the others.",
       "alreadyListed": "Already listed",
       "changeOrganization": "Change organization",
       "chooseOrganizationFirst": "Choose the organization first.",
@@ -1706,6 +1902,7 @@
       "restoreAction": "Restore",
       "restoreHint": "Restores the policy as Inactive.",
       "deactivateConfirmTitle": "Deactivate this policy?",
+      "deactivateNamedTitle": "Deactivate “{{name}}”?",
       "deactivateConfirmMessage": "It stops applying its settings to the devices it targets directly. You can activate it again later.",
       "deactivateImpactDirect": "It targets {{devices}} directly: they stop receiving its settings.",
       "deactivateImpactNoneVisible": "It targets no devices you can see directly.",
@@ -1717,6 +1914,12 @@
       "deactivatedToast": "Policy deactivated",
       "archivedToast": "Policy archived",
       "restoredToast": "Policy restored as Inactive"
+    },
+    "deletePolicy": {
+      "message": "Delete “{{name}}”? This also deletes its feature settings and where it applies. This cannot be undone.",
+      "deleted": "Policy “{{name}}” deleted.",
+      "notActive": "It is not active, so no device uses its settings through it now.",
+      "devicesUnknown": "The number of devices it applies to could not be read."
     },
     "policyCreate": {
       "title": "New configuration policy",
@@ -1744,7 +1947,8 @@
       "fixedAtFirstSave": "Managed by and Based on are fixed when the policy is first saved.",
       "fixedNote": "Managed by and Based on were fixed when this policy was first saved.",
       "firstSaveFailed": "The policy was saved as Inactive and applies to no device, but {{feature}} was not saved. Fix the problem below and save again.",
-      "savedInactiveToast": "Saved as Inactive. It applies to no device yet."
+      "savedInactiveToast": "Saved as Inactive. It applies to no device yet.",
+      "noPermission": "Your role can read configuration policies but not create them."
     },
     "activation": {
       "drawerTitle": "Activate this policy",
@@ -1914,7 +2118,8 @@
       "selectAtLeastOnePackage": "Select at least one package",
       "failedToImportPackage": "Failed to add package",
       "installMethods": "Install methods",
-      "addedPackage": "Added {{name}}",
+      "addedPackage": "Added {{name}}. The library now shows the search for it.",
+      "addedPackageVersion": "Added {{name}}, version {{version}}. The library now shows the search for it.",
       "installerType": "Installer type",
       "autoDetectFromUrl": "Auto-detect from URL",
       "autoDetectedType": "Auto-detect ({{type}})",
@@ -1937,6 +2142,22 @@
       "issueScriptsRequireSingleOs": "Install scripts need exactly one target OS.",
       "issueScriptTooLarge": "Each install script must be 64 KiB or smaller.",
       "issueArgsUnsupportedForFileType": "Silent install arguments are not supported for this installer type."
+    },
+    "editPackageDialog": {
+      "title": "Edit package",
+      "editNamed": "Edit {{name}}",
+      "sharedByAll": "All organizations share this package. The change applies to each of them.",
+      "noCategory": "No category",
+      "nameHint": "Flows compare this name with the installed software. While no installed software has the new name, a flow installs the package again on each run.",
+      "website": "Website",
+      "icon": "Icon address",
+      "iconHint": "Kept with the package. The library does not show the icon yet.",
+      "managed": "Managed package",
+      "managedHint": "A mark for your records. It does not install or update anything.",
+      "addressInvalid": "Enter an address that starts with https:// or http://",
+      "addressCannotBeRemoved": "The address can be changed, but not removed.",
+      "saved": "“{{name}}” saved",
+      "failed": "Failed to save the package"
     },
     "builtinPackageDetail": {
       "website": "website",
@@ -1967,7 +2188,6 @@
       "failedToScheduleComplianceCheck": "Failed to schedule compliance check",
       "loadingSoftwarePolicyCompliance": "Loading software policy compliance...",
       "createPolicy": "Create Policy",
-      "policies": "Policies",
       "devicesChecked": "Devices Checked",
       "compliant": "Compliant",
       "violations": "Violations",
@@ -1980,6 +2200,20 @@
       "deactivate": "Deactivate",
       "noSoftwarePoliciesFoundCreateOneTo": "No software policies found. Create one to get started.",
       "recentViolations": "Recent Violations",
+      "showActivePolicies": "Show the active policies: {{count}}",
+      "showViolatingDevices": "Show the devices with violations: {{count}}",
+      "violationsAllShown": "All entries are shown: {{shown}}.",
+      "violationsNewestShown": "The newest entries are shown: {{shown}}. There can be more.",
+      "violationsLimitReached": "The newest entries are shown: {{shown}}. This list cannot show more than that. There can be older ones.",
+      "loadMoreViolations": "Load more",
+      "violationsFailed": "The violations could not be read.",
+      "violationsFromEarlierRead": "The entries below are from an earlier read.",
+      "policyNotShown": "This policy cannot be shown.",
+      "policyNameNotLoaded": "Name not loaded",
+      "policyReadFailed": "The policy could not be read.",
+      "policyNamesFailed": "The names of some policies could not be read.",
+      "violationApplications": "Applications: {{names}}",
+      "showAllApplications": "Show all applications: {{total}}",
       "noCurrentSoftwareViolations": "No current software violations.",
       "remediation": "Remediation: {{value}}",
       "checked": "Checked: {{date}}",
@@ -2034,7 +2268,21 @@
       "uninstallStatusInProgress": "Uninstalling…",
       "uninstallStatusCompleted": "Uninstalled",
       "uninstallStatusFailed": "Uninstall failed",
-      "uninstallStatusGaveUp": "Gave up after 5 attempts"
+      "uninstallStatusGaveUp": "Gave up after 5 attempts",
+      "activePolicies": "Active policies",
+      "policyStatusLabel": "Policies shown",
+      "statusActive": "Active",
+      "statusInactive": "Inactive",
+      "statusAll": "All",
+      "inactiveFailed": "The inactive policies could not be loaded",
+      "noInactivePolicies": "No inactive policies.",
+      "policyRowsNote": "Showing {{shown}} of {{total}} policies. The ones changed longest ago are not listed here.",
+      "switchOn": "Activate",
+      "switchOnTitle": "Activate {{name}}?",
+      "switchOnMessage": "The policy takes effect again, and its devices are checked against it.",
+      "policySwitchedOn": "{{name}} is active again",
+      "failedToSwitchOnPolicy": "The policy could not be activated",
+      "policySwitchedOnNoCheck": "{{name}} is active again, but its devices were not scheduled to be checked. Start the check from the list."
     },
     "deploymentList": {
       "running": "Running",
@@ -2061,7 +2309,6 @@
       "software": "Software",
       "progress": "Progress",
       "createdBy": "Created by",
-      "noDeploymentsMatchYourFilters": "No deployments match your filters.",
       "running3": "running",
       "pending": "pending",
       "inProgress": "In progress",
@@ -2074,7 +2321,8 @@
       "deploymentCancelled": "Deployment cancelled",
       "pageOf": "Page {{page}} of {{pages}}",
       "policyOwned": "Policy-owned",
-      "policyOwnedTooltip": "Created automatically by a software policy's auto-install remediation"
+      "policyOwnedTooltip": "Created automatically by a software policy's auto-install remediation",
+      "waitingForWindow": "Waiting for the maintenance window"
     },
     "deploymentProgress": {
       "queued": "Queued",
@@ -2102,6 +2350,7 @@
       "autoRefreshing": "Auto-refreshing every 5 seconds",
       "queuedOffline": "Queued — device offline",
       "cancelled": "Cancelled",
+      "notFinished": "Not finished",
       "downloading": "Downloading",
       "installing": "Installing",
       "sentToAgent": "Sent to agent",
@@ -2113,29 +2362,31 @@
       "exitCode": "Exit code",
       "retryStarted": "Retry started",
       "failedToRetryDeployment": "Failed to retry deployment",
-      "failedToCancelDeployment": "Failed to cancel deployment",
-      "deploymentCancelled": "Deployment cancelled",
       "failedToLoadDeployment": "Failed to load deployment",
+      "failedToLoadResults": "The device results could not be loaded",
+      "resultsNotRefreshed": "The results could not be read again. What is shown may be out of date.",
       "loadingDeployment": "Loading deployment…",
       "devicesFinished": "{{finished}} of {{total}} devices finished",
       "setupNeeded": "Setup needed",
       "managerUnavailableSummary_one": "{{count}} device is missing its package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) there; until then every package-manager deployment to it will fail.",
       "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail.",
-      "deviceOutputTail": "Device output (last lines)"
+      "countedOnThisPage": "Counted on this page only.",
+      "managerUnavailableNoneOnPage": "No device on this page is missing its package manager. The other pages are not counted.",
+      "deviceOutputTail": "Device output (last lines)",
+      "object": "deployment"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} preselected device was left out: it is quarantined.",
       "preselectedQuarantinedLeftOut_other": "{{count}} preselected devices were left out: they are quarantined.",
+      "preselectedNotFoundLeftOut_one": "{{count}} preselected device was left out: it was not found in this organization.",
+      "preselectedNotFoundLeftOut_other": "{{count}} preselected devices were left out: they were not found in this organization.",
       "selectSoftware": "Select Software",
       "selectTargets": "Select Targets",
       "configure": "Configure",
       "review": "Review",
       "deployImmediately": "Deploy immediately",
-      "startRolloutAsSoonAsApproved": "Start rollout as soon as approved.",
       "scheduleForLater": "Schedule for later",
       "pickASpecificDateAndTime": "Pick a specific date and time.",
-      "nextMaintenanceWindow": "Next maintenance window",
-      "queueForTheNextMaintenanceWindow": "Queue for the next maintenance window.",
       "selectASoftwareVersionBeforeDeploying": "Select a software version before deploying",
       "deploymentFailed": "Deployment failed",
       "deploymentStarted": "Deployment started",
@@ -2158,13 +2409,10 @@
       "hierarchy": "Hierarchy",
       "advanced": "Advanced",
       "organizationTargets": "Organization targets",
-      "selectGroupsOrDevicesForDeployment": "Select groups or devices for deployment.",
       "noTargetsAvailable": "No targets available.",
       "selectedTargets": "Selected targets",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Tip: Selecting a group automatically includes all devices within it.",
       "deploymentSchedule": "Deployment schedule",
       "scheduledDateTime": "Scheduled date/time",
-      "devicesWillBeQueuedForTheNext": "Devices will be queued for the next available maintenance window.",
       "reinstallEvenIfAlreadyPresent": "Reinstall even if already present",
       "bypassesThePackageSDetectionRuleSkip": "Bypasses the package's detection rule (skip-if-already-installed). Only applies to packages with detection rules.",
       "reviewDeployment": "Review deployment",
@@ -2172,18 +2420,13 @@
       "version2": "Version",
       "targets": "Targets",
       "schedule": "Schedule",
-      "changeWindow": "Change window",
-      "standard": "Standard",
-      "notificationsEnabled": "Notifications enabled",
       "creatingDeployment": "Creating Deployment...",
       "deploymentWizard": "Deployment Wizard",
       "guideADeploymentThroughSelectionTargetingAnd": "Guide a deployment through selection, targeting, and review.",
       "selectedDirectlyFromTheHierarchy": "Selected directly from the hierarchy.",
       "allDevices": "All devices",
-      "targetsTheFullOrganizationScope": "Targets the full organization scope.",
       "deviceMembershipIsResolvedWhenTheDeployment": "Device membership is resolved when the deployment is created.",
       "dynamicFilter": "Dynamic filter",
-      "targetsDevicesMatchingTheSelectedFilter": "Targets devices matching the selected filter.",
       "selectedDirectlyInAdvancedTargeting": "Selected directly in advanced targeting.",
       "noVersions": "No versions",
       "managedByPackageManager": "Package manager",
@@ -2212,8 +2455,6 @@
       "immediate2": "Immediate",
       "scheduled2": "Scheduled",
       "maintenanceWindow": "Maintenance window",
-      "nextAvailableMaintenanceWindow": "Next available maintenance window",
-      "startsAfterApproval": "Starts after approval.",
       "creatingDeployment2": "Creating deployment...",
       "createDeployment": "Create Deployment",
       "review2": "review",
@@ -2223,10 +2464,77 @@
       "groupCount_other": "{{count}} groups",
       "viewDeployment": "View deployment",
       "deployingTo": "Deploying to",
-      "customer": "Customer",
-      "allTargetsBelongToThisCustomer": "All selected targets belong to this customer.",
-      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment.",
-      "savedWithNotes": "Saved. Notes from the server: {{notes}}"
+      "savedWithNotes": "Saved. Notes from the server: {{notes}}",
+      "startsWhenCreated": "Starts as soon as the deployment is created.",
+      "startsAt": "Starts at {{time}}.",
+      "countingDevices": "Counting devices…",
+      "deviceCountFailed": "The devices could not be counted.",
+      "aboutDevices_one": "About {{count}} device right now",
+      "aboutDevices_other": "About {{count}} devices right now",
+      "upToDevices_one": "Up to {{count}} device right now",
+      "upToDevices_other": "Up to {{count}} devices right now",
+      "startsWhenWindowOpens": "Choose a window; the deployment starts when it opens.",
+      "windowStartNote": "If the window is already open, the deployment starts soon after it is created. It runs in the period shown here, not in later repeats.",
+      "chooseWindow": "Choose a maintenance window",
+      "windowOption": "{{name}}: {{start}} to {{end}}",
+      "loadingWindows": "Loading maintenance windows…",
+      "windowsFailed": "The maintenance windows could not be loaded.",
+      "noWindows": "This organization has no maintenance window that a deployment can use. Repeats of a past window and partner-wide windows are not available here.",
+      "windowNeedsOneOrganization": "A maintenance window belongs to one organization. Select one organization to use it.",
+      "windowEnded": "This maintenance window has ended or is about to end. Choose another one.",
+      "catalogFailed": "The software catalog could not be loaded",
+      "packageReadFailed": "The versions of some packages could not be loaded, so these packages cannot be chosen",
+      "versionsFailed": "Versions could not be loaded",
+      "atLeastDevices_one": "At least {{count}} device right now",
+      "atLeastDevices_other": "At least {{count}} devices right now",
+      "deploymentCreatedScheduled": "Deployment created. It starts at {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} deployments created. They start at {{time}}.",
+      "deploymentCreatedWindow": "Deployment created. It runs in the maintenance window {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} deployments created. They run in the maintenance window {{window}}.",
+      "windowTimeZone": "Times are shown in the time zone {{timeZone}}.",
+      "windowFor": {
+        "all": "for all devices",
+        "sites_one": "for {{count}} site",
+        "sites_other": "for {{count}} sites",
+        "groups_one": "for {{count}} group",
+        "groups_other": "for {{count}} groups",
+        "devices_one": "for {{count}} device",
+        "devices_other": "for {{count}} devices",
+        "someSites": "for selected sites",
+        "someGroups": "for selected groups",
+        "someDevices": "for selected devices"
+      },
+      "askedPackage": {
+        "title": "“{{name}}” was not selected",
+        "titleNoName": "The package you chose was not selected",
+        "notFound": "It is not in the software catalog.",
+        "unread": "It could not be loaded, so it is not known whether it can be installed.",
+        "versionsUnread": "Its versions could not be loaded, so it is not known whether it can be installed.",
+        "noVersion": "It has no version that can be installed.",
+        "oneOrganization": "It belongs to one organization, and a fleet deployment installs only packages of your partner account.",
+        "pickOne": "Pick the package to deploy from the list.",
+        "titleTakenOut": "“{{name}}” is no longer selected"
+      },
+      "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used.",
+      "organization": "Organization",
+      "allTargetsBelongToThisOrganization": "All selected targets belong to this organization.",
+      "allOrgsSelectOrganization": "A deployment goes to one organization. Choose it before you pick software and devices. The top of the page moves to it as well.",
+      "allOrgsDevicesChosen": "A deployment goes to one organization. Of the devices you selected, only those of this organization stay selected. The top of the page moves to it as well.",
+      "organizationOwnsPackage": "{{name}} belongs to {{organization}}, so it can be deployed only there. The top of the page moves to it as well.",
+      "continueWithOrganization": "Continue",
+      "selectDevicesForDeployment": "Select devices for deployment.",
+      "tipGroupsInAdvanced": "Tip: To deploy to a group, choose Advanced.",
+      "chosen": {
+        "reading": "Reading the names…",
+        "allOf": "All of these must apply:",
+        "failed": "The names could not be read.",
+        "unnamedDevices_one": "The name of {{count}} device could not be read.",
+        "unnamedDevices_other": "The names of {{count}} devices could not be read.",
+        "unnamedGroups_one": "The name of {{count}} group could not be read.",
+        "unnamedGroups_other": "The names of {{count}} groups could not be read."
+      },
+      "startInThePast": "This time is in the past. Choose a later one.",
+      "noFleetPackageOnPage": "No package on this page can be used in a fleet deployment."
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",
@@ -2281,6 +2589,10 @@
       "permittedOnly": "Permitted, not required",
       "permittedOnlyHelp": "Allowed where installed, never reported missing or installed.",
       "permittedOnlyCleared": "Permitted, not required applies only to allowlist rules, so it was cleared.",
+      "executableRulesKept_one": "This policy also has {{count}} executable rule. It stays as it is when you save.",
+      "executableRulesKept_other": "This policy also has {{count}} executable rules. They stay as they are when you save.",
+      "executableRulesKeptNewMode_one": "This policy also has {{count}} executable rule. It stays as it is when you save and follows the new mode.",
+      "executableRulesKeptNewMode_other": "This policy also has {{count}} executable rules. They stay as they are when you save and follow the new mode.",
       "autoRemove": "Uninstall when found",
       "autoRemoveHelp": "Removes it from every device this list governs whenever it is found, while Enforce is on.",
       "scope": "Scope",
@@ -2343,6 +2655,7 @@
       "setupNeeded": "Setup needed",
       "checking": "Checking…",
       "failedToFetchSoftwareCatalog": "Failed to fetch software catalog",
+      "categoriesNotLoaded": "The categories could not be loaded, so not every category is offered.",
       "failedToDeletePackage": "Failed to delete package",
       "loadingSoftwareCatalog": "Loading software catalog...",
       "softwareLibrary": "Software Library",
@@ -2350,7 +2663,6 @@
       "libraryScopeNote": "This library lists packages you can deploy to devices on demand. It is not a list of software Breeze keeps up to date. Updates to installed apps come from a configuration policy's patch sources, an update ring, and what winget, Chocolatey or Homebrew reports on each device.",
       "addPackage": "Add Package",
       "bulkDeploy": "Bulk Deploy",
-      "dismiss": "Dismiss",
       "searchSoftwareVendor": "Search software, vendor...",
       "allCategories": "All Categories",
       "builtIn": "Built-in",
@@ -2358,14 +2670,15 @@
       "deploy": "Deploy",
       "details": "Details",
       "versions": "Versions",
+      "packageGone": "This package is not in the library",
+      "packageGoneInOrganization": "This package is not in the library of {{organization}}. If it belongs to another organization, choose that one at the top of the page and open the link again.",
+      "packageNotLoaded": "The package could not be loaded",
       "deploy2": "Deploy",
       "deletePackage": "Delete package?",
-      "deletePackage2": "Delete package?",
-      "thisRemoves": "This removes",
-      "fromTheSoftwareLibraryAlongWithAll": "from the software library, along with all of its versions and stored installer references. This cannot be undone.",
+      "deletePackageMeaning": "“{{name}}” is removed from the software library, along with all of its versions and stored installer references. This cannot be undone.",
+      "packageDeleted": "“{{name}}” was deleted",
       "softwareDeployment": "Software deployment",
       "noSoftwarePackagesYetAddOneTo": "No software packages yet. Add one to get started.",
-      "noPackagesMatchYourSearch": "No packages match your search.",
       "details2": "details",
       "enter": "Enter",
       "unknownVendor": "Unknown vendor",
@@ -2376,13 +2689,13 @@
       "versions2": "versions",
       "deletePackageTitle": "delete-package-title",
       "md": "md",
-      "deleting": "Deleting...",
       "deployWizardTitle": "deploy-wizard-title",
       "deploySoftware": "Deploy Software",
       "bulkSoftwareDeployment": "Bulk Software Deployment",
       "catalogTab": "Catalog",
       "summaryCompleted7d": "Completed (7d)",
       "summaryFailed7d": "Failed (7d)",
+      "summaryFailedToLoad": "The deployment numbers could not be loaded.",
       "categoryFilterLabel": "Category",
       "sourceFilterLabel": "Source",
       "allSources": "All sources",
@@ -2403,7 +2716,6 @@
       "failedToApprove": "Failed to approve",
       "failedToDeny": "Failed to deny",
       "failedToClearStatus": "Failed to clear status",
-      "searchSoftware": "Search software...",
       "uniqueSoftwareSummary": "{{total}} unique software",
       "vendor": "Vendor",
       "devices": "Devices",
@@ -2431,21 +2743,29 @@
       "theWinningConfigPolicy": "the winning configuration policy",
       "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
       "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" added to allowlist",
+      "addedToAllowlist": "\"{{name}}\" approved and allowed",
+      "takenOffBlocklist": "\"{{name}}\" taken off the blocklist. It was not added to the allowlist, because another software policy decides for this organization's devices.",
+      "stillCovered": "\"{{name}}\" is still covered by another rule on the Default Blocklist: {{rules}}. It can still be removed.",
+      "stillBlocked": "\"{{name}}\" is still blocked by another rule on the Default Blocklist: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" added to blocklist",
       "statusCleared": "\"{{name}}\" policy status cleared",
       "clearKeepRemovingTitleOne": "Clear the status of \"{{name}}\"?",
       "clearKeepRemovingTitleMany": "Clear the status of {{formatted}} applications?",
       "clearKeepRemovingMessage": "Keep removing ends, and automatic uninstalls that no device has picked up yet are cancelled. A device that is already running the uninstall finishes it.",
       "chooseOrganizationToChange": "Choose an organization to change its software lists",
-      "filterByName": "Filter this list by software name...",
       "tableLabel": "Software titles",
       "bulk": {
         "codeNotFound": "not in this organization's inventory",
         "codeGovernedByOtherPolicy": "still governed by another software policy",
         "codeMovedFromOtherList": "taken off the other default list",
+        "codeTakenOffBlocklist": "taken off the Default Blocklist only",
+        "codeAllowlistWouldNotApply": "the Default Allowlist would apply to no devices",
         "governedDetail": "{{formatted}} still governed by another software policy",
         "movedDetail": "{{formatted}} taken off \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} approved and allowed",
+        "takenOffBlocklistDetail": "{{formatted}} taken off the Default Blocklist, not added to the Default Allowlist",
+        "stillCovered": "Approved titles still covered by another rule on the Default Blocklist: {{formatted}}. Rules: {{rules}}. These titles can still be removed.",
+        "stillBlocked": "Approved titles still blocked by another rule on the Default Blocklist: {{formatted}}. Rules: {{rules}}.",
         "resolveFailed": "The matching titles could not be counted. Try again.",
         "confirmApproveTitle": "Approve the matching titles?",
         "confirmDenyTitle": "Deny the matching titles?",
@@ -2470,10 +2790,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Failed to fetch software catalog",
       "failedToCreateVersion": "Failed to create version",
       "loadingSoftwareVersions": "Loading software versions...",
-      "tryAgain": "Try again",
       "softwareVersionManager": "Software Version Manager",
       "manageVersionHistoryLatestBuildsAndRelease": "Manage version history, latest builds, and release notes.",
       "addVersion": "Add Version",
@@ -2510,6 +2828,8 @@
       "architecture2": "Architecture",
       "latest2": "Latest",
       "noVersionsFound": "No versions found.",
+      "versionsFailedToLoad": "The versions could not be loaded",
+      "versionsStale": "The versions could not be read again. The ones below may be out of date.",
       "v": "v",
       "whatSNew": "What's new",
       "selectedReleaseHighlights": "Selected release highlights.",
@@ -2531,6 +2851,20 @@
       "uploadSave": "Upload & Save",
       "saveVersion": "Save Version",
       "setAsLatest": "Set as latest",
+      "setLatestQuestion": "Make version {{version}} the latest?",
+      "setLatestMeaning": "Version {{version}} of {{name}} becomes the latest in place of {{current}}. New deployments then offer it first, and policies and automations that install the latest version of this package install this one. Deployments that already exist keep their version.",
+      "setLatestManaged": "Where {{managers}} installs this package, policies follow it and not this mark.",
+      "versionMayBeAdded": "Version {{version}} may have been added all the same, and is then the latest. Check the list before you add it again.",
+      "checkVersionsAgain": "Check again",
+      "leaveQuestion": "Leave while a version is being sent?",
+      "leaveMeaning": "A version is still being uploaded or saved. An upload stops when you leave, but a version that is almost finished may be added all the same.",
+      "leave": "Leave",
+      "stay": "Stay",
+      "latestChanged": "Version {{version}} is now the latest",
+      "failedToSetLatest": "The latest version could not be changed",
+      "versionAdded": "Version {{version}} was added and is now the latest",
+      "versionSaved": "Version {{version}} was saved",
+      "failedToUploadVersion": "The version could not be uploaded",
       "installerType": "Installer type",
       "autoDetectFromUrl": "Auto-detect from URL",
       "autoDetectedType": "Auto-detect ({{type}})",
@@ -2570,6 +2904,8 @@
       "automatic": "Automatic:",
       "keepRemovingOn": "Keep removing: on",
       "recentFailures": "{{formatted}} failed in the last 24 hours",
+      "region": "Removal status",
+      "failedToLoad": "The removal status could not be read.",
       "counts": {
         "queued": "{{formatted}} queued",
         "running": "{{formatted}} running",
@@ -2580,7 +2916,17 @@
         "failed": "{{formatted}} failed",
         "expired": "{{formatted}} expired",
         "cancelled": "{{formatted}} cancelled"
-      }
+      },
+      "waitingForWindow": "{{formatted}} waiting for a maintenance window",
+      "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})",
+      "listInactive": "The Default Blocklist is not active: nothing is removed until it is active again.",
+      "givenUpRestarted_one": "Automatic uninstall had given up on {{count}} device and starts again there.",
+      "givenUpRestarted_other": "Automatic uninstall had given up on {{count}} devices and starts again there.",
+      "keepRemovingNotEnforced": "Keep removing: on, but enforcement is off, so nothing is removed",
+      "keepRemovingGaveUp_one": "Keep removing: on, gave up on {{formatted}} device",
+      "keepRemovingGaveUp_other": "Keep removing: on, gave up on {{formatted}} devices",
+      "notKept": "Keep removing is not on",
+      "keepRemovingInactive": "Keep removing: on, but the Default Blocklist is not active, so nothing is removed"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
@@ -2614,8 +2960,7 @@
       "modeAllowlist": "Allowlist",
       "modeBlocklist": "Blocklist",
       "queuedNone": "Nothing was queued: the previewed devices no longer need remediation or already have it pending.",
-      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
-      "previewFailedWithReason": "Could not load the remediation preview: {{reason}}"
+      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending."
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",
@@ -2660,7 +3005,7 @@
       "review": {
         "title": "Reach",
         "loading": "Checking what this request would reach…",
-        "failed": "Could not check what this request would reach. Go back and try again."
+        "failed": "Could not check what this request would reach."
       },
       "outcome": {
         "title": "Fleet deployment request",
@@ -2676,7 +3021,9 @@
       "submit": {
         "started_one": "Fleet deployment started in {{count}} organization",
         "started_other": "Fleet deployment started in {{count}} organizations",
-        "unavailable": "Fleet deployments are unavailable right now. Nothing was sent twice; try again in a moment."
+        "unavailable": "Fleet deployments are unavailable right now. Nothing was sent twice; try again in a moment.",
+        "scheduled_one": "Fleet deployment created in {{count}} organization. It starts at {{time}}.",
+        "scheduled_other": "Fleet deployment created in {{count}} organizations. It starts at {{time}}."
       },
       "list": {
         "requestsFound": "fleet requests found",
@@ -2752,13 +3099,16 @@
         "failed": "Failed",
         "expired": "Expired",
         "cancelled": "Cancelled",
-        "skipped": "Skipped"
+        "skipped": "Skipped",
+        "waitingForWindow": "Waiting for a maintenance window"
       },
       "automatic": {
         "label": "Automatic uninstall",
         "queued": "Automatic uninstall queued",
         "running": "Automatic uninstall running",
-        "failed": "Automatic uninstall failed"
+        "failed": "Automatic uninstall failed",
+        "waiting": "Automatic uninstall waiting for a maintenance window",
+        "windowEnds": "Window ends {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "No silent uninstaller: remove it by hand or with a script",
@@ -2776,7 +3126,93 @@
       "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
       "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",
       "stopFailed": "Could not stop the removal",
-      "summaryFailed": "Could not read the removal progress."
+      "summaryFailed": "Could not read the removal progress.",
+      "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
+      "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
+      "allSkipped": "Every device with this application was skipped. The reasons are below."
+    },
+    "cancelDeployment": {
+      "title": "Cancel {{name}}?",
+      "waiting_one": "{{count}} device is still pending. It is cancelled, and an install that has not been sent to it is not sent.",
+      "waiting_other": "{{count}} devices are still pending. They are cancelled, and installs that have not been sent to them are not sent.",
+      "started": "An install that was already sent to a device or has started there is not stopped: it runs to the end, and its result is not recorded here.",
+      "confirm": "Cancel deployment",
+      "keep": "Keep deployment",
+      "nothingEnded": "Nothing was cancelled: the deployment had already ended.",
+      "nothingAllStarted": "Nothing was cancelled: every install that is left has already started.",
+      "notKnown": "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again.",
+      "running_one": "{{count}} device is already running the install and is not cancelled.",
+      "running_other": "{{count}} devices are already running the install and are not cancelled.",
+      "nonePending": "No device is pending any more, so there is nothing left to cancel."
+    },
+    "switchOnPolicy": {
+      "forAll": "It applies to the devices of all organizations under your partner that a configuration policy assigns it to, unless another software policy wins there.",
+      "forOrganization": "It applies to the devices of {{name}} that a configuration policy assigns it to, unless another software policy wins there.",
+      "forItsOrganization": "It applies to the devices of its organization that a configuration policy assigns it to, unless another software policy wins there.",
+      "uninstallsListed": "It automatically uninstalls the software on its list.",
+      "uninstallsNotListed": "It automatically uninstalls all software that is not on its list.",
+      "uninstallsMarked": "It automatically uninstalls the software marked “Uninstall when found” on its list.",
+      "installs": "It automatically installs missing software on its list that is linked to a package.",
+      "onlyReports": "It only reports: it uninstalls and installs nothing automatically.",
+      "startsAtOnce": "This starts with the first check, right after you activate it.",
+      "startsAfter_one": "This starts {{count}} hour after a check first finds something to change. If an earlier check found it already, that can be sooner.",
+      "startsAfter_other": "This starts {{count}} hours after a check first finds something to change. If an earlier check found it already, that can be sooner.",
+      "alreadyActive": "{{name}} is already active.",
+      "couldNotRead": "{{name}} could not be read again, so it was not activated. Try again.",
+      "versionLimits": "A version outside the limits on its list counts as not on the list.",
+      "approvesRequests": "It automatically approves requests to run the programs on its list as administrator.",
+      "deniesRequests": "It automatically denies requests to run the programs on its list as administrator."
+    },
+    "installRefusal": {
+      "decommissioned": "The device is decommissioned, so nothing was sent to it.",
+      "quarantined": "The device is quarantined, so nothing was sent to it.",
+      "offline": "The device was offline, so nothing was sent to it.",
+      "notFound": "The device was not found, so nothing was sent to it.",
+      "unassigned": "The device is not assigned to an organization yet, so nothing was sent to it.",
+      "tenantInactive": "The device's organization or partner is not active, so nothing was sent to it.",
+      "trustDenied": "The partner account is not allowed to run commands on devices, so nothing was sent to this one.",
+      "deviceNotEligible": "The device could no longer take installs when its turn came, so nothing was sent to it.",
+      "movedOrganization": "The device was moved to another organization, so nothing was sent to it.",
+      "requesterInactive": "The user who created the deployment is no longer active, so nothing was sent to the device."
     }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Search software names",
+    "rowsLoading": "Not available until the list has loaded.",
+    "refused": {
+      "notHere": "The software list cannot be filtered by this",
+      "twice": "The list takes one condition on policy status",
+      "value": "Policy status takes one or more statuses from the list"
+    }
+  },
+  "policyRecord": {
+    "object": "configuration policy",
+    "changingState": "The policy state is being changed.",
+    "unsavedKept": "Your unsaved changes are kept."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "The Microsoft 365 connection could not be read.",
+    "librariesFailed": "The SharePoint libraries could not be read.",
+    "label": "SharePoint libraries",
+    "title": "Add SharePoint library",
+    "description": "Pick a document library to auto-mount, or paste a composite library ID.",
+    "search": "Search libraries or sites…",
+    "noConnection": "No Microsoft 365 connection",
+    "noConnectionHint": "Connect this organization to Microsoft 365 to browse its SharePoint libraries. In the meantime you can paste a composite library ID below.",
+    "openConnectionSettings": "Open Microsoft 365 connection settings →",
+    "skippedSites_one": "{{count}} site could not be read.",
+    "skippedSites_other": "{{count}} sites could not be read.",
+    "noneFound": "No document libraries found.",
+    "noMatches": "No libraries match your search.",
+    "notMountable": "This library has no mountable ID and can't be added.",
+    "showManual": "Paste a library ID instead",
+    "hideManual": "Hide manual entry",
+    "compositeId": "Composite library ID",
+    "displayName": "Display name",
+    "namePlaceholder": "e.g. Marketing Share",
+    "idFormat": "Library ID must start with \"tenantId=\" (paste the composite ID from SharePoint).",
+    "nameRequired": "Display name is required.",
+    "siteLimit": "Libraries of at most 100 SharePoint sites are listed. Paste the library ID to add one from another site."
   }
 }

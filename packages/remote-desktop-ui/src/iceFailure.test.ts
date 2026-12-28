@@ -11,6 +11,7 @@ import {
   summarizeIcePath,
   type IcePathSummary,
 } from './iceFailure';
+import { ENGLISH } from './strings/types';
 
 function statsOf(entries: Array<Record<string, unknown>>): RTCStatsReport {
   const map = new Map(entries.map((e, i) => [String(e.id ?? i), e]));
@@ -174,36 +175,36 @@ describe('iceFailureDocsUrl', () => {
 
 describe('iceFailureMessage', () => {
   it('names the device network as the cause for a host-only agent', () => {
-    const msg = iceFailureMessage('device_network');
+    const msg = iceFailureMessage('device_network', ENGLISH);
     expect(msg).toMatch(/this device's network/i);
     expect(msg).toMatch(/UDP/);
     expect(msg).toMatch(/relay/i);
   });
 
   it('names this viewer network for a viewer-side block', () => {
-    expect(iceFailureMessage('viewer_network')).toMatch(/this computer's network/i);
+    expect(iceFailureMessage('viewer_network', ENGLISH)).toMatch(/this computer's network/i);
   });
 
   it('gives a distinct message for every cause', () => {
     const msgs = new Set([
-      iceFailureMessage('device_network'),
-      iceFailureMessage('viewer_network'),
-      iceFailureMessage('no_path'),
-      iceFailureMessage('unknown'),
-      iceFailureMessage('no_turn'),
-      iceFailureMessage('no_relay'),
+      iceFailureMessage('device_network', ENGLISH),
+      iceFailureMessage('viewer_network', ENGLISH),
+      iceFailureMessage('no_path', ENGLISH),
+      iceFailureMessage('unknown', ENGLISH),
+      iceFailureMessage('no_turn', ENGLISH),
+      iceFailureMessage('no_relay', ENGLISH),
     ]);
     expect(msgs.size).toBe(6);
   });
 
   it('says this viewer was given no TURN relay and that the server needs one', () => {
-    const msg = iceFailureMessage('no_turn');
+    const msg = iceFailureMessage('no_turn', ENGLISH);
     expect(msg).toMatch(/no TURN relay/i);
     expect(msg).toMatch(/Breeze server/i);
   });
 
   it('names the TURN ports when a relay was offered but not reached', () => {
-    const msg = iceFailureMessage('no_relay');
+    const msg = iceFailureMessage('no_relay', ENGLISH);
     expect(msg).toMatch(/TURN relay/);
     expect(msg).toMatch(/3478/);
     expect(msg).toMatch(/UDP/);
@@ -232,7 +233,7 @@ describe('decideNeverConnectedIceFailure', () => {
     expect(first.cause).toBe('device_network');
     const second = await decideNeverConnectedIceFailure(hostOnlyAgent, 2);
     expect(second.stop).toBe(true);
-    expect(second.message).toBe(iceFailureMessage('device_network'));
+    expect(second.cause).toBe('device_network');
   });
 
   it('decides on unknown when the stats read never settles', async () => {
@@ -250,7 +251,7 @@ describe('decideNeverConnectedIceFailure', () => {
     expect((await decideNeverConnectedIceFailure(relayBothSides, 1)).stop).toBe(false);
     const second = await decideNeverConnectedIceFailure(relayBothSides, 2);
     expect(second.stop).toBe(true);
-    expect(second.message).toBe(iceFailureMessage('no_path'));
+    expect(second.cause).toBe('no_path');
   });
 
   it('keeps the path diagnosis when the viewer falls back to STUN but the agent gets a relay', async () => {
@@ -264,7 +265,6 @@ describe('decideNeverConnectedIceFailure', () => {
     const decision = await decideNeverConnectedIceFailure(pc, 2);
     expect(decision.summary.turnOffered).toBe(false);
     expect(decision.cause).toBe('no_path');
-    expect(decision.message).toBe(iceFailureMessage('no_path'));
     expect(decision.docsUrl).toBe(iceFailureDocsUrl('no_path'));
   });
 
@@ -278,7 +278,6 @@ describe('decideNeverConnectedIceFailure', () => {
     });
     const d = await decideNeverConnectedIceFailure(stunOnly, 2);
     expect(d.cause).toBe('no_turn');
-    expect(d.message).toBe(iceFailureMessage('no_turn'));
     expect(d.docsUrl).toBe(iceFailureDocsUrl('no_turn'));
   });
 });
@@ -298,7 +297,7 @@ describe('iceFailureMessage states only what was observed (#11838 review)', () =
   const causes = ['device_network', 'viewer_network', 'no_path', 'unknown', 'no_turn', 'no_relay'] as const;
 
   it('says the device addresses were received, not that the device sent only those', () => {
-    const msg = iceFailureMessage('device_network');
+    const msg = iceFailureMessage('device_network', ENGLISH);
     expect(msg).toMatch(/received only local network addresses from the device/i);
     // A trickled candidate can be lost on the way, so what the device sent is
     // not known.
@@ -307,9 +306,9 @@ describe('iceFailureMessage states only what was observed (#11838 review)', () =
 
   it('keeps the cause an inference in every message', () => {
     for (const cause of causes) {
-      expect(iceFailureMessage(cause), cause).toMatch(/\blikely\b/i);
-      expect(iceFailureMessage(cause), cause).not.toMatch(/\bthe device sent\b/i);
-      expect(iceFailureMessage(cause), cause).not.toMatch(/\busually means\b/i);
+      expect(iceFailureMessage(cause, ENGLISH), cause).toMatch(/\blikely\b/i);
+      expect(iceFailureMessage(cause, ENGLISH), cause).not.toMatch(/\bthe device sent\b/i);
+      expect(iceFailureMessage(cause, ENGLISH), cause).not.toMatch(/\busually means\b/i);
     }
   });
 });

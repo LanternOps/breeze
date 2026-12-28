@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { isFlowFormDeviceAction, triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
 import { FlowTriggerList } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
+import { nameWithOrg, type OrgNamer } from '@/lib/nameWithOrg';
 import { useFlowLookup } from '../flowLookups';
 import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
@@ -16,8 +17,12 @@ export interface FlowFormViewProps {
   /** Live validation issues, for inline hints (e.g. event delivery not durable). */
   issues: FlowIssue[];
   readOnly?: boolean;
-  /** The owning org, to scope pickers. Undefined for a partner-wide flow. */
+  /** The owning org, to scope pickers. Undefined for a partner-wide flow, and while a new flow has none. */
   orgId?: string;
+  /** Names an organization, so that entries of several organizations can be told apart. */
+  orgName?: OrgNamer;
+  /** Whether a list the form offers could not be read. Must be stable. */
+  onListsFailedChange?: (failed: boolean) => void;
 }
 
 /**
@@ -44,12 +49,18 @@ const logPickerError = (reason: unknown) => console.error('[FlowFormView] could 
  * script / notification / alert actions and an on-failure rule. Every change
  * is handed up as values; the editor compiles them into the document.
  */
-export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId }: FlowFormViewProps) {
+export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const { rows: scripts, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError);
-  const { rows: channels, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError);
+  const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
+  const channelsRead = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const { rows: channelRows, failed: channelsFailed } = channelsRead;
+  const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
+  const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
   const listsFailed = scriptsFailed || channelsFailed;
+  const [targetReadFailed, setTargetReadFailed] = useState(false);
+  const anyFailed = listsFailed || targetReadFailed;
+  useEffect(() => onListsFailedChange?.(anyFailed), [anyFailed, onListsFailedChange]);
   // Set when a device action is added to a flow that had none and kept a target from before: that target is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
 
@@ -73,8 +84,9 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const field = 'w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60';
 
   return (
-    <fieldset className="space-y-6 rounded-lg border bg-card p-4" disabled={readOnly} data-testid="flow-form-fieldset">
-      <div className="grid gap-4 md:grid-cols-2" data-testid="flow-editor-form">
+    <div className="space-y-6 rounded-lg border bg-card p-4">
+    <fieldset className="min-w-0 space-y-6" disabled={readOnly} data-testid="flow-form-fieldset">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="flow-editor-form">
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t('flowEditor.form.name')}</span>
           <input
@@ -128,14 +140,17 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
           readOnly={readOnly}
           needsChoice={targetNeedsChoice}
           onConfirm={() => setTargetNeedsChoice(false)}
+          onReadFailedChange={setTargetReadFailed}
         />
       )}
 
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} channels={channels} readOnly={readOnly} />
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
 
-      {values.actions.some((a) => a.type === 'run_script') && (
-        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} readOnly={readOnly} />
-      )}
     </fieldset>
+      {/* Outside the fieldset: a flow that is only read still offers Retry. The section disables its own controls. */}
+      {values.actions.some((a) => a.type === 'run_script') && (
+        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} channelsRead={channelsRead} readOnly={readOnly} />
+      )}
+    </div>
   );
 }

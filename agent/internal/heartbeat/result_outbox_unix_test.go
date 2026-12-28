@@ -36,7 +36,7 @@ func openOutboxUnderTestHome(t *testing.T, prepare func(dir string)) *resultOutb
 		t.Fatalf("%q is not durable although HOME is set", dir)
 	}
 	prepare(dir)
-	return openResultOutbox()
+	return openResultOutbox("agent-1")
 }
 
 func TestExistingOutboxDirPermissionsTightenedOnStart(t *testing.T) {

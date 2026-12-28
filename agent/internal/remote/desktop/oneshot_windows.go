@@ -15,6 +15,12 @@ const (
 	oneShotGDIDelay    = 50 * time.Millisecond
 )
 
+var _ ownDisplayCapturer = (*dxgiCapturer)(nil)
+
+// capturesOwnDisplayOnly implements ownDisplayCapturer: a dxgiCapturer
+// duplicates one output and keeps its state per instance.
+func (c *dxgiCapturer) capturesOwnDisplayOnly() {}
+
 // captureCurrentFrame implements oneShotFallbackCapturer for DXGI.
 //
 // DXGI had no new frame, so read the same output's pixels with a short-lived

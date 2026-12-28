@@ -2,6 +2,7 @@ import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
 import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
+import type { WebPage } from '../utils/networkPorts';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -56,6 +57,8 @@ export interface DeviceListSoftwareRemovalProjection {
   completedAt: string | null;
   /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
   automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
@@ -83,8 +86,11 @@ export interface DeviceListPatchProjection {
   thirdParty: number;
   /** Distinct container (repository, tag) with any replica behind. */
   staleImages: number;
-  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
-  compliant: boolean;
+  /**
+   * False with an outstanding patch or a stale image, true for a scanned device
+   * with neither. Null when nothing was measured: never scanned.
+   */
+  compliant: boolean | null;
   /**
    * A patch install would take the device: it has a machine-wide pending patch
    * its partner's latest manual decision approves, in any ring. The rule of
@@ -271,6 +277,12 @@ export interface DeviceSummary {
   hostname: string;
   displayName: string | null;
   status: string;
+  /**
+   * Agent rows only. The end of the maintenance lease (ISO 8601), null without
+   * one. While it runs the device is in maintenance although `status` may say
+   * otherwise: read the two through `shownDeviceStatus` or `isInMaintenance`.
+   */
+  maintenanceUntil?: string | null;
   os: string | null;
   osVersion: string | null;
   osBuild: string | null;
@@ -368,6 +380,8 @@ export interface DeviceSummary {
   source?: string | null;
   /** Network rows only: the identity of a website or service asset. */
   url?: string | null;
+  /** Network rows only: the web pages that the last scan found (`findWebPages`); empty when it found none or has not looked. */
+  webPages?: WebPage[];
   /** Manual rows only. */
   assetTag?: string | null;
   location?: string | null;

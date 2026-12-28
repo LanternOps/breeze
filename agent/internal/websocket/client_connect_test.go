@@ -392,8 +392,8 @@ func TestConstants(t *testing.T) {
 	if pongWait != 60*time.Second {
 		t.Fatalf("pongWait = %v, want 60s", pongWait)
 	}
-	if pingPeriod >= pongWait {
-		t.Fatalf("pingPeriod (%v) must be less than pongWait (%v)", pingPeriod, pongWait)
+	if got := pingPeriod(pongWait); got >= pongWait {
+		t.Fatalf("pingPeriod (%v) must be less than pongWait (%v)", got, pongWait)
 	}
 	if maxMessageSize != 16*1024*1024 {
 		t.Fatalf("maxMessageSize = %d, want %d", maxMessageSize, 16*1024*1024)

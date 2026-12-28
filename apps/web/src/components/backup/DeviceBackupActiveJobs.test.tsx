@@ -33,6 +33,13 @@ describe('DeviceBackupActiveJobs', () => {
     expect(screen.getByTestId('device-backup-active-job-eta')).toBeVisible();
   });
 
+  it('says why a run began again, and what helps', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ startedOver: true }), job({ id: 'job-2' })]} />);
+    const [first, second] = screen.getAllByTestId('device-backup-active-job');
+    expect(within(first!).getByTestId('unfinished-backup-notice')).toHaveTextContent(/more than 4\.5 days old.*started again from the beginning.*What helps/);
+    expect(within(second!).queryByTestId('unfinished-backup-notice')).toBeNull();
+  });
+
   it.each([
     ['scanning', 'Files scanned: 1,234'],
     ['checking', 'Files checked: 1,234'],
@@ -169,11 +176,15 @@ describe('DeviceBackupActiveJobs', () => {
     expect(within(card).queryByTestId('device-backup-active-job-wait')).toBeNull();
   });
 
-  it('labels a pending job the device has not picked up yet', () => {
-    render(<DeviceBackupActiveJobs jobs={[job({ status: 'pending', startedAt: null, lastKeepaliveAt: null, lastProgressAt: null })]} />);
+  it.each([
+    [{ waitingForDevice: true }, 'waiting_for_device', 'Waiting for the device to connect'],
+    [{ waitingForDevice: false }, 'waiting_for_turn', 'Waiting for its turn'],
+    [{ status: 'running', totalSize: null, transferredSize: null, fileCount: null }, 'sent', 'Sent to the device, waiting for it to start'],
+  ] as const)('names what a job that has not started waits for (%o)', (state, phase, label) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ status: 'pending', startedAt: null, lastKeepaliveAt: null, lastProgressAt: null, ...state })]} />);
     const card = screen.getByTestId('device-backup-active-job');
-    expect(card.getAttribute('data-phase')).toBe('waiting_for_device');
-    expect(within(card).getByText('Sent to the device, waiting for it to start')).toBeTruthy();
+    expect(card.getAttribute('data-phase')).toBe(phase);
+    expect(within(card).getByText(label)).toBeTruthy();
     expect(within(card).queryByTestId('device-backup-active-job-heard')).toBeNull();
   });
 

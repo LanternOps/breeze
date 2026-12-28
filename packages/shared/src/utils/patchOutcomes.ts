@@ -18,3 +18,12 @@ export function agentSupportsPatchOutcomes(agentVersion: string | null | undefin
   const cmp = semverCompare(agentVersion.trim(), PATCH_OUTCOME_MIN_AGENT_VERSION);
   return cmp !== null && cmp >= 0;
 }
+
+/**
+ * Whether a released agent can report patch outcomes at all: false while the minimum above is the
+ * placeholder. Pages that only list such reports stay out of the navigation until then.
+ */
+export function patchOutcomesReleased(minAgentVersion: string = PATCH_OUTCOME_MIN_AGENT_VERSION): boolean {
+  const cmp = semverCompare(minAgentVersion, '999.0.0');
+  return cmp !== null && cmp < 0;
+}

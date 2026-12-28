@@ -10,6 +10,7 @@ export interface LookupUser {
 export interface LookupCategory {
   id: string;
   name: string;
+  isActive?: boolean;
 }
 export interface LookupStatus {
   id: string;
@@ -19,12 +20,21 @@ export interface LookupStatus {
 
 export interface RoutingLookups {
   users: LookupUser[];
+  /** The active categories: what a new choice can be. */
   categories: LookupCategory[];
+  /** What is known about a category that a rule holds, which may be switched off or gone. */
+  categoryState: (id: string) => CategoryState;
   /** Active statuses a rule may set (core new / open / pending / on_hold). */
   statuses: LookupStatus[];
   /** True when any of the three reads failed: the pickers are then incomplete, not empty by design. */
   loadFailed: boolean;
 }
+
+export type CategoryState =
+  | { kind: 'active' | 'off'; name: string }
+  /** The read worked and does not hold it. */
+  | { kind: 'unavailable' }
+  | { kind: 'loading' | 'notRead' };
 
 const FAILED = Symbol('lookup-failed');
 
@@ -50,7 +60,9 @@ async function readJson(url: string): Promise<unknown> {
  * like "no users" or make an existing reference look unavailable).
  */
 export function useTicketRoutingLookups(): RoutingLookups {
-  const [lookups, setLookups] = useState<RoutingLookups>({ users: [], categories: [], statuses: [], loadFailed: false });
+  const [lookups, setLookups] = useState<RoutingLookups>({
+    users: [], categories: [], categoryState: () => ({ kind: 'loading' }), statuses: [], loadFailed: false,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -69,15 +81,20 @@ export function useTicketRoutingLookups(): RoutingLookups {
         return Array.isArray(data) ? data : [];
       };
       const users = (rows(usersBody) as LookupUser[]).filter((u) => u?.id);
-      const categories = (rows(catBody) as Array<LookupCategory & { isActive?: boolean }>).filter(
-        (c) => c?.id && c.isActive !== false,
-      );
+      const allCategories = (rows(catBody) as LookupCategory[]).filter((c) => c?.id);
+      const categories = allCategories.filter((c) => c.isActive !== false);
+      const categoryState = (id: string): CategoryState => {
+        if (catBody === FAILED) return { kind: 'notRead' };
+        const category = allCategories.find((c) => c.id === id);
+        if (!category) return { kind: 'unavailable' };
+        return { kind: category.isActive === false ? 'off' : 'active', name: category.name };
+      };
       const rawStatuses = cfgBody === FAILED ? undefined : (cfgBody as { data?: { statuses?: Array<LookupStatus & { isActive?: boolean }> } } | null)
         ?.data?.statuses;
       const statuses = (rawStatuses ?? []).filter(
         (s) => s?.id && s.isActive !== false && ROUTING_SETTABLE_CORE_STATUSES.includes(s.coreStatus),
       );
-      setLookups({ users, categories, statuses, loadFailed });
+      setLookups({ users, categories, categoryState, statuses, loadFailed });
     })();
     return () => {
       cancelled = true;

@@ -26,6 +26,12 @@ function renderTh(props: Partial<Parameters<typeof SortableTh>[0]> = {}) {
 }
 
 describe('SortableTh', () => {
+  it('takes the classes of a column that is hidden on a narrow page, and its padding wins', () => {
+    renderTh({ className: 'hidden px-4 lg:table-cell' });
+    expect(screen.getByTestId('sort-total').closest('th')).toHaveClass('hidden', 'lg:table-cell', 'px-4', 'py-3');
+    expect(screen.getByTestId('sort-total').closest('th')).not.toHaveClass('px-3');
+  });
+
   it('renders aria-sort="ascending" when active and ascending', () => {
     renderTh({ activeSort: 'total', direction: 'asc' });
     expect(screen.getByRole('columnheader')).toHaveAttribute('aria-sort', 'ascending');

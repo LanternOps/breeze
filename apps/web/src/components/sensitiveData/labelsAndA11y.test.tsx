@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
 }));
@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 describe('Sensitive Data labels and icon buttons (#9928)', () => {
-  it('orders the Risk Distribution legend by severity, not alphabetically', async () => {
+  it('orders the legend of the risk chart by severity, not alphabetically', async () => {
     fetchMock.mockResolvedValue(
       jsonRes({
         data: {
@@ -42,7 +42,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }),
     );
     render(<DashboardTab />);
-    const heading = await screen.findByText('Risk Distribution');
+    const heading = await screen.findByText('All findings by risk, open and closed');
     const card = heading.parentElement as HTMLElement;
     const labels = ['Critical', 'High', 'Medium', 'Low'].map((l) => within(card).getByText(l));
     for (let i = 1; i < labels.length; i++) {

@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Contactos de la organización",
+    "contactsFailed": "No se pudieron cargar los contactos de la organización.",
+    "portalUsersFailed": "No se pudieron cargar los usuarios del portal.",
     "saveContact": "Guardar al solicitante como contacto de la organización",
     "saveContactHint": "Requiere un correo electrónico. No se crea una cuenta del portal ni se envía una invitación. Si se vincula a una cuenta existente del portal, esa cuenta puede ver este ticket.",
     "limitHint": "Se muestran hasta 100 contactos de la organización. Para otro contacto, ingresa su nombre y correo manualmente.",
@@ -35,7 +37,7 @@
     "assist": "Desde Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Tipo de trabajo"
+    "workTypeOf": "Tipo de trabajo: {{name}}"
   },
   "workType": {
     "label": "Tipo de trabajo",
@@ -79,6 +81,7 @@
     "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
+    "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
     "status": {
       "new": "Nuevo",
       "open": "Abierto",
@@ -103,16 +106,14 @@
     "clearFilters": "Limpiar filtros",
     "ariaLabel": "Cola de tickets",
     "selectTicket": "Seleccione {{ticket}}",
-    "timeAgo": {
-      "minutes": "hace {{count}}m",
-      "minutes_one": "hace {{count}}m",
-      "minutes_other": "hace {{count}}m",
-      "hours": "hace {{count}}h",
-      "hours_one": "hace {{count}}h",
-      "hours_other": "hace {{count}}h",
-      "days": "hace {{count}}d",
-      "days_one": "hace {{count}}d",
-      "days_other": "hace {{count}}d"
+    "menu": {
+      "open": "Abrir ticket",
+      "reply": "Responder",
+      "assignToMe": "Asignarme",
+      "resolve": "Resolver",
+      "openOrg": "Abrir la organización {{name}}",
+      "openDevice": "Abrir el dispositivo {{name}}",
+      "delete": "Eliminar ticket"
     },
     "status": {
       "new": "Nuevo",
@@ -141,32 +142,7 @@
     "ariaLabel": "Entradas archivadas",
     "deleted": "eliminado {{relative}}",
     "restore": "Restaurar",
-    "restoring": "Restaurando…",
-    "timeAgo": {
-      "minutes": "hace {{count}}m",
-      "minutes_one": "hace {{count}}m",
-      "minutes_other": "hace {{count}}m",
-      "hours": "hace {{count}}h",
-      "hours_one": "hace {{count}}h",
-      "hours_other": "hace {{count}}h",
-      "days": "hace {{count}}d",
-      "days_one": "hace {{count}}d",
-      "days_other": "hace {{count}}d"
-    },
-    "status": {
-      "new": "Nuevo",
-      "open": "Abierto",
-      "pending": "Pendiente",
-      "on_hold": "En espera",
-      "resolved": "Resuelto",
-      "closed": "Cerrado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alto",
-      "normal": "Normal",
-      "low": "Bajo"
-    }
+    "restoring": "Restaurando…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -269,7 +245,8 @@
     "empty": "Sin piezas.",
     "nonBillableSuffix": "· no facturable",
     "marginTitle": "Margen",
-    "deletePrompt": "¿Borrar?",
+    "deleteConfirmTitle": "¿Eliminar parte?",
+    "deleteConfirmMessage": "Se quitará de forma permanente {{description}} ({{quantity}} × {{price}}) del ticket. No se puede deshacer.",
     "addPart": "Agregar parte",
     "fromCatalogPrefix": "Del catálogo:",
     "unlink": "Desconectar",
@@ -278,6 +255,12 @@
     "unitPrice": "Precio unitario",
     "costPlaceholder": "Costo (opcional)",
     "cost": "Costo",
+    "missing": {
+      "description": "Ingresa una descripción.",
+      "quantity": "Ingresa una cantidad mayor que 0.",
+      "unitPrice": "Ingresa un precio unitario de 0 o más.",
+      "cost": "Ingresa un costo de 0 o más, o déjalo vacío."
+    },
     "billable": "facturable",
     "update": "Actualizar",
     "toast": {
@@ -290,7 +273,9 @@
       "deleteFailed": "No se pudo eliminar la parte",
       "deleted": "Parte eliminada",
       "deleteFailedSentence": "No se pudo eliminar la parte."
-    }
+    },
+    "linkedUnnamed": "artículo vinculado",
+    "catalogUnread": "No se pudo leer el catálogo. Aún puede introducir la pieza manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tiempo y facturación",
@@ -305,8 +290,23 @@
     "partsCount_other": "Piezas ({{count}})",
     "starting": "Iniciando…",
     "startTimer": "Iniciar temporizador",
-    "logTime": "Tiempo de registro",
+    "logTime": "Registrar tiempo",
     "minutes": "Minutos",
+    "minutesMissing": "Ingresa los minutos trabajados, 1 o más.",
+    "minutesTooMany": "Una entrada puede durar 24 horas como máximo.",
+    "minutesTooLong": "En este día caben como máximo {{max}}. Ingresa menos o cambia el inicio.",
+    "day": "Día trabajado",
+    "dayMissing": "Elige el día en que se hizo el trabajo.",
+    "dayInFuture": "El día no puede estar en el futuro.",
+    "dayTooEarly": "Elige un día entre el {{from}} y hoy.",
+    "start": "Inicio",
+    "startInFuture": "La entrada terminaría en el futuro.",
+    "savedSpan": "Se guardará de {{start}} a {{end}}",
+    "endDay": "La entrada termina el {{day}}.",
+    "timesheetDay": "La hoja de horas muestra esta entrada en {{day}}.",
+    "invoiceDay": "Las facturas la cuentan el {{day}}, el día en que termina.",
+    "chooseTicket": "Ticket al que pertenece el tiempo",
+    "ticketMissing": "Elige el ticket al que pertenece el tiempo.",
     "rate": "Tarifa por hora",
     "rateWithCurrency": "Tarifa por hora ({{currency}})",
     "rateInvalid": "Ingresa una tarifa de 0 o más.",
@@ -314,11 +314,16 @@
     "descriptionPlaceholder": "Descripción (opcional)",
     "techFallback": "Técnico",
     "running": "en ejecución",
+    "entryCount_one": "{{count}} entrada",
+    "entryCount_other": "{{count}} entradas",
+    "entriesShown": "Las {{shown}} entradas más recientes de {{total}}",
+    "showMoreEntries": "Mostrar más entradas",
     "toast": {
       "startTimerFailed": "No se pudo iniciar el cronómetro.",
       "logFailed": "No se pudo registrar el tiempo",
       "logged": "Tiempo registrado",
       "logFailedSentence": "No se pudo registrar el tiempo.",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Revisa las entradas antes de volver a intentarlo.",
       "deleted": "Entrada de tiempo eliminada",
       "deleteFailed": "No se pudo eliminar la entrada de tiempo."
     },
@@ -352,9 +357,16 @@
     "unknownSender": "(remitente desconocido)",
     "noSubject": "(sin tema)",
     "selectOrganization": "Seleccionar organización…",
+    "orgsFailed": "No se pudieron cargar las organizaciones.",
     "createTicket": "Crear ticket",
     "convertToTicket": "Convertir en ticket",
     "dismiss": "Descartar",
+    "dismissDialog": {
+      "title": "¿Descartar este correo?",
+      "message": "«{{subject}}» de {{sender}} sale de la cola de revisión y no se convierte en ticket.",
+      "confirm": "Descartar correo",
+      "notKnown": "No llegó respuesta, así que no se sabe si el correo se descartó. La cola se vuelve a cargar."
+    },
     "prev": "Anterior",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Elija una organización primero.",
@@ -377,6 +389,16 @@
     "title": "Crear ticket",
     "orgsLoadFailed": "Las organizaciones no pudieron cargarse.",
     "selectOrganization": "Seleccionar organización",
+    "orgChange": {
+      "title": "¿Cambiar la organización a {{org}}?",
+      "titleNone": "¿Quitar la organización?",
+      "message": "Esto borra lo que pertenece a la organización actual: {{items}}. El resto del ticket se conserva.",
+      "device": "dispositivo {{name}}",
+      "requester": "solicitante {{name}}",
+      "form": "formulario {{name}} con sus respuestas",
+      "confirm": "Cambiar organización",
+      "keep": "Mantener organización"
+    },
     "subject": "Asunto",
     "requesterOptional": "Solicitante (opcional)",
     "defaultYou": "Predeterminado (usuario actual)",
@@ -385,14 +407,28 @@
     "emailOptional": "Correo electrónico (opcional)",
     "requesterEmail": "Correo electrónico del solicitante",
     "deviceOptional": "Dispositivo (opcional)",
+    "deviceChecking": "El dispositivo todavía se está comprobando.",
+    "deviceUnread": "No se pudo comprobar el dispositivo elegido. Reintente o quite el dispositivo.",
+    "linkedDeviceLost": "No se pudo cargar el dispositivo vinculado para esta organización. El ticket no tendrá dispositivo hasta que vincule uno.",
+    "removeDevice": "Quitar dispositivo",
     "category": "Categoría",
+    "categoriesFailed": "No se pudieron cargar las categorías.",
     "priority": "Prioridad",
     "creating": "Creando",
     "createTicket": "Crear ticket",
     "creationFailed": "Error al crear el ticket. Reintentar.",
     "createdToast": "Ticket {{number}} creado",
     "startFromForm": "Comenzar desde un formulario (opcional)",
+    "formsFailed": "No se pudieron cargar los formularios de admisión.",
     "blankTicketOption": "Ticket en blanco",
+    "answerErrors": {
+      "required": "Este campo es obligatorio.",
+      "tooLong": "{{max}} caracteres como máximo.",
+      "number": "Introduzca un número.",
+      "date": "Introduzca una fecha.",
+      "choice": "Elija una de las opciones.",
+      "form": "Algunas respuestas no son válidas. Revise el formulario e inténtelo de nuevo."
+    },
     "priorityOptions": {
       "low": "Bajo",
       "normal": "Normal",
@@ -404,6 +440,28 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"
   },
+  "ticketFilters": {
+    "assignee": "Responsable",
+    "assigneeHeld": {
+      "title": "Esta pestaña ya define el responsable",
+      "description": "Su filtro también indica un responsable, por lo que no se cargó nada. Quite esa condición para cargar la lista. Los demás filtros y la búsqueda se conservan.",
+      "remove": "Quitar filtro de responsable"
+    },
+    "statusHeld": {
+      "title": "Esta pestaña no tiene tickets con ese estado",
+      "description": "Su filtro indica un estado que esta pestaña no muestra, por lo que no se cargó nada. Quite esa condición para cargar la lista o elija otra pestaña. Los demás filtros y la búsqueda se conservan.",
+      "remove": "Quitar filtro de estado"
+    },
+    "status": "Estado",
+    "device": "Dispositivo",
+    "nameNotKnown": "{{field}}: nombre desconocido",
+    "refused": {
+      "nested": "Las condiciones sobre los tickets solo se pueden unir con Y, fuera de un grupo",
+      "twice": "La lista admite una sola condición en este campo",
+      "statusNotInTab": "Esta pestaña no muestra tickets con este estado",
+      "notHere": "La lista de tickets no se puede filtrar por esto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respuestas sin leer",
     "waitingForTechnician": "En espera de un técnico",
@@ -413,29 +471,30 @@
     "reviewQueue": "Cola de revisión",
     "archived": "Archivado",
     "searchPlaceholder": "Buscar tickets",
-    "filterByPriority": "Filtrar por prioridad",
-    "allPriorities": "Todas las prioridades",
-    "filterByCategory": "Filtrar por categoría",
-    "allCategories": "Todas las categorias",
     "assigneeLockedTitle": "La pestaña ya filtra por persona asignada",
-    "filterByAssignee": "Filtrar por cesionario",
-    "allAssignees": "Todos los cesionarios",
     "sortTickets": "ordenar tickets",
     "loadFailed": "Los tickets no se pudieron cargar.",
-    "selectAll": "Seleccionar todo",
+    "selectAll": "Seleccionar los {{count}} que se muestran",
+    "notOnThisPage_one": "{{count}} no está en esta página",
+    "notOnThisPage_other": "{{count}} no están en esta página",
+    "someNotOnPage_one": "{{count}} de ellos no está en esta página.",
+    "someNotOnPage_other": "{{count}} de ellos no están en esta página.",
+    "itNotOnPage": "No está en esta página.",
     "selectedCount": "{{count}} seleccionado",
     "selectedCount_one": "{{count}} seleccionado",
     "selectedCount_other": "{{count}} seleccionado",
     "clearSelection": "Limpiar",
     "noSelection": "Seleccione un ticket. Utilice j/k para moverse, Enter para expandir.",
     "ticketNotInView": "El ticket {{number}} no está en esta vista.",
+    "ticketNotLoaded": "No se pudo cargar el ticket {{number}}.",
+    "ticketNotOnPage": "El ticket {{number}} no está en esta página.",
     "movedToClosed": {
       "message": "{{status}} — ahora en {{tab}}",
       "view": "Ver en {{tab}}"
     },
     "ticketingSettings": "Configuración de gestión de tickets",
     "assignFailed": "La asignación falló. Reintentar.",
-    "assignedToYou": "Asignado a usted",
+    "assignedToYou": "Ticket {{number}} asignado a usted",
     "restoreFailed": "La restauración falló. Reintentar.",
     "ticketRestored": "Ticket restaurado",
     "tabs": {
@@ -467,8 +526,9 @@
       "closed": "Cerrado"
     },
     "empty": {
-      "title": "Aún no hay entradas",
-      "description": "Los tickets llegan desde el portal del cliente, desde reglas de alerta y desde técnicos. Cree el primero o conecte una regla de alerta para abrir tickets automáticamente."
+      "title": "No hay tickets abiertos",
+      "description": "Los tickets resueltos y cerrados están en Cerrado. Los nuevos llegan desde el portal del cliente, desde reglas de alerta y desde técnicos.",
+      "viewClosed": "Ver tickets cerrados"
     },
     "bulk": {
       "assignToAria": "Asignación masiva a",
@@ -476,6 +536,11 @@
       "unassign": "Desasignar",
       "setStatusAria": "Estado de configuración masiva",
       "setStatus": "Establecer estado…",
+      "chooseFirst": "Elige primero una persona o un estado.",
+      "tooMany": "Se pueden cambiar como máximo {{max}} tickets a la vez.",
+      "running": "El último cambio sigue en curso.",
+      "loading": "La lista todavía se está cargando.",
+      "notKnown": "No llegó respuesta, así que no se sabe si los tickets se cambiaron. Compruébalos antes de volver a intentarlo.",
       "updateFailed": "Error en la actualización masiva. Reintentar.",
       "deleteFailed": "Error en la eliminación masiva. Reintentar.",
       "updatedPast": "actualizado",
@@ -497,6 +562,13 @@
         "other": "otros errores"
       }
     },
+    "bulkCloseDialog": {
+      "title_one": "¿Cerrar {{count}} ticket?",
+      "title_other": "¿Cerrar {{count}} tickets?",
+      "message_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
+      "message_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
+      "confirm": "Cerrar de todos modos"
+    },
     "bulkDeleteDialog": {
       "title": "¿Eliminar ticket {{count}}?",
       "title_one": "¿Eliminar ticket {{count}}?",
@@ -504,8 +576,10 @@
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
       "confirm": "Eliminar entradas"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos los tipos",
+    "rowDeleteDialog": {
+      "title": "¿Eliminar el ticket {{number}}?",
+      "message": "“{{subject}}” se oculta de todas las colas. Un administrador puede restaurarlo desde la cola Archivado."
+    },
     "showMerged": "Mostrar fusionados",
     "shortcutsButton": "Atajos",
     "announce": {
@@ -522,9 +596,6 @@
     "importedOnly": "Solo importados"
   },
   "ticketWorkbench": {
-    "notFound": "No se encontró el ticket. Es posible que se haya eliminado o que usted no tenga acceso.",
-    "loadFailed": "El ticket no se pudo cargar.",
-    "backToQueue": "volver a la cola",
     "ticketSubject": "Asunto del ticket",
     "subjectEditButton": "Editar asunto",
     "openFullPage": "Abrir página completa",
@@ -535,7 +606,8 @@
     "assignee": "Responsable",
     "unassigned": "No asignado",
     "mspStaff": "personal del MSP",
-    "assigneeValue": "Cesionario: {{assignee}} ✕",
+    "assigneeValue": "Asignado a: {{assignee}}",
+    "unassignPerson": "Quitar la asignación a {{assignee}}",
     "source": "Fuente",
     "dueDate": "Fecha de vencimiento",
     "waitingOn": "esperando",
@@ -576,6 +648,7 @@
       "missingRateHeading": "Entradas de tiempo sin tarifa por hora (no facturadas; defina una tarifa y vuelva a crear la factura):",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Definir una tarifa en la hoja de horas",
+      "setRateFor": "Definir una tarifa en la hoja de horas para {{description}}",
       "heldForHourBlock_one": "{{count}} registro de tiempo ({{hours}} horas) está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa.",
       "heldForHourBlock_other": "{{count}} registros de tiempo ({{hours}} horas) están retenidos para la bolsa de horas de esta organización y se facturarán cuando se cierre el período de la bolsa."
     },
@@ -585,6 +658,8 @@
       "selectOrganization": "Seleccionar organización…",
       "confirm": "Mover",
       "failed": "El movimiento falló. Reintentar.",
+      "moved": "Ticket movido a {{organization}}",
+      "notKnown": "No llegó respuesta, así que no se sabe si el ticket se movió. Se vuelve a cargar.",
       "blockedCurrency": "Este ticket tiene {{timeCount}} entradas de tiempo sin facturar y {{partCount}} partes sin facturar valoradas en {{sourceCurrency}}, pero {{targetOrg}} factura en {{targetCurrency}}. Factúralas primero o mueve de todos modos: los montos permanecen en {{sourceCurrency}} y solo pueden facturarse en un borrador en {{sourceCurrency}}.",
       "acceptCurrency": "Entiendo que estos montos permanecen en {{sourceCurrency}} y no se convierten.",
       "moveAnyway": "Mover de todos modos"
@@ -604,11 +679,11 @@
       "reopened": "Se reabrió {{number}}.",
       "reopenFailed": "No se pudo reabrir el ticket.",
       "loading": "Cargando tickets…",
-      "candidatesFailed": "No se pudieron cargar los tickets. Cierre el cuadro de diálogo e inténtelo de nuevo.",
+      "candidatesFailed": "No se pudieron cargar los tickets.",
       "noCandidates": "No hay otros tickets abiertos en esta organización.",
       "noCandidatesAll": "No hay otros tickets en esta organización.",
       "previewLoading": "Comprobando la fusión…",
-      "previewFailed": "No se pudo comprobar esta fusión. Vuelva a elegir el ticket para reintentar.",
+      "previewFailed": "No se pudo comprobar esta fusión.",
       "side": {
         "source": "Este ticket",
         "survivor": "El destino",
@@ -761,6 +836,7 @@
     },
     "requester": {
       "label": "Solicitante",
+      "contactsOf": "Contactos de {{org}}",
       "someoneElse": "Alguien más…",
       "nameAria": "Nombre del solicitante",
       "emailPlaceholder": "Correo electrónico (opcional)",
@@ -794,6 +870,7 @@
     },
     "delete": {
       "failed": "Error al eliminar. Reintentar.",
+      "notKnown": "No llegó respuesta, así que no se sabe si el ticket se eliminó. La lista se vuelve a cargar.",
       "deleted": "Ticket eliminado"
     },
     "deleteDialog": {
@@ -1000,6 +1077,7 @@
     "searching": "Buscando…",
     "searchFailed": "La búsqueda falló. Inténtalo de nuevo.",
     "noResults": "No hay tickets coincidentes.",
+    "firstMatches": "Solo se muestran las primeras {{shown}} coincidencias.",
     "changePick": "Elegir otro ticket",
     "addSubmit": "Agregar vínculo",
     "adding": "Agregando…",
@@ -1036,13 +1114,24 @@
       "LINK_GONE": "Ese vínculo ya fue eliminado."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
+    "errorTitle": "No se pudo leer el ticket",
+    "notFoundDetail": "Es posible que se haya eliminado o que usted no tenga acceso.",
+    "backToQueue": "Volver a la cola",
+    "number": "Número",
+    "requester": "Solicitante"
+  },
   "ticketFocus": {
     "navLabel": "Navegación de tickets",
     "backTo": "Volver a {{tab}}",
     "position": "{{index}} de {{total}}",
     "previous": "Ticket anterior",
     "next": "Ticket siguiente",
-    "more": "Más acciones",
+    "firstOnPage": "Este es el primer ticket de esta página",
+    "lastOnPage": "Este es el último ticket de esta página",
     "sections": "Secciones del ticket",
     "tabs": {
       "conversation": "Conversación",
@@ -1107,11 +1196,13 @@
       "os": "Sistema operativo",
       "signedIn": "Sesión de",
       "nobodySignedIn": "Nadie con sesión iniciada",
+      "sessionFailed": "No se pudo cargar quién tiene la sesión iniciada.",
       "lastUser": "Último usuario {{user}}",
       "activeAlerts": "Alertas activas",
       "noAlerts": "Sin alertas activas",
       "alertsFailed": "No se pudieron cargar las alertas.",
       "untitledAlert": "Alerta sin título",
+      "alertMenu": "Más acciones: {{title}}",
       "userSignedIn": "{{user}} con sesión iniciada",
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",

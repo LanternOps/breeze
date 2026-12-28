@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
 // Software Inventory selection and bulk (#7947 W3): the page wires the status
@@ -15,6 +16,7 @@ const showToastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 vi.mock('./DeviceDrawer', () => ({ default: () => null }));
 
+import { encodeListFilter } from '../shared/list/useListHashState';
 import SoftwareInventory from './SoftwareInventory';
 import { titleRowId } from './titles/types';
 
@@ -64,6 +66,7 @@ async function tick(name: string) {
 
 describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     window.localStorage.clear();
@@ -84,6 +87,14 @@ describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
   it('the status filter is on the toolbar', async () => {
     render(<SoftwareInventory />);
     expect(await screen.findByTestId('software-titles-status-filter')).toBeInTheDocument();
+  });
+
+  it('a user who can change nothing gets no ticks and no bulk bar', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    await within(table).findByText('Zoom');
+    expect(within(table).queryAllByRole('checkbox')).toEqual([]);
   });
 
   it('the request carries only eligible titles', async () => {
@@ -120,6 +131,30 @@ describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
         .map(([, init]) => JSON.parse(init.body).action);
       expect(actions.sort()).toEqual(['approve', 'clear', 'deny']);
     });
+  });
+
+  it('a filter the request cannot say holds the list instead of listing every title', async () => {
+    const filters = encodeListFilter({ operator: 'AND', conditions: [{ field: 'policyStatus', operator: 'equals', value: 'blocked' }] });
+    window.history.replaceState(null, '', `/software#inventory&filters=${filters}`);
+    render(<SoftwareInventory />);
+    expect(await screen.findByTestId('software-titles-state-unreadable')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/software-inventory?'))).toBe(false);
+  });
+
+  it('a status chosen while "all matching" waits for its confirmation drops it', async () => {
+    route(120);
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    await within(table).findByTestId(`software-titles-table-select-${idOf('Zoom')}`);
+    fireEvent.click(within(table).getByTestId('software-titles-table-select-page'));
+    fireEvent.click(await screen.findByTestId('software-titles-select-all-matching'));
+    const approve = await screen.findByTestId('software-titles-bulk-action-approve');
+    await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(approve);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('software-titles-status-filter-blocked'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('a switch clears the selection', async () => {

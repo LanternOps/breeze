@@ -18,7 +18,7 @@ import { getSoftwarePolicyCoverage } from '../softwarePolicyCoverage';
 import { readSoftwarePolicyAutoUninstall } from '../softwarePolicyService';
 import { isProtectedSoftwareTitle } from '../softwareProtectedTitles';
 import {
-  findAlreadyQueuedDevices,
+  findOpenUninstalls,
   findManagedDevices,
   findPolicySkips,
   type PolicySkipReason,
@@ -58,18 +58,28 @@ export function classifyCandidates(
   return out;
 }
 
+export interface ResolvedRemoval {
+  /** Device → why it is not removed. A device with no entry is removed. */
+  skips: Map<string, SoftwareRemovalSkipReason>;
+  /** Device → the held automatic uninstalls of the title that removing it replaces (#14841); may name skipped devices. */
+  held: Map<string, string[]>;
+}
+
 /**
  * Reads the refusal sets and classifies. The batched refusal reads run only
  * for devices still in play (in the caller's sites, not decommissioned), and
- * not at all for a protected title.
+ * not at all for a protected title. `lock` is the removal's own read
+ * (`findOpenUninstalls`); the preview takes no lock.
  */
 export async function resolveSkips(
   candidates: readonly RemovalCandidate[],
   title: RemovalTitle,
   allowedSiteIds: string[] | null,
-): Promise<Map<string, SoftwareRemovalSkipReason>> {
+  opts: { lock: boolean },
+): Promise<ResolvedRemoval> {
   const protectedTitle = isProtectedSoftwareTitle(title.name);
   const refusals: RefusalSets = { managed: new Set(), policy: new Map(), alreadyQueued: new Set() };
+  let held = new Map<string, string[]>();
   if (!protectedTitle) {
     const precheck = classifyCandidates(candidates, refusals, { allowedSiteIds, protectedTitle: false });
     const inPlay = candidates.filter((c) => {
@@ -79,9 +89,11 @@ export async function resolveSkips(
     // Sequential on purpose: these share the request's connection.
     refusals.managed = await findManagedDevices(inPlay);
     refusals.policy = await findPolicySkips(inPlay.filter((c) => !refusals.managed.has(c.deviceId)));
-    refusals.alreadyQueued = await findAlreadyQueuedDevices(inPlay, title.name);
+    const open = await findOpenUninstalls(inPlay, title.name, opts);
+    refusals.alreadyQueued = open.alreadyQueued;
+    held = open.held;
   }
-  return classifyCandidates(candidates, refusals, { allowedSiteIds, protectedTitle });
+  return { skips: classifyCandidates(candidates, refusals, { allowedSiteIds, protectedTitle }), held };
 }
 
 const byHostname = (a: RemovalCandidate, b: RemovalCandidate) =>
@@ -96,6 +108,7 @@ export function assemblePreview(
   candidates: readonly RemovalCandidate[],
   skips: ReadonlyMap<string, SoftwareRemovalSkipReason>,
   orgNames: ReadonlyMap<string, string>,
+  held: ReadonlyMap<string, readonly string[]> = new Map(),
 ): SoftwareRemovalPreview {
   const byOrg = new Map<string, RemovalCandidate[]>();
   for (const c of candidates) {
@@ -131,6 +144,7 @@ export function assemblePreview(
       offlineCount: removable.filter((c) => c.status === 'offline').length,
       samples: taken.slice(0, SOFTWARE_REMOVAL_SAMPLE_SIZE).map((c) => ({ deviceId: c.deviceId, hostname: c.hostname })),
       skipped,
+      replacesWaiting: taken.filter((c) => held.has(c.deviceId)).length,
     });
   }
   return { orgs, totalDevices, capped: totalDevices > SOFTWARE_REMOVAL_MAX_DEVICES };
@@ -223,9 +237,9 @@ export async function buildRemovalPreview(params: {
     };
   }
   const candidates = await loadRemovalCandidates(scope, title, deviceIds ? { deviceIds } : {});
-  const skips = await resolveSkips(candidates, title, scope.allowedSiteIds);
+  const { skips, held } = await resolveSkips(candidates, title, scope.allowedSiteIds, { lock: false });
   const orgNames = await loadOrgNames(Array.from(new Set(candidates.map((c) => c.orgId))));
-  const preview = assemblePreview(candidates, skips, orgNames);
+  const preview = assemblePreview(candidates, skips, orgNames, held);
   if (deviceIds) preview.selection = await describeUnlisted(scope, deviceIds, candidates);
 
   if (params.orgId && scope.allowedSiteIds === null && scope.orgWideGovernance) {

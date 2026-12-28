@@ -7,6 +7,7 @@ import {
   ticketCategoryInputSchema, bulkTicketActionSchema, editCommentSchema, moveTicketOrgSchema,
   createTicketFromChatSchema, TICKET_STATUS_TRANSITIONS
 } from './tickets';
+import { TIME_ENTRY_MAX_MINUTES } from '../constants/timeEntryLimits';
 
 describe('ticket validators', () => {
   it('accepts a minimal valid create payload', () => {
@@ -377,6 +378,12 @@ describe('createTicketFromChatSchema', () => {
   it('rejects negative timeMinutes and empty subject', () => {
     expect(createTicketFromChatSchema.safeParse({ ...base, timeMinutes: -1 }).success).toBe(false);
     expect(createTicketFromChatSchema.safeParse({ ...base, subject: '' }).success).toBe(false);
+  });
+
+  it('holds the time to the same 24 hours as every other time entry', () => {
+    expect(createTicketFromChatSchema.safeParse({ ...base, timeMinutes: TIME_ENTRY_MAX_MINUTES }).success).toBe(true);
+    const r = createTicketFromChatSchema.safeParse({ ...base, timeMinutes: TIME_ENTRY_MAX_MINUTES + 1 });
+    expect(r.error?.issues.map((i) => i.message)).toEqual(['A time entry can be at most 24 hours long']);
   });
 });
 

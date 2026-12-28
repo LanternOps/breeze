@@ -27,6 +27,9 @@ const plan = (id: string, status = 'active') => ({
   createdAt: '2026-03-29T00:00:00.000Z', updatedAt: '2026-03-29T00:00:00.000Z',
 });
 
+/** Only a plan whose groups all have a rebuild step can be rehearsed. */
+const REBUILD = { commandType: 'BARE_METAL_REBUILD' };
+
 let answerExecute: () => Response;
 /** What reading the plan p-1 answers now; the list keeps what it read first. */
 let answerPlan: () => Response | Promise<Response>;
@@ -50,7 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   answerExecute = () => json({ data: { id: 'e-9' } }, 201);
-  answerPlan = () => planNow({ updatedAt: plan('p-1').updatedAt, groups: [{ id: 'g-1', name: 'Domain controllers', devices: ['d-1', 'd-2'] }] });
+  answerPlan = () => planNow({ updatedAt: plan('p-1').updatedAt, groups: [{ id: 'g-1', name: 'Domain controllers', devices: ['d-1', 'd-2'], restoreConfig: REBUILD }] });
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/dr/plans') return json({ data: [plan('p-1'), plan('p-2', 'archived')] });

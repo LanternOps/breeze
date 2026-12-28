@@ -270,6 +270,7 @@ func openSnapshotJournalAt(path journalPath, identity string, maxAge time.Durati
 // journal releases only the replay runs, never sibling walk or base runs.
 func openSpoolingJournal(path journalPath, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
 	builder := newJournalReplay(workspace.Dir, budget)
+	builder.names = workspace.names
 	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
 	// Stale, mismatched and corrupt journals may have left partial runs.
 	if closeErr := builder.lines.Close(); closeErr != nil {
@@ -975,6 +976,11 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	if j == nil {
 		return nil
 	}
+	return j.recordUpload(f, f)
+}
+
+// recordUpload appends line for the uploaded file f, see Record.
+func (j *snapshotJournal) recordUpload(f SnapshotFile, line any) error {
 	if j.file == nil {
 		return errors.New("backup journal is closed")
 	}
@@ -984,7 +990,7 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		// see contentlessEntry's doc comment (snapshot.go).
 		return nil
 	}
-	if err := j.appendLine(f); err != nil {
+	if err := j.appendLine(line); err != nil {
 		return err
 	}
 	if j.appendOnly {

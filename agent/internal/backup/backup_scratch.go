@@ -70,7 +70,7 @@ func (m *BackupManager) runExclusions(ctx context.Context) []string {
 	if scratch := backupScratch(ctx); scratch != "" {
 		dirs = append(dirs, scratch)
 	}
-	return dirs
+	return withDeviceForms(dirs, m.config.Paths)
 }
 
 // SetDataDirForTest isolates helper tests from the installed service's

@@ -85,6 +85,7 @@
     "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
     "openInApprovals": "Apri in Approvazioni",
     "codeRejected": "Il codice non è stato accettato. Ogni codice funziona una sola volta: attendi il codice successivo della tua app di autenticazione e riprova.",
+    "partnerApproverRequired": "Questa azione è del partner, quindi deve approvarla qualcuno del partner e non l'organizzazione interessata.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "noApproverDevice": "Approvare la tua stessa richiesta richiede Touch ID / Windows Hello.",
     "freshFactorRequired": "Questo controllo richiede una nuova conferma con passkey (Touch ID, Windows Hello o una chiave hardware) per questa approvazione. Riprova.",
@@ -183,7 +184,9 @@
       "session": "Sessione diretta",
       "sessionHint": "Lavoraci tu stesso. Breeze AI agisce in questa chat e chiede qui ogni approvazione necessaria.",
       "wispHint": "Il tuo assistente permanente. Wisp affida i lavori più lunghi agli specialisti e ti aggiorna."
-    }
+    },
+    "listTruncated": "Qui vengono lette solo le {{count}} conversazioni più recenti. Usa la ricerca per trovare quelle precedenti.",
+    "searchTruncated": "Potrebbero esserci altri risultati. Digita altro testo per restringere la ricerca."
   },
   "aiConversationMove": {
     "openInAssistant": "Apri in Breeze AI",
@@ -257,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Attivo",
+      "consentedOff": "Consenso concesso, IA disattivata",
       "consentPending": "Consenso in sospeso",
       "notProvisioned": "Non provisionato"
     },
@@ -335,7 +339,11 @@
       "ruleNameRequired": "Ogni regola DLP personalizzata richiede un nome",
       "invalidPattern": "La regola DLP \"{{ruleName}}\" contiene un pattern non valido — correggilo prima di salvare",
       "save": "Impossibile salvare il criterio",
-      "load": "Impossibile caricare il criterio dell'organizzazione."
+      "load": "Impossibile caricare il criterio dell'organizzazione.",
+      "loadUsers": "Impossibile caricare gli utenti di questa organizzazione.",
+      "limitRange": "Inserisci un numero intero da {{min}} a {{max}}.",
+      "wholeOrBlank": "Inserisci un numero intero da {{min}} a {{max}} oppure lascia vuoto il campo.",
+      "amountOrBlank": "Inserisci un importo da {{min}} a {{max}} con al massimo due decimali oppure lascia vuoto il campo per non avere limiti."
     },
     "messages": {
       "saved": "Criterio salvato"
@@ -408,7 +416,12 @@
     "matchCount_other": "{{count}} corrispondenze nel campione",
     "patternCompiles": "Il pattern viene compilato — aggiungi un campione di test sopra per vedere le corrispondenze",
     "patternError": "Errore pattern: {{error}}",
-    "savePolicy": "Salva criterio"
+    "savePolicy": "Salva criterio",
+    "titleFor": "Criteri per {{organization}}",
+    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
+    "discardTitle": "Eliminare le modifiche a questi criteri?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
+    "discardConfirm": "Elimina modifiche"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -423,6 +436,8 @@
       "flag": "Impossibile segnalare la sessione",
       "unflag": "Impossibile rimuovere la segnalazione dalla sessione",
       "load": "Impossibile caricare le sessioni.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
+      "users": "Impossibile caricare gli utenti: qui non è quindi possibile sceglierne uno.",
       "loadTranscript": "Impossibile caricare la trascrizione della sessione."
     },
     "messages": {
@@ -478,6 +493,7 @@
     "errors": {
       "delete": "Impossibile eliminare il template",
       "load": "Impossibile caricare i template.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "update": "Impossibile aggiornare il template",
       "create": "Impossibile creare il template"
     },
@@ -512,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Esportazione non riuscita",
-      "load": "Impossibile caricare il report di utilizzo."
+      "load": "Impossibile caricare il report di utilizzo.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte."
     },
     "fromMonth": "Dal mese",
     "toMonth": "Al mese",
+    "utcMonths": "I mesi sono calcolati in UTC, quindi l’utilizzo all’inizio o alla fine di un mese può rientrare in quello vicino.",
     "allOrganizations": "Tutte le organizzazioni",
     "exporting": "Esportazione…",
     "exportCsv": "Esporta CSV",
@@ -537,10 +555,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Impossibile generare automaticamente una bozza da questa conversazione — puoi compilare il ticket manualmente.",
-      "createTicket": "Impossibile creare il ticket."
+      "createTicket": "Impossibile creare il ticket.",
+      "restore": "Impossibile caricare questa conversazione.",
+      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli.",
+      "rename": "Impossibile rinominare la chat.",
+      "start": "Impossibile avviare la conversazione.",
+      "send": "Impossibile inviare il messaggio.",
+      "abortPlan": "Impossibile interrompere il piano.",
+      "pause": "Impossibile mettere in pausa l’IA.",
+      "interrupt": "Impossibile interrompere la risposta.",
+      "flag": "Impossibile contrassegnare la conversazione.",
+      "unflag": "Impossibile rimuovere il contrassegno dalla conversazione."
     },
     "createTicket": "Crea ticket",
-    "dismiss": "Ignora"
+    "dismiss": "Ignora",
+    "conversation": "Conversazione",
+    "sessionClosed": "La conversazione di questa scheda è stata chiusa. Il prossimo messaggio ne avvia una nuova.",
+    "openTicket": "Apri ticket",
+    "ticketCreated": "Ticket {{number}} creato",
+    "ticketCreatedResolved": "Ticket {{number}} creato e risolto",
+    "ticketNotResolved": "Il ticket è stato creato, ma non è stato possibile risolverlo automaticamente. Risolvilo manualmente.",
+    "ticketTimeNotLogged": "Il ticket è stato creato, ma non è stato possibile registrare il tempo.",
+    "newChat": "Nuova chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -905,7 +941,8 @@
     },
     "live": {
       "checking": "Controllo di {{org}} in corso…",
-      "checkingUnnamed": "Controllo di un cliente in corso…"
+      "checkingUnnamed": "Controllo di un cliente in corso…",
+      "unread": "Impossibile leggere cosa sta controllando Wisp ora"
     },
     "thread": {
       "notFound": "Questo thread di Wisp non esiste o non è tuo.",
@@ -945,6 +982,8 @@
       "threadEnded": "Questa autorizzazione è terminata. Avviane una nuova per parlare con Wisp.",
       "threadOpening": "Apertura della conversazione…",
       "threadOpenFailed": "Impossibile aprire la conversazione.",
+      "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
+      "threadContinueHere": "Continuala qui",
       "threadDismissError": "Ignora",
       "openChats": "Tutte le chat",
       "memory": "Memoria",
@@ -1082,6 +1121,8 @@
     "rail": {
       "workersTitle": "Worker",
       "workersEmpty": "Nessuno specialista in esecuzione.",
+      "workersNoneRecent_one": "Nessuno specialista nell’ultima attività ({{count}}).",
+      "workersNoneRecent_other": "Nessuno specialista nelle ultime {{count}} attività.",
       "allRuns": "Tutte le esecuzioni",
       "details": "Dettagli",
       "ended": "Questa autorizzazione è terminata, quindi le sue segnalazioni, i worker e le attività non vengono più mostrati.",
@@ -1191,6 +1232,16 @@
       "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
     },
     "openLink": "Apri",
+    "openSubject": {
+      "ticket": "Apri richiesta",
+      "device": "Apri dispositivo",
+      "alert": "Apri avviso",
+      "site": "Apri sede",
+      "quote": "Apri preventivo",
+      "invoice": "Apri fattura",
+      "contract": "Apri contratto"
+    },
+    "severalOrgs": "Più organizzazioni",
     "useful": "Utile",
     "notUseful": "Non utile",
     "feedbackNotePlaceholder": "Cosa sarebbe stato meglio? (facoltativo)",

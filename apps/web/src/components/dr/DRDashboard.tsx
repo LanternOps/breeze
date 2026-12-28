@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import {
   ClipboardList,
   Eye,
@@ -72,6 +73,7 @@ function statusBadge(status: string) {
 }
 
 function DRDashboardInner() {
+  usePageHistory();
   const { t } = useTranslation('backup');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<DRTab>('plans', (h) => (h === 'executions' ? 'executions' : undefined));
@@ -381,6 +383,7 @@ function DRDashboardInner() {
         <DRExecuteDialog
           key={executionPlan.id}
           plan={executionPlan}
+          rehearsalBlockers={planSizes[executionPlan.id]?.rehearsalBlockers}
           onClose={() => setExecutionPlan(null)}
           onStarted={(executionId) => {
             setExecutionPlan(null);

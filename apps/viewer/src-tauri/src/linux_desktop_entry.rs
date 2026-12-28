@@ -1,6 +1,6 @@
 //! Pure decisions behind the Linux `breeze://` desktop entry (#12550).
 //!
-//! Two questions, kept free of fs and env access so they test on any machine:
+//! Three questions, kept free of fs and env access so they test on any machine:
 //!
 //! - **What should `Exec=` launch?** An extracted AppImage (an AppDir) must be
 //!   started through its `AppRun`, never through `usr/bin/breeze-viewer`
@@ -13,6 +13,10 @@
 //!   is an untouched entry this app generated (so it is ours to repoint), or
 //!   when it cannot work. A file the user edited is left alone while it still
 //!   launches something and still claims `breeze://`.
+//! - **Is the entry registered as the default?** Only when the user's
+//!   `mimeapps.list` names it (#15169). The entry lying in the applications
+//!   directory is not enough: `xdg-mime query default` finds it there and
+//!   answers with it, while GNOME and Firefox report no default application.
 
 use std::path::{Path, PathBuf};
 
@@ -149,17 +153,20 @@ pub(crate) fn entry_action(
     EntryAction::KeepUserEdited { program }
 }
 
-/// `key=value` pairs of the `[Desktop Entry]` group, values with the
+/// `key=value` pairs of one group (`header` with its brackets), values with the
 /// string-level escapes (`\s`, `\n`, `\t`, `\r`, `\\`) decoded.
-fn desktop_entry_values(contents: &str) -> impl Iterator<Item = (&str, String)> {
-    let mut in_main_group = false;
+fn group_values<'a>(
+    contents: &'a str,
+    header: &'a str,
+) -> impl Iterator<Item = (&'a str, String)> + 'a {
+    let mut in_group = false;
     contents.lines().filter_map(move |line| {
         let line = line.trim();
         if line.starts_with('[') {
-            in_main_group = line == "[Desktop Entry]";
+            in_group = line == header;
             return None;
         }
-        if !in_main_group || line.starts_with('#') {
+        if !in_group || line.starts_with('#') {
             return None;
         }
         let (key, value) = line.split_once('=')?;
@@ -168,7 +175,7 @@ fn desktop_entry_values(contents: &str) -> impl Iterator<Item = (&str, String)> 
 }
 
 fn desktop_entry_value(contents: &str, key: &str) -> Option<String> {
-    desktop_entry_values(contents)
+    group_values(contents, "[Desktop Entry]")
         .find(|(k, _)| *k == key)
         .map(|(_, v)| v)
 }
@@ -244,6 +251,64 @@ pub(crate) fn program_is_missing(program: &str, is_executable: &dyn Fn(&Path) ->
         return !is_executable(path);
     }
     program.is_empty() || program.contains('/')
+}
+
+/// The user's `mimeapps.list` files, strongest first: one per name in
+/// `$XDG_CURRENT_DESKTOP`, then the plain file that `xdg-mime default` writes.
+/// Weaker places (`$XDG_CONFIG_DIRS`, the old `applications/mimeapps.list`,
+/// `mimeinfo.cache`) are left out: an entry found only there costs one
+/// registration, which writes the plain file.
+pub(crate) fn mimeapps_files(
+    xdg_config_home: Option<&str>,
+    home: Option<&str>,
+    current_desktop: Option<&str>,
+) -> Vec<PathBuf> {
+    let base = match xdg_config_home.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(config_home) => PathBuf::from(config_home),
+        None => match home.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(home) => Path::new(home).join(".config"),
+            None => return Vec::new(),
+        },
+    };
+    if !base.is_absolute() {
+        return Vec::new();
+    }
+    current_desktop
+        .unwrap_or_default()
+        .split(':')
+        .filter(|desktop| !desktop.is_empty())
+        .map(|desktop| format!("{}-mimeapps.list", desktop.to_ascii_lowercase()))
+        .chain(["mimeapps.list".to_string()])
+        .map(|name| base.join(name))
+        .collect()
+}
+
+/// Whether the strongest of `files` that sets a default for `breeze://` names
+/// `entry_name`. `files` holds the results of reading [`mimeapps_files`].
+///
+/// "Cannot tell" (nothing set, a file that cannot be read) is false: registering
+/// again costs two short calls, and a wrong "yes" leaves links dead for good.
+pub(crate) fn default_is_ours(
+    files: impl IntoIterator<Item = std::io::Result<Vec<u8>>>,
+    entry_name: &str,
+) -> bool {
+    for file in files {
+        let bytes = match file {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return false,
+        };
+        let contents = String::from_utf8_lossy(&bytes);
+        let mut defaults = group_values(&contents, "[Default Applications]")
+            .filter(|(key, _)| *key == BREEZE_SCHEME_MIME)
+            .map(|(_, apps)| apps.split(';').next().map(str::trim) == Some(entry_name))
+            .peekable();
+        if defaults.peek().is_some() {
+            // Readers differ on which of several lines counts: all must be ours.
+            return defaults.all(|ours| ours);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -562,5 +627,125 @@ mod tests {
             act(Some(no_scheme), &ours, &["/home/u/bin/w"]),
             EntryAction::Write(WriteReason::NoSchemeHandler)
         );
+    }
+
+    // ── mimeapps_files, default_is_ours ──────────────────────────────────
+
+    const OURS: &str = "breeze-viewer.desktop";
+
+    fn text(contents: &str) -> std::io::Result<Vec<u8>> {
+        Ok(contents.as_bytes().to_vec())
+    }
+
+    fn absent() -> std::io::Result<Vec<u8>> {
+        Err(std::io::ErrorKind::NotFound.into())
+    }
+
+    #[test]
+    fn mimeapps_files_follow_the_spec_order() {
+        let paths = |config: Option<&str>, home: Option<&str>, desktop: Option<&str>| {
+            mimeapps_files(config, home, desktop)
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            paths(None, Some("/home/u"), Some("ubuntu:GNOME")),
+            [
+                "/home/u/.config/ubuntu-mimeapps.list",
+                "/home/u/.config/gnome-mimeapps.list",
+                "/home/u/.config/mimeapps.list",
+            ]
+        );
+        assert_eq!(
+            paths(Some("/cfg"), Some("/home/u"), None),
+            ["/cfg/mimeapps.list"]
+        );
+        assert_eq!(
+            paths(Some(" "), Some("/home/u"), Some(":")),
+            ["/home/u/.config/mimeapps.list"]
+        );
+        // Nowhere to look: nothing is registered as far as we can tell.
+        assert!(paths(None, None, Some("GNOME")).is_empty());
+        assert!(paths(Some("relative"), Some("/home/u"), None).is_empty());
+    }
+
+    /// #15169: after a first start only the entry in the applications directory
+    /// exists. That is not a registration.
+    #[test]
+    fn an_entry_that_no_mimeapps_list_names_is_not_registered() {
+        assert!(!default_is_ours([absent(), absent()], OURS));
+        assert!(!default_is_ours([], OURS));
+        assert!(!default_is_ours([text("")], OURS));
+        assert!(!default_is_ours(
+            [text("[Default Applications]\ntext/html=firefox.desktop\n")],
+            OURS
+        ));
+    }
+
+    #[test]
+    fn our_entry_as_the_default_is_registered() {
+        for list in [
+            "[Default Applications]\nx-scheme-handler/breeze=breeze-viewer.desktop\n",
+            "# c\n\n[Added Associations]\na/b=c.desktop;\n\n[Default Applications]\r\n\
+             text/html=firefox.desktop\r\nx-scheme-handler/breeze = breeze-viewer.desktop;\r\n",
+            "[Default Applications]\n\
+             x-scheme-handler/breeze=breeze-viewer.desktop;other.desktop;\n",
+        ] {
+            assert!(default_is_ours([absent(), text(list)], OURS), "{list}");
+        }
+    }
+
+    #[test]
+    fn another_program_as_the_default_is_not_ours() {
+        for list in [
+            "[Default Applications]\nx-scheme-handler/breeze=other.desktop\n",
+            // The first of several is the one that opens the link.
+            "[Default Applications]\n\
+             x-scheme-handler/breeze=other.desktop;breeze-viewer.desktop;\n",
+            // Set twice: readers differ on which one counts.
+            "[Default Applications]\nx-scheme-handler/breeze=breeze-viewer.desktop\n\
+             x-scheme-handler/breeze=other.desktop\n",
+            "[Default Applications]\nx-scheme-handler/breeze=\n",
+            "[Default Applications]\nx-scheme-handler/breeze=my-breeze-viewer.desktop\n",
+        ] {
+            assert!(!default_is_ours([text(list)], OURS), "{list}");
+        }
+    }
+
+    #[test]
+    fn only_the_default_applications_group_and_our_scheme_count() {
+        for list in [
+            "[Added Associations]\nx-scheme-handler/breeze=breeze-viewer.desktop;\n",
+            "[Default Applications]\na/b=c.desktop\n[Removed Associations]\n\
+             x-scheme-handler/breeze=breeze-viewer.desktop;\n",
+            "x-scheme-handler/breeze=breeze-viewer.desktop\n",
+            "[Default Applications]\n#x-scheme-handler/breeze=breeze-viewer.desktop\n",
+            "[Default Applications]\nx-scheme-handler/breezy=breeze-viewer.desktop\n",
+        ] {
+            assert!(!default_is_ours([text(list)], OURS), "{list}");
+        }
+    }
+
+    #[test]
+    fn the_strongest_file_that_sets_the_default_decides() {
+        let ours = "[Default Applications]\nx-scheme-handler/breeze=breeze-viewer.desktop\n";
+        let other = "[Default Applications]\nx-scheme-handler/breeze=other.desktop\n";
+        let silent = "[Default Applications]\ntext/html=firefox.desktop\n";
+        assert!(default_is_ours([text(ours), text(other)], OURS));
+        assert!(!default_is_ours([text(other), text(ours)], OURS));
+        assert!(default_is_ours([text(silent), text(ours)], OURS));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_means_cannot_tell() {
+        let ours = "[Default Applications]\nx-scheme-handler/breeze=breeze-viewer.desktop\n";
+        let denied = || Err(std::io::ErrorKind::PermissionDenied.into());
+        assert!(!default_is_ours([denied()], OURS));
+        assert!(!default_is_ours([denied(), text(ours)], OURS));
+        // Not UTF-8 elsewhere in the file does not hide our line.
+        let mut bytes = b"[Added Associations]\na/b=\xff.desktop\n".to_vec();
+        bytes.extend_from_slice(ours.as_bytes());
+        assert!(default_is_ours([Ok(bytes)], OURS));
     }
 }

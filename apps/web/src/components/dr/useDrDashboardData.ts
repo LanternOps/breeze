@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { drGroupsWithoutRehearsal } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
@@ -29,7 +30,8 @@ export type DRExecution = {
   createdAt: string;
 };
 
-export type DRPlanSize = { groups: number };
+/** `rehearsalBlockers`: the names of the groups a rehearsal cannot run. */
+export type DRPlanSize = { groups: number; rehearsalBlockers: string[] };
 
 /** `data` is null until a read succeeded; `error` tells about the last read. */
 type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
@@ -45,7 +47,8 @@ async function readPlanSize(planId: string): Promise<DRPlanSize> {
   const payload = await readJson(`/dr/plans/${planId}`);
   const groups = (payload?.data ?? payload)?.groups;
   if (!Array.isArray(groups)) throw new Error('plan without groups');
-  return { groups: groups.length };
+  const blocking = drGroupsWithoutRehearsal(groups as Array<{ name: string; restoreConfig?: unknown }>);
+  return { groups: groups.length, rehearsalBlockers: blocking.map((group) => group.name) };
 }
 
 function readExecutionList(payload: any): ExecutionList<DRExecution> {

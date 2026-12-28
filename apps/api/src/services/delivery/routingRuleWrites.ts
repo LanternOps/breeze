@@ -5,8 +5,8 @@
  * removed to inherit. Default rows cannot be reordered; their channels may be
  * emptied to mean inbox only). One body, two callers.
  */
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { escalationPolicies, notificationChannels, notificationRoutingRules, organizations } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
@@ -183,8 +183,8 @@ export async function upsertDefaultRow(
 type ChannelRemovalAuth = Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgCondition'>;
 
 /**
- * The routing rules a channel delete by this caller rewrites: the same set the
- * routing routes would let it edit (#12002). Row-level security alone is not
+ * The routing rules the delete of an org-owned channel by this caller rewrites: the same set
+ * the routing routes would let it edit (#12002). Row-level security alone is not
  * that boundary: a partner-wide rule can name an org-owned channel, and a
  * caller without the partner-wide capability must not rewrite it.
  */
@@ -198,22 +198,50 @@ function writableRulesUsingChannel(channelId: string, auth: ChannelRemovalAuth) 
   return and(sql`jsonb_exists(${notificationRoutingRules.channelIds}, ${channelId}::text)`, or(orgOwned, partnerWide));
 }
 
-export async function removeChannelFromWritableRoutingRules(
-  executor: DbExecutor,
-  channelId: string,
+/** Every routing rule of one partner that uses the channel: its own, and those of all its organizations whatever their status. */
+function partnerRulesUsingChannel(channelId: string, partnerId: string) {
+  return and(
+    sql`jsonb_exists(${notificationRoutingRules.channelIds}, ${channelId}::text)`,
+    or(
+      and(isNull(notificationRoutingRules.orgId), eq(notificationRoutingRules.partnerId, partnerId)),
+      sql`${notificationRoutingRules.orgId} in (select ${organizations.id} from ${organizations} where ${organizations.partnerId} = ${partnerId})`,
+    ),
+  );
+}
+
+/**
+ * Deletes a channel the caller has loaded and may delete, and takes its id out of the routing
+ * rules that use it, in one transaction. A rule left pointing at a deleted channel still matches
+ * and then delivers nowhere; with the id gone, an emptied rule is skipped by resolveDelivery (#12002).
+ * Returns the ids of the rules it changed.
+ */
+export async function deleteNotificationChannel(
+  channel: RoutingOwner & { id: string },
   auth: ChannelRemovalAuth,
 ): Promise<string[]> {
-  const rules = await executor
-    .update(notificationRoutingRules)
-    .set({ channelIds: sql`${notificationRoutingRules.channelIds} - ${channelId}::text`, updatedAt: new Date() })
-    .where(writableRulesUsingChannel(channelId, auth))
-    .returning({ id: notificationRoutingRules.id });
-  return rules.map((rule) => rule.id);
+  const remove = (rules: SQL | undefined) => db.transaction(async (tx) => {
+    const changed = await tx
+      .update(notificationRoutingRules)
+      .set({ channelIds: sql`${notificationRoutingRules.channelIds} - ${channel.id}::text`, updatedAt: new Date() })
+      .where(rules)
+      .returning({ id: notificationRoutingRules.id });
+    await tx.delete(notificationChannels).where(eq(notificationChannels.id, channel.id));
+    return changed.map((rule) => rule.id);
+  });
+  if (channel.orgId !== null) return remove(writableRulesUsingChannel(channel.id, auth));
+
+  const { partnerId } = channel;
+  if (!partnerId || !canManagePartnerWidePolicies(auth) || !canReadPartnerWideRows({ scope: auth.scope, partnerId: auth.partnerId ?? null }, partnerId)) {
+    throw new DeliveryWriteError(403, PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+  }
+  // System scope: rules of any of the partner's organizations may use the channel, also of those the
+  // caller's context does not cover (an approval released in one organization, a suspended organization).
+  return runOutsideDbContext(() => withSystemDbAccessContext(() => remove(partnerRulesUsingChannel(channel.id, partnerId))));
 }
 
 type AffectedRule = { id: string; name: string; isDefault: boolean };
 
-/** What removeChannelFromWritableRoutingRules would change, for the delete dialog. */
+/** The rules within the caller's reach that deleteNotificationChannel would change, for the delete dialog. */
 export async function previewChannelRemovalFromRoutingRules(
   executor: DbExecutor,
   channelId: string,

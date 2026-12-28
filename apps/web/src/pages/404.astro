@@ -3,6 +3,7 @@ import ErrorLayout from '../layouts/ErrorLayout.astro';
 import { tServer } from '../lib/i18n/server';
 import { loginPathFor } from '../lib/authNext';
 import NotFoundSignIn from '../components/auth/NotFoundSignIn';
+import NotFoundSignInLink from '../components/auth/NotFoundSignInLink';
 
 Astro.response.status = 404;
 
@@ -23,12 +24,7 @@ const signInHref = loginPathFor(Astro.originPathname.replace(/(.)\/$/, '$1') + A
     >
       {tServer(locale, 'errorPage.dashboardLink')}
     </a>
-    <a
-      href={signInHref}
-      class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-    >
-      {tServer(locale, 'errorPage.signInLink')}
-    </a>
+    <NotFoundSignInLink client:load href={signInHref} label={tServer(locale, 'errorPage.signInLink')} />
   </div>
   <NotFoundSignIn client:only="react" />
 </ErrorLayout>

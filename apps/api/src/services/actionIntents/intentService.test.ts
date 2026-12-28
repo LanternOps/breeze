@@ -245,9 +245,9 @@ vi.mock('./intentApprovers', () => ({
       .includes(toolName),
 }));
 
-const partnerAxisState = vi.hoisted(() => ({ required: vi.fn(async (): Promise<boolean> => true) }));
+const partnerAxisState = vi.hoisted(() => ({ required: vi.fn(async (): Promise<'full_partner' | 'partner_staff' | null> => 'full_partner') }));
 vi.mock('./partnerAxisApprover', () => ({
-  intentRequiresPartnerAxisApprover: partnerAxisState.required,
+  resolveApproverAudience: partnerAxisState.required,
 }));
 
 vi.mock('../../middleware/auth', () => ({
@@ -681,7 +681,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
 
   beforeEach(() => {
     partnerAxisState.required.mockReset();
-    partnerAxisState.required.mockResolvedValue(true);
+    partnerAxisState.required.mockResolvedValue('full_partner');
     // A schedule delete carries a mandatory digest; without one the raise refuses before the insert.
     effectDigestState.computeEffectDigestOutcome.mockResolvedValue({ kind: 'pinned', digest: 'f'.repeat(64) });
     dbState.insertActionIntentsResults.push([makeIntentRow()]);
@@ -697,6 +697,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
       actionName: 'manage_ai_agent_schedules',
       arguments: { action: 'delete', scheduleId: SCHEDULE_ID },
       orgId: ORG_ID,
+      approvalScope: 'four_eyes',
     });
     expect(intentApproversState.resolveIntentApprovers).toHaveBeenCalledWith(
       ORG_ID, expect.objectContaining({ requirePartnerAxis: true }),
@@ -705,7 +706,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
   });
 
   it("an override delete keeps today's approver set and summary", async () => {
-    partnerAxisState.required.mockResolvedValue(false);
+    partnerAxisState.required.mockResolvedValue(null);
     intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
     dbState.insertApprovalRequestsResults.push([{ id: 'approval-override' }]);
 
@@ -713,6 +714,21 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
 
     expect(intentApproversState.resolveIntentApprovers.mock.lastCall?.[1]).not.toHaveProperty('requirePartnerAxis');
     expect(dbState.insertedActionIntentValues.at(-1)?.impactSummary).not.toContain('partner-level');
+  });
+
+  it('the partner\'s own action asks for partner staff, and the stored summary says so', async () => {
+    partnerAxisState.required.mockResolvedValue('partner_staff');
+    intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
+    dbState.insertApprovalRequestsResults.push([{ id: 'approval-staff' }]);
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_invoices', input: { action: 'void', invoiceId: SCHEDULE_ID }, idempotencyKey: 'key-void',
+    })).catch(() => undefined);
+
+    const opts = intentApproversState.resolveIntentApprovers.mock.lastCall?.[1];
+    expect(opts).toMatchObject({ requirePartnerStaff: [ORG_ID] });
+    expect(opts).not.toHaveProperty('requirePartnerAxis');
+    expect(dbState.insertedActionIntentValues.at(-1)?.impactSummary).toContain('an approver at the partner, not at the organization');
   });
 
   it('never consults the predicate for an action outside the registry', async () => {
@@ -3581,14 +3597,14 @@ describe('buildImpactSummary (#5106)', () => {
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', deferUntil: '2026-12-01' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch for every organization under the partner. Nothing installs now.',
+      expected: 'Defers the patch for every organization under the partner. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       name: 'manage_patches defer in one update ring',
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', ringId: 'r1' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch in one update ring. Nothing installs now.',
+      expected: 'Defers the patch in one update ring. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       // The handler refuses setup_auto_approval unconditionally, so there is

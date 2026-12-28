@@ -1,17 +1,22 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ScriptLanguage, OSType, ScriptRunAs, ScriptOrigin } from '@breeze/shared';
 import { formatDate } from '../../lib/dateTimeFormat';
-import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
-import { replaceUrl } from '../../lib/replaceUrl';
-import { useHashState } from '../../lib/useHashState';
+import { usePermissions } from '../../lib/permissions';
+import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { ObjectList } from '../shared/list';
-import type { ListColumn } from '../shared/list/types';
+import type { ListColumn, ListSource } from '../shared/list/types';
+import type { LoadError } from '../shared/states';
+import ScriptFilterBar from './ScriptFilterBar';
+import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
+import { CHIP_TONE } from '../shared/chipTones';
+
 export type { ScriptLanguage, OSType } from '@breeze/shared';
 export type ScriptStatus = 'active' | 'draft' | 'archived';
 type ScriptsT = TFunction<'scripts'>;
@@ -60,20 +65,26 @@ type ScriptListProps = {
   onOpenLibrary?: () => void;
   /** A bulk action changed scripts: the page reloads them. */
   onChanged?: () => void;
+  /** A bulk question opened or closed. Must keep its identity between renders. */
+  onQuestion?: (open: boolean) => void;
   timezone?: string;
   organizations?: Organization[];
+  /** The page is reading the scripts, or could not: the list says so under its filter bar. */
+  loading?: boolean;
+  error?: LoadError | null;
+  onRetry?: () => void;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
-  powershell: { label: 'languages.powershell', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: 'PS' },
-  bash: { label: 'languages.bash', color: 'bg-green-500/20 text-green-700 border-green-500/40', icon: '$' },
-  python: { label: 'languages.python', color: 'bg-yellow-500/20 text-yellow-700 border-yellow-500/40', icon: 'Py' },
-  cmd: { label: 'languages.cmd', color: 'bg-gray-500/20 text-gray-700 border-gray-500/40', icon: '>' }
+  powershell: { label: 'languages.powershell', color: CHIP_TONE.neutral, icon: 'PS' },
+  bash: { label: 'languages.bash', color: CHIP_TONE.neutral, icon: '$' },
+  python: { label: 'languages.python', color: CHIP_TONE.neutral, icon: 'Py' },
+  cmd: { label: 'languages.cmd', color: CHIP_TONE.neutral, icon: '>' }
 };
 
 const statusConfig: Record<ScriptStatus, { label: string; color: string }> = {
-  active: { label: 'status.active', color: 'bg-success/15 text-success border-success/30' },
-  draft: { label: 'status.draft', color: 'bg-warning/15 text-warning border-warning/30' },
+  active: { label: 'status.active', color: 'bg-success/15 text-success-ink border-success/30' },
+  draft: { label: 'status.draft', color: 'bg-warning/15 text-warning-ink border-warning/30' },
   archived: { label: 'status.archived', color: 'bg-muted text-muted-foreground border-border' }
 };
 
@@ -112,60 +123,10 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
   return formatDate(date, { timeZone: tz });
 }
 
-const FILTER_KEYS = { search: 'sq', category: 'category', language: 'lang', os: 'os', origin: 'origin' } as const;
+/** False for a row that says nothing of its owner. */
+const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
 
-type ScriptFilters = { search: string; category: string; language: string; os: string; origin: string };
-const NO_FILTERS: ScriptFilters = { search: '', category: 'all', language: 'all', os: 'all', origin: 'all' };
-
-function readFilters(hash: string): ScriptFilters {
-  const { params } = parseHashGrammar(hash, []);
-  const one = (key: string, fallback: string) => params[key]?.join(',') ?? fallback;
-  return {
-    search: one(FILTER_KEYS.search, ''),
-    category: one(FILTER_KEYS.category, 'all'),
-    language: one(FILTER_KEYS.language, 'all'),
-    os: one(FILTER_KEYS.os, 'all'),
-    origin: one(FILTER_KEYS.origin, 'all'),
-  };
-}
-
-/**
- * The page's own filters, kept in the hash beside the list's sort and page. They
- * narrow the rows the page hands the static source, so the list's own filter
- * state is not used; `narrowKey` sends the list back to page one on a change.
- */
-function useScriptFilters(): { filters: ScriptFilters; set(patch: Partial<ScriptFilters>): void; clear(): void } {
-  const [filters, setFilters] = useHashState<ScriptFilters>(NO_FILTERS, readFilters);
-  const write = useCallback(
-    (next: ScriptFilters) => {
-      if (typeof window === 'undefined') return;
-      const owned: Record<string, string[] | null> = {
-        [FILTER_KEYS.search]: next.search !== '' ? [next.search] : null,
-        [FILTER_KEYS.category]: next.category !== 'all' ? [next.category] : null,
-        [FILTER_KEYS.language]: next.language !== 'all' ? [next.language] : null,
-        [FILTER_KEYS.os]: next.os !== 'all' ? [next.os] : null,
-        [FILTER_KEYS.origin]: next.origin !== 'all' ? [next.origin] : null,
-        // A new set of rows starts at page one.
-        page: null,
-      };
-      const hash = writeHashKeys(window.location.hash, owned, []);
-      replaceUrl(window.location.pathname + window.location.search + hash);
-      setFilters(next);
-    },
-    [setFilters],
-  );
-  const set = useCallback(
-    (patch: Partial<ScriptFilters>) => write({ ...readFilters(typeof window === 'undefined' ? '' : window.location.hash), ...patch }),
-    [write],
-  );
-  const clear = useCallback(() => write(NO_FILTERS), [write]);
-  return { filters, set, clear };
-}
-
-const FILTER_CONTROL =
-  'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
-
-const DEFAULT_COLUMNS = ['name', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
+const DEFAULT_COLUMNS = ['name', 'organization', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
 
 export default function ScriptList({
   scripts,
@@ -176,35 +137,37 @@ export default function ScriptList({
   onDelete,
   onOpenLibrary,
   onChanged,
+  onQuestion,
   timezone,
   organizations = [],
+  loading,
+  error,
+  onRetry,
 }: ScriptListProps) {
   // `scripts` stays the default namespace, so every `t('scriptList.…')` call is
   // unaffected; `common` is added for the shared labels.
   const { t } = useTranslation(['scripts', 'common']);
-  const { filters, set, clear } = useScriptFilters();
-  const filtersActive = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
 
   // Categories come from the scripts unless the page names them.
   const availableCategories = useMemo(() => {
     if (categories.length > 0) return categories;
-    return Array.from(new Set(scripts.map((s) => s.category))).sort();
+    return Array.from(new Set(scripts.map((s) => s.category).filter(Boolean))).sort();
   }, [scripts, categories]);
 
-  const filteredScripts = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
-    return scripts.filter((script) => {
-      const matchesQuery =
-        q.length === 0 || script.name.toLowerCase().includes(q) || script.description?.toLowerCase().includes(q);
-      return (
-        matchesQuery &&
-        (filters.category === 'all' || script.category === filters.category) &&
-        (filters.language === 'all' || script.language === filters.language) &&
-        (filters.os === 'all' || script.osTypes.includes(filters.os as OSType)) &&
-        (filters.origin === 'all' || (script.origin ?? 'human') === filters.origin)
-      );
-    });
-  }, [scripts, filters]);
+  // The list is the all-organizations view unless one is chosen, as `ObjectList` has it.
+  const oneOrg = useOrgScope().scope === 'org';
+  const ownerName = useCallback((s: Script): string => {
+    if (s.isSystem) return t('common:shared.scope.system');
+    if (!s.orgId) return s.partnerId ? t('common:shared.scope.partnerWide') : '';
+    return organizations.find((o) => o.id === s.orgId)?.name ?? t('common:labels.organization');
+  }, [organizations, t]);
+
+  const supports = useMemo(() => scriptFilterSupports(t), [t]);
+  const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports, loading, error, onRetry };
+
+  // Bulk Change category and Delete: without either, the rows take no ticks.
+  const { can } = usePermissions();
+  const mayBulk = can('scripts', 'write') || can('scripts', 'delete');
 
   const { actions, element } = useScriptListActions({
     scripts,
@@ -214,6 +177,7 @@ export default function ScriptList({
     onDuplicate,
     onDelete,
     onChanged: onChanged ?? (() => undefined),
+    onQuestion,
   });
 
   const columns = useMemo<ListColumn<Script>[]>(
@@ -227,17 +191,9 @@ export default function ScriptList({
         exportValue: (s) => s.name,
         cell: (s) => (
           <div className="min-w-0 max-w-[280px]">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onEdit?.(s)}
-                className="truncate text-left text-sm font-medium hover:underline"
-                title={s.name}
-                data-testid={`script-name-${s.id}`}
-              >
-                {s.name}
-              </button>
-              {(s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined) && (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <EntityLink kind="script" id={s.id} name={s.name} className="text-sm font-medium" testId={`script-name-${s.id}`} />
+              {oneOrg && hasOwner(s) && (
                 <ScopeBadge
                   orgId={s.orgId ?? null}
                   partnerId={s.partnerId ?? null}
@@ -252,6 +208,24 @@ export default function ScriptList({
               </p>
             )}
           </div>
+        ),
+      },
+      {
+        // Locked: in this view the name no longer says whose script it is.
+        id: 'organization',
+        label: t('common:labels.organization'),
+        sortKey: 'organization',
+        locked: true,
+        card: 'field',
+        available: ({ scope }) => scope === 'all',
+        exportValue: ownerName,
+        cell: (s) => hasOwner(s) && (
+          <ScopeBadge
+            orgId={s.orgId ?? null}
+            partnerId={s.partnerId ?? null}
+            isSystem={s.isSystem ?? false}
+            orgName={organizations.find((o) => o.id === s.orgId)?.name}
+          />
         ),
       },
       {
@@ -291,7 +265,7 @@ export default function ScriptList({
               (s.reviewedAtHead ? (
                 <span
                   data-testid={`script-badge-reviewed-${s.id}`}
-                  className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success"
+                  className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success-ink"
                 >
                   {t('provenance.reviewed')}
                 </span>
@@ -301,7 +275,7 @@ export default function ScriptList({
                 // describes the code.
                 <span
                   data-testid={`script-badge-edited-since-review-${s.id}`}
-                  className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                  className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning-ink"
                 >
                   {t('provenance.editedSinceReview')}
                 </span>
@@ -340,7 +314,13 @@ export default function ScriptList({
         sortKey: 'lastRun',
         card: 'field',
         exportValue: (s) => s.lastRunAt ?? null,
-        cell: (s) => <span className="text-sm text-muted-foreground">{formatLastRun(s.lastRunAt, t, timezone)}</span>,
+        cell: (s) => (
+          <span className="text-sm text-muted-foreground">
+            {s.lastRunAt
+              ? <a href={scriptExecutionsHref(s.id)} className={ENTITY_LINK_CLASS} data-testid={`script-last-run-${s.id}`}>{formatLastRun(s.lastRunAt, t, timezone)}</a>
+              : formatLastRun(null, t)}
+          </span>
+        ),
       },
       {
         id: 'status',
@@ -359,7 +339,7 @@ export default function ScriptList({
       },
     ],
     // `t` changes with the language, so the labels are rebuilt then.
-    [t, onEdit, organizations, timezone],
+    [t, organizations, ownerName, oneOrg, timezone],
   );
 
   const isSelectable = useCallback(
@@ -369,110 +349,31 @@ export default function ScriptList({
     [t],
   );
 
-  const noMatch = (
-    <div className="py-10 text-center" data-testid="script-no-match">
-      <p className="text-sm text-muted-foreground">{t('scriptList.empty')}</p>
-      {filtersActive && (
-        <button
-          type="button"
-          onClick={clear}
-          data-testid="script-clear-filters"
-          className="mt-3 text-sm font-medium text-primary underline-offset-2 hover:underline"
-        >
-          {t('common:list.states.clearFilters')}
-        </button>
-      )}
-    </div>
-  );
-
   return (
     <div data-testid="script-list">
       <ObjectList<Script, unknown>
         listId="scripts"
         label={t('scriptsPage.title')}
+        object={t('common:stateParts.objects.scripts')}
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
-        source={{ kind: 'static', rows: filteredScripts }}
+        source={source}
         getRowId={(s) => s.id}
         getRowLabel={(s) => s.name}
         isSelectable={isSelectable}
+        rowSelection={mayBulk}
         actions={actions}
-        narrowKey={JSON.stringify(filters)}
-        toolbar={
-          <div className="flex flex-1 flex-col flex-wrap gap-2 sm:flex-row sm:items-center">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={t('scriptList.searchPlaceholder')}
-                placeholder={t('scriptList.searchPlaceholder')}
-                value={filters.search}
-                onChange={(e) => set({ search: e.target.value })}
-                data-testid="script-search"
-                className={cn(FILTER_CONTROL, 'pl-9 sm:w-56')}
-              />
-            </div>
-            <select
-              aria-label={t('scriptList.headers.category')}
-              data-testid="script-category-filter"
-              value={filters.category}
-              onChange={(e) => set({ category: e.target.value })}
-              className={cn(FILTER_CONTROL, 'sm:w-36')}
-            >
-              <option value="all">{t('scriptList.filters.allCategories')}</option>
-              {availableCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={t('scriptList.headers.language')}
-              data-testid="script-language-filter"
-              value={filters.language}
-              onChange={(e) => set({ language: e.target.value })}
-              className={cn(FILTER_CONTROL, 'sm:w-36')}
-            >
-              <option value="all">{t('scriptList.filters.allLanguages')}</option>
-              <option value="powershell">{t('scriptList.languages.powershell')}</option>
-              <option value="bash">{t('scriptList.languages.bash')}</option>
-              <option value="python">{t('scriptList.languages.python')}</option>
-              <option value="cmd">{t('scriptList.languages.cmd')}</option>
-            </select>
-            <select
-              aria-label={t('scriptList.headers.os')}
-              data-testid="script-os-filter"
-              value={filters.os}
-              onChange={(e) => set({ os: e.target.value })}
-              className={cn(FILTER_CONTROL, 'sm:w-32')}
-            >
-              <option value="all">{t('scriptList.filters.allOs')}</option>
-              <option value="windows">{t('scriptList.os.windows')}</option>
-              <option value="macos">{t('scriptList.os.macos')}</option>
-              <option value="linux">{t('scriptList.os.linux')}</option>
-            </select>
-            <select
-              aria-label={t('provenance.origin')}
-              data-testid="script-origin-filter"
-              value={filters.origin}
-              onChange={(e) => {
-                if (e.target.value === 'system' && onOpenLibrary) {
-                  onOpenLibrary();
-                  return;
-                }
-                set({ origin: e.target.value });
-              }}
-              className={cn(FILTER_CONTROL, 'sm:w-36')}
-            >
-              <option value="all">{t('provenance.allOrigins')}</option>
-              <option value="human">{t('provenance.originHuman')}</option>
-              <option value="ai_proposal">{t('provenance.originAiProposal')}</option>
-              <option value="imported">{t('provenance.originImported')}</option>
-              <option value="system">{t('provenance.originSystem')}</option>
-            </select>
-          </div>
-        }
-        states={{ empty: noMatch, noMatch }}
+        legacyFilterKeys={SCRIPT_LEGACY_KEYS}
+        toolbar={(state) => (
+          <ScriptFilterBar
+            state={state}
+            supports={supports}
+            scripts={scripts}
+            categories={availableCategories}
+            organizations={organizations}
+            onOpenLibrary={onOpenLibrary}
+          />
+        )}
         testId="script"
       />
       {element}

@@ -4,6 +4,7 @@
 // on its own.
 
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
 import { ActionError } from '@/lib/runAction';
@@ -12,15 +13,18 @@ import { ApprovalBanner } from './networkDevice/ApprovalBanner';
 import { resolveAssetTimezone } from './networkDevice/reachabilityCopy';
 import { useNetworkAssetMutations } from './networkDevice/settings/useNetworkAssetMutations';
 import { useHashState } from '@/lib/useHashState';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { Activity, LayoutGrid, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import { assetTypeIcons } from '../discovery/assetTypeIcon';
-import { isWebPort, sortPorts } from '../discovery/portCatalog';
+import { findWebPages } from '@breeze/shared';
+import { sortPorts } from '../discovery/portCatalog';
 import { typeConfig, approvalStatusConfig } from '../discovery/DiscoveredAssetList';
 import type { NetworkDeviceDetailPageProps, Tab } from './networkDevice/types';
+import { latestSighting } from './networkDevice/lastSeen';
 import { useNetworkAsset } from './networkDevice/useNetworkAsset';
 import { IdentityCard } from './networkDevice/IdentityCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
@@ -28,6 +32,8 @@ import AssetCircuitCard from './AssetCircuitCard';
 import { NetworkDeviceHeader } from './networkDevice/NetworkDeviceHeader';
 import { ReachabilityCard } from './networkDevice/ReachabilityCard';
 import { resolveHealthCard } from './networkDevice/health';
+import { Section } from './networkDevice/primitives';
+import { LoadErrorState, LoadingState, StateRegion } from '../shared/states';
 import { MonitoringTab } from './networkDevice/MonitoringTab';
 import { useAssetMonitoring } from './networkDevice/useAssetMonitoring';
 import { useAssetProbe } from './networkDevice/useAssetProbe';
@@ -37,10 +43,13 @@ import { OpenPortsSection } from './networkDevice/OpenPortsSection';
 import { SnmpSection } from './networkDevice/SnmpSection';
 
 import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAssetSettingsModal';
-import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
+import { buildDetailHash, detailHashParams, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 import { usePageItemName } from '../layout/usePageItemName';
 
+const NOT_CHECKED = findWebPages(null);
+
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -54,10 +63,14 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchAsset,
     devices,
     devicesError,
+    moreAgents,
     fetchDevices,
   } = useNetworkAsset(assetId);
 
-  const { collection, snmpDevice } = useAssetMonitoring(assetId);
+  const monitoring = useAssetMonitoring(assetId);
+  const {
+    collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
+  } = monitoring;
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -76,13 +89,34 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     (h) => parseDetailHash(h).settings,
   );
 
+  // What the history charts keep behind `&` goes along to every address of this
+  // page. The map's tab has an address form of its own, so there it waits here.
+  const hashParams = useRef('');
+  useEffect(() => {
+    const keep = () => {
+      const { hash } = window.location;
+      if (parseDetailHash(hash).tab !== 'topology') hashParams.current = detailHashParams(hash);
+    };
+    keep();
+    // The charts write in place, which is no `hashchange`; Back and Forward are one.
+    window.addEventListener(URL_CHANGE_EVENT, keep);
+    window.addEventListener('hashchange', keep);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, keep);
+      window.removeEventListener('hashchange', keep);
+    };
+  }, []);
   const goTo = useCallback((tab: Tab, section: SettingsSection | null) => {
-    window.location.hash = buildDetailHash(tab, section);
+    window.location.hash = buildDetailHash(tab, section) + (tab === 'topology' ? '' : hashParams.current);
     setActiveTab(tab);
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
 
-  const switchTab = useCallback((tab: Tab) => goTo(tab, null), [goTo]);
+  const switchTab = useCallback((tab: Tab) => {
+    // The tab opens on what is collected now, not on what was when the page opened.
+    if (tab === 'monitoring' && activeTab !== 'monitoring') void reloadMonitoring();
+    goTo(tab, null);
+  }, [goTo, activeTab, reloadMonitoring]);
   const openSettings = useCallback((section: SettingsSection) => goTo(activeTab, section), [goTo, activeTab]);
   const closeSettings = useCallback(() => goTo(activeTab, null), [goTo, activeTab]);
 
@@ -165,9 +199,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
 
   const displayName = asset.label || asset.hostname || asset.ip;
   const openPorts = sortPorts(asset.openPorts ?? []);
-  // Page-level proxy entry point: default to the first scanned web-ish port,
-  // else 443 — so the action exists even when the scan recorded no ports.
-  const defaultWebPort = openPorts.find((p) => isWebPort(p.port, p.service));
+  const webPages = asset.webPages ?? NOT_CHECKED;
+  const lastSeenAt = latestSighting(asset.lastSeen, extras.reachability ?? null);
   const snmpData = asset.snmpData ?? {};
   const timezone = resolveAssetTimezone(extras.siteTimezone);
   const HealthCard = resolveHealthCard({ assetType: asset.type, collection, snmpEnabled: !!extras.snmpMonitoringEnabled });
@@ -251,17 +284,20 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         timezone={resolveAssetTimezone(extras.siteTimezone)}
         nicVendor={extras.nicVendor ?? null}
         displayName={displayName}
+        siteId={extras.siteId ?? null}
         siteName={extras.siteName ?? null}
         typeMeta={typeMeta}
         typeLabel={typeLabel}
         approvalMeta={approvalMeta}
         approvalLabel={approvalLabel}
         TypeIcon={TypeIcon}
-        defaultWebPort={defaultWebPort}
+        webPages={webPages}
+        lastSeenAt={lastSeenAt}
         suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
         devices={devices}
         devicesError={devicesError}
         onRetryDevices={fetchDevices}
+        moreAgents={moreAgents}
         onAnnounce={announce}
         onOpenSettings={() => openSettings('identity')}
       />
@@ -270,6 +306,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         asset={asset}
         reachability={extras.reachability ?? null}
         collection={collection}
+        timezone={timezone}
         onViewPorts={handleViewPorts}
       />
 
@@ -292,16 +329,38 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
-              <HealthCard
-                assetId={asset.id}
-                assetType={asset.type}
-                collection={collection}
-                snmpEnabled={!!extras.snmpMonitoringEnabled}
-                hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
-                timezone={timezone}
-                onSetUpMonitoring={() => openSettings('monitoring')}
-                onViewMonitoring={handleViewMonitoring}
-              />
+              <StateRegion label={t('networkDeviceDetailPage.sections.deviceHealth')}>
+                {monitoringLoaded ? (
+                  <HealthCard
+                    assetId={asset.id}
+                    assetType={asset.type}
+                    collection={collection}
+                    snmpEnabled={!!extras.snmpMonitoringEnabled}
+                    hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
+                    timezone={timezone}
+                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onViewMonitoring={handleViewMonitoring}
+                  />
+                ) : (
+                  <Section title={t('networkDeviceDetailPage.sections.deviceHealth')} testId="network-detail-health">
+                    {monitoringError ? (
+                      <LoadErrorState
+                        error={monitoringError}
+                        onRetry={() => void reloadMonitoring()}
+                        title={t('networkDeviceDetailPage.health.loadFailed')}
+                        size="sm"
+                        testId="network-detail-health-error"
+                      />
+                    ) : (
+                      <LoadingState
+                        layout="block"
+                        label={t('networkDeviceDetailPage.loadingMonitoring')}
+                        testId="network-detail-health-loading"
+                      />
+                    )}
+                  </Section>
+                )}
+              </StateRegion>
             </div>
             <div className="min-w-0">
               <ReachabilityCard
@@ -352,12 +411,16 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
             <OpenPortsSection
               sectionRef={portsSectionRef}
               openPorts={openPorts}
+              webPages={webPages.pages}
+              lastSeenAt={lastSeenAt}
+              timezone={timezone}
               assetId={asset.id}
               assetIp={asset.ip}
               suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
               devices={devices}
               devicesError={devicesError}
               onRetryDevices={fetchDevices}
+              moreAgents={moreAgents}
               onAnnounce={announce}
               expanded={portsExpanded}
               onToggle={() => setPortsExpanded((expanded) => !expanded)}
@@ -378,6 +441,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <MonitoringTab
             assetId={asset.id}
+            monitoring={monitoring}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
           />
@@ -405,7 +469,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={(change) => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          if (change?.monitoring) void reloadMonitoring();
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
     </div>

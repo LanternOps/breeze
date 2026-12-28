@@ -434,7 +434,7 @@ describe('exact tunnel relay ownership', () => {
     const earlyFrame = new Uint8Array([9, 8, 7]);
     registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
     handleTunnelDataFromAgent('tunnel-1', earlyFrame);
-    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(3);
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(3 + 256);
     let plainSelectCount = 0;
     setPlainSelectOverride(async () => {
       plainSelectCount += 1;
@@ -1007,6 +1007,27 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     expect(ws.send).not.toHaveBeenCalled();
     await handlers.onMessage({ data: new Uint8Array([1]) } as never, ws as never);
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith('agent-1', expect.objectContaining({ type: 'tunnel_data' }));
+  });
+
+  // #15021: the agent runs a command id once, so an id shared by two pieces of
+  // one millisecond cut the second one out of the byte stream.
+  it('gives every piece of tunnel data a command id of its own, binary and text', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+      const ws = makeFakeWs();
+      await handlers.onOpen({}, ws as never);
+      vi.mocked(sendCommandToAgent).mockClear();
+      await handlers.onMessage({ data: new Uint8Array([1]) } as never, ws as never);
+      await handlers.onMessage({ data: new Uint8Array([2]) } as never, ws as never);
+      await handlers.onMessage({ data: JSON.stringify({ type: 'data', data: 'Aw==' }) } as never, ws as never);
+      const sent = vi.mocked(sendCommandToAgent).mock.calls.map(([, cmd]) => cmd as unknown as { id: string; payload: { data: string } });
+      expect(sent.map((cmd) => cmd.payload.data)).toEqual(['AQ==', 'Ag==', 'Aw==']);
+      expect(new Set(sent.map((cmd) => cmd.id)).size).toBe(3);
+      for (const { id } of sent) expect(id).toMatch(/^tun-data-/);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('with no slots a viewer that leaves closes its tunnel by the one direct send of main', async () => {

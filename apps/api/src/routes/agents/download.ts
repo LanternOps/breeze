@@ -1546,6 +1546,18 @@ if [[ "\$OS" == "darwin" ]]; then
   info "The device should appear in your Breeze dashboard within 60 seconds."
   info "  Check status:  sudo launchctl list | grep breeze"
   info "  View logs:     tail -f /Library/Logs/Breeze/agent.log"
+
+  # What a person (or an MDM profile) still has to grant: macOS lets no
+  # installer do it (#15070). Same list as agent/internal/macperm. Text only.
+  echo ""
+  info "macOS permissions still to grant, in System Settings > Privacy & Security:"
+  info "  Full Disk Access:  breeze-desktop-helper, breeze-agent"
+  info "  Screen Recording:  breeze-desktop-helper"
+  info "  Accessibility:     breeze-desktop-helper"
+  info "If a program is not listed there, add it with the + button from:"
+  info "  \$INSTALL_DIR/breeze-desktop-helper"
+  info "  \$MACOS_AGENT_BIN"
+  info "Help: https://docs.breezermm.com/agents/macos-permissions/"
   exit 0
 fi
 

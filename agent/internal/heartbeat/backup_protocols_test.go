@@ -589,3 +589,41 @@ func TestManifestProtocolHeartbeat(t *testing.T) {
 		})
 	}
 }
+
+func TestAutoSliceHeartbeat(t *testing.T) {
+	const supported = `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":true}`
+	for _, tc := range []struct {
+		name, next string
+		known      bool
+	}{
+		{"older helper", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1}`, true},
+		{"no seed", `{"backupReadProtocolVersion":1,"backupSeedAutoSlice":true}`, true},
+		{"disabled", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":false}`, true},
+		{"failed probe", "", false},
+		{"wrong type", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":"true"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p HeartbeatPayload
+			for _, report := range []string{supported, tc.next} {
+				info, known := parseBackupProtocols(report)
+				want := report == supported
+				if known != (want || tc.known) {
+					t.Fatalf("known = %v for %s", known, report)
+				}
+				p.setBackupProtocols(info, known)
+				raw, err := json.Marshal(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				got, present := fields["backupSeedAutoSlice"]
+				if present != want || want && (string(got) != "true" || string(fields["backupSeedProtocolVersion"]) != "1") {
+					t.Errorf("probe %s: capability = %s, present = %v, want %v", report, got, present, want)
+				}
+			}
+		})
+	}
+}

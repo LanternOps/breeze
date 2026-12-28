@@ -17,6 +17,7 @@
     "description": "Observe uma condição, responda no dispositivo, notifique e escalone quando ela continuar ocorrendo.",
     "new": "Novo monitor",
     "empty": "Ainda não há monitores.",
+    "emptyDescription": "Crie um monitor para observar uma condição nos seus dispositivos e gerar um alerta quando ela for atendida.",
     "columns": {
       "name": "Nome",
       "kind": "Tipo",
@@ -26,10 +27,15 @@
       "owner": "Responsável"
     },
     "allOrgs": "Todas as orgs",
-    "policiesCount_one": "{{count}} política",
-    "policiesCount_other": "{{count}} políticas",
+    "policiesCount_one": "{{count}} política de configuração",
+    "policiesCount_other": "{{count}} políticas de configuração",
+    "policiesTitle": "Políticas de configuração com “{{name}}”",
+    "policiesHidden": "Não listadas aqui: {{total}}",
     "notDeployed": "Não implantado",
     "toggleEnabled": "Ativado: {{name}}",
+    "switchedOn": "Monitor {{name}} ativado",
+    "switchedOff": "Monitor {{name}} desativado",
+    "deleted": "Monitor {{name}} excluído",
     "errors": {
       "fetch": "Falha ao carregar os monitores",
       "delete": "Falha ao excluir o monitor",
@@ -43,14 +49,40 @@
       "codeValidationFailed": "As configurações salvas não são mais válidas",
       "deleteConfirm": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
       "deleteConfirm_one": "Excluir {{formatted}} monitor? A regra de alerta e a automação de resposta dele também são removidas.",
-      "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas."
+      "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
+      "disableTitle_one": "Desativar este monitor?",
+      "disableTitle_other": "Desativar {{formatted}} monitores?",
+      "disableMessage": "Um monitor desativado não gera alertas até ser ativado de novo.",
+      "attached_one": "{{formatted}} deles está anexado a políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
+      "attached_other": "{{formatted}} deles estão anexados a políticas de configuração: os alertas deles param nos dispositivos dessas políticas.",
+      "disableTitle": "Desativar {{formatted}} monitores?",
+      "attached": "{{formatted}} deles estão anexados a políticas de configuração: os alertas deles param nos dispositivos dessas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Anexe os monitores integrados a uma política."
-    }
+      "description": "Anexe os monitores integrados a uma política de configuração."
+    },
+    "attachedOne_one": "Está anexado a {{formatted}} política de configuração: os alertas dele param nos dispositivos dessa política.",
+    "attachedOne_other": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
+    "readOnly": "Você não tem permissão para alterar monitores.",
+    "attachedOne": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas."
+  },
+  "monitorFilters": {
+    "searchScope": "Pesquisar monitores por nome, tipo, gravidade, implantação ou responsável",
+    "disabled": "Desabilitado",
+    "notHere": "A lista de monitores não pode ser filtrada por isto",
+    "ownerNotKnown": "Organização desconhecida",
+    "leftEnabled": "{{name}} agora está habilitado e não corresponde mais ao filtro",
+    "leftDisabled": "{{name}} agora está desabilitado e não corresponde mais ao filtro",
+    "noOrgNames": "Os nomes das organizações não estão disponíveis, por isso a pesquisa não encontra um monitor pela organização dele.",
+    "attachesHidden_one": "Anexa {{formatted}} monitor, oculto pelo filtro.",
+    "attachesHidden_other": "Anexa {{formatted}} monitores, todos ocultos pelo filtro.",
+    "attachesHidden": "Anexa {{formatted}} monitores, todos ocultos pelo filtro.",
+    "attachesSomeHidden_one": "Anexa {{total}} monitores, {{formatted}} deles oculto pelo filtro.",
+    "attachesSomeHidden_other": "Anexa {{total}} monitores, {{formatted}} deles ocultos pelo filtro.",
+    "attachesSomeHidden": "Anexa {{total}} monitores, {{formatted}} deles ocultos pelo filtro."
   },
   "lifecycle": {
     "autoResolveOn": "Ativado",
@@ -87,7 +119,8 @@
     "errors": {
       "load": "Não foi possível carregar os padrões do ciclo de vida.",
       "save": "Não foi possível salvar os padrões do ciclo de vida."
-    }
+    },
+    "readOnlyOrg": "Você não tem permissão para alterar estes padrões."
   },
   "editor": {
     "attachedToPolicy": "Monitor criado e anexado à política",
@@ -120,6 +153,7 @@
       "settings": "Configurações",
       "activity": "Atividade"
     },
+    "kindFixed": "O tipo é definido na criação do monitor. Para vigiar outra coisa, crie um novo monitor.",
     "fields": {
       "match": "Correspondência",
       "name": "Nome",
@@ -154,9 +188,7 @@
       "saving": "Salvando…",
       "create": "Criar monitor",
       "test": "Testar em um dispositivo",
-      "deploy": "Implantar em…",
-      "delete": "Excluir",
-      "backToMonitors": "Voltar para monitores"
+      "delete": "Excluir"
     },
     "errors": {
       "load": "Falha ao carregar o monitor",
@@ -173,7 +205,7 @@
     "deleted": "Monitor excluído",
     "detached": "Monitor desanexado",
     "loading": "Carregando monitor…",
-    "noAttachments": "Ainda não implantado em nenhuma política.",
+    "noAttachments": "Ainda não anexado a nenhuma política de configuração.",
     "testResult": {
       "triggered": "Condição atendida em {{device}}",
       "notTriggered": "Condição não atendida em {{device}}"
@@ -208,7 +240,8 @@
       "sitesFailed": "Não foi possível carregar os locais.",
       "manage": "Gerenciar entrega",
       "draft": "A prévia usa os valores atuais do editor.",
-      "skipped": "Ignorado {{id}}: {{reason}}",
+      "skipped": "Ignorado {{name}}: {{reason}}",
+      "skippedUnknown": "Um canal que não está nesta lista foi ignorado: {{reason}}",
       "skipReasons": {
         "disabled": "desativado",
         "unavailable": "indisponível"
@@ -257,7 +290,9 @@
       "scriptsFailed": "Não foi possível carregar os scripts.",
       "softwareFailed": "Não foi possível carregar os títulos de software.",
       "aiAgentsFailed": "Não foi possível carregar os agentes de IA.",
-      "truncated": "Somente as primeiras {{shown}} entradas são listadas."
+      "testDevicesFailed": "Não foi possível carregar os dispositivos.",
+      "truncated": "Somente as primeiras {{shown}} entradas são listadas.",
+      "unknownPolicy": "Política de escalonamento desconhecida ({{id}})"
     }
   },
   "kinds": {
@@ -293,6 +328,9 @@
     "level": "Nível",
     "sourcePattern": "A origem corresponde a",
     "messagePattern": "A mensagem corresponde a",
+    "eventIds": "IDs de evento do Windows",
+    "eventIdsHint": "Opcional. Separados por vírgulas, por exemplo 4625, 4740. Somente eventos do Windows com esses IDs são contados; deixe vazio para contar todos os eventos.",
+    "eventIdsInvalid": "Insira números inteiros de 0 a 65535, separados por vírgulas.",
     "countThreshold": "Ocorrências",
     "windowMinutes": "Dentro de (minutos)",
     "serviceName": "Nome do serviço",
@@ -319,6 +357,7 @@
     "intervalMinutes": "Executar a cada (minutos)",
     "timeoutSeconds": "Tempo limite (segundos)",
     "breachOnNonZeroExit": "Violação quando o código de saída não é zero",
+    "scriptDurationHint": "Opcional. Só alerta quando o script continua falhando por esse tempo, da primeira à última execução com falha. Uma duração menor que o intervalo de execução equivale a duas falhas seguidas.",
     "checkType": "Tipo de verificação",
     "target": "Destino",
     "port": "Porta",
@@ -404,33 +443,61 @@
     "dns_check": "Verificação DNS"
   },
   "deploy": {
-    "title": "Implantar monitor",
-    "monitor": "Monitor a implantar",
+    "title": "Anexar a uma política de configuração",
+    "monitor": "Monitor a anexar",
+    "monitorCount_one": "Será anexado {{formatted}} monitor",
+    "monitorCount_other": "Serão anexados {{formatted}} monitores",
     "selectMonitor": "Selecione um monitor",
     "noMonitorsForPartnerGroup": "Nenhum monitor pode vigiar este grupo. Um grupo de todo o parceiro aceita apenas monitores de todo o parceiro, e não há nenhum.",
     "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
-    "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: implantá-los exige acesso total ao parceiro.",
+    "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: anexá-los exige acesso total ao parceiro.",
+    "partnerWidePoliciesRefused": "Você não pode alterar políticas de configuração para todas as organizações, portanto nenhuma pode ser escolhida ou criada aqui.",
+    "noPolicyFits": "Nenhuma política de configuração pode receber isto. Crie uma abaixo.",
     "existingPolicy": "Anexar a uma política de configuração existente",
-    "newPolicy": "Criar uma política para",
+    "newPolicy": "Criar uma política de configuração para",
     "levels": {
       "organization": "esta organização",
       "site": "um site",
       "device_group": "um grupo de dispositivos"
     },
     "selectPolicy": "Política de configuração",
-    "attachToPolicy": "Anexar a uma política…",
+    "attachToPolicy": "Anexar a uma política de configuração…",
     "selectTarget": "Destino",
-    "noOrgSelected": "Selecione uma organização para implantar.",
-    "policyName": "Nome da política",
+    "noOrgSelected": "Selecione primeiro uma organização.",
+    "unknownOrganization": "Organização desconhecida",
+    "policyName": "Nome da política de configuração",
+    "defaultName": "Monitores – {{target}}",
     "attach": "Anexar",
     "attached": "Monitor anexado",
+    "attachedCount_one": "{{formatted}} monitor anexado a “{{policy}}”",
+    "attachedCount_other": "{{formatted}} monitores anexados a “{{policy}}”",
+    "progress": "Monitores concluídos: {{done}} de {{total}}",
+    "stopping": "Parando…",
+    "report": {
+      "some": "{{attached}} de {{total}} monitores anexados a “{{policy}}”",
+      "none": "Nenhum monitor foi anexado.",
+      "created": "A política de configuração “{{policy}}” foi criada.",
+      "monitorGone": "O monitor não existe mais.",
+      "policyGone": "A política de configuração não existe mais. Escolha outra.",
+      "noAnswer": "O servidor não respondeu. O monitor pode ter sido anexado mesmo assim.",
+      "noAnswerNew": "O servidor não respondeu. A política de configuração pode existir mesmo assim: procure-a entre as existentes antes de criar outra.",
+      "notSent": "Não enviados: {{names}}",
+      "before": "Já anexados antes: {{names}}"
+    },
     "cancel": "Cancelar",
     "detachConfirm": "Desanexar de {{policy}}?",
+    "detach": "Desanexar",
+    "detachFrom": "Desanexar de {{policy}}",
+    "detachMessage": "O monitor “{{name}}” deixa de vigiar os dispositivos que o recebem de “{{policy}}”: os alertas dele param ali, a menos que outra política de configuração ainda o anexe.",
     "errors": {
       "loadGroups": "Não foi possível carregar os grupos de dispositivos.",
+      "loadSites": "Não foi possível carregar os locais.",
       "attach": "Falha ao anexar o monitor",
       "detach": "Falha ao desanexar o monitor",
       "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra.",
+      "notAttachable": "Este monitor não pode ser anexado a essa política de configuração. Uma política para todas as organizações aceita apenas monitores para todas as organizações, e a de uma organização não aceita monitores de outra.",
+      "notAttachableShort": "Esta política de configuração não os aceita porque pertence a outra organização ou a todas",
+      "mixedOwners": "Estes monitores pertencem a organizações diferentes, e uma única política de configuração não comporta todos. Anexe separadamente os monitores de cada organização.",
       "loadMonitors": "Não foi possível carregar os monitores.",
       "loadPolicies": "Não foi possível carregar as políticas de configuração."
     },
@@ -471,6 +538,12 @@
       "owner": "Responsável",
       "active": "Ativo"
     },
+    "targets": {
+      "all": "Todos os dispositivos",
+      "org": "Organização",
+      "group": "Grupo de dispositivos",
+      "device": "Dispositivo"
+    },
     "convert": "Converter em monitor",
     "converted": "Convertida",
     "notConvertible": "As condições desta regra não podem ser expressas como um único monitor.",
@@ -510,6 +583,7 @@
       "source": "Política de origem"
     },
     "empty": "Nenhum dispositivo é coberto por este monitor ainda.",
+    "openPolicy": "Abrir política",
     "errors": {
       "fetch": "Falha ao carregar os dispositivos"
     }
@@ -543,8 +617,13 @@
       "title": "Ainda sem atividade",
       "body": "Este monitor ainda não avaliou nenhum dispositivo."
     },
+    "loadFailed": "Não foi possível carregar a atividade deste monitor.",
     "episodes": {
       "title": "Episódios",
+      "empty": "Ainda não há episódios neste dispositivo.",
+      "loadFailed": "Não foi possível carregar os episódios deste dispositivo.",
+      "openAlert": "Abrir o alerta",
+      "noAlert": "Nenhum alerta",
       "endReason": {
         "recovered": "Recuperado",
         "monitorDetached": "Monitor desanexado"
@@ -562,12 +641,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regra legada",
       "rowsCount_other": "{{count}} regras legadas",
-      "policiesCount_one": "{{count}} política",
-      "policiesCount_other": "{{count}} políticas",
+      "policiesCount_one": "{{count}} política de configuração",
+      "policiesCount_other": "{{count}} políticas de configuração",
       "text": "{{rows}} em {{policies}} ainda não foram convertidas em monitores.",
       "review": "Revisar",
       "convertEverything": "Converter tudo…",
-      "confirmTitle": "Converter todas as regras legadas, monitoramentos e automações acionadas por alerta em todas as suas políticas?",
+      "confirmTitle": "Converter todas as regras legadas, monitoramentos e automações acionadas por alerta em todas as suas políticas de configuração?",
       "confirmBody": "{{rows}} em {{policies}} de todo o parceiro. Linhas convertidas são aposentadas no lugar. As demais ficam agora para revisão ou aposentadoria manual; uma versão futura converte as restantes e aposenta as não convertíveis.",
       "confirmRun": "Converter tudo",
       "convertedAll": "{{rows}} convertidas em {{policies}}; {{unconvertible}} não puderam ser convertidas.",
@@ -579,7 +658,7 @@
       "title": "Políticas com regras legadas",
       "loading": "Carregando políticas…",
       "empty": "Nenhuma política tem regras de alerta embutidas, monitoramentos ou automações acionadas por alerta.",
-      "error": "Não foi possível carregar as políticas com regras legadas. Atualize para tentar novamente."
+      "error": "Não foi possível carregar as políticas com regras legadas."
     },
     "title": "Precisa de conversão",
     "description": "Regras de alerta embutidas, monitoramentos de serviços/processos e automações acionadas por alerta desta política ainda não foram convertidos em monitores. A conversão aposenta a linha de origem no lugar; nada é excluído.",
@@ -639,6 +718,7 @@
       "undo": "Desfazer",
       "more": "Carregar mais",
       "empty": "Nenhum histórico de conversão.",
+      "loadFailed": "Não foi possível carregar o histórico de conversão.",
       "system": "Sistema",
       "unknownUser": "Usuário desconhecido",
       "reverted": "Revertido",
@@ -820,7 +900,7 @@
       "failing": "A coleta está falhando",
       "noAgent": "Nenhum agente consegue alcançá-la",
       "noTemplate": "Sem modelo SNMP",
-      "assetMoved": "O dispositivo foi movido",
+      "assetMoved": "A impressora foi movida",
       "neverPolled": "Ainda não coletada"
     },
     "supply": {
@@ -829,6 +909,7 @@
       "spaceLeft": "{{percent}} % de espaço livre",
       "level": "{{label}}: restam {{percent}} %"
     },
+    "asOf": "Em {{date}}",
     "flags": {
       "lowToner": "Toner baixo",
       "noToner": "Sem toner"
@@ -839,7 +920,8 @@
       "days_many": "~{{count}} de dias",
       "capped": "Mais de 180 dias",
       "basis": "De {{from}} % para {{to}} % em {{days}} dias",
-      "learning": "Precisa de pelo menos 7 dias de leituras"
+      "learning": "Precisa de pelo menos 7 dias de leituras",
+      "historyTooLong": "O histórico de suprimentos é longo demais para ser lido"
     },
     "actions": {
       "setUp": "Configurar monitoramento",
@@ -849,15 +931,21 @@
     "empty": {
       "noPrinters": "Nenhuma impressora encontrada ainda",
       "noPrintersHint": "Execute uma descoberta de rede para encontrar impressoras",
-      "noMatch": "Nenhuma impressora corresponde a estes filtros"
+      "noMatch": "Nenhuma impressora corresponde a estes filtros",
+      "runsOutUnknown": "Não se sabe quais impressoras ficam sem suprimento em 14 dias"
     },
-    "truncated": "Mostrando as primeiras {{count}} impressoras. Escolha uma organização para ver o restante.",
+    "truncated": "Mostrando as primeiras {{count}} impressoras, e os números acima contam apenas estas.",
+    "narrow": {
+      "orgOrSite": "Escolha uma organização ou um local para ver tudo.",
+      "site": "Escolha um local para ver tudo."
+    },
     "error": "Não foi possível carregar as impressoras",
     "errors": {
       "forbidden": "Você não tem acesso às impressoras neste escopo."
     },
     "export": {
-      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante."
+      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante.",
+      "noEstimates": "Esta exportação não traz estimativas de término: o histórico de suprimentos é longo demais para ser lido."
     },
     "usage": {
       "period": {
@@ -894,13 +982,17 @@
       },
       "coverage": "{{covered}} de {{days}} dias",
       "partial": "Leituras a partir de {{date}}",
+      "withoutReadings_one": "{{count}} impressora não tem leituras neste período e não está na lista.",
+      "withoutReadings_other": "{{count}} impressoras não têm leituras neste período e não estão na lista.",
+      "withoutReadings_many": "{{count}} de impressoras não têm leituras neste período e não estão na lista.",
       "break": {
         "reset": "Contador zerado em {{date}}",
         "implausibleJump": "Salto do contador em {{date}}, não contabilizado"
       },
       "empty": "Nenhuma leitura neste período",
-      "truncated": "Mostrando parte deste relatório. Escolha uma organização para ver o restante.",
-      "error": "Não foi possível carregar o relatório de uso"
+      "truncated": "Mostrando parte deste relatório.",
+      "error": "Não foi possível carregar o relatório de uso",
+      "tooLarge": "Este relatório é grande demais. Escolha um período mais curto (no máximo 366 dias) ou limite-o a uma organização ou a um local."
     },
     "csv": {
       "organization": "Organização",
@@ -923,6 +1015,7 @@
       "partial": "Período parcial",
       "replaced": "Suprimentos substituídos",
       "notes": "Observações do contador"
-    }
+    },
+    "estimatesMissing": "O histórico de suprimentos é longo demais para ser lido, por isso nenhuma estimativa de término é exibida. Os suprimentos baixos são contados apenas pelo nível."
   }
 }

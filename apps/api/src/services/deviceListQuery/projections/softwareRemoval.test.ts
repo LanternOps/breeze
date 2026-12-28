@@ -52,8 +52,8 @@ describe('softwareRemoval lateral', () => {
   });
 
   it('empty value is all null', () => {
-    expect(softwareRemovalProjection.empty).toEqual({ status: null, runId: null, reason: null, completedAt: null, automatic: null });
-    expect(Object.keys(softwareRemovalProjection.select).sort()).toEqual(['automatic', 'completedAt', 'reason', 'runId', 'status']);
+    expect(softwareRemovalProjection.empty).toEqual({ status: null, runId: null, reason: null, completedAt: null, automatic: null, automaticUntil: null });
+    expect(Object.keys(softwareRemovalProjection.select).sort()).toEqual(['automatic', 'automaticUntil', 'completedAt', 'reason', 'runId', 'status']);
   });
 });
 
@@ -66,6 +66,7 @@ describe('softwareRemoval filter', () => {
   it('the automatic field takes its own states only', () => {
     expect(render(automaticField.compile('in', ['queued', 'failed'], args)).sql).toContain('"device_commands"');
     expect(render(automaticField.compile('isNotNull', undefined, args)).sql).toContain('IS NOT NULL');
+    expect(() => automaticField.compile('equals', 'waiting', args)).not.toThrow();
     expect(() => automaticField.compile('equals', 'removed', args)).toThrow(FilterValueError);
     expect(() => automaticField.compile('contains', 'queued', args)).toThrow(FilterValueError);
   });

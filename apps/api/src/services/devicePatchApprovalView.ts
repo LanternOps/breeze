@@ -44,6 +44,7 @@ function approvedState(reason: ApprovalReason): DevicePatchApprovalState {
 function ineligibleState(entry: PatchIneligibleEntry): DevicePatchApprovalState | null {
   switch (entry.reason) {
     case 'held_by_deferral':
+    case 'deferred_by_decision':
       return 'deferred';
     case 'awaiting_manual_approval':
     case 'no_ring_resolved':

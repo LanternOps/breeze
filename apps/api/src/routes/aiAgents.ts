@@ -37,7 +37,7 @@ import {
 } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { selectRunIntentsForCaller } from '../services/aiAgents/runIntentsForCaller';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   actionIntents, aiAgentGraduation, aiAgentRuns, aiAgents, aiToolExecutions, devices, organizations,
   reportRuns, reports, sites, ticketDrafts, users, wispGrants, type AiAgentRow,
@@ -45,6 +45,7 @@ import {
 import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireInteractiveSession, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import { policyDecideEnabled, wispEvidenceEnabled } from '../config/env';
 import { runSiteScopeCondition } from '../services/aiAgentRunSiteScope';
+import { loadRunTriggerRecords, loadSuggestedCategoryName } from './aiAgentsRecordNames';
 import {
   canManagePartnerWidePolicies,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
@@ -1297,6 +1298,7 @@ function mapRunListItem(row: {
   deviceId: string | null;
   status: AiAgentRunListItemDto['status'];
   triggerKind: AiAgentRunListItemDto['triggerKind'];
+  triggerRecord?: AiAgentRunListItemDto['triggerRecord'];
   profile: AiAgentRunListItemDto['profile'];
   runVerdict: string | null;
   // Counted BY POSTGRES (`findingsToReviewSql`), not derived from an outcome
@@ -1304,6 +1306,7 @@ function mapRunListItem(row: {
   findingsToReview: number | null;
   summary: string | null;
   queuedAt: Date;
+  startedAt: Date | null;
   finishedAt: Date | null;
   costCents: number;
 }): AiAgentRunListItemDto {
@@ -1317,6 +1320,7 @@ function mapRunListItem(row: {
     deviceId: row.deviceId,
     status: row.status,
     triggerKind: row.triggerKind,
+    triggerRecord: row.triggerRecord ?? null,
     // Phase 2 wave P2-2, Task A7 — the web list badges sweep/verdict rows off
     // this; `triggerKind: 'schedule'` alone cannot identify a sweep.
     profile: row.profile,
@@ -1333,6 +1337,7 @@ function mapRunListItem(row: {
     // never selected.
     summaryExcerpt: summaryExcerpt(row.summary),
     queuedAt: row.queuedAt.toISOString(),
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
     costCents: row.costCents,
   };
@@ -1357,10 +1362,14 @@ aiAgentsRoutes.get(
     agentId: z.string().guid().optional(),
     status: z.enum(AI_AGENT_RUN_STATUSES).optional(),
     orgId: z.string().guid().optional(),
+    // Comma list: these runs only, as they are now. Lets the list page read
+    // the rows it shows again. Every access condition below still applies.
+    ids: z.string().transform((value) => value.split(',')).pipe(z.array(z.string().guid()).min(1).max(50)).optional(),
   })),
   async (c) => {
     const auth = c.get('auth');
-    const { cursor: cursorToken, limit, agentId, status, orgId } = c.req.valid('query');
+    const { cursor: cursorToken, agentId, status, orgId, ids } = c.req.valid('query');
+    const limit = ids ? ids.length : c.req.valid('query').limit;
 
     const cursor = decodeRunsCursor(cursorToken);
     if (cursorToken && !cursor) {
@@ -1384,6 +1393,7 @@ aiAgentsRoutes.get(
     if (agentId) conditions.push(eq(aiAgentRuns.agentId, agentId));
     if (status) conditions.push(eq(aiAgentRuns.status, status));
     if (orgId) conditions.push(eq(aiAgentRuns.orgId, orgId));
+    if (ids) conditions.push(inArray(aiAgentRuns.id, ids));
     if (cursor) conditions.push(buildRunsKeysetPredicate(cursor));
 
     // Peek one extra row past `limit` to detect "is there a next page" —
@@ -1402,6 +1412,9 @@ aiAgentsRoutes.get(
         deviceId: aiAgentRuns.deviceId,
         status: aiAgentRuns.status,
         triggerKind: aiAgentRuns.triggerKind,
+        // Not on the DTO: they only look up `triggerRecord` below.
+        alertId: aiAgentRuns.alertId,
+        ticketId: aiAgentRuns.ticketId,
         profile: aiAgentRuns.profile,
         // Pulled straight out of the outcome jsonb by key rather than
         // selecting the whole column — this is a list endpoint, and the
@@ -1427,6 +1440,7 @@ aiAgentsRoutes.get(
         // AiAgentRunsCursor.q docstring for why `queuedAt.toISOString()`
         // (millisecond-truncating) must never be what seeds the cursor.
         queuedAtRaw: sql<string>`to_char(${aiAgentRuns.queuedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        startedAt: aiAgentRuns.startedAt,
         finishedAt: aiAgentRuns.finishedAt,
         costCents: aiAgentRuns.costCents,
       })
@@ -1457,7 +1471,13 @@ aiAgentsRoutes.get(
       if (last) nextCursor = encodeRunsCursor(runsCursorFromRow(last));
     }
 
-    return c.json({ data: pageRows.map(mapRunListItem), nextCursor });
+    const records = await loadRunTriggerRecords(
+      auth, c.get('permissions') as UserPermissions | undefined, pageRows,
+    );
+    return c.json({
+      data: pageRows.map((row) => mapRunListItem({ ...row, triggerRecord: records.get(row.id) ?? null })),
+      nextCursor,
+    });
   },
 );
 
@@ -1506,6 +1526,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       orgId: aiAgentRuns.orgId,
       deviceId: aiAgentRuns.deviceId,
       alertId: aiAgentRuns.alertId,
+      ticketId: aiAgentRuns.ticketId,
       anomalyIncidentId: aiAgentRuns.anomalyIncidentId,
       sessionId: aiAgentRuns.sessionId,
       triggerKind: aiAgentRuns.triggerKind,
@@ -1922,9 +1943,18 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     isAnalysisRun ? { chainRows, siteName: siteRow?.name ?? null } : null,
     deviceDisplayNames,
   );
+  const permissions = c.get('permissions') as UserPermissions | undefined;
+  const triggerRecord = (await loadRunTriggerRecords(auth, permissions, [run])).get(run.id) ?? null;
+  const categoryName = await loadSuggestedCategoryName(
+    auth, permissions, run, detail.ticketProposal?.fields?.categoryId?.value,
+  );
   return c.json({
     data: {
       ...detail,
+      ...(categoryName && detail.ticketProposal
+        ? { ticketProposal: { ...detail.ticketProposal, categoryName } }
+        : {}),
+      triggerRecord,
       progress,
     },
   });
@@ -2271,6 +2301,7 @@ aiAgentsRoutes.get(
         findingsToReview: findingsToReviewSql(aiAgentRuns.outcome),
         summary: aiAgentRuns.summary,
         queuedAt: aiAgentRuns.queuedAt,
+        startedAt: aiAgentRuns.startedAt,
         finishedAt: aiAgentRuns.finishedAt,
         costCents: aiAgentRuns.costCents,
       })
@@ -2585,10 +2616,9 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
 
       // Pre-check the two partial unique indexes on (partner_id, kind) and
       // (org_id, kind) WHERE disabled_at IS NULL — a live agent of this kind
-      // may well have been created while this one was disabled. Letting the
-      // UPDATE trip 23505 is not an option: the whole request runs inside one
-      // withDbAccessContext transaction, so an in-statement error poisons it
-      // and the COMMIT 500s (the same reason `createAgent` pre-checks).
+      // may well have been created while this one was disabled. One created
+      // between this read and the UPDATE trips the index, in a savepoint so
+      // mapError can answer it.
       const [conflict] = await db
         .select({ id: aiAgents.id })
         .from(aiAgents)
@@ -2602,7 +2632,7 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
         .limit(1);
       if (conflict) throw new AgentKindConflictError(existing.kind);
 
-      const [updated] = await db
+      const [updated] = await withDbTransaction(() => db
         .update(aiAgents)
         .set({
           disabledAt: null,
@@ -2611,7 +2641,7 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
           updatedAt: new Date(),
         })
         .where(and(eq(aiAgents.id, id), isNotNull(aiAgents.disabledAt)))
-        .returning();
+        .returning());
       if (!updated) throw new AgentAccessDeniedError('Agent not found');
       return updated;
     });

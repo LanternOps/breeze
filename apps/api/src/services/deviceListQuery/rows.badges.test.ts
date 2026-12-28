@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { toAgentSummary, toManualSummary } from './rows';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { agentRowColumns, toAgentSummary, toManualSummary } from './rows';
 
 // The row badges of the device list (#13863): the fields the old list drew its
 // badges from, carried on agent rows of `POST /devices/query`.
@@ -80,5 +81,16 @@ describe('row badge fields on agent rows (#13863)', () => {
     const manual = toManualSummary({ id: '00000000-0000-4000-8000-000000000003', org_id: 'o', name: 'n' }, new Set());
     expect(manual).not.toHaveProperty('updateOfferWithheldReason');
     expect(manual).not.toHaveProperty('reliabilityProvisional');
+  });
+});
+
+describe('the maintenance lease on agent rows', () => {
+  it('is selected with every agent row and carried as an ISO string, null without a lease', () => {
+    expect(new PgDialect().sqlToQuery(agentRowColumns(new Set())).sql).toContain('"devices"."maintenance_until" AS maintenance_until');
+    // `timestamptz` comes back as text with its offset.
+    expect(toAgentSummary({ ...base, maintenance_until: '2026-12-24 10:00:00+00' }, new Set()).maintenanceUntil).toBe('2026-12-24T10:00:00.000Z');
+    // The class union carries rows as JSON.
+    expect(toAgentSummary({ ...base, maintenance_until: '2026-12-24T10:00:00.5+00:00' }, new Set()).maintenanceUntil).toBe('2026-12-24T10:00:00.500Z');
+    expect(toAgentSummary(base, new Set()).maintenanceUntil).toBeNull();
   });
 });

@@ -35,6 +35,10 @@ export * from './fixMemory';
 // target was removed. Leaf module, no imports.
 export * from './approvalDecideRefusals';
 
+// The refusal codes of a change that hands devices to another configuration
+// policy. Leaf module, no imports.
+export * from './policyHandoverRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 
@@ -54,6 +58,10 @@ export * from './aiBudgetDefaults';
 // AI chat session lifetime (#11430): the API's expiry rule and the web's resume
 // check both import it. Leaf module, no imports.
 export * from './aiSessionLimits';
+
+// Limits on the start, end and length of a time entry, for the API, the
+// validators and the web form. Leaf module, no imports.
+export * from './timeEntryLimits';
 
 // OS Types
 export const OS_TYPES = ['windows', 'macos', 'linux'] as const;
@@ -241,3 +249,6 @@ export * from './softwarePolicy';
 
 // Multi-select bulk action caps (#7947)
 export * from './bulkActionCaps';
+
+// Line limit of the audit export, shared by the API and the Audit Trail page.
+export * from './auditExport';

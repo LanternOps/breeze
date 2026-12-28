@@ -14,8 +14,13 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import { DeviceListView, type DeviceMatchingHandler } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { HeldPatchesNote } from './HeldPatchesNote';
+import { MissingPatchSection, useMissingPatch } from './MissingPatchSection';
 import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
 import { queuePatchInstall, queuePatchScan, type PatchInstallOutcome } from './patchBulkRequests';
 import {
@@ -25,11 +30,12 @@ import {
   adoptStatusLink,
   complianceQuickFilters,
   hasInstallablePatches,
+  missingPatchFilter,
   patchComplianceColumns,
   patchFilterFields,
   patchInclude,
 } from './patchDeviceList';
-import { COMPLIANCE_LIST_HASH_PREFIX } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS } from './patchesHash';
 import { usePatchComplianceExport } from './usePatchComplianceExport';
 
 export interface PatchComplianceDeviceListProps {
@@ -37,6 +43,8 @@ export interface PatchComplianceDeviceListProps {
   ringId?: string | null;
   /** Opens a patch job's per-device results. */
   onOpenJob?(jobId: string): void;
+  /** Patches chosen with Deploy on the Patches tab; the install confirmation repeats them. */
+  chosenPatchTitles?: string[];
 }
 
 /** Ticked rows waiting for the user's confirmation. */
@@ -44,6 +52,10 @@ interface PendingAction {
   id: DevicePageBulkActionId;
   deviceIds: string[];
   orgNames: string[];
+  /** Every ticked row, also those the action does not take. */
+  ticked: number;
+  /** Why rows are left out, one entry per reason. */
+  leftOut: Array<{ reason: string; count: number }>;
 }
 
 const LIST_TEST_ID = 'patch-compliance-list';
@@ -54,9 +66,10 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
  * `patch` projection of the selected update ring, with Scan and Install as page
  * actions. Both run on ticked rows (confirmed here) and on "all matching"
  * (resolved and confirmed by the list). The summary strip and the compliance
- * report export keep their own endpoints.
+ * report export keep their own endpoints. `#compliance&patch=<id>` narrows the
+ * list to the devices missing that patch.
  */
-export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchComplianceDeviceListProps) {
+export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles = [] }: PatchComplianceDeviceListProps) {
   const { t } = useTranslation('patches');
   const { t: tDevices } = useTranslation('devices');
   const stableT = useStableT(t);
@@ -73,7 +86,10 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
   // list then starts over from the URL).
   const [linkKey, setLinkKey] = useState(0);
   useIsomorphicLayoutEffect(() => {
+    const page = window.location.pathname;
     const adopt = () => {
+      // Back or Forward to another page: its address, and a `status` of its own.
+      if (window.location.pathname !== page) return false;
       const next = adoptStatusLink(window.location.hash);
       if (next === null) return false;
       replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
@@ -84,19 +100,44 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // In the capture phase: before the list reads a hash whose status is not its filter yet.
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
+
+  // --- One patch: the list holds only the devices missing it.
+  const missing = useMissingPatch();
+  const { patchId: missingPatchId, title: missingPatchTitle, remove: removeMissingPatch } = missing;
+  const listRef = useRef<HTMLDivElement>(null);
+  const showAllDevices = useCallback(() => {
+    removeMissingPatch();
+    // The button pressed goes away with the filter.
+    listRef.current?.focus();
+  }, [removeMissingPatch]);
+  const preset = useMemo(
+    () => missingPatchId
+      ? {
+          filter: missingPatchFilter(missingPatchId),
+          label: missingPatchTitle
+            ? t('missingPatch.chip', { patch: missingPatchTitle })
+            : t('missingPatch.chipUnnamed'),
+          openInDevicesFilter: null,
+          onRemove: showAllDevices,
+        }
+      : undefined,
+    [missingPatchId, missingPatchTitle, showAllDevices, t],
+  );
+  const orgName = currentOrgId ? organizations.find((org) => org.id === currentOrgId)?.name ?? null : null;
 
   // --- Summary strip: totals over every device in scope, not the loaded page.
   const [summary, setSummary] = useState<ComplianceSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
-  const [summaryError, setSummaryError] = useState<string>();
+  // It stays while the totals are read again, so that its Retry keeps focus.
+  const [summaryFailure, setSummaryFailure] = useState<LoadError | null>(null);
   const summarySeq = useRef(0);
   const loadSummary = useCallback(async () => {
     const seq = ++summarySeq.current;
     setSummaryLoading(true);
-    setSummaryError(undefined);
     try {
       // The endpoint's own device rows are not used: one is the fewest it sends.
       const params = new URLSearchParams({ limit: '1' });
@@ -107,23 +148,23 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
         void navigateTo('/login', { replace: true });
         return;
       }
-      if (!response.ok) throw new Error(`patch compliance summary failed: ${response.status}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = (await response.json())?.data;
       if (seq !== summarySeq.current) return;
       // An answer without the total must not read as an empty fleet.
       if (typeof data?.totalDevices !== 'number') throw new Error('patch compliance summary has no data');
       setSummary(parseComplianceSummary(data));
+      setSummaryFailure(null);
     } catch (err) {
       if (seq !== summarySeq.current) return;
-      console.error('[patches] the compliance summary failed to load', err);
       // Counts of another ring or organization must not stay beside this list.
       setSummary(null);
-      setSummaryError(stableT('patchComplianceView.errors.fetchData'));
+      setSummaryFailure(loadErrorFromThrown(err));
     } finally {
       if (seq === summarySeq.current) setSummaryLoading(false);
     }
     // currentOrgId: fetchWithAuth adds the switcher's organization to the request.
-  }, [ringId, currentOrgId, stableT]);
+  }, [ringId, currentOrgId]);
   useEffect(() => {
     void loadSummary();
   }, [loadSummary]);
@@ -157,7 +198,9 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
   useIsomorphicLayoutEffect(() => {
     setPending(null);
     return () => { actionScope.current += 1; };
-  }, [currentOrgId, ringId]);
+  }, [currentOrgId, ringId, missing.key]);
+  // Nor devices chosen under another filter of the list.
+  useListSetChange(() => setPending(null), { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
   useEffect(() => setInstall(null), [currentOrgId]);
 
   // One request at a time: the rows stay ticked until it answers, and a second
@@ -222,7 +265,18 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
       run: async (targets) => {
         const rows = rowsOf(targets, appliesTo);
         if (rows.length === 0) return;
-        setPending({ id, deviceIds: rows.map((row) => row.id), orgNames: [...new Set(rows.map((row) => row.orgName))] });
+        const leftOut = new Map<string, number>();
+        for (const row of rowsOf(targets, () => true)) {
+          const verdict = appliesTo(row);
+          if (verdict !== true) leftOut.set(verdict.reason, (leftOut.get(verdict.reason) ?? 0) + 1);
+        }
+        setPending({
+          id,
+          deviceIds: rows.map((row) => row.id),
+          orgNames: [...new Set(rows.map((row) => row.orgName))],
+          ticked: targets.mode === 'ids' ? targets.ids.length : rows.length,
+          leftOut: [...leftOut].map(([reason, count]) => ({ reason, count })),
+        });
       },
     });
     return [
@@ -249,11 +303,35 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
   const include = useMemo(() => patchInclude(ringId), [ringId]);
   const columns = useMemo(() => patchComplianceColumns(t), [t]);
   const filterFields = useMemo(() => patchFilterFields(t), [t]);
-  const quickFilters = useMemo(() => complianceQuickFilters(t, summary?.counts ?? null), [t, summary]);
+  // The totals are of every device in scope, so they are not the counts of a list narrowed to one patch.
+  const quickFilters = useMemo(
+    () => complianceQuickFilters(t, missingPatchId ? null : summary?.counts ?? null),
+    [t, summary, missingPatchId],
+  );
 
   const pendingLabel = pending?.id === 'patch-scan'
     ? t('patchComplianceView.confirm.scanAction')
     : t('patchComplianceView.confirm.installAction');
+
+  // Both confirmations of an install repeat the patches chosen with Deploy.
+  const chosenNote = (action: string) =>
+    action === 'patch-install' && chosenPatchTitles.length > 0 ? (
+      <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
+        <p className="break-words">{t('patchComplianceView.confirm.chosen', { patches: chosenPatchTitles.join(', ') })}</p>
+        <p>{t('patchesPage.installChoice.installsAllApproved')}</p>
+      </div>
+    ) : null;
+
+  // The list confirms "all matching" itself and does not say here which devices
+  // it resolved, so held versions cannot be named there.
+  const matchingNote = (action: string) => (
+    <>
+      {chosenNote(action)}
+      {action === 'patch-install' && (
+        <p data-testid="patch-install-held-matching" className="mt-3 text-sm text-muted-foreground">{t('patchComplianceView.held.matching')}</p>
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-4">
@@ -265,13 +343,28 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
         onExport={() => void handleExport()}
         onRefresh={refresh}
       />
-      {[summaryError, exportError].filter(Boolean).map((message) => (
-        <div key={message} role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {message}
+      <StateRegion label={t('patchesPage.tabs.compliance')}>
+        {summaryFailure?.kind === 'forbidden' ? (
+          <p role="alert" className="text-sm text-muted-foreground" data-testid="patch-compliance-summary-denied">
+            {t('patchComplianceView.errors.summary')} {t('common:shared.accessDenied.message')}
+          </p>
+        ) : summaryFailure ? (
+          <ReadFailed
+            variant="warning"
+            message={t('patchComplianceView.errors.summary')}
+            onRetry={loadSummary}
+            retrying={summaryLoading}
+            testId="patch-compliance-summary-failed"
+          />
+        ) : null}
+      </StateRegion>
+      {exportError && (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
+          {exportError}
         </div>
-      ))}
+      )}
       {exportSuccess && (
-        <div role="status" className="rounded-md border border-green-500/40 bg-green-500/10 px-4 py-2 text-sm text-green-700">
+        <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-2 text-sm text-success-ink">
           {exportSuccess}
         </div>
       )}
@@ -284,13 +377,17 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
         />
       )}
 
-      {linkKey > 0 && (
+      {missing.active && <MissingPatchSection missing={missing} orgName={orgName} onShowAll={showAllDevices} />}
+
+      <div ref={listRef} tabIndex={-1} className="outline-none" data-testid="patch-compliance-devices">
+      {linkKey > 0 && missing.listed && (
         <DeviceListView
           key={linkKey}
           listId={PATCH_COMPLIANCE_LIST_ID}
           hashPrefix={COMPLIANCE_LIST_HASH_PREFIX}
           label={t('patchesPage.tabs.compliance')}
           context={context}
+          preset={preset}
           include={include}
           defaultSort={PATCH_COMPLIANCE_DEFAULT_SORT}
           extraColumns={columns}
@@ -300,13 +397,21 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
           handlers={{}}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
+          matchingNote={matchingNote}
           onRowsLoaded={handleRowsLoaded}
           refreshKey={listKey}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-          emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('patchComplianceView.empty')}</p>}
+          emptyState={
+            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              {!missingPatchId ? t('patchComplianceView.empty')
+                : orgName ? t('missingPatch.emptyOrg', { org: orgName })
+                  : t('missingPatch.empty')}
+            </p>
+          }
           testId={LIST_TEST_ID}
         />
       )}
+      </div>
 
       {pending && (
         <ConfirmDialog
@@ -333,7 +438,17 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
                   orgNames: pending.orgNames.join(', '),
                 })
           }
-        />
+        >
+          {pending.leftOut.length > 0 && (
+            <div data-testid="patch-install-left-out" className="mt-3 space-y-1 text-sm text-muted-foreground">
+              {pending.leftOut.map(({ reason, count }) => (
+                <p key={reason}>{t('patchComplianceView.confirm.leftOut', { count, ticked: pending.ticked, reason })}</p>
+              ))}
+            </div>
+          )}
+          {pending.id === 'patch-install' && <HeldPatchesNote deviceIds={pending.deviceIds} />}
+          {chosenNote(pending.id)}
+        </ConfirmDialog>
       )}
     </div>
   );

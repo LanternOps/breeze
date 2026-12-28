@@ -42,6 +42,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -270,7 +271,7 @@ describe('change_log', () => {
   it('second page uses keysetBefore on timestamp::text', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([changeRow(1), changeRow(2)]).mockResolvedValueOnce([]);
-    const pager = await changeLogAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await changeLogAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);

@@ -179,13 +179,28 @@ type has one layout.
 | Type | What it is | Skeleton |
 |---|---|---|
 | List | many of one object | `PageHeader` with the primary action on the right; filter bar; table with `SortableTh` headers; paging |
-| Record | one object | header with name, status and actions; `OverflowTabs`; Overview first |
+| Record | one object | `RecordPage` (`components/shared/record/`): a header card with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
 | Editor | create or change one object | form, one Save (settings rule 7) |
 | Overview | a dashboard or report | tiles that click through to the list they count (#6721) |
 
+- **Pages that are tabs of one area** (Alerts, Automations) share one title above
+  the tabs, drawn by the area's tab strip. They open with `TabIntro`, one sentence
+  with the primary action on the right, in place of `PageHeader`.
 - **Lists** sort and page on the server whenever the list can exceed one page.
   Lists people select from (devices, alerts, tickets, patches) use numbered
   pages with a page-size choice and a total. Logs and histories use "load more".
+- **A record page describes its record and draws none of the layout itself.** It
+  gives `RecordPage` a header, tabs and breadcrumbs. A record that keeps its own
+  body (the ticket's panes, the policy's feature rail) passes `body` in place of
+  `tabs` and is marked as a variant. A new `[param]` route goes into
+  `recordRoots.ts`, as a record or with the reason it is not one; the guard
+  `record-pages-use-record-layout` checks it.
+- **What a record page asks the layout for, in place of a workaround:** its old
+  tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
+  (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
+  scope line describes (`describedByScopeLine`), and a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a
   site or an organization is reachable only from the sidebar.
@@ -254,6 +269,7 @@ this table decides the English noun it translates.
 | **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Keep removing** | a blocklist rule's flag (`autoRemove`) that uninstalls the application from every device the list governs whenever it is found, while enforcement is on; the removal dialog's checkbox and the inventory action | auto-remove, auto-uninstall for one application | In the policy editor the same flag is the rule's **Uninstall when found** toggle. **Auto-uninstall** is the policy-level option that covers every rule. **Stop removing** turns the flag off. |
 | **Found again** | a device where a removal cleared the application and the inventory reports it again | Removed, reinstalled | Read from the current inventory, never stored. "Reinstalled" claims a cause Breeze does not know. |
+| **Waiting for a maintenance window** | an automatic uninstall that is queued and that a maintenance window holds until the window ends | Held, Suppressed, plain Queued | Decided on the server by the claim path's own rule. A person's removal never waits for a window. **Remove from devices** on a title (Software Inventory) replaces the waiting uninstall. |
 | **Not reported** | a value that could exist and that the device or service has not sent | N/A, -, Unknown, blank | Drawn by `MissingValue` (`components/shared/states/`): the words in a column with a "Not reported" filter, a dash elsewhere, always the words for screen readers. **Unknown** is a value that arrived and that Breeze cannot read; **None** is a known empty value. |
 | **Not applicable** | a value this kind of object does not have, such as the agent version of a network asset | N/A, Not reported | Always a dash, with the words for screen readers. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
@@ -382,13 +398,13 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
 | 5 | none app-wide | billing shares one bar | ten lists have selection, most with a bar of their own |
-| 6 | `DeviceFilterBar`; device groups | filter bar on Devices and Alerts only; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
+| 6 | `FilterBar` (`components/shared/filter/`); device groups | the device lists and Alerts; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
 | 8 | `ScriptPickerModal` | device record and Devices list | no shared dialog for the other actions; no timing choice |
 | 9 | `runAction` | 499 files, enforced by test | the device record disables queued commands that the list allows |
 | 10 | `useOrgScope` | 19 files | 102 files read the selected organization directly; the Organization column is per-page logic |
 | 11 | nav registry test for settings | | no equivalent test for pages outside settings; no synonyms in the palette |
 | 12 | `useHashState` | 104 files | 24 files use the query string; several core lists keep filters in memory |
-| 13 | `PageHeader`, `OverflowTabs`, `SortableTh` | 12, 10 and 4 files | no record page uses `PageHeader`; 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
+| 13 | `RecordPage`, `PageHeader`, `OverflowTabs`, `SortableTh` | the site record; 12, 10 and 4 files | 18 record pages still draw a layout of their own (the guard's baseline); 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
 | 14 | `Dialog`, `Drawer`, `ConfirmDialog`, `DockShell` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
 | 15 | `EmptyState` | 17 files, none of the core lists | no shared loading or error state; 399 files draw their own spinner |
 
@@ -446,7 +462,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
-   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard
    (waits for the list component), the retired-noun guard, and the local date

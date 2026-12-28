@@ -34,11 +34,17 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { wasBeforeCommand } from './commandPhase';
 import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
+  assertDeviceExecuteAllowedOnHeldTransaction: vi.fn(),
+}));
+vi.mock('./orgTrustSnapshot', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./orgTrustSnapshot')>()),
+  assertDeviceExecuteAllowedOnHeldTransaction: partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction,
 }));
 
 vi.mock('./partnerTrust.commands', async () => {
@@ -970,11 +976,37 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(300);
     const result = await promise;
 
-    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome' });
+    // Closed while no sender held it: no device ever got it.
+    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome', neverSent: true });
+    expect(updateSet).toHaveBeenCalledTimes(1);
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
     }));
+  });
+
+  it('does not say never sent when a sender took the command before the wait closed it', async () => {
+    vi.useFakeTimers();
+    const pending = { id: 'cmd-taken', status: 'pending', type: 'mssql_backup' };
+    const timedOut = { id: 'cmd-taken', status: 'failed', result: { status: 'timeout' } };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending])
+            .mockResolvedValue([timedOut]),
+        }),
+      }),
+    } as any);
+    const returning = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'cmd-taken', status: 'failed' }]);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) }),
+    } as any);
+
+    const promise = waitForCommandResult('cmd-taken', 250, 100);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(await promise).toEqual({ ...timedOut, provenance: 'server_outcome' });
+    expect(returning).toHaveBeenCalledTimes(2);
   });
 
   // #12956 W02: `run_script` waits through `waitForCommandResult`, never through
@@ -1041,6 +1073,37 @@ describe('command queue service', () => {
 
     expect(result.status).toBe('failed');
     expect(result.error).toBe('Device not found');
+  });
+
+  // A route may call a lost answer "not known" only when the command can exist.
+  describe('executeCommand and an error before the command is written', () => {
+    const selecting = (rows: () => Promise<unknown[]>) => ({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockImplementation(rows) }) }),
+    }) as any;
+    const inserting = (rows: () => Promise<unknown[]>) => ({
+      values: vi.fn().mockReturnValue({ returning: vi.fn().mockImplementation(rows) }),
+    }) as any;
+    const thrown = async () => executeCommand('dev-2', 'list_services').then(() => null, (err: unknown) => err);
+    const device = async () => [{ id: 'dev-2', status: 'online' }];
+
+    it('marks one from the check of the device', async () => {
+      vi.mocked(db.select).mockReturnValue(selecting(async () => { throw new Error('busy'); }));
+      expect(wasBeforeCommand(await thrown())).toBe(true);
+    });
+
+    it('marks one from the insert', async () => {
+      vi.mocked(db.select).mockReturnValue(selecting(device));
+      vi.mocked(db.insert).mockReturnValue(inserting(async () => { throw new Error('busy'); }));
+      expect(wasBeforeCommand(await thrown())).toBe(true);
+    });
+
+    it('does not mark one from waiting for the answer', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(selecting(device)).mockReturnValue(selecting(async () => { throw new Error('busy'); }));
+      vi.mocked(db.insert).mockReturnValue(inserting(async () => [{ id: 'cmd-4' }]));
+      const err = await thrown();
+      expect(err).toBeInstanceOf(Error);
+      expect(wasBeforeCommand(err)).toBe(false);
+    });
   });
 
   it('should queue and return a completed result for online devices', async () => {
@@ -1756,6 +1819,19 @@ describe('command queue service', () => {
         expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
       });
 
+      // #15336: an owner that does not answer. "Not reachable" at once would leave the row for a heartbeat after the caller was told no.
+      it('expired on an interactive command is released and polled: the heartbeat may still bring the answer', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'expired' });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+        expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
+        expect(result.status).toBe('completed');
+      });
+
       it('infrastructure_error releases once and does not retry', async () => {
         setupOnlineDeviceMocks();
         vi.mocked(isAgentConnected).mockReturnValue(true);
@@ -1789,6 +1865,22 @@ describe('command queue service', () => {
       expect(sendCommandToAgent).toHaveBeenCalledTimes(2);
       for (const call of vi.mocked(sendCommandToAgent).mock.calls) expect(call[0]).toBe('agent-after-reattach');
       expect(result.status).toBe('completed');
+    });
+
+    it('pushes the payload the claim narrowed, not the one it queued', async () => {
+      vi.useFakeTimers();
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'claimed', id: 'cmd-x', executedAt: new Date(), agentId: 'agent-1', payload: { path: '/narrowed' },
+      });
+      vi.mocked(sendCommandToAgent).mockReturnValueOnce(true);
+
+      const promise = executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+      await vi.advanceTimersByTimeAsync(2000);
+      await promise;
+
+      expect(vi.mocked(sendCommandToAgent).mock.calls[0]![1]).toMatchObject({ payload: { path: '/narrowed' } });
     });
 
     it('skips dispatch entirely when the push claim reports not_claimable', async () => {
@@ -2794,6 +2886,38 @@ describe('created_by FK guard (#3978)', () => {
     })) as any);
     return { wheres };
   }
+
+  // #15416: the script dispatch core holds locks on the device by now.
+  describe('preread facts', () => {
+    const preread = { tenantAccepts: true, orgId: 'org-1', createdBy: HUMAN_ID };
+
+    it('stamps the resolved id and reads neither tenant, users nor trust on another connection', async () => {
+      // No users row: a probe made here would degrade the id to NULL.
+      mockUsersProbe([]);
+      const inserted = captureCommandInsert();
+      tenantReadErrorByDevice.set(DEVICE_ID, new Error('must not be read'));
+      await queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread });
+      tenantReadErrorByDevice.delete(DEVICE_ID);
+      expect(onlyInsert(inserted).createdBy).toBe(HUMAN_ID);
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction)
+        .toHaveBeenCalledWith({ id: DEVICE_ID, orgId: 'org-1' }, 'script', HUMAN_ID);
+    });
+
+    it('still refuses a tenant that is not active', async () => {
+      const inserted = captureCommandInsert();
+      await expect(queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread: { ...preread, tenantAccepts: false } }))
+        .rejects.toMatchObject({ name: 'TenantInactiveCommandRefusedError' });
+      expect(inserted).toHaveLength(0);
+    });
+
+    it('still refuses on partner trust, before the insert', async () => {
+      const inserted = captureCommandInsert();
+      partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction.mockRejectedValueOnce(new Error('trust denied'));
+      await expect(queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread })).rejects.toThrow('trust denied');
+      expect(inserted).toHaveLength(0);
+    });
+  });
 
   it('stamps created_by NULL for an ai_agent id that is not a users row', async () => {
     mockUsersProbe([]); // no matching users row — the agent case

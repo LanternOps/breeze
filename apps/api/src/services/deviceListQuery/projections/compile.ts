@@ -24,7 +24,7 @@
  * - `review`: the group review list an included projection reads, if any.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import type { DeviceListProjectionRequest } from '@breeze/shared';
+import type { DeviceListProjectionRequest, DeviceListQueryInput } from '@breeze/shared';
 import { invalidListQuery } from '../errors';
 import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck, type DeviceListReview } from './index';
@@ -43,7 +43,7 @@ export type CompiledProjectionSortKey = {
 /** One projection's `resolveArgs`, bound to its parsed args. */
 export interface DeviceListArgsResolver {
   name: string;
-  resolve(auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+  resolve(auth: DeviceListAuth, permissions: DeviceListPermissions, scope: DeviceListQueryInput['scope']): Promise<unknown>;
 }
 
 /** Resolved args by projection name; they never come from the request body. */
@@ -133,7 +133,7 @@ export function compileDeviceListProjections(
     if (projection.resolveArgs) {
       compiled.argResolvers.push({
         name: projection.name,
-        resolve: (auth, permissions) => projection.resolveArgs!(parsedArgs.data, auth, permissions),
+        resolve: (auth, permissions, scope) => projection.resolveArgs!(parsedArgs.data, auth, permissions, scope),
       });
     }
     if (projection.review) compiled.review = projection.review(args);

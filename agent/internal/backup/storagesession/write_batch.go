@@ -2,6 +2,7 @@ package storagesession
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -187,6 +188,7 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 		}
 	}
 	batch := []writeRequest{req}
+	own := extra
 	switch req.Method {
 	case http.MethodPut:
 		if req.SHA256 == "" && req.MD5 == "" {
@@ -198,6 +200,12 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 	seen := map[urlCacheKey]bool{self: true}
 	done := make(chan struct{})
 	p.mu.Lock()
+	if req.Method == http.MethodGet && p.batch.pending[self] != nil {
+		// Readers starting together all miss the cache. The first one's batch
+		// covers the others, so they wait for it instead of adding their own.
+		p.mu.Unlock()
+		return p.resolveWithLookahead(ctx, req, own)
+	}
 	for _, r := range extra {
 		if len(batch) >= p.desc.MaxBatch {
 			break
@@ -238,7 +246,24 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 		close(done)
 	}()
 
-	resolved, denied, err := p.resolveBatch(ctx, batch)
+	requests := batch
+	if req.Method == http.MethodGet {
+		if err := p.paceReads(ctx, len(requests)); err != nil {
+			return nil, err
+		}
+	}
+	resolved, denied, err := p.resolveBatch(ctx, requests)
+	// A renewal or a sibling can consume the last few slots. This local
+	// rejection sent no request. Trim only speculative keys, retaining the
+	// original batch above so every pending waiter is released.
+	for len(requests) > 1 && errors.Is(err, ErrSeedObjectsLimit) {
+		n := p.resolveLimit()
+		if n >= len(requests) {
+			break
+		}
+		requests = requests[:n]
+		resolved, denied, err = p.resolveBatch(ctx, requests)
+	}
 	if err != nil {
 		return nil, err
 	}

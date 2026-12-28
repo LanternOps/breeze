@@ -26,6 +26,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/audit"
 	"github.com/breeze-rmm/agent/internal/authstate"
 	"github.com/breeze-rmm/agent/internal/backupipc"
+	"github.com/breeze-rmm/agent/internal/cmdstore"
 	"github.com/breeze-rmm/agent/internal/collectors"
 	"github.com/breeze-rmm/agent/internal/collectors/hwhealth"
 	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
@@ -70,7 +71,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/security"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 	"github.com/breeze-rmm/agent/internal/state"
-	"github.com/breeze-rmm/agent/internal/tcc"
 	"github.com/breeze-rmm/agent/internal/terminal"
 	"github.com/breeze-rmm/agent/internal/tpmattest"
 	"github.com/breeze-rmm/agent/internal/tunnel"
@@ -208,6 +208,7 @@ type HeartbeatPayload struct {
 	// manifest read capability. A failed probe explicitly clears it with null.
 	BackupManifestProtocolVersion *int `json:"backupManifestProtocolVersion"`
 	BackupSeedProtocolVersion     *int `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 	// ServerURL is the control-plane base URL this heartbeat is POSTed to
 	// (#2288). Set per-attempt in postHeartbeat, so a backup probe reports
 	// the backup URL and the device row shows real fleet position.
@@ -473,6 +474,9 @@ type HeartbeatResponse struct {
 	// an agent claiming assistPrincipalProtocolVersion 1.
 	AssistIdentity  *AssistIdentityDirective `json:"assistIdentity,omitempty"`
 	AssistRevisions json.RawMessage          `json:"assistRevisions,omitempty"`
+
+	// agentSession is the session this beat named to the server (#14621).
+	agentSession string
 }
 
 type HelperSettings struct {
@@ -505,6 +509,23 @@ type Command struct {
 	// handler reached any other way, which then deducts no wait (#11813).
 	receivedAt     time.Time
 	upgradeOffered bool // The same beat offered a self-update before dispatching this seed.
+
+	// RedeliveryOf marks a reconcile re-send (websocket.Command.RedeliveryOf).
+	RedeliveryOf string `json:"redeliveryOf,omitempty"`
+	// session is the agent session the server was told on the connection or
+	// request that brought this delivery, "" for none.
+	session string
+	// reconcile is what the server offered on the connection that brought this
+	// delivery (websocket.Command.Reconcile). One from a heartbeat response,
+	// polled, has none: see mustBeRecorded.
+	reconcile *websocket.ReconcileOffer
+	polled    bool
+	// admitted: intake (admit) has established that this delivery runs the
+	// command.
+	admitted bool
+	// turn is its place among the commands that arrive (intakeOrder), if it has
+	// one.
+	turn *turn
 }
 
 // helperLifecycleController is the subset of *sessionbroker.HelperLifecycleManager
@@ -717,7 +738,13 @@ type Heartbeat struct {
 	promptTrayIconState promptAssetFetchState
 	// tccNotices tracks the macOS permission notice per user (#10190 W04),
 	// endedNotices the latest session-ended notice; see notices.go.
-	tccNotices      noticeSlots
+	tccNotices noticeSlots
+	// tccNoticeMu is held while a helper's report shows, replaces or
+	// withdraws its permission notice, and while the heartbeat withdraws one.
+	tccNoticeMu sync.Mutex
+	// tccDialogsSince is when each user's Screen Recording or Accessibility
+	// was first reported missing (tccPermissionsToName).
+	tccDialogsSince ownerTimes
 	endedNotices    noticeSlots
 	helperLifecycle helperLifecycleController
 	lifecycleCancel context.CancelFunc
@@ -877,6 +904,9 @@ type Heartbeat struct {
 	bannerUISessionFn     func(targetWinSession string) *sessionbroker.Session
 	bannerHideRetryDelays []time.Duration
 	desktopOwners         sync.Map // desktop session ID -> helper session ID
+	// desktopLogout keeps the helpers of a user who logged out of a Mac open
+	// until their viewers have moved on (desktop_handoff_order.go).
+	desktopLogout desktopLogoutHandoff
 	// endedDesktopOwners: desktopOwnerKey(desktop session ID, helper session
 	// ID) -> desktopOwnerTombstone, so a helper's teardown report that lands
 	// just after it stopped owning the session is still attributed (see
@@ -921,9 +951,11 @@ type Heartbeat struct {
 	desktopTargets map[string]string
 
 	// desktopLeases maps remote desktop session id -> the on-demand helper
-	// leases held for it (see handlers_desktop_lease.go). Only populated in
-	// "on-demand" lifecycle mode. Guarded by h.mu.
-	desktopLeases map[string]*desktopLeaseHold
+	// leases held for it, one hold per start, oldest first (see
+	// handlers_desktop_lease.go). Only populated in "on-demand" lifecycle
+	// mode. Guarded by h.mu.
+	desktopLeases   map[string][]*desktopLeaseHold
+	desktopLeaseSeq uint64
 
 	// desktopHelperPresent reports whether the helper for a key is still
 	// connected; the lease-renewal goroutine uses it to notice a stream that
@@ -964,14 +996,35 @@ type Heartbeat struct {
 
 	// Command deduplication: prevents the same commandId from being
 	// executed twice when delivered via both WebSocket and heartbeat.
+	// seenCommands holds the ids the server keeps no record of; for the rest see
+	// admit (intake.go), whose memory of this process's commands is handled.
 	seenCommands   map[string]time.Time
 	seenCommandsMu sync.Mutex
+	handled        handledCommands
+	// ignoredCommands counts the deliveries that were neither run nor answered.
+	ignoredCommands atomic.Uint64
+	// order has commands go to work in the order they arrived. polled takes those
+	// of heartbeat responses, off the heartbeat's own goroutine. polledMu makes one
+	// step of a place in both, or two beats could wait for each other.
+	order    intakeOrder
+	polled   offload.Queue
+	polledMu sync.Mutex
+	// reconciles answers what the server asks about commands (reconcile.go).
+	reconciles reconcileAnswers
+	// answers tracks what polled commands get answered beside their own results.
+	// Only tests wait for it.
+	answers sync.WaitGroup
+	// twins tracks the REST submissions of results that also go over the
+	// websocket (submitTwin). Only tests wait for it: a stop does not.
+	twins sync.WaitGroup
 
 	// helperScriptsInFlight holds the command id of every script currently
 	// dispatched to a user helper (#9164) — the user-helper counterpart of the
 	// local executor's running map, which only ever sees service-path runs.
-	// A redelivery after the seenCommands window is refused against it BEFORE
-	// the restore-point checkpoint and the helper lease. Zero value is ready.
+	// A second execution of the id is refused against it BEFORE the
+	// restore-point checkpoint and the helper lease. Intake (admit) lets one
+	// delivery of a server-tracked id through, so this is the guard for an id
+	// that is not tracked, after the seenCommands window. Zero value is ready.
 	helperScriptsInFlight sync.Map
 
 	// commandInFlightWarnAfter overrides the wedged-worker watchdog interval
@@ -1491,7 +1544,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// Build HTTP client with optional mTLS transport
 	httpClient := newHeartbeatHTTPClient(certs.TLSConfig())
 
-	outbox := openResultOutbox()
+	outbox := openResultOutbox(cfg.AgentID)
 	outboxRoot := outbox.dir
 	h := &Heartbeat{
 		config:        cfg,
@@ -1536,7 +1589,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		retryCfg:                       httputil.DefaultRetryConfig(),
 		seenCommands:                   make(map[string]time.Time),
 		resultOutbox:                   outbox,
-		commandJournal:                 newCommandJournal(commandJournalDir(outboxRoot)),
+		commandJournal:                 openCommandJournal(outbox),
 		pamReconciliationOutbox:        newPamReconciliationOutbox(outboxRoot),
 		pamReconciliationStaged:        make(map[string]pamlifetime.Result),
 		pamReconciliationStagedReasons: make(map[string]string),
@@ -1552,7 +1605,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// Before any websocket exists, so the first connect's outbox replay carries
 	// a failed result for every command the previous process died running
 	// (#8296).
-	h.commandJournal.Recover(h.resultOutbox)
+	h.recoverCommands()
 	// After Recover has read the vendor update run marker for its synthetic
 	// result, and before any command can start a new run (#11065).
 	recoverOemRunsAtStart(h.commandJournal, h.resultOutbox)
@@ -1849,8 +1902,17 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 	// on every (re)connect — set here, before Start() is ever called on ws, so
 	// there's no race with the read pump goroutine that invokes it.
 	if ws != nil {
+		ws.SessionID = h.commandJournal.Session
 		ws.BeginBackupStartup = h.beginBackupStartup
+		ws.OnReconcileOffered = h.sayHello
+		ws.OnReconcileRequest = h.onReconcileRequest
 		ws.OnConnected = h.replayUnacknowledgedResults
+		// WebSocket desktop sessions get their input over this connection; those
+		// over WebRTC do not, and do not count (#15154).
+		if h.wsDesktopMgr != nil {
+			ws.OnDisconnected = h.onCommandConnectionLost
+			ws.QuickReconnectWanted = h.wsDesktopMgr.HasLiveSession
+		}
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
 		// isn't silently lost after SendResult already reported success. The
@@ -2063,6 +2125,9 @@ func (h *Heartbeat) preserveUndeliveredResult(result websocket.CommandResult) {
 		return
 	}
 	if h.resultOutbox != nil && h.resultOutbox.Enqueue(result) {
+		if _, tracked := h.handled.get(result.CommandID); tracked {
+			h.commandJournal.Stored(result.CommandID)
+		}
 		return
 	}
 	log.Error("command result could not be persisted to the outbox; if it was journaled it will be reported failed on the next start",
@@ -2076,7 +2141,9 @@ func (h *Heartbeat) preserveUndeliveredResult(result websocket.CommandResult) {
 // delivery of the same id (a "duplicate" marker, or a pre-dedupe rejection
 // such as pool full) must not clear the entry of an execution still running.
 func (h *Heartbeat) onWSResultHandedOff(result websocket.CommandResult) {
-	h.commandJournal.HandedOff(result.CommandID)
+	if h.commandJournal.HandedOff(result.CommandID) {
+		h.commandEnded(result.CommandID)
+	}
 }
 
 // resultReceipt says how a result was stored before its hand-off, so the
@@ -2124,6 +2191,9 @@ func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, exe
 	gen, err := h.resultOutbox.put(cmd.Type, result, executed)
 	switch {
 	case err == nil:
+		// Also for a refusal the store does not list: with a result on its way,
+		// the agent must not come to say that it never accepted the command.
+		h.commandJournal.Stored(cmd.ID)
 		return resultReceipt{gen: gen}
 	case errors.Is(err, errOutboxNotDurable):
 		return resultReceipt{}
@@ -2132,6 +2202,8 @@ func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, exe
 		logging.KeyCommandID, cmd.ID, "error", err.Error())
 	if executed {
 		h.commandJournal.Pin(cmd.ID)
+	} else {
+		h.commandJournal.Unstored(cmd.ID)
 	}
 	return resultReceipt{failed: true}
 }
@@ -2161,7 +2233,9 @@ func isBackupAdmissionReply(cmdType string, result websocket.CommandResult) bool
 // if the answered frames carried the content of generation gen. Runs on the
 // websocket read pump, so nothing here waits for the disk.
 func (h *Heartbeat) onResultAcked(commandID string, gen uint64) {
-	h.resultOutbox.Ack(commandID, gen)
+	if h.resultOutbox.Ack(commandID, gen) {
+		h.commandJournal.Settled(commandID)
+	}
 	h.commandJournal.Acked(commandID)
 }
 
@@ -2169,13 +2243,13 @@ func (h *Heartbeat) onResultAcked(commandID string, gen uint64) {
 // later attempt either.
 func (h *Heartbeat) onResultRejected(commandID string, gen uint64) {
 	h.resultOutbox.Reject(commandID, gen)
-	h.commandJournal.Acked(commandID)
+	h.commandJournal.Rejected(commandID)
 }
 
 // onResultAcceptedOverREST is onResultAcked for a 2xx answer to a REST submit.
 func (h *Heartbeat) onResultAcceptedOverREST(commandID string, receipt resultReceipt) {
-	if receipt.gen > 0 {
-		h.resultOutbox.Ack(commandID, receipt.gen)
+	if receipt.gen > 0 && h.resultOutbox.Ack(commandID, receipt.gen) {
+		h.commandJournal.Settled(commandID)
 	}
 	if receipt.gen > 0 || receipt.failed {
 		h.commandJournal.Acked(commandID)
@@ -2503,7 +2577,14 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 			return
 		}
 		h.forgetDesktopOwner(notice.SessionID)
-		go h.sendDesktopDisconnectNotification(notice.SessionID, notice.Reason)
+		// Only what this helper held is released; a newer start for the same
+		// remote session keeps its own. Done here and not in the goroutine, so
+		// that a start which begins after the report cannot lose anything.
+		target := h.endDesktopLeasesOf(notice.SessionID, session)
+		go func() {
+			h.endConsentSession(notice.SessionID, target)
+			h.reportDesktopDisconnect(notice.SessionID, notice.Reason)
+		}()
 	case ipc.TypeDesktopClipboardSummary:
 		var notice ipc.DesktopClipboardSummaryNotice
 		if err := json.Unmarshal(env.Payload, &notice); err != nil {
@@ -2720,7 +2801,11 @@ func (h *Heartbeat) sendDesktopDisconnectNotification(sessionID, reason string) 
 	// fires) and the helper would be pinned forever. leaseLinger still keeps
 	// the helper warm for a prompt viewer reconnect. No-op in always-on mode.
 	h.releaseDesktopLeases(sessionID)
+	h.reportDesktopDisconnect(sessionID, reason)
+}
 
+// reportDesktopDisconnect sends the notification itself.
+func (h *Heartbeat) reportDesktopDisconnect(sessionID, reason string) {
 	if h.wsClient == nil {
 		return
 	}
@@ -3307,6 +3392,7 @@ func (h *Heartbeat) Stop() {
 		if h.tunnelMgr != nil {
 			h.tunnelMgr.Stop()
 		}
+		h.commandJournal.CloseStore()
 	})
 }
 
@@ -4713,7 +4799,9 @@ func (h *Heartbeat) sendPatchInventory() {
 
 	// A complete installed listing is worth sending even when it is empty: it
 	// is how the server learns the last update of a source went away (#14480).
-	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 {
+	// So is a pending scan that found nothing (reportsEmptyPatchScan).
+	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 &&
+		!reportsEmptyPatchScan(coveredSources, err) {
 		if err != nil {
 			// Collection FAILED and produced nothing. The scheduler already
 			// stamped lastPatchUpdate, so returning quietly here would strand
@@ -4723,9 +4811,10 @@ func (h *Heartbeat) sendPatchInventory() {
 			h.recordPatchSendOutcome(false)
 			return
 		}
-		// Genuinely nothing to report: a successful scan of a device with no
-		// patches. Clear any armed retry so an earlier failure doesn't linger.
-		log.Debug("no patches found")
+		// No source was looked at (every provider skipped, or none registered
+		// and the collectors found nothing), so there is no result to report.
+		// Clear any armed retry so an earlier failure doesn't linger.
+		log.Debug("no patches found and no patch source covered; nothing to report")
 		h.recordPatchSendOutcome(true)
 		return
 	}
@@ -4758,6 +4847,18 @@ func (h *Heartbeat) sendPatchInventory() {
 	}
 	// #2728 — only the pending upload gates the retry schedule (see above).
 	h.recordPatchSendOutcome(pendingErr == nil)
+}
+
+// reportsEmptyPatchScan reports whether a scan that found nothing is uploaded
+// all the same: it had no error and looked at one or more sources. The server
+// learns from it that the device was scanned, and marks the pending rows of
+// those sources as gone. An up to date Linux device has nothing else to send,
+// because its installed packages are never uploaded (installedPatchStateItems).
+//
+// A nil or empty coveredSources is never reported: the collector path has no
+// coverage, and an empty list without it would sweep every source (#2217).
+func reportsEmptyPatchScan(coveredSources []string, err error) bool {
+	return err == nil && len(coveredSources) > 0
 }
 
 // recordPatchSendOutcome arms or clears the bounded patch-submission retry
@@ -6361,19 +6462,7 @@ func (h *Heartbeat) sendHeartbeat() {
 
 	// Include TCC permission status for macOS devices
 	if runtime.GOOS == "darwin" && h.sessionBroker != nil {
-		if tccStatus := h.sessionBroker.TCCStatus(); tccStatus != nil {
-			// On macOS 12, the helper's os.Open probe for FDA always returns
-			// false even when FDA is granted, because user-context processes
-			// cannot open the system TCC database. Fall back to a daemon-side
-			// query (running as root) which can read the TCC database directly.
-			if !tccStatus.FullDiskAccess {
-				if tcc.CheckFDA() {
-					log.Debug("FDA helper probe false but daemon check true — overriding")
-					tccStatus.FullDiskAccess = true
-				}
-			}
-			payload.TCCPermissions = tccStatus
-		}
+		payload.TCCPermissions = h.tccStatusForHeartbeat()
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
 	} else if runtime.GOOS == "linux" {
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
@@ -6456,6 +6545,10 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 	headers := http.Header{
 		"Content-Type":  {"application/json"},
 		"Authorization": {h.authHeader()},
+	}
+	session := h.heartbeatSession()
+	if session != "" {
+		headers.Set(websocket.AgentSessionHeader, session)
 	}
 
 	finishStartup := h.beginBackupStartup(context.Background(), headers)
@@ -6567,6 +6660,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		return nil, false
 	}
 	connected = true
+	response.agentSession = session
 	return &response, true
 }
 
@@ -6891,26 +6985,17 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 	}
 	h.observeSeedOffer(seedOffer)
 	// Process any commands via worker pool
-	for _, cmd := range response.Commands {
-		if !h.accepting.Load() {
-			log.Warn("rejecting command, agent shutting down", logging.KeyCommandID, cmd.ID)
-			break
-		}
-		c := cmd // capture
-		// #3525: the same bypass executeCommandViaPool applies on the WebSocket
-		// side. Without it a cancel delivered by the heartbeat poll would queue
-		// behind the script it is meant to stop.
-		if isLifecycleCommand(c.Type) {
-			go h.processCommand(c)
-			continue
-		}
+	polled := make([]Command, 0, len(response.Commands))
+	for _, c := range response.Commands {
+		c.session = response.agentSession
 		// A worker can run before the upgrade branch below. Give only
 		// seed commands the admission decision from this same response.
-		if c.Type == tools.CmdBackupRun && c.Payload["seed"] != nil {
+		if c.needsSeedDrain() {
 			c.upgradeOffered = seedOffer != ""
 		}
-		h.dispatchPolledCommand(c)
+		polled = append(polled, c)
 	}
+	h.takePolled(polled)
 
 	// Handle upgrade if requested and auto-update is enabled
 	if !rollbackActive && !identityRestarting && response.UpgradeTo != "" && response.UpgradeTo != h.agentVersion {
@@ -8310,9 +8395,18 @@ func (h *Heartbeat) processCommand(cmd Command) {
 	}
 
 	wsResult := wsResultOf(cmd, result)
-	receipt := h.storeResult(cmd, wsResult, true)
+	h.deliverPolled(cmd, result, wsResult, h.storeResult(cmd, wsResult, true))
+	// End respects a Pin from a failed outbox write, so a result that could
+	// be neither delivered nor persisted leaves its entry for the next start
+	// to report.
+	h.commandJournal.End(cmd.ID)
+	h.commandEnded(cmd.ID)
+}
 
-	// Submit result back to API
+// deliverPolled submits the result of a command from a heartbeat response over
+// REST, and falls back to the websocket or the outbox. wsResult is the same
+// result as the websocket takes it, and receipt says how it was stored.
+func (h *Heartbeat) deliverPolled(cmd Command, result tools.CommandResult, wsResult websocket.CommandResult, receipt resultReceipt) {
 	var submitErr *resultSubmitError
 	err := h.submitCommandResult(cmd.ID, result)
 	switch {
@@ -8321,8 +8415,8 @@ func (h *Heartbeat) processCommand(cmd Command) {
 	case errors.As(err, &submitErr) && submitErr.unknownCommand:
 		// Every command from a heartbeat response has a server row, so this
 		// one is gone. No other route will find it either.
-		if h.resultOutbox != nil {
-			h.resultOutbox.DropUnknown(cmd.ID, receipt.gen)
+		if h.resultOutbox != nil && h.resultOutbox.DropUnknown(cmd.ID, receipt.gen) {
+			h.commandJournal.Settled(cmd.ID)
 		}
 		h.commandJournal.Acked(cmd.ID)
 	default:
@@ -8334,10 +8428,6 @@ func (h *Heartbeat) processCommand(cmd Command) {
 			logging.KeyCommandID, cmd.ID, "error", err.Error())
 		h.deliverResultOrOutbox(wsResult)
 	}
-	// End respects a Pin from a failed outbox write, so a result that could
-	// be neither delivered nor persisted leaves its entry for the next start
-	// to report.
-	h.commandJournal.End(cmd.ID)
 }
 
 // deliverResultOrOutbox queues result on the live websocket if there is one,
@@ -8460,13 +8550,16 @@ func toWSCommandResult(commandID string, result tools.CommandResult) websocket.C
 // HandleCommand processes a command from WebSocket and returns a result
 func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResult {
 	cmd := Command{
-		ID:      wsCmd.ID,
-		Type:    wsCmd.Type,
-		Payload: wsCmd.Payload,
+		ID:           wsCmd.ID,
+		Type:         wsCmd.Type,
+		Payload:      wsCmd.Payload,
+		RedeliveryOf: wsCmd.RedeliveryOf,
+		session:      wsCmd.AgentSession,
+		reconcile:    wsCmd.Reconcile,
 	}
 
 	if !h.accepting.Load() {
-		return h.refuseWhileStopping(cmd, "agent is shutting down")
+		return h.refuseWhileStopping(cmd, shuttingDownError)
 	}
 	// #8382 — about to restart for a new identity: refuse new work the
 	// restart would cut off, as a shutting-down agent does. Commands that
@@ -8477,12 +8570,28 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		return h.refuseWhileStopping(cmd, identityRestartRefusal)
 	}
 
-	result, executed := h.executeCommandViaPoolReportingDelivery(cmd)
+	cmd.turn = h.takeTurn(cmd)
+	defer cmd.turn.leave()
+	switch h.admit(&cmd) {
+	case ignored:
+		return duplicateResult(cmd)
+	case duplicate:
+		return h.duplicateAnswer(cmd)
+	case notRecorded:
+		// Not stored first: the disk has just failed, or does not answer.
+		refusal := notRun(acceptanceNotRecordedError)
+		if !isWSDirectOnlyCommand(cmd.Type) {
+			h.twins.Go(func() { h.submitTwin(cmd, refusal, resultReceipt{}) })
+		}
+		return wsResultOf(cmd, refusal)
+	}
+
+	result, fate := h.executeCommandViaPoolReportingDelivery(cmd)
 	// #11154: another process reports a handed-off result. No hand-off is
 	// armed, so the journal entry survives, and nothing is submitted here; the
 	// websocket client drops the marker it is returned.
 	handedOff := result.Status == tools.StatusResultHandedOff
-	if executed && result.Status != "duplicate" && !handedOff {
+	if fate == fateRan && result.Status != "duplicate" && !handedOff {
 		// This delivery ran the command, so its hand-off (the websocket
 		// client's OnResultHandedOff, right after this returns) is the one
 		// that clears the journal entry (#8296).
@@ -8493,11 +8602,15 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	var receipt resultReceipt
 	switch {
 	case result.Status == "duplicate" || handedOff:
-	case executed:
+	case fate == fateRan:
 		receipt = h.storeResult(cmd, wsResult, true)
+	case fate == fateUnfinished:
+		// Sent, but not stored: the record of the command is the better one for a
+		// restart.
 	default:
 		var earlier bool
 		wsResult, receipt, earlier = h.refusalOrStored(cmd, wsResult)
+		h.commandRefused(cmd.ID, result.Error)
 		if earlier {
 			// The delivery that produced it submits it over REST.
 			return wsResult
@@ -8505,39 +8618,80 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	}
 
 	if result.Status != "duplicate" && !handedOff && !isEphemeralCommand(cmd.Type) && !isWSDirectOnlyCommand(cmd.Type) {
-		go func() {
-			if err := h.submitCommandResult(cmd.ID, result); err != nil {
-				// The stored copy stays, on a 404 too: some commands sent
-				// over the websocket (discovery, some backups) have no
-				// command row for REST to find, and only the websocket's
-				// acknowledgement says their result was taken.
-				log.Error("failed to submit command result", logging.KeyCommandID, cmd.ID, "error", err.Error())
-				return
-			}
-			h.onResultAcceptedOverREST(cmd.ID, receipt)
-		}()
+		h.twins.Go(func() { h.submitTwin(cmd, result, receipt) })
 	}
 
 	return wsResult
 }
 
+// submitTwin sends over REST a result that also goes over the websocket. Start it
+// with h.twins.Go, so that a test can wait for it.
+func (h *Heartbeat) submitTwin(cmd Command, result tools.CommandResult, receipt resultReceipt) {
+	if err := h.submitCommandResult(cmd.ID, result); err != nil {
+		// The stored copy stays, on a 404 too: some commands sent
+		// over the websocket (discovery, some backups) have no
+		// command row for REST to find, and only the websocket's
+		// acknowledgement says their result was taken.
+		log.Error("failed to submit command result", logging.KeyCommandID, cmd.ID, "error", err.Error())
+		return
+	}
+	h.onResultAcceptedOverREST(cmd.ID, receipt)
+}
+
 // refuseWhileStopping answers a command that arrives when the agent takes no
-// new work. A second delivery of a vendor run still going on gets no answer: a
-// refusal would close that run on the server (#14818).
+// new work. A second delivery of a command it has taken on already is not
+// refused: that would end the command on the server before its own result gets
+// there. For a vendor run (#14818) that result can come from the next agent
+// start.
 func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.CommandResult {
 	if h.reportsOwnResultLater(cmd) {
 		return websocket.CommandResult{CommandID: cmd.ID, Status: tools.StatusResultHandedOff}
 	}
-	answer, _, _ := h.refusalOrStored(cmd, websocket.CommandResult{
-		CommandID: cmd.ID,
-		Status:    "failed",
-		// Synthetic exit code: no process ran. ExitCode is not omitempty, so
-		// leaving it zero would persist a false "exited 0".
-		ExitCode: 1,
-		Error:    reason,
-	})
+	if journalable(cmd) {
+		switch h.commandJournal.Preview(cmd) {
+		case cmdstore.DuplicateRunning, cmdstore.ReplayResult, cmdstore.DuplicateDone:
+			return h.duplicateAnswer(cmd)
+		case cmdstore.IgnoreDisowned:
+			h.ignore(cmd, "")
+			return duplicateResult(cmd)
+		case cmdstore.RunRedelivery:
+			// Taken on and refused, not left bound: the next process would run a
+			// second copy.
+			if _, err := h.commandJournal.Intake(cmd, nil, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
+				if decision == cmdstore.Run || decision == cmdstore.RunRedelivery {
+					h.adopt(cmd)
+				}
+			}); err != nil {
+				log.Warn("could not record that a re-send was refused; a second copy could run after a restart",
+					logging.KeyCommandID, cmd.ID, "error", err.Error())
+			}
+		}
+		// From here on no other delivery of it runs either.
+		switch h.handled.take(cmd, handledCommand{}) {
+		case takenBefore:
+			return h.duplicateAnswer(cmd)
+		case takenBack:
+			h.ignore(cmd, "")
+			return duplicateResult(cmd)
+		}
+		defer h.commandRefused(cmd.ID, reason)
+		log.Warn("refusing a command", logging.KeyCommandID, cmd.ID, "type", cmd.Type, "reason", reason)
+	}
+	answer, _, _ := h.refusalOrStored(cmd, wsResultOf(cmd, notRun(reason)))
 	return answer
 }
+
+// commandFate says what the result of a command given to a pool stands for.
+type commandFate int
+
+const (
+	// fateRan: it is the command's own.
+	fateRan commandFate = iota
+	// fateNeverRan: it is a refusal. The command has not started and never will.
+	fateNeverRan
+	// fateUnfinished: the agent stops while the command runs.
+	fateUnfinished
+)
 
 func (h *Heartbeat) executeCommandViaPool(cmd Command) tools.CommandResult {
 	result, _ := h.executeCommandViaPoolReportingDelivery(cmd)
@@ -8545,13 +8699,11 @@ func (h *Heartbeat) executeCommandViaPool(cmd Command) tools.CommandResult {
 }
 
 // executeCommandViaPoolReportingDelivery is executeCommandViaPool that also
-// reports whether the returned result is the one executeCommand produced
-// (executed=true) rather than a synthetic stand-in — pool full, or shutdown
-// overtaking a still-running worker. HandleCommand needs the distinction for
-// the in-flight journal (#8296): only the delivery that actually ran a
-// command may clear its entry, never a second delivery of the same id that
-// was rejected before dedupe.
-func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result tools.CommandResult, executed bool) {
+// reports whether the returned result is the one executeCommand produced or a
+// synthetic stand-in: pool full, or shutdown overtaking the command. HandleCommand
+// needs the distinction for the in-flight journal (#8296) and the command store:
+// only a command that is over may have its record closed.
+func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.CommandResult, commandFate) {
 	// #3525: lifecycle commands BYPASS the worker pool. MaxConcurrentCommands
 	// clamps to a floor of 1 (config/validate.go), so a cancel submitted to the
 	// pool queues behind the very script it must stop — and once the queue is
@@ -8563,7 +8715,14 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 	// ordered command, so websocket dispatchCommand gives it its own goroutine,
 	// and the heartbeat poll path spawns one explicitly.
 	if isLifecycleCommand(cmd.Type) {
-		return h.runTrackedCommand(cmd), true
+		return h.runTrackedCommand(cmd), fateRan
+	}
+
+	// #15000: neither do the commands of a desktop's input or a tunnel's bytes,
+	// nor those that end one. The websocket client runs each such stream in a
+	// bounded lane of its own (websocket/stream_lanes.go).
+	if isStreamLaneCommand(cmd.Type) {
+		return h.runStreamLaneCommand(cmd), fateRan
 	}
 
 	// Before the pool: a verification's wait in its lane comes out of its
@@ -8571,25 +8730,23 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 	cmd = h.stampVerificationReceipt(cmd)
 	pool := h.commandPoolFor(cmd.Type)
 	if pool == nil {
-		return h.executeCommand(cmd), true
+		cmd.turn.leave()
+		return h.executeCommand(cmd), fateRan
 	}
 
 	resultCh := make(chan tools.CommandResult, 1)
 	// claimed goes to whichever comes first: a worker starting the command, or
 	// a stop reporting that it never ran.
 	var claimed atomic.Bool
-	if !pool.Submit(func() {
+	taken := pool.Submit(func() {
 		if claimed.Swap(true) {
 			return
 		}
 		resultCh <- h.runTrackedCommand(cmd)
-	}) {
-		return tools.CommandResult{
-			Status: "failed",
-			// Synthetic exit code: no process ran (see tools.CommandResult.ExitCode).
-			ExitCode: 1,
-			Error:    "command rejected, worker pool full",
-		}, false
+	})
+	cmd.turn.leave()
+	if !taken {
+		return notRun(poolFullError), fateNeverRan
 	}
 
 	// Watchdog: log-only, deliberately NOT a timeout. Some handlers are
@@ -8609,7 +8766,7 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 	for {
 		select {
 		case result := <-resultCh:
-			return result, true
+			return result, fateRan
 		case <-watchdog.C:
 			log.Warn("command still in flight after watchdog interval — handler may be wedged and retaining its payload",
 				logging.KeyCommandID, cmd.ID,
@@ -8619,25 +8776,29 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 			)
 			watchdog.Reset(warnAfter)
 		case <-h.stopChan:
-			if h.keepResultAtStop(cmd, &claimed, resultCh) {
-				return tools.CommandResult{Status: tools.StatusResultHandedOff}, false
-			}
-			return tools.CommandResult{
-				Status:   "failed",
-				ExitCode: 1, // synthetic: no exit code observed (shutdown)
-				Error:    "agent is shutting down",
-			}, false
+			return h.overtakenByStop(cmd, &claimed, resultCh, shuttingDownError)
 		case <-pool.Context().Done():
-			if h.keepResultAtStop(cmd, &claimed, resultCh) {
-				return tools.CommandResult{Status: tools.StatusResultHandedOff}, false
-			}
-			return tools.CommandResult{
-				Status:   "failed",
-				ExitCode: 1, // synthetic: no exit code observed (shutdown)
-				Error:    "command execution interrupted during shutdown",
-			}, false
+			return h.overtakenByStop(cmd, &claimed, resultCh, "command execution interrupted during shutdown")
 		}
 	}
+}
+
+// overtakenByStop is the answer to a command that is not over when the agent
+// stops. If no worker has started it, none will now.
+func (h *Heartbeat) overtakenByStop(cmd Command, claimed *atomic.Bool, resultCh <-chan tools.CommandResult, reason string) (tools.CommandResult, commandFate) {
+	select {
+	case result := <-resultCh:
+		return result, fateRan // it was just in time
+	default:
+	}
+	started := claimed.Swap(true)
+	if h.keepResultAtStop(cmd, started, resultCh) {
+		return tools.CommandResult{Status: tools.StatusResultHandedOff}, fateUnfinished
+	}
+	if started {
+		return notRun(reason), fateUnfinished
+	}
+	return notRun(reason), fateNeverRan
 }
 
 // keepResultAtStop reports whether cmd, still unfinished as the agent stops,
@@ -8649,13 +8810,13 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 // The journal entry stays for the next start. Should the command still finish
 // in this process, its result goes to the outbox instead.
 //
-// A command no worker has started never will be now, so it is false for it,
-// unless another delivery of the same id is the one running.
-func (h *Heartbeat) keepResultAtStop(cmd Command, claimed *atomic.Bool, resultCh <-chan tools.CommandResult) bool {
+// It is false for a command no worker has started, unless another delivery of
+// the same id is the one running.
+func (h *Heartbeat) keepResultAtStop(cmd Command, started bool, resultCh <-chan tools.CommandResult) bool {
 	if _, ok := deferredResults[cmd.Type]; !ok {
 		return false
 	}
-	if !claimed.Swap(true) {
+	if !started {
 		return h.reportsOwnResultLater(cmd)
 	}
 	if h.commandJournal.Running(cmd.ID) {
@@ -8674,6 +8835,7 @@ func (h *Heartbeat) keepResultAtStop(cmd Command, claimed *atomic.Bool, resultCh
 		late.Type = "command_result"
 		h.preserveUndeliveredResult(late)
 		h.commandJournal.End(cmd.ID)
+		h.commandEnded(cmd.ID)
 	}()
 	return true
 }
@@ -8813,6 +8975,50 @@ func isLifecycleCommand(cmdType string) bool {
 	return false
 }
 
+// isStreamLaneCommand reports whether a command belongs to a stream that has a
+// lane in the websocket client, or ends one. On the pool, which can be a single
+// worker, a stuck stream would hold up terminals and other streams, and a stop
+// would queue behind what it must stop.
+func isStreamLaneCommand(cmdType string) bool {
+	switch cmdType {
+	case tools.CmdDesktopInput, tools.CmdDesktopStreamStop, tools.CmdStopDesktop,
+		tools.CmdTunnelData, tools.CmdTunnelClose:
+		return true
+	}
+	return false
+}
+
+// runStreamLaneCommand runs cmd on the caller's goroutine, with the pool path's
+// log line for a handler that may be wedged.
+func (h *Heartbeat) runStreamLaneCommand(cmd Command) tools.CommandResult {
+	warnAfter := h.commandWarnAfterFor(cmd)
+	started := time.Now()
+	done := make(chan struct{})
+	defer close(done)
+	watchdog := time.AfterFunc(warnAfter, func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			log.Warn("command still in flight after watchdog interval — handler may be wedged and retaining its payload",
+				logging.KeyCommandID, cmd.ID,
+				"type", cmd.Type,
+				"elapsed", time.Since(started).Round(time.Second).String(),
+				"warnAfter", warnAfter.String(),
+			)
+			select {
+			case <-done:
+				return
+			case <-time.After(warnAfter):
+			}
+		}
+	})
+	defer watchdog.Stop()
+	return h.runTrackedCommand(cmd)
+}
+
 // isWSDirectOnlyCommand reports whether a command type is ONLY ever
 // dispatched WS-direct, i.e. the server never creates a device_commands row
 // for it. HandleCommand's HTTP result submission targets
@@ -8892,13 +9098,27 @@ func (h *Heartbeat) markCommandSeen(id string) bool {
 	return true
 }
 
+// logPerPiece writes a line about a command. For tunnel_data, one command per
+// piece of a byte stream, it does so once per tunnel every 10 seconds.
+func logPerPiece(cmd Command, write func(msg string, args ...any), msg string) {
+	if cmd.Type != tools.CmdTunnelData {
+		write(msg)
+		return
+	}
+	tunnelID, _ := cmd.Payload["tunnelId"].(string)
+	if ok, held := tunnelLogs.Allow(msg + ":" + tunnelID); ok {
+		write(msg, "tunnelId", tunnelID, "moreSinceLastReport", held)
+	}
+}
+
 // executeCommand runs a command and returns the result.
 // Command dispatch is handled via the handler registry in handlers*.go.
 func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
 	cmdLog := logging.WithCommand(log, cmd.ID, cmd.Type)
 
 	// Deduplicate: skip if we've already seen this command ID
-	// (can arrive via both WebSocket and heartbeat response).
+	// (can arrive via both WebSocket and heartbeat response). A command the
+	// server tracks went through admit before this, which has settled it.
 	//
 	// EXCEPTION (#434): start_desktop and stop_desktop are idempotent
 	// state-setting commands that the viewer may legitimately re-invoke with
@@ -8915,14 +9135,14 @@ func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
 		cmd.Type != tools.CmdStopDesktop &&
 		cmd.Type != tools.CmdDesktopStreamStop
 
-	if dedupable && !h.markCommandSeen(cmd.ID) {
-		cmdLog.Debug("skipping duplicate command")
+	if dedupable && !cmd.admitted && !h.markCommandSeen(cmd.ID) {
+		logPerPiece(cmd, cmdLog.Debug, "skipping duplicate command")
 		return tools.CommandResult{
 			Status: "duplicate",
 		}
 	}
 
-	cmdLog.Info("processing command")
+	logPerPiece(cmd, cmdLog.Info, "processing command")
 
 	// Past dedupe, so this is the one execution of cmd.ID. Ended by the
 	// caller once the result is handed off (onWSResultHandedOff on the

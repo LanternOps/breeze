@@ -153,8 +153,8 @@ function legacyInsert(): { envelope: StagedTrigger; id: unknown } {
   const { values } = calls[0]![0];
   const context = values.find((value) => typeof value === 'string' && value.includes('_subjectDispatch'));
   expect(context, 'the INSERT context param carries the outbox envelope').toBeDefined();
-  // The `id` param is appended LAST, after `'active', now()`.
-  return { envelope: JSON.parse(context as string)._subjectDispatch, id: values[values.length - 1] };
+  // `id` is the last of the row's twelve params; the device and the rule are read after them.
+  return { envelope: JSON.parse(context as string)._subjectDispatch, id: values[11] };
 }
 
 /** The `_subjectDispatch` envelope `createSourcedAlert` passed to `.values({ context })`. */

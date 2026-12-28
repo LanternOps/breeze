@@ -435,8 +435,8 @@ func TestResolutionChangeRetryOnStaticScreen(t *testing.T) {
 
 // Review fix: the first frame from a capturer a monitor switch installed is
 // that capturer's starting size. The switch already ran the transition, so the
-// capture path only resizes the encoder (the ticker loop, macOS/Linux/GDI,
-// never sees capturerSwapped).
+// capture path only resizes the encoder (the ticker loop leaves the capture size
+// to the first frame, see takeCapturerSwap).
 func TestFirstFrameAfterMonitorSwitchIsNotASecondTransition(t *testing.T) {
 	announced := recordAnnouncements(t)
 	s, cap, stub, si := newGeometryTestSession(t, 1920, 1080, "openh264")

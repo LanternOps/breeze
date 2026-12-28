@@ -33,7 +33,7 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
               data-testid="cis-summary-average-score"
               className={cn('font-semibold', score === null ? 'text-sm' : 'text-xl', scoreColor)}
             >
-              {score === null ? t('cisHardeningCisSummaryCards.notScannedYet') : `${Math.round(score)}%`}
+              {score === null ? ((summary.scanFailedDevices ?? 0) > 0 ? t('cisHardeningCisComplianceRow.scanFailed') : t('cisHardeningCisSummaryCards.notScannedYet')) : `${Math.round(score)}%`}
             </p>
           </div>
         </div>
@@ -57,6 +57,11 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
             <p data-testid="cis-summary-failing-devices" className={cn('text-xl font-semibold', failingDevices > 0 ? 'text-red-600' : 'text-foreground')}>
               {failingDevices}
             </p>
+            {(summary.scanFailedDevices ?? 0) > 0 && (
+              <p data-testid="cis-summary-scan-failed" className="text-xs text-muted-foreground">
+                {t('cisHardeningCisSummaryCards.scanFailed', { count: summary.scanFailedDevices })}
+              </p>
+            )}
           </div>
         </div>
       </div>

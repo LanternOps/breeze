@@ -52,10 +52,11 @@ vi.mock('../../lib/permissions', () => ({
 // The dialog has its own suite; here it is a stub that exposes the props the
 // page passes and a way to fire onRecorded.
 vi.mock('./RecordSignedAgreementDialog', () => ({
-  default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onRecorded: (id: string) => void }) =>
+  default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onRecorded: (id: string) => void; onResultUnknown: () => void }) =>
     p.open ? (
       <div data-testid="agreements-record-dialog" data-org={p.lockedOrgId ?? ''} data-contract={p.lockedContractId ?? ''}>
         <button type="button" data-testid="stub-recorded" onClick={() => p.onRecorded('sa-1')} />
+        <button type="button" data-testid="stub-record-unknown" onClick={() => p.onResultUnknown()} />
       </div>
     ) : null,
 }));
@@ -124,6 +125,7 @@ describe('SignedAgreementsPage', () => {
   it('fetches the whole inventory by default and renders a row per document', async () => {
     render(<SignedAgreementsPage />);
     await screen.findByTestId('signed-agreements-tab');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Signed agreements');
 
     await waitFor(() =>
       expect(docsApi.listContractDocuments).toHaveBeenCalledWith(expect.objectContaining({ linked: 'all' })),
@@ -170,6 +172,39 @@ describe('SignedAgreementsPage', () => {
     // reloads after a successful link
     await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenCalledTimes(2));
   });
+  it('offers every contract of the organization, not only the first page (F1)', async () => {
+    const page = (from: number, n: number) => resp({ data: Array.from({ length: n }, (_, i) => ({ id: `ct-${from + i}`, name: `Contract ${from + i}`, orgId: 'org-1' })) });
+    contractsApi.listContracts.mockImplementation(async (q: { cursor?: string }) => (q.cursor === 'ct-99' ? page(100, 3) : page(0, 100)));
+    render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('contract-document-link-open'));
+    const select = await screen.findByTestId('contract-document-link-select');
+    expect(within(select).getByRole('option', { name: 'Contract 102' })).toBeInTheDocument();
+    expect(contractsApi.listContracts.mock.calls.map((c) => c[0])).toEqual([
+      { orgId: 'org-1', limit: 100 }, { orgId: 'org-1', limit: 100, cursor: 'ct-99' },
+    ]);
+  });
+
+  it('closes the link dialog with Escape and sends nothing (F4)', async () => {
+    render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('contract-document-link-open'));
+    await screen.findByTestId('contract-document-link-select');
+    const dialog = screen.getByRole('dialog', { name: 'Link to a contract' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('contract-document-link-dialog')).toBeNull());
+    expect(docsApi.linkContractDocument).not.toHaveBeenCalled();
+  });
+
+  it('says that the result of a link is not known when no answer came, and reads again (F4)', async () => {
+    docsApi.linkContractDocument.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('contract-document-link-open'));
+    fireEvent.change(await screen.findByTestId('contract-document-link-select'), { target: { value: 'ct-1' } });
+    fireEvent.click(screen.getByTestId('contract-document-link-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenCalledTimes(2));
+    expect(docsApi.linkContractDocument).toHaveBeenCalledTimes(1);
+  });
+
   it('refetches with linked=unlinked when the Unlinked only chip is turned on', async () => {
     render(<SignedAgreementsPage />);
     await screen.findByTestId('signed-agreements-tab');
@@ -267,11 +302,45 @@ describe('SignedAgreementsPage', () => {
     expect(within(rows[0]).getByTestId('contract-document-download-doc-1')).toHaveTextContent('Download PDF');
   });
 
-  it('links a linked row to its contract', async () => {
-    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9' }] }));
+  it('names the contract and the template of a row, both as links', async () => {
+    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9', contractName: 'Acme managed services' }] }));
     render(<SignedAgreementsPage />);
     const rows = await screen.findAllByTestId('contract-document-row');
-    expect(within(rows[0]).getByTestId('signed-agreement-contract-link')).toHaveAttribute('href', '/contracts/ct-9');
+    const contract = within(rows[0]).getByTestId('signed-agreement-contract-link');
+    expect(contract).toHaveAttribute('href', '/contracts/ct-9');
+    expect(contract).toHaveTextContent('Acme managed services');
+    // A long name is cut, so that the buttons of the row stay in view.
+    expect(contract.closest('td')).toHaveClass('max-w-48');
+    expect(contract.closest('td')).toHaveAttribute('title', 'Acme managed services');
+    const template = within(rows[0]).getByRole('link', { name: /MSA/ });
+    expect(template).toHaveAttribute('href', '/agreements/templates/t-1');
+  });
+
+  it('says that a row is linked, without a dead link, when the contract is not named to this reader', async () => {
+    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9', contractName: null }] }));
+    render(<SignedAgreementsPage />);
+    const rows = await screen.findAllByTestId('contract-document-row');
+    expect(within(rows[0]).queryByTestId('signed-agreement-contract-link')).toBeNull();
+    expect(within(rows[0]).getByText('Linked to a contract')).toBeInTheDocument();
+  });
+
+  it('links the organization of a row', async () => {
+    render(<SignedAgreementsPage />);
+    const row = await screen.findByTestId('contract-document-row');
+    expect(await within(row).findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('keeps "Unlinked only" in the address while another view is open, also after a reload', async () => {
+    const page = render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('signed-agreements-unlinked-filter'));
+    fireEvent.click(screen.getByTestId('agreements-status-pending'));
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('status')).toBe('pending');
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('unlinked')).toBe('1');
+    page.unmount();
+    render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('agreements-status-signed'));
+    expect(screen.getByTestId('signed-agreements-unlinked-filter')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ linked: 'unlinked' })));
   });
 
   it('shows the unlinked-specific empty state only when the chip is on', async () => {
@@ -460,6 +529,24 @@ describe('SignedAgreementsPage', () => {
       fireEvent.click(screen.getByTestId('stub-recorded'));
       await waitFor(() => expect(docsApi.listContractDocuments.mock.calls.length).toBeGreaterThan(before));
       expect(screen.queryByTestId('agreements-record-dialog')).not.toBeInTheDocument();
+    });
+
+    it.each(['stub-recorded', 'stub-record-unknown'])('%s goes to the signed view without the unlinked filter, so that the new agreement is on screen (F2)', async (outcome) => {
+      perms.granted = new Set(['agreements:send']);
+      window.location.hash = '#unlinked=1';
+      requestsApi.listAgreementRequests.mockResolvedValue(resp({ data: [] }));
+      render(<SignedAgreementsPage />);
+      await screen.findByTestId('contract-document-row');
+      fireEvent.click(screen.getByTestId('agreements-status-closed'));
+      await screen.findByTestId('agreement-requests-empty');
+      docsApi.listContractDocuments.mockClear();
+      fireEvent.click(screen.getByTestId('agreements-record-open'));
+      fireEvent.click(await screen.findByTestId(outcome));
+      expect(screen.queryByTestId('agreements-record-dialog')).toBeNull();
+      expect(await screen.findAllByTestId('contract-document-row')).toHaveLength(1);
+      expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
+      expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ linked: 'all' }));
+      expect(docsApi.listContractDocuments).toHaveBeenCalledTimes(1);
     });
 
     it('is available in the org embed with the org locked', async () => {

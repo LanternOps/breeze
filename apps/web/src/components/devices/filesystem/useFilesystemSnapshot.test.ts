@@ -69,7 +69,7 @@ describe('useFilesystemSnapshot', () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.snapshot).toBeNull();
-    expect(result.current.error).toBe('Device not found');
+    expect(result.current.error).toEqual({ kind: 'notFound', message: 'Device not found', retryable: false });
   });
 
   it('derives threshold events from the command list', async () => {
@@ -98,7 +98,7 @@ describe('useFilesystemSnapshot', () => {
     const { result } = renderHook(() => useFilesystemSnapshot('dev-1', 'C:\\'));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('boom');
+    expect(result.current.error).toEqual({ kind: 'error', message: 'boom', retryable: true });
     expect(result.current.snapshot).toBeNull();
   });
 

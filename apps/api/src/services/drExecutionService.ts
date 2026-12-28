@@ -45,7 +45,16 @@ import {
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
 import { checkpointRestoreRefusal } from '@breeze/shared';
-import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import {
+  DR_STEP_TYPES,
+  drGroupsWithoutRehearsal,
+  hasDrRehearsalForm,
+  normalizeDrStepType,
+} from '@breeze/shared/constants';
+import { drRecoveredDevices } from './drGroupDevices';
+import { drGroupsReadable } from './drReadAuthorization';
+import { cancelWaitingDrRecoveries } from './drRunStop';
+import { NO_REHEARSAL_FORM_MESSAGE, REHEARSAL_NOT_SUPPORTED, wasRefusedAsRehearsal } from './drRehearsalDelivery';
 import { isFeatureVisible } from './featureMaturity';
 import { DR_STEP_FEATURE, DR_STEP_TYPE_UNAVAILABLE, isDrStepTypeHidden } from './drStepFeature';
 import {
@@ -318,11 +327,12 @@ function buildInitialResults(groups: DrPlanGroupRecord[], queuedAt: Date): DrExe
 function normalizeCommandStatus(command: DeviceCommandRecord | undefined): GroupDeviceStatus['status'] {
   if (!command) return 'running';
   if (command.status === 'completed') return 'completed';
-  if (command.status === 'failed') return 'failed';
+  if (command.status === 'failed' || wasRefusedAsRehearsal(command)) return 'failed';
   return 'running';
 }
 
 function extractCommandError(command: DeviceCommandRecord | undefined): string | undefined {
+  if (wasRefusedAsRehearsal(command)) return NO_REHEARSAL_FORM_MESSAGE;
   const result = asRecord(command?.result);
   if (typeof result.error === 'string' && result.error.trim()) return result.error;
   if (typeof result.stderr === 'string' && result.stderr.trim()) return result.stderr;
@@ -514,7 +524,8 @@ export type DrPlanDefinitionErrorCode =
   | 'dr_plan_changed'
   | 'dr_plan_execution_in_progress'
   | 'backup_write_required'
-  | 'step_type_unavailable';
+  | 'step_type_unavailable'
+  | typeof REHEARSAL_NOT_SUPPORTED;
 
 const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 403 | 404 | 409> = {
   plan_not_found: 404,
@@ -523,12 +534,16 @@ const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 4
   dr_plan_execution_in_progress: 409,
   backup_write_required: 403,
   step_type_unavailable: 400,
+  rehearsal_not_supported: 400,
 };
+
+/** What a refusal says beyond its code: a sentence, and the names of the groups it is about. */
+type DrRefusalDetail = { message: string; groups: string[] };
 
 export class DrPlanDefinitionError extends Error {
   readonly retriable = false;
 
-  constructor(readonly code: DrPlanDefinitionErrorCode) {
+  constructor(readonly code: DrPlanDefinitionErrorCode, readonly detail?: DrRefusalDetail) {
     super(code);
     this.name = 'DrPlanDefinitionError';
   }
@@ -537,7 +552,7 @@ export class DrPlanDefinitionError extends Error {
 export type DrExecutionAuthorizationFailure = {
   status: 400 | 403 | 404 | 409 | 503;
   code: string;
-};
+} & Partial<DrRefusalDetail>;
 
 /**
  * Translate an authorization failure raised while starting a DR execution into
@@ -573,7 +588,7 @@ export function classifyDrExecutionAuthorizationError(
     };
   }
   if (error instanceof DrPlanDefinitionError) {
-    return { status: DR_PLAN_DEFINITION_ERROR_STATUS[error.code], code: error.code };
+    return { status: DR_PLAN_DEFINITION_ERROR_STATUS[error.code], code: error.code, ...error.detail };
   }
   return null;
 }
@@ -716,6 +731,7 @@ const EXPLICIT_SOURCE_FIELDS: ReadonlyArray<{
 export async function resolveDrGroupAuthorizationRefs(
   group: Pick<DrPlanGroupRecord, 'devices' | 'restoreConfig'>,
   orgId: string,
+  executionType: string,
   deps: DrAuthorizationRefDependencies = defaultAuthorizationRefDependencies(),
 ): Promise<ResilienceResourceRef[]> {
   const rawDeviceIds = Array.isArray(group.devices) ? group.devices : [];
@@ -741,14 +757,15 @@ export async function resolveDrGroupAuthorizationRefs(
 
   // W05b BARE_METAL_REBUILD: the sources are each device's latest restorable
   // snapshot (a group holds N devices, so one pinned snapshot id cannot
-  // describe N sources), and the rebuild host is an authorized target too —
-  // a rehearsal writes N disk images onto it.
+  // describe N sources). A rehearsal writes N disk images onto the rebuild
+  // host, so there the host is an authorized target too. No other execution
+  // uses it: a failover starts also when the host was deleted or moved.
   if (isBareMetalRebuildConfig(restoreConfig)) {
     const parsed = drBareMetalRebuildConfigSchema.safeParse(restoreConfig);
     if (!parsed.success) {
       throw new DrRecoveryAuthorizationDeniedError('invalid_step_config');
     }
-    const host = parsed.data.rebuildHostDeviceId;
+    const host = executionType === 'rehearsal' ? parsed.data.rebuildHostDeviceId : undefined;
     if (host && !deviceIds.includes(host)) {
       refs.push({ kind: 'device', id: host, role: 'target' });
     }
@@ -791,12 +808,13 @@ async function authorizeDrGroups(
   subject: RecoveryAuthorizationSubjectRow,
   groups: readonly DrPlanGroupRecord[],
   orgId: string,
+  executionType: string,
   tx: DrDb,
 ): Promise<void> {
   const refs: ResilienceResourceRef[] = [];
   const deps = defaultAuthorizationRefDependencies(tx);
   for (const group of groups) {
-    refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, deps));
+    refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, executionType, deps));
   }
   await authorizeQueuedRecoveryWork(subject, orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
   deps.assertRestorable();
@@ -815,6 +833,7 @@ async function authorizeDrGroups(
  * approval digest covered; anything else refuses with `dr_plan_changed`. So
  * does a start that names the plan revision its caller read
  * (`expectedUpdatedAt`): every plan writer moves `updated_at` under this lock.
+ * The digest covers the stored rows; the device lists are normalised after it.
  */
 async function captureExecutionDefinition(
   planId: string,
@@ -847,7 +866,31 @@ async function captureExecutionDefinition(
   if (live.groups.some((group) => group.planId !== planId || group.orgId !== orgId)) {
     throw new Error('DR plan group does not belong to the plan being executed');
   }
-  return structuredClone(verified ? verified.definition.groups : live.groups);
+  return structuredClone(verified ? verified.definition.groups : live.groups)
+    .map((group) => (Array.isArray(group.devices) ? { ...group, devices: drRecoveredDevices(group.devices) } : group));
+}
+
+/**
+ * A rehearsal starts only when every group has a step with a rehearsal form
+ * (DR_REHEARSAL_STEP_TYPES); the other step types belong to a failover or a
+ * failback. The refusal names the groups to a caller who can read them.
+ */
+async function assertPlanCanBeRehearsed(
+  groups: readonly DrPlanGroupRecord[],
+  auth: AuthContext,
+  orgId: string,
+): Promise<void> {
+  const blocking = drGroupsWithoutRehearsal(groups);
+  if (blocking.length === 0) return;
+  const names = await drGroupsReadable([...groups], auth, orgId) ? blocking.map((group) => group.name) : [];
+  throw new DrPlanDefinitionError(REHEARSAL_NOT_SUPPORTED, {
+    message: [
+      'This plan cannot be rehearsed: a rehearsal runs only bare-metal rebuild steps, onto a rebuild host.',
+      ...(names.length > 0 ? [`Groups that cannot be rehearsed: ${names.join(', ')}.`] : []),
+      'Test those restores separately, or move those groups to a plan of their own.',
+    ].join(' '),
+    groups: names,
+  });
 }
 
 export async function createDrExecutionAndEnqueue(input: {
@@ -874,12 +917,13 @@ export async function createDrExecutionAndEnqueue(input: {
     const groups = await captureExecutionDefinition(
       input.planId, input.orgId, input.verifiedDefinition, input.expectedUpdatedAt, tx,
     );
+    if (input.executionType === 'rehearsal') await assertPlanCanBeRehearsed(groups, input.auth, input.orgId);
     // A plan with a step type of a hidden feature is refused before any group runs, so a failover
     // never completes its earlier groups and then halts on that one. Dispatch checks again for
     // executions already running when the feature is hidden.
     if (groups.some((group) => drStepFeatureHidden(group))) throw new DrPlanDefinitionError(DR_STEP_TYPE_UNAVAILABLE);
     await input.validateDefinition?.(groups);
-    await authorizeDrGroups(subject, groups, input.orgId, tx);
+    await authorizeDrGroups(subject, groups, input.orgId, input.executionType, tx);
     const definition: DrExecutionDefinition = {
       version: 1,
       planId: input.planId,
@@ -1213,6 +1257,24 @@ export async function dispatchGroup(
     return { results: nextResults, pending: [] };
   }
 
+  // Checked at start, at dispatch and at delivery. Only a failover or a failback
+  // may send work to the devices.
+  if (
+    execution.executionType !== 'failover'
+    && execution.executionType !== 'failback'
+    && !hasDrRehearsalForm(commandType)
+  ) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: NO_REHEARSAL_FORM_MESSAGE,
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} cannot run in a rehearsal`;
+    return { results: nextResults, pending: [] };
+  }
+
   // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
   // step type; dispatch records it as not available instead of queuing a command.
   const stepFeature = DR_STEP_FEATURE[commandType];
@@ -1312,14 +1374,15 @@ export async function dispatchGroup(
       groupName: group.name,
       deviceId,
       commandType,
+      // The ids of the run come after the plan's payload.
       payload: {
+        ...payload,
+        ...(storageReference ?? {}),
         drExecutionId: execution.id,
         drPlanId: execution.planId,
         drGroupId: group.id,
         executionType: execution.executionType,
         groupName: group.name,
-        ...payload,
-        ...(storageReference ?? {}),
       },
       ...(execution.initiatedBy ? { userId: execution.initiatedBy } : {}),
       expectedOrgId: execution.orgId,
@@ -1564,7 +1627,7 @@ export async function persistDrAuthorizationDenial(
 }
 
 async function authorizeDrGroup(execution: DrExecutionRecord, group: DrPlanGroupRecord): Promise<Date> {
-  await authorizeDrGroups(execution as RecoveryAuthorizationSubjectRow, [group], execution.orgId, db);
+  await authorizeDrGroups(execution as RecoveryAuthorizationSubjectRow, [group], execution.orgId, execution.executionType, db);
   return new Date();
 }
 
@@ -1835,6 +1898,8 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
       // live reconcile. Loud, because it means the row vanished mid-tick.
       console.error(`[drExecutionService] reconcile ${executionId}: execution row disappeared mid-tick`);
     }
+    // Stopped while this tick created recoveries: the stop did not see them.
+    if (current?.status === 'aborted') await cancelWaitingDrRecoveries(current, null);
     // This tick's plan never committed — nothing may be dispatched from it.
     return { execution: current ?? null, nextDelayMs: null, pending: [] };
   }

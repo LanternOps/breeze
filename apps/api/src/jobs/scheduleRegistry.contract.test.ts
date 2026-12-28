@@ -666,6 +666,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
       '*/5 * * * *', '0 0 1 * *', '30 4 * * 1-5', '0 3 29 2 *',
       '15 2,14 * * *', '0 0 * * SUN', '5 4 * jan *', '*/15 9-17 * * 1-5',
       '0 */6 * * *', '0 0 * * 7', '30 */2 1-15 3,6,9,12 *',
+      '0 9 ? * MON', '0 9 1 * ?', '5/15 * * * *', '0 9 * * Fri-7',
     ];
     for (const pattern of shouldAccept) {
       let parserAccepts = true;
@@ -684,7 +685,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     const shouldReject = [
       'not a cron', '99 * * * *', '0 25 * * *', '0 0 32 * *', '0 0 * 13 *',
       '0 0 * * 9', '0 0 * * * * *', '5-1 * * * *', '0 0 * * mon-xyz',
-      '*/0 * * * *', '0 0 1 * * extra field',
+      '*/0 * * * *', '0 0 1 * * extra field', '0 0 * * fri-sun',
     ];
     for (const pattern of shouldReject) {
       expect(
@@ -752,8 +753,44 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     expect(second - first).not.toBe(5 * 60 * 1000);
   });
 
+  it('collapses a value listed twice, which cron-parser 5 refuses', async () => {
+    // cron-parser 4 accepted these, so a self-hoster can have one set today.
+    // Version 5 throws on them, and that throw is the outage described below.
+    const { cronFromEnv } = await import('./scheduleRegistry');
+    const previous = process.env.BREEZE_TEST_CRON_OVERRIDE;
+    const cases: Array<[override: string, expected: string]> = [
+      ['0 3 * * 0,7', '0 3 * * 0'],
+      ['0 3 * * 5-7,0', '0 3 * * 0,5,6'],
+      ['0 3 * * sun,0,Mon', '0 3 * * 0,1'],
+      ['*/15,0 * * * *', '0,15,30,45 * * * *'],
+      ['0-30/10,30 * * * *', '0,10,20,30 * * * *'],
+      ['0 3 1,15,1 jan,1 *', '0 3 1,15 1 *'],
+      ['0 3 1,* * *', '0 3 * * *'],
+      ['0 3 1 * *,1', '0 3 1 * 0,1,2,3,4,5,6'],
+      ['0,0 5 3 * * *', '0 5 3 * * *'],
+      // Nothing repeated: left exactly as written.
+      ['30 4 * * 1-5', '30 4 * * 1-5'],
+      ['15 2,14 * * mon,fri', '15 2,14 * * mon,fri'],
+      ['0 3 * * 0-7', '0 3 * * 0-7'],
+    ];
+    try {
+      for (const [override, expected] of cases) {
+        process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+        const pattern = cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan');
+        expect(pattern, override).toBe(expected);
+        expect(
+          () => CronExpressionParser.parse(pattern, { currentDate: REFERENCE_START, tz: 'UTC' }),
+          `'${override}' became '${pattern}', which the real parser rejects`,
+        ).not.toThrow();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.BREEZE_TEST_CRON_OVERRIDE;
+      else process.env.BREEZE_TEST_CRON_OVERRIDE = previous;
+    }
+  });
+
   it('falls back to the allocated slot instead of bricking the API', async () => {
-    // BullMQ's getNextMillis calls parseExpression OUTSIDE its try/catch, so an
+    // BullMQ's getNextMillis parses the pattern OUTSIDE its try/catch, so an
     // invalid pattern rejects queue.add, which propagates to the initializer
     // catch in index.ts — and that pins /ready to not-ready for the process
     // lifetime. A cadence typo must never cost the whole API.
@@ -785,6 +822,58 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
       else process.env.BREEZE_TEST_CRON_OVERRIDE = previous;
       errorSpy.mockRestore();
       warnSpy.mockRestore();
+    }
+  });
+
+  it('falls back for a date that no year has, exactly where the real parser throws', async () => {
+    // 30 February, or the 31st of months with 30 days. Structurally valid, so
+    // the check above lets it through, and then `queue.add` rejects.
+    const { cronFromEnv } = await import('./scheduleRegistry');
+    const slot = jobSchedule('user-risk-scan');
+    const previous = process.env.BREEZE_TEST_CRON_OVERRIDE;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const parses = (pattern: string): boolean => {
+      try {
+        CronExpressionParser.parse(pattern, { currentDate: REFERENCE_START, tz: 'UTC' });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const days = ['*', '?', '1', '28-31', '29', '30', '30,31', '31', '30-31', '5,31', '*/30'];
+    const months = ['*', '2', 'feb', '4', '2,4', '4,6', 'apr,jun', '4-6', '2-3', '*/2', '1/3', '9,11,2'];
+    const weekdays = ['*', '?', '1', 'mon-fri', '*/2'];
+    try {
+      let fellBack = 0;
+      for (const seconds of ['', '0 ']) {
+        for (const day of days) {
+          for (const month of months) {
+            for (const weekday of weekdays) {
+              const override = `${seconds}0 3 ${day} ${month} ${weekday}`;
+              errorSpy.mockClear();
+              process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+              const pattern = cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan');
+              expect(pattern, override).toBe(parses(override) ? override : slot);
+              if (pattern === override) continue;
+              fellBack += 1;
+              expect(errorSpy, override).toHaveBeenCalledWith(expect.stringContaining('a date that never exists'));
+            }
+          }
+        }
+      }
+      expect(fellBack).toBeGreaterThan(0);
+
+      // The last two: one date listed twice, and a list too long to read.
+      for (const override of [
+        '0 3 30 2 *', '0 3 31 4,6 *', '0 0 3 31 apr,jun ?', '0 3 30,30 2 *', `0 3 ${Array(200).fill('30').join()} 2 *`,
+      ]) {
+        process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+        expect(cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan'), override).toBe(slot);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.BREEZE_TEST_CRON_OVERRIDE;
+      else process.env.BREEZE_TEST_CRON_OVERRIDE = previous;
+      errorSpy.mockRestore();
     }
   });
 

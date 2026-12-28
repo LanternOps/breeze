@@ -4,6 +4,7 @@ import { useHashState } from '@/lib/useHashState';
 import { applyOrgSwitch, consumeSwitchToast, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -44,6 +45,8 @@ export interface SiteFromHashOptions {
    * it does on every page that does not opt in.
    */
   keepAcrossOrgSwitch?: (hash: string) => string | null;
+  /** Asks `keepAcrossOrgSwitch` also for a hash that names no site: a page has one kept hash, and this hook owns it. */
+  keepWithoutSite?: boolean;
 }
 
 export interface SiteFromHash {
@@ -131,8 +134,9 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
       keepHashAcrossOrgSwitch(() => {
         const hash = currentHash();
         const site = latest.current.parse(hash);
-        const kept = site ? (latest.current.keepAcrossOrgSwitch?.(hash) ?? null) : null;
-        if (site && kept) keptByUserSwitch = site;
+        const kept = site || latest.current.keepWithoutSite ? (latest.current.keepAcrossOrgSwitch?.(hash) ?? null) : null;
+        // A page may let the site go: then no mount holds it, and a later link to it is an ordinary arrival.
+        if (site && kept && latest.current.parse(kept.replace(/^#/, '')) === site) keptByUserSwitch = site;
         return kept;
       }),
     [],
@@ -208,6 +212,8 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
     if (site.orgId === currentOrgId) return;
     const target = organizations.find((o) => o.id === site.orgId);
     if (!target) return; // the switcher does not offer it: shown as a mismatch, no rows
+    // Nothing navigates below, so nothing else asks. Whoever stays with unsaved work sees the mismatch.
+    if (!confirmLeave()) return;
     ourSwitchTarget.current = target.id;
     // "Switch and stay": the destination is this URL with its hash, so nothing navigates.
     const here = `${url.pathname}${url.search}${url.hash}`;

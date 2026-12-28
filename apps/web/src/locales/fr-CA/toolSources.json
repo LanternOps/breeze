@@ -14,6 +14,8 @@
     "lastDiscovered": "Dernière découverte",
     "never": "Jamais",
     "toolCount": "{{enabled}} sur {{total}} activés",
+    "actionsFor": "Autres actions pour {{name}}",
+    "deleteTitle": "Supprimer la source d’outils « {{name}} »?",
     "loadFailed": "Impossible de charger les sources d’outils."
   },
   "form": {
@@ -57,7 +59,8 @@
       "scope": "Portée",
       "keepExisting": "Laissez vide pour conserver l’identifiant enregistré.",
       "required": "Saisissez les identifiants du mode d'authentification choisi."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Cette organisation uniquement ({{name}})"
   },
   "detail": {
     "back": "Retour aux sources d’outils",
@@ -90,7 +93,10 @@
       "active": "Active",
       "error": "Erreur",
       "disabled": "Désactivée"
-    }
+    },
+    "refreshFailed": "Cette source d’outils n’a pas pu être relue. Les informations affichées sont peut-être périmées.",
+    "stillDiscovering": "La découverte prend plus d’une minute et se poursuit en arrière-plan.",
+    "checkAgain": "Vérifier à nouveau"
   },
   "tools": {
     "heading": "Outils découverts",
@@ -132,7 +138,9 @@
     "created": "Source d’outils ajoutée. La découverte a été mise en file d’attente.",
     "saved": "Source d’outils enregistrée.",
     "deleted": "Source d’outils supprimée.",
+    "alreadyDeleted": "Cette source d’outils avait déjà été supprimée.",
     "discoveryQueued": "Découverte mise en file d’attente.",
+    "rediscoveryNotQueued": "Impossible de mettre la découverte en file d’attente. Réessayez.",
     "toolUpdated": "Outil mis à jour.",
     "bulkUpdated": "{{count}} outils mis à jour.",
     "testSucceeded": "L’appel de test a réussi.",

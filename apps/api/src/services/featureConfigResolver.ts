@@ -335,6 +335,8 @@ export interface ResolvedDeviceAutomations {
    * spec's execution-identity rule (#5080).
    */
   configPolicyId: string;
+  /** The organization the device was in when this was resolved, from the device row itself. */
+  deviceOrgId: string;
   automations: (typeof configPolicyAutomations.$inferSelect)[];
 }
 
@@ -521,7 +523,7 @@ export async function resolveAutomationAssignmentForDevice(
     .where(and(eq(configPolicyAutomations.featureLinkId, winner.featureLinkId), survives))
     .orderBy(asc(configPolicyAutomations.sortOrder));
 
-  return { configPolicyId: winner.policyId, automations };
+  return { configPolicyId: winner.policyId, deviceOrgId: hierarchy.orgId, automations };
 }
 
 export async function resolveAutomationsForDeviceWithPolicy(
@@ -3671,11 +3673,33 @@ export function isInMaintenanceWindow(
  * Returns the maintenance window status, or inactive if no maintenance policy applies.
  */
 export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date): Promise<MaintenanceWindowStatus> {
-  const settings = await resolveMaintenanceConfigForDevice(deviceId);
+  return maintenanceWindowStatusOf(await resolveMaintenanceConfigForDevice(deviceId), now);
+}
+
+/** The window status of a device's winning maintenance settings; inactive when it has none. */
+export function maintenanceWindowStatusOf(
+  settings: Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>,
+  now?: Date,
+): MaintenanceWindowStatus {
   if (!settings) {
     return { active: false, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, windowEndsAt: null };
   }
   return isInMaintenanceWindow(settings, now);
+}
+
+/**
+ * Whether any maintenance window that suppresses automations is open now,
+ * among the settings the caller can read. A cheap first question for readers
+ * that would otherwise ask {@link checkDeviceMaintenanceWindow} of many
+ * devices: `false` means none of them can be in one. `true` says nothing about
+ * a particular device.
+ */
+export async function anyAutomationSuppressingWindowOpen(now: Date): Promise<boolean> {
+  const rows = await db
+    .select()
+    .from(configPolicyMaintenanceSettings)
+    .where(eq(configPolicyMaintenanceSettings.suppressAutomations, true));
+  return rows.some((settings) => isInMaintenanceWindow(settings, now).active);
 }
 
 // ============================================

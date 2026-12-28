@@ -13,8 +13,8 @@ describe('app shell 11px floor (#9031)', () => {
     expect(src).not.toMatch(/text-muted-foreground\/50/);
   });
 
-  it('keeps the footer and badges at exactly the 11px floor (not removed, not smaller)', () => {
-    expect(read('Sidebar.tsx')).toMatch(/border-t px-4 py-2 text-\[11px\] text-muted-foreground"/);
+  it('keeps the footer at 12px and the badges at the 11px floor (not removed, not smaller)', () => {
+    expect(read('Sidebar.tsx')).toMatch(/px-5 pb-3 text-xs text-muted-foreground"/);
     const palette = read('CommandPalette.tsx');
     expect((palette.match(/text-\[11px\]/g) ?? []).length).toBeGreaterThanOrEqual(3);
     for (const src of [read('Sidebar.tsx'), palette]) {

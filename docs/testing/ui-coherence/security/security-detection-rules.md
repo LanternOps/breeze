@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/detectionRules/RuleSetEditor.tsx:138-149`, verified in code.
 - Cost: B. Size: S.
-- Fix: `NotFoundState`. Filed: . Fixed: .
+- Fix: `NotFoundState`. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. What automatic quarantine does is explained only on hover.

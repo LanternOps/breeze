@@ -8,6 +8,7 @@ import { inArray } from 'drizzle-orm';
 // leak would actually reach a client.
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
 
@@ -351,6 +352,26 @@ describe('tenant variable routes', () => {
 
       expect(res.status).toBe(404);
       expect(dbMock.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /tenant-variables/:id/usage', () => {
+    it('404s for a variable out of reach and 400s for a malformed id', async () => {
+      stubSelect([]);
+      expect((await jsonRequest(app, `/tenant-variables/${VAR_ID}/usage`, 'GET')).status).toBe(404);
+      expect((await jsonRequest(app, '/tenant-variables/nope/usage', 'GET')).status).toBe(400);
+    });
+
+    it('names the scripts', async () => {
+      let call = 0;
+      dbMock.select.mockImplementation(() => {
+        const rows = call++ === 0 ? [makeRow()] : [{ id: 's-1', name: 'Install agent', total: 1 }];
+        const terminal = { limit: () => Promise.resolve(rows), orderBy: () => terminal };
+        return { from: () => ({ where: () => terminal }) };
+      });
+      const res = await jsonRequest(app, `/tenant-variables/${VAR_ID}/usage`, 'GET');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: { scripts: [{ id: 's-1', name: 'Install agent' }], totalScripts: 1 } });
     });
   });
 });

@@ -8,6 +8,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { asList } from '@/lib/asList';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } from '@/lib/deviceRoles';
 import type { Device } from './deviceTypes';
+import { ManualAssetLinkPicker } from './ManualAssetLinkPicker';
 
 export interface ManualAssetOrgOption {
   id: string;
@@ -116,7 +117,6 @@ export default function ManualAssetModal({
   const [contactQuery, setContactQuery] = useState('');
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
-  const [linkTargetId, setLinkTargetId] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
 
   // Seed the form whenever the modal opens (create) or the edited row changes.
@@ -143,7 +143,6 @@ export default function ManualAssetModal({
       setForm(emptyForm(organizationId ?? ''));
     }
     setDuplicateWarning(null);
-    setLinkTargetId('');
   }, [isOpen, existing, organizationId]);
 
   const sitesForOrg = useMemo(
@@ -267,15 +266,15 @@ export default function ManualAssetModal({
     }
   };
 
-  const handleLink = async (kind: 'device' | 'asset') => {
-    if (!existing || !linkTargetId || linkBusy) return;
+  const handleLink = async (kind: 'device' | 'asset', targetId: string) => {
+    if (!existing || !targetId || linkBusy) return;
     setLinkBusy(true);
     try {
       await runAction({
         request: () =>
           fetchWithAuth(`/devices/manual/${existing.id}/link`, {
             method: 'POST',
-            body: JSON.stringify(kind === 'device' ? { deviceId: linkTargetId } : { discoveredAssetId: linkTargetId }),
+            body: JSON.stringify(kind === 'device' ? { deviceId: targetId } : { discoveredAssetId: targetId }),
           }),
         errorFallback: t('manualAssetModal.errors.linkFailed'),
         friendly: mfaFriendly,
@@ -330,8 +329,6 @@ export default function ManualAssetModal({
       ? linkableDevices.find((d) => d.id === existing.linkedDiscoveredAssetId)
       : null;
   const isLinked = !!(existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId);
-  const linkCandidateDevices = linkableDevices.filter((d) => (d.deviceClass ?? 'agent') === 'agent' && d.orgId === form.orgId);
-  const linkCandidateAssets = linkableDevices.filter((d) => (d.deviceClass ?? 'agent') === 'network' && d.orgId === form.orgId);
 
   return (
     <Dialog
@@ -367,54 +364,8 @@ export default function ManualAssetModal({
             ) : (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">{t('manualAssetModal.linkSectionTitle')}</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    data-testid="manual-asset-link-device-select"
-                    value={linkTargetId}
-                    onChange={(e) => setLinkTargetId(e.target.value)}
-                    className="min-w-[180px] rounded-md border bg-background px-2 py-1 text-sm"
-                  >
-                    <option value="">{t('manualAssetModal.linkDevicePlaceholder')}</option>
-                    {linkCandidateDevices.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.displayName || d.hostname}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    data-testid="manual-asset-link-device-button"
-                    onClick={() => handleLink('device')}
-                    disabled={!linkTargetId || linkBusy}
-                    className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                  >
-                    {t('manualAssetModal.linkToDevice')}
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    data-testid="manual-asset-link-asset-select"
-                    value={linkTargetId}
-                    onChange={(e) => setLinkTargetId(e.target.value)}
-                    className="min-w-[180px] rounded-md border bg-background px-2 py-1 text-sm"
-                  >
-                    <option value="">{t('manualAssetModal.linkAssetPlaceholder')}</option>
-                    {linkCandidateAssets.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.displayName || d.hostname}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    data-testid="manual-asset-link-asset-button"
-                    onClick={() => handleLink('asset')}
-                    disabled={!linkTargetId || linkBusy}
-                    className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                  >
-                    {t('manualAssetModal.linkToAsset')}
-                  </button>
-                </div>
+                <ManualAssetLinkPicker kind="device" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('device', id)} />
+                <ManualAssetLinkPicker kind="asset" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('asset', id)} />
               </div>
             )}
           </div>

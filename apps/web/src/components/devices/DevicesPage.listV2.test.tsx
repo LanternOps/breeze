@@ -44,7 +44,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -193,7 +193,6 @@ vi.mock('./ManualAssetModal', () => ({
   default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
     isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
 }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
     <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
@@ -246,10 +245,14 @@ vi.mock('./DeviceCard', () => ({
 
 
 // The new list is covered by its own suite; this stand-in records what the page hands it.
-const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
+const listView = vi.hoisted(() => ({
+  props: null as null | DeviceListViewProps,
+  onRender: undefined as undefined | ((props: DeviceListViewProps) => void),
+}));
 vi.mock('./list/DeviceListView', () => ({
   DeviceListView: (props: DeviceListViewProps) => {
     listView.props = props;
+    listView.onRender?.(props);
     return (
       <div
         data-testid="device-list-v2-stub"
@@ -378,6 +381,65 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
 
 });
 
+describe('DevicesPage: the choices of the filter bar that cannot be read', () => {
+  type Answer = () => Promise<Response>;
+  const ok: Record<string, Answer> = {
+    '/orgs': async () => jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] }),
+    '/orgs/sites': async () => jsonResponse({ data: [{ id: 'site-1', name: 'Main', orgId: 'org-1' }] }),
+    '/device-groups': async () => jsonResponse({ data: [{ id: 'group-1', name: 'Servers', type: 'static', deviceCount: 1 }] }),
+  };
+  let answers: Record<string, Answer>;
+  const reads = () => urlsFetched().map((url) => url.split('?')[0]!).filter((path) => path in ok);
+
+  beforeEach(() => {
+    setPreview('off');
+    answers = { ...ok };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      (answers[String(url).split('?')[0]!] ?? (async () => jsonResponse({ data: [] })))());
+  });
+
+  it.each([
+    ['/orgs', 'organizations', 'orgs'],
+    ['/orgs/sites', 'sites', 'sites'],
+    ['/device-groups', 'device groups', 'groups'],
+  ] as const)('a failed read of %s is named, the others stay, and Retry reads only it', async (path, name, option) => {
+    for (const fail of [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      async () => jsonResponse({}, 500),
+    ] satisfies Answer[]) {
+      answers = { ...ok, [path]: fail };
+      render(<DevicesPage />);
+      const notice = await screen.findByText(new RegExp(`These filter choices could not be loaded: ${name}\\.`));
+      expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
+      const options = () => listView.props!.toolbarOptions as unknown as Record<string, unknown[]>;
+      for (const other of ['orgs', 'sites', 'groups']) expect(options()[other]).toHaveLength(other === option ? 0 : 1);
+
+      let answer!: () => void;
+      answers = { ...ok, [path]: () => new Promise((resolve) => { answer = () => { void ok[path]!().then(resolve); }; }) };
+      vi.mocked(fetchWithAuth).mockClear();
+      const retry = within(notice).getByRole('button', { name: 'Retry' });
+      retry.focus();
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() => expect(reads()).toEqual([path]));
+      await waitFor(() => expect(retry).toHaveFocus());
+      await act(async () => { answer(); });
+      await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
+      expect(options()[option]).toHaveLength(1);
+      expect(document.activeElement).not.toBe(document.body);
+      cleanup();
+    }
+  });
+
+  it('a refused read says that access is missing and offers no Retry', async () => {
+    answers = { ...ok, '/device-groups': async () => jsonResponse({ error: 'Forbidden' }, 403) };
+    render(<DevicesPage />);
+    expect(await screen.findByText("You don't have permission to view these filter choices: device groups.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
 describe('DevicesPage — device_list_v2 on', () => {
   it('mounts the new list and makes none of the old list\'s fleet reads', async () => {
     setPreview('on');
@@ -479,9 +541,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(shortLabel).toHaveClass('xl:hidden');
     expect(fullLabel).toHaveClass('hidden', 'xl:inline');
     expect(fullLabel).not.toHaveClass('sm:inline');
-    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
-    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
-    expect(importButton.parentElement).toHaveClass('shrink-0');
+    // PageHeader wraps the actions beside the title.
+    expect(importButton.parentElement).toHaveClass('flex-wrap');
   });
 
   // #14309: POST /devices/manual, POST /devices/network and both custom-field
@@ -605,6 +666,22 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
   });
 
+  it('an "all matching" reboot that already waits on one device never shown does not name it by its id', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValueOnce({
+      commands: [], failed: [], skipped: [{ deviceId: OFF_PAGE, code: 'ALREADY_PENDING', commandId: 'c1' }],
+    } as never);
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('reboot', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "A reboot is already waiting for 1 device; you can cancel it under Queued actions on the device's Overview tab.",
+    });
+  });
+
   // #13204: the list's matching confirm carries the BitLocker box; its answer
   // reaches the request only for a restart.
   it.each([
@@ -677,7 +754,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     });
   });
 
-  it('hands over terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
+  it('hands over connect, terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
     useFeaturesStore.setState({
       loaded: true,
       configOk: true,
@@ -687,7 +764,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     render(<DevicesPage />);
     const stub = await screen.findByTestId('device-list-v2-stub');
     expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(
-      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details'].sort(),
+      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details', 'connect', 'connect-with'].sort(),
     );
   });
 
@@ -791,5 +868,60 @@ describe('DevicesPage — multi-boot groups and "Collapse linked inactive profil
     fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
     act(() => writeLinkedProfileCollapsePreference('off'));
     expect(await openMore()).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+describe('DevicesPage — "Show removed devices"', () => {
+  const item = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-show-removed');
+  };
+
+  it('is off at first; choosing it asks the list for removed devices and keeps the choice in the address', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#q=front&view=grid');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
+
+    const off = await item();
+    expect(off).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(off).toHaveTextContent('Show removed devices');
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(off);
+    expect(listView.props!.includeDecommissioned).toBe(true);
+    expect(window.location.hash).toBe('#q=front&view=grid&removed=1');
+
+    const on = await item();
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(on);
+    expect(listView.props!.includeDecommissioned).toBe(false);
+    expect(window.location.hash).toBe('#q=front&view=grid');
+  });
+
+  it('a link that names it opens the list with removed devices from its first read', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#removed=1&page=3');
+    const seen: unknown[] = [];
+    listView.onRender = (props) => seen.push(props.includeDecommissioned);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    listView.onRender = undefined;
+    expect(new Set(seen)).toEqual(new Set([true]));
+  });
+
+  it('an organization\'s list keeps its own choice under its own prefix; a hosted list has none', async () => {
+    history.replaceState(null, '', '/organizations/org-1#devices&removed=1');
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices', hashPrefix: 'devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
+    fireEvent.click(await item());
+    expect(listView.props!.includeDecommissioned).toBe(true);
+    expect(window.location.hash).toBe('#devices&removed=1&devices.removed=1');
+    cleanup();
+
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 RUN npm install -g pnpm@10.34.5
 
 FROM base AS deps
@@ -9,6 +9,7 @@ COPY apps/web/package.json ./apps/web/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/extension-web-sdk/package.json ./packages/extension-web-sdk/
 COPY packages/document-ui/package.json ./packages/document-ui/
+COPY packages/remote-desktop-ui/package.json ./packages/remote-desktop-ui/
 RUN pnpm install --frozen-lockfile
 
 FROM base AS builder
@@ -18,6 +19,7 @@ COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
 COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=deps /app/packages/extension-web-sdk/node_modules ./packages/extension-web-sdk/node_modules
 COPY --from=deps /app/packages/document-ui/node_modules ./packages/document-ui/node_modules
+COPY --from=deps /app/packages/remote-desktop-ui/node_modules ./packages/remote-desktop-ui/node_modules
 COPY . .
 ARG PUBLIC_API_URL=""
 ARG PUBLIC_APP_VERSION="0.1.0"

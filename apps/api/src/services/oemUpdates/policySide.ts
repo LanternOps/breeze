@@ -45,7 +45,8 @@ export type OemPolicySide = {
   /**
    * Set when the policy turns this vendor on and its own settings still send no run
    * (#14713), whatever the gates say: opening one would change nothing. For the device
-   * page, so it does not claim that no policy schedules vendor updates.
+   * page, so it does not claim that no policy schedules vendor updates. Without such a
+   * setting, `vendor_not_available` says that no category of the vendor is open.
    */
   notRunReason?: OemNotRunReason;
 };
@@ -98,7 +99,11 @@ export function oemPolicySide(input: {
   if (!hasSendableCategory(link.settings, lane, deviceId)) {
     const open = new Set(openCategoriesForLane(lane, { deviceId }));
     const gateClosed = OEM_CATEGORIES.some((category) => link.settings.vendors[lane]?.categories[category] === true && !open.has(category));
-    return { ...notRun, paused: gateClosed };
+    return {
+      ...notRun,
+      paused: gateClosed,
+      ...(!notRunReason && open.size === 0 ? { notRunReason: 'vendor_not_available' as const } : {}),
+    };
   }
   // The scheduler refuses it too (`window_too_short`), so it must not turn Overdue.
   if (oemWindowTooShort(lane, link.settings.schedule.windowHours)) return { ...notRun, paused: false };

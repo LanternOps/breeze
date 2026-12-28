@@ -15,6 +15,9 @@ import CreateTicketFromChatModal, {
   type CreateTicketFromChatModalProps,
 } from "../ai/CreateTicketFromChatModal";
 import { showToast } from "../shared/Toast";
+import { ErrorState } from "../shared/states/ErrorState";
+import { LoadingState } from "../shared/states/LoadingState";
+import { StateRegion } from "../shared/states/StateRegion";
 import { ActionError, handleActionError } from "@/lib/runAction";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useOnWindowReturn } from "@/hooks/useOnWindowReturn";
@@ -41,6 +44,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
     interruptResponse,
     clearError,
     retryLastTurn,
+    retryRestoreTab,
     draftTicketFromChat,
     saveTicketFromChat,
     setComposerDraft,
@@ -60,6 +64,10 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
   const wispScopeLabel = useWispScopeLabel(tabWisp?.orgId ?? null);
   // #10289: beside an active grant "Breeze AI" alone reads as Wisp, so say it isn't.
   const plainLabel = tab.plainChosen || wispGrantAvailable ? t("wisp.plainChat.label") : t("aiChatSidebar.title");
+
+  // Not read is not empty: without messages the tab would draw a new chat.
+  // Messages held from before stay on screen, under the error.
+  const unread = tab.messages.length === 0 ? tab.restoreState : undefined;
 
   const hasAssistantMsg = tab.messages.some((m) => m.role === "assistant");
   const canCreateTicket = !!tab.sessionId && hasAssistantMsg;
@@ -122,6 +130,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           <WorkspaceSessionChips
             orgId={tab.orgId}
             deviceLabel={tab.deviceLabel}
+            deviceId={tab.deviceId}
             m365ConnectionId={tab.m365ConnectionId}
           />
         </div>
@@ -162,7 +171,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           testId="workspace-error-banner"
           error={tab.errorAction === "continue_in_panel" ? t("aiConversationMove.chooseModelInPanel") : tab.error}
           retryTarget={activeRetryTarget({ error: tab.error, retryTarget: tab.retryTarget ?? null })}
-          busy={tab.isStreaming || tab.isLoading}
+          busy={tab.isStreaming || tab.isLoading || tab.restoreState === "loading"}
           onRetry={() => void retryLastTurn(tab.id)}
           onDismiss={() => clearError(tab.id)}
           dismissLabel={t("workspaceChatPanel.dismiss")}
@@ -193,8 +202,32 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
         </div>
       )}
 
+      {/* A restored tab without its old conversation is empty for a reason. */}
+      {!tab.sessionId && tab.lostSession && (
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground" role="status" data-testid="workspace-lost-session">
+          {tab.lostSession === "closed" ? t("workspaceChatPanel.sessionClosed") : t("aiErrorBanner.conversationGone")}
+        </p>
+      )}
+
+      <StateRegion
+        label={t("workspaceChatPanel.conversation")}
+        className={unread ? "flex-1 overflow-y-auto p-4" : ""}
+      >
+        {tab.restoreState === "failed" && (
+          <ErrorState
+            title={t("workspaceChatPanel.errors.restore")}
+            message={t("workspaceChatPanel.errors.restoreHint")}
+            onRetry={() => void retryRestoreTab(tab.id)}
+            busy={tab.isStreaming || tab.isLoading}
+            size={unread ? "md" : "sm"}
+            testId="workspace-restore-error"
+          />
+        )}
+        {unread === "loading" && <LoadingState layout="block" testId="workspace-restore-loading" />}
+      </StateRegion>
+
       {/* Messages */}
-      <AiChatMessages
+      {!unread && <AiChatMessages
         messages={tab.messages}
         chatRuns={tab.chatRuns}
         pendingApproval={tab.pendingApproval}
@@ -223,7 +256,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
             />
           ) : undefined
         }
-      />
+      />}
 
       {/* Input, in the thread's reading-width column (W01 #10211) */}
       <div className="mx-auto w-full max-w-3xl" data-testid="workspace-composer">
@@ -233,7 +266,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           value={tab.composerDraft}
           onValueChange={(value) => setComposerDraft(tab.id, value)}
           onInterrupt={() => interruptResponse(tab.id)}
-          disabled={tab.isLoading}
+          disabled={tab.isLoading || !!unread || tab.restoreState === "loading"}
           isStreaming={tab.isStreaming}
           isInterrupting={tab.isInterrupting}
           turnFailed={tab.error !== null}

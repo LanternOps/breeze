@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import type { FlowIssue } from '@breeze/shared';
+import { refusedTargetFilterMessage } from '../filters/refusedTargetFilter';
 
 /** Codes whose server message names the thing at fault (a tool, an event, a step id): kept beside the sentence. */
 const NAMES_THE_CULPRIT = new Set<FlowIssue['code']>(['tool_not_found', 'event_unknown', 'duplicate_step_id', 'unknown_step_reference']);
@@ -74,6 +75,7 @@ function friendly(t: TFunction, issue: FlowIssue): string {
     case 'forward_reference': return t('flowEditor.validation.forwardReference');
     case 'event_unknown': return t('flowEditor.validation.eventUnknown');
     case 'tool_not_found': return t('flowEditor.validation.toolNotFound');
+    case 'event_dispatch_not_durable': return t('enable.eventNotDurable');
     case 'notify_channel_not_owned': return t('flowEditor.validation.channelNotOwned');
     case 'reference_not_owned': return t('flowEditor.validation.referenceNotOwned');
     case 'device_not_owned': return t('flowEditor.validation.deviceNotOwned');
@@ -81,6 +83,9 @@ function friendly(t: TFunction, issue: FlowIssue): string {
     case 'webhook_org_resolver_not_allowed': return t('flowEditor.validation.resolverNotAllowed');
     case 'document_too_large': return t('flowEditor.validation.documentTooLarge');
     case 'secret_in_document': return t('flowEditor.validation.secretInDocument');
+    case 'target_filter_refused':
+      if (issue.fields && issue.fields.length > 0) return refusedTargetFilterMessage(issue.fields);
+      break;
     default:
       break;
   }

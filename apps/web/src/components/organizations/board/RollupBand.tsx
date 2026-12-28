@@ -1,13 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { connectorRepairs, type BoardFilter, type ReadinessConnector } from '@/lib/orgReadiness';
+import { connectorRepairs, type ReadinessConnector } from '@/lib/orgReadiness';
+import type { CheckedField } from './boardFilterQuery';
 import { formatNumber } from '@/lib/i18n/format';
 import { integrationSystemName } from './IntegrationBadges';
 
 export interface RollupCell {
-  key: BoardFilter;
+  key: CheckedField | 'all';
   /** null → dash: the readiness batches have not all landed yet. */
   count: number | null;
+  /** Some organizations could not be checked, so the count is a lower bound: "12+". */
+  atLeast?: boolean;
   sub?: string | null;
   subTone?: 'muted' | 'destructive';
   pressed: boolean;
@@ -17,21 +20,23 @@ export interface RollupCell {
 export type RollupStatus = 'idle' | 'loading' | 'partial' | 'ready';
 
 export interface RollupBandProps {
-  /** Same order and wording as the filter chips (the page builds them from `visibleFilters`). */
+  /** Same order as the filter chips. */
   cells: RollupCell[];
   status: RollupStatus;
   onRetry: () => void;
+  /** What is missing was refused for lack of permission: said so, without Try again. */
+  denied?: boolean;
   /** Partner-level connector state; every not-connected connector renders ONE repair line here (spec: never N per-org problems). */
   connectors?: ReadinessConnector[] | null;
 }
 
 /**
- * The roll-up band: one `aria-pressed` button per filter, counts over the LIVE
- * unfiltered list, dashes until every batch has landed, and a "partial" line
+ * The roll-up band: one `aria-pressed` button per figure, counts over the LIVE
+ * unfiltered list, which it opens, dashes until every batch has landed, and a "partial" line
  * with Try again when a batch failed. Two per row on a phone, the last cell
  * full width when the count is odd.
  */
-export function RollupBand({ cells, status, onRetry, connectors }: RollupBandProps) {
+export function RollupBand({ cells, status, onRetry, denied = false, connectors }: RollupBandProps) {
   const { t } = useTranslation('organizations');
   const odd = cells.length % 2 === 1;
   const repairs = connectorRepairs(connectors);
@@ -55,7 +60,7 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
                 {t(/* i18n-dynamic */ `orgBoard.band.${cell.key}`)}
               </span>
               <span className="mt-1 block text-2xl font-semibold tabular-nums" data-testid={`org-board-band-${cell.key}-count`}>
-                {cell.count === null ? '—' : formatNumber(cell.count)}
+                {cell.count === null ? '—' : cell.atLeast ? `${formatNumber(cell.count)}+` : formatNumber(cell.count)}
               </span>
               {cell.sub && (
                 <span className={`mt-0.5 block text-xs ${cell.subTone === 'destructive' ? 'text-destructive' : 'text-muted-foreground'}`}>
@@ -86,9 +91,16 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
           })}
         </ul>
       )}
-      {status === 'partial' && (
+      {status === 'partial' && denied && (
+        <p role="status" data-testid="org-board-band-denied" className="text-sm text-muted-foreground">
+          {t('orgBoard.band.denied')} {cells.some((cell) => cell.atLeast) && t('orgBoard.band.partialMark')}
+        </p>
+      )}
+      {status === 'partial' && !denied && (
         <p role="status" data-testid="org-board-band-partial" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-          <span>{t('orgBoard.band.partial')}</span>
+          <span>
+            {t('orgBoard.band.partial')} {cells.some((cell) => cell.atLeast) && t('orgBoard.band.partialMark')}
+          </span>
           <button type="button" data-testid="org-board-band-retry" onClick={onRetry} className="font-medium text-primary hover:underline">
             {t('orgBoard.actions.tryAgain')}
           </button>

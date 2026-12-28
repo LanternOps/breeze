@@ -8,8 +8,10 @@ import { fetchWithAuth } from "../../../stores/auth";
 import { fetchAllSites, ListFetchError } from "../../../lib/fetchAllSites";
 import { fetchAllOrganizationsFrom } from "../../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../../lib/runAction";
+import { showToast } from "../../shared/Toast";
+import { pollUntil } from "../pax8SyncPoll";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../../lib/authScope";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -94,8 +96,8 @@ const emptyControllerDraft: ControllerDraft = {
 
 export function useUnifiIntegration() {
   const { t } = useTranslation("integrations");
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
   const [status, setStatus] = useState<UnifiStatus | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -109,6 +111,8 @@ export function useUnifiIntegration() {
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const syncAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   // Site-mapping + sync-history state (only loaded once connected).
   const [hosts, setHosts] = useState<UnifiHostOption[] | null>(null);
@@ -121,6 +125,9 @@ export function useUnifiIntegration() {
   const [hostsComplete, setHostsComplete] = useState(true);
   const [hostKeys, setHostKeys] = useState<HostKeyOutcome[]>([]);
   const [savedMappings, setSavedMappings] = useState<SavedMapping[]>([]);
+  // `error` = the stored mappings were not read, so the pickers would show
+  // "Not mapped" for mapped sites: the card then draws no picker and no Save.
+  const [mappingsState, setMappingsState] = useState<"loading" | "ready" | "error">("loading");
   const [breezeSites, setBreezeSites] = useState<BreezeSiteOption[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [selection, setSelection] = useState<Record<string, string>>({});
@@ -151,6 +158,7 @@ export function useUnifiIntegration() {
     Record<string, CollectorDraft>
   >({});
   const [savingCollector, setSavingCollector] = useState<string | null>(null);
+  const [removingCollector, setRemovingCollector] = useState<string | null>(null);
 
   // Self-hosted controller state (Task D2): registered controllers, agent-discovered
   // local sites to map, and the registration form draft.
@@ -167,6 +175,7 @@ export function useUnifiIntegration() {
     useState(false);
   // Telemetry viewer state.
   const [telemetrySite, setTelemetrySite] = useState<string>("");
+  const telemetrySiteRef = useRef("");
   const [telemetry, setTelemetry] = useState<{
     devices: TelemetryDevice[];
     clients: TelemetryClient[];
@@ -273,6 +282,7 @@ export function useUnifiIntegration() {
 
   const loadDetails = useCallback(async () => {
     setDetailsError(null);
+    setMappingsState((s) => (s === "error" ? "loading" : s));
     try {
       const [
         sitesRes,
@@ -308,18 +318,21 @@ export function useUnifiIntegration() {
       const orgsJson = await orgsRes.json().catch(() => ({}));
       if (orgsRes.ok) setOrgs((orgsJson as { data?: OrgOption[] }).data ?? []);
       else failed.push("organizations");
-      const mappingsJson = await mappingsRes.json().catch(() => ({}));
-      if (mappingsRes.ok) {
-        const saved =
-          (mappingsJson as { mappings?: SavedMapping[] }).mappings ?? [];
+      const mappingsJson = await mappingsRes.json().catch(() => null);
+      const saved = (mappingsJson as { mappings?: SavedMapping[] } | null)?.mappings;
+      if (mappingsRes.ok && Array.isArray(saved)) {
         setSavedMappings(saved);
+        setMappingsState("ready");
         // Seed the picker selections from what's already persisted.
         setSelection(
           Object.fromEntries(
             saved.map((m) => [mapKey(m.unifiHostId, m.unifiSiteId), m.siteId]),
           ),
         );
-      } else failed.push("mappings");
+      } else {
+        setMappingsState("error");
+        failed.push("mappings");
+      }
       const runsJson = await runsRes.json().catch(() => ({}));
       if (runsRes.ok) setSyncRuns(parseSyncRuns(runsJson));
       else failed.push("sync history");
@@ -374,6 +387,7 @@ export function useUnifiIntegration() {
     } catch {
       // A rejected fetch (network drop, CORS) would otherwise be an unhandled
       // promise that silently leaves every picker empty.
+      setMappingsState("error");
       setDetailsError(t("unifiIntegration.couldNotLoadConfiguration"));
     }
   }, [onUnauthorized, loadHosts]);
@@ -384,6 +398,7 @@ export function useUnifiIntegration() {
   // the on-network agent's poll (GET /unifi/controller-sites).
   const loadSelfHosted = useCallback(async () => {
     setDetailsError(null);
+    setMappingsState((s) => (s === "error" ? "loading" : s));
     try {
       const [
         sitesRes,
@@ -421,16 +436,20 @@ export function useUnifiIntegration() {
       const orgsJson = await orgsRes.json().catch(() => ({}));
       if (orgsRes.ok) setOrgs((orgsJson as { data?: OrgOption[] }).data ?? []);
       else failed.push("organizations");
-      const mappingsJson = await mappingsRes.json().catch(() => ({}));
-      if (mappingsRes.ok) {
-        const saved =
-          (mappingsJson as { mappings?: SavedMapping[] }).mappings ?? [];
+      const mappingsJson = await mappingsRes.json().catch(() => null);
+      const saved = (mappingsJson as { mappings?: SavedMapping[] } | null)?.mappings;
+      if (mappingsRes.ok && Array.isArray(saved)) {
+        setSavedMappings(saved);
+        setMappingsState("ready");
         setSelection(
           Object.fromEntries(
             saved.map((m) => [mapKey(m.unifiHostId, m.unifiSiteId), m.siteId]),
           ),
         );
-      } else failed.push("mappings");
+      } else {
+        setMappingsState("error");
+        failed.push("mappings");
+      }
       const collectorsJson = await collectorsRes.json().catch(() => ({}));
       if (collectorsRes.ok)
         setSelfHostedCollectors(
@@ -465,6 +484,7 @@ export function useUnifiIntegration() {
         );
       }
     } catch {
+      setMappingsState("error");
       setDetailsError(t("unifiIntegration.couldNotLoadConfiguration"));
     }
   }, [onUnauthorized]);
@@ -483,7 +503,7 @@ export function useUnifiIntegration() {
   }, [status?.connected, status?.connectionType, loadSelfHosted]);
 
   const handleSaveMappings = useCallback(async () => {
-    if (!hosts) return;
+    if (!hosts || mappingsState !== "ready") return;
     const mappings = hosts.flatMap((h) =>
       h.sites.flatMap((s) => {
         const siteId = selection[mapKey(h.id, s.id)];
@@ -540,7 +560,7 @@ export function useUnifiIntegration() {
     } finally {
       setSavingMappings(false);
     }
-  }, [hosts, selection, savedMappings, onUnauthorized, loadDetails]);
+  }, [hosts, selection, savedMappings, mappingsState, onUnauthorized, loadDetails]);
 
   // After a key mutation: refresh the key list (from GET /unifi) and the live
   // hosts/mappings WITHOUT the full-panel loading state `load()` shows.
@@ -609,7 +629,7 @@ export function useUnifiIntegration() {
   // Map each agent-discovered controller site to a Breeze site via the shared
   // PUT /unifi/mappings, using the collector id as the sentinel unifiHostId.
   const handleSaveControllerMappings = useCallback(async () => {
-    if (!controllerSites) return;
+    if (!controllerSites || mappingsState !== "ready") return;
     const mappings = controllerSites.flatMap((s) => {
       const siteId = selection[mapKey(s.collectorId, s.localSiteId)];
       if (!siteId) return [];
@@ -622,18 +642,25 @@ export function useUnifiIntegration() {
         },
       ];
     });
+    // As for cloud: only the mappings cleared on a row that is shown, by id. A
+    // site the agent no longer reports must not lose its mapping by absence.
+    const removeMappingIds = computeRemoveMappingIds(
+      savedMappings,
+      controllerSites.map((s) => ({
+        id: s.collectorId,
+        name: s.collectorId,
+        sites: [{ id: s.localSiteId, name: s.name ?? s.localSiteId }],
+      })),
+      selection,
+      mappings,
+    );
     setSavingControllerMappings(true);
     try {
       await runAction({
-        // Scope replace-all to the controller sites enumerated here (keyed by collector
-        // id, the sentinel host id), so other controllers' mappings are never purged.
         request: () =>
           fetchWithAuth("/unifi/mappings", {
             method: "PUT",
-            body: JSON.stringify({
-              mappings,
-              hostIds: controllerSites.map((s) => s.collectorId),
-            }),
+            body: JSON.stringify({ mappings, removeMappingIds }),
           }),
         errorFallback: t("unifiIntegration.failedToSaveSiteMappings"),
         successMessage: t("unifiIntegration.siteMappingsSaved"),
@@ -647,7 +674,7 @@ export function useUnifiIntegration() {
     } finally {
       setSavingControllerMappings(false);
     }
-  }, [controllerSites, selection, onUnauthorized, loadSelfHosted]);
+  }, [controllerSites, selection, savedMappings, mappingsState, onUnauthorized, loadSelfHosted]);
 
   const updateDraft = useCallback(
     (hostId: string, patch: Partial<CollectorDraft>) => {
@@ -714,6 +741,7 @@ export function useUnifiIntegration() {
 
   const handleLoadTelemetry = useCallback(
     async (siteId: string) => {
+      telemetrySiteRef.current = siteId;
       setTelemetrySite(siteId);
       setTelemetry(null);
       setTelemetryError(null);
@@ -750,6 +778,33 @@ export function useUnifiIntegration() {
       }
     },
     [onUnauthorized],
+  );
+
+  const handleRemoveCollector = useCallback(
+    async (hostId: string, hostName: string) => {
+      setRemovingCollector(hostId);
+      try {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/unifi/collectors/${encodeURIComponent(hostId)}`, { method: "DELETE" }),
+          errorFallback: t("unifiIntegration.failedToRemoveCollector"),
+          successMessage: t("unifiIntegration.collectorRemoved", { name: hostName }),
+          onUnauthorized,
+        });
+        // Drop this console only. Reading everything again would overwrite what
+        // was typed for the other consoles.
+        const without = <T,>(all: Record<string, T>) =>
+          Object.fromEntries(Object.entries(all).filter(([id]) => id !== hostId));
+        setCollectors(without);
+        setCollectorDrafts(without);
+        if (telemetrySiteRef.current) void handleLoadTelemetry(telemetrySiteRef.current);
+      } catch (err) {
+        handleActionError(err, t("unifiIntegration.failedToRemoveCollector"));
+      } finally {
+        setRemovingCollector(null);
+      }
+    },
+    [onUnauthorized, handleLoadTelemetry, t],
   );
 
   const handleConnect = useCallback(async () => {
@@ -816,24 +871,105 @@ export function useUnifiIntegration() {
   }, [accountLabel, load, onUnauthorized]);
 
   const handleSync = useCallback(async () => {
+    if (syncAbortRef.current) return;
+    const controller = new AbortController();
+    syncAbortRef.current = controller;
     setSyncing(true);
+    const readRuns = async (): Promise<SyncRun[]> => {
+      const res = await fetchWithAuth("/unifi/sync-runs");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return parseSyncRuns(await res.json());
+    };
+    const syncedAt = (row: UnifiStatus) => row.lastSyncAt ?? null;
     try {
+      // What was there before the request. A read that fails here is made up for
+      // by the first good one after it, never by what the page loaded earlier.
+      const [startStatus, startRuns] = await Promise.all([
+        fetchStatus().catch(() => null),
+        readRuns().catch(() => null),
+      ]);
+      let beforeAt = startStatus?.connected ? syncedAt(startStatus) : undefined;
+      let known = startRuns && new Set(startRuns.map((run) => run.id));
       await runAction({
         request: () => fetchWithAuth("/unifi/sync", { method: "POST" }),
         errorFallback: t("unifiIntegration.failedToSyncUniFiSites"),
         successMessage: t("unifiIntegration.unifiSyncStarted"),
         onUnauthorized,
       });
-      await load();
-      await loadDetails();
+      type SyncEnd = { status?: string | null; error?: string | null };
+      const seen: { status: UnifiStatus | null; runs: SyncRun[] | null; run: SyncRun | null; end: SyncEnd | null } =
+        { status: null, runs: null, run: null, end: null };
+      await pollUntil({
+        signal: controller.signal,
+        check: async () => {
+          // The status first: a run saves its row before it moves the status.
+          const now = await fetchStatus();
+          if (!now || controller.signal.aborted) return false;
+          if (!now.connected) {
+            // Disconnected somewhere else: show that, there is no sync to report.
+            setStatus(now);
+            controller.abort();
+            return false;
+          }
+          const lastAt = seen.status ? syncedAt(seen.status) : beforeAt;
+          seen.status = now;
+          const runs = await readRuns();
+          seen.runs = runs;
+          if (known === null || beforeAt === undefined) {
+            known ??= new Set(runs.map((run) => run.id));
+            beforeAt ??= syncedAt(now);
+            return false;
+          }
+          const before = known;
+          const added = runs.filter((run) => !before.has(run.id));
+          const mine = added.find((run) => run.trigger === "manual" && run.status !== "running");
+          if (mine) {
+            seen.end = mine;
+            // The status follows the row a moment later; one more read shows both.
+            if (seen.run || syncedAt(now) !== lastAt) return true;
+            seen.run = mine;
+            return false;
+          }
+          // A run that could not be saved leaves no row, only a failed status.
+          if (added.length === 0 && now.lastSyncStatus === "failed" && syncedAt(now) !== beforeAt) {
+            seen.end = { status: now.lastSyncStatus, error: now.lastSyncError };
+            return true;
+          }
+          return false;
+        },
+      });
+      if (controller.signal.aborted) return;
+      // Status and history only: the other cards hold what the user is typing.
+      if (seen.status) setStatus(seen.status);
+      if (seen.runs) setSyncRuns(seen.runs);
+      const { end } = seen;
+      const reason = end?.error ?? "";
+      if (!end) {
+        showToast({ type: "warning", message: t("unifiIntegration.syncStillRunning") });
+      } else if (end.status === "failed") {
+        showToast({
+          type: "error",
+          message: reason
+            ? t("unifiIntegration.syncFailedReason", { reason })
+            : t("unifiIntegration.syncFailed"),
+        });
+      } else if (end.status === "partial") {
+        showToast({
+          type: "warning",
+          message: reason
+            ? t("unifiIntegration.syncPartialReason", { reason })
+            : t("unifiIntegration.syncPartial"),
+        });
+      } else {
+        showToast({ type: "success", message: t("unifiIntegration.syncFinished") });
+      }
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError))
-        handleActionError(err, t("unifiIntegration.failedToSyncUniFiSites"));
+      handleActionError(err, t("unifiIntegration.failedToSyncUniFiSites"));
     } finally {
+      if (syncAbortRef.current === controller) syncAbortRef.current = null;
       setSyncing(false);
     }
-  }, [load, loadDetails, onUnauthorized]);
+  }, [fetchStatus, onUnauthorized, t]);
 
   const handleDisconnect = useCallback(async () => {
     setDisconnecting(true);
@@ -844,6 +980,7 @@ export function useUnifiIntegration() {
         successMessage: t("unifiIntegration.unifiDisconnected"),
         onUnauthorized,
       });
+      syncAbortRef.current?.abort(); // nothing left to wait for
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -885,6 +1022,8 @@ export function useUnifiIntegration() {
     hostsComplete,
     hostKeys,
     savedMappings,
+    mappingsState,
+    loadDetails,
     handleKeysChanged,
     selection,
     setSelection,
@@ -896,6 +1035,7 @@ export function useUnifiIntegration() {
     translateDeviceStatus,
     collectorDrafts,
     savingCollector,
+    removingCollector,
     selfHostedCollectors,
     controllerSites,
     controllerDraft,
@@ -920,6 +1060,7 @@ export function useUnifiIntegration() {
     handleRegisterController,
     handleSaveControllerMappings,
     handleSaveCollector,
+    handleRemoveCollector,
     handleLoadTelemetry,
     handleConnect,
     handleConnectSelfHosted,

@@ -18,9 +18,12 @@ import {
 } from '../db/schema';
 import { eq, and, desc, sql, inArray, gte, lte, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
-import type { AiTool } from './aiTools';
+import type { AiTool, PreFilingVerdict } from './aiTools';
+import { inToolDbPhase } from './aiToolDbContext';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from './cisRollback';
 import { scheduleCisRemediationWithResult } from '../jobs/cisJobs';
 import { extractFailedCheckIds } from './cisHardening';
+import { cisDeviceScore, cisMeasuredSql, cisScanFailure } from './cisScore';
 import {
   deviceScopeCondition,
   resolveSiteAllowedDeviceIds,
@@ -60,6 +63,18 @@ async function verifyDeviceAccess(
       error: `Device ${device.hostname} is not online (status: ${device.status}). This tool needs a live connection; to run when the device reconnects use the Run Script / deployment tools instead.`,
     };
   return { device };
+}
+
+/**
+ * `precheckBeforeFiling` for apply_cis_remediation (#15501): a rollback can only
+ * be refused, so no person is asked to approve one. Same order as the handler:
+ * the device access refusal first.
+ */
+async function precheckCisRollback(input: Record<string, unknown>, auth: AuthContext): Promise<PreFilingVerdict> {
+  if (input.action !== 'rollback') return { ok: true };
+  const access = await inToolDbPhase(auth, () => verifyDeviceAccess(input.deviceId as string, auth));
+  if ('error' in access) return { ok: false, error: access.error };
+  return { ok: false, error: `${CIS_ROLLBACK_NOT_AVAILABLE_CODE}: ${CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE}` };
 }
 
 export function registerCisBenchmarkTools(aiTools: Map<string, AiTool>): void {
@@ -127,7 +142,7 @@ registerTool({
     const emptyResult = JSON.stringify({
       count: 0,
       totalMatched: 0,
-      summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+      summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0 },
       ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       scopeNote: SITE_SCOPE_EMPTY_NOTE,
     });
@@ -168,6 +183,7 @@ registerTool({
         failedChecks: cisBaselineResults.failedChecks,
         score: cisBaselineResults.score,
         summary: cisBaselineResults.summary,
+        measured: cisMeasuredSql(cisBaselineResults).as('measured'),
         // Joined columns MUST carry explicit aliases. Drizzle names a subquery's
         // output columns after the underlying DB column, so selecting both
         // cis_baselines.os_type and devices.os_type emitted two columns named
@@ -191,14 +207,21 @@ registerTool({
       .as('ranked_cis_tool_results');
 
     const latestConditions: SQL[] = [eq(rankedResults.rn, 1)];
+    // A result that measured nothing has no score to compare.
+    if (typeof input.minScore === 'number' || typeof input.maxScore === 'number') latestConditions.push(eq(rankedResults.measured, true));
     if (typeof input.minScore === 'number') latestConditions.push(gte(rankedResults.score, input.minScore));
     if (typeof input.maxScore === 'number') latestConditions.push(lte(rankedResults.score, input.maxScore));
 
+    // As GET /cis/compliance: devices, not pairs of device and baseline, over the
+    // active baselines and the scans that measured something.
+    const counted = and(eq(rankedResults.baselineIsActive, true), eq(rankedResults.measured, true));
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        averageScore: sql<number | null>`round(avg(${rankedResults.score}))`,
-        failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
+        averageScore: sql<number | null>`round(avg(${rankedResults.score}) filter (where ${counted}))`,
+        devicesAudited: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted})`,
+        failingDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted} and ${rankedResults.failedChecks} > 0)`,
+        scanFailedDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${rankedResults.baselineIsActive} and not ${rankedResults.measured})`,
       })
       .from(rankedResults)
       .where(and(...latestConditions));
@@ -244,7 +267,8 @@ registerTool({
       osType: row.deviceOsType,
       deviceStatus: row.deviceStatus,
       checkedAt: row.checkedAt.toISOString(),
-      score: row.score,
+      score: cisDeviceScore(row),
+      scanFailure: cisScanFailure(row),
       totalChecks: row.totalChecks,
       passedChecks: row.passedChecks,
       failedChecks: row.failedChecks,
@@ -252,8 +276,9 @@ registerTool({
     }));
 
     const totalMatched = Number(summaryRow?.total ?? 0);
-    // Null when nothing matched: no results means no score, never a perfect one.
+    // Null when no matching scan evaluated anything: no score, never a perfect one.
     const averageScore = summaryRow?.averageScore == null ? null : Number(summaryRow.averageScore);
+    const devicesAudited = Number(summaryRow?.devicesAudited ?? 0);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 
     // Graceful empty result, matching sibling tools (e.g. manage_patches) rather
@@ -263,7 +288,7 @@ registerTool({
         message: 'No CIS compliance data available yet',
         count: 0,
         totalMatched: 0,
-        summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+        summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0 },
         ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       });
     }
@@ -273,9 +298,10 @@ registerTool({
       totalMatched,
       summary: {
         averageScore,
-        devicesAudited: totalMatched,
+        devicesAudited,
         failingDevices,
-        compliantDevices: Math.max(0, totalMatched - failingDevices),
+        compliantDevices: Math.max(0, devicesAudited - failingDevices),
+        scanFailedDevices: Number(summaryRow?.scanFailedDevices ?? 0),
       },
       ...pageEnvelope({ key: 'results', items, limit, offset, fingerprint, total: totalMatched }),
     });
@@ -350,7 +376,8 @@ registerTool({
         benchmarkVersion: row.baseline.benchmarkVersion,
         level: row.baseline.level,
         checkedAt: row.result.checkedAt.toISOString(),
-        score: row.result.score,
+        score: cisDeviceScore(row.result),
+        scanFailure: cisScanFailure(row.result),
         totalChecks: row.result.totalChecks,
         passedChecks: row.result.passedChecks,
         failedChecks: row.result.failedChecks,
@@ -368,11 +395,11 @@ registerTool({
 registerTool({
   tier: 3,
   domain: 'security',
-  searchHint: 'CIS failed checks: apply or roll back remediation on one device',
+  searchHint: 'CIS failed checks: apply remediation on one device',
   deviceArgs: ['deviceId'],
   definition: {
     name: 'apply_cis_remediation',
-    description: 'Queue approved CIS remediation actions for one device and one or more failed checks. Actions: apply, rollback.',
+    description: 'Queue approved CIS remediation actions for one device and one or more failed checks. Actions: apply.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -380,12 +407,13 @@ registerTool({
         baselineId: { type: 'string', description: 'Optional baseline UUID (uses latest result for that baseline)' },
         baselineResultId: { type: 'string', description: 'Optional explicit baseline result UUID' },
         checkIds: { type: 'array', items: { type: 'string' }, description: 'CIS check IDs to remediate' },
-        action: { type: 'string', enum: ['apply', 'rollback'], description: 'Remediation action type' },
+        action: { type: 'string', enum: ['apply'], description: 'Remediation action type' },
         reason: { type: 'string', description: 'Optional reason/justification for audit trail' },
       },
       required: ['deviceId', 'checkIds'],
     },
   },
+  precheckBeforeFiling: precheckCisRollback,
   handler: async (input, auth, context) => {
     // #6911: user-owned on release — see approverReleaseMismatch.
     if (approverReleaseMismatch(auth, context)) {
@@ -401,6 +429,16 @@ registerTool({
     const access = await verifyDeviceAccess(deviceId, auth);
     if ('error' in access) {
       return JSON.stringify({ error: access.error });
+    }
+
+    // #15501: an approval filed before `rollback` was withdrawn still arrives
+    // here with it, and must not become an apply. Neither may any other value.
+    const action = input.action ?? 'apply';
+    if (action === 'rollback') {
+      return JSON.stringify({ error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, code: CIS_ROLLBACK_NOT_AVAILABLE_CODE });
+    }
+    if (action !== 'apply') {
+      return JSON.stringify({ error: 'action must be apply' });
     }
 
     const orgId = access.device.orgId;
@@ -496,7 +534,6 @@ registerTool({
       return JSON.stringify({ error: 'Baseline is not compatible with the selected device' });
     }
 
-    const action = input.action === 'rollback' ? 'rollback' : 'apply';
     const remediationRows: Array<typeof cisRemediationActions.$inferInsert> = checkIds.map((checkId) => ({
       orgId,
       deviceId,

@@ -264,7 +264,7 @@ describe('TemplatesTab', () => {
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required' })
+        expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.' })
       )
     );
     expect(showToast).toHaveBeenCalledTimes(1);
@@ -303,6 +303,24 @@ describe('TemplatesTab', () => {
       await openCreate();
       await waitFor(() => expect(scopeOptions()).toEqual([ORG_ID]));
       expect(screen.getByRole('option', { name: 'Contoso Accounting' })).toBeInTheDocument();
+      expect(screen.queryByTestId('ai-office-template-orgs-failed')).toBeNull();
+    });
+
+    it('says that the organizations could not be read; reading them again keeps what was typed', async () => {
+      grants.accessToken = tokenFor({ scope: 'partner', partnerId: PARTNER_ID });
+      mockApi();
+      const base = fetchMock.getMockImplementation()!;
+      let broken = true;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input) === '/client-ai/admin/templates/org-options' && broken ? makeJsonResponse({}, false, 500) : base(input, init));
+      await openCreate();
+      fireEvent.change(screen.getByTestId('ai-office-template-name'), { target: { value: 'Month end' } });
+      expect(await screen.findByTestId('ai-office-template-orgs-failed')).toHaveTextContent('The organizations could not be loaded');
+      broken = false;
+      fireEvent.click(screen.getByTestId('ai-office-template-orgs-retry'));
+      await waitFor(() => expect(scopeOptions()).toEqual(['partner', ORG_ID]));
+      expect(screen.queryByTestId('ai-office-template-orgs-failed')).toBeNull();
+      expect(screen.getByTestId('ai-office-template-name')).toHaveValue('Month end');
     });
 
     it('does not offer partner-wide to an organization-scoped session and creates in its org', async () => {

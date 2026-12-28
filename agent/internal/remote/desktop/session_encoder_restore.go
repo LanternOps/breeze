@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // maxHardwareRestoreAttempts bounds how many times a session will try to swap a
@@ -243,7 +245,10 @@ func (s *Session) maybeRestoreHardwareEncoder(now time.Time) {
 	slog.Info("Warming up hardware encoder off the live path before restoring it",
 		"session", s.id, "backend", backendName, "attempt", s.hwRestore.attempts,
 		"dimensions", fmt.Sprintf("%dx%d", w, h), "budget", hardwareWarmupBudget)
-	go runHardwareWarmup(newEnc, w, h, s.encoderPF, hardwareWarmupBudget, hardwareWarmupRetryGap, s.done, cancel, ch)
+	pf := s.encoderPF // read here: the capture loop owns it
+	go rtcguard.Func("hardware encoder warm-up", func() {
+		runHardwareWarmup(newEnc, w, h, pf, hardwareWarmupBudget, hardwareWarmupRetryGap, s.done, cancel, ch)
+	})()
 }
 
 // pollHardwareWarmup collects the in-flight warm-up result, if one is ready,

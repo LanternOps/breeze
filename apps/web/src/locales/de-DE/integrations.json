@@ -52,6 +52,7 @@
       "reconsent": "Erneut zustimmen",
       "retest": "Erneut prüfen",
       "disconnect": "Von Breeze trennen",
+      "disconnectTitle": "Kunden-Graph-Lesezugriff: {{tenant}} von Breeze trennen?",
       "permissionRequired": "Für diese Aktionen ist die Schreibberechtigung für Organisationen erforderlich.",
       "consentFailed": "Die Zustimmung konnte nicht gestartet werden.",
       "retestFailed": "Die Verbindung konnte nicht erneut geprüft werden.",
@@ -64,7 +65,8 @@
       "syncNow": "Jetzt synchronisieren",
       "syncFailed": "Die Mandantensynchronisierung konnte nicht angefordert werden.",
       "syncSucceeded": "Mandantensynchronisierung angefordert.",
-      "connectTenant": "Mandanten verbinden"
+      "connectTenant": "Mandanten verbinden",
+      "retestNeedsAttention": "Die erneute Prüfung ist abgeschlossen, aber die Verbindung erfordert weiterhin Aufmerksamkeit."
     },
     "sync": {
       "lastSynced": "Zuletzt synchronisiert {{relative}}",
@@ -167,6 +169,7 @@
       "reconsent": "Erneut zustimmen",
       "retest": "Erneut prüfen",
       "disconnect": "Von Breeze trennen",
+      "disconnectTitle": "Kunden-Graph-Aktionen: {{tenant}} von Breeze trennen?",
       "permissionRequired": "Für diese Aktionen ist die Schreibberechtigung für Organisationen erforderlich.",
       "consentFailed": "Die Zustimmung konnte nicht gestartet werden.",
       "retestFailed": "Die Verbindung konnte nicht erneut geprüft werden.",
@@ -284,8 +287,9 @@
   },
   "connectionHealthPanel": {
     "title": "Verbindungsstatus",
-    "allHealthy": "Alle Verbindungen sind in Ordnung",
-    "allHealthyDetail": "Verbundene Integrationen werden automatisch geprüft. Probleme erscheinen hier und neben der Integration in der Liste.",
+    "allHealthy": "Keine Probleme bei den Verbindungen, die Sie sehen können",
+    "allHealthyDetail": "Das umfasst verbundene Integrationen, die Breeze automatisch prüft und auf die Sie Zugriff haben. Probleme erscheinen hier und neben der Integration in der Liste.",
+    "nextCheck": "Eine reparierte Verbindung verschwindet aus dieser Liste, sobald zwei Prüfungen in Folge sie als funktionierend erkannt haben. Das kann zwei Stunden oder länger dauern.",
     "loadError": "Der Verbindungsstatus konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "since": "seit {{time}}",
@@ -394,7 +398,17 @@
     "hideKey": "Schlüssel verstecken",
     "showKey": "Schlüssel anzeigen",
     "updateConnection": "Verbindung aktualisieren",
-    "saveAndVerify": "Speichern und überprüfen"
+    "saveAndVerify": "Speichern und überprüfen",
+    "chooseOrganization": "Ein Google Workspace gehört zu einer Organisation. Wählen Sie die Organisation, um deren Workspace anzuzeigen oder zu verbinden.",
+    "needsAttention": "Eingriff erforderlich",
+    "checkFailedAt": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen ({{time}}). Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
+    "checkFailed": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen. Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
+    "loadFailed": "Die Google Workspace-Verbindung konnte nicht geladen werden",
+    "disconnectConfirm": {
+      "title": "Google Workspace trennen?",
+      "message": "Breeze löscht den gespeicherten Dienstkonto-Schlüssel für {{domain}}, und die Google Workspace-Werkzeuge funktionieren für diese Organisation nicht mehr. Für eine neue Verbindung benötigen Sie die Schlüsseldatei. In Google ändert sich nichts."
+    },
+    "pasteTheKeyAgain": "(erneut einfügen: Der gespeicherte Schlüssel gehört zur vorherigen Domäne oder zum vorherigen Admin)"
   },
   "huntressIntegration": {
     "disconnect": "Trennen",
@@ -587,6 +601,7 @@
     "level": "Ebene",
     "selectOrganization": "Organisation auswählen",
     "keepUnmapped": "Nicht zugeordnet (beibehalten)",
+    "notDecidedYet": "Noch nicht entschieden",
     "auto": "Automatisch",
     "autoTitle": "Automatisch zugeordnet über {{source}}",
     "mappingEmpty": "Noch keine Kunden gefunden. Starten Sie eine Synchronisierung.",
@@ -596,6 +611,7 @@
     "testVisible": "{{value}} Kunden sichtbar",
     "savedToast": "Backup-Verbindung gespeichert",
     "deletedToast": "Backup-Verbindung gelöscht",
+    "deleteTitle": "Backup-Verbindung löschen?",
     "syncQueuedToast": "Synchronisierung eingeplant",
     "mappedToast": "Zuordnung aktualisiert",
     "errorLoad": "Backup-Verbindungen konnten nicht geladen werden",
@@ -621,7 +637,14 @@
     "unmappedWorkloads": "Nicht zugeordnete Arbeitslasten",
     "unmappedWorkloadsSummary": "{{customers}} nicht zugeordnete Kunden, {{devices}} Arbeitslasten",
     "workloadMappingHelp": "Ordnen Sie jeden Kunden des Anbieters einer Breeze-Organisation zu. Arbeitslasten nicht zugeordneter Kunden werden gezählt, aber nicht gespeichert.",
-    "deleteWorkloadsConfirm": "„{{name}}“ löschen? Die synchronisierten Arbeitslasten und der Verlauf werden aus Breeze entfernt. Das Backup-Produkt selbst bleibt unverändert."
+    "deleteWorkloadsConfirm": "„{{name}}“ löschen? Die synchronisierten Arbeitslasten und der Verlauf werden aus Breeze entfernt. Das Backup-Produkt selbst bleibt unverändert.",
+    "errorLoadCustomers": "Die Kunden dieser Verbindung konnten nicht geladen werden",
+    "remapConfirm": {
+      "title": "Organisation von {{customer}} ändern?",
+      "message": "{{customer}} wechselt von {{from}} zu {{to}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die nächste Synchronisierung bringt die Geräte unter der neuen Organisation zurück, den früheren Verlauf jedoch nicht. Die Backups beim Anbieter bleiben unberührt.",
+      "confirm": "Ändern und löschen",
+      "unmapMessage": "{{customer}} gehört dann nicht mehr zu {{from}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die Geräte bleiben weg, bis Sie für {{customer}} wieder eine Organisation auswählen; der frühere Verlauf kommt nicht zurück. Die Backups beim Anbieter bleiben unberührt."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Die Verträge für diese Organisation konnten nicht geladen werden. Schließen und erneut versuchen.",
@@ -642,7 +665,8 @@
     "billingQuantityRequired": "Geben Sie eine Breeze-Abrechnungsmenge ein.",
     "billingQuantityInvalid": "Geben Sie null oder eine positive Zahl mit höchstens zwei Dezimalstellen ein.",
     "trackQuantityForDrift": "Von Pax8 gemeldete Menge auf Abweichungen prüfen (Breeze-Abrechnung nie überschreiben)",
-    "linkSubscription": "Abonnement verknüpfen"
+    "linkSubscription": "Abonnement verknüpfen",
+    "lineCreatedNotLinked": "Die Vertragsposition wurde angelegt, das Abonnement ist aber noch nicht verknüpft. Ein erneuter Versuch verknüpft nur und legt keine zweite Position an."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Verbindung überprüft und gespeichert.",
@@ -701,7 +725,9 @@
     "saveAndVerify": "Speichern und überprüfen",
     "legacyBadge": "Veraltet",
     "precedenceNote": "Diese veraltete Direktverbindung hat für diesen Mandanten Vorrang vor der zustimmungsbasierten Verbindung.",
-    "disconnectConfirm": "Die veraltete Direktverbindung trennen? Breeze löscht die gespeicherten Anmeldedaten der App-Registrierung. Die App-Registrierung selbst bleibt in Microsoft Entra erhalten.",
+    "disconnectConfirm": "Breeze löscht die gespeicherten Anmeldedaten der App-Registrierung. Die App-Registrierung selbst bleibt in Microsoft Entra erhalten.",
+    "disconnectTitle": "Die veraltete Direktverbindung trennen?",
+    "disconnectedToast": "Veraltete Direktverbindung getrennt",
     "legacyHeading": "Microsoft 365: ältere App-Registrierung (nur Breeze AI)",
     "legacyHeadingForOrg": "Microsoft 365: ältere App-Registrierung (nur Breeze AI) für {{orgName}}",
     "legacyScopeSummary": "Eine Entra-App-Registrierung samt Clientgeheimnis für den Mandanten dieser Organisation. Sie steuert ausschließlich die unten aufgeführten Aktionen von Breeze AI.",
@@ -719,7 +745,9 @@
     "tenantIdGuidHint": "Verwenden Sie die Verzeichnis-ID (Mandanten-ID, eine GUID) aus der Übersicht der Entra-App-Registrierung, nicht die Domain contoso.onmicrosoft.com.",
     "savingRequiresMfa": " Zum Speichern ist eine MFA-Bestätigung erforderlich.",
     "clientSecretPlaceholder": "Client-Geheimnis der App",
-    "clientSecretStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)"
+    "clientSecretStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)",
+    "loadFailed": "Die Microsoft 365-Verbindung konnte nicht geladen werden",
+    "enterTheSecretAgain": "(erneut eingeben: Das gespeicherte Geheimnis gehört zum vorherigen Mandanten oder zur vorherigen App)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, Unternehmen und Konfigurationen",
@@ -874,7 +902,9 @@
     "observingQuantity": "Menge wird beobachtet",
     "observationPaused": "Beobachtung pausiert",
     "pauseObservations": "Beobachtungen pausieren",
-    "resumeObservations": "Beobachtungen fortsetzen"
+    "resumeObservations": "Beobachtungen fortsetzen",
+    "searchSubscriptions": "Nach Produkt, Hersteller oder Firma suchen",
+    "subscriptionsLoadFailed": "Die Abonnements konnten nicht geladen werden"
   },
   "accountingProviders": {
     "connected": "Verbunden",
@@ -900,6 +930,14 @@
     "failedToScheduleASentinelOneSync": "Es konnte keine SentinelOne-Synchronisierung geplant werden.",
     "sentineloneSyncTriggered": "SentinelOne-Synchronisierung ausgelöst",
     "syncTriggered": "Synchronisierung ausgelöst",
+    "syncFailed": "SentinelOne-Synchronisierung fehlgeschlagen",
+    "syncFailedReason": "SentinelOne-Synchronisierung fehlgeschlagen: {{reason}}",
+    "syncRetrying": "Der letzte Versuch ist fehlgeschlagen. Breeze versucht es erneut.",
+    "syncRetryingReason": "Der letzte Versuch ist fehlgeschlagen: {{reason}}. Breeze versucht es erneut.",
+    "syncEnded": "Eine SentinelOne-Synchronisierung endete: {{time}}",
+    "syncEndedPartial": "Eine SentinelOne-Synchronisierung endete mit Lücken ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne ist nicht mehr verbunden.",
+    "syncStillRunning": "Die Synchronisierung läuft noch oder ihr Status ist nicht verfügbar. Bitte in einigen Minuten erneut prüfen.",
     "failedToMapTheSentinelOneSite": "Die SentinelOne-Standort konnte nicht zugeordnet werden.",
     "sentineloneIntegration": "SentinelOne-Integration",
     "connectOnePartnerLevelSentinelOneTenantAndMap": "Verbinden Sie einen SentinelOne-Mandanten auf Partnerebene und ordnen Sie SentinelOne-Standorte Breeze-Organisationen zu.",
@@ -915,6 +953,8 @@
     "syncStatus": "Synchronisierungsstatus",
     "lastSync": "Letzte Synchronisierung",
     "coverage": "Abdeckung",
+    "coverageAllOrganizations": "Zahlen für alle Organisationen",
+    "highCriticalIncludingResolved": "Hohe/kritische Bedrohungen, einschließlich behobener",
     "s1Agents": "S1-Agenten",
     "mappedDevices": "Zugeordnete Geräte",
     "infected": "Infiziert",
@@ -974,7 +1014,11 @@
     "reconciliationError": "Die Abstimmung von Zahlungsstornierungen läuft nicht: {{reason}} Ersetzen Sie den Stripe-Schlüssel durch einen Schlüssel, der Ereignisse lesen kann.",
     "revocationCredentialUnavailable": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden, weil der Stripe-Schlüssel, der sie erstellt hat, nicht mehr verfügbar ist. Diese Links sind bei Stripe möglicherweise noch zahlbar — stornieren Sie sie in Ihrem Stripe-Dashboard und stellen Sie die Rechnungen neu aus.",
     "revocationChargedRepair": "{{count}} Online-Zahlungslink(s) wurden bezahlt, nachdem Breeze Stripe zur Stornierung aufgefordert hatte. Das Geld ist real — gleichen Sie diese Zahlungen ab (und erstatten Sie sie, falls die Rechnung bereits anderweitig beglichen wurde).",
-    "revocationBlocked": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden — Stripe hat die Anfrage mit dem hinterlegten Schlüssel abgelehnt. Speichern Sie einen funktionierenden Stripe-Schlüssel, um es erneut zu versuchen, oder stornieren Sie die Links in Ihrem Stripe-Dashboard."
+    "revocationBlocked": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden — Stripe hat die Anfrage mit dem hinterlegten Schlüssel abgelehnt. Speichern Sie einen funktionierenden Stripe-Schlüssel, um es erneut zu versuchen, oder stornieren Sie die Links in Ihrem Stripe-Dashboard.",
+    "disconnectConfirm": {
+      "title": "Stripe trennen?",
+      "message": "Kunden können Rechnungen nicht mehr online bezahlen, offene Zahlungslinks werden ungültig, und der gespeicherte Schlüssel wird entfernt. Bereits erhaltene Zahlungen bleiben bestehen. Für eine neue Verbindung geben Sie einen Schlüssel aus Stripe ein."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Standort-Zuordnungen konnten nicht gespeichert werden.",
@@ -985,6 +1029,8 @@
     "pickABreezeSiteACollectorAgentAnd": "Breeze-Standort und Collector-Agenten auswählen sowie Controller-URL und lokalen API-Schlüssel eingeben.",
     "failedToSaveTheUniFiCollector": "Der UniFi-Kollektor konnte nicht gespeichert werden.",
     "unifiCollectorSaved": "UniFi-Kollektor gespeichert",
+    "collectorRemoved": "Tiefe Telemetrie von {{name}} entfernt",
+    "failedToRemoveCollector": "Der UniFi-Collector konnte nicht entfernt werden",
     "enterAUniFiSiteManagerAPIKeyTo": "Zum Herstellen der Verbindung einen UniFi Site Manager-API-Schlüssel eingeben.",
     "failedToConnectToUniFi": "Verbindung zu UniFi konnte nicht hergestellt werden.",
     "unifiConnected": "UniFi verbunden",
@@ -992,6 +1038,12 @@
     "selfHostedUniFiControllerConnected": "Selbstgehostetes UniFi eingerichtet. Registrieren Sie unten Ihre Controller.",
     "failedToSyncUniFiSites": "UniFi-Standorte konnten nicht synchronisiert werden.",
     "unifiSyncStarted": "UniFi-Synchronisierung gestartet",
+    "syncFinished": "UniFi-Synchronisierung abgeschlossen",
+    "syncFailed": "UniFi-Synchronisierung fehlgeschlagen",
+    "syncFailedReason": "UniFi-Synchronisierung fehlgeschlagen: {{reason}}",
+    "syncPartial": "UniFi-Synchronisierung mit Lücken beendet",
+    "syncPartialReason": "UniFi-Synchronisierung mit Lücken beendet: {{reason}}",
+    "syncStillRunning": "Die Synchronisierung läuft noch oder ihr Status ist nicht verfügbar. Bitte in einigen Minuten erneut prüfen.",
     "failedToDisconnectUniFi": "UniFi konnte nicht getrennt werden.",
     "unifiDisconnected": "UniFi getrennt",
     "theUniFiNetworkIntegrationIsAvailableToPartner": "Die UniFi-Integration wird auf Partnerebene eingerichtet. Wechseln Sie zu Ihrem Partnerbereich, um ihn zu konfigurieren.",
@@ -1089,6 +1141,11 @@
     "never": "Niemals",
     "pickSiteFirst": "Wählen Sie zunächst eine Standort aus",
     "updateCollector": "Kollektor aktualisieren",
+    "removeCollector": "Collector entfernen",
+    "removeCollectorConfirm": {
+      "title": "Tiefe Telemetrie von {{name}} entfernen?",
+      "message": "Breeze liest den Controller unter {{url}} für {{name}} nicht mehr aus. Auch die Daten für die Netzwerkkarte, die von diesem Controller kommen, bleiben aus. Der gespeicherte Schlüssel dieses Controllers und die ausgelesenen Port-, Durchsatz- und Clientdaten werden gelöscht. Die Geräte aus der Cloud-Synchronisierung bleiben erhalten."
+    },
     "enableDeepTelemetry": "Aktivieren Sie umfassende Telemetrie",
     "wired": "Verkabelt",
     "agentListTruncated": "Diese Agentenliste wurde an einer Sicherheitsgrenze abgeschnitten und ist möglicherweise unvollständig.",
@@ -1161,7 +1218,12 @@
     "runKeyResults": "Ergebnisse pro Schlüssel anzeigen",
     "runKeySeen": "Hosts {{hosts}}, Standorte {{sites}}",
     "saveNeedsReload": "Diese Zuordnungen wurden in einem anderen Tab oder einer anderen Sitzung geändert. Laden Sie die Seite neu und speichern Sie erneut.",
-    "viaKey": "über {{label}}"
+    "viaKey": "über {{label}}",
+    "mappingsLoadFailed": "Die gespeicherten Standortzuordnungen konnten nicht geladen werden",
+    "disconnectConfirm": {
+      "title": "UniFi trennen?",
+      "message": "Die Synchronisierung endet, und Folgendes wird für alle Organisationen gelöscht: die gespeicherten API-Schlüssel, alle Standortzuordnungen, die Collectors mit ihren Controller-Schlüsseln, die synchronisierten UniFi-Geräte mit ihrer Telemetrie und der Synchronisierungsverlauf. Das kann nicht rückgängig gemacht werden."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Webhook konnte nicht gespeichert werden",
@@ -1309,7 +1371,9 @@
     "disconnectConfirm": {
       "title": "Verbindung zu {{provider}} trennen?",
       "message": "Breeze synchronisiert nicht mehr mit {{provider}} und entfernt die Verbindung in {{provider}}. Sie können jederzeit erneut verbinden.",
-      "confirm": "Trennen"
+      "confirm": "Trennen",
+      "messageLocal": "Breeze beendet die Synchronisierung mit {{provider}}. Sie können die Verbindung jederzeit wiederherstellen.",
+      "deletes": "In Breeze gelöscht werden: die gespeicherte Anmeldung, die Synchronisierungseinstellungen und alle Zuordnungen von Kunden, Artikeln, Rechnungen und Zahlungen. Datensätze in {{provider}} bleiben erhalten."
     },
     "reconnectKeepsOrganisation": "Beim erneuten Verbinden bleibt Ihre aktuelle {{provider}}-Organisation erhalten. Jede andere Organisation, die Sie auf dem {{provider}}-Bildschirm ankreuzen, wird freigegeben.",
     "pendingTenant": "Organisation auswählen",
@@ -1340,10 +1404,12 @@
     "suggestedMatch": "Vorgeschlagene Übereinstimmung",
     "ambiguousMatch": "Mehrdeutige Übereinstimmung",
     "noMatch": "Keine Übereinstimmung",
+    "remoteRecord": "{{provider}}-Datensatz",
     "linkedMatch": "Verknüpft",
     "confirmed": "Bestätigt",
     "createNew": "Neu erstellen",
     "unlink": "Verknüpfung aufheben",
+    "notLinked": "Nicht verknüpft",
     "syncNow": "Jetzt synchronisieren",
     "notSynced": "Nicht synchronisiert",
     "notSyncedHint": "In Breeze bestätigt, noch nicht an {{provider}} gesendet",
@@ -1430,9 +1496,7 @@
     "errorLink": "Der Endpoint konnte nicht verknüpft werden.",
     "errorLoadTenants": "Die Anbieter-Mandanten konnten nicht geladen werden. Versuchen Sie es erneut.",
     "errorLoadEndpoints": "Die Endpoints konnten nicht geladen werden. Versuchen Sie es erneut.",
-    "errorLoadDevices": "Geräte konnten nicht geladen werden",
     "tenantRemapConfirm": "Wenn Sie die Zuordnung von {{tenant}} von {{from}} zu {{to}} ändern, werden die synchronisierten Endpoints dieses Mandanten aus {{from}} entfernt und seine Erkennungen getrennt. Sie werden unter der neuen Zuordnung erneut synchronisiert. Fortfahren?",
-    "devicesTruncated": "Die ersten 200 Geräte werden angezeigt.",
     "createdToast": "Verbindung hinzugefügt",
     "savedToast": "Verbindung gespeichert",
     "deletedToast": "Verbindung gelöscht",
@@ -1474,6 +1538,7 @@
     "test": "Testen",
     "syncNow": "Jetzt synchronisieren",
     "deleteConfirm": "\"{{name}}\" endgültig löschen? Dadurch werden die {{detections}} Erkennungen, {{endpoints}} Endpoints und {{tenants}} Anbieter-Mandanten entfernt, die darüber synchronisiert wurden. Dies kann nicht rückgängig gemacht werden.",
+    "deleteTitle": "Diese EDR-Verbindung löschen?",
     "testSuccess": "Verbindung funktioniert",
     "testFailed": "Verbindungstest fehlgeschlagen",
     "testSignedIn": "Bei {{name}} angemeldet.",
@@ -1517,7 +1582,6 @@
     "stateAsOf": "Stand: {{time}}",
     "health": "Zustand",
     "device": "Gerät",
-    "selectDevice": "Gerät auswählen",
     "link": "Verknüpfen",
     "healthValue": {
       "healthy": "Fehlerfrei",
@@ -1552,7 +1616,9 @@
     "pushTestError": "Das Testereignis konnte nicht gesendet werden.",
     "pushTestNote": "Das Testereignis kann einige Minuten brauchen, bis es eintrifft.",
     "pushLast": "Letztes Push-Ereignis: {{relative}}",
-    "pushNone": "Noch keine Push-Ereignisse empfangen"
+    "pushNone": "Noch keine Push-Ereignisse empfangen",
+    "linkDevice": "Mit einem Gerät verknüpfen",
+    "linkEndpointTitle": "{{name}} mit einem Gerät verknüpfen"
   },
   "externalMatch": {
     "suggested": "Vorschlag: {{target}}",

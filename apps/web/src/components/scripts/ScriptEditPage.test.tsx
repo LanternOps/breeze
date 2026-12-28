@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 import ScriptEditPage from './ScriptEditPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn()
 }));
 
@@ -20,7 +22,8 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('@/lib/authScope', () => ({
-  getJwtClaims: () => ({ scope: 'organization' })
+  getJwtClaims: () => ({ scope: 'organization' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization' } })
 }));
 
 const scriptFormPropsSpy = vi.fn();
@@ -61,6 +64,29 @@ const baseScript = {
   isSystem: false
 };
 
+beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: '*' }] } } as never);
+});
+
+describe('ScriptEditPage save', () => {
+  it('goes to the list once the form says it is saved, not from the save itself', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
+    render(<ScriptEditPage scriptId="script-1" />);
+    await screen.findByText('script form');
+    // The version panel sends its own request; the save is the last one only after it.
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts/script-1/versions'));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts?limit=100&page=1'));
+    const form = () => scriptFormPropsSpy.mock.lastCall![0] as { onSubmit: (values: unknown) => Promise<void>; onSaved: () => void };
+
+    await act(() => form().onSubmit({ name: 'Edited' }));
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/scripts/script-1', expect.objectContaining({ method: 'PUT' }));
+    expect(navigateToMock).not.toHaveBeenCalled();
+    form().onSaved();
+    expect(navigateToMock).toHaveBeenCalledWith('/scripts');
+  });
+});
+
 describe('ScriptEditPage duplicate action (#4887)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -76,6 +102,14 @@ describe('ScriptEditPage duplicate action (#4887)', () => {
     render(<ScriptEditPage scriptId="script-1" />);
 
     expect(await screen.findByRole('button', { name: /duplicate/i })).toBeInTheDocument();
+  });
+
+  it('does not show a Duplicate button without scripts:write', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'read' }] } } as never);
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
+    render(<ScriptEditPage scriptId="script-1" />);
+    await screen.findByText('script form');
+    expect(screen.queryByRole('button', { name: /duplicate/i })).not.toBeInTheDocument();
   });
 
   it('does not show a Duplicate button for a never-saved (new) script', () => {
@@ -164,45 +198,15 @@ describe('ScriptEditPage form seeding', () => {
   });
 });
 
-describe('ScriptEditPage header (#7151)', () => {
-  beforeEach(() => {
+describe('ScriptEditPage header', () => {
+  it('names the script in the page heading, and the breadcrumb leads back to the list', async () => {
     vi.clearAllMocks();
-  });
-
-  it('stacks the title/back-link and action buttons below md, and keeps the back link from squashing', async () => {
-    fetchWithAuthMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/scripts/script-1') return makeJsonResponse(baseScript);
-      return makeJsonResponse({}, false, 404);
-    });
-
+    fetchWithAuthMock.mockImplementation(async (input) =>
+      (String(input) === '/scripts/script-1' ? makeJsonResponse(baseScript) : makeJsonResponse({}, false, 404)));
     render(<ScriptEditPage scriptId="script-1" />);
 
-    const duplicateButton = await screen.findByRole('button', { name: /duplicate/i });
-    const headerRow = duplicateButton.closest('[class*="flex-col"]');
-    expect(headerRow).not.toBeNull();
-    expect(headerRow?.className).toMatch(/md:flex-row/);
-
-    const actionsContainer = duplicateButton.closest('[class*="flex-wrap"]');
-    expect(actionsContainer).not.toBeNull();
-
-    // The h-10 w-10 back-link pill must not squash when the row wraps.
-    const backLink = screen
-      .getAllByRole('link')
-      .find((el) => el.getAttribute('href') === '/scripts' && el.className.includes('h-10'));
-    expect(backLink?.className).toContain('shrink-0');
-  });
-});
-
-describe('ScriptEditPage back link (#7158 a11y)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('gives the icon-only back-to-scripts link an accessible name', () => {
-    render(<ScriptEditPage />);
-
-    expect(screen.getByRole('link', { name: 'Back to Scripts' })).toHaveAttribute('href', '/scripts');
+    expect(await screen.findByRole('heading', { level: 1, name: /Cleanup Temp Files/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts');
   });
 });
 
@@ -234,5 +238,41 @@ describe('ScriptEditPage draft hand-off (AI Suggested Fixes W2)', () => {
     await screen.findByText('script form');
     expect(useScriptAiStore.getState().panelOpen).toBe(false);
     expect(sessionStorage.getItem('breeze.scriptDraftHandoff')).not.toBeNull();
+  });
+
+  describe('a script that could not be read', () => {
+    const answerScript = (script: () => Promise<Response>) => fetchWithAuthMock.mockImplementation(async (input) => (
+      String(input) === '/scripts/script-1' ? script() : makeJsonResponse({ versions: [] })
+    ));
+
+    it.each([
+      ['a server fault', async () => makeJsonResponse({}, false, 500)],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without the script', async () => makeJsonResponse({})],
+    ])('%s offers no form, and a Retry that reads it again', async (_name, failure) => {
+      answerScript(failure);
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-error')).toHaveTextContent('Failed to fetch script');
+      expect(screen.queryByTestId('script-edit-page')).toBeNull();
+      answerScript(async () => makeJsonResponse(baseScript));
+      fireEvent.click(screen.getByTestId('script-error-action'));
+      expect(await screen.findByTestId('script-edit-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 403));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-forbidden')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-forbidden-retry')).toBeNull();
+      expect(screen.getByTestId('script-forbidden-action')).toHaveAttribute('href', '/scripts');
+    });
+
+    it('a script that is gone is not found, not a fault', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 404));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
   });
 });

@@ -59,6 +59,15 @@ export function resolveBackupBaseLeaseMs(): number {
 }
 
 /**
+ * The publish lease of a backup dispatched at `dispatchedAt`: until then its
+ * result may still be recorded, also after the job was given up as stalled.
+ * A fixed deadline; nothing renews it while the backup runs.
+ */
+export function backupPublishLeaseExpiresAt(dispatchedAt: Date): Date {
+  return new Date(dispatchedAt.getTime() + resolveBackupBaseLeaseMs());
+}
+
+/**
  * How long a restore_jobs row keeps pinning its snapshot AFTER creation,
  * covering commandless/crashed restores (never reach a terminal status until
  * staleCommandReaper's own 1h rule fires) and helpers that keep reading past
@@ -76,8 +85,9 @@ export function resolveBackupRestorePinLingerMs(): number {
 
 /**
  * D18 W02 (#5451): how old an orphan manifest-bearing prefix (no
- * backup_snapshots row, no retirement row) must be before GC treats it as
- * abandoned rather than an in-flight/not-yet-adopted upload. Default matches
+ * backup_snapshots row, no retirement row) must be before GC reclaims it,
+ * once a record says that it is over (see "Ended" in backupRetention.ts). One
+ * that no record names is never reclaimed. Default matches
  * the agent's 7-day journalMaxAge + 48h resume headroom (9 days) — same
  * physical constant as backupRetention.ts's
  * BACKUP_GC_AGENT_JOURNAL_MAX_AGE_MS, duplicated here because this module is

@@ -22,6 +22,8 @@ export interface WebRTCDeps {
   onClosed: () => void;
   // Tracks
   onAudioTrack: (audioEl: HTMLAudioElement) => void;
+  /** Every video track. The first one arrives before `connectWebRTC` resolves. */
+  onVideoTrack?: (peer: { pc: RTCPeerConnection; controlChannel: RTCDataChannel }) => void;
   // Data channels
   onClipboardChannel: (channel: RTCDataChannel) => void;
   onCursorChannelOpen: () => void;
@@ -80,6 +82,7 @@ export async function connectWebRTC(
   try {
     const session = await createWebRTCSession(auth, videoEl, undefined, deps.targetSessionId, {
       onAwaitingUserApproval: deps.onAwaitingUserApproval,
+      onVideoTrack: deps.onVideoTrack,
     });
 
     // Reduce input lag under loss: caller manages mouse-move coalescing via the

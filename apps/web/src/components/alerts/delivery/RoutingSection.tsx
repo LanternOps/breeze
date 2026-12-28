@@ -1,13 +1,20 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { ENTITY_LINK_CLASS, EntityLink } from '../../shared/EntityLink';
+import { ScopeBadge } from '../../shared/ScopeBadge';
+import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
+import { fetchAllSites } from '@/lib/fetchAllSites';
+import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { deliveryRecordLink, useRecordForm } from './useDeliveryHash';
 import type { ChannelChoice } from './useDeliveryResource';
 import RoutingRuleDrawer, { type RoutingDrawerValues } from './RoutingRuleDrawer';
 import {
   orderRoutingRules, runDefaultRowSave, runRoutingRuleDelete, runRoutingRuleSave,
-  isEditableRoutingRule, isPartnerRail, type EscalationPolicy, type RoutingRule, type EditableRoutingRule,
+  canEditEscalationPolicy, isEditableRoutingRule, isPartnerRail, type EscalationPolicy, type RoutingRule, type EditableRoutingRule,
 } from './deliveryActions';
 
 type DrawerState =
@@ -26,7 +33,22 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   onUnauthorized: () => void;
 }) {
   const { t } = useTranslation('alerts');
-  const [drawer, setDrawer] = useState<DrawerState>({ kind: 'closed' });
+  const [localDrawer, setDrawer] = useState<DrawerState>({ kind: 'closed' });
+  const canEditRow = (rule: RoutingRule): rule is EditableRoutingRule => isEditableRoutingRule(rule)
+    && (rule.orgId !== null || (isPartnerScope && currentOrgId === null));
+  // The rule whose form is open is in the address, so a link can open it.
+  const form = useRecordForm('rule', (id) => rules.filter(canEditRow).find((r) => r.id === id && !r.isDefault));
+  const editing = form.record;
+  const drawer: DrawerState = localDrawer.kind === 'closed' && editing ? { kind: 'rule', rule: editing } : localDrawer;
+  const [dirty, setDirty] = useState(false);
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const closeDrawer = () => { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeDrawer(); };
+  // Only the form that the address opened can lose its record to the address.
+  const inAddress = localDrawer.kind === 'closed';
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => { setDirty(value); setUnsaved(value && inAddress); }, [inAddress, setUnsaved]);
+  const siteNames = useSiteNames(currentOrgId, rules.some((r) => (r.conditions.siteIds?.length ?? 0) > 0));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<EditableRoutingRule | null>(null);
   const [error, setError] = useState<string>();
@@ -40,13 +62,21 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? t('deliveryPage.routing.deletedChannel');
   const isLive = (id: string) => channels.some((c) => c.id === id);
   const channelList = (ids: string[]) => ids.map((id, i) => <Fragment key={`${i}-${id}`}>{i > 0 && ', '}
-    {isLive(id) ? channelName(id) : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
+    {isLive(id) ? <RecordName hashKey="channel" id={id} name={channelName(id)} opens={!channels.find((c) => c.id === id)?.inherited} /> : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
   const noLiveChannels = <span data-testid="routing-no-live-channels" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">{t('deliveryPage.routing.noLiveChannels')}</span>;
   const policyName = (id: string | null) => (id ? policies.find((p) => p.id === id)?.name ?? id.slice(0, 8) : null);
+  const search = useDeliverySearch('ruleq', ordered, (rule) => [
+    rule.name, ...matchTexts(rule, t), ...(rule.conditions.siteIds ?? []).map((id) => siteNames.sites?.get(id)),
+    ...rule.channelIds.map(channelName), policyName(rule.escalationPolicyId),
+  ]);
+  const policyLink = (id: string) => {
+    const policy = policies.find((p) => p.id === id);
+    return <RecordName hashKey="escalation" id={id} name={policyName(id) ?? ''} opens={!!policy && canEditEscalationPolicy(policy, { currentOrgId, isPartnerScope })} />;
+  };
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
-    try { await fn(); await onChanged(); setDrawer({ kind: 'closed' }); setDeleting(null); }
+    try { await fn(); await onChanged(); closeDrawer(); setDeleting(null); }
     catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) setError(err instanceof Error ? err.message : fallback);
@@ -84,8 +114,6 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
       setDrawer({ kind: 'default', ownerScope: 'partner', row: partnerDefault && isEditableRoutingRule(partnerDefault) ? partnerDefault : null, prefillFrom: null });
     }
   };
-  const canEditRow = (rule: RoutingRule): rule is EditableRoutingRule => isEditableRoutingRule(rule)
-    && (rule.orgId !== null || (isPartnerScope && currentOrgId === null));
   const defaultIsPartnerRowInOrgView = orgView && !orgDefault && !!partnerDefault;
 
   return (
@@ -101,16 +129,19 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
         </button>
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+      {form.missing && inAddress && <LinkFailed testId="routing-link-failed" message={t('deliveryPage.routing.linkFailed')} />}
+      <DeliverySearch state={search} scope={t('deliveryPage.search.rules')} testId="routing-search" />
       <ol className="space-y-2">
-        {ordered.map((rule) => (
+        {search.searching && search.shown.length === 0 && ordered.length > 0 && (
+          <li><NoMatchState size="sm" object={t('deliveryPage.search.ruleObjects')} onClearFilters={() => search.setSearch('')} testId="routing-no-match" /></li>
+        )}
+        {search.shown.map((rule) => (
           <li key={rule.id} data-testid={`routing-row-${rule.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium">{rule.name}</span>
                 {isPartnerRail(rule) && (
-                  <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary" data-testid="routing-rule-partner-wide-badge" title={t('deliveryPage.routing.partnerRowHint')}>
-                    {t('notificationChannelsPage.allOrgs')}
-                  </span>
+                  <span title={t('deliveryPage.routing.partnerRowHint')}><ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" /></span>
                 )}
                 {!rule.enabled && <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{t('notificationChannelsPage.disabled')}</span>}
                 {rule.channelIds.length === 0
@@ -119,16 +150,16 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
               </div>
               <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span>{t('notificationChannelsPage.priority')} {rule.priority}</span>
-                <span>{describeMatch(rule, t)}</span>
+                <span>{describeMatch(rule, t, siteNames)}</span>
                 {rule.channelIds.length > 0
                   ? <span>{t('deliveryPage.routing.sendTo')}: {channelList(rule.channelIds)}</span>
                   : <span data-testid="routing-no-channels-hint" className="text-warning">{t('deliveryPage.routing.noChannelsHint')}</span>}
-                {rule.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyName(rule.escalationPolicyId)}</span>}
+                {rule.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(rule.escalationPolicyId)}</span>}
               </div>
             </div>
             {canEditRow(rule) && (
               <div className="flex items-center gap-1">
-                <button type="button" onClick={() => setDrawer({ kind: 'rule', rule })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit">{t('common:actions.edit')}</button>
+                <button type="button" onClick={() => form.open(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit">{t('common:actions.edit')}</button>
                 <button type="button" onClick={() => setDeleting(rule)} className="rounded-md p-1 text-destructive hover:bg-muted" data-testid="routing-row-delete" aria-label={t('common:actions.delete')}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             )}
@@ -139,7 +170,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{t('deliveryPage.routing.everythingElse')}</span>
               {effectiveDefault && isPartnerRail(effectiveDefault) && (
-                <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary" data-testid="routing-rule-partner-wide-badge">{t('notificationChannelsPage.allOrgs')}</span>
+                <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" />
               )}
               {effectiveDefault && effectiveDefault.channelIds.length > 0 && !effectiveDefault.channelIds.some(isLive) && noLiveChannels}
             </div>
@@ -150,7 +181,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
                   ? channelList(effectiveDefault.channelIds)
                   : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
               </span>
-              {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyName(effectiveDefault.escalationPolicyId)}</span>}
+              {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>
             {defaultIsPartnerRowInOrgView && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
@@ -179,9 +210,14 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
           showOwnerScope={isPartnerScope}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
-          onSave={saveFromDrawer} onCancel={() => setDrawer({ kind: 'closed' })}
+          onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
         />
       )}
+      <DiscardQuestion
+        title={t('deliveryPage.routing.discardTitle')} testId="routing-discard" unsaved={drawer.kind !== 'closed' && dirty}
+        open={askingDiscard || form.left} onDiscard={closeDrawer}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
+      />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
         open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
@@ -204,10 +240,47 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   );
 }
 
-function describeMatch(rule: RoutingRule, t: (k: string, o?: Record<string, unknown>) => string): string {
-  const parts: string[] = [];
-  if (rule.conditions.severities?.length) parts.push(`${t('deliveryPage.routing.severities')}: ${rule.conditions.severities.join(', ')}`);
-  if (rule.conditions.monitorKinds?.length) parts.push(`${t('deliveryPage.routing.monitorKinds')}: ${rule.conditions.monitorKinds.map((k) => t(/* i18n-dynamic */ `monitoring:kinds.${k}`)).join(', ')}`);
-  if (rule.conditions.siteIds?.length) parts.push(`${t('deliveryPage.routing.sites')}: ${rule.conditions.siteIds.length}`);
-  return parts.length ? parts.join(' · ') : t('deliveryPage.routing.matchAll');
+type SiteNames = { sites: ReadonlyMap<string, string> | null; failed: boolean };
+
+/** The names of the organization's sites, read only when a rule needs them. */
+function useSiteNames(orgId: string | null, wanted: boolean): SiteNames {
+  const [read, setRead] = useState<SiteNames & { orgId: string | null }>({ orgId: null, sites: null, failed: false });
+  useEffect(() => {
+    if (!orgId || !wanted) return undefined;
+    let active = true;
+    fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(orgId)}`)
+      .then((rows) => { if (active) setRead({ orgId, sites: new Map(rows.map((site) => [site.id, site.name])), failed: false }); })
+      .catch(() => { if (active) setRead({ orgId, sites: null, failed: true }); });
+    return () => { active = false; };
+  }, [orgId, wanted]);
+  return read.orgId === orgId ? read : { sites: null, failed: false };
+}
+
+/** The name of a channel or a policy; a link when its form can be opened on this page. */
+function RecordName({ hashKey, id, name, opens }: { hashKey: 'channel' | 'escalation'; id: string; name: string; opens: boolean }) {
+  return opens ? <a {...deliveryRecordLink(hashKey, id)} className={ENTITY_LINK_CLASS}>{name}</a> : <>{name}</>;
+}
+
+/** What a rule matches by, one text per kind of condition. Its sites are not among them: they are drawn as links. */
+function matchTexts({ conditions: { severities, monitorKinds, siteIds } }: RoutingRule, t: (k: string, o?: Record<string, unknown>) => string): string[] {
+  const texts: string[] = [];
+  if (severities?.length) texts.push(`${t('deliveryPage.routing.severities')}: ${severities.map((s) => t(/* i18n-dynamic */ `notificationChannelsPage.severity.${s}`)).join(', ')}`);
+  if (monitorKinds?.length) texts.push(`${t('deliveryPage.routing.monitorKinds')}: ${monitorKinds.map((k) => t(/* i18n-dynamic */ `monitoring:kinds.${k}`)).join(', ')}`);
+  return texts.length > 0 || siteIds?.length ? texts : [t('deliveryPage.routing.matchAll')];
+}
+
+function describeMatch(rule: RoutingRule, t: (k: string, o?: Record<string, unknown>) => string, { sites, failed }: SiteNames): ReactNode {
+  const parts: ReactNode[] = matchTexts(rule, t);
+  const { siteIds } = rule.conditions;
+  if (siteIds?.length) {
+    const named = siteIds.filter((id) => sites?.has(id));
+    const unknown = siteIds.length - named.length;
+    parts.push(<>{t('deliveryPage.routing.sites')}: {sites
+      ? <>
+        {named.map((id, i) => <Fragment key={id}>{i > 0 && ', '}<EntityLink kind="site" id={id} name={sites.get(id) ?? ''} tone="muted" /></Fragment>)}
+        {unknown > 0 && <>{named.length > 0 && ', '}{t('deliveryPage.routing.sitesUnknown', { total: unknown })}</>}
+      </>
+      : failed ? t('deliveryPage.routing.siteNamesFailed', { total: siteIds.length }) : siteIds.length}</>);
+  }
+  return parts.map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>);
 }

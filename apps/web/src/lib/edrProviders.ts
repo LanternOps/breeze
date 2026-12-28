@@ -22,6 +22,7 @@ import type {
   EdrSyncStatus,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
 import { runAction, type RunActionOptions } from './runAction';
 
@@ -276,11 +277,11 @@ function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
-function mutate<T>(path: string, method: string, opts: EdrActionOptions<T>, body?: unknown): Promise<T> {
+function mutate<T>(path: string, method: string, opts: EdrActionOptions<T>, body?: unknown, orgId?: string): Promise<T> {
   return runAction<T>({
     ...opts,
     request: () =>
-      fetchWithAuth(path, {
+      fetchForOrg(orgId, path, {
         method,
         ...(body !== undefined
           ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
@@ -346,8 +347,8 @@ export async function fetchEdrDetections(q: EdrDetectionQuery): Promise<EdrDetec
   };
 }
 
-export async function fetchEdrActions(q: { deviceId?: string; endpointId?: string; limit?: number }): Promise<EdrActionDto[]> {
-  const body = await getJson(`/edr/actions${qs({ deviceId: q.deviceId, endpointId: q.endpointId, limit: q.limit })}`);
+export async function fetchEdrActions(q: { deviceId?: string; endpointId?: string; limit?: number; orgId?: string }): Promise<EdrActionDto[]> {
+  const body = await getJson(`/edr/actions${qs({ deviceId: q.deviceId, endpointId: q.endpointId, limit: q.limit, orgId: q.orgId })}`);
   return asArray<EdrActionDto>(body.data);
 }
 
@@ -394,13 +395,14 @@ export function requestEdrEndpointAction(
   action: EdrActionKey,
   reason: string | undefined,
   opts: EdrActionOptions<{ data: EdrActionItemResult[] }>,
+  orgId?: string,
 ) {
   return mutate<{ data: EdrActionItemResult[] }>('/edr/actions', 'POST', opts, {
     targetKind: 'endpoint',
     endpointIds: [endpointId],
     action,
     ...(reason ? { reason } : {}),
-  });
+  }, orgId);
 }
 
 /** Register the vendor push (webhook) for a connection. 409 codes: public_url_unset | public_url_not_https | connection_inactive; 502 vendor_error. */

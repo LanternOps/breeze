@@ -2,16 +2,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
-import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
+// The list of integrations feeds a filter; these tests are about the events.
+const { eventsRequest } = vi.hoisted(() => ({ eventsRequest: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: async (url: string, init?: RequestInit) =>
+    url === '/dns-security/integrations' ? new Response('{"data":[]}') : eventsRequest(url, init),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const fetchWithAuthMock = vi.mocked(fetchWithAuth);
+const fetchWithAuthMock = eventsRequest;
 
 function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500): Response {
   return {
@@ -24,6 +26,7 @@ function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500):
 
 describe('DnsSecurityEventsTab', () => {
   beforeEach(() => {
+    window.location.hash = '';
     vi.clearAllMocks();
   });
 
@@ -36,13 +39,13 @@ describe('DnsSecurityEventsTab', () => {
     });
   });
 
-  it('toggling "Show all" re-fetches without the action filter', async () => {
+  it('choosing "All actions" re-fetches without the action filter', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [], pagination: { total: 0 } }));
     render(<DnsSecurityEventsTab />);
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
 
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [], pagination: { total: 0 } }));
-    fireEvent.click(screen.getByLabelText(/Show all/));
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'all' } });
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(2));
     const secondUrl = String(fetchWithAuthMock.mock.calls[1]![0]);
@@ -223,9 +226,9 @@ describe('DnsSecurityEventsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/HTTP 500/));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More events could not be loaded');
     expect(screen.getByText('a.example.com')).toBeInTheDocument();
-    expect(screen.getByTestId('dns-events-load-more')).not.toBeDisabled();
+    expect(screen.getByTestId('dns-events-more-retry')).not.toHaveAttribute('aria-disabled');
   });
 
   it('a 401 on Load more redirects to login without an error or new rows', async () => {

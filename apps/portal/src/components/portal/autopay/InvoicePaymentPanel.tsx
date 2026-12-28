@@ -172,8 +172,8 @@ export function InvoicePaymentPanel(p: InvoicePaymentPanelProps) {
   const chosen: Option = (option === 'card_save' && !saveAvailable) || (option === 'bank' && !bankAvailable) ? 'card' : option;
 
   const amount = money(p.charge.amount, p.currency);
-  // A refunded invoice is as closed as a paid one: nothing is owed and nothing can be paid.
-  const paid = p.status === 'paid' || p.status === 'refunded';
+  // A refunded or void invoice is as closed as a paid one: nothing is owed and nothing can be paid.
+  const paid = p.status === 'paid' || p.status === 'refunded' || p.status === 'void';
   const overdue = p.status === 'overdue';
   const deposit = p.charge.isDeposit && !paid;
   // V-15: automatic payments are already on (this invoice has a live schedule), so saving
@@ -207,7 +207,8 @@ export function InvoicePaymentPanel(p: InvoicePaymentPanelProps) {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{paid ? 'Balance' : deposit ? 'Deposit due' : 'Balance due'}</p>
         <p className="mt-1 font-display text-[1.75rem] font-semibold leading-tight text-figures text-foreground" data-testid="invoice-panel-amount">
-          {money(deposit ? p.charge.amount : p.balance, p.currency)}
+          {/* A void invoice keeps its balance in the data; nobody owes it. */}
+          {money(p.status === 'void' ? 0 : deposit ? p.charge.amount : p.balance, p.currency)}
         </p>
         {/* V-13: the headline is what the button charges; the balance stays in view. */}
         {deposit && <p className="mt-1 text-sm text-muted-foreground">{`of ${money(p.balance, p.currency)} balance due`}</p>}

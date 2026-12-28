@@ -64,11 +64,15 @@ export type DRGroupForm = {
   deviceIds: string[];
   estimatedDurationMinutes: string;
   dependsOnGroupKey: string | null;
+  /** The stored order number of a loaded group. */
+  sequence?: number;
   /** `restoreConfig.commandType`; '' until the operator picks one (required on save). */
   stepType: DRStepType | '';
   /** BARE_METAL_REBUILD only: Linux or Windows device that runs the rebuild engine for rehearsals
    *  (must match the rehearsed devices' platform — enforced at dispatch). */
   rebuildHostDeviceId: string | null;
+  /** BARE_METAL_REBUILD only: a host is stored, but the server did not name it to this user. */
+  rebuildHostWithheld?: boolean;
   /** BARE_METAL_REBUILD only: directory on the rebuild host that receives the VHDX images;
    *  '' = the host's per-OS default. */
   outputDir: string;
@@ -206,7 +210,10 @@ export default function DRPlanGroupCard({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
             <input
               value={group.name}
-              onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))}
+              onChange={(event) => {
+                const name = event.target.value;
+                onChange((current) => ({ ...current, name }));
+              }}
               placeholder={t('dRPlanGroupCard.coreServices')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
@@ -248,12 +255,10 @@ export default function DRPlanGroupCard({
               type="number"
               min={0}
               value={group.estimatedDurationMinutes}
-              onChange={(event) =>
-                onChange((current) => ({
-                  ...current,
-                  estimatedDurationMinutes: event.target.value,
-                }))
-              }
+              onChange={(event) => {
+                const estimatedDurationMinutes = event.target.value;
+                onChange((current) => ({ ...current, estimatedDurationMinutes }));
+              }}
               placeholder="45"
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm"
             />
@@ -269,12 +274,10 @@ export default function DRPlanGroupCard({
           <select
             id={`dr-group-dependency-${group.localId}`}
             value={group.dependsOnGroupKey ?? ''}
-            onChange={(event) =>
-              onChange((current) => ({
-                ...current,
-                dependsOnGroupKey: event.target.value || null,
-              }))
-            }
+            onChange={(event) => {
+              const dependsOnGroupKey = event.target.value || null;
+              onChange((current) => ({ ...current, dependsOnGroupKey }));
+            }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           >
             <option value="">{t('dRPlanGroupCard.noDependency')}</option>
@@ -317,6 +320,11 @@ export default function DRPlanGroupCard({
               {t('dRPlanGroupCard.rebuildHost')}
             </div>
             <p className="mb-2 text-xs text-muted-foreground">{t('dRPlanGroupCard.rebuildHostHint')}</p>
+            {group.rebuildHostWithheld && !group.rebuildHostDeviceId && (
+              <p data-testid="dr-group-rebuild-host-withheld" className="mb-2 text-xs font-medium text-foreground">
+                {t('dRPlanGroupCard.rebuildHostWithheld')}
+              </p>
+            )}
             <label
               htmlFor={`dr-group-rebuild-host-os-${group.localId}`}
               className="mb-1 block text-xs font-medium text-muted-foreground"

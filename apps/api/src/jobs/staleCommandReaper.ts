@@ -24,7 +24,9 @@ import {
   partners,
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
+import { DEPLOYMENT_NOT_SENT_TO_DEVICE_ERROR } from '../services/deploymentSending';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   getCommandTimeoutMs,
   getCommandUndeliveredTimeoutMs,
@@ -43,6 +45,7 @@ import { finalizeContainmentAction } from '../services/incidentContainmentResult
 import { recordBackupCommandTimeout, recordRestoreTimeout } from '../services/backupMetrics';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { runTerminalWrite, terminalIntentSet } from '../services/remoteDesktopTerminalIntent';
+import { backupJobIdFromCommandPayload } from '../services/backupCommandLink';
 import { SEED_INVENTORY_TIMEOUT_MS } from '../services/backupProgress';
 import { backupHelperSupportsQueue } from '../services/backupHelperCapabilities';
 import { catchUpExpiryReason } from './backupCatchUp';
@@ -56,6 +59,7 @@ import { queueBackupStopCommand, CommandTypes } from '../services/commandQueue';
 import { envInt } from '../utils/envInt';
 import { lockExpiredMessage } from '../services/deviceLock';
 
+import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import {
   batchIdFromPayload,
@@ -227,6 +231,12 @@ export async function propagateTimedOutDeviceCommand(params: {
   errorMsg: string;
   completedAt: Date;
   kind?: 'expired' | 'timeout';
+  /**
+   * The device never claimed the command. Not the same as `kind`: a row with no
+   * `deliver_by` that was never claimed ages out on the execution clock and is
+   * reported as a `timeout`. Omitted: true for `expired` only.
+   */
+  neverDelivered?: boolean;
   /** Needed to fail an owning `backup_jobs` row (#7105); omitted = skipped. */
   commandType?: string;
   deviceId?: string | null;
@@ -274,6 +284,8 @@ export async function propagateTimedOutDeviceCommand(params: {
       // module already reaches through `commandQueue`. A static edge would close
       // that into an import cycle.
       const { finalizePatchDeviceForCommand } = await import('../services/patchJobFinalizer');
+      // Deliberately no savepoint: a failed statement here must take the command's
+      // status flip back with it, so the command is never final without its rows.
       await finalizePatchDeviceForCommand({
         commandId,
         payload,
@@ -434,6 +446,27 @@ export async function propagateTimedOutDeviceCommand(params: {
       if (runId) await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId }));
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to settle the removal target for timed-out uninstall ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  // #15470: a CIS fix that expired undelivered or never answered leaves its
+  // remediation action `in_progress` forever otherwise. Contained like the
+  // blocks above, inside withDbTransactionIfHeld for the manual
+  // mark-timed-out route's request transaction. A late real result still
+  // overwrites the closed action.
+  if (params.commandType === CommandTypes.APPLY_CIS_REMEDIATION) {
+    try {
+      const { settleCisRemediationWithoutResult } = await import('../services/cisRemediationSettle');
+      const neverDelivered = params.neverDelivered ?? params.kind === 'expired';
+      await withDbTransactionIfHeld(() => settleCisRemediationWithoutResult(db, {
+        commandId,
+        actionId: params.payload?.actionId,
+        end: neverDelivered ? 'not_delivered' : 'no_answer',
+        completedAt,
+      }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to close the CIS remediation for timed-out command ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
   }
@@ -808,6 +841,7 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         errorMsg,
         completedAt,
         kind,
+        neverDelivered: cmd.status === 'pending',
         commandType: cmd.type,
         deviceId: cmd.deviceId,
       });
@@ -1318,7 +1352,7 @@ async function reapStalePatchJobResults(): Promise<number> {
   return reaped;
 }
 
-async function reapStaleDeploymentDevices(): Promise<number> {
+export async function reapStaleDeploymentDevices(): Promise<number> {
   const cutoff = new Date(Date.now() - DEPLOYMENT_TIMEOUT_MS);
 
   // Fetch stale devices: running with old startedAt, OR pending with null startedAt
@@ -1347,7 +1381,7 @@ async function reapStaleDeploymentDevices(): Promise<number> {
       .set({
         status: 'failed',
         completedAt: new Date(),
-        result: { error: 'Server-side timeout: no response from agent', timedOutBy: 'server' },
+        result: { error: DEPLOYMENT_NOT_SENT_TO_DEVICE_ERROR, timedOutBy: 'server' },
       })
       .where(
         and(
@@ -1650,17 +1684,6 @@ const BACKUP_JOB_OWNING_COMMAND_TYPES = new Set<string>([
   CommandTypes.HYPERV_BACKUP,
 ]);
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function backupJobIdFromCommandPayload(payload: Record<string, unknown> | null): string | null {
-  for (const key of ['jobId', 'backupJobId'] as const) {
-    const value = payload?.[key];
-    // A non-uuid would abort the lookup with 22P02, not merely miss.
-    if (typeof value === 'string' && UUID_RE.test(value)) return value;
-  }
-  return null;
-}
-
 /**
  * Fail the backup job a timed-out backup command owns. Stamped with the stale
  * reaper marker, like every other reaper-driven failure, so a late genuine
@@ -1668,6 +1691,10 @@ function backupJobIdFromCommandPayload(payload: Record<string, unknown> | null):
  * device_commands row stays open to a late result for the same reason
  * (`result.status = 'timeout'`). Fenced on the command's own device, so a
  * payload naming another device's job touches nothing.
+ *
+ * A job with a recent sign of life is left alone: its helper took the backup
+ * and is reporting on it, only the reply to the command was lost. It ends by
+ * the backup reaper's own rules, like any other running backup.
  *
  * No backup_stop is queued: a command timeout is not evidence the helper is
  * dead (a legacy helper with no queue ack simply never answers), and a late
@@ -1680,7 +1707,7 @@ async function failBackupJobForTimedOutCommand(
   errorMsg: string,
 ): Promise<void> {
   const [job] = await db
-    .select({ errorLog: backupJobs.errorLog })
+    .select({ errorLog: backupJobs.errorLog, lastKeepaliveAt: backupJobs.lastKeepaliveAt })
     .from(backupJobs)
     .where(
       and(
@@ -1691,6 +1718,7 @@ async function failBackupJobForTimedOutCommand(
     )
     .limit(1);
   if (!job) return;
+  if (job.lastKeepaliveAt && Date.now() - job.lastKeepaliveAt.getTime() <= BACKUP_STALL_TIMEOUT_MS) return;
 
   const reaped = await reapBackupJobRow(backupJobId, job.errorLog, `Backup command timed out: ${errorMsg}`, { deviceId });
   if (reaped) {
@@ -1718,14 +1746,20 @@ async function failBackupJobForTimedOutCommand(
  *                BACKUP_OFFLINE_GRACE_MS
  *  D (no transfer): liveness is fresh but coalesce(lastProgressAt,
  *                startedAt, createdAt) is stale past backupNoTransferWindowMs
- *                — a live agent whose upload has wedged
+ *                — a live agent whose upload has wedged. A SQL Server or
+ *                Hyper-V backup is held to C's cap instead while no
+ *                counter has ever advanced: its helper reports only that
+ *                it is still running (see reportsNoCounters)
  *  C (absolute): no signal was ever reported (legacy agent) and
  *                startedAt is stale past BACKUP_ABSOLUTE_TIMEOUT_MS
  *
  * A `pending` job is reaped when coalesce(startedAt, createdAt) is stale past
  * BACKUP_PENDING_TIMEOUT_MS (dispatch never completed), unless a catch-up is
  * still waiting (catchUpUntil in the future) or its liveness is within
- * BACKUP_STALL_TIMEOUT_MS.
+ * BACKUP_STALL_TIMEOUT_MS. That liveness spares a job that waits in its
+ * device's queue until its publish lease has passed (a row without one: the
+ * same length from createdAt): once such a job is given up, a late result is
+ * recorded only within that lease.
  *
  * Silence is counted only inside the signal-recording window (#11766, see
  * backupSignalRecording.ts): the A, B, D and pending-liveness clocks start at
@@ -1807,6 +1841,18 @@ function inventoryOnlyTimeout(cutoff: Date) {
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
 
+/**
+ * A SQL Server or Hyper-V backup whose helper has reported no bytes or files.
+ * That is the normal course for these: the helper says "executing" every 15
+ * seconds and never a counter, so "nothing transferred" is no evidence of a
+ * wedge and only the total duration bounds the run. Once a counter has
+ * advanced, the no-transfer rule applies as for any other backup.
+ */
+function reportsNoCounters(job: { backupType: string | null; lastProgressAt: Date | null }): boolean {
+  return (job.backupType === 'database' || job.backupType === 'application')
+    && job.lastProgressAt === null;
+}
+
 async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Promise<number> {
   let reaped = 0;
   // A silence clock starts at the later of its recorded signal and the
@@ -1825,6 +1871,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   const runningCandidates = await db
     .select({
       id: backupJobs.id,
+      backupType: backupJobs.backupType,
       seedOrdinal: backupJobs.seedOrdinal,
       seedResult: backupJobs.seedResult,
       fileCount: backupJobs.fileCount,
@@ -1894,6 +1941,10 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';
+    } else if (liveness && reportsNoCounters(job)) {
+      if (now - (job.startedAt ?? job.createdAt).getTime() > BACKUP_ABSOLUTE_TIMEOUT_MS) {
+        errorMsg = 'Backup timed out (no completion after 24h)';
+      }
     } else if (liveness && now - countedFrom(transferRef) > noTransferWindowMs) {
       const discounted = windowStart > transferRef.getTime()
         ? `${formatWindow(now - windowStart)} since the server could record signals again; `
@@ -1928,6 +1979,11 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   // alone. Spare any pending job whose liveness is recent (within the stall
   // window). COALESCE covers rows written before last_keepalive_at existed.
   const pendingProgressCutoff = new Date(now - BACKUP_STALL_TIMEOUT_MS);
+  // A long queue is no fault by itself: such a job waits until its
+  // publish lease has passed. Without a lease, the same length counts from the
+  // creation of the row.
+  const leaseMs = resolveBackupBaseLeaseMs();
+  const pendingLeaselessCutoff = new Date(now - leaseMs);
   const pendingCandidates = await db
     .select({
       id: backupJobs.id,
@@ -1938,6 +1994,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       lastKeepaliveAt: backupJobs.lastKeepaliveAt,
       startedAt: backupJobs.startedAt,
       catchUpUntil: backupJobs.catchUpUntil,
+      publishLeaseExpiresAt: backupJobs.publishLeaseExpiresAt,
       deviceStatus: devices.status,
       deviceLastSeenAt: devices.lastSeenAt,
       deviceBackupVersion: devices.backupVersion,
@@ -1953,7 +2010,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
         // waiting rows cannot use up this run's MAX_REAP_PER_RUN.
         sql`COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${pendingCutoff.toISOString()}`,
         sql`(${backupJobs.catchUpUntil} IS NULL OR ${backupJobs.catchUpUntil} <= ${new Date(now).toISOString()})`,
-        sql`(COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) IS NULL OR COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) < ${pendingProgressCutoff.toISOString()})`,
+        sql`(COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) IS NULL OR COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) < ${pendingProgressCutoff.toISOString()}
+          OR ${backupJobs.publishLeaseExpiresAt} <= ${new Date(now).toISOString()}
+          OR (${backupJobs.publishLeaseExpiresAt} IS NULL AND ${backupJobs.createdAt} <= ${pendingLeaselessCutoff.toISOString()}))`,
       ),
     )
     .limit(MAX_REAP_PER_RUN);
@@ -1993,9 +2052,14 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     // not be recorded.
     const pendingLiveness = job.lastKeepaliveAt ?? job.lastProgressAt ?? null;
     const pendingSilenceFrom = Math.max(pendingLiveness?.getTime() ?? 0, windowStart);
-    if (now - pendingSilenceFrom < BACKUP_STALL_TIMEOUT_MS) continue;
+    let pendingError = 'Backup dispatch never completed';
+    if (now - pendingSilenceFrom < BACKUP_STALL_TIMEOUT_MS) {
+      const acceptedUntil = job.publishLeaseExpiresAt?.getTime() ?? job.createdAt.getTime() + leaseMs;
+      if (!pendingLiveness || acceptedUntil > now) continue;
+      pendingError = `Backup timed out: it was still waiting to start when the time for its result ran out (limit ${formatWindow(leaseMs)})`;
+    }
 
-    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, 'Backup dispatch never completed');
+    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, pendingError);
     if (!wasReaped) continue;
     reaped++;
 
@@ -2089,19 +2153,36 @@ async function reapRemovalTargets(): Promise<number> {
   return repairRemovalTargets();
 }
 
+async function reapCisRemediations(): Promise<number> {
+  const { repairCisRemediations } = await import('../services/cisRemediationSettle');
+  return repairCisRemediations();
+}
+
+async function closeSettledPatchInstallRows(): Promise<number> {
+  const { closeSettledPatchInstalls } = await import('../services/patchSettledInstalls');
+  return closeSettledPatchInstalls();
+}
+
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
   ['scriptCancellations', reapStaleCancellations],
   ['patchJobResults', reapStalePatchJobResults],
+  // #15406: queued patch rows whose install command is already final.
+  ['settledPatchInstalls', closeSettledPatchInstallRows],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
   // #8959 W3b: open removal-run targets whose settle was lost.
   ['removalTargets', reapRemovalTargets],
+  // #15470: CIS fixes still open although their command ended.
+  ['cisRemediations', reapCisRemediations],
   ['remoteSessions', reapStaleRemoteSessions],
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],
 ] as const;
+
+/** Domains that open their own, shorter transactions. The cycle must not hold one around them. */
+const SELF_CONTEXTED_DOMAINS: ReadonlySet<string> = new Set<(typeof REAPER_DOMAINS)[number][0]>(['settledPatchInstalls']);
 
 /**
  * One reaper pass over every domain. Shared by the BullMQ worker and the
@@ -2113,11 +2194,11 @@ export async function runStaleCommandReaperCycle(): Promise<Record<string, numbe
 
   const domains = REAPER_DOMAINS;
 
-  // Each domain runs in its own transaction so a failure in one
+  // Each domain runs in its own transaction (or several) so a failure in one
   // doesn't abort the Postgres transaction for the others.
   for (const [name, fn] of domains) {
     try {
-      results[name] = await runWithSystemDbAccess(fn);
+      results[name] = await (SELF_CONTEXTED_DOMAINS.has(name) ? fn() : runWithSystemDbAccess(fn));
     } catch (err) {
       // #11766: when the database is unreachable, the system context (pool
       // slot, BEGIN, RLS setup queries) fails before reapStaleBackupJobs runs,
@@ -2164,6 +2245,7 @@ function createWorker(): Worker<ReaperJobData> {
     async (_job: Job<ReaperJobData>) => runStaleCommandReaperCycle(),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 1,
     },
   );

@@ -29,6 +29,7 @@ import { attachWorkerObservability } from './workerObservability';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
 import { isCronDue } from '../services/cronDue';
+import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { lookupMacVendor, inferAssetTypeFromVendor } from '../services/macVendorLookup';
 import { resolveAssetIdentity, type ResolvedAssetIdentity } from '../services/assetIdentity';
 import {
@@ -264,9 +265,9 @@ function normalizeSchedule(raw: unknown): ProfileSchedule | null {
   const type = typeof record.type === 'string' ? record.type : '';
   if (type !== 'manual' && type !== 'cron' && type !== 'interval') return null;
 
-  const intervalMinutesRaw = typeof record.intervalMinutes === 'number'
-    ? record.intervalMinutes
-    : Number(record.intervalMinutes ?? NaN);
+  const intervalMinutesRaw = typeof record.intervalMinutes === 'number' || typeof record.intervalMinutes === 'string'
+    ? Number(record.intervalMinutes)
+    : NaN;
   const intervalMinutes = Number.isFinite(intervalMinutesRaw) && intervalMinutesRaw > 0
     ? Math.floor(intervalMinutesRaw)
     : undefined;
@@ -620,6 +621,7 @@ async function processScheduleProfiles(): Promise<{ enqueued: number }> {
       if (!cronExpression) continue;
 
       const timeZone = resolveScheduleTimeZone(schedule.timezone);
+      if (!scheduleIsEvaluable({ kind: 'discovery_profile', id: profile.id }, cronExpression, timeZone)) continue;
       if (!isCronDue(cronExpression, timeZone, now)) continue;
 
       const [existingMinuteJob] = await db

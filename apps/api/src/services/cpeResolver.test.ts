@@ -178,6 +178,60 @@ describe('resolve - Layer A', () => {
     });
   });
 
+  describe('products that share one vendor:product in MSRC data', () => {
+    const product = (id: string, qualifiers: string): CatalogProduct => ({
+      id,
+      normalizedName: id,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${qualifiers}`,
+    });
+    const windows = product('OneDrive for Windows', 'onedrive:-:*:*:*:*:windows:*:*');
+    const oneDrive = [windows, product('OneDrive for Android', 'onedrive:-:*:*:*:*:android:*:*')];
+    const teams = [
+      product('Microsoft Teams for Desktop', 'teams:*:*:*:*:*:*:*:*'),
+      product('Microsoft Teams for Android', 'teams:-:*:*:*:*:android:*:*'),
+      product('Teams Panels', 'teams:*:*:*:*:*:*:*:*'),
+    ];
+
+    it.each([
+      ['Microsoft OneDrive', 'OneDrive for Windows', oneDrive],
+      ['Microsoft Teams', 'Microsoft Teams for Desktop', teams],
+    ])('%s resolves to %s in any catalog order', (name, expected, products) => {
+      for (const catalog of [products, [...products].reverse()]) {
+        expect(resolve(name, 'Microsoft Corporation', buildCatalogIndex(catalog), curated)).toMatchObject({
+          productId: expected,
+          confidence: 'curated',
+        });
+      }
+    });
+
+    it('does not use the mobile product when the desktop one is missing', () => {
+      const index = buildCatalogIndex(oneDrive.filter((p) => p !== windows));
+      expect(resolve('Microsoft OneDrive', 'Microsoft Corporation', index, curated).productId).toBeNull();
+    });
+  });
+
+  // #15316: MSRC lists the mobile apps as microsoft:edge. Desktop Edge is
+  // microsoft:edge_chromium, a CPE that the Extended Stable product shares.
+  it('resolves desktop Edge to the desktop product, whatever the catalog order', () => {
+    const edge = (id: string, normalizedName: string, cpe: string): CatalogProduct => ({
+      id,
+      normalizedName,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${cpe}`,
+    });
+    const products = [
+      edge('p-edge', 'Microsoft Edge (Chromium-based)', 'edge_chromium:*:*:*:*:*:*:*:*'),
+      edge('p-edge-extended', 'Microsoft Edge (Chromium-based) Extended Stable', 'edge_chromium:*:*:*:*:extended_stable:*:*:*'),
+      edge('p-edge-ios', 'Microsoft Edge for iOS', 'edge:*:*:*:*:*:iphone_os:*:*'),
+      edge('p-edge-android', 'Microsoft Edge for Android', 'edge:-:*:*:*:*:android:*:*'),
+    ];
+    for (const catalog of [products, [...products].reverse()]) {
+      expect(resolve('Microsoft Edge', 'Microsoft Corporation', buildCatalogIndex(catalog), curated))
+        .toMatchObject({ productId: 'p-edge', confidence: 'exact', matchedVia: 'catalog_exact' });
+    }
+  });
+
   it('does not trust curated entries when the supplied vendor disagrees', () => {
     const zoomCatalog: CatalogProduct[] = [
       {
@@ -361,6 +415,60 @@ describe('resolve - Layer B (token) + guardrails', () => {
     ]);
     const r = resolve('Console Tool', 'Acme', idxWithTie, new Map());
     expect(r.confidence).toBe('none');
+  });
+
+  describe('GUARDRAIL: the installed name must have at least half of the product name (#14493)', () => {
+    const msrcProduct = (name: string): CatalogProduct => ({
+      id: name,
+      normalizedName: name,
+      normalizedVendor: 'microsoft',
+      cpe: null,
+    });
+    const msrc = buildCatalogIndex(
+      ['Xbox Gaming Services', 'Windows Notepad', 'Minecraft Bedrock Dedicated Server'].map(msrcProduct),
+    );
+
+    it.each(['Xbox Service', 'Minecraft Launcher'])('withholds %s, which shares one word', (name) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: null,
+        confidence: 'none',
+      });
+    });
+
+    it.each([
+      ['Gaming Services', 'Xbox Gaming Services'],
+      ['Notepad', 'Windows Notepad'],
+    ])('still matches %s to %s', (name, product) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: product,
+        confidence: 'fuzzy',
+      });
+    });
+
+    it('does not count vendor words as shared', () => {
+      const index = buildCatalogIndex([msrcProduct('Microsoft Remote Help Viewer')]);
+      expect(resolve('Microsoft Help', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('does not let a weaker candidate win when the best one is rejected', () => {
+      const index = buildCatalogIndex([
+        msrcProduct('Alpha Beta One Two Three Four Five'),
+        msrcProduct('Alpha'),
+      ]);
+      expect(resolve('Alpha Beta', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('still matches VLC, a short name with one of three words', () => {
+      const index = buildCatalogIndex([
+        {
+          id: 'p-vlc',
+          normalizedName: 'vlc media player',
+          normalizedVendor: 'videolan',
+          cpe: 'cpe:2.3:a:videolan:vlc_media_player',
+        },
+      ]);
+      expect(resolve('VLC', 'VideoLAN', index, curated).productId).toBe('p-vlc');
+    });
   });
 
   it('GUARDRAIL: malformed winning CPE withholds', () => {

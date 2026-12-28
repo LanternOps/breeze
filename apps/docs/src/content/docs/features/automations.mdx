@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Automations let you define rules that execute automatically when something happens across your managed environment. A trigger — a scheduled time, a platform event, an inbound webhook from an external system, or an explicit manual request — causes the automation to run one or more actions against a set of target devices or platform services.
 
-Automations appear in the left nav as one **Automations** entry. It opens `/flows` when Flows is enabled, and `/jobs` otherwise.
+Automations appear in the left menu as one **Fleet → Automations** entry. It opens `/flows` when Flows is enabled, and `/jobs` otherwise.
 
 The `/flows` and `/jobs` pages show a tab strip: **Flows** (tagged Preview) and **Jobs** (with the count of Jobs not yet moved). The Flows tab appears only when Flows is enabled. Older links redirect: `/automations` goes to `/flows` (or `/jobs` when Flows is off), `/automations/new` goes to `/jobs/new`, and `/automations/<id>` goes to `/jobs/<id>`.
 
@@ -16,7 +16,7 @@ You manage Jobs from the **Jobs** tab in the Breeze dashboard. From there you ca
 An automation normally belongs to a single organization, but a partner-scoped user with access to every organization can instead create one **partner-wide** ("Partner-wide") -- see [Partner-wide Automations](#partner-wide-automations-all-organizations) below.
 
 <Aside>
-  Building an `event` automation on `alert.triggered` specifically to respond to a condition you also watch with an Alert Rule? Consider a [Monitor](/features/monitors/) instead -- it bundles the condition, severity, and response actions into one object, deployed through Configuration Policies instead of hand-wiring a rule to a separate automation. Automations you already have under **Jobs** aren't affected -- they keep running exactly as before, as plain event-, schedule-, webhook-, or manually-triggered automations; only a monitor's own generated automation shows up read-only (see [What's read-only, and why](/features/monitors/#whats-read-only-and-why)).
+  Building an `event` automation on `alert.triggered` specifically to respond to a condition you also watch with an Alert Rule? Consider a [Monitor](/features/monitors/) instead -- it bundles the condition, severity, and response actions into one object, deployed through Configuration Policies instead of hand-wiring a rule to a separate automation. Automations you already have under **Jobs** aren't affected -- they keep running exactly as before, as plain event-, schedule-, webhook-, or manually-triggered automations; only a monitor's own generated automation shows up read-only (see [What's read-only, and why](/features/monitors/#automation-and-ai-tools)).
 </Aside>
 
 ## Moving Jobs to Flows
@@ -27,7 +27,7 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
 
 - **Exact** — the flow does the same work.
 - **Needs review** — it moves, but something behaves differently (for example, a command becomes a library script, or the flow is not limited to the Job creator's sites). The panel says what.
-- **Can't move yet** — something has no flow equivalent yet (for example, `deploy_software`, service restarts, elevated scripts, or a Job used for compliance remediation). The badge names it, and the Job keeps running as a Job.
+- **Can't move yet** — something has no flow equivalent yet (for example, `deploy_software`, service restarts, elevated scripts, a Job used for compliance remediation, or an [event Job limited to some devices](#event-jobs-with-a-device-target)). The badge names it, and the Job keeps running as a Job.
 
 <Steps>
 
@@ -41,6 +41,20 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
 
 </Steps>
 
+### Event Jobs with a device target
+
+An event Job runs only when the device of the event is in the Job's [device target](#event-triggers-and-device-targeting). The flow made from it runs on the device of the event and does not carry the target over, so it would also run on devices that the Job leaves out. Such a Job shows **Can't move yet** with **Event job limited to some devices**, and keeps running as a Job.
+
+- **What counts as limited.** Specific devices, device groups, an advanced filter, or at least one condition in **Simple** mode.
+- **What moves.** A Job for **All Devices** or with no target. If the Job may run for every device, set its target to all devices, then move it.
+- **A shadow you started before this check existed.** **Switch** checks the Job again and refuses it for the same reason. The Job keeps running.
+
+### Deleting a Job that was moved to Flows
+
+- **The Job runs as a flow now.** It is read-only and cannot be deleted. To stop the work, disable the flow. To remove the Job, move it back first.
+- **The Job was moved back.** Deleting it also disables the flow it was moved back from, so nothing of the Job runs afterwards. The message after the delete says so, and the audit log has a `flow.disable` entry with the reason `job_deleted`. A flow run that is working at that moment goes on to its next pause; runs that are queued, waiting, or waiting for approval are cancelled. The flow stays on the Flows page with its run history. If you enable it again, it runs as an ordinary flow.
+- **The Job was only compared so far.** Its draft flow stays a draft and starts nothing.
+
 <Aside>
   A webhook Job keeps its URL after the switch: deliveries are forwarded to the flow with the same secret. The flow accepts JSON-object bodies only, and a sender that sends the plain secret header must switch to `X-Breeze-Webhook-Token`. Event-triggered Jobs move only when the deployment runs `EVENT_DISPATCH_MODE=enforce` with `flow-event-trigger` in `EVENT_DISPATCH_QUEUE_SUBSCRIBERS`.
 </Aside>
@@ -51,7 +65,7 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
 
 <Steps>
 
-1. **Open the Jobs page.** Click **Automations** in the sidebar, then the **Jobs** tab if Flows opens first. Click **New Automation** in the top-right corner. This opens the Job form even while Flows is enabled.
+1. **Open the Jobs page.** Click **Fleet → Automations** in the left menu, then the **Jobs** tab if Flows opens first. Click **New Automation** in the top-right corner. This opens the Job form even while Flows is enabled.
 
 2. **Enter a name and description.** Give the automation a descriptive name (e.g., "Daily maintenance check") and an optional description explaining its purpose.
 
@@ -75,9 +89,11 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
    Actions are dispatched in order, but an action does not wait for the previous one to finish. A script that is queued, delivered or still running does not hold back the next action, so a later action can start before an earlier script has completed. Add multiple actions by clicking **Add Action** again. Each action is numbered and can be removed individually.
 
 7. **Set the failure policy.** Choose what happens if an action fails:
-   - **Stop Execution** -- abort immediately.
-   - **Continue** -- proceed with remaining actions.
-   - **Notify & Continue** -- send a failure notification to a selected channel and continue. At least one channel is required.
+   - **Stop Execution** -- if an action cannot be started on a device, the remaining actions do not run on that device.
+   - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
+   - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
+
+   Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with **Continue**.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -101,12 +117,39 @@ Instead of recreating the same automation in every customer organization, a part
 An event-triggered automation whose event names a device (for example **Device Offline** or **Alert Triggered** on a device) runs on that one device, and only when the device is in the automation's device target at the time of the event, the same devices a scheduled run of the automation would resolve then.
 
 - **No target, or All Devices:** every device in the automation's scope can trigger it.
+- **An event that names no device:** an alert event starts no run. Any other event (some Huntress and SentinelOne events, for example) runs on the whole target, as a scheduled run would.
 - **A device outside the target:** no run is created and nothing is queued. The worker logs `event_device_outside_automation_target`.
 - **A group target that cannot be resolved** (a target group, or a group named in the target conditions, that was deleted, belongs to another organization, or is refused as an execution target): no run is created for any device. The worker logs `event_automation_target_unresolvable` with the reason.
-- **A refused filter** (an advanced filter that matches on a field the device reports about itself, or that references a refused or missing group): the device is outside the target. The worker logs `event_device_outside_automation_target` with the reason the filter was refused.
+- **A refused filter** (an advanced filter that matches on a field the device reports about itself, or that references a refused or missing group): no run is created for any device. The worker logs `event_automation_target_unresolvable` with the reason the filter was refused. See [Filters a run does not use](#filters-a-run-does-not-use).
 - **Skipped targets in the audit log:** a skipped group or filter target is recorded at most once per target, cause and action every 6 hours per API process, for every kind of run (event, scheduled and manual) and for saves, so a target that stays skipped is not recorded again on every event. An edit that changes the cause is recorded as a new entry. See [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets).
 - Target warnings, such as a group that was excluded from the target, appear in the run log of each run that is created.
 - Policy workflows follow the same rule. As created they have no target, so any device the policy applies to triggers them; a target added to one is respected.
+
+---
+
+## How Many Devices a Target Reaches
+
+With **All Devices** or an **Advanced Filter**, the form says how many devices a run started now would reach:
+
+- **One organization.** The devices of the organization the automation belongs to, whatever organization the header shows.
+- **All organizations.** The devices of every organization, with the number of organizations that hold them: "412 devices in 9 organizations".
+- **You see only some organizations or sites.** The number is a lower bound: "At least 30 devices, in the organizations you can see". The run itself is not limited to what you can see.
+- **Removed and quarantined devices** are not counted, because no script reaches them.
+- **A filter a run refuses** ([see below](#filters-a-run-does-not-use)) reaches no device. The form shows the reason in place of a number.
+
+If the number cannot be read, the form shows the reason and **Retry**. You can still save. When you change who a new automation belongs to, Breeze asks before it removes the device groups and sites you picked.
+
+---
+
+## Filters a Run Does Not Use
+
+An **Advanced Filter** cannot choose the devices of an automation or a flow when it matches on a field that a device reports about itself: hostname, display name, tags, device role, last user, installed software, custom fields and the others [listed for device groups](/features/device-groups/#dynamic-groups-as-execution-targets). The device sends these values itself, so a device could decide on its own whether something runs on it.
+
+- **Saving.** A new automation with such a filter, or a changed filter, is refused with `400` and code `TARGET_FILTER_REFUSED`. The message names the fields. So is turning on an automation that has one.
+- **What to use instead.** Other fields, such as site or operating system, or a [device group](/features/device-groups/). A group with such rules is a [reviewed group](/features/device-groups/#reviewed-groups): it runs on the devices that you admit.
+- **An automation that already has such a filter** can still be renamed, edited, turned off and deleted. Saving it with the same filter shows a warning.
+- **Its runs fail.** The run is recorded as failed, with the fields in the run log, and nothing is sent to a device. The same holds for a filter that uses a device group that cannot be a target. For a partner-wide automation, a filter that only some organizations refuse runs in the others, with a warning in the run log.
+- **Moving it to Flows** is refused until the filter is changed.
 
 ---
 
@@ -115,7 +158,7 @@ An event-triggered automation whose event names a device (for example **Device O
 An automation can target saved [device groups](/features/device-groups/). In **Device Targeting**, choose **Device Groups** and select one or more groups from the automation's organization. For a partner-wide automation (created for **All organizations**), the list shows your partner's [partner-wide groups](/features/device-groups/#partner-wide-groups-as-automation-targets) instead. The stored target is `{ "type": "groups", "groupIds": [...] }`.
 
 - **Validation on save.** Targets are checked when you create or update an automation. An unknown target type, an empty group or device list, or an id that does not exist or belongs to another organization is rejected with `400` and code `INVALID_TARGET`. A groups target needs at least one group: with **Device Groups** chosen and no group selected, the form blocks saving and says why.
-- **Partner-wide automations target partner-wide groups only.** From v0.132.0, a partner-wide automation can target its own partner's partner-wide groups, but not an organization's groups or specific devices, which each belong to a single organization. The form lists only your partner's groups, and changing the automation's owner on create clears the selected groups. Once the group list has loaded, the form marks a stored organization group as not available and blocks saving until you remove it. The server refuses such a target on save in any case, and the form shows its reason. A `devices` target still blocks saving, and so does a groups target with no group selected (for example, right after the owner changes). **Save as group** on the **Advanced Filter** tab creates a partner-wide group, and is offered only to users who can create one. **All Devices** and an **Advanced Filter** still fan out per organization.
+- **Partner-wide automations target partner-wide groups only.** From v0.132.0, a partner-wide automation can target its own partner's partner-wide groups, but not an organization's groups or specific devices, which each belong to a single organization. The form lists only your partner's groups, and changing the automation's owner on create clears the selected groups, after a question. Once the group list has loaded, the form marks a stored organization group as not available and blocks saving until you remove it. The server refuses such a target on save in any case, and the form shows its reason. A `devices` target still blocks saving, and so does a groups target with no group selected (for example, right after the owner changes). **Save as group** on the **Advanced Filter** tab creates a partner-wide group, and is offered only to users who can create one. **All Devices** and an **Advanced Filter** still fan out per organization.
 - **Groups are resolved when the run starts**, not when you save. For an event-triggered automation, the event's device is checked against the groups when the event arrives (see [Event triggers and device targeting](#event-triggers-and-device-targeting)). Dynamic groups use their stored membership as of the last evaluation. Groups whose rules match on fields a device reports about itself are refused as execution targets.
 - **Failed and empty targets.** If a group has been deleted, is no longer accessible, or every group was refused, the run fails and the run log states why. A valid group that currently has no members completes with a warning instead of failing, so a quiet scheduled run does not raise an alert.
 - **Site-restricted users** cannot create or edit an automation that targets a dynamic group, or a group outside their allowed sites.
@@ -130,7 +173,7 @@ The Automations list page displays all automations in a table with columns for n
 - **Enable or disable.** Toggle the switch in the Enabled column. Disabled automations do not fire on schedule or in response to events.
 - **Run manually.** Click the play button next to any enabled automation to trigger it immediately.
 - **Edit.** Click the pencil icon to open the automation editor and modify triggers, conditions, actions, or failure policies.
-- **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed.
+- **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed. For a Job that was moved to Flows, see [Deleting a Job that was moved to Flows](#deleting-a-job-that-was-moved-to-flows).
 - **View run history.** Open the three-dot menu and select **Run History** to see the state of each run.
 
 ---
@@ -225,9 +268,15 @@ A slot that could not run because a check failed (for example, no target device'
 
 | Policy | Behavior |
 |--------|----------|
-| `stop` | Abort the run immediately; remaining actions are not executed |
-| `continue` | Execute all remaining actions regardless of failures |
-| `notify` | Same as `continue`, but also send a failure notification after the run completes |
+| `stop` | If an action cannot be started on a device, the remaining actions do not run on that device. Other devices go on |
+| `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
+| `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
+
+Only an action that cannot be started or sent counts as failed. An action that is skipped for a device (an offline device when the script or command is set to `whenOffline: skip`, a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+
+An action that `whenOffline: skip` leaves out on an offline device is recorded as skipped. It does not count as a failure of the device, and no failure notification is sent for it. The device itself counts as skipped when all its actions were skipped. With `stop` or `notify`, its later actions are recorded as skipped too, with the message `Skipped: the device was offline at an earlier action`; with `continue` they still run. After a maintenance window skip the later actions go on under every policy.
+
+In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 
 ---
 
@@ -292,7 +341,7 @@ You can define multiple automations per feature link by adding additional items 
 | `sortOrder` | integer | No | Ordering when multiple automations share a feature link |
 | `itemKey` | uuid | No | Stable identity of the item, set by the server. Send back the value you read to keep the item's run history across edits; a new item gets one, and a new feature link (including a copied policy) gets new keys for every item |
 | `triggers` | array | No | The item's triggers, 0 to 5 (see below). Send either `triggers` or the single-trigger fields `triggerType`, `cronExpression`, `timezone` and `eventType`, which stay accepted for now and describe the first trigger |
-| `quietPeriodMinutes` | integer | No | 0 to 1440, default 60. A device runs the item at most once per quiet period, whichever trigger started it |
+| `quietPeriodMinutes` | integer | No | 0 to 1440, default 60 for a new item. A device runs the item at most once per quiet period, whichever trigger started it. `0`: every trigger runs. Left out on an update, the item keeps its value |
 
 ### Several triggers, quiet period and event rate limit
 
@@ -313,8 +362,9 @@ A policy-managed automation item can run from several triggers:
 - **Limits.** At most 5 triggers per item: at most 3 schedules (`cron`, five fields, and `timezone`) and at most one event trigger per event type. An empty list means the item runs only on demand. Webhook triggers are not available on policy-managed automations. A list over a limit is refused with `400` and `code: "TRIGGER_LIMIT"`; an invalid list with `TRIGGER_INVALID`.
 - **Trigger ids.** Each trigger has a stable `id` set by the server. Send back the ids you read to keep each trigger's identity across edits.
 - **Every trigger runs.** Each schedule trigger runs at its own times and the event trigger runs for its event, on the devices the policy applies to. An event and a schedule reach the same devices: the same group membership (admitted devices for a reviewed group), maintenance windows and winning policy apply to both.
-- **Quiet period.** A device that ran the item within `quietPeriodMinutes`, from any trigger, or whose run of it is still executing (up to 6 hours after the run started executing), is not run again. A run that was recorded but never started executing does not hold its devices once the quiet period ends. A device that comes online at 06:10 runs from its `device.online` trigger, and the 06:15 schedule leaves it out. A device whose agent reconnects many times runs at most once per quiet period. A schedule slot whose every device is covered records a `skipped` run with `skipReason: "all_devices_covered"`. `0` turns the quiet period off.
-- **Event rate limit.** An item starts at most 60 event-started device runs per minute. Further events in that minute are dropped; the next schedule slot covers those devices. Covered and dropped events are counted per trigger and day, not recorded as runs, so a fleet of reconnects does not flood run history.
+- **Quiet period.** A device runs the item at most once per `quietPeriodMinutes`, whichever trigger started it. The period counts from the scheduled time of a schedule, however late the run is processed, and from the moment Breeze handles an event: an hourly schedule with a 60-minute quiet period runs every hour. A device that comes online at 06:10 runs from its `device.online` trigger, and the 06:15 schedule leaves it out. A device whose agent reconnects many times runs at most once per quiet period. The devices of a run that is still executing are left out as well, until the whole run has finished (at most 6 hours after it started executing); a run that was recorded but never started executing does not hold its devices once the quiet period ends. A schedule slot whose every device is covered records a `skipped` run with `skipReason: "all_devices_covered"`. Minutes are elapsed time: a daily schedule with 1440 minutes is left out on the day the clocks go forward, so choose a period a little shorter than the schedule's interval. `0` turns the quiet period off: every trigger runs.
+- **Automations made before this release.** They had no quiet period in effect. An existing automation with one trigger or none, and the default of 60, was set to `0`, so it runs as often as before; the form shows the 0. It keeps 0 when you add a second trigger, so set a quiet period then if a device should not run from both. New automations start with 60.
+- **Event rate limit.** An item with a quiet period starts at most 60 event-started device runs per minute in each organization, also when the policy is partner-wide. Further events of that organization in that minute are dropped. If the item also has a schedule, its next slot covers those devices; without one, they do not run for that event. An item with a quiet period of `0` has no such limit: every event runs. Covered and dropped events are counted per trigger and day, not recorded as runs, so a fleet of reconnects does not flood run history.
 
 ### Viewing policy-managed automations
 
@@ -343,6 +393,8 @@ Reading these runs needs the policy's read access and `automations:read`. Operat
 ### Schedule
 
 Runs on a recurring schedule using a standard 5-field cron expression. The timezone is required and must be a valid IANA timezone name (e.g., `America/Denver`, `Europe/London`, `UTC`).
+
+A field takes a number, a list (`1,15`), a range (`9-17`) and a step (`*/15`, or `5/15` from the fifth minute on). A month and a day of the week can also be a three-letter English name in any letter case (`jan`, `MON-FRI`). Sunday is `0` or `7`. A `?` in one of the two day fields means any day, as `*` does. When both the day of the month and the day of the week are set, the schedule runs on a day that matches either.
 
 ```json
 {
@@ -433,14 +485,14 @@ Executes a script from the Breeze script library on each target device.
 |-------|----------|-------------|
 | `scriptId` | Yes | UUID of the script in the library |
 | `parameters` | No | Key-value pairs passed to the script at runtime |
-| `runAs` | No | Execution context: `system`, `user`, or `elevated`. Defaults to `system` |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `runAs` | No | Execution context: `system` or `user`. Without it the script runs as saved. Naming one needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A stored `elevated` is kept |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 In the automation editor this appears as the **Run as** selector, with a **Script default** option that leaves the choice to the script itself. There is no target-session picker here, unlike a run started from a single device: an automation fans out across many machines, so naming one signed-in session would mean nothing.
 
 ### send_notification
 
-Sends a message to a configured notification channel. The channel must be configured in **Settings → Notifications**.
+Sends a message to a configured notification channel. The channel must be configured in **Alerts → Delivery → Channels**.
 
 ```json
 {
@@ -495,7 +547,7 @@ Runs a raw shell command on each target device.
 |-------|----------|-------------|
 | `command` | Yes | The shell command to execute |
 | `shell` | No | Shell to use: `bash`, `powershell`, or `cmd`. Defaults based on device OS |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 ### deploy_software
 
@@ -507,7 +559,7 @@ The only field you configure is which catalog item to deploy:
 |-------|----------|-------------|
 | `catalogItemId` | Yes | UUID of the software catalog item to deploy |
 
-Deployment uses the same built-in or uploaded package that the **Software → Deployment** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
+Deployment uses the same built-in or uploaded package that the **Fleet → Software** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
 
 The install runs as the person who created the automation. Saving an automation that has a `deploy_software` action, including renaming it or changing its targets, and turning one on need the `devices:execute` permission and MFA, as starting a software deployment directly does. This holds in the web app, the API, the AI assistant and the MCP `manage_automations` tool. Turning one off (a save whose only change is `enabled: false`, or the tool's `disable`) and deleting one need only the automation write permission, because they stop installs and start none; turning it off together with any other change counts as an edit. A save that removes the action needs neither permission. When the install reaches a device, Breeze checks again that the creator still holds `devices:execute` for that device, its organization and its site. If not, the install is cancelled, the run's deployment result says why, and the cancel is recorded in the audit log.
 
@@ -516,6 +568,7 @@ The install runs as the person who created the automation. Saving an automation 
 From v0.132.0, creating or editing a Job whose actions include **Run script** or **Execute command**, or turning one on, needs the `scripts:execute` permission and access to each script the Job names. The check looks at the actions the save keeps, so renaming such a Job or changing its targets counts as an edit. This holds in the web app, the API, the AI assistant and the MCP `manage_automations` tool.
 
 - Without the permission, the save is refused with `403` and code `SCRIPTS_EXECUTE_REQUIRED`. A script you cannot use is refused with `400` and code `SCRIPT_NOT_ACCESSIBLE`.
+- A **Run as** other than **Script default** also needs `scripts:write`; otherwise the save is refused with `403` and code `RUN_AS_REQUIRES_SCRIPTS_WRITE`. One that is already stored may stay while the script, the context and the parameters are the same.
 - Turning a Job off, deleting it, and saves that keep no script or command action need only the automation write permission.
 - An AI agent run or a flow run cannot turn such a Job on; a signed-in person with the permission does it.
 - The built-in roles that can edit Jobs already hold `scripts:execute`. A custom role with `automations:write` but without `scripts:execute` is refused.
@@ -660,7 +713,7 @@ The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Trigger
 Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
-Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue` or `notify`, later actions may have still executed on devices that had earlier failures — review logs per `actionIndex` separately.
+Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices, as they are on a device that `whenOffline: skip` left out — review logs per `actionIndex` separately.
 
 **Script/command action failing.**
-The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action if you want an offline device to produce an immediate failure entry in the run logs instead.
+The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action to leave an offline device out instead: the action is recorded as skipped on that device, with a warning in the run logs, and the device does not count as failed. With `onFailure` set to `stop` or `notify`, its later actions are recorded as skipped as well; with `continue` they still run.

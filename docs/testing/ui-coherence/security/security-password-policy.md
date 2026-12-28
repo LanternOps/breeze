@@ -44,7 +44,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/PasswordPolicyPage.tsx:132`, `:138` and `:265`, verified in code.
 - Cost: B. Size: S.
-- Fix: the error state with Retry in its place. Filed: . Fixed: .
+- Fix: the error state with Retry in its place. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F4. The number of devices behind each common failure is English in every language.

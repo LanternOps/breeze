@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { seedResultShape } from '../../services/backupSeedResultSchema';
+import { seedResultShape, seedSnapshotShape } from '../../services/backupSeedResultSchema';
 
 export { pickSeedResult, seedResultSchema, seedResultShape, type SeedResult } from '../../services/backupSeedResultSchema';
 
@@ -44,6 +44,7 @@ export const backupSnapshotFileResultSchema = z
   });
 
 export const backupSnapshotResultSchema = z.object({
+  ...seedSnapshotShape,
   id: z.string().min(1),
   timestamp: z.string().datetime({ offset: true }).optional(),
   size: z.number().int().nonnegative().optional(),

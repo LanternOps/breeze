@@ -12,6 +12,7 @@ import {
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
@@ -36,7 +37,11 @@ type MaintenanceSettings = {
   suppressAutomations: boolean;
   suppressScripts: boolean;
   rebootIfPending: boolean;
+  /** No control in the form; see `hydrate`. */
+  notifyBeforeMinutes?: number;
 };
+/** The range `maintenanceInlineSettingsSchema` accepts for `notifyBeforeMinutes`. */
+const NOTIFY_BEFORE_MAX_MINUTES = 1440;
 const defaults: MaintenanceSettings = {
   recurrence: "weekly",
   durationHours: 2,
@@ -105,12 +110,18 @@ function normalizeWindowStart(
  * Fields the form does not know stay in the state and go back unchanged on
  * save: the stored notification settings (`notifyBeforeMinutes`,
  * `notifyOnStart`, `notifyOnEnd`) have no control because nothing sends those
- * notifications, and the API would reset a missing one to its default.
+ * notifications, and the API would reset a missing one to its default. A
+ * stored `notifyBeforeMinutes` outside the range the API accepts is moved into
+ * it: every save would fail on a value that the form does not show.
  */
 function hydrate(raw: Partial<MaintenanceSettings>): MaintenanceSettings {
   const merged = { ...defaults, ...raw };
+  const notifyBefore = merged.notifyBeforeMinutes;
   return {
     ...merged,
+    ...(typeof notifyBefore === "number" && {
+      notifyBeforeMinutes: Math.min(Math.max(notifyBefore, 0), NOTIFY_BEFORE_MAX_MINUTES),
+    }),
     windowStart: normalizeWindowStart(merged.recurrence, merged.windowStart),
   };
 }
@@ -265,12 +276,12 @@ export default function MaintenanceTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "maintenance");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "maintenance");
   };
   const meta = FEATURE_META.maintenance;
@@ -442,14 +453,11 @@ export default function MaintenanceTab({
               "policies:configurationPolicies.featureTabs.maintenanceTab.durationHours",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={72}
             value={settings.durationHours}
-            onChange={(e) =>
-              update("durationHours", Number(e.target.value) || 1)
-            }
+            onValueChange={(n) => update("durationHours", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>

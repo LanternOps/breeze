@@ -11,7 +11,7 @@ vi.mock('../../lib/permissions', () => ({
 import ScriptsPage from './ScriptsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ user: null, tokens: null }),

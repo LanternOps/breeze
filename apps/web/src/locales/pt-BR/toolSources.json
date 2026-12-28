@@ -14,6 +14,8 @@
     "lastDiscovered": "Última descoberta",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "actionsFor": "Mais ações para {{name}}",
+    "deleteTitle": "Excluir a fonte de ferramentas “{{name}}”?",
     "loadFailed": "Não foi possível carregar as fontes de ferramentas."
   },
   "form": {
@@ -57,7 +59,8 @@
       "scope": "Escopo",
       "keepExisting": "Deixe em branco para manter a credencial armazenada.",
       "required": "Informe as credenciais do método de autenticação escolhido."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Somente esta organização ({{name}})"
   },
   "detail": {
     "back": "Voltar para fontes de ferramentas",
@@ -90,7 +93,10 @@
       "active": "Ativa",
       "error": "Erro",
       "disabled": "Desativada"
-    }
+    },
+    "refreshFailed": "Não foi possível ler novamente esta fonte de ferramentas. O que você vê pode estar desatualizado.",
+    "stillDiscovering": "A descoberta está levando mais de um minuto e continua em segundo plano.",
+    "checkAgain": "Verificar novamente"
   },
   "tools": {
     "heading": "Ferramentas descobertas",
@@ -132,7 +138,9 @@
     "created": "Fonte de ferramentas adicionada. A descoberta foi colocada na fila.",
     "saved": "Fonte de ferramentas salva.",
     "deleted": "Fonte de ferramentas excluída.",
+    "alreadyDeleted": "Esta fonte de ferramentas já havia sido excluída.",
     "discoveryQueued": "Descoberta colocada na fila.",
+    "rediscoveryNotQueued": "Não foi possível colocar a descoberta na fila. Tente novamente.",
     "toolUpdated": "Ferramenta atualizada.",
     "bulkUpdated": "{{count}} ferramentas atualizadas.",
     "testSucceeded": "Chamada de teste bem-sucedida.",

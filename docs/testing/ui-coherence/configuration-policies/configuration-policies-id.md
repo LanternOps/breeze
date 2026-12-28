@@ -183,7 +183,7 @@
 - Evidence: `components/configurationPolicies/featureTabs/MonitorsTab.tsx:357-375`; the error has no Retry (:328). Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: `ErrorState` with Retry. Filed: . Fixed: .
+- Fix: `ErrorState` with Retry. Filed: . Fixed: #15225.
 
 ### F17. "Override value" is offered for every kind of monitor, but several kinds ignore it.
 
@@ -223,7 +223,7 @@
 - Evidence: `components/configurationPolicies/featureTabs/VendorUpdatesTab.tsx:175-176,309-314,451-455`; no Retry. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: one error with Retry, and no text per vendor. Filed: . Fixed: .
+- Fix: one error with Retry, and no text per vendor. Filed: . Fixed: #15225.
 
 ### F22. When the wake status cannot be read, the old rows stay under the error and there is no Retry.
 
@@ -231,7 +231,7 @@
 - Evidence: `components/configurationPolicies/featureTabs/WakeStatusPanel.tsx:68-70,174-180`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: `ErrorState` with Retry. Filed: . Fixed: .
+- Fix: `ErrorState` with Retry. Filed: . Fixed: #15225.
 
 ### F23. Number fields change while the user types: to enter 14 in a field with a minimum of 7, the 1 becomes 7 and the result is 74.
 

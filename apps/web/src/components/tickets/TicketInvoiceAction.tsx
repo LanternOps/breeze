@@ -2,14 +2,22 @@ import { useCallback, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { formatMoney } from '../billing/shared/format';
+import { timesheetWeekOf } from '../time/timeEntryDay';
 import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
+
+/** The timesheet week and technician an entry stands on, or null when the answer did not say. */
+function timesheetHref(entry: MissingRateEntry): string | null {
+  if (!entry.day || !entry.technicianId) return null;
+  return `/timesheet#week=${timesheetWeekOf(entry.day)}&tech=${encodeURIComponent(entry.technicianId)}`;
+}
 
 const TITLE_ID = 'ticket-invoice-blocked-title';
 
@@ -30,6 +38,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   billingRead: BillingReadState;
 }) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   const unavailable = billingRead === 'loading' || billingRead === 'failed';
   const unavailableReason = billingRead === 'loading'
     ? t('ticketWorkbench.invoice.totalsLoading')
@@ -49,6 +59,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   const createInvoice = useCallback(async (currencyCode?: string) => {
     if (creatingInvoice || unavailable) return;
     setCreatingInvoice(true);
+    const text = messageText();
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
     setPartialInvoiceId(null);
@@ -69,7 +80,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        showToast({ type: 'warning', message: t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
       }
       if (blocked.length === 0 && missing.length === 0) {
         if (newId) void navigateTo(`/billing/invoices/${newId}`);
@@ -96,13 +107,13 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
         // runAction already toasted the server's message; add WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: { count: number; hours: number } } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
         }
       }
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, unavailable, t]);
+  }, [ticketId, creatingInvoice, unavailable, messageText, runAction, t]);
 
   const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0);
 
@@ -157,12 +168,22 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
                 {invoiceMissingRate.map((m) => (
                   <li key={m.timeEntryId} data-testid={`ticket-invoice-missing-rate-${m.timeEntryId}`}>
                     {t('ticketWorkbench.invoice.missingRateEntry', { description: m.description, hours: m.hours })}
+                    {timesheetHref(m) && (
+                      <a
+                        href={timesheetHref(m)!}
+                        aria-label={t('ticketWorkbench.invoice.setRateFor', { description: m.description })}
+                        className="ml-2 font-medium text-primary-ink underline"
+                        data-testid={`ticket-invoice-set-rate-${m.timeEntryId}`}
+                      >
+                        {t('ticketWorkbench.invoice.setRate')}
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>
-              <a href="/timesheet" className="mt-1 inline-block font-medium text-primary-ink underline" data-testid="ticket-invoice-set-rate">
+              {invoiceMissingRate.some((m) => !timesheetHref(m)) && <a href="/timesheet" className="mt-1 inline-block font-medium text-primary-ink underline" data-testid="ticket-invoice-set-rate">
                 {t('ticketWorkbench.invoice.setRate')}
-              </a>
+              </a>}
             </div>
           )}
           <div className="flex justify-end">

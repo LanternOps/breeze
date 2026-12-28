@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let scope: "system" | "partner" | "organization" = "partner";
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
@@ -141,6 +142,53 @@ describe("BackupProvidersIntegration", () => {
     expect(await screen.findByTestId("backup-test-modal")).toBeInTheDocument();
   });
 
+  it("closes the test result with Escape", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-connection-test"));
+    await screen.findByTestId("backup-test-modal");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("backup-test-modal")).toBeNull());
+  });
+
+  it("keeps typed text on the card while a sync request reads the list again", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.change(await screen.findByTestId("backup-connection-name"), { target: { value: "Typed name" } });
+    const base = fetchMock.getMockImplementation()!;
+    let answer: ((r: Response) => void) | undefined;
+    fetchMock.mockImplementation((input, init) =>
+      input === "/backup/providers/connections"
+        ? new Promise<Response>((resolve) => { answer = resolve; })
+        : base(input, init));
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(async () => undefined);
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+    await act(async () => answer!(res({ data: [conn] })));
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+  });
+
+  it("keeps the newest list when an older answer arrives late", async () => {
+    render(<BackupProvidersIntegration />);
+    await screen.findByTestId("backup-connection-conn-1");
+    const base = fetchMock.getMockImplementation()!;
+    let answerOld: (r: Response) => void = () => undefined;
+    let reads = 0;
+    fetchMock.mockImplementation((input, init) => {
+      if (input !== "/backup/providers/connections") return base(input, init);
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((resolve) => { answerOld = resolve; })
+        : Promise.resolve(res({ data: [{ ...conn, isActive: false }] }));
+    });
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await waitFor(() => expect(reads).toBe(1));
+    await waitFor(() => expect(screen.getByTestId("backup-connection-sync")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await screen.findByTestId("backup-connection-badge-inactive");
+    await act(async () => answerOld(res({ data: [conn] })));
+    expect(screen.getByTestId("backup-connection-badge-inactive")).toBeInTheDocument();
+  });
+
   it("loads the customer mapping grid for each connection", async () => {
     routeFetch([conn], [
       { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12, lastSeenAt: null },
@@ -166,10 +214,34 @@ describe("BackupProvidersIntegration", () => {
       return res({ success: true });
     });
     render(<BackupProvidersIntegration />);
-    expect(await screen.findByTestId("backup-providers-error")).toBeInTheDocument();
+    expect(await screen.findByTestId("backup-customers-error-conn-1")).toHaveTextContent("boom");
     // The connection itself still renders (it loaded fine) — only the mapping
     // grid data is missing — but it must never look like "nothing to map".
+    expect(screen.getByTestId("backup-connection-conn-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error")).toBeNull();
     expect(screen.queryByTestId("backup-mapping-row-cust-1")).toBeNull();
+    expect(screen.queryByText("No customers discovered yet. Run a sync.")).toBeNull();
+  });
+
+  it("keeps the customers of the other connections when one read fails, and Retry reads only the failed one", async () => {
+    const customer = { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12, lastSeenAt: null };
+    let fail = true;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/backup/providers/connections") return res({ data: [conn, { ...conn, id: "conn-2", name: "Second" }] });
+      if (url.endsWith("/conn-1/customers")) return res({ data: [customer] });
+      if (url.endsWith("/conn-2/customers")) return fail ? res({ error: "boom" }, false, 500) : res({ data: [{ ...customer, id: "cust-2" }] });
+      return res({ data: [] });
+    });
+    render(<BackupProvidersIntegration />);
+    const retry = await screen.findByTestId("backup-customers-error-conn-2-retry");
+    expect(screen.getByTestId("backup-mapping-row-cust-1")).toBeInTheDocument();
+    fail = false;
+    fetchMock.mockClear();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId("backup-mapping-row-cust-2")).toBeInTheDocument();
+    const customerReads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/customers"));
+    expect(customerReads).toEqual(["/backup/providers/connections/conn-2/customers"]);
   });
 });
 

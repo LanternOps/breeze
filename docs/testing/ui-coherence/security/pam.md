@@ -89,7 +89,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/pam/PamRuleModal.tsx:224`, `:254` and `:270`, verified in code.
 - Cost: B. Size: S.
-- Fix: the error with Retry in the form. Filed: . Fixed: .
+- Fix: the error with Retry in the form. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F9. Deleting a signer group says that rules must be changed first, and does not name them.

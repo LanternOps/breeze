@@ -111,6 +111,20 @@ describe('capability and hello', () => {
     expect(socket.frames.map(({ type }) => type)).toEqual(['connected']);
   });
 
+  it('a store that can write again says a second hello, and is asked then (#15086)', async () => {
+    const id = await lostCommand(device, session);
+    const next = randomUUID();
+    const socket = await connect(next);
+    await socket.hello({ lineage: [session, next], degraded: true });
+    expect(await isAsked(socket, false)).toBe(false);
+    await socket.hello({ lineage: [session, next] });
+    const request = await socket.request();
+    expect(request.commands.map((command) => command.id)).toEqual([id]);
+    await socket.answer(request, 'never_accepted');
+    expect(socket.commands()).toMatchObject([{ id, redeliveryOf: request.requestId }]);
+    expect(socket.frames.filter(({ type }) => type === 'error')).toEqual([]);
+  });
+
   it('a hello in the name of a session other than the one the upgrade named asks for nothing, whatever its lineage', async () => {
     await lostCommand(device, session); // has ended, so a store it opened could speak for it
     const [named, other] = [randomUUID(), randomUUID()];
@@ -239,17 +253,21 @@ describe('which commands are asked about', () => {
     expect((await socket.request()).commands[0]!.id).toBe(id);
   });
 
-  it('is never more than five requests on one connection', async () => {
+  it('is never more than five requests on one connection in five minutes, and goes on after them (#15086)', async () => {
     const socket = await connect();
     await socket.hello();
     vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValue(true);
-    for (let i = 0; i <= RECONCILE_LIMITS.requestsPerConnection; i += 1) {
+    for (let i = 0; i <= RECONCILE_LIMITS.requestsPerWindow; i += 1) {
       await age(await push(device), 180_000);
       await sweepReconcileConnections();
-      if (i < RECONCILE_LIMITS.requestsPerConnection) expect((await socket.request(i)).commands).toHaveLength(1);
+      if (i < RECONCILE_LIMITS.requestsPerWindow) expect((await socket.request(i)).commands).toHaveLength(1);
     }
     await settle(300);
-    expect(socket.requests()).toHaveLength(RECONCILE_LIMITS.requestsPerConnection);
+    expect(socket.requests()).toHaveLength(RECONCILE_LIMITS.requestsPerWindow);
+    const later = performance.now() + RECONCILE_LIMITS.requestWindowMs;
+    vi.spyOn(performance, 'now').mockReturnValue(later);
+    await sweepReconcileConnections();
+    expect((await socket.request(RECONCILE_LIMITS.requestsPerWindow)).commands).toHaveLength(1);
   });
 });
 
@@ -283,6 +301,57 @@ describe('an unproven delivery is not even asked about: the ask alone would make
     const id = await lostCommand(device, session);
     await editDeliveries(id, (delivery) => ({ ...delivery, sessionId: null }));
     expect(await asked(false)).toBe(false);
+  });
+
+  /** A command that went out while the agent's connection had the given switch; the claim is recorded either way. */
+  const sentOn = async (offered: boolean) => {
+    vi.stubEnv('COMMAND_RECONCILE', offered ? 'on' : 'off');
+    const socket = await connect();
+    expect(socket.welcome().capabilities.includes(COMMAND_RECONCILE_CAPABILITY)).toBe(offered);
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    const id = await push(device);
+    expect(socket.commands().map((frame) => frame.id)).toEqual([id]);
+    await socket.close();
+    await age(id, 60_000);
+    return id;
+  };
+
+  it.each([
+    ['whose welcome offered no reconcile: the agent need not have noted what it got', false],
+    ['whose welcome offered it: asked, and sent once more', true],
+  ])('a delivery on a connection %s', async (_name, offered) => {
+    const id = await sentOn(offered);
+    const [delivery] = (await getTestRedis().lrange(`cmd-reconcile:delivery:${id}`, 0, -1)).map((entry) => JSON.parse(entry));
+    expect(delivery).toMatchObject({ sessionId: offered ? session : null, transport: 'ws' });
+    const socket = await connect();
+    await socket.hello();
+    expect(await isAsked(socket, offered)).toBe(offered);
+    if (offered) await socket.answer(await socket.request(), 'never_accepted');
+    expect(socket.commands().map((frame) => frame.id)).toEqual(offered ? [id] : []);
+    expect((await rowOf(id)).redeliveredAt !== null).toBe(offered);
+  });
+
+  it('a connection without the offer that got a command still counts as open for its session', async () => {
+    // Its first connection got one command and closed: on that alone the session has ended.
+    const lost = await lostCommand(device, earlier);
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    await connect(earlier); // its next connection, which offers nothing and stays open
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    await push(device);
+    const markers = await getTestRedis().hgetall(`cmd-reconcile:session:${device.agentId}:${earlier}`);
+    expect(Object.keys(markers).filter((field) => field.startsWith('open:'))).toHaveLength(2);
+    expect(await asked(false, [earlier, session])).toBe(false);
+    expect(await rowOf(lost)).toMatchObject({ status: 'sent', redeliveredAt: null });
+  });
+
+  it.each([
+    ['named no session', false],
+    ['named its session: asked', true],
+  ])('a delivery by a heartbeat that %s', async (_name, expected) => {
+    const id = await push(device); // nobody is connected
+    expect((await heartbeat(device, expected ? session : null)).map((command) => command.id)).toEqual([id]);
+    await age(id, 180_000);
+    expect(await asked(expected)).toBe(expected);
   });
 
   it('a delivery to a session that never opened this store', async () => {

@@ -50,8 +50,12 @@ export type SoftwareRemovalTargetStatus = typeof SOFTWARE_REMOVAL_TARGET_STATUSE
 export const SOFTWARE_REMOVAL_DEVICE_STATES = [...SOFTWARE_REMOVAL_TARGET_STATUSES, 'found_again'] as const;
 export type SoftwareRemovalDeviceState = typeof SOFTWARE_REMOVAL_DEVICE_STATES[number];
 
-/** An uninstall a software policy queued by itself (keep removing), outside any removal run. */
-export const SOFTWARE_REMOVAL_AUTOMATIC_STATES = ['queued', 'running', 'failed'] as const;
+/**
+ * An uninstall a software policy queued by itself (keep removing), outside any
+ * removal run. `waiting`: queued, and held by a maintenance window that
+ * suppresses automations (#14841).
+ */
+export const SOFTWARE_REMOVAL_AUTOMATIC_STATES = ['queued', 'waiting', 'running', 'failed'] as const;
 export type SoftwareRemovalAutomaticState = typeof SOFTWARE_REMOVAL_AUTOMATIC_STATES[number];
 
 /** Why removal refuses a title by its name: `protected` refuses every removal, `wildcard` only keep removing. */

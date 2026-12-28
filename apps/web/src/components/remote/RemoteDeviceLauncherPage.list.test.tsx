@@ -58,26 +58,26 @@ describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)
     preview.settled = true;
   });
 
-  it('lists only online devices through the device query', async () => {
+  it('lists online devices, those in maintenance included, through the device query', async () => {
     const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1), summary(2)], total: 2 }));
     render(<RemoteDeviceLauncherPage mode="terminal" />);
 
     await waitFor(() => expect(screen.getAllByText('host-1').length).toBeGreaterThan(0));
     expect(server.queries[0]!.filter).toEqual({
       operator: 'AND',
-      conditions: [{ field: 'status', operator: 'equals', value: 'online' }],
+      conditions: [{ field: 'status', operator: 'in', value: ['online', 'maintenance'] }],
     });
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options'))).toBe(false);
   });
 
-  it('offers no Online, Offline or Not seen filter on a list pinned to online (#14316)', async () => {
+  it('offers no Online, Offline or Not seen chip on a list of connected devices (#14316)', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }));
     render(<RemoteDeviceLauncherPage mode="terminal" />);
 
     await screen.findByTestId('toolbar-stub');
     const props = toolbarProps.current!;
-    // Status is pinned: neither its quick chips nor the Add filter picker offer it.
-    expect(props.hiddenFields).toContain('status');
+    // The preset names two statuses, so Add filter offers Status to narrow them; no quick chip does.
+    expect(props.hiddenFields ?? []).not.toContain('status');
     expect(props.quickFilters).toBeDefined();
     const ids = props.quickFilters!.map((chip) => chip.id);
     expect(ids).not.toContain('online');
@@ -93,6 +93,19 @@ describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)
 
     // The table and the phone cards both render in jsdom: use the table's.
     fireEvent.click((await screen.findAllByTestId(`remote-launcher-list-inline-open-terminal-agent:${uuid(1)}`))[0]!);
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/remote/terminal/${uuid(1)}`));
+  });
+
+  it('a device in maintenance launches while it is connected, and says why when it is not', async () => {
+    const maintenanceUntil = new Date(Date.now() + 3_600_000).toISOString();
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1, { maintenanceUntil }), summary(2, { status: 'offline', maintenanceUntil })], total: 2 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    const off = (await screen.findAllByTestId(`remote-launcher-list-inline-open-terminal-agent:${uuid(2)}`))[0]!;
+    expect(off).toHaveAttribute('title', 'Device is offline');
+    fireEvent.click(off);
+    expect(navigateMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByTestId(`remote-launcher-list-inline-open-terminal-agent:${uuid(1)}`)[0]!);
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/remote/terminal/${uuid(1)}`));
   });
 

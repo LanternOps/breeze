@@ -592,7 +592,7 @@ describe('stateless 2026-07-28 on POST /sse', () => {
   });
 
   it('tool audit carries the same requestId on the tenant-tool path', async () => {
-    mocks.resolveTenantToolByName.mockResolvedValue({ tier: 1, name: 'hudu__get_asset', sourceId: 's1' });
+    mocks.resolveTenantToolByName.mockResolvedValue({ tier: 1, name: 'hudu__get_asset', sourceId: 's1', ownerRef: { orgId: null, partnerId: 'partner-1' } });
     mocks.executeTenantToolDetailed.mockResolvedValue({ isError: false, text: '{"ok":true}' });
     const res = await modern('tools/call', { params: { name: 'hudu__get_asset', arguments: {} } });
     expect(res.status).toBe(200);

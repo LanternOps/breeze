@@ -9,7 +9,7 @@ import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands }
 import { compileDeviceListQuery } from './run';
 import type { DeviceListAuth } from './scope';
 import { DeviceListQueryError } from './errors';
-import { FilterValueError } from '../filterEngine';
+import { buildGroupSQL, FilterValueError } from '../filterEngine';
 
 const group = (conditions: FilterConditionGroup['conditions'], operator: 'AND' | 'OR' = 'AND'): FilterConditionGroup =>
   ({ operator, conditions }) as FilterConditionGroup;
@@ -366,5 +366,57 @@ describe('a one-item list where one value is expected reads as that value', () =
     expect(out.conditions[0]).toMatchObject({ value: ['alpha'] });
     expect((out.conditions[1] as FilterConditionGroup).conditions[0]).toMatchObject({ value: 'beta' });
     expect(JSON.stringify(filter)).toBe(before);
+  });
+});
+
+describe('the list\'s own reading of two shared fields', () => {
+  const ORG = '00000000-0000-4000-8000-000000000001';
+  const SITE = '00000000-0000-4000-8000-0000000000b1';
+  const listAuth = {
+    scope: 'organization', orgId: ORG, partnerId: null, partnerOrgAccess: null, accessibleOrgIds: [ORG],
+    canAccessOrg: (id: string) => id === ORG,
+    orgCondition: (column: PgColumn): SQL => eq(column, ORG),
+  } as unknown as DeviceListAuth;
+  const where = (conditions: unknown[], permissions?: { allowedSiteIds?: string[] }) => new PgDialect().sqlToQuery(compileDeviceListQuery(listAuth, permissions, {
+    scope: {}, class: 'agent', page: 1, pageSize: 50, filter: group(conditions as FilterConditionGroup['conditions']),
+  } as DeviceListQueryInput).where.agent);
+  const SHOWN = `(CASE WHEN "devices"."status" NOT IN ('decommissioned', 'quarantined') AND "devices"."maintenance_until" > now() THEN 'maintenance' ELSE "devices"."status"::text END)`;
+
+  it('status is the status the badge shows, for every operator', () => {
+    for (const [operator, value, tail] of [
+      ['equals', 'maintenance', ' = $'], ['notEquals', 'online', ' != $'],
+      ['in', ['online', 'offline'], ' IN ($'], ['notIn', ['maintenance'], ' NOT IN ($'],
+    ] as const) {
+      expect(where([{ field: 'status', operator, value }]).sql, operator).toContain(`${SHOWN}${tail}`);
+    }
+    // Nested as well.
+    expect(where([group([{ field: 'status', operator: 'equals', value: 'online' }] as FilterConditionGroup['conditions'], 'OR')]).sql).toContain(SHOWN);
+  });
+
+  it('an unknown status is still a 400', () => {
+    expect(() => where([{ field: 'status', operator: 'equals', value: 'asleep' }])).toThrow(expect.objectContaining({ status: 400 }));
+  });
+
+  it('Critical counts the open alerts the Attention column counts, acknowledged ones included', () => {
+    const yes = where([{ field: 'alerts.critical', operator: 'equals', value: 'yes' }]);
+    expect(yes.sql).toMatch(/EXISTS \(SELECT 1 FROM "alerts" WHERE "alerts"\."device_id" = "devices"\."id" AND "alerts"\."severity" = 'critical'/);
+    // Literals: with bind parameters the planner could not use the index of the open critical alerts.
+    expect(yes.sql).toContain(`"alerts"."status" IN ('active', 'acknowledged')`);
+    expect(yes.sql).not.toContain('NOT (EXISTS');
+    for (const condition of [
+      { field: 'alerts.critical', operator: 'equals', value: 'no' },
+      { field: 'alerts.critical', operator: 'notEquals', value: true },
+    ]) expect(where([condition]).sql).toContain('NOT (EXISTS');
+    // The column's own site rule.
+    expect(where([{ field: 'alerts.critical', operator: 'equals', value: 'yes' }], { allowedSiteIds: [SITE] }).sql).toContain('"alerts"."topology_site_id"');
+  });
+
+  it('stored rules keep the shared engine\'s reading: the column, and active alerts', () => {
+    const stored = new PgDialect().sqlToQuery(buildGroupSQL(group([
+      { field: 'status', operator: 'equals', value: 'online' },
+      { field: 'alerts.critical', operator: 'equals', value: 'yes' },
+    ] as FilterConditionGroup['conditions'])));
+    expect(stored.sql).not.toContain('maintenance_until');
+    expect(stored.sql).toContain("status = 'active' AND severity = 'critical'");
   });
 });

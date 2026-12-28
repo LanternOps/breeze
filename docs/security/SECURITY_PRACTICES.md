@@ -461,8 +461,8 @@ Breeze now includes a structured incident lifecycle API with auditable transitio
 - **Lifecycle states**: `detected` -> `analyzing` -> `contained` -> `recovering` -> `closed`
 - **Evidence chain**: evidence entries record who collected it, when, where it is stored, and optional integrity hash
 - **Containment governance**: AI high-risk actions (`network_isolation`, `account_disable`, `usb_block`) require an `approvalRef`. Manual incident `/contain` calls record actions only; they do not execute endpoint isolation. Human network-isolation routes require an interactive session, device execution permission, site access, and MFA when enabled. A self-host with 2FA disabled provides password-only assurance.
-- **Timeline integrity**: incident timeline entries are appended for creation, containment, evidence collection, closure, and SLA escalation
-- **Eventing**: `incident.created`, `incident.contained`, `incident.escalated`, and `incident.closed` are emitted for downstream automations and integrations
+- **Timeline integrity**: incident timeline entries are appended for creation, status changes, notes, containment, evidence collection, closure, and SLA escalation
+- **Eventing**: `incident.created`, `incident.status_changed`, `incident.contained`, `incident.escalated`, and `incident.closed` are emitted for downstream automations and integrations
 - **Auditability**: all mutating incident endpoints emit structured route audit events with actor identity and action metadata
 
 Core endpoints are exposed under `/api/v1/incidents/*` for creation, triage, containment, evidence handling, closure, and report generation.

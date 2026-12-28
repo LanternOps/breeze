@@ -136,10 +136,11 @@ softwareInventoryRemovalRoutes.post(
           titles: [{ name: input.name, vendor: input.vendor ?? null }],
           actorUserId: auth.user.id,
           audit: (event) => writeRouteAudit(c, event),
+          deferFinish: true,
         });
         if (!outcome.ok) return outcome;
         if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
-        return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras } };
+        return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras }, finish: outcome.finish };
       };
     }
 
@@ -182,6 +183,7 @@ softwareInventoryRemovalRoutes.post(
           queued: run.queued,
           skipped: run.skippedByReason,
           failed: run.failed,
+          replacedWaiting: run.replaced,
           keepRemoving: input.keepRemoving === true,
           runId: run.runId,
         },
@@ -204,7 +206,7 @@ softwareInventoryRemovalRoutes.post(
     }
 
     const body: SoftwareRemovalRunResult = {
-      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
+      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed, replaced: r.replaced })),
       dropped: result.dropped,
       ...(result.keepRemoving ? { keepRemoving: result.keepRemoving as unknown as KeepRemovingResult } : {}),
     };

@@ -17,6 +17,7 @@ const claimsMock = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/authScope')>()),
   getJwtClaims: claimsMock,
+  useJwtClaims: () => ({ status: 'resolved', claims: claimsMock() }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
@@ -134,6 +135,17 @@ describe('CommandPalette — Wisp and AI for Office gates (#10135)', () => {
     await waitFor(() => expect(partnersMeCalls()).toBe(2));
     await waitFor(() => expect(titlesIn('quick-actions')).toContain('Open Wisp'));
     warn.mockRestore();
+  });
+
+  it('asks once the token has arrived, when the palette was opened before it', async () => {
+    claimsMock.mockReturnValue({ scope: null });
+    mockPartner({ wispEnabled: true });
+    render(<CommandPalette />);
+    openPalette();
+    expect(partnersMeCalls()).toBe(0);
+    claimsMock.mockReturnValue({ scope: 'partner' });
+    search('wisp memory');
+    await waitFor(() => expect(titlesIn('settings')).toContain('Wisp memory'));
   });
 
   it('never asks for an org-scoped token (the route is partner-level)', async () => {

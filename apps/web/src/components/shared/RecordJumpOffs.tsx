@@ -2,6 +2,7 @@ import type { JSX, MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface SubCount {
   /** Becomes the `record-jump-off-<entry id>-<id>` test id. */
@@ -36,15 +37,21 @@ export interface JumpOff {
   countFailed?: boolean;
   onRetry?: () => void;
   /**
-   * Called from the anchor's own click. The component never prevents default
-   * itself: a handler that takes over navigation (an organization switch)
-   * decides for itself, and should leave modified and middle clicks alone.
+   * Called from the anchor's own click, before anything else. A handler that
+   * takes over navigation (an organization switch) prevents default and should
+   * leave modified and middle clicks alone. A plain click it leaves alone, on a
+   * link to another tab of this same record, moves the hash (`claimSamePageHashClick`).
    */
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 const TILE_CLASS =
   'block rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+
+function followEntry(event: MouseEvent<HTMLAnchorElement>, entry: JumpOff): void {
+  entry.onClick?.(event);
+  claimSamePageHashClick(event);
+}
 
 /**
  * The jump-off strip of a record's Overview (spec §4.3): one tile per
@@ -66,7 +73,7 @@ export default function RecordJumpOffs({
     <div data-testid="record-jump-offs" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {visible.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-1">
-          <a href={entry.href ?? undefined} data-testid={`record-jump-off-${entry.id}`} className={TILE_CLASS} onClick={entry.onClick}>
+          <a href={entry.href ?? undefined} data-testid={`record-jump-off-${entry.id}`} className={TILE_CLASS} onClick={(event) => followEntry(event, entry)}>
             <span className="flex items-center gap-2 text-sm font-medium">
               {entry.icon}
               {entry.label}
@@ -85,6 +92,7 @@ export default function RecordJumpOffs({
                   <a
                     key={sub.id}
                     href={sub.href}
+                    onClick={(event) => claimSamePageHashClick(event)}
                     data-testid={`record-jump-off-${entry.id}-${sub.id}`}
                     className="underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

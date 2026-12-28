@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
 }));
@@ -183,7 +183,8 @@ describe('sensitive-data PoliciesTab delete confirmation (#3531)', () => {
     fireEvent.click(await openDeleteDialog());
 
     await waitFor(() => expect(screen.queryByText('Delete Scan Policy')).toBeNull());
-    expect(listFetches()).toBe(2);
+    // The reload starts in an effect, after the render that closes the dialog.
+    await waitFor(() => expect(listFetches()).toBe(2));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });

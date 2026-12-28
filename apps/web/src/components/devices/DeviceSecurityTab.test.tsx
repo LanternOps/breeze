@@ -20,7 +20,8 @@ vi.mock('./TpmKeyPanel', () => ({
   default: ({ deviceId }: { deviceId: string }) => <div data-testid="tpm-key-panel-stub">{deviceId}</div>
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn()
 }));
 
@@ -39,9 +40,11 @@ const orgId = '22222222-2222-2222-2222-222222222222';
 
 describe('DeviceSecurityTab', () => {
   let deviceDisplayName: string | null = null;
+  let threatStatus = 'active';
 
   afterEach(() => {
     deviceDisplayName = null;
+    threatStatus = 'active';
     edrFlagOn = true;
   });
 
@@ -80,7 +83,7 @@ describe('DeviceSecurityTab', () => {
               id: 'thr-1',
               name: 'Trojan:Win32/Emotet',
               severity: 'critical',
-              status: 'active',
+              status: threatStatus,
               detectedAt: new Date().toISOString(),
               filePath: 'C:\\malware.exe'
             }
@@ -122,11 +125,20 @@ describe('DeviceSecurityTab', () => {
     await screen.findByText('Trojan:Win32/Emotet');
     await screen.findByText(/threats found: 1/i);
 
-    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/status/${deviceId}`);
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/status/${deviceId}`, expect.anything());
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/threats/${deviceId}?limit=10`);
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/scans/${deviceId}?limit=10`);
     // The TPM key panel (#8318 wave T2) is on the tab, for this device.
     expect(screen.getByTestId('tpm-key-panel-stub').textContent).toBe(deviceId);
+  });
+
+  it('a restored threat is Restored and offers no action', async () => {
+    threatStatus = 'restored';
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    await screen.findByText('Trojan:Win32/Emotet');
+    expect(screen.getByText('Restored')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-threat-quarantine-thr-1')).toBeNull();
+    expect(screen.queryByTestId('device-threat-restore-thr-1')).toBeNull();
   });
 
   it('names the device by its display name with the hostname beside it (#14760)', async () => {
@@ -168,6 +180,11 @@ describe('DeviceSecurityTab', () => {
     await screen.findByText('Trojan:Win32/Emotet');
 
     fireEvent.click(screen.getByRole('button', { name: /quarantine/i }));
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent('Trojan:Win32/Emotet');
+    expect(dialog).toHaveTextContent('moves the file into quarantine');
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.anything());
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => {
       expect(fetchWithAuthMock).toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.objectContaining({ method: 'POST' }));

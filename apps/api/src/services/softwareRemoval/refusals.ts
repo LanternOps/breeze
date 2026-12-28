@@ -10,11 +10,12 @@
  *    policy also installs it), or the organization's Default Allowlist lists
  *    it. Install and uninstall must never alternate on one device.
  *  - already_queued: an uninstall of that name and version is already pending
- *    or sent to the device, from any source.
+ *    or sent to the device, from any source, unless it is an automatic one a
+ *    maintenance window holds: a person's removal replaces that (#14841).
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { deviceCommands, organizations, softwarePolicies } from '../../db/schema';
+import { deviceCommands, devices, organizations, softwarePolicies } from '../../db/schema';
 import type { SoftwarePolicyRuleDefinition } from '../../db/schema';
 import { CommandTypes } from '../commandQueue';
 import {
@@ -26,6 +27,7 @@ import {
   normalizeSoftwarePolicyRules,
   readSoftwarePolicyAutoInstall,
 } from '../softwarePolicyService';
+import { heldAutomaticUninstalls } from '../softwareUninstallClaimHold';
 import type { RemovalCandidate } from './scope';
 
 const CHUNK = 500;
@@ -154,35 +156,91 @@ export async function findPolicySkips(candidates: readonly RemovalCandidate[]): 
   return skips;
 }
 
+export interface OpenUninstalls {
+  /** Devices already being removed: an open uninstall that a person's removal does not replace. */
+  alreadyQueued: Set<string>;
+  /** Per device not already being removed: its automatic uninstalls of the title that a maintenance window holds (#14841). */
+  held: Map<string, string[]>;
+}
+
 /**
- * Devices with an uninstall of the title already pending or sent, from any
- * source (a removal run, a policy, the device tab). A queued uninstall pinned
- * to a version the device no longer reports does not count.
+ * The open uninstalls of the title on the candidates, from any source (a
+ * removal run, a policy, the device tab). A queued uninstall pinned to a
+ * version the device no longer reports does not count as being removed.
+ *
+ * An automatic uninstall that is still pending and held by a maintenance
+ * window (the claim path's own answer, `heldAutomaticUninstalls`) does not
+ * count either: a person's removal replaces it. One already sent does.
+ *
+ * With `lock` (the removal itself) the pending automatic rows are locked
+ * first, until the caller's transaction ends. The devices come before them, in
+ * the mode the later command insert takes: an organization move, a purge and a
+ * deletion lock the device first and its commands after. A claim skips a locked row, and
+ * a claim that came first makes this wait and then read the row as sent, so
+ * an uninstall is either replaced or delivered, never both. Only a row locked
+ * here can be replaced: one queued in between counts as being removed.
  */
-export async function findAlreadyQueuedDevices(
+export async function findOpenUninstalls(
   candidates: readonly RemovalCandidate[],
   name: string,
-): Promise<Set<string>> {
-  const queued = new Set<string>();
+  opts: { lock: boolean },
+): Promise<OpenUninstalls> {
+  const out: OpenUninstalls = { alreadyQueued: new Set(), held: new Map() };
   const byId = new Map(candidates.map((c) => [c.deviceId, c]));
-  for (const ids of chunks([...byId.keys()])) {
+  // Every device before any command, in one order.
+  if (opts.lock) {
+    for (const ids of chunks([...byId.keys()].sort())) {
+      await db.select({ id: devices.id }).from(devices).where(inArray(devices.id, ids)).orderBy(devices.id).for('key share');
+    }
+  }
+  for (const ids of chunks([...byId.keys()].sort())) {
+    const ofTitle = and(
+      inArray(deviceCommands.deviceId, ids),
+      eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
+      sql`lower(${deviceCommands.payload} ->> 'name') = lower(${name})`,
+    );
+    const locked = opts.lock
+      ? new Set((await db
+        .select({ id: deviceCommands.id })
+        .from(deviceCommands)
+        .where(and(
+          ofTitle,
+          eq(deviceCommands.status, 'pending'),
+          isNull(deviceCommands.createdBy),
+          sql`${deviceCommands.payload} ->> 'source' = 'software_policy'`,
+        ))
+        .orderBy(deviceCommands.id)
+        .for('update')).map((row) => row.id))
+      : null;
     const rows = await db
-      .select({ deviceId: deviceCommands.deviceId, payload: deviceCommands.payload })
+      .select({
+        id: deviceCommands.id,
+        deviceId: deviceCommands.deviceId,
+        type: deviceCommands.type,
+        status: deviceCommands.status,
+        payload: deviceCommands.payload,
+        createdBy: deviceCommands.createdBy,
+        submittedOrgId: deviceCommands.submittedOrgId,
+      })
       .from(deviceCommands)
-      .where(and(
-        inArray(deviceCommands.deviceId, ids),
-        eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
-        inArray(deviceCommands.status, ['pending', 'sent']),
-        sql`lower(${deviceCommands.payload} ->> 'name') = lower(${name})`,
-      ));
+      .where(and(ofTitle, inArray(deviceCommands.status, ['pending', 'sent'])));
+    const held = await heldAutomaticUninstalls(rows.filter((row) =>
+      row.status === 'pending'
+      && (!locked || locked.has(row.id))
+      && (row.submittedOrgId === null || row.submittedOrgId === byId.get(row.deviceId)?.orgId)));
     for (const row of rows) {
       const candidate = byId.get(row.deviceId);
       if (!candidate) continue;
+      if (held.has(row.id)) {
+        out.held.set(row.deviceId, [...(out.held.get(row.deviceId) ?? []), row.id]);
+        continue;
+      }
       const version = (row.payload as Record<string, unknown> | null)?.version;
       if (typeof version !== 'string' || version === '' || candidate.versions.length === 0 || candidate.versions.includes(version)) {
-        queued.add(row.deviceId);
+        out.alreadyQueued.add(row.deviceId);
       }
     }
   }
-  return queued;
+  for (const deviceId of out.alreadyQueued) out.held.delete(deviceId);
+  return out;
 }

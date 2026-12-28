@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { load } from 'js-yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
@@ -174,8 +175,8 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
       BREEZE_REMOTE_TICKET_V3: 'true',
       DB_POOL_MAX: '15',
     });
-    // The rest is the shipped `api` service's, unchanged.
-    const { BREEZE_ROLE: _r, DB_POOL_MAX: _p, CLAUDE_CONFIG_DIR: _c, ...shipped } = base.services.api!.environment!;
+    // The rest is the shipped `api` service's, unchanged (INTERNAL_API_HOSTS: next case).
+    const { BREEZE_ROLE: _r, DB_POOL_MAX: _p, CLAUDE_CONFIG_DIR: _c, INTERNAL_API_HOSTS: _h, ...shipped } = base.services.api!.environment!;
     for (const [key, value] of Object.entries(shipped)) expect(env1[key], key).toBe(value);
   });
 
@@ -241,7 +242,18 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
       expect(project.services[name]!.environment!.INTERNAL_API_URL, name).toBe(base.services[name]!.environment!.INTERNAL_API_URL);
       expect(project.services[name]!.depends_on, name).toEqual(base.services[name]!.depends_on);
     }
-    expect(project.services.api!.environment!.INTERNAL_API_HOSTS).toBe(base.services.api!.environment!.INTERNAL_API_HOSTS);
+  });
+
+  // With FORCE_HTTPS a plain-HTTP call inside the network is served only for a
+  // Host in INTERNAL_API_HOSTS. Prometheus calls each slot by its name (#15338).
+  it('every API process answers a plain-HTTP call to any slot, and keeps the operator\'s own hosts', () => {
+    const slots = ['api-1:3001', 'api-2:3001', 'api-3:3001', 'api-4:3001'];
+    const hosts = (p: RenderedProject, name: string) => (p.services[name]!.environment!.INTERNAL_API_HOSTS ?? '').split(',');
+    const custom = render(['docker-compose.yml', OVERRIDE], { INTERNAL_API_HOSTS: 'api:3001,breeze.internal:3001' });
+    for (const name of ['api', 'api-2']) {
+      expect(hosts(project, name), name).toEqual([base.services.api!.environment!.INTERNAL_API_HOSTS, ...slots]);
+      expect(hosts(custom, name), name).toEqual(['api:3001', 'breeze.internal:3001', ...slots]);
+    }
   });
 
   it('shares the upload, screenshot and transcript directories across every process (#14253)', () => {
@@ -349,5 +361,61 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
     expect(five.code, five.out).toBe(1);
     expect(five.out).toMatch(/connection budget exceeded/);
     expect((await budget(render(files, { POSTGRES_MAX_CONNECTIONS: '250' }, profiles))).code).toBe(0);
+  });
+});
+
+// #15338: the shipped scrape job knows `api` only, which is slot 1.
+describe('deploy/docker-compose.multi-api.monitoring.yml', () => {
+  const MONITORING = 'docker-compose.monitoring.yml';
+  const SCRAPE_OVERRIDE = 'deploy/docker-compose.multi-api.monitoring.yml';
+  const monitoringEnv = { GRAFANA_ADMIN_PASSWORD: 'x', METRICS_SCRAPE_TOKEN: 'x' };
+  interface ScrapeJob {
+    job_name: string;
+    static_configs?: Array<{ targets: string[] }>;
+    file_sd_configs?: Array<{ files: string[] }>;
+    relabel_configs?: Array<{ source_labels?: string[]; regex?: string; action?: string; target_label?: string; replacement?: string }>;
+  }
+  const apiJob = () => (load(readFileSync(path.join(REPO_ROOT, 'monitoring/prometheus.yml'), 'utf8')) as { scrape_configs: ScrapeJob[] })
+    .scrape_configs.find((j) => j.job_name === 'breeze-api')!;
+
+  /** The `instance` and address of each target the job ends with, given the content of the target file (null: no file). */
+  function scraped(targetFile: string | null): Array<[string, string]> {
+    const job = apiJob();
+    const discovered = targetFile === null ? [] : (load(targetFile) as Array<{ targets: string[] }>).flatMap((g) => g.targets);
+    const targets = [...job.static_configs!.flatMap((c) => c.targets), ...discovered];
+    return targets.flatMap((address): Array<[string, string]> => {
+      const labels: Record<string, string> = { __address__: address };
+      for (const rule of job.relabel_configs ?? []) {
+        const value = (rule.source_labels ?? []).map((l) => labels[l] ?? '').join(';');
+        const match = new RegExp(`^(?:${rule.regex ?? '(.*)'})$`).exec(value);
+        if (rule.action === 'drop') { if (match) return []; continue; }
+        if (match) labels[rule.target_label!] = (rule.replacement ?? '$1').replace(/\$\{?(\d)\}?/g, (_m, i: string) => match[Number(i)] ?? '');
+      }
+      return [[labels.instance!, labels.__address__!]];
+    });
+  }
+  function targetFile(extraEnv: Record<string, string> = {}): { content: string; target: string } {
+    const project = render(['docker-compose.yml', OVERRIDE, MONITORING, SCRAPE_OVERRIDE], { ...monitoringEnv, ...extraEnv }) as RenderedProject & {
+      configs: Record<string, { content: string }>;
+      services: { prometheus: { configs: Array<{ source: string; target: string }> } };
+    };
+    const [mount] = project.services.prometheus.configs;
+    return { content: project.configs[mount!.source]!.content, target: mount!.target };
+  }
+
+  it('without it, the shipped job scrapes `api` as before: the target file is absent', () => {
+    const plain = render(['docker-compose.yml', MONITORING], monitoringEnv) as unknown as { services: { prometheus: { configs?: unknown } } };
+    expect(plain.services.prometheus.configs).toBeUndefined();
+    expect(scraped(null)).toEqual([['api', 'api:3001']]);
+  });
+
+  it('with it, every slot is scraped once, slot 1 under the name it always had', () => {
+    const { content, target } = targetFile();
+    expect(apiJob().file_sd_configs!.flatMap((c) => c.files)).toEqual([target]);
+    // A directory of the Prometheus image: without this file, one that does not
+    // exist is an error line in the log at every refresh.
+    expect(path.posix.dirname(target)).toBe('/etc/prometheus');
+    expect(scraped(content)).toEqual([['api', 'api:3001'], ['api-2', 'api-2:3001']]);
+    expect(scraped(targetFile({ BREEZE_API_SLOTS: 'api-1, api-2, api-3' }).content).map(([instance]) => instance)).toEqual(['api', 'api-2', 'api-3']);
   });
 });

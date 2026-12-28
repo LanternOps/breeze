@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DashboardGroup } from '@breeze/shared';
+import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
 import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
@@ -23,10 +23,11 @@ import RecentActivity from './RecentActivity';
 import RecentlyViewedCard, { RECENTLY_VIEWED_LIMIT } from './RecentlyViewedCard';
 import DashboardGroupsCard from './DashboardGroupsCard';
 import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
+import { OPEN_ALERT_STATUSES } from './dashboardLinks';
 import { DASHBOARD_GROUPS_PATH } from '../../lib/dashboardGroups';
 import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore';
 import type {
-  AlertRow,
+  AlertsFeedData,
   AlertsSummary,
   AuditLogEntry,
   DeviceStats,
@@ -44,6 +45,8 @@ function getGreetingKey(): string {
   return 'dashboard.greeting.evening';
 }
 
+const ALERTS_PATH = `/alerts?status=${OPEN_ALERT_STATUSES.join(',')}&limit=6`;
+
 const AUDIT_PATH = `/audit-logs/logs?limit=5&skipCount=true&excludeActions=${encodeURIComponent(
   DEFAULT_DASHBOARD_EXCLUDE_ACTIONS.join(',')
 )}`;
@@ -54,13 +57,23 @@ const AUDIT_PATH = `/audit-logs/logs?limit=5&skipCount=true&excludeActions=${enc
  * endpoints only re-poll every 5th tick, and every query re-fetches when
  * the global org scope changes.
  */
+/** The offline devices seen last. The device list's query leaves out a device in maintenance, as the Offline count does. */
+const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
+  scope: orgId ? { orgIds: [orgId] } : {},
+  class: 'agent',
+  filter: { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'offline' }] },
+  sort: { key: 'lastSeen', dir: 'desc' },
+  page: 1,
+  pageSize: 25,
+  includeTotal: false,
+});
+
 export default function DashboardPage() {
   const { t } = useTranslation('common');
   const { user } = useAuthStore();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [greeting, setGreeting] = useState(t('dashboard.greeting.welcome'));
   const [tick, setTick] = useState(0);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [updatedText, setUpdatedText] = useState('');
 
   // The recents store is filled client-side after hydration; render the card
@@ -86,15 +99,17 @@ export default function DashboardPage() {
   const devices = useDashboardQuery<DeviceStats>('/devices/stats', tick, (j: any) => j.data);
   const alertsSummary = useDashboardQuery<AlertsSummary>('/alerts/summary', tick, (j: any) => j);
   // No sort param: the alerts list always orders by triggeredAt desc.
-  const alerts = useDashboardQuery<AlertRow[]>(
-    '/alerts?status=active,acknowledged&limit=6',
+  const alerts = useDashboardQuery<AlertsFeedData>(
+    ALERTS_PATH,
     tick,
-    (j: any) => j.data ?? []
+    (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
   );
+  const offlineBody = useMemo(() => JSON.stringify(offlineDevicesQuery(currentOrgId)), [currentOrgId]);
   const offline = useDashboardQuery<OfflineDevice[]>(
-    '/devices?status=offline&limit=25',
+    '/devices/query',
     tick,
-    (j: any) => j.data ?? []
+    (j: any) => j.data ?? [],
+    { init: { method: 'POST', body: offlineBody, skipOrgIdInjection: true } },
   );
   const tickets = useDashboardQuery<TicketStats>('/tickets/stats', tick, (j: any) => j.data);
   // GET /audit-logs/logs requires audit:read, which read-only roles such as
@@ -149,16 +164,16 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // A fresh devices payload marks the whole page as freshly updated.
-  useEffect(() => {
-    if (devices.data) setLastUpdated(new Date());
-  }, [devices.data]);
+  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
+  // The page is as old as the oldest figures on it.
+  const readTimes = allQueries.flatMap((q) => (q.data != null && q.updatedAt !== undefined ? [q.updatedAt] : []));
+  const lastUpdated = readTimes.length > 0 ? Math.min(...readTimes) : null;
 
   // Update the "updated Xs ago" text every 10 seconds.
   useEffect(() => {
-    if (!lastUpdated) return;
+    if (lastUpdated === null) return;
     const tickText = () => {
-      const diffMs = Date.now() - lastUpdated.getTime();
+      const diffMs = Date.now() - lastUpdated;
       const diffSecs = Math.floor(diffMs / 1000);
       const diffMins = Math.floor(diffMs / 60000);
       if (diffSecs < 10) setUpdatedText(t('dashboard.updated.justNow'));
@@ -182,7 +197,6 @@ export default function DashboardPage() {
 
   const refresh = () => setTick((c) => c + 5);
   const firstName = user?.name?.split(' ')[0];
-  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
   const isRefreshing = allQueries.some((q) => q.isFetching);
   // Widgets keep stale data on a failed poll — that's deliberate — but the
   // failure itself must be visible somewhere, or a wall-mounted dashboard
@@ -204,7 +218,9 @@ export default function DashboardPage() {
               {t('dashboard.refreshFailed')}
             </span>
           )}
-          {updatedText && <span aria-live="polite">{updatedText}</span>}
+          {updatedText && (
+            <span data-testid="dashboard-updated" title={t('dashboard.updated.oldest')}>{updatedText}</span>
+          )}
           <button
             onClick={refresh}
             className="rounded-md p-1 transition-colors hover:bg-muted"
@@ -218,8 +234,9 @@ export default function DashboardPage() {
 
       <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
           <AlertsFeed
             alerts={alerts}
             summary={alertsSummary}
@@ -228,23 +245,29 @@ export default function DashboardPage() {
             onRetry={refresh}
           />
         </div>
-        <FleetStatusCard devices={devices} offline={offline} />
+        <FleetStatusCard
+          devices={devices}
+          offline={offline}
+          alerts={alertsSummary}
+          showOrg={currentOrgId === null}
+          onChanged={refresh}
+        />
       </div>
 
       {showPosture && (
-        <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
           <SecurityPostureCard security={security} />
           <PatchComplianceCard patch={patch} />
           <VulnerabilitiesCard vulns={vulns} devices={devices} />
         </div>
       )}
 
-      <div className={cn('grid items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
-        <div className={cn(showSideColumn && 'lg:col-span-2')}>
+      <div className={cn('grid grid-cols-1 items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
+        <div className={cn('min-w-0', showSideColumn && 'lg:col-span-2')}>
           <RecentActivity activity={activity} onRetry={refresh} />
         </div>
         {showSideColumn && (
-          <div data-testid="dashboard-side-column" className="flex flex-col gap-6">
+          <div data-testid="dashboard-side-column" className="flex min-w-0 flex-col gap-6">
             <DashboardGroupsCard
               groups={dashboardGroups}
               counts={groupCounts}

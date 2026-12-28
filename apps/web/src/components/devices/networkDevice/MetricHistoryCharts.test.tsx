@@ -2,6 +2,7 @@ import '@/lib/i18n';
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MetricHistoryCharts } from './MetricHistoryCharts';
@@ -67,6 +68,7 @@ const fiveOidCollection: Collection = {
 describe('MetricHistoryCharts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, '', '/devices/network/a1');
     fetchWithAuthMock.mockResolvedValue(json({ series: [{ oid: 'x', instance: '1', name: 'x', points: [[AT, 1]] }] }));
   });
 
@@ -118,6 +120,60 @@ describe('MetricHistoryCharts', () => {
       expect(document.querySelectorAll('[data-testid^="network-detail-chart-1.3.6.1.2.1.99."]')).toHaveLength(4),
     );
     expect(screen.getByTestId('network-detail-chart-cap')).toBeInTheDocument();
+  });
+
+  describe('the choice is kept in the address', () => {
+    const SECOND = '1.3.6.1.2.1.25.3.5.1.1';
+    const ui = () => <MetricHistoryCharts assetId="a1" collection={collection} timezone="UTC" />;
+    const picked = () => collection.oids.filter((o) => screen.getByTestId<HTMLInputElement>(`network-detail-chart-pick-${o.baseOid}`).checked).map((o) => o.name);
+
+    it('shows the same range and values after a reload', async () => {
+      window.location.hash = 'monitoring';
+      const entries = window.history.length;
+      const first = render(ui());
+      await userEvent.click(screen.getByTestId('network-detail-chart-range-7d'));
+      await userEvent.click(screen.getByTestId(`network-detail-chart-pick-${SECOND}`));
+      await userEvent.click(screen.getByTestId('network-detail-chart-pick-1.3.6.1.2.1.1.3.0'));
+      expect(window.location.hash).toBe(`#monitoring&chart.range=7d&chart.oids=${SECOND}`);
+      expect(window.history.length).toBe(entries);
+      first.unmount();
+
+      render(ui());
+      expect(screen.getByTestId('network-detail-chart-range-7d')).toHaveAttribute('aria-pressed', 'true');
+      expect(picked()).toEqual(['hrPrinterStatus']);
+    });
+
+    it('keeps an empty choice empty, and does not bring the first value back', async () => {
+      window.location.hash = 'monitoring';
+      const first = render(ui());
+      await userEvent.click(screen.getByTestId('network-detail-chart-pick-1.3.6.1.2.1.1.3.0'));
+      expect(picked()).toEqual([]);
+      first.unmount();
+      render(ui());
+      expect(picked()).toEqual([]);
+    });
+
+    it('reads the address only after the first render, so the server and the browser start alike', () => {
+      window.location.hash = 'monitoring&chart.range=7d&chart.oids=none';
+      const html = renderToString(ui());
+      expect(html).toMatch(/data-testid="network-detail-chart-range-24h" aria-pressed="true"/);
+      expect(html).not.toContain('data-testid="network-detail-chart-1.3.6.1.2.1.1.3.0"');
+    });
+
+    it('asks only for the values and the range that the address names', async () => {
+      window.location.hash = `monitoring&chart.range=7d&chart.oids=${SECOND}`;
+      render(ui());
+      await waitFor(() => expect(screen.getByTestId('chart-widget-hrPrinterStatus')).toBeInTheDocument());
+      const asked = fetchWithAuthMock.mock.calls.map(([url]) => new URLSearchParams(String(url).split('?')[1]));
+      expect(asked.map((q) => [q.get('oid'), q.get('bucket')])).toEqual([[`${SECOND}.1`, '1h']]);
+    });
+
+    it('opens on the defaults for a range that does not exist and a value that is not collected', () => {
+      window.location.hash = 'monitoring&chart.range=5y&chart.oids=9.9.9';
+      render(ui());
+      expect(screen.getByTestId('network-detail-chart-range-24h')).toHaveAttribute('aria-pressed', 'true');
+      expect(picked()).toEqual(['sysUpTime']);
+    });
   });
 
   it('renders a per-chart error without blanking the others', async () => {

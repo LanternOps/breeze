@@ -58,7 +58,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:377`. Verified in code.
 - Cost: B. Size: S.
-- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
+- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a refused read shows the no-access state with no Retry.
 
 ### F7. Only the 50 most recent groups are loaded; the page has no paging, and its tiles count those 50 as the total.
 - Rule: 13. Mark: Partial.
@@ -130,7 +130,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:627`, `components/alerts/CorrelatedAlertGroups.tsx:555`. Verified in code.
 - Cost: C. Size: S.
-- Fix: `shared/EmptyState.tsx` with a next step. Filed: . Fixed: .
+- Fix: `shared/EmptyState.tsx` with a next step. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: both states are `EmptyState` with a link to the alerts, and the off state names the setting that turns the feature on (the console has no switch for it).
 
 ### F19. The counts in the tiles are not links.
 - Rule: 5. Mark: Partial.

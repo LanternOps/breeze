@@ -14,7 +14,6 @@ RestartSec=10
 
 # No filesystem or namespace sandboxing: a user manager applies it in a private
 # user namespace, where root reads as uid 65534 and the helper refuses the broker.
-NoNewPrivileges=true
 
 [Install]
 WantedBy=graphical-session.target

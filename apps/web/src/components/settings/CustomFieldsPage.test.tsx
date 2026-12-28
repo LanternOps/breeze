@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
 import CustomFieldsPage from './CustomFieldsPage';
 
@@ -271,5 +271,132 @@ describe('CustomFieldsPage dropdown choice value auto-fill (#9677)', () => {
       { label: 'Standard Plus', value: 's' },
       { label: 'Gold', value: 'gold' }
     ]);
+  });
+});
+
+describe('CustomFieldsPage reading and searching', () => {
+  const rows = [customField(), customField({ id: 'f2', name: 'Building', fieldKey: 'building' })];
+
+  beforeEach(() => mockedFetchWithAuth.mockReset());
+
+  it('a failed read is one error with Retry, not also "no custom fields"', async () => {
+    mockedFetchWithAuth.mockResolvedValueOnce({ ...jsonResponse({ error: 'down' }, false), status: 500 } as Response);
+    render(<CustomFieldsPage />);
+    expect(await screen.findByTestId('custom-fields-error')).toBeInTheDocument();
+    expect(screen.queryByText(/No custom fields defined yet/)).toBeNull();
+
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    fireEvent.click(screen.getByTestId('custom-fields-error-retry'));
+    expect(await screen.findByText('Building')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-fields-error')).toBeNull();
+  });
+
+  it('typing in the search filters the loaded fields and keeps the box', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    render(<CustomFieldsPage />);
+    await screen.findByText('Building');
+    const box = screen.getByTestId('custom-field-search');
+    box.focus();
+    fireEvent.change(box, { target: { value: 'buil' } });
+    expect(screen.getByTestId('custom-field-search')).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByText('RAM slot type')).toBeNull();
+    expect(screen.getByText('Building')).toBeInTheDocument();
+    expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CustomFieldsPage rules of a field', () => {
+  beforeEach(() => mockedFetchWithAuth.mockReset());
+
+  const submitted = async () => {
+    await waitFor(() => expect(mockedFetchWithAuth.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    const call = mockedFetchWithAuth.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')!;
+    return JSON.parse(String((call[1] as RequestInit).body)) as { options: Record<string, unknown> };
+  };
+
+  it('shows the minimum length beside the maximum, and saves it', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField({ options: { minLength: 3, maxLength: 6 } })] }));
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByTitle('Edit'));
+    const min = screen.getByLabelText('Min Length (optional)');
+    expect(min).toHaveValue(3);
+    fireEvent.change(min, { target: { value: '7' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect(await screen.findByText(/minimum/i, { selector: '.text-destructive, .text-destructive *' })).toBeInTheDocument();
+    fireEvent.change(min, { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect((await submitted()).options).toEqual({ minLength: 2, maxLength: 6 });
+  });
+
+  it('counts only choices with a label and a value as choices', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({
+      data: [customField({ type: 'dropdown', options: { choices: [{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 'silver' }] } })],
+    }));
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: ' ' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect(await screen.findByText('Dropdown fields need at least 2 choices with a label and a value')).toBeInTheDocument();
+    expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: 's' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect((await submitted()).options.choices).toEqual([{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 's' }]);
+  });
+});
+
+describe('CustomFieldsPage words and dialogs', () => {
+  beforeEach(() => {
+    mockedFetchWithAuth.mockReset();
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField()] }));
+  });
+
+  it('calls a custom field by one name', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [] }));
+    render(<CustomFieldsPage />);
+    await screen.findByText(/No custom fields defined yet/);
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Define a new custom field for devices.');
+    expect(document.body).not.toHaveTextContent(/attribute/i);
+  });
+
+  it('asks before a typed field is dropped, and closes at once without typing', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
+    fireEvent.click(screen.getByTestId('custom-field-cancel'));
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('custom-field-name')).toHaveValue('Asset tag');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
+  });
+
+  it('asks before another page is opened over a typed field', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
+    const leave = new Event('astro:before-preparation', { cancelable: true });
+    act(() => { document.dispatchEvent(leave); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(leave.defaultPrevented).toBe(true);
+    confirm.mockRestore();
+  });
+
+  it('asks before a field is deleted, and stays open with the reason when that is refused', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-delete'));
+    expect(screen.getByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
+    mockedFetchWithAuth.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as Response);
+    fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed here');
+    expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f1', { method: 'DELETE' });
   });
 });

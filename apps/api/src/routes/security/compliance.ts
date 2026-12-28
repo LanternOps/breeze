@@ -23,6 +23,8 @@ import {
   toStatusResponse,
   normalizeEncryption,
   parsePasswordPolicySummary,
+  passwordComplianceCounts,
+  passwordComplianceOf,
   parseLocalAdminSummary,
   parseEncryptionVolumes,
   deriveEncryptionMethod,
@@ -31,6 +33,10 @@ import {
 import { requireSecurityReadAccess } from './readAuthorization';
 
 export const complianceRoutes = new Hono();
+
+/** The state the /encryption filter and counts use: a device with no report is `not_reported`, whatever its default. */
+const encryptionStateOf = (device: { reported: boolean; encryptionStatus: ReturnType<typeof normalizeEncryption> }) =>
+  device.reported ? device.encryptionStatus : 'not_reported' as const;
 
 complianceRoutes.get(
   '/trends',
@@ -197,7 +203,7 @@ complianceRoutes.get(
       // only what the agent reported.
       const fallbackVolume = {
         drive: status.os === 'windows' ? 'C:' : status.os === 'macos' ? 'Macintosh HD' : '/dev/sda1',
-        encrypted: encStatus !== 'unencrypted',
+        encrypted: encStatus === 'unknown' ? null : encStatus !== 'unencrypted',
         method: FALLBACK_VOLUME_METHOD_LABELS[method] ?? method,
         status: null as string | null,
         percentEncrypted: null as number | null
@@ -207,6 +213,8 @@ complianceRoutes.get(
         deviceId: status.deviceId,
         deviceName: status.deviceName,
         os: status.os,
+        /** `false`: the device has no security report, so its state is `unknown` for want of one. */
+        reported: status.reported,
         encryptionMethod: method,
         encryptionStatus: encStatus,
         volumes: parseEncryptionVolumes(row.encryptionDetails) ?? [fallbackVolume],
@@ -218,7 +226,7 @@ complianceRoutes.get(
     });
 
     if (query.status) {
-      devicesData = devicesData.filter((device) => device.encryptionStatus === query.status);
+      devicesData = devicesData.filter((device) => encryptionStateOf(device) === query.status);
     }
 
     if (query.os) {
@@ -237,25 +245,27 @@ complianceRoutes.get(
 
     // Every tile (state, escrow and method) counts the same filtered set so
     // they never disagree under a filter (#9609).
-    const fullyEncrypted = devicesData.filter((device) => normalizeEncryption(device.encryptionStatus) === 'encrypted').length;
-    const partial = devicesData.filter((device) => normalizeEncryption(device.encryptionStatus) === 'partial').length;
-    const unencrypted = devicesData.filter((device) => normalizeEncryption(device.encryptionStatus) === 'unencrypted').length;
+    const inState = (state: ReturnType<typeof encryptionStateOf>) => devicesData.filter((device) => encryptionStateOf(device) === state).length;
+    // A device with no report has no method either: it is in `notReported` alone.
+    const withMethod = (method: string) => devicesData.filter((device) => device.reported && device.encryptionMethod === method).length;
 
     return c.json({
       ...paginate(devicesData, page, limit),
       summary: {
         total: devicesData.length,
-        fullyEncrypted,
-        partial,
-        unencrypted,
+        fullyEncrypted: inState('encrypted'),
+        partial: inState('partial'),
+        unencrypted: inState('unencrypted'),
+        unknown: inState('unknown'),
+        notReported: inState('not_reported'),
         recoveryKeysEscrowed: devicesData.filter((device) => device.recoveryKeyEscrowed).length,
         methodCounts: {
-          bitlocker: devicesData.filter((device) => device.encryptionMethod === 'bitlocker').length,
-          filevault: devicesData.filter((device) => device.encryptionMethod === 'filevault').length,
-          luks: devicesData.filter((device) => device.encryptionMethod === 'luks').length,
-          zfs: devicesData.filter((device) => device.encryptionMethod === 'zfs').length,
-          none: devicesData.filter((device) => device.encryptionMethod === 'none').length,
-          unknown: devicesData.filter((device) => device.encryptionMethod === 'unknown').length
+          bitlocker: withMethod('bitlocker'),
+          filevault: withMethod('filevault'),
+          luks: withMethod('luks'),
+          zfs: withMethod('zfs'),
+          none: withMethod('none'),
+          unknown: withMethod('unknown')
         }
       }
     });
@@ -274,14 +284,17 @@ complianceRoutes.get(
     const statusRows = await listStatusRows(auth, query.orgId);
 
     let devicesData = statusRows.map((row) => {
-      const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
+      const policy = parsePasswordPolicySummary(row.passwordPolicySummary, row.os);
       const adminSummary = parseLocalAdminSummary(row.localAdminSummary);
 
       return {
         deviceId: row.deviceId,
         deviceName: row.deviceName,
         os: row.os,
+        /** `false`: the device has no security report. */
+        reported: row.hasStatusRow,
         compliant: policy.compliant,
+        compliance: passwordComplianceOf(row),
         checks: policy.checks,
         localAccounts: adminSummary.localAccounts,
         adminAccounts: adminSummary.totalAdmins
@@ -289,8 +302,7 @@ complianceRoutes.get(
     });
 
     if (query.compliance) {
-      const compliant = query.compliance === 'compliant';
-      devicesData = devicesData.filter((device) => device.compliant === compliant);
+      devicesData = devicesData.filter((device) => device.compliance === query.compliance);
     }
 
     if (query.os) {
@@ -302,18 +314,12 @@ complianceRoutes.get(
       devicesData = devicesData.filter((device) => device.deviceName.toLowerCase().includes(term));
     }
 
-    const compliantCount = devicesData.filter((device) => device.compliant).length;
-    const total = devicesData.length;
-
     const commonFailures = commonPasswordPolicyFailures(devicesData, statusRows);
 
     return c.json({
       ...paginate(devicesData, page, limit),
       summary: {
-        total,
-        compliant: compliantCount,
-        nonCompliant: total - compliantCount,
-        compliancePercent: total ? Math.round((compliantCount / total) * 100) : 0,
+        ...passwordComplianceCounts(devicesData),
         commonFailures
       }
     });
@@ -338,6 +344,7 @@ complianceRoutes.get(
         deviceName: row.deviceName,
         deviceDisplayName: row.deviceDisplayName,
         os: row.os,
+        reported: parsed.reported,
         adminAccounts: parsed.accounts,
         totalAdmins: parsed.totalAdmins,
         hasIssues: parsed.issueTypes.length > 0,
@@ -349,7 +356,9 @@ complianceRoutes.get(
     if (query.issue) {
       const issue = query.issue;
       if (issue === 'no_issues') {
-        rows = rows.filter((row) => !row.hasIssues);
+        rows = rows.filter((row) => row.reported && !row.hasIssues);
+      } else if (issue === 'not_reported') {
+        rows = rows.filter((row) => !row.reported);
       } else {
         rows = rows.filter((row) => row.issueTypes.includes(issue));
       }
@@ -379,6 +388,8 @@ complianceRoutes.get(
           deviceName: row.deviceName,
           deviceDisplayName: row.deviceDisplayName,
           os: row.os,
+          /** `false`: the device never sent its administrators, so `totalAdmins` 0 is not a reading. */
+          reported: row.reported,
           adminAccounts: row.adminAccounts,
           totalAdmins: row.totalAdmins,
           hasIssues: row.hasIssues,
@@ -390,6 +401,7 @@ complianceRoutes.get(
       summary: {
         totalDevices: rows.length,
         devicesWithIssues,
+        notReported: rows.filter((row) => !row.reported).length,
         totalAdmins,
         defaultAccounts,
         weakPasswords,

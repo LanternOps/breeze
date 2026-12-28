@@ -431,6 +431,20 @@ describe('restore routes', () => {
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
+  it('offers the complete backup instead of dispatching a private listed-file restore', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: 'snap-db-1', orgId: 'org-1', coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      fileIndexStatus: 'complete', metadata: { privateSeedCheckpoint: true },
+    }]));
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'selective', selectedPaths: ['C:/a.txt'] }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('complete backup');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['full', new Date(), 'complete', null, 'checkpoint_selective_only'],
     ['selective', null, 'complete', null, 'checkpoint_not_ready'],
@@ -1204,6 +1218,40 @@ describe('restore routes', () => {
     expect(body.data.errorSummary).toBe('C:\\Data\\x.bin: access denied');
   });
 
+  it('gives the lost file, not the note about its folder, as the reason of a partial restore', async () => {
+    // Texts of the agent: restore_places.go, note and placeTakenWarning.
+    const lost =
+      'could not restore /srv/data/Same.bin: /srv/Data/Same.bin is already in its place, and the target folder does not tell upper and lower case apart. Breeze kept what it restored first. To get /srv/data/Same.bin too, restore it on its own to another folder, or restore everything to a folder that does';
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: FOURTH_RESTORE_ID,
+      snapshotId: 'snap-1',
+      deviceId: 'device-1',
+      restoreType: 'full',
+      selectedPaths: [],
+      status: 'partial',
+      targetPath: null,
+      startedAt: new Date('2026-04-01T00:00:00Z'),
+      completedAt: new Date('2026-04-01T00:05:00Z'),
+      restoredSize: 10,
+      restoredFiles: 1,
+      targetConfig: {
+        result: {
+          commandType: 'backup_restore',
+          status: 'partial',
+          warnings: [
+            '1 folder(s) have the same place in the target folder as another folder of the backup, so each pair is now one folder. It has the files of both, but the owner, permissions and attributes of only one: /srv/data (with /srv/Data)',
+            lost,
+          ],
+        },
+      },
+      commandId: 'cmd-4',
+      createdAt: new Date('2026-04-01T00:00:00Z'),
+      updatedAt: new Date('2026-04-01T00:05:00Z'),
+    }]));
+    const body = await (await app.request(`/restore/${FOURTH_RESTORE_ID}`, { method: 'GET' })).json();
+    expect(body.data.errorSummary).toBe(lost);
+  });
+
   it('surfaces immediate dispatch failure details through the read API', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([{
@@ -1310,6 +1358,8 @@ describe('restore routes', () => {
     });
 
     expect(res.status).toBe(502);
+    // With a code: a 502 without one can also come from a proxy, and then says nothing.
+    expect(await res.json()).toEqual({ error: 'Command bus unavailable', code: 'dispatch_refused' });
     expect(updateMock).toHaveBeenCalled();
   });
 

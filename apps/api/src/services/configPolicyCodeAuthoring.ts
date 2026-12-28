@@ -22,6 +22,7 @@
  * every code-running action needs nothing, and a link stored before this rule
  * keeps working until someone edits it.
  */
+import type { PolicyHandoverRefusalCode } from '@breeze/shared';
 import { and, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';
 import {
@@ -39,15 +40,19 @@ import {
 import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
 import { automationLinkIsCandidate, automationRowInEffect } from './configPolicyAutomationRows';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
+import { softwarePolicyUninstallsInForce } from './configPolicyAutomaticUninstall';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { assertPamAuthority } from './configPolicyPamLink';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from './permissions';
+import { mayChooseRunAs, newRunAsChoices, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 
 /** The writer's authority, captured from a resolved session by {@link codeAuthorityFor}. */
 export type ConfigPolicyCodeAuthority = {
   /** The writer holds `scripts:execute`. */
   scriptsExecute: boolean;
+  /** The writer holds `scripts:write`, and may choose the identity a script runs as. Absent reads as not held. */
+  scriptsWrite?: boolean;
   /** The writer holds `devices:execute`. Absent reads as not held. */
   devicesExecute?: boolean;
   /** The writer's session satisfies the MFA policy. Absent reads as not satisfied. */
@@ -70,6 +75,7 @@ export function codeAuthorityFor(
   return {
     scriptsExecute: !!permissions
       && hasPermission(permissions, PERMISSIONS.SCRIPTS_EXECUTE.resource, PERMISSIONS.SCRIPTS_EXECUTE.action),
+    scriptsWrite: mayChooseRunAs(permissions),
     devicesExecute: !!permissions
       && hasPermission(permissions, PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
     pamManagePolicy: !!permissions
@@ -115,6 +121,10 @@ export const AUTOMATION_HANDOFF_EXECUTE_REQUIRED_MESSAGE =
   'This change hands devices to another policy whose automations run scripts or commands or deploy software, '
   + 'which requires the devices:execute permission and MFA.';
 
+export const UNINSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE =
+  'This change hands devices to another policy whose software policy uninstalls software automatically, '
+  + 'which requires the devices:execute permission and MFA.';
+
 export const SIGNED_IN_USER_REQUIRED_MESSAGE =
   'This action needs a signed-in user. An AI agent or flow run cannot do it.';
 
@@ -124,7 +134,12 @@ const REFUSALS = {
   SOFTWARE_DEPLOY_EXECUTE_REQUIRED: { status: 403, error: SOFTWARE_DEPLOY_EXECUTE_REQUIRED_MESSAGE },
   MFA_REQUIRED: { status: 403, error: 'MFA required' },
   AUTOMATION_EXECUTE_REQUIRED: { status: 403, error: AUTOMATION_HANDOFF_EXECUTE_REQUIRED_MESSAGE },
-} as const;
+  ARM_REMOVE_EXECUTE_DENIED: { status: 403, error: UNINSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE },
+  [RUN_AS_CHOICE_CODE]: { status: 403, error: RUN_AS_CHOICE_MESSAGE },
+} as const satisfies Record<
+  Exclude<PolicyHandoverRefusalCode, 'PAM_MANAGE_POLICY_REQUIRED'> | 'MFA_REQUIRED' | typeof RUN_AS_CHOICE_CODE,
+  { status: 400 | 403; error: string }
+>;
 
 export type ConfigPolicyCodeAuthoringCode = keyof typeof REFUSALS;
 
@@ -221,8 +236,34 @@ export async function assertConfigPolicyCodeAuthoringAllowed(
   featureType: string,
   settings: unknown,
   authority: ConfigPolicyCodeAuthority | null | undefined,
+  storedActions?: () => Promise<unknown[]>,
 ): Promise<void> {
   await assertCodeReferencesAllowed(executor, codeRunningReferences(featureType, settings), authority);
+  if (featureType !== 'automation') return;
+  await assertRunAsChoicesAllowed(actionsOf(settings), authority, storedActions);
+}
+
+/** Every action of an automation link's settings. */
+function actionsOf(settings: unknown): unknown[] {
+  return itemsOf(settings).flatMap((item) => (isRecord(item) && Array.isArray(item.actions) ? item.actions : []));
+}
+
+/**
+ * An identity named in a `run_script` action needs `scripts:write`, unless the
+ * action is already stored (`newRunAsChoices` in scriptRunAsAuthority.ts).
+ * The stored actions are read only when they decide.
+ */
+async function assertRunAsChoicesAllowed(
+  actions: readonly unknown[],
+  authority: ConfigPolicyCodeAuthority | null | undefined,
+  storedActions?: () => Promise<unknown[]>,
+): Promise<void> {
+  if (authority?.scriptsWrite || !newRunAsChoices(actions)) return;
+  if (storedActions && !newRunAsChoices(actions, await storedActions())) return;
+  throw new ConfigPolicyCodeAuthoringError(
+    RUN_AS_CHOICE_CODE,
+    authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : undefined,
+  );
 }
 
 /**
@@ -280,12 +321,14 @@ export const AUTOMATION_SCRIPTS_EXECUTE_REQUIRED_MESSAGE =
  * create and update routes (including their row-locked re-check), the
  * AI/MCP `manage_automations` enable and disable, and the revert of a Job's
  * switch to a flow. Named scripts are read
- * through `executor`, under the caller's database context.
+ * through `executor`, under the caller's database context. `storedActions` are
+ * the automation's own before the save: an identity chosen there is kept, not
+ * chosen again (see {@link assertRunAsChoicesAllowed}).
  */
 export async function assertAutomationScriptAuthority(
   executor: DbExecutor,
   resolveAuthority: () => ConfigPolicyCodeAuthority | null | undefined | Promise<ConfigPolicyCodeAuthority | null | undefined>,
-  change: { actions: unknown; turnsOffOnly: boolean },
+  change: { actions: unknown; turnsOffOnly: boolean; storedActions?: unknown },
 ): Promise<void> {
   if (change.turnsOffOnly) return;
   const refs = codeRunningReferences('automation', { items: [{ actions: change.actions }] });
@@ -297,6 +340,12 @@ export async function assertAutomationScriptAuthority(
     { ...refs, deploysSoftware: false },
     authority,
     authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : AUTOMATION_SCRIPTS_EXECUTE_REQUIRED_MESSAGE,
+  );
+  const { actions, storedActions } = change;
+  await assertRunAsChoicesAllowed(
+    Array.isArray(actions) ? actions : [],
+    authority,
+    async () => (Array.isArray(storedActions) ? storedActions : []),
   );
 }
 
@@ -469,8 +518,8 @@ export function runsAnyCode(refs: CodeRunningReferences): boolean {
  * The feature types direct assignment gates (assignmentGates.ts
  * `checkAddArming`) whose next policy in line a handoff can put into effect:
  * code (automation, compliance), a software policy's executable rules and PAM
- * settings (pam.manage_policy), and automations that act on devices
- * (devices:execute).
+ * settings (pam.manage_policy), and automations that act on devices and a
+ * software policy that uninstalls by itself (devices:execute).
  */
 const HANDOFF_FEATURE_TYPES = ['automation', 'compliance', 'software_policy', 'pam'] as const;
 type HandoffFeatureType = (typeof HANDOFF_FEATURE_TYPES)[number];
@@ -479,10 +528,16 @@ function isHandoffFeatureType(featureType: string): featureType is HandoffFeatur
   return (HANDOFF_FEATURE_TYPES as readonly string[]).includes(featureType);
 }
 
-/** devices:execute with MFA, what direct assignment of a device-acting automation needs. */
-function assertDeviceActingHandoffAuthority(authority: ConfigPolicyCodeAuthority | null | undefined): void {
+/**
+ * devices:execute with MFA, what direct assignment of a device-acting
+ * automation, or of a software policy that uninstalls by itself, needs.
+ */
+function assertDeviceActingHandoffAuthority(
+  authority: ConfigPolicyCodeAuthority | null | undefined,
+  code: 'AUTOMATION_EXECUTE_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' = 'AUTOMATION_EXECUTE_REQUIRED',
+): void {
   const message = authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : undefined;
-  if (!authority?.devicesExecute) throw new ConfigPolicyCodeAuthoringError('AUTOMATION_EXECUTE_REQUIRED', message);
+  if (!authority?.devicesExecute) throw new ConfigPolicyCodeAuthoringError(code, message);
   if (!authority.mfaSatisfied) throw new ConfigPolicyCodeAuthoringError('MFA_REQUIRED');
 }
 
@@ -900,6 +955,12 @@ async function assertHandoffLinksAllowed(
   for (const softwarePolicyId of softwarePolicyIds) {
     if (await softwarePolicyExecutableRulesInForce(softwarePolicyId, executor)) {
       assertPamAuthority(authority);
+      break;
+    }
+  }
+  for (const softwarePolicyId of softwarePolicyIds) {
+    if (await softwarePolicyUninstallsInForce(softwarePolicyId, executor)) {
+      assertDeviceActingHandoffAuthority(authority, 'ARM_REMOVE_EXECUTE_DENIED');
       break;
     }
   }

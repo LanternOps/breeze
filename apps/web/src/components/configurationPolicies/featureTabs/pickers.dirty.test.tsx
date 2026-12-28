@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/scriptsFetch', () => ({ fetchAllScripts: m.fetchAllScripts }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetchWithAuth }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 import FeatureTabShell from './FeatureTabShell';
 import InlineEntityPicker from './InlineEntityPicker';
@@ -84,5 +84,16 @@ describe('pickers and unsaved changes (#12469)', () => {
     );
     fireEvent.click(await screen.findByTestId('rule-set-picker-retry'));
     expect(reporter).not.toHaveBeenCalledWith(true);
+  });
+});
+
+describe('RemediationScriptPicker when not every script was read', () => {
+  it('says so', async () => {
+    m.fetchAllScripts.mockImplementation(async (options?: { onTruncated?: (info: unknown) => void }) => {
+      options?.onTruncated?.({ pagesWalked: 50, pageLimit: 100, actualCount: 5000 });
+      return { data: [{ id: 's1', name: 'Fix disk', language: 'bash', category: 'General', osTypes: ['linux'] }] };
+    });
+    render(<RemediationScriptPicker isOpen onClose={vi.fn()} onSelect={vi.fn()} />);
+    expect(await screen.findByTestId('remediation-script-picker-partial')).toHaveTextContent('5000');
   });
 });

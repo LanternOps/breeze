@@ -44,7 +44,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `apps/api/src/routes/security/helpers.ts:810-813`, drawn at `components/security/AdminAuditPage.tsx:413-415`; a search of `agent/internal/security/` for `passwordAge` finds nothing, verified in code.
 - Cost: B. Size: S.
-- Fix: send no value, and draw `MissingValue`. Filed: . Fixed: .
+- Fix: send no value, and draw `MissingValue`. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F4. The page counts "weak passwords", which means a password older than 180 days; the agent sends no age, so the number stays 0.

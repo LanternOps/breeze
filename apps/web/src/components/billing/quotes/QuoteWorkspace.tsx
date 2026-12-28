@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import ReadFailed from '../../shared/ReadFailed';
 import { DocumentWorkspace, type DocumentTab } from '../shared/DocumentWorkspace';
 import { StatusPill } from '../shared/StatusPill';
 import QuoteEditor from './QuoteEditor';
@@ -16,6 +17,7 @@ import { useShowInternalMargin } from './quoteEditorShared';
 import { useOrgStore } from '../../../stores/orgStore';
 import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useStaleRead } from '../shared/useStaleRead';
 import { usePageItemName } from '../../layout/usePageItemName';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
@@ -85,12 +87,9 @@ export default function QuoteWorkspace({ id }: Props) {
   // still open — and without this the OLDER response can resolve last and
   // re-render the editor from pre-mutation data, hiding a block that was just
   // created (#3519). Only a response at least as new as the last applied one
-  // may call setDetail. Scope note: this guards the SUCCESS path only. The
-  // 404/error paths don't advance the sequence, but they only ever setError on
-  // a non-quiet load, and there is exactly one of those (the initial mount), so
-  // they have no stale response to lose a race to.
-  const fetchSeq = useRef(0);
-  const appliedSeq = useRef(0);
+  // may call setDetail (see useStaleRead).
+  const { stale, reads } = useStaleRead();
+  const [retrying, setRetrying] = useState(false);
 
   // A `quiet` reload (after an inline edit) refetches without flipping `loading`,
   // so the editor stays mounted — a full-page loading state would remount the
@@ -103,11 +102,12 @@ export default function QuoteWorkspace({ id }: Props) {
   // an inline mutation whose only success signal is "the result appears"
   // (an added block, a repriced line) has no signal at all when the reload
   // fails, and MUST say so instead of leaving the user staring at a stale
-  // canvas. A quiet failure still stays silent HERE — reporting it is the
-  // caller's job, since only the caller knows what the user was promised.
-  const fetchDetail = useCallback(async (quiet = false): Promise<boolean> => {
+  // canvas. The page itself says that it may be old (`stale`); what was promised
+  // about one particular mutation stays the caller's to report.
+  const fetchDetail = useCallback(async (quiet = false, done = false): Promise<boolean> => {
     if (!id) { setError(stableT('quotes.workspace.errors.missingId')); setLoading(false); return false; }
-    const seq = ++fetchSeq.current;
+    const seq = reads.begin(done);
+    const notRead = () => { if (quiet) reads.fail(seq); };
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
@@ -116,28 +116,34 @@ export default function QuoteWorkspace({ id }: Props) {
       // contract runAction follows), so this counts as handled, not as a stale
       // view the caller should warn about on top of a navigation.
       if (res.status === 401) { UNAUTHORIZED(); return true; }
-      if (res.status === 404) { if (!quiet) setError(stableT('quotes.workspace.errors.notFound')); return false; }
+      if (res.status === 404) { if (!quiet) setError(stableT('quotes.workspace.errors.notFound')); notRead(); return false; }
       if (!res.ok) throw new Error(stableT('quotes.workspace.errors.loadFailed'));
-      const body = (await res.json()) as { data: QuoteDetailData };
+      const body = (await res.json()) as { data?: QuoteDetailData } | null;
+      if (!body?.data?.quote) throw new Error(stableT('quotes.workspace.errors.loadFailed'));
       // Superseded by a newer refetch that already landed: dropping this stale
       // payload is the correct outcome, and the view IS fresh — the newer
       // response made it so — so report success rather than a false alarm.
-      if (seq < appliedSeq.current) return true;
-      appliedSeq.current = seq;
+      if (!reads.accept(seq)) return true;
       setDetail(body.data);
       return true;
     } catch (err) {
       // A failed quiet reload leaves the editor intact and mounted; the caller
-      // decides whether the user needs to hear about the stale view.
+      // decides whether to say more than that the page may be old.
+      notRead();
       if (!quiet) setError(err instanceof Error ? err.message : stableT('quotes.workspace.errors.loadFailed'));
       return false;
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [id, stableT]);
+  }, [id, stableT, reads]);
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
-  const reload = useCallback(() => fetchDetail(true), [fetchDetail]);
+  const reload = useCallback((outcome?: 'done') => fetchDetail(true, outcome === 'done'), [fetchDetail]);
+  const reloadAfterChange = useCallback(() => { void reload('done'); }, [reload]);
+  const retryReload = useCallback(async () => {
+    setRetrying(true);
+    try { await fetchDetail(true); } finally { setRetrying(false); }
+  }, [fetchDetail]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -243,8 +249,8 @@ export default function QuoteWorkspace({ id }: Props) {
       // Drafts get the editable title in place of the static h1, with the
       // customer switcher on its own meta line below — inline next to the title
       // it squeezed the h1 and floated mis-aligned against the status pill.
-      titleSlot={isDraft ? <QuoteHeaderMeta detail={detail} onChanged={() => void reload()} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} /> : undefined}
-      metaSlot={isDraft ? <QuoteCustomerSwitcher detail={detail} onChanged={() => void reload()} onPendingChange={setCustomerSavePending} /> : undefined}
+      titleSlot={isDraft ? <QuoteHeaderMeta detail={detail} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} /> : undefined}
+      metaSlot={isDraft ? <QuoteCustomerSwitcher detail={detail} onChanged={reload} onPendingChange={setCustomerSavePending} /> : undefined}
       statusPill={statusPill}
       // Primary actions live in the header so Send (the money-moment) and Download
       // are reachable from any tab, not buried inside the Detail tab. The
@@ -256,13 +262,24 @@ export default function QuoteWorkspace({ id }: Props) {
             <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
           )}
           <WispTalkButton kind="quote" id={detail.quote.id} orgId={detail.quote.orgId} label={detail.quote.quoteNumber ?? (detail.quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-          <QuoteActions detail={detail} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} />
+          <QuoteActions detail={detail} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
         </>
       }
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={selectTab}
     >
+      {stale && (
+        <div className="mb-4">
+          <ReadFailed
+            variant="warning"
+            testId="quote-stale"
+            message={stale === 'done' ? t('quotes.workspace.stale.done') : t('quotes.workspace.stale.unknown')}
+            onRetry={() => retryReload()}
+            retrying={retrying}
+          />
+        </div>
+      )}
       {/* Send-outcome banner on the non-detail tabs: drafts open on the
           Editor tab, so a failed scheduled send surfaced only inside
           QuoteDetail would be invisible on the default path. The detail tab
@@ -304,7 +321,7 @@ export default function QuoteWorkspace({ id }: Props) {
         <QuoteDocumentPreview detail={detail} />
       )}
       {activeTab === 'detail' && (
-        <QuoteDetail detail={detail} onChanged={() => void reload()} actionsInHeader />
+        <QuoteDetail detail={detail} onChanged={reloadAfterChange} actionsInHeader />
       )}
     </DocumentWorkspace>
   );

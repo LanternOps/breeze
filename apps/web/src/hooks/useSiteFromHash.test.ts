@@ -332,3 +332,39 @@ describe('useSiteFromHash', () => {
     reloaded.unmount();
   });
 });
+
+describe('keepWithoutSite', () => {
+  // Alerts keeps its other filters too, so it is asked when the hash names no site.
+  const keepAll = (hash: string) => hash || null;
+
+  it('asks the page what to keep also when the hash names no site', async () => {
+    seedStore({ currentOrgId: ORG_A });
+    setUrl('/alerts#severity=high');
+    const asked = renderHook(() => useSiteFromHash({ ...options, keepAcrossOrgSwitch: keepAll, keepWithoutSite: true }));
+    expect(orgSwitchKeptHash()).toBe('severity=high');
+    asked.unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('is off by default: a hash without a site keeps nothing', () => {
+    seedStore({ currentOrgId: ORG_A });
+    setUrl('/alerts#severity=high');
+    renderHook(() => useSiteFromHash({ ...options, keepAcrossOrgSwitch: keepAll }));
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('a page that lets the site go does not mark it as kept: a later link to it switches organization', async () => {
+    seedStore({ currentOrgId: ORG_A });
+    setUrl(`/discovery#assets/site/${SITE}`);
+    fetchMock.mockResolvedValue(json(200, siteBody));
+    const first = renderHook(() => useSiteFromHash({ ...options, keepAcrossOrgSwitch: () => 'sort=due', keepWithoutSite: true }));
+    await waitFor(() => expect(first.result.current.scope.status).toBe('resolved'));
+    expect(orgSwitchKeptHash()).toBe('sort=due');
+    first.unmount();
+    seedStore({ currentOrgId: ORG_B });
+    switchMock.mockClear();
+    const later = track();
+    await waitFor(() => expect(switchMock).toHaveBeenCalledTimes(1));
+    later.unmount();
+  });
+});

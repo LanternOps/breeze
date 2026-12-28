@@ -82,7 +82,9 @@ export interface ElevationRequest {
   requestedAt: string;
   approvedAt?: string | null;
   expiresAt?: string | null;
+  expiredAt?: string | null;
   revokedAt?: string | null;
+  updatedAt?: string | null;
   revokedReason?: string | null;
   approvedByUserId?: string | null;
   deniedByUserId?: string | null;

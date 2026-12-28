@@ -253,6 +253,8 @@ describe('supersedePreviousOccurrenceInstalls (#5128 W3)', () => {
         patchJobId: 'job-prev',
         deviceId: 'device-1',
         commandId: 'cmd-a',
+        // It says what a claim left out before the command was given back.
+        commandPayload: { patchJobId: 'job-prev' },
         terminal: { kind: 'superseded', byJobId: 'job-new' },
         // The scheduler holds only a command; it must NOT claim to be the
         // synchronous executor, or a device with no rows would be counted.

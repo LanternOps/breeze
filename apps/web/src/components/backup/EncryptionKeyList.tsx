@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
+import { ErrorState } from '../shared/states/ErrorState';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -46,22 +47,24 @@ function EncryptionKeyListBody() {
   const { t } = useTranslation('backup');
   const [keys, setKeys] = useState<EncryptionKey[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [error, setError] = useState('');
 
   const fetchKeys = useCallback(async () => {
     try {
-      setError(undefined);
       const response = await fetchWithAuth('/backup/encryption/keys');
       if (!response.ok) {
         const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, 'Failed to fetch encryption keys'));
+        throw new Error(extractApiError(data, ''));
       }
       const payload = await response.json();
       const data = asList(payload);
       setKeys(Array.isArray(data) ? data : []);
+      setLoadFailed(false);
     } catch (err) {
       console.error('[EncryptionKeyList] fetchKeys:', err);
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setLoadFailed(true);
+      setError(err instanceof Error ? err.message : '');
     } finally {
       setLoading(false);
     }
@@ -85,10 +88,13 @@ function EncryptionKeyListBody() {
   return (
     <div className="space-y-6">
       <MaturityBadge feature="backup_client_encryption" variant="banner" disclaimer={t('encryptionKeyList.unavailableNotice')} />
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
+      {loadFailed && (
+        <ErrorState
+          testId="encryption-keys-error"
+          title={t('encryptionKeyList.loadFailed')}
+          message={error || undefined}
+          onRetry={fetchKeys}
+        />
       )}
 
       <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -97,7 +103,7 @@ function EncryptionKeyListBody() {
         </h3>
         <p className="mt-2 text-sm text-muted-foreground">{t('encryptionKeyList.providerEncryptionNote')}</p>
 
-        {keys.length === 0 ? (
+        {loadFailed ? null : keys.length === 0 ? (
           <div className="mt-4 flex flex-col items-center py-8 text-center">
             <Key className="h-10 w-10 text-muted-foreground/40" />
             <p className="mt-2 text-sm text-muted-foreground">{t('encryptionKeyList.noEncryptionKeysConfigured')}</p>
@@ -125,7 +131,7 @@ function EncryptionKeyListBody() {
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                          key.isActive ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+                          key.isActive ? 'bg-success/10 text-success-ink' : 'bg-muted text-muted-foreground',
                         )}
                       >
                         {key.isActive ? t('encryptionKeyList.statusActive') : t('encryptionKeyList.statusInactive')}

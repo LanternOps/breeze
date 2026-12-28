@@ -149,7 +149,13 @@ export function latestInstallAttemptFailedSql(deviceSql: SQL, patchSql: SQL, org
  * `counts` limits which patches matter (those still outstanding). It is tested
  * per attempt, before the attempt's job is looked up. It must be a
  * condition the planner keeps as a test on the attempt, not one it can turn
- * into the side the attempts are joined from: a scalar subquery, not `EXISTS`.
+ * into the side the attempts are joined from: a scalar subquery or
+ * `= ANY (ARRAY(...))`, not `EXISTS`.
+ *
+ * A statement that joins the result to a device's rows puts it in a
+ * `MATERIALIZED` CTE (the `patch` projection's lateral does): the planner may
+ * otherwise run the whole pass again for each of those rows (#15466). Read as
+ * a scalar subquery or by `NOT IN`, it runs once per device.
  *
  * A command names a patch with the exact text of its id, as the pair rule's
  * containment test does. A `patchIds` value that is not an array, and an entry

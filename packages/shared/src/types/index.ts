@@ -13,8 +13,11 @@ export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
 export * from './softwareRemoval';
 export * from './scriptProposals';
+export * from './scriptRunGroupPreview';
+export * from './accountingPushQuestion';
 export * from './backupHealth';
 export * from './backupActiveJob';
+export * from './mssqlBackupChains';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';
@@ -1125,6 +1128,10 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareTitleApproval,
+  SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
   ScriptBulkCode,
   FlowBulkCode,
   MonitorBulkCode,

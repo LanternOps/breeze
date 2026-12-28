@@ -44,7 +44,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/RecoveryKeysPanel.tsx:244-246`, verified in code.
 - Cost: B. Size: S.
-- Fix: `ErrorState`. Filed: . Fixed: .
+- Fix: `ErrorState`. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the panel says that the recovery keys could not be loaded, with Retry; keys on screen stay under a notice when a later read fails.
 - Belongs to: S1.
 
 ### F4. The open details are not in the address, so a link or a reload loses them.

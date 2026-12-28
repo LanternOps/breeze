@@ -85,6 +85,7 @@
     "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
     "openInApprovals": "Abrir em Aprovações",
     "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
+    "partnerApproverRequired": "Esta ação é do próprio parceiro, portanto alguém do parceiro precisa aprová-la, e não a organização a que ela se refere.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "noApproverDevice": "Aprovar a sua própria solicitação requer Touch ID / Windows Hello.",
     "freshFactorRequired": "Esta verificação exige uma nova confirmação com passkey (Touch ID, Windows Hello ou chave de hardware) feita para esta aprovação. Tente novamente.",
@@ -183,7 +184,9 @@
       "session": "Sessão direta",
       "sessionHint": "Trabalhe nisso você mesmo. O Breeze AI age neste chat e pede aqui cada aprovação necessária.",
       "wispHint": "Seu assistente permanente. O Wisp passa os trabalhos mais longos a especialistas e informa o resultado."
-    }
+    },
+    "listTruncated": "Apenas suas {{count}} conversas mais recentes são lidas aqui. Pesquise para encontrar as mais antigas.",
+    "searchTruncated": "Pode haver mais resultados. Digite mais para refinar a pesquisa."
   },
   "aiConversationMove": {
     "openInAssistant": "Abrir no Breeze AI",
@@ -257,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Ativo",
+      "consentedOff": "Consentimento concedido, IA desativada",
       "consentPending": "Consentimento pendente",
       "notProvisioned": "Não provisionado"
     },
@@ -335,7 +339,11 @@
       "ruleNameRequired": "Cada regra DLP personalizada precisa de um nome",
       "invalidPattern": "A regra DLP \"{{ruleName}}\" tem um padrão inválido — corrija-o antes de salvar",
       "save": "Falha ao salvar a política",
-      "load": "Falha ao carregar a política da organização."
+      "load": "Falha ao carregar a política da organização.",
+      "loadUsers": "Não foi possível carregar os usuários desta organização.",
+      "limitRange": "Insira um número inteiro de {{min}} a {{max}}.",
+      "wholeOrBlank": "Insira um número inteiro de {{min}} a {{max}} ou deixe o campo em branco.",
+      "amountOrBlank": "Insira um valor de {{min}} a {{max}} com no máximo duas casas decimais ou deixe o campo em branco para não haver limite."
     },
     "messages": {
       "saved": "Política salva"
@@ -408,7 +416,12 @@
     "matchCount_other": "{{count}} correspondências na amostra",
     "patternCompiles": "O padrão compila — adicione uma amostra acima para ver correspondências",
     "patternError": "Erro no padrão: {{error}}",
-    "savePolicy": "Salvar política"
+    "savePolicy": "Salvar política",
+    "titleFor": "Política de {{organization}}",
+    "unsavedConfirm": "Esta política tem alterações não salvas. Sair e descartá-las?",
+    "discardTitle": "Descartar as alterações desta política?",
+    "discardMessage": "Suas alterações não foram salvas. Sair da política as descarta.",
+    "discardConfirm": "Descartar alterações"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -423,6 +436,8 @@
       "flag": "Falha ao sinalizar a sessão",
       "unflag": "Falha ao remover a sinalização da sessão",
       "load": "Falha ao carregar as sessões.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
+      "users": "Não foi possível carregar os usuários, por isso nenhum pode ser escolhido aqui.",
       "loadTranscript": "Falha ao carregar a transcrição da sessão."
     },
     "messages": {
@@ -478,6 +493,7 @@
     "errors": {
       "delete": "Falha ao excluir o modelo",
       "load": "Falha ao carregar os modelos.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "update": "Falha ao atualizar o modelo",
       "create": "Falha ao criar o modelo"
     },
@@ -512,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Falha na exportação",
-      "load": "Falha ao carregar o relatório de uso."
+      "load": "Falha ao carregar o relatório de uso.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui."
     },
     "fromMonth": "Mês inicial",
     "toMonth": "Mês final",
+    "utcMonths": "Os meses são contados em UTC; por isso, o uso no início ou no fim de um mês pode cair no mês vizinho.",
     "allOrganizations": "Todas as organizações",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",
@@ -537,10 +555,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Não foi possível criar um rascunho automático desta conversa — você pode preencher o chamado manualmente.",
-      "createTicket": "Não foi possível criar o chamado."
+      "createTicket": "Não foi possível criar o chamado.",
+      "restore": "Não foi possível carregar esta conversa.",
+      "restoreHint": "As mensagens continuam salvas. Tente novamente para lê-las.",
+      "rename": "Não foi possível renomear o chat.",
+      "start": "Não foi possível iniciar a conversa.",
+      "send": "Não foi possível enviar a mensagem.",
+      "abortPlan": "Não foi possível cancelar o plano.",
+      "pause": "Não foi possível pausar a IA.",
+      "interrupt": "Não foi possível interromper a resposta.",
+      "flag": "Não foi possível sinalizar a conversa.",
+      "unflag": "Não foi possível remover a sinalização da conversa."
     },
     "createTicket": "Criar chamado",
-    "dismiss": "Dispensar"
+    "dismiss": "Dispensar",
+    "conversation": "Conversa",
+    "sessionClosed": "A conversa desta aba foi encerrada. Sua próxima mensagem inicia uma nova.",
+    "openTicket": "Abrir chamado",
+    "ticketCreated": "Chamado {{number}} criado",
+    "ticketCreatedResolved": "Chamado {{number}} criado e resolvido",
+    "ticketNotResolved": "O chamado foi criado, mas não pôde ser resolvido automaticamente. Resolva-o manualmente.",
+    "ticketTimeNotLogged": "O chamado foi criado, mas o tempo não pôde ser registrado.",
+    "newChat": "Novo chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -905,7 +941,8 @@
     },
     "live": {
       "checking": "Verificando {{org}}…",
-      "checkingUnnamed": "Verificando um cliente…"
+      "checkingUnnamed": "Verificando um cliente…",
+      "unread": "Não foi possível ler o que o Wisp está verificando agora"
     },
     "thread": {
       "notFound": "Esta conversa do Wisp não existe ou não é sua.",
@@ -945,6 +982,8 @@
       "threadEnded": "Esta permissão terminou. Inicie uma nova para falar com o Wisp.",
       "threadOpening": "Abrindo a conversa…",
       "threadOpenFailed": "Não foi possível abrir a conversa.",
+      "threadMoved": "O painel lateral não mostra mais esta conversa.",
+      "threadContinueHere": "Continuar aqui",
       "threadDismissError": "Dispensar",
       "openChats": "Todos os chats",
       "memory": "Memória",
@@ -1082,6 +1121,8 @@
     "rail": {
       "workersTitle": "Executores",
       "workersEmpty": "Nenhum especialista em execução.",
+      "workersNoneRecent_one": "Nenhum especialista na última atividade ({{count}}).",
+      "workersNoneRecent_other": "Nenhum especialista nas últimas {{count}} atividades.",
       "allRuns": "Todas as execuções",
       "details": "Detalhes",
       "ended": "Esta permissão terminou, então seus alertas, executores e atividades não são mais exibidos.",
@@ -1191,6 +1232,16 @@
       "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir chamado",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir local",
+      "quote": "Abrir orçamento",
+      "invoice": "Abrir fatura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Várias organizações",
     "useful": "Útil",
     "notUseful": "Não útil",
     "feedbackNotePlaceholder": "O que teria sido melhor? (opcional)",

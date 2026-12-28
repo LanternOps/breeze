@@ -273,6 +273,15 @@ describe('CommandPalette — tickets as results (#12752)', () => {
     useOrgStore.setState({ serviceManagementMode: 'native' });
   });
 
+  it('choosing an alert opens that alert (/alerts F1)', async () => {
+    respondWith([ALERT]);
+    useOrgStore.setState({ currentOrgId: null });
+    open();
+    search('printer');
+    fireEvent.click(await screen.findByText('Printer offline'));
+    expect(navigateTo).toHaveBeenCalledWith('/alerts/alert-1');
+  });
+
   it('shows a Tickets section after Alerts, with the status and the customer', async () => {
     respondWith([TICKET, ALERT, DEVICE]);
     open();

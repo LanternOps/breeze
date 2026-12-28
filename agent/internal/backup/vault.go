@@ -149,6 +149,10 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 		return nil, fmt.Errorf("vault sync refused snapshot %s: %w", snapshotID, err)
 	}
 
+	if manifest.laterCheckpoint {
+		return nil, errors.New("this backup is still in progress. Breeze left the vault unchanged. Sync the complete backup when it is ready")
+	}
+
 	// 2. Everything under the snapshot's own prefix on primary, plus every
 	// referenced key. The manifest itself is uploaded last (step 4).
 	primaryFiles, err := listSnapshotPrefixItems(primary, snapshotID)

@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Asset-Info",
     "confirmUnlink": "Verknüpfung dieses Geräts aufheben?",
-    "detailsUnavailableDescription": "Der Datensatz dieses Geräts konnte nicht geladen werden. Möglicherweise wurde es entfernt oder Sie haben keinen Zugriff darauf.",
+    "detailsUnavailableDescription": "Dieses Netzwerk-Asset konnte nicht geladen werden. Möglicherweise wurde es entfernt oder Sie haben keinen Zugriff darauf.",
     "detailsUnavailableTitle": "Details nicht verfügbar",
-    "deviceDetailsTitle": "Gerätedetails",
+    "deviceDetailsTitle": "Details zum Netzwerk-Asset",
     "errors": {
       "generic": "Es ist ein Fehler aufgetreten"
     },
@@ -17,13 +17,13 @@
       "tags": "Tags (durch Kommas getrennt)"
     },
     "lastSeen": "Zuletzt gesehen {{time}}",
-    "loadingDetails": "Gerätedetails werden geladen…",
+    "loadingDetails": "Details zum Netzwerk-Asset werden geladen…",
     "networkDetailsTitle": "Netzwerkdetails",
     "noOpenPorts": "Keine offenen Ports erkannt.",
-    "noSnmpData": "Es wurden keine SNMP-Daten erfasst – das Gerät hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
+    "noSnmpData": "Es wurden keine SNMP-Daten erfasst – das Asset hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
     "openPorts": "Offene Ports",
     "proxy": {
-      "manageOnDevicePage": "Proxy-Zugriff auf der Netzwerkgeräteseite verwalten",
+      "manageOnDevicePage": "Proxy-Zugriff auf der Seite des Netzwerk-Assets verwalten",
       "title": "Proxy-Zugriff"
     },
     "snmpDataTitle": "SNMP Daten",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Dasselbe Gerät wie {{name}}",
     "peek": {
       "manageTitle": "Dieses Asset verwalten",
-      "manageDescription": "Identität, Überwachung, Verknüpfung und Entfernung werden auf der Geräteseite verwaltet.",
-      "openDevicePage": "Geräteseite öffnen",
+      "manageDescription": "Identität, Überwachung, Verknüpfung und Entfernung werden auf der Seite des Assets verwaltet.",
+      "openDevicePage": "Netzwerk-Asset öffnen",
       "settings": "Einstellungen…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Zuletzt gesehen · {{source}} {{age}}",
@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Genehmigen",
       "approveSelected": "Ausgewählte genehmigen ({{count}})",
       "approving": "Genehmigen...",
       "clearAll": "Auswahl aufheben",
       "clearSelection": "Auswahl aufheben",
       "deselectAllVisible": "Deaktivieren Sie alle sichtbaren Elemente",
-      "dismiss": "Verwerfen",
       "dismissSelected": "Ausgewählte verwerfen ({{count}})",
       "dismissing": "Wird verworfen...",
       "selectAllVisible": "Wählen Sie alle sichtbaren aus",
       "selectAllVisibleAssets": "Wählen Sie alle sichtbaren Assets aus",
       "selectAsset": "Asset {{asset}} auswählen",
-      "viewDetails": "Details anzeigen",
-      "settings": "Einstellungen…"
+      "viewDetails": "Details anzeigen"
     },
     "columns": {
       "approval": "Zustimmung",
@@ -76,22 +73,41 @@
       "lastSeen": "Zuletzt gesehen"
     },
     "description": "Überprüfen Sie die in Ihrer Umgebung erkannten Assets.",
+    "search": "Name, IP- oder MAC-Adresse suchen",
     "empty": "Noch keine Assets entdeckt.",
     "emptyFiltered": "Keine Assets entsprechen den aktuellen Filtern.",
     "errors": {
       "approve": "Das Asset konnte nicht genehmigt werden",
       "bulkApprove": "Die ausgewählten Assets konnten nicht genehmigt werden",
+      "bulkApproveUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets genehmigt wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "bulkDismiss": "Ausgewählte Assets konnten nicht verworfen werden",
+      "bulkDismissUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets verworfen wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "dismiss": "Asset konnte nicht verworfen werden",
       "fetch": "Die erkannten Assets konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Subnetz"
+      "subnet": "Subnetz",
+      "noAddress": "Keine Adresse",
+      "otherSubnets": "Andere Subnetze"
     },
     "loading": "Entdeckte Assets werden geladen...",
     "monitored": "Überwacht",
+    "neverSeen": "Keine Sichtung aufgezeichnet",
+    "tooManySelected": "Es können höchstens {{limit}} Assets auf einmal geändert werden. {{count}} sind ausgewählt.",
+    "toasts": {
+      "approved": "{{count}} Assets genehmigt",
+      "approved_one": "{{count}} Asset genehmigt",
+      "approved_other": "{{count}} Assets genehmigt",
+      "approvedSome": "{{changed}} von {{total}} Assets genehmigt. Die anderen wurden nicht geändert.",
+      "approvedUncounted": "Die ausgewählten Assets wurden genehmigt",
+      "dismissed": "{{count}} Assets verworfen",
+      "dismissed_one": "{{count}} Asset verworfen",
+      "dismissed_other": "{{count}} Assets verworfen",
+      "dismissedSome": "{{changed}} von {{total}} Assets verworfen. Die anderen wurden nicht geändert.",
+      "dismissedUncounted": "Die ausgewählten Assets wurden verworfen"
+    },
     "title": "Entdeckte Assets",
     "tryAgain": "Versuchen Sie es erneut",
     "agentInstalled": "Agent"
@@ -100,6 +116,7 @@
     "actions": {
       "assets": "Assets",
       "cancelJob": "Auftrag abbrechen",
+      "cancelScanOf": "Scan von {{name}} abbrechen",
       "clearAll": "Alle zurücksetzen",
       "clearFilter": "Filter zurücksetzen",
       "viewDiscoveredAssets": "Entdecken Sie entdeckte Assets"
@@ -114,11 +131,19 @@
       "scheduled": "Geplant",
       "started": "Begonnen"
     },
+    "confirmCancel": {
+      "title": "Diesen Scan abbrechen?",
+      "message": "Der Scan von „{{name}}“ wird als abgebrochen markiert, und noch nicht eingetroffene Ergebnisse werden nicht gespeichert. Ein Agent, der bereits scannt, führt den Scan eventuell noch zu Ende. Bereits gefundene Assets bleiben erhalten.",
+      "confirm": "Scan abbrechen",
+      "keep": "Weiter scannen"
+    },
     "description": "Verfolgen Sie laufende und geplante Scans.",
     "empty": "Noch keine Discovery-Jobs.",
     "emptyForProfile": "Für dieses Profil gibt es noch keine Jobs.",
+    "emptyFiltered": "Keine Jobs entsprechen den aktuellen Filtern.",
+    "subnetUnknown": "Die Profile konnten nicht geladen werden, daher sind die Jobs dieses Subnetzes nicht bekannt.",
     "errors": {
-      "cancel": "Auftrag konnte nicht abgebrochen werden",
+      "cancelNamed": "Der Scan von „{{name}}“ konnte nicht abgebrochen werden",
       "fetch": "Ermittlungsjobs konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
@@ -127,6 +152,9 @@
       "subnet": "Subnetz"
     },
     "loading": "Erkennungsjobs werden geladen...",
+    "toasts": {
+      "cancelled": "Scan von „{{name}}“ abgebrochen"
+    },
     "status": {
       "scheduled": "Geplant",
       "running": "Wird ausgeführt",
@@ -137,7 +165,8 @@
     },
     "title": "Discovery-Jobs",
     "tryAgain": "Versuchen Sie es erneut",
-    "unknownProfile": "Unbekanntes Profil"
+    "unknownProfile": "Unbekanntes Profil",
+    "profileNameUnavailable": "Profilname nicht verfügbar"
   },
   "discoveryPage": {
     "actions": {
@@ -155,12 +184,13 @@
       "loadProfileDetails": "Profildetails konnten nicht geladen werden",
       "loadProfileDetailsHttp": "Profildetails konnten nicht geladen werden (HTTP {{status}})",
       "profileDeletedRefresh": "Dieses Profil wurde möglicherweise gelöscht. Bitte aktualisieren Sie die Seite.",
-      "profileDetailsUnavailable": "Profildetail-Endpunkt nicht verfügbar. SNMP Zugangsdaten können möglicherweise nicht geladen werden.",
       "runProfile": "Das Erkennungsprofil „{{name}}“ konnte nicht ausgeführt werden.",
       "saveProfile": "Profil konnte nicht gespeichert werden",
       "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
       "snmpAuthPassphrase": "SNMPv3-Authentifizierungspassphrase ist erforderlich.",
-      "snmpUsername": "SNMPv3-Benutzername ist erforderlich."
+      "snmpUsername": "SNMPv3-Benutzername ist erforderlich.",
+      "profileChanged": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Formular zeigt jetzt den gespeicherten Stand: Nehmen Sie Ihre Änderungen erneut vor.",
+      "profileChangedUnread": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Profil konnte nicht erneut gelesen werden: Schließen Sie dieses Formular und öffnen Sie es erneut."
     },
     "modal": {
       "closeAria": "Profileinstellungen modal schließen",
@@ -169,15 +199,16 @@
       "description": "Konfigurieren Sie den Netzwerkbereich, Scanmethoden und Planungseinstellungen.",
       "editTitle": "Discovery-Profil bearbeiten",
       "newTitle": "Neues Discovery-Profil",
+      "unsaved": {
+        "title": "Nicht gespeicherte Änderungen verwerfen?",
+        "message": "Die Änderungen am Discovery-Profil „{{name}}“ sind nicht gespeichert. Beim Schließen des Formulars werden sie verworfen.",
+        "messageNew": "Das neue Discovery-Profil ist nicht gespeichert. Beim Schließen des Formulars wird es verworfen.",
+        "discard": "Änderungen verwerfen",
+        "keep": "Weiter bearbeiten",
+        "leave": "Die Änderungen am Discovery-Profil sind nicht gespeichert. Seite verlassen?"
+      },
       "updateProfile": "Profil aktualisieren",
       "updating": "Aktualisierung..."
-    },
-    "relative": {
-      "daysAgo": "Vor {{count}}d",
-      "hoursAgo": "Vor {{count}}h",
-      "justNow": "gerade jetzt",
-      "minutesAgo": "Vor {{count}}m",
-      "monthsAgo": "Vor {{count}}Monaten"
     },
     "schedule": {
       "cron": "Cron-Zeitplan",
@@ -205,8 +236,8 @@
       "profileUpdated": "Erkennungsprofil „{{name}}“ aktualisiert",
       "profileDeleted": "Erkennungsprofil „{{name}}“ gelöscht",
       "profileMoved": "Profil nach {{site}} verschoben.",
-      "assetsMoved_one": "{{count}} Netzwerkgerät verschoben",
-      "assetsMoved_other": "{{count}} Netzwerkgeräte verschoben",
+      "assetsMoved_one": "{{count}} Netzwerk-Asset verschoben",
+      "assetsMoved_other": "{{count}} Netzwerk-Assets verschoben",
       "agentLinksRemoved_one": "{{count}} Agent-Verknüpfung entfernt",
       "agentLinksRemoved_other": "{{count}} Agent-Verknüpfungen entfernt",
       "monitorsReattached_one": "{{count}} Monitor wieder verbunden",
@@ -225,15 +256,15 @@
     },
     "siteJumpOffs": {
       "networkMap": "Netzwerkkarte",
-      "networkAssets": "Netzwerkgeräte"
+      "networkAssets": "Netzwerk-Assets"
     }
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Geänderte Geräte",
-      "alertOnDisappeared": "Verschwundene Geräte",
-      "alertOnNew": "Neue Geräte",
-      "description": "Alarmierung, wenn in diesem Subnetz neue oder geänderte Geräte erkannt werden.",
+      "alertOnChanged": "Geänderte Assets",
+      "alertOnDisappeared": "Verschwundene Assets",
+      "alertOnNew": "Neue Assets",
+      "description": "Alarmierung, wenn in diesem Subnetz neue oder geänderte Assets erkannt werden.",
       "enable": "Aktivieren Sie Netzwerkwarnungen",
       "title": "Netzwerkwarnung"
     },
@@ -242,7 +273,9 @@
       "hourly": "Stündlich",
       "interval": "Benutzerdefiniertes Intervall",
       "monthly": "Monatlich",
-      "weekly": "Wöchentlich"
+      "weekly": "Wöchentlich",
+      "manual": "Manuell (nur bei Start von Hand)",
+      "stored": "Beibehalten: {{schedule}}"
     },
     "days": {
       "monday": "Montag",
@@ -294,20 +327,27 @@
     },
     "schedule": {
       "description": "Legen Sie fest, wann Erkennungsjobs ausgeführt werden sollen.",
-      "title": "Zeitplan"
+      "title": "Zeitplan",
+      "manualHelp": "Dieses Profil hat keinen Zeitplan. Es scannt nur, wenn jemand es startet.",
+      "storedHelp": "Der gespeicherte Zeitplan ist {{schedule}}. Dieses Formular hat keine Felder dafür. Er bleibt unverändert, solange Sie kein anderes Intervall wählen."
     },
     "snmp": {
       "description": "Anmeldeinformationen, die für SNMP Discovery-Probes verwendet werden.",
-      "title": "SNMP Einstellungen"
+      "title": "SNMP Einstellungen",
+      "reentry": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Geben Sie die gespeicherten SNMP-Geheimnisse vor dem Speichern erneut ein oder entfernen Sie sie.",
+      "reentryElsewhere": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Daher müssen die gespeicherten SNMP-Geheimnisse erneut eingegeben werden. Für einige davon hat dieses Formular kein Feld: Ändern Sie die Subnetze oder den Standort zusammen mit den Geheimnissen über die API."
     },
     "subnetsHelp": "Geben Sie CIDR Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
     "validation": {
       "invalidCidr": "„{{value}}“: kein gültiger CIDR-Bereich oder keine gültige IP-Adresse",
       "nameRequired": "Geben Sie einen Profilnamen ein.",
+      "timeRequired": "Geben Sie eine Startzeit ein.",
       "octet": "„{{value}}“: Oktettwert überschreitet 255",
       "prefix": "„{{value}}“: Die Präfixlänge muss 0–32 betragen",
       "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich.",
-      "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf"
+      "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf",
+      "communityRequired": "Ohne Community erfassen diese Einstellungen keine SNMP-Daten. Geben Sie eine ein (viele Geräte verwenden „public“) oder schalten Sie die SNMP-Methode aus.",
+      "dayOfMonthRequired": "Geben Sie einen Tag von 1 bis 28 ein."
     },
     "actions": {
       "saveProfile": "Profil speichern"
@@ -319,17 +359,47 @@
       "portScan": "TCP Port-Scan"
     },
     "siteMove": {
-      "notice": "Dieses Profil scannt ab jetzt vom neuen Standort aus. Bereits erkannte Geräte bleiben am aktuellen Standort, sofern Sie sie nicht verschieben.",
-      "moveAssets_one": "Auch das {{count}} von diesem Profil erkannte Netzwerkgerät an den neuen Standort verschieben",
-      "moveAssets_other": "Auch die {{count}} von diesem Profil erkannten Netzwerkgeräte an den neuen Standort verschieben",
-      "moveAssetsUnknown": "Auch die von diesem Profil erkannten Netzwerkgeräte an den neuen Standort verschieben"
+      "notice": "Dieses Profil scannt ab jetzt vom neuen Standort aus. Bereits erkannte Netzwerk-Assets bleiben am aktuellen Standort, sofern Sie sie nicht verschieben.",
+      "moveAssets_one": "Auch das {{count}} von diesem Profil erkannte Netzwerk-Asset an den neuen Standort verschieben",
+      "moveAssets_other": "Auch die {{count}} von diesem Profil erkannten Netzwerk-Assets an den neuen Standort verschieben",
+      "moveAssetsUnknown": "Auch die von diesem Profil erkannten Netzwerk-Assets an den neuen Standort verschieben"
     },
     "scanAgentHelp": {
       "automatic": "Bevorzugt wird ein Online-Agent an diesem Standort mit einer Adresse in einem der Subnetze.",
       "pinned": "Scans laufen nur über diesen Agenten. Ist er offline, schlägt der Scan fehl, statt einen anderen Agenten zu verwenden.",
       "loadError": "Die Agenten dieses Standorts konnten nicht geladen werden. Die automatische Auswahl ist weiterhin verfügbar."
     },
-    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte."
+    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte.",
+    "secret": {
+      "stored": "Gespeichert",
+      "communitiesStored_one": "{{count}} gespeichert",
+      "communitiesStored_other": "{{count}} gespeichert",
+      "replace": "Ersetzen",
+      "remove": "Entfernen",
+      "keep": "Gespeichertes beibehalten",
+      "willBeRemoved": "Das Gespeicherte wird beim Speichern entfernt.",
+      "onePerLine": "Eine pro Zeile. Jeder Scan probiert sie in dieser Reihenfolge.",
+      "communitiesWithV3": "Der Scan versucht diese Communitys weiterhin nach der SNMPv3-Anmeldung. Entfernen Sie sie, wenn nur SNMPv3 verwendet werden soll.",
+      "empty": "Geben Sie einen neuen Wert ein oder wählen Sie „Gespeichertes beibehalten“.",
+      "keepAsWell": "Zusätzlich beibehalten"
+    },
+    "kept": {
+      "title": "Einstellungen, die dieses Formular nicht zeigt",
+      "help": "Dieses Profil hat auch diese Einstellungen. Sie bleiben beim Speichern unverändert.",
+      "paused": "Pausiert: Der Zeitplan wird nicht ausgeführt",
+      "description": "Beschreibung",
+      "methods": "Weitere Erkennungsmethoden: {{methods}}",
+      "excludeIps": "Ausgeschlossene Adressen: {{addresses}}",
+      "portRanges": "Portbereiche",
+      "network": "Auf ein gelerntes Netzwerk begrenzt",
+      "deepScan": "Tiefenscan",
+      "identifyOs": "Betriebssystemerkennung",
+      "resolveHostnames": "Hostnamenauflösung",
+      "timeout": "Zeitlimit für den Scan",
+      "concurrency": "Anzahl gleichzeitig gescannter Adressen",
+      "severalLogins": "Mehrere SNMP-Anmeldungen, die nacheinander probiert werden",
+      "loginFields": "Weitere Felder der SNMP-Anmeldung: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -339,6 +409,7 @@
       "runProfile": "Führen Sie {{name}} aus",
       "running": "Wird ausgeführt...",
       "runningProfile": "{{name}} wird ausgeführt",
+      "showAll": "Alle Profile anzeigen",
       "viewJobs": "Jobs ansehen"
     },
     "columns": {
@@ -351,10 +422,13 @@
     "configuredCount_one": "{{count}} Profil konfiguriert",
     "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
+    "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
     "lastRun": "Letzter Lauf {{time}}",
     "loading": "Erkennungsprofile werden geladen...",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
+    "onlyProfile": "Nur das Profil {{name}} wird angezeigt.",
+    "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
     "status": {
       "active": "Aktiv",
@@ -375,10 +449,10 @@
       "viewChanges": "Änderungen anzeigen"
     },
     "alertLabels": {
-      "changed": "Gerät geändert",
-      "disappeared": "Gerät ist verschwunden",
-      "newDevice": "Neues Gerät",
-      "rogue": "Schurkengerät"
+      "changed": "Asset geändert",
+      "disappeared": "Asset ist verschwunden",
+      "newDevice": "Neues Asset",
+      "rogue": "Nicht autorisiertes Asset"
     },
     "alertNames": {
       "changed": "geändert",
@@ -388,7 +462,7 @@
     },
     "alertsSummary": "Warnungen: {{alerts}}",
     "columns": {
-      "knownDevices": "Bekannte Geräte",
+      "knownDevices": "Bekannte Assets",
       "lastScan": "Letzter Scan",
       "schedule": "Zeitplan",
       "subnet": "Subnetz"
@@ -403,6 +477,7 @@
       "create": "Baseline konnte nicht erstellt werden",
       "delete": "Baseline konnte nicht gelöscht werden",
       "load": "Netzwerk-Baselines konnten nicht geladen werden",
+      "loadMore": "Die nächsten Baselines konnten nicht geladen werden",
       "run": "Der Basisscan konnte nicht ausgelöst werden",
       "save": "Baseline konnte nicht gespeichert werden",
       "update": "Die Baseline konnte nicht aktualisiert werden"
@@ -430,12 +505,14 @@
       "updated": "Grundeinstellungen aktualisiert."
     },
     "next": "Weiter: {{time}}",
+    "shownOf": "{{shown}} von {{total}} Baselines angezeigt",
+    "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
     "options": {
       "selectSite": "Standort auswählen"
     },
     "paused": "Angehalten",
     "scheduleBlocked": "Wiederkehrender Scan pausiert: erneute Genehmigung erforderlich",
-    "permissionManage": "Mutationsaktionen werden nach einem Fehler bei der Berechtigungsprüfung deaktiviert. Benötigt `devices:write`.",
+    "permissionManage": "Der Server hat die letzte Änderung abgelehnt. Das Erstellen, Bearbeiten, Ausführen und Löschen von Baselines ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -459,6 +536,7 @@
       "linking": "Verlinkung..."
     },
     "alreadyAcknowledged": "Dieses Ereignis wurde bereits bestätigt.",
+    "alertRaised": "Ein Alarm wurde ausgelöst",
     "currentState": "Aktueller Stand",
     "errors": {
       "acknowledge": "Ereignis konnte nicht bestätigt werden",
@@ -468,24 +546,39 @@
     "eventDetailsTitle": "Ereignisdetails",
     "fields": {
       "acknowledgedAt": "Bestätigt bei",
-      "alertId": "Alarm-ID",
+      "alert": "Alarm",
       "assetType": "Asset-Typ",
       "linkedDevice": "Verknüpftes Gerät",
       "subnet": "Subnetz"
     },
     "linkManagedDeviceTitle": "Verwaltetes Gerät verknüpfen",
     "noNotes": "Keine Notizen aufgezeichnet.",
+    "noStates": "Über dieses Asset wurde weder vor noch nach der Änderung etwas aufgezeichnet.",
     "notLinked": "Nicht verlinkt",
     "notesTitle": "Notizen",
     "options": {
       "selectDevice": "Gerät auswählen"
     },
-    "permissionAcknowledge": "Nach einem Fehler bei der Berechtigungsprüfung ausgeblendet. Benötigt `alerts:acknowledge`.",
-    "permissionLinkDevice": "Nach einem Fehler bei der Berechtigungsprüfung ausgeblendet. Benötigt `devices:write`.",
+    "openAlert": "Alarm öffnen",
     "placeholders": {
       "ackNotes": "Optionale Bestätigungsnotizen"
     },
     "previousState": "Vorheriger Zustand",
+    "stateColumns": {
+      "field": "Feld"
+    },
+    "stateFields": {
+      "approvalStatus": "Genehmigung",
+      "hostname": "Rechnername",
+      "ipAddress": "IP-Adresse",
+      "isOnline": "Vom Scan gesehen",
+      "lastSeen": "Zuletzt gesehen",
+      "macAddress": "MAC-Adresse",
+      "manufacturer": "Hersteller",
+      "openPorts": "Offene Ports"
+    },
+    "stateNotRecorded": "Nicht aufgezeichnet",
+    "statesTitle": "Was sich geändert hat",
     "status": {
       "acknowledged": "Anerkannt",
       "unacknowledged": "Unbestätigt"
@@ -495,12 +588,17 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Bestätigen",
+      "allBaselines": "Alle Änderungen anzeigen",
       "acknowledgeSelected": "Ausgewählte bestätigen",
       "acknowledging": "Anerkennung...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
-      "resetFilters": "Filter zurücksetzen"
+      "resetFilters": "Filter zurücksetzen",
+      "clearFilters": "Filter löschen",
+      "loadMore": "Mehr laden",
+      "loadingMore": "Weitere werden geladen...",
+      "showAcknowledged": "Auch bestätigte anzeigen"
     },
     "columns": {
       "detected": "Erkannt",
@@ -513,10 +611,11 @@
       "enableAlerting": "Aktivieren Sie die Benachrichtigung",
       "filtered": "Keine Änderungsereignisse entsprechen den ausgewählten Filtern.",
       "noEventsTitle": "Es wurden noch keine Änderungsereignisse erfasst.",
-      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Geräte aufzuzeichnen.",
+      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Assets aufzuzeichnen.",
       "noProfilesTitle": "Richten Sie ein Netzwerkerkennungsprofil ein, um mit der Verfolgung von Änderungen zu beginnen.",
       "profileAlertingDisabled": "Discovery-Scans auf „{{profile}}“ zeichnen Änderungen erst auf, wenn die Benachrichtigung für dieses Profil aktiviert ist.",
-      "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen."
+      "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen.",
+      "noneUnacknowledged": "Keine unbestätigten Änderungsereignisse."
     },
     "errors": {
       "acknowledgeEvent": "Ereignis konnte nicht bestätigt werden",
@@ -525,7 +624,8 @@
       "loadChanges": "Netzwerkänderungen konnten nicht geladen werden",
       "loadDevices": "Geräte konnten nicht geladen werden",
       "loadMetadata": "Netzwerkmetadaten konnten nicht geladen werden",
-      "loadProfileFilters": "Profilfilter konnten nicht geladen werden"
+      "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
+      "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
     "eventsLoaded": "{{count}} Ereignisse geladen",
     "fields": {
@@ -542,13 +642,15 @@
     },
     "noMac": "Keine MAC",
     "notLinked": "Nicht verlinkt",
+    "onlyBaseline": "Nur Änderungen der Baseline {{subnet}} werden angezeigt.",
+    "onlyOneBaseline": "Nur Änderungen einer einzelnen Baseline werden angezeigt.",
     "options": {
       "allProfiles": "Alle Profile",
       "allSites": "Alle Seiten",
       "allTypes": "Alle Arten"
     },
-    "permissionAcknowledge": "Bestätigen Sie, dass Aktionen nach einem Fehler bei der Berechtigungsprüfung deaktiviert wurden. Benötigt `alerts:acknowledge`.",
-    "permissionLink": "Geräteverknüpfung nach Fehler bei der Berechtigungsprüfung deaktiviert. Benötigt `devices:write`.",
+    "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
+    "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "placeholders": {
       "bulkNotes": "Optionale Massenbestätigungsnotizen"
     },
@@ -558,13 +660,15 @@
       "unacknowledged": "Unbestätigt"
     },
     "title": "Netzwerkänderungen",
-    "unknownHost": "Unbekannter Host"
+    "unknownHost": "Unbekannter Host",
+    "eventsLoadedOf": "{{shown}} von {{total}} Ereignissen geladen",
+    "eventsLoadedMore": "{{shown}} Ereignisse geladen, es gibt weitere"
   },
   "networkEvents": {
     "type": {
       "device_changed": "Geändert",
       "device_disappeared": "Verschwunden",
-      "new_device": "Neues Gerät",
+      "new_device": "Neues Asset",
       "rogue_device": "Schurke"
     }
   },
@@ -651,11 +755,11 @@
     "throughAgent": "Über Agent",
     "connect": "Verbinden",
     "allowSelfSigned": "Selbstsigniertes Zertifikat zulassen (üblich für Drucker, iLO/IPMI, Switches)",
-    "discoveredThisAsset": "hat dieses Gerät entdeckt",
+    "discoveredThisAsset": "hat dieses Asset entdeckt",
     "pickAgentHint": "Wählen Sie einen Agenten im selben Netzwerk wie {{ip}}.",
     "scheme": "Protokoll",
     "allowSelfSignedHint": "Überspringt die Zertifikatsprüfung nur für diese Sitzung.",
-    "throughAgentHelp": "Der Datenverkehr zu diesem Gerät wird über den ausgewählten Breeze-Agenten weitergeleitet, der sich im selben Netzwerk befinden muss."
+    "throughAgentHelp": "Der Datenverkehr zu diesem Asset wird über den ausgewählten Breeze-Agenten weitergeleitet, der sich im selben Netzwerk befinden muss."
   },
   "assetTypes": {
     "workstation": "Arbeitsplatz",

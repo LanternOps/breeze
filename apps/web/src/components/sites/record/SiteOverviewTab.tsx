@@ -1,7 +1,8 @@
 import { siteDeviceTickets } from '@/lib/siteLinks';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Activity, FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, FileText, History, ListChecks, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RecordFacts } from '@/components/shared/record';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
@@ -17,6 +18,9 @@ import { networkBaselines, siteNetworkMonitoring, sitePrinters } from '@/lib/sit
 import { siteAlerts } from '@/lib/siteLinks';
 import { Bell } from 'lucide-react';
 import { useOrgStore } from '@/stores/orgStore';
+import { useSwitchToOrgFirst } from '@/components/organizations/record/useSwitchToOrgFirst';
+import { orgCustomFields } from '@/lib/orgLinks';
+import { useSiteNumbers, type SiteNumberId } from './useSiteNumbers';
 import type { SiteRecordSite } from './SiteDevicesTab';
 import { Package } from 'lucide-react';
 import { siteSoftware } from '@/lib/siteLinks';
@@ -27,22 +31,11 @@ import type { SiteSummary } from '@breeze/shared';
 /** `loading` and `idle` draw no count; `failed` draws Could not load with Retry on every count. */
 type SummaryState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; summary: SiteSummary };
 
-function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd data-testid={testId} className="mt-1 text-sm">
-        {children}
-      </dd>
-    </div>
-  );
-}
-
 /**
  * The site record's landing tab: the site's facts, read-only (Details owns the
  * editor), and the jump-off strip: the Devices and Policies tabs, the
- * organization's tickets, and (#14519) the site's network map, network assets
- * and network changes in Discovery.
+ * organization's tickets and custom fields, and (#14519) the site's network map,
+ * network assets and network changes in Discovery.
  */
 export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   const { t } = useTranslation(['settings', 'discovery']);
@@ -60,10 +53,13 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
     postalCode: site.address?.postalCode,
     country: site.address?.country,
   });
-  const contact = [site.contact?.name, site.contact?.email, site.contact?.phone].filter(
-    (v): v is string => typeof v === 'string' && v.trim() !== '',
+  const [contactName, contactEmail, contactPhone] = [site.contact?.name, site.contact?.email, site.contact?.phone].map((v) =>
+    typeof v === 'string' ? v.trim() : '',
   );
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
+
+  const { numbers, failed, retry } = useSiteNumbers(site, { tickets: can('tickets', 'read'), devices: can('devices', 'read') });
+  const switchToOrgFirst = useSwitchToOrgFirst(site.orgId, orgName);
 
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: 'loading' });
   // Only the newest read may set state: a Retry or a site change can overlap an earlier one.
@@ -88,7 +84,12 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   }, [loadSummary]);
 
   const entries = useMemo<JumpOff[]>(() => {
-    // One read feeds every count. A section absent from a 200 means no permission: no count.
+    // The lists the summary knows nothing of, each with its own read and its own Retry.
+    const numberOf = (id: SiteNumberId, zeroLabel: string): Partial<JumpOff> => {
+      if (failed[id]) return { countFailed: true, onRetry: () => retry(id) };
+      return numbers[id] === undefined ? {} : { count: numbers[id], zeroLabel };
+    };
+    // One read feeds every other count. A section absent from a 200 means no permission: no count.
     // A failed read fails every count, each with its own Retry; the link stays.
     const countOf = (pick: (s: SiteSummary) => number | undefined, zeroLabel: string): Partial<JumpOff> => {
       if (summaryState.status === 'failed') return { countFailed: true, onRetry: () => void loadSummary() };
@@ -131,12 +132,13 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         ...countOf((x) => x.policies?.assignedHere, t('siteRecord.overview.noPolicies')),
       },
       {
-        // Tickets on the site's devices (#14528); device-less tickets are not in it.
+        // Open tickets on the site's devices (#14528); device-less tickets are not in it.
         id: 'siteDeviceTickets',
-        label: t('tickets:ticketsPage.siteDevicesTitle'),
+        label: t('siteRecord.overview.openDeviceTickets'),
         href: siteDeviceTickets(site.id),
         icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'tickets', action: 'read' },
+        ...numberOf('siteDeviceTickets', t('siteRecord.overview.noOpenTickets')),
       },
       {
         id: 'tickets',
@@ -173,12 +175,13 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         ...countOf((x) => x.discoveredAssets?.total, t('siteRecord.overview.noNetworkAssets')),
       },
       {
-        // The Network page. No count: the summary read has none for it.
+        // The Network page.
         id: 'networkMonitoring',
         label: t('common:nav.networkMonitor'),
         href: siteNetworkMonitoring(site.id),
         icon: <Activity className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...numberOf('networkMonitoring', t('siteRecord.overview.noMonitoredAssets')),
       },
       {
         id: 'printers',
@@ -186,6 +189,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: sitePrinters(site.id),
         icon: <Printer className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...numberOf('printers', t('siteRecord.overview.noPrinters')),
       },
       {
         id: 'networkBaselines',
@@ -193,13 +197,16 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         href: networkBaselines(site.id),
         icon: <ScanSearch className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...numberOf('networkBaselines', t('siteRecord.overview.noBaselines')),
       },
       {
         id: 'networkChanges',
-        label: t('discovery:discoveryPage.tabs.changes'),
+        // The Changes panel opens on the unacknowledged ones.
+        label: t('siteRecord.overview.unacknowledgedChanges'),
         href: networkChanges(site.id),
         icon: <History className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
+        ...numberOf('networkChanges', t('siteRecord.overview.noUnacknowledgedChanges')),
       },
       {
         id: 'software',
@@ -208,34 +215,57 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         icon: <Package className="h-4 w-4" aria-hidden="true" />,
         // The software inventory router's read gate (requireSoftwareInventoryRead).
         permission: { resource: 'devices', action: 'read' },
+        ...numberOf('software', t('siteRecord.overview.noSoftware')),
+      },
+      {
+        // A site has no fields of its own. The page lists every field in reach; its import works on the header's organization.
+        id: 'customFields',
+        label: t('common:nav.customFields'),
+        href: orgCustomFields(site.orgId),
+        icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
       },
     ];
-  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary]);
+  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary, numbers, failed, retry, switchToOrgFirst]);
 
   return (
     <div className="space-y-6">
       <RecordJumpOffs entries={entries} couldNotLoadLabel={t('siteRecord.overview.couldNotLoad')} />
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('siteRecord.overview.factsTitle')}</h2>
-        <dl data-testid="site-overview-facts" className="mt-4 grid gap-4 md:grid-cols-3">
-          <Fact label={t('siteDetailPage.address.title')} testId="site-overview-address">
-            {address || notSet}
-          </Fact>
-          <Fact label={t('siteForm.fields.timezone')} testId="site-overview-timezone">
-            {site.timezone || notSet}
-          </Fact>
-          <Fact label={t('siteForm.primaryContact')} testId="site-overview-contact">
-            {contact.length > 0 ? (
-              <span className="flex flex-col">
-                {contact.map((line) => (
-                  <span key={line}>{line}</span>
-                ))}
-              </span>
-            ) : (
-              notSet
-            )}
-          </Fact>
-        </dl>
+        <div className="mt-4">
+          <RecordFacts
+            testId="site-overview-facts"
+            facts={[
+              { id: 'address', label: t('siteDetailPage.address.title'), value: address || notSet, testId: 'site-overview-address' },
+              { id: 'timezone', label: t('siteForm.fields.timezone'), value: site.timezone || notSet, testId: 'site-overview-timezone' },
+              {
+                id: 'contact',
+                label: t('siteForm.primaryContact'),
+                testId: 'site-overview-contact',
+                value:
+                  contactName || contactEmail || contactPhone ? (
+                    <span className="flex flex-col">
+                      {contactName && <span>{contactName}</span>}
+                      {contactEmail && (
+                        <span>
+                          <a href={`mailto:${contactEmail}`} className="text-primary hover:underline">{contactEmail}</a>
+                        </span>
+                      )}
+                      {contactPhone && (
+                        <span>
+                          <a href={`tel:${contactPhone}`} className="text-primary hover:underline">{contactPhone}</a>
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    notSet
+                  ),
+              },
+            ]}
+          />
+        </div>
       </section>
     </div>
   );

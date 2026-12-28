@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `apps/api/src/routes/security/compliance.ts:69-81`, drawn at `components/security/TrendsPage.tsx:205-248`, verified in code.
 - Cost: A. Size: S.
-- Fix: an empty state when there are no points. Filed: . Fixed: .
+- Fix: an empty state when there are no points. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. The page does not say whose trend it is, and cannot compare organizations.

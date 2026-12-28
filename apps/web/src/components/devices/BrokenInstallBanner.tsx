@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
-import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { listBrokenInstalls, type BrokenInstall } from '@/lib/api/brokenInstalls';
+import { usePermissions } from '@/lib/permissions';
 import {
-  dismissBrokenInstall,
-  listBrokenInstalls,
-  recheckBrokenInstall,
-  repairBrokenInstall,
-  type BrokenInstall,
-} from '@/lib/api/brokenInstalls';
-
-type ActionKey = 'reinstall' | 'latest' | 'recheck' | 'dismiss';
+  BROKEN_INSTALL_PERMISSION,
+  brokenInstallDoneMessage,
+  brokenInstallName,
+  canReinstall,
+  isQueuedAction,
+  runBrokenInstallAction,
+  type BrokenInstallAction,
+} from './brokenInstallActions';
 
 /**
  * One banner per open broken install on the device's Patches tab (#14129): an
@@ -23,12 +24,15 @@ type ActionKey = 'reinstall' | 'latest' | 'recheck' | 'dismiss';
  */
 export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation('patches');
+  const { can, permissions } = usePermissions();
+  // UX only; repair, re-check and dismiss re-check it. An unknown list is left to them.
+  const canAct = permissions === undefined || can(BROKEN_INSTALL_PERMISSION.resource, BROKEN_INSTALL_PERMISSION.action);
   const [records, setRecords] = useState<BrokenInstall[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   // The record with a request in flight, and which button sent it: the server
   // de-duplicates nothing, so every button of that record is disabled meanwhile.
-  const [busy, setBusy] = useState<{ id: string; action: ActionKey } | null>(null);
-  // Records with a repair or re-check already queued: the record stays open until the agent reports, and a
+  const [busy, setBusy] = useState<{ id: string; action: BrokenInstallAction } | null>(null);
+  // Records with a repair or re-check already queued, or sent without an answer: the record stays open until the agent reports, and a
   // second click would queue a second command. Dismiss stays available.
   const [queued, setQueued] = useState<ReadonlySet<string>>(new Set());
   const [confirmDismiss, setConfirmDismiss] = useState<BrokenInstall | null>(null);
@@ -59,38 +63,19 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     };
   }, [load]);
 
-  const friendly = (code: string): string | undefined => {
-    switch (code) {
-      case 'agent_too_old': return t('brokenInstall.errors.agentTooOld');
-      case 'MFA_REQUIRED': return t('brokenInstall.errors.mfaRequired');
-      case 'not_open': return t('brokenInstall.errors.notOpen');
-      case 'previous_version_unknown': return t('brokenInstall.errors.previousVersionUnknown');
-      default: return undefined;
-    }
-  };
-
-  const run = async (
-    record: BrokenInstall,
-    action: ActionKey,
-    request: () => Promise<Response>,
-    successMessage: string,
-  ) => {
+  const run = async (record: BrokenInstall, action: BrokenInstallAction) => {
     if (busy) return;
     setBusy({ id: record.id, action });
     try {
-      await runAction({
-        request,
-        errorFallback: t('brokenInstall.errors.failed'),
-        successMessage,
-        friendly,
-      });
-      if (action !== 'dismiss') setQueued((prev) => new Set(prev).add(record.id));
-      await load();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('brokenInstall.errors.failed') });
+      const outcome = await runBrokenInstallAction(deviceId, record, action, t);
+      if (outcome.kind === 'signedOut') return;
+      if (outcome.kind === 'done') showToast({ type: 'success', message: brokenInstallDoneMessage(action, t) });
+      else if (outcome.kind === 'unknown') showToast({ type: 'warning', message: t('brokenInstall.errors.unknown') });
+      else if (!outcome.shown) showToast({ type: 'error', message: outcome.reason });
+      // What may have been queued is not offered again either.
+      if (outcome.kind !== 'failed' && isQueuedAction(action)) setQueued((prev) => new Set(prev).add(record.id));
       // The record may have closed meanwhile (409 not_open, 404): show what is current.
-      if (err instanceof ActionError && (err.status === 409 || err.status === 404)) await load();
+      if (outcome.kind !== 'failed' || outcome.status === 409 || outcome.status === 404) await load();
     } finally {
       if (mounted.current) setBusy(null);
     }
@@ -109,8 +94,10 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     <>
       <div className="space-y-3" data-testid="broken-install-banners">
         {records.map((record) => {
-          const name = record.packageId;
-          // Any request in flight disables every button: the server de-duplicates nothing.
+          // The app's name when the record has one (#14618); the winget id then shows beneath it.
+          const displayName = record.displayName?.trim() || null;
+          const name = brokenInstallName(record);
+          // Any request in flight disables every button: nothing is sent twice from here.
           const rowBusy = busy !== null;
           const actionsDisabled = rowBusy || queued.has(record.id);
           const btn =
@@ -125,26 +112,30 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-medium">
+                  <p className="break-words text-sm font-medium">
                     {record.fromVersion
                       ? t('brokenInstall.title', { name, failedVersion: record.failedVersion ?? '?', fromVersion: record.fromVersion })
                       : t('brokenInstall.titleNoPrevious', { name, failedVersion: record.failedVersion ?? '?' })}
                   </p>
+                  {displayName && (
+                    <p className="font-mono text-xs text-muted-foreground" data-testid={`broken-install-package-${record.id}`}>
+                      {record.packageId}
+                    </p>
+                  )}
                   {record.restoreResult === 'failed' && record.fromVersion && (
                     <p className="text-sm text-muted-foreground">
                       {t('brokenInstall.restoreFailed', { fromVersion: record.fromVersion })}
                     </p>
                   )}
+                  {canAct && (
                   <div className="flex flex-wrap gap-2 pt-2">
-                    {record.fromVersion && (
+                    {canReinstall(record) && (
                       <button
                         type="button"
                         className={btn}
                         disabled={actionsDisabled}
                         data-testid={`broken-install-reinstall-${record.id}`}
-                        onClick={() =>
-                          void run(record, 'reinstall', () => repairBrokenInstall(deviceId, record.id, 'previous'), t('brokenInstall.toasts.repairQueued'))
-                        }
+                        onClick={() => void run(record, 'reinstall')}
                       >
                         {t('brokenInstall.actions.reinstall', { fromVersion: record.fromVersion })}
                       </button>
@@ -154,9 +145,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       className={btn}
                       disabled={actionsDisabled}
                       data-testid={`broken-install-latest-${record.id}`}
-                      onClick={() =>
-                        void run(record, 'latest', () => repairBrokenInstall(deviceId, record.id, 'latest'), t('brokenInstall.toasts.latestQueued'))
-                      }
+                      onClick={() => void run(record, 'latest')}
                     >
                       {t('brokenInstall.actions.latest')}
                     </button>
@@ -165,9 +154,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       className={btn}
                       disabled={actionsDisabled}
                       data-testid={`broken-install-recheck-${record.id}`}
-                      onClick={() =>
-                        void run(record, 'recheck', () => recheckBrokenInstall(deviceId, record.id), t('brokenInstall.toasts.recheckQueued'))
-                      }
+                      onClick={() => void run(record, 'recheck')}
                     >
                       {t('brokenInstall.actions.recheck')}
                     </button>
@@ -181,6 +168,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       {t('brokenInstall.actions.dismiss')}
                     </button>
                   </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -198,7 +186,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
         onConfirm={() => {
           const record = confirmDismiss;
           setConfirmDismiss(null);
-          if (record) void run(record, 'dismiss', () => dismissBrokenInstall(deviceId, record.id), t('brokenInstall.toasts.dismissed'));
+          if (record) void run(record, 'dismiss');
         }}
         title={t('brokenInstall.dismissConfirm.title')}
         message={t('brokenInstall.dismissConfirm.message')}

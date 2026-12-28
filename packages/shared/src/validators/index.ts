@@ -49,6 +49,7 @@ export * from './safeRelativePath';
 export * from './authenticator';
 export * from './mfaRecoveryCode';
 export * from './catalog';
+export * from './listQuery';
 export * from './invoices';
 export * from './contracts';
 export * from './relatedContracts';

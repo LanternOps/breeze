@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Loader2, Plus } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import { UnsavedFormsContext, useUnsavedForms } from "../../settings/unsavedForms";
 import SecurityPageHeader from "../SecurityPageHeader";
 import RuleSetList from "./RuleSetList";
 import RuleSetEditor, { type EditorTab } from "./RuleSetEditor";
@@ -64,11 +66,18 @@ export default function DetectionRulesPage() {
 
   const select = useCallback(
     (next: Selection) => {
+      // The view first: a form that was just saved is gone before the address change is checked for unsaved ones.
+      flushSync(() => setSelection(next));
       window.location.hash = detectionRulesHash(next);
-      setSelection(next);
     },
     [setSelection],
   );
+
+  // A rule, a list of indicators or a new set asks before another view drops it.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: detectionRulesHash(selection),
+    viewOf: (hash) => detectionRulesHash(parseDetectionRulesHash(hash) ?? null),
+  });
 
   const header = (
     <SecurityPageHeader title={t("detectionRules.title")} subtitle={t("detectionRules.subtitle")} />
@@ -85,12 +94,13 @@ export default function DetectionRulesPage() {
 
   if (selection) {
     return (
+      <UnsavedFormsContext.Provider value={register}>
       <div className="space-y-6">
         {header}
         <button
           type="button"
           data-testid="rule-set-back"
-          onClick={() => select(null)}
+          onClick={() => leaveView(() => select(null))}
           className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -100,7 +110,10 @@ export default function DetectionRulesPage() {
           key={selection.setId}
           setId={selection.setId}
           tab={selection.tab}
-          onTabChange={(tab) => select({ setId: selection.setId, tab })}
+          onTabChange={(tab) => {
+            if (tab !== selection.tab) leaveView(() => select({ setId: selection.setId, tab }));
+          }}
+          onImported={() => select({ setId: selection.setId, tab: "rules" })}
           onChanged={() => void load()}
           onDeleted={() => {
             select(null);
@@ -108,10 +121,13 @@ export default function DetectionRulesPage() {
           }}
         />
       </div>
+      {leaveViewDialog}
+      </UnsavedFormsContext.Provider>
     );
   }
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       {header}
       <div className="flex items-center justify-between gap-3">
@@ -141,7 +157,7 @@ export default function DetectionRulesPage() {
       {errorKind === "other" ? (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
         >
           <span>{error ?? t("detectionRules.loadFailed")}</span>
           <button
@@ -158,8 +174,10 @@ export default function DetectionRulesPage() {
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <RuleSetList sets={sets} onSelect={(id) => select({ setId: id, tab: "rules" })} />
+        <RuleSetList sets={sets} onSelect={(id) => leaveView(() => select({ setId: id, tab: "rules" }))} />
       )}
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

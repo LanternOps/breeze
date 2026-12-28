@@ -4,9 +4,13 @@ import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2, Upload, X
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
+import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
+import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
 import {
   filesToBundle,
@@ -66,6 +70,21 @@ function writtenEntries(result: ImportResult): ImportResultEntry[] {
 
 export type ExportableScript = { id: string; name: string; language?: string; category?: string };
 
+/** Every script that can be exported. A page that fails fails the read: a part is never offered as the whole. */
+async function loadExportableScripts(): Promise<{ scripts: ExportableScript[]; complete: boolean }> {
+  let truncated = false;
+  try {
+    const { data, total } = await fetchAllScripts<ExportableScript>({ onTruncated: () => { truncated = true; } });
+    if (data.length === 0 && total === undefined) throw new Error('The scripts came without a list');
+    return {
+      scripts: data.map(({ id, name, language }) => ({ id, name, language })),
+      complete: !truncated && (total === undefined || data.length >= total),
+    };
+  } catch (err) {
+    throw err instanceof Response ? loadErrorFromStatus(err.status, await err.json().catch(() => null)) : err;
+  }
+}
+
 export function ScriptBundleExportModal({
   isOpen,
   onClose
@@ -76,39 +95,8 @@ export function ScriptBundleExportModal({
   const { t } = useTranslation('scripts');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
-  const [scripts, setScripts] = useState<ExportableScript[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-
-  // The Scripts page keeps only the first page of GET /scripts (default limit
-  // 50) — fetch the full library here so every script is offered for export.
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    (async () => {
-      setLoadingList(true);
-      try {
-        const all: ExportableScript[] = [];
-        // API caps limit at 100/page; walk pages (bounded) until exhausted.
-        for (let page = 1; page <= 10; page++) {
-          const response = await fetchWithAuth(`/scripts?limit=100&page=${page}`);
-          if (!response.ok) break;
-          const data = await response.json();
-          const rows = asList(data, 'scripts') as ExportableScript[];
-          all.push(...rows.map(s => ({ id: s.id, name: s.name, language: s.language })));
-          const total = (data as { pagination?: { total?: number } })?.pagination?.total;
-          if (rows.length === 0 || (typeof total === 'number' && all.length >= total)) break;
-        }
-        if (!cancelled) setScripts(all);
-      } catch {
-        // List failure leaves an empty modal; the empty-state copy covers it.
-      } finally {
-        if (!cancelled) setLoadingList(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
+  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts);
+  const scripts = list.data?.scripts ?? [];
 
   if (!isOpen) return null;
 
@@ -146,16 +134,16 @@ export function ScriptBundleExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="flex w-full max-w-lg max-h-[80vh] flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
+    <Dialog open onClose={onClose} title={t('bundle.exportTitle')} labelledBy="bundle-export-title" maxWidth="lg" className="flex max-h-[80vh] flex-col overflow-hidden">
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('bundle.exportTitle')}</h2>
+            <h2 id="bundle-export-title" className="text-lg font-semibold">{t('bundle.exportTitle')}</h2>
             <p className="text-sm text-muted-foreground">{t('bundle.exportDescription')}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t('common:actions.close')}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             data-testid="bundle-export-close"
           >
@@ -163,50 +151,65 @@ export function ScriptBundleExportModal({
           </button>
         </div>
 
-        <div className="border-b px-6 py-2">
-          <button
-            type="button"
-            className="text-sm text-primary hover:underline"
-            onClick={() =>
-              setSelected(prev =>
-                prev.size === scripts.length ? new Set() : new Set(scripts.map(s => s.id))
-              )
-            }
-            data-testid="bundle-export-select-all"
-          >
-            {selected.size === scripts.length ? t('bundle.clearSelection') : t('bundle.selectAll')}
-          </button>
-        </div>
+        {scripts.length > 0 && (
+          <div className="border-b px-6 py-2">
+            <button
+              type="button"
+              className="text-sm text-primary hover:underline"
+              onClick={() =>
+                setSelected(prev =>
+                  prev.size === scripts.length ? new Set() : new Set(scripts.map(s => s.id))
+                )
+              }
+              data-testid="bundle-export-select-all"
+            >
+              {selected.size === scripts.length ? t('bundle.clearSelection') : t('bundle.selectAll')}
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4">
-          {loadingList ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : scripts.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              {t('bundle.exportEmpty')}
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {scripts.map(script => (
-                <li key={script.id}>
-                  <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(script.id)}
-                      onChange={() => toggle(script.id)}
-                      data-testid={`bundle-export-check-${script.id}`}
-                    />
-                    <span className="flex-1 truncate">{script.name}</span>
-                    {script.language && (
-                      <span className="text-xs text-muted-foreground">{script.language}</span>
-                    )}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ReadRegion
+            read={list}
+            label={t('bundle.exportTitle')}
+            errorTitle={t('bundle.loadFailed')}
+            layout="block"
+            testId="bundle-export"
+          >
+            {({ complete }) => (
+              scripts.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  {t('bundle.exportEmpty')}
+                </p>
+              ) : (
+                <>
+                  {!complete && (
+                    <p role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink" data-testid="bundle-export-incomplete">
+                      {t('bundle.incomplete', { shown: formatNumber(scripts.length) })}
+                    </p>
+                  )}
+                  <ul className="space-y-1">
+                    {scripts.map(script => (
+                      <li key={script.id}>
+                        <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(script.id)}
+                            onChange={() => toggle(script.id)}
+                            data-testid={`bundle-export-check-${script.id}`}
+                          />
+                          <span className="flex-1 truncate">{script.name}</span>
+                          {script.language && (
+                            <span className="text-xs text-muted-foreground">{script.language}</span>
+                          )}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )
+            )}
+          </ReadRegion>
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
@@ -225,7 +228,7 @@ export function ScriptBundleExportModal({
           <button
             type="button"
             onClick={handleExport}
-            disabled={selected.size === 0 || overLimit || exporting}
+            disabled={list.data === null || selected.size === 0 || overLimit || exporting}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="bundle-export-submit"
           >
@@ -233,8 +236,7 @@ export function ScriptBundleExportModal({
             {t('bundle.exportSelected', { count: selected.size })}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -245,11 +247,14 @@ export function ScriptBundleExportModal({
 export function ScriptBundleImportModal({
   isOpen,
   onClose,
-  onImported
+  onImported,
+  onBusyChange
 }: {
   isOpen: boolean;
   onClose: () => void;
   onImported: () => void;
+  /** Whether a request runs: the result is only in this dialog, so it must not be closed then. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('scripts');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -262,17 +267,24 @@ export function ScriptBundleImportModal({
   const [tagLegacy, setTagLegacy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
 
   // Same UX gate as ScriptForm (#3262): the option is only meaningful for
   // partner-scope callers (the route rejects every other scope), and within
   // partner scope only for users with the partner-wide capability (absent =
   // capable; the server enforces regardless).
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const showPartnerWide = jwtScope === 'partner' && !!jwtPartnerId && canManagePartnerWide;
+  const jwt = useJwtClaims();
+  const showPartnerWide = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId && canManagePartnerWide;
   const currentOrgId = useOrgStore(s => s.currentOrgId);
 
   if (!isOpen) return null;
+
+  const wrote = result !== null && writtenEntries(result).length > 0;
+  const clean = wrote && result.errors.length === 0;
 
   const reset = () => {
     setBundle(null);
@@ -285,6 +297,7 @@ export function ScriptBundleImportModal({
   };
 
   const handleClose = () => {
+    if (busy) return;
     reset();
     onClose();
   };
@@ -342,6 +355,14 @@ export function ScriptBundleImportModal({
     if (bundle) await runPreview(bundle, checked);
   };
 
+  const summary = (res: ImportResult) => t('bundle.resultSummary', {
+    imported: res.imported,
+    renamed: res.renamed,
+    versioned: res.versioned,
+    skipped: res.skipped,
+    failed: res.errors.length
+  });
+
   const handleImport = async () => {
     if (!bundle) return;
     setBusy(true);
@@ -358,14 +379,8 @@ export function ScriptBundleImportModal({
             })
           }),
         errorFallback: t('bundle.importFailed'),
-        successMessage: res =>
-          t('bundle.resultSummary', {
-            imported: res.imported,
-            renamed: res.renamed,
-            versioned: res.versioned,
-            skipped: res.skipped,
-            failed: res.errors.length
-          })
+        // Only an import that wrote something, and all of it, is a success.
+        successMessage: res => (res.errors.length === 0 && writtenEntries(res).length > 0 ? summary(res) : '')
       });
       setResult(data);
       onImported();
@@ -379,12 +394,20 @@ export function ScriptBundleImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="flex w-full max-w-2xl max-h-[85vh] flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
+    <Dialog
+      open
+      // Not while a request runs, and not by a press beside it while files are chosen.
+      onClose={handleClose}
+      dismissOnBackdrop={!bundle || result !== null}
+      title={t('bundle.importTitle')}
+      labelledBy="bundle-import-title"
+      maxWidth="2xl"
+      className="flex max-h-[85vh] flex-col overflow-hidden"
+    >
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">
-              {result ? t('bundle.importDoneTitle') : t('bundle.importTitle')}
+            <h2 id="bundle-import-title" className="text-lg font-semibold">
+              {result ? (wrote ? t('bundle.importDoneTitle') : t('bundle.importDoneNothing')) : t('bundle.importTitle')}
             </h2>
             {!result && (
               <p className="text-sm text-muted-foreground">{t('bundle.importDescription')}</p>
@@ -393,7 +416,9 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            disabled={busy}
+            aria-label={t('common:actions.close')}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
             data-testid="bundle-import-close"
           >
             <X className="h-5 w-5" />
@@ -430,7 +455,6 @@ export function ScriptBundleImportModal({
                 type="file"
                 multiple
                 className="hidden"
-                // @ts-expect-error non-standard but universally supported attribute
                 webkitdirectory=""
                 onChange={e => {
                   void handleFiles(e.target.files);
@@ -569,23 +593,26 @@ export function ScriptBundleImportModal({
 
           {result && (
             <div className="space-y-4" data-testid="bundle-import-result">
-              <div className="flex items-start gap-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div
+                data-testid="bundle-import-outcome"
+                data-outcome={clean ? 'success' : 'warning'}
+                className={cn(
+                  'flex items-start gap-3 rounded-md border px-4 py-3',
+                  clean ? 'border-success/40 bg-success/10' : 'border-warning/40 bg-warning/10'
+                )}
+              >
+                {clean
+                  ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success-ink" />
+                  : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning-ink" />}
                 <div>
                   <p className="text-sm font-medium">
-                    {writtenEntries(result).length > 0
+                    {clean
                       ? t('bundle.importDoneTitle')
-                      : t('bundle.importDoneNothing')}
+                      : wrote
+                        ? t('bundle.importDonePartly')
+                        : result.errors.length > 0 ? t('bundle.importDoneFailed') : t('bundle.importDoneSkipped')}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {t('bundle.resultSummary', {
-                      imported: result.imported,
-                      renamed: result.renamed,
-                      versioned: result.versioned,
-                      skipped: result.skipped,
-                      failed: result.errors.length
-                    })}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{summary(result)}</p>
                 </div>
               </div>
               {writtenEntries(result).length > 0 && (
@@ -636,7 +663,8 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            disabled={busy}
+            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {result ? t('common:actions.done') : t('common:actions.cancel')}
           </button>
@@ -668,7 +696,6 @@ export function ScriptBundleImportModal({
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

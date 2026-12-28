@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState } from 'react';
 import { Layers, Plus, Pencil, Trash2, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -12,8 +12,10 @@ import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { showToast } from '../shared/Toast';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { rowsIn } from '../security/readListBody';
+import { ReadRegion, readBody, useRead } from '../shared/states';
 
 type Policy = {
   id: string;
@@ -65,16 +67,16 @@ const defaultForm: FormState = {
 export default function PoliciesTab() {
   const { t } = useTranslation('security');
   const { dataTypeLabel } = useSensitiveDataLabels();
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [policies, setPolicies] = useState<Policy[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Why the last change was refused; a failed read is said in the list's place.
   const [error, setError] = useState<string>();
-  const [forbidden, setForbidden] = useState(false);
 
   // Edit/Create state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
   const [showForm, setShowForm] = useState(false);
+  // The form as it was opened.
+  const opened = useRef(defaultForm);
+  useUnsavedForm(showForm && JSON.stringify(form) !== JSON.stringify(opened.current));
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -86,45 +88,16 @@ export default function PoliciesTab() {
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const [ownerScope, setOwnerScope] = useState<'organization' | 'partner'>('organization');
 
-  const fetchPolicies = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-      const res = await fetchWithAuth('/sensitive-data/policies');
-      if (res.status === 403) {
-        setPolicies([]);
-        setForbidden(true);
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(
-          stableT('sensitiveDataPoliciesTab.errors.fetchPolicies', {
-            defaultValue: 'Failed to fetch policies',
-          }),
-        );
-      }
-      const json = await res.json();
-      setPolicies(json.data ?? []);
-    } catch (err) {
-      setPolicies([]);
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT('sensitiveDataPoliciesTab.errors.generic', { defaultValue: 'An error occurred' }),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [stableT]);
-
-  useEffect(() => {
-    fetchPolicies();
-  }, [fetchPolicies]);
+  const read = useRead(
+    '/sensitive-data/policies',
+    async (url, signal) => rowsIn((await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
+    { keepOnFailure: (rows) => rows.length > 0 },
+  );
 
   const openCreate = () => {
     setEditingId(null);
     setForm(defaultForm);
+    opened.current = defaultForm;
     setOwnerScope(defaultOwnerScope);
     setShowForm(true);
   };
@@ -133,7 +106,7 @@ export default function PoliciesTab() {
     const classes = Array.isArray(policy.detectionClasses) ? policy.detectionClasses as string[] : ['credential'];
     const schedule = policy.schedule as Record<string, unknown> | null;
     setEditingId(policy.id);
-    setForm({
+    const stored: FormState = {
       name: policy.name,
       detectionClasses: classes,
       isActive: policy.isActive,
@@ -145,7 +118,9 @@ export default function PoliciesTab() {
       scheduleDeviceIds: Array.isArray(schedule?.deviceIds)
         ? (schedule.deviceIds as unknown[]).filter((v): v is string => typeof v === 'string')
         : undefined,
-    });
+    };
+    setForm(stored);
+    opened.current = stored;
     setShowForm(true);
   };
 
@@ -202,7 +177,8 @@ export default function PoliciesTab() {
       });
 
       setShowForm(false);
-      await fetchPolicies();
+      setError(undefined);
+      read.reload();
       showToast({
         message: editingId
           ? t('sensitiveDataPoliciesTab.toasts.policyUpdated', { defaultValue: 'Policy updated' })
@@ -234,7 +210,8 @@ export default function PoliciesTab() {
       });
       const deletedName = deleteTarget.name;
       setDeleteTarget(null);
-      await fetchPolicies();
+      setError(undefined);
+      read.reload();
       showToast({
         message: t('sensitiveDataPoliciesTab.toasts.policyDeleted', {
           defaultValue: 'Policy "{{name}}" deleted',
@@ -261,15 +238,17 @@ export default function PoliciesTab() {
             body: JSON.stringify({ isActive: !policy.isActive }),
           }),
         errorFallback: fallback,
+        successMessage: t(/* i18n-dynamic */ `sensitiveDataPoliciesTab.toasts.${policy.isActive ? 'policyOff' : 'policyOn'}`, { name: policy.name }),
         onUnauthorized: handleSessionExpired,
       });
-      await fetchPolicies();
+      setError(undefined);
+      read.reload();
     } catch (err) {
       reportFailure(err, fallback);
     }
   };
 
-  if (forbidden) return <SensitiveDataAccessDenied />;
+  if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
   const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, form.scheduleTimezone) : null;
   const cronZone = form.scheduleTimezone || 'UTC';
@@ -469,6 +448,14 @@ export default function PoliciesTab() {
       )}
 
       {/* Table */}
+      <ReadRegion
+        read={read}
+        label={t('sensitiveDataPoliciesTab.heading')}
+        errorTitle={t('sensitiveDataPoliciesTab.errors.fetchPolicies', { defaultValue: 'Failed to fetch policies' })}
+        layout="rows"
+        testId="sensitive-policies"
+      >
+        {(policies) => (
       <div className="overflow-x-auto rounded-lg border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -481,14 +468,7 @@ export default function PoliciesTab() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading && (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center">
-                  <div className="mx-auto h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                </td>
-              </tr>
-            )}
-            {!loading && policies.length === 0 && (
+            {policies.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sensitiveDataPoliciesTab.empty', {
@@ -497,7 +477,7 @@ export default function PoliciesTab() {
                 </td>
               </tr>
             )}
-            {!loading && policies.map((policy) => {
+            {policies.map((policy) => {
               const classes = Array.isArray(policy.detectionClasses) ? policy.detectionClasses as string[] : [];
               const schedule = policy.schedule as Record<string, unknown> | null;
               const scheduleLabel = schedule?.type === 'interval'
@@ -604,6 +584,8 @@ export default function PoliciesTab() {
           </tbody>
         </table>
       </div>
+        )}
+      </ReadRegion>
     </div>
     <ConfirmDialog
       open={deleteTarget !== null}

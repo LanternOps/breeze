@@ -14,6 +14,8 @@
     "lastDiscovered": "Ultimo rilevamento",
     "never": "Mai",
     "toolCount": "{{enabled}} di {{total}} abilitati",
+    "actionsFor": "Altre azioni per {{name}}",
+    "deleteTitle": "Eliminare la fonte di strumenti “{{name}}”?",
     "loadFailed": "Impossibile caricare le fonti di strumenti."
   },
   "form": {
@@ -57,7 +59,8 @@
       "scope": "Ambito",
       "keepExisting": "Lascia vuoto per mantenere la credenziale memorizzata.",
       "required": "Inserisci le credenziali per il metodo di autenticazione scelto."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Solo questa organizzazione ({{name}})"
   },
   "detail": {
     "back": "Torna alle fonti di strumenti",
@@ -90,7 +93,10 @@
       "active": "Attiva",
       "error": "Errore",
       "disabled": "Disabilitata"
-    }
+    },
+    "refreshFailed": "Non è stato possibile rileggere questa fonte di strumenti. I dati mostrati potrebbero non essere aggiornati.",
+    "stillDiscovering": "Il rilevamento richiede più di un minuto e prosegue in background.",
+    "checkAgain": "Controlla di nuovo"
   },
   "tools": {
     "heading": "Strumenti rilevati",
@@ -132,7 +138,9 @@
     "created": "Fonte di strumenti aggiunta. Il rilevamento è stato messo in coda.",
     "saved": "Fonte di strumenti salvata.",
     "deleted": "Fonte di strumenti eliminata.",
+    "alreadyDeleted": "Questa fonte di strumenti era già stata eliminata.",
     "discoveryQueued": "Rilevamento messo in coda.",
+    "rediscoveryNotQueued": "Impossibile mettere in coda il rilevamento. Riprova.",
     "toolUpdated": "Strumento aggiornato.",
     "bulkUpdated": "{{count}} strumenti aggiornati.",
     "testSucceeded": "Chiamata di test riuscita.",

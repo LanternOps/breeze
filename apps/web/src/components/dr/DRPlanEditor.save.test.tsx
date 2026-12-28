@@ -163,9 +163,9 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
     await save();
     await waitFor(() => expect(screen.queryByLabelText('Plan name')).toBeNull());
     const created = writes.filter((call) => call.method === 'POST').map((call) => call.body.name);
-    // Tier 2 exists after the first save: it is updated, never made twice.
+    // Tier 2 exists after the first save and has not changed since: it is never made twice, nor written again.
     expect(created).toEqual(['Tier 2', 'Tier 3', 'Tier 3']);
-    expect(writes.some((call) => call.method === 'PATCH' && call.url.endsWith('/groups/new-2'))).toBe(true);
+    expect(writes.some((call) => call.url.endsWith('/groups/new-2'))).toBe(false);
   });
 
   it('does not remove a group a second time after a save that failed later', async () => {

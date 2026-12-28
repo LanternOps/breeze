@@ -35,15 +35,9 @@ export type AnswerPollVerdict =
   | { kind: 'answer'; answer: string }
   | { kind: 'wait' }
   | { kind: 'failed'; message: string | null }
-  | { kind: 'denied'; message: string }
+  /** `message` is null from an API older than #6818, which records no reason. */
+  | { kind: 'denied'; message: string | null }
   | { kind: 'ended' };
-
-/**
- * Shown when the agent's consent gate refused the start but the API recorded
- * no reason (an API older than #6818 never writes one).
- */
-export const CONSENT_DENIED_DEFAULT_MESSAGE =
-  'The remote session was not approved on the device.';
 
 /**
  * Upper bound on any server-provided answer budget. The API's consent budget is
@@ -89,7 +83,7 @@ export function classifyAnswerPoll(data: AnswerPollSession): AnswerPollVerdict {
       kind: 'denied',
       message: typeof data.errorMessage === 'string' && data.errorMessage.length > 0
         ? data.errorMessage
-        : CONSENT_DENIED_DEFAULT_MESSAGE,
+        : null,
     };
   }
   // The phase is authoritative: 'pending' means the server has already

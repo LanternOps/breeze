@@ -16,10 +16,7 @@ const h = vi.hoisted(() => ({
   canManagePartnerWide: undefined as boolean | undefined,
   scope: 'partner' as 'partner' | 'organization',
 }));
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }),
@@ -42,9 +39,10 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: 'X', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
@@ -70,7 +68,7 @@ beforeEach(() => {
     if (url === '/update-rings' && method === 'GET') {
       return json({ data: [{ id: 'ring-1', name: 'Pilot', ringOrder: 1, deferralDays: 0, enabled: true }] });
     }
-    if (url === '/patches?limit=200') {
+    if (url === '/patches?view=catalog') {
       return json({ data: [patchRow('patch-1', 'Pending Update', 'pending'), patchRow('patch-2', 'Approved Update', 'approved')] });
     }
     if (url === '/patches/bulk-approve') return json({ approved: ['patch-1'], failed: [] });
@@ -171,6 +169,7 @@ describe.each([
     expect(approve).toBeEnabled();
     expect(screen.getByTestId('patch-bulk-decline')).toBeEnabled();
     fireEvent.click(approve);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
     );

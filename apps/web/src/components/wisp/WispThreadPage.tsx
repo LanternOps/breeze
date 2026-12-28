@@ -16,8 +16,12 @@ type View =
   | { kind: 'loading' }
   | { kind: 'notFound' }
   | { kind: 'error' }
-  /** `stale`: background refreshes keep failing, so what is shown may be out of date. */
-  | { kind: 'ready'; wisp: Wisp; lastSessionId: string | null; current: CurrentActivity; stale: boolean };
+  /**
+   * `stale`: background refreshes keep failing, so what is shown may be out of date.
+   * `currentUnread`: the live activity could not be read, so `current` null does not mean idle.
+   * `liveMark`: the check last known to run ('idle' for none); a failed read keeps it.
+   */
+  | { kind: 'ready'; wisp: Wisp; lastSessionId: string | null; current: CurrentActivity; currentUnread: boolean; liveMark: string; stale: boolean };
 
 /** The live line and spend meter refresh at this cadence while the tab is visible (w00 A31). */
 const POLL_MS = 30_000;
@@ -70,17 +74,18 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
     const token = ++loadToken.current;
     if (!silent) setView({ kind: 'loading' });
     // The live line comes from the activity route's `current` (W06a). A failed
-    // read drops the line: a stale "Checking …" would claim work that may be over.
+    // read drops the line: a stale "Checking …" would claim work that may be
+    // over, and an idle Wisp would claim that there is none. The page says so.
     const currentRead = fetchWispActivity(threadId, null, 1).then(
-      (page) => page.current,
-      (err: unknown): CurrentActivity => {
+      (page) => ({ current: page.current, unread: false }),
+      (err: unknown): { current: CurrentActivity; unread: boolean } => {
         console.error('[WispThreadPage] reading the live activity line failed', err);
-        return null;
+        return { current: null, unread: true };
       },
     );
     try {
       // Id-addressed: the switcher's org must not narrow it (routeScope: partner-settings).
-      const [res, current] = await Promise.all([
+      const [res, live] = await Promise.all([
         fetchWithAuth(`/wisp/thread/${encodeURIComponent(threadId)}`, { skipOrgIdInjection: true }),
         currentRead,
       ]);
@@ -94,9 +99,14 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
       if (token !== loadToken.current) return;
       const next = wispStateFromThread(body);
       if (!next) throw new Error('wisp thread read: malformed payload');
-      const prev = viewRef.current.kind === 'ready' ? viewRef.current.wisp : null;
+      const prev = viewRef.current.kind === 'ready' ? viewRef.current : null;
       failedPolls.current = 0;
-      setView({ kind: 'ready', wisp: mergePolled(prev, next), lastSessionId: next.lastSessionId ?? null, current, stale: false });
+      setView({
+        kind: 'ready', wisp: mergePolled(prev?.wisp ?? null, next), lastSessionId: next.lastSessionId ?? null,
+        current: live.current, currentUnread: live.unread,
+        liveMark: live.unread ? (prev?.liveMark ?? 'idle') : (live.current?.startedAt ?? 'idle'),
+        stale: false,
+      });
     } catch (err) {
       console.error('[WispThreadPage] loading the thread failed', err);
       if (token !== loadToken.current) return;
@@ -130,7 +140,7 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
   // So is a grant status change (#10104): Resume, or a poll that finds the
   // grant paused / resumed elsewhere, re-runs the concerns and activity reads,
   // so a pane that failed under the old status does not stay failed.
-  const liveKey = view.kind === 'ready' ? `${view.wisp.status}|${view.current?.startedAt ?? 'idle'}` : null;
+  const liveKey = view.kind === 'ready' ? `${view.wisp.status}|${view.liveMark}` : null;
   const lastLiveKey = useRef<string | null>(null);
   useEffect(() => {
     if (liveKey === null) return;
@@ -191,6 +201,8 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
   }
 
   const { wisp, lastSessionId, current, stale } = view;
+  // Only an active grant checks anything; a paused or ended one says its status.
+  const currentUnread = view.currentUnread && wisp.status === 'active';
   const orgName = wisp.scopeOrgId ? ((organizations ?? []).find((o) => o.id === wisp.scopeOrgId)?.name ?? null) : null;
   const scopeLabel = wisp.scopeOrgId === null ? t('wisp.header.scopeAll') : (orgName ?? '');
 
@@ -199,6 +211,7 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
       testId="wisp-thread-page"
       wisp={wisp}
       current={current}
+      currentUnread={currentUnread}
       needsYouCount={needsYouCount ?? 0}
       banners={stale && (
         <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" data-testid="wisp-thread-stale" role="status">
@@ -229,6 +242,7 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
           wisp={wisp}
           orgName={orgName}
           current={current}
+          currentUnread={currentUnread}
           needsYou={[]}
           needsYouCount={needsYouCount}
           onNeedsYouCountChange={setNeedsYouCount}
