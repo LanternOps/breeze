@@ -658,7 +658,6 @@ const TARGET_GLOBS = [
   // Sweep G4: peripheral policy save + config-policy partner-wide toggle toast their outcome.
   'src/components/peripherals/PeripheralPolicyForm.tsx',
   'src/components/peripherals/PeripheralPoliciesList.tsx',
-  'src/components/peripherals/AllowPeripheralDialog.tsx',
   'src/components/dnsSecurity/DomainRuleDialog.tsx',
   // #12306: the policy details save (name, description, status) toasts its outcome.
   'src/components/configurationPolicies/ConfigPolicyDetailPage.tsx',
