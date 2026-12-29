@@ -431,6 +431,80 @@ describe('keeping it up to date', () => {
     expect((await read(a1)).dirtyAt).toBeNull();
   });
 
+  describe('a slow worker that claimed a device before another one', () => {
+    /** Claims the device and judges it, as a worker does before it stores the result. */
+    const claimAndJudge = async () => {
+      await settle();
+      const claimed = await withSystemDbAccessContext(() => claimDueDevices(10));
+      expect([...claimed.keys()]).toEqual([a1]);
+      const [cohort] = await withSystemDbAccessContext(() => evaluate.groupDevicesByPatchPolicy([a1]));
+      const now = new Date();
+      const results = await withSystemDbAccessContext(() => evaluate.evaluatePatchComplianceCohort(cohort!, now));
+      return () => withSystemDbAccessContext(() => storeComplianceResults(results, claimed, now));
+    };
+    beforeEach(async () => {
+      await link(await ring());
+      await runPatchComplianceTick();
+      await report({ full: true, coveredSources: ['microsoft'], patches: [] });
+    });
+
+    it('does not put its old result over the newer one', async () => {
+      const storeOld = await claimAndJudge();
+      await patch([a1]);
+      await report({ installed: [] }, 'patches/installed');
+      const storeNew = await claimAndJudge();
+      await storeNew();
+      const stored = await read(a1);
+      expect(stored).toMatchObject({ osExpected: 1, dirtyAt: null });
+      await storeOld();
+      expect(await read(a1)).toEqual(stored);
+    });
+
+    it('nor over the reset of a new install', async () => {
+      const storeOld = await claimAndJudge();
+      await withSystemDbAccessContext(() => runInstallIncarnationBoundary({ deviceId: a1, expectedIncarnation: 1, actorUserId: client.env.user.id }));
+      const reset = await read(a1);
+      expect(reset.evaluatedAt).toBeNull();
+      await storeOld();
+      expect(await read(a1)).toEqual(reset);
+    });
+  });
+
+  it('a result that cannot be stored does not stop the ones beside it', async () => {
+    await link(await ring());
+    const a3 = (await createDevice({ orgId: orgA, siteId: client.env.site.id })).id;
+    const bad = [a1, a2, a3].sort()[1]!;
+    const original = evaluate.evaluatePatchComplianceCohort;
+    vi.spyOn(evaluate, 'evaluatePatchComplianceCohort').mockImplementation(async (...args) =>
+      (await original(...args)).map((result) => (
+        // A year that Postgres does not take.
+        result.deviceId === bad ? { ...result, os: { ...result.os, expected: 1, dueAt: new Date(Date.UTC(10_000, 0, 1)) } } : result
+      )));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await runPatchComplianceTick()).toEqual({ created: 4, evaluated: 3, failed: 1 });
+    for (const id of [a1, a2, a3, b1]) {
+      if (id !== bad) expect(await read(id)).toMatchObject({ evaluatedAt: expect.any(Date), dirtyAt: null });
+    }
+    const failed = await read(bad);
+    expect(failed.evaluatedAt).toBeNull();
+    expect(failed.dirtyAt!.getTime()).toBeGreaterThan(Date.now() + 10 * 60_000);
+  });
+
+  it('an update with a release date of 9999-12-31 is due from when the device had it', async () => {
+    await link(await ring());
+    const since = daysAgo(2);
+    await decide(await patch([a1], { reportedReleaseDate: '9999-12-31', pendingSince: since }), 'approved');
+    expect(await runPatchComplianceTick()).toMatchObject({ evaluated: 3, failed: 0 });
+    expect(await read(a1)).toMatchObject({ osExpected: 1, osDueAt: plusDays(since, 21) });
+  });
+
+  it('a failure to find the policies ends that batch only', async () => {
+    vi.spyOn(evaluate, 'groupDevicesByPatchPolicy').mockRejectedValueOnce(new Error('unavailable'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await runPatchComplianceTick()).toEqual({ created: 3, evaluated: 0, failed: 3 });
+    expect((await read(a1)).dirtyAt!.getTime()).toBeGreaterThan(Date.now() + 10 * 60_000);
+  });
+
   it('judges every device again after a day', async () => {
     await runPatchComplianceTick();
     expect(await runPatchComplianceTick()).toMatchObject({ evaluated: 0 });

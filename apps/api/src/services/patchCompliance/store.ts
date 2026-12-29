@@ -108,8 +108,9 @@ export async function claimDueDevices(limit: number): Promise<ClaimedDevices> {
 }
 
 /**
- * Stores results of claimed devices. A device that changed since its claim keeps its
- * mark and is judged again; one that moved to another organization is not written.
+ * Stores results of claimed devices. A device that changed since its claim is not
+ * written: it keeps its mark and is judged again. So a slow worker cannot put an old
+ * result over a newer one, or over the reset of a new install.
  *
  * `last_patch_scan_at` is set after the report that proves the scan is stored
  * (routes/agents/patches.ts), so the row takes it over here if it is later.
@@ -147,11 +148,11 @@ export async function storeComplianceResults(
            exceptions = r.exceptions,
            evaluated_at = ${evaluatedAt.toISOString()}::timestamptz,
            next_evaluation_at = r.next_evaluation_at,
-           dirty_at = CASE WHEN c.dirty_seq = r.dirty_seq THEN NULL ELSE c.dirty_at END
+           dirty_at = NULL
       FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(
              device_id uuid, org_id uuid, ring_id uuid,
              os_covered boolean, os_expected integer, os_due_at timestamptz, os_awaiting integer,
              third_party_covered boolean, third_party_expected integer, third_party_due_at timestamptz, third_party_awaiting integer,
              exceptions jsonb, next_evaluation_at timestamptz, dirty_seq bigint)
-     WHERE c.device_id = r.device_id AND c.org_id = r.org_id`);
+     WHERE c.device_id = r.device_id AND c.org_id = r.org_id AND c.dirty_seq = r.dirty_seq`);
 }

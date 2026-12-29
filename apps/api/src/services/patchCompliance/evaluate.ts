@@ -98,7 +98,8 @@ export interface PatchComplianceCohort {
  *
  * It starts on the release date, or when the device first had it pending. An update
  * that was installed and came back starts when it came back, or it would be overdue
- * at once. After a deferral that a person made, the deadline counts from its end if
+ * at once. A release date in the future is not one: some catalogs send 9999-12-31, and
+ * Postgres takes no date past it. After a deferral that a person made, the deadline counts from its end if
  * that is later. No deadline = due when the deferral ends.
  */
 export function patchDueAt(patch: {
@@ -108,9 +109,11 @@ export function patchDueAt(patch: {
   deferralDays: number;
   deadlineDays: number | null;
   personDeferralEnd: Date | undefined;
+  now: Date;
 }): Date {
   const released = patch.releaseDate && !patch.cameBack ? new Date(patch.releaseDate).getTime() : NaN;
-  const start = Number.isFinite(released) ? released : patch.pendingSince.getTime();
+  // A day of slack: the date has no time zone.
+  const start = released <= patch.now.getTime() + DAY_MS ? released : patch.pendingSince.getTime();
   const holdEnd = start + Math.max(0, patch.deferralDays) * DAY_MS;
   const deadline = Math.max(0, patch.deadlineDays ?? 0) * DAY_MS;
   return new Date(Math.max(holdEnd, patch.personDeferralEnd?.getTime() ?? holdEnd) + deadline);
@@ -239,6 +242,7 @@ export async function evaluatePatchComplianceCohort(
       deferralDays: deferralDaysFor(row, config, categoryRules, autoApprove),
       deadlineDays: evaluation.deadlineDays,
       personDeferralEnd: deferrals.get(row.patchId),
+      now,
     });
     target.expected += 1;
     if (!target.dueAt || dueAt < target.dueAt) target.dueAt = dueAt;

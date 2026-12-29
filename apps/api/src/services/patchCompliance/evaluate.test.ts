@@ -8,7 +8,7 @@ import { PATCH_REASON_COUNTS_AS, patchDueAt } from './evaluate';
 const day = (n: number) => new Date(Date.UTC(2026, 0, n));
 const due = (over: Partial<Parameters<typeof patchDueAt>[0]> = {}) => patchDueAt({
   releaseDate: '2026-01-01', pendingSince: day(5), cameBack: false,
-  deferralDays: 7, deadlineDays: 14, personDeferralEnd: undefined, ...over,
+  deferralDays: 7, deadlineDays: 14, personDeferralEnd: undefined, now: day(10), ...over,
 });
 
 describe('patchDueAt', () => {
@@ -19,6 +19,9 @@ describe('patchDueAt', () => {
   it('counts from when the device first had the update when it has no usable date', () => {
     expect(due({ releaseDate: null })).toEqual(day(26));
     expect(due({ releaseDate: 'soon' })).toEqual(day(26));
+    expect(due({ releaseDate: '9999-12-31' })).toEqual(day(26));
+    expect(due({ releaseDate: '2026-01-12' })).toEqual(day(26));
+    expect(due({ releaseDate: '2026-01-11' })).toEqual(day(32));
   });
 
   it('starts again for an update that was installed and came back', () => {
