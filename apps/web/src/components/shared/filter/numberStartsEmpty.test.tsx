@@ -100,7 +100,16 @@ describe('a number field chosen in the bar', () => {
   });
 
   describe('below sm', () => {
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    it.each([[true, 40], [false, -40]])('an editor that would end below the window is held at its lower edge: %s', async (held, past) => {
+      show();
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, bottom: window.innerHeight + past } as DOMRect);
+      await addAge();
+      expect(get('chip-age-editor').classList.contains('max-sm:bottom-4')).toBe(held);
+    });
     it('does the same from the drawer', async () => {
       vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), addEventListener: () => {}, removeEventListener: () => {} }));
       const seen = show();

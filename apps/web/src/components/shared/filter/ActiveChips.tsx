@@ -310,6 +310,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   if (open && openedOn !== filterKey) setOpen(false);
   const [edited, setEdited] = useState(condition);
   const [alignRight, setAlignRight] = useState(false);
+  const [atBottom, setAtBottom] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -336,8 +337,10 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   );
   useClickOutside(open, ref, () => close('outside'));
 
-  // Before paint: near the right edge of the window the editor opens to the left.
+  // Before paint: near the right edge of the window the editor opens to the left. Below `sm` it does not
+  // scroll with the page, so one that would end below the window is held at its lower edge.
   useIsomorphicLayoutEffect(() => {
+    setAtBottom(open && (editorRef.current?.getBoundingClientRect().bottom ?? 0) > window.innerHeight);
     if (!open || !ref.current) return;
     setAlignRight(ref.current.getBoundingClientRect().left + EDITOR_WIDTH > window.innerWidth);
   }, [open]);
@@ -403,7 +406,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
           aria-label={editing.label}
           onKeyDown={onKeyDown}
           data-testid={idOf(`${part}-editor`)}
-          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${alignRight ? 'right-0' : 'left-0'}`}
+          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${atBottom ? 'max-sm:bottom-4' : ''} ${alignRight ? 'right-0' : 'left-0'}`}
         >
           <ConditionEditor
             field={editing}
