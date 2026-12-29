@@ -235,7 +235,44 @@ describe('an account that is read late', () => {
     await answer({}, 404);
     toggle('weight');
     await answer({}, 404);
-    expect(showToast.mock.calls.map(([toast]) => toast.type)).toEqual(['error']);
+    expect(showToast.mock.calls.map(([toast]) => toast)).toEqual([{ type: 'error', message: expect.stringMatching(/until you leave/) }]);
+    // Once the account was read, a save that fails is told in its own words.
+    await answer(late);
+  });
+
+  it('waits a limited time for a read that never ends, then shows the defaults and stores nothing', async () => {
+    vi.useFakeTimers();
+    account();
+    render(<ObjectList {...props} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    toggle('weight'); // does not make the wait longer
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(headers()).toEqual(['Name', 'Kind', 'Weight']);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[50, null]]);
+    expect(window.location.hash).toBe('');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(stored('u1')).toBeNull();
+    expect(sent()).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the saved settings over when the answer comes after the limit', async () => {
+    vi.useFakeTimers();
+    const { answer } = account();
+    render(<ObjectList {...props} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(headers()).toEqual(['Name', 'Kind']);
+    load.mockClear();
+    await answer(late);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(headers()).toEqual(['Weight', 'Name']);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[100, SAVED.sort]]);
+    expect(address().get('size')).toBe('100');
+    expect(stored('u1')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('asks again when a session is there again, and on Retry', async () => {
@@ -275,6 +312,60 @@ describe('an account that is read late', () => {
     await answer({ id: 'u1', preferences: { lists: { fruit: { ...SAVED, columns: ['kind', 'name', 'weight'].map((id) => ({ id, visible: true })) } } } });
     // It is after Kind already there: it does not move on past Weight.
     await waitFor(() => expect(visible(stored('u1'))).toEqual(['kind', 'name', 'weight']));
+  });
+});
+
+describe('overlapping reads and changes from elsewhere', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); });
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('a person who signs out and in again waits the whole limit, and not longer', async () => {
+    account();
+    render(<ObjectList {...props} />);
+    await pass(3000);
+    await act(async () => useAuthStore.getState().logout());
+    await pass(10_000);
+    load.mockClear();
+    await act(async () => { account(); });
+    await pass(4500);
+    expect(load).not.toHaveBeenCalled();
+    await pass(600);
+    expect(headers()).toEqual(['Name', 'Kind']);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('an older read that fails says nothing while a newer one runs', async () => {
+    const reads: Array<(r: Response) => void> = [];
+    account();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { reads.push(resolve); })));
+    await act(async () => useAuthStore.getState().logout());
+    useAuthStore.getState().login(person('u1'), { accessToken: 'x', expiresInSeconds: 3600 });
+    render(<ObjectList {...props} />);
+    await pass(6000);
+    toggle('weight'); // the first read is too old to wait for
+    expect(reads).toHaveLength(2);
+    await act(async () => reads[0]!(new Response('{}', { status: 404 })));
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => reads[1]!(new Response(JSON.stringify({ id: 'u1', preferences: { lists: { fruit: SAVED } } }))));
+    expect(visible(stored('u1'))).toEqual(['weight', 'name']);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('an order another tab saved starts at page 1', async () => {
+    const { sort: _none, ...unsorted } = SAVED;
+    inBrowser('u1', { ...unsorted, pageSize: 50 } as ListPreferences);
+    signIn('u1', {});
+    render(<ObjectList {...props} />);
+    await pass(100);
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await pass(100);
+    expect(address().get('page')).toBe('2');
+    inBrowser('u1', { ...SAVED, pageSize: 50 } as ListPreferences);
+    load.mockClear();
+    toggle('kind');
+    await pass(100);
+    expect(load.mock.calls.map(([q]) => [q.page, q.sort])).toEqual([[1, SAVED.sort]]);
+    expect(address().get('page')).toBeNull();
   });
 });
 

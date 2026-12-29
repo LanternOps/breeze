@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { signupIntentSchema, type SignupIntent } from '@breeze/shared';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   startAuthentication,
   startRegistration,
@@ -171,7 +171,8 @@ interface AuthState {
   sessionGeneration: number;
   // The sign-in answer carries no preferences. True from a sign-in without them
   // until GET /users/me answered: until then "none" is not known to be the
-  // person's. Persisted, because that read can be cut off by the page it opens.
+  // person's. Stored the other way round, as `preferencesRead`: that read can be
+  // cut off by the page it opens, and an entry without the field was not read.
   preferencesUnread: boolean;
 
   // Actions
@@ -189,7 +190,7 @@ interface AuthState {
   setAuthThrottledUntil: (until: number | null) => void;
 }
 
-type PersistedAuthState = Pick<AuthState, 'user' | 'isAuthenticated' | 'preferencesUnread'>;
+type PersistedAuthState = Pick<AuthState, 'user' | 'isAuthenticated'> & { preferencesRead?: boolean };
 
 // Guards handleSessionExpired() below against double-redirects when parallel
 // requests both 401 at once. Reset on login() so a later re-login (or a fresh
@@ -197,6 +198,38 @@ type PersistedAuthState = Pick<AuthState, 'user' | 'isAuthenticated' | 'preferen
 let sessionExpiryInFlight = false;
 
 const lacksPreferences = (user: User | null | undefined): boolean => user != null && user.preferences === undefined;
+
+function storedUserId(entry: string | null): string | null {
+  try {
+    return JSON.parse(entry ?? 'null')?.state?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The browser's storage, except that a write it refuses (full, or forbidden) does
+ * not throw. The middleware writes after every change, so a session that was
+ * renewed already would otherwise count as not renewed.
+ */
+function forgivingStorage() {
+  const { localStorage } = window;
+  let told = false;
+  return {
+    getItem: (name: string) => localStorage.getItem(name),
+    removeItem: (name: string) => localStorage.removeItem(name),
+    setItem: (name: string, value: string) => {
+      try {
+        localStorage.setItem(name, value);
+      } catch (err) {
+        if (!told) console.warn('[auth] this browser refuses to store the session', err);
+        told = true;
+        // What it still holds opens the next page, so it must not be another person's.
+        if (storedUserId(localStorage.getItem(name)) !== storedUserId(value)) localStorage.removeItem(name);
+      }
+    },
+  };
+}
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -413,11 +446,12 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'breeze-auth',
-      version: 3,
+      storage: createJSONStorage<PersistedAuthState>(forgivingStorage),
+      version: 2,
       partialize: (state): PersistedAuthState => ({
         user: state.user,
         isAuthenticated: state.isAuthenticated,
-        preferencesUnread: state.preferencesUnread,
+        preferencesRead: !state.preferencesUnread,
       }),
       migrate: (persistedState): PersistedAuthState => {
         const nextState = (persistedState ?? {}) as Partial<PersistedAuthState> & { tokens?: unknown };
@@ -429,25 +463,36 @@ export const useAuthStore = create<AuthState>()(
             typeof nextState.isAuthenticated === 'boolean'
               ? nextState.isAuthenticated
               : nextState.user != null,
-          // Before version 3 nothing said whether the account was read, and the
-          // preferences could be one list's alone (a save after a failed read).
-          preferencesUnread: nextState.preferencesUnread ?? nextState.user != null,
+        };
+      },
+      // Everything a page load changes is changed here: the middleware does not
+      // write what this returns, so a browser that refuses to store still loads.
+      merge: (persisted, current) => {
+        const stored = persisted as PersistedAuthState | undefined;
+        const user = stored ? stored.user : current.user;
+        return {
+          ...current,
+          user,
+          isAuthenticated: !!user,
+          isLoading: false,
+          // An entry can hold the preferences of one list alone (a save after a
+          // failed read), so preferences there do not mean the account was read.
+          preferencesUnread: stored ? user != null && stored.preferencesRead !== true : current.preferencesUnread,
         };
       },
       onRehydrateStorage: () => (state) => {
-        // Set isLoading to false after rehydration completes.
-        // When rehydration fails, state is null — fall back to the raw store API
-        // so isLoading is always cleared and the app never hangs on "Loading...".
-        if (state) {
-          state.setUser(state.user);
-          state.setLoading(false);
-        } else {
-          useAuthStore.getState().setLoading(false);
-        }
+        // Also when the page opens: another tab may have changed the user.
+        if (state?.user) claimUnansweredActions(state.user.id);
       }
     }
   )
 );
+
+// An entry that cannot be read is not merged, and no callback of the middleware can
+// repair that: while the module loads, `useAuthStore` does not exist yet.
+if (typeof window !== 'undefined' && useAuthStore.getState().isLoading) {
+  useAuthStore.getState().setLoading(false);
+}
 
 // The features store reads the signed-in state from lib/partnerPreviewsCache
 // (#13604), so it never requests GET /config/preview-features while signed out
@@ -2490,28 +2535,35 @@ export function ensureSessionPermissions(): Promise<void> {
   return fetchAndApplyPreferences();
 }
 
-let accountRead: { generation: number; done: Promise<void> } | null = null;
+/** How long a list waits for the account, and how long a running read is worth joining. */
+export const ACCOUNT_READ_LIMIT_MS = 5000;
+
+let accountRead: { generation: number; startedAt: number; done: Promise<void> } | null = null;
 
 /** Reads GET /users/me into the signed-in user. Never rejects. */
 export function fetchAndApplyPreferences(): Promise<void> {
-  const read = { generation: useAuthStore.getState().sessionGeneration, done: readAccount() };
+  const read = { generation: useAuthStore.getState().sessionGeneration, startedAt: Date.now(), done: readAccount((readsStarted += 1)) };
   accountRead = read;
   return read.done.finally(() => {
     if (accountRead === read) accountRead = null;
   });
 }
 
-/** Reads the preferences if they are unread, joining a read that runs already. False: they are still not known. */
+/** Reads the preferences if they are unread, joining a read that began just now. It can take without end. False: they are still not known. */
 export async function ensurePreferencesRead(): Promise<boolean> {
   const { user, sessionGeneration, preferencesUnread } = useAuthStore.getState();
   if (preferencesUnread) {
-    await (accountRead?.generation === sessionGeneration ? accountRead.done : fetchAndApplyPreferences());
+    const joins = accountRead?.generation === sessionGeneration && Date.now() - accountRead.startedAt < ACCOUNT_READ_LIMIT_MS;
+    await (accountRead && joins ? accountRead.done : fetchAndApplyPreferences());
   }
   const now = useAuthStore.getState();
   return now.user?.id === user?.id && !now.preferencesUnread;
 }
 
-async function readAccount(): Promise<void> {
+let readsStarted = 0;
+let lastAnswered = 0;
+
+async function readAccount(read: number): Promise<void> {
   // Fence on the session: a same-document sign-out followed by another
   // account's sign-in must never receive the previous account's /users/me
   // (permissions, platform-admin flag, preferences, locale).
@@ -2537,6 +2589,8 @@ async function readAccount(): Promise<void> {
       console.warn('[fetchAndApplyPreferences] /users/me answered for a different user; response dropped');
       return;
     }
+    if (read < lastAnswered) return; // a read that began later has answered already
+    lastAnswered = read;
     // isPlatformAdmin rides along with this refresh: fresh logins carry it in
     // the login payload, but sessions persisted before the field existed only
     // learn it here — without the merge, the platform-admin nav stays hidden

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { LIST_PAGE_SIZES, listPreferencesSchema, type ListPageSize } from '@breeze/shared';
 import { i18n } from '../../../lib/i18n';
 import { saveListPreferences } from '../../../lib/listPreferences';
-import { ensurePreferencesRead, useAuthStore, type UserPreferences } from '../../../stores/auth';
+import { ACCOUNT_READ_LIMIT_MS, ensurePreferencesRead, useAuthStore, type UserPreferences } from '../../../stores/auth';
 import { showToast } from '../Toast';
 import type { ListPreferences } from './types';
 
@@ -31,8 +31,8 @@ export interface UseListPreferencesArgs {
 export interface ListPreferencesApi {
   /**
    * False while what this person saved is still being read: nothing is known to
-   * load or draw. True as well when that read failed, and while nobody is
-   * signed in; the list then shows the defaults.
+   * load or draw. True as well when that read failed or takes too long, and
+   * while nobody is signed in; the list then shows the defaults.
    */
   ready: boolean;
   /** Whose settings these are, and of which list; null for defaults that stand in for settings not read. */
@@ -130,11 +130,14 @@ function readLocal(userId: string, listId: string): unknown {
   }
 }
 
-function writeLocal(userId: string, listId: string, prefs: ListPreferences): void {
+/** False when this browser refused. */
+function writeLocal(userId: string, listId: string, prefs: ListPreferences): boolean {
   try {
     window.localStorage.setItem(listPreferencesStorageKey(userId, listId), JSON.stringify(prefs));
+    return true;
   } catch {
     // storage unavailable or full: the server copy still carries it
+    return false;
   }
 }
 
@@ -207,6 +210,8 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const pending = useRef<{ userId: string; listId: string; prefs: ListPreferences } | null>(null);
   // The first failed write of a run toasts through runAction; later ones are quiet until a write succeeds.
   const hasFailed = useRef(false);
+  // The list whose last change this browser refused: its copy is older than what is shown.
+  const localBehind = useRef<string | null>(null);
 
   const flush = useCallback(() => {
     if (timer.current) {
@@ -241,7 +246,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   const store = useCallback(
     (userId: string, listId: string, prefs: ListPreferences) => {
-      writeLocal(userId, listId, prefs);
+      localBehind.current = writeLocal(userId, listId, prefs) ? null : listPreferencesStorageKey(userId, listId);
       if (pending.current && (pending.current.userId !== userId || pending.current.listId !== listId)) flush();
       pending.current = { userId, listId, prefs };
       if (timer.current) clearTimeout(timer.current);
@@ -250,19 +255,46 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     [flush],
   );
 
-  // The person whose account could not be read; a change asks again.
+  // The person whose account could not be read, or not in time; a change asks again.
   const [unread, setUnread] = useState<string | null>(null);
-  const readAccount = useCallback((forUser: string) => {
-    const done = (read: boolean) => {
-      // The answer for someone who left says nothing about the person here now.
-      if (latest.current.userId !== forUser) return;
-      setUnread(read ? null : forUser);
-      if (read || latest.current.waiting.length === 0 || hasFailed.current) return;
-      hasFailed.current = true;
-      showToast({ type: 'error', message: i18n.t('common:list.preferences.saveFailed') });
-    };
-    ensurePreferencesRead().then(done, () => done(false));
+  // One wait, however often the person asks while it runs.
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endWait = useCallback(() => {
+    if (wait.current) clearTimeout(wait.current);
+    wait.current = null;
   }, []);
+  // Only the last time the account was asked for can say that it could not be read.
+  const asked = useRef(0);
+  const toldUnread = useRef(false);
+  // The next person, also the same one after a sign-out, starts anew.
+  useEffect(
+    () => () => {
+      endWait();
+      asked.current += 1;
+      toldUnread.current = false;
+      setUnread(null);
+    },
+    [held.userId, endWait],
+  );
+  const readAccount = useCallback((forUser: string) => {
+    asked.current += 1;
+    const ask = asked.current;
+    const done = (read: boolean) => {
+      endWait();
+      setUnread(read ? null : forUser);
+      if (read) toldUnread.current = false;
+      if (read || latest.current.waiting.length === 0 || toldUnread.current) return;
+      toldUnread.current = true;
+      showToast({ type: 'error', message: i18n.t('common:list.preferences.accountUnread') });
+    };
+    // The read itself can take without end. An answer after the limit still counts.
+    wait.current ??= setTimeout(() => done(false), ACCOUNT_READ_LIMIT_MS);
+    const settled = (read: boolean) => {
+      // The answer for someone who left says nothing about the person here now.
+      if (latest.current.userId === forUser && (read || ask === asked.current)) done(read);
+    };
+    ensurePreferencesRead().then(settled, () => settled(false));
+  }, [endWait]);
   // Asked again after a failure when the session is there again.
   const hasSession = useAuthStore((s) => Boolean(s.tokens?.accessToken));
   useEffect(() => {
@@ -278,7 +310,9 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
       const { userId, listId, known, prefs, waiting } = latest.current;
       // Read against the columns known now, so a column registered since the
       // last write is there to change (a custom field that loaded after mount).
-      const next = normalize(update(normalize(prefs, argsRef.current)), argsRef.current);
+      // On top of this browser's copy, which another tab may have changed since.
+      const newest = userId && known && localBehind.current !== listPreferencesStorageKey(userId, listId) ? readLocal(userId, listId) : undefined;
+      const next = normalize(update(normalize(newest ?? prefs, argsRef.current)), argsRef.current);
       latest.current = { ...latest.current, prefs: next, waiting: known ? waiting : [...waiting, update] };
       setHeld(latest.current);
       if (!userId) return;
@@ -321,23 +355,21 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   const moveColumn = useCallback(
     (id: string, direction: -1 | 1, movable?: ReadonlySet<string>) => {
-      // The column it passes, seen from what the person sees now: applied to other settings
-      // later, it goes past that one and no further.
-      let passed: string | null = null;
+      // The column it passes is the one the person sees there. Applied to other settings
+      // (saved ones, another tab's), it goes past that one and no further.
+      const seen = normalize(latest.current.prefs, argsRef.current).columns;
+      const at = seen.findIndex((c) => c.id === id);
+      if (at < 0 || !seen[at]!.visible) return;
+      let next = at + direction;
+      const skip = (c: { id: string; visible: boolean }) => !c.visible || (movable !== undefined && !movable.has(c.id));
+      while (seen[next] && skip(seen[next]!)) next += direction;
+      const passed = seen[next]?.id;
+      if (passed === undefined) return;
       commit((p) => {
         const columns = [...p.columns];
         const from = columns.findIndex((c) => c.id === id);
-        if (from < 0 || !columns[from]!.visible) return p;
-        let to = from + direction;
-        const skip = (i: number) => !columns[i]!.visible || (movable !== undefined && !movable.has(columns[i]!.id));
-        while (to >= 0 && to < columns.length && skip(to)) to += direction;
-        if (passed === null) {
-          if (to < 0 || to >= columns.length) return p;
-          passed = columns[to]!.id;
-        } else {
-          to = columns.findIndex((c) => c.id === passed);
-          if (to < 0 || Math.sign(to - from) !== direction) return p;
-        }
+        const to = columns.findIndex((c) => c.id === passed);
+        if (from < 0 || to < 0 || Math.sign(to - from) !== direction) return p;
         [columns[from], columns[to]] = [columns[to]!, columns[from]!];
         return { ...p, columns };
       });
