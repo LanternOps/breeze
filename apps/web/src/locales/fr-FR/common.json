@@ -3662,6 +3662,7 @@
     "notApplied": "{{field}} : aucune valeur pour le moment",
     "unknownField": "Champ inconnu : {{field}}",
     "noValue": "Cette condition n'a pas de valeur",
+    "implied": "La liste s’ouvre avec ce filtre.",
     "refused": "Non disponible ici :",
     "announce": {
       "added": "Filtre ajouté : {{filter}}",

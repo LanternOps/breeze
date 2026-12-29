@@ -3662,6 +3662,7 @@
     "notApplied": "{{field}}: noch kein Wert",
     "unknownField": "Unbekanntes Feld: {{field}}",
     "noValue": "Diese Bedingung hat keinen Wert",
+    "implied": "Die Liste beginnt mit diesem Filter.",
     "refused": "Hier nicht verfügbar:",
     "announce": {
       "added": "Filter hinzugefügt: {{filter}}",
