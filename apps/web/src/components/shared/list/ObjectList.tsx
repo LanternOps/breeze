@@ -283,6 +283,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     lockedColumns: columns.filter((c) => c.locked).map((c) => c.id),
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
+  // While React hydrates there is no user yet either; the render after it has both.
+  const settingsReady = hashReady && prefs.ready;
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
   const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
   const keptSort: ListSort | null = prefs.preferences.sort ?? null;
@@ -389,10 +391,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && prefs.ready && !otherOwner && !orgRequired && !held, refreshToken });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && !otherOwner && !orgRequired && !held, refreshToken });
   // Rows loaded before the hold (and a static source's) are of another filter.
-  // Nor is a row drawn in columns that are not known to be this person's.
-  const data: ListData<Row, Q> = held || !prefs.ready ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
+  // Nor is a row drawn before it is known in which columns.
+  const data: ListData<Row, Q> = held || !settingsReady ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
   const getRowIdRef = useRef(getRowId);
   getRowIdRef.current = getRowId;

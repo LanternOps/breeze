@@ -80,6 +80,28 @@ describe('useListPreferences', () => {
     expect(result.current.visibleColumnIds).toEqual(['name', 'status', 'os']);
   });
 
+  it('a browser copy that cannot be read does not hide the account copy', () => {
+    localStorage.setItem(listPreferencesStorageKey('u1', 'devices'), '{nope');
+    setUser('u1', { lists: { devices: entry([['name', true], ['site', true], ['status', false], ['os', false]], 25) } });
+    const { result } = renderHook(() => useListPreferences(ARGS));
+    expect(result.current.visibleColumnIds).toEqual(['name', 'site']);
+    act(() => result.current.toggleColumn('os'));
+    expect(JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices'))!).pageSize).toBe(25);
+  });
+
+  it('a hook given another list reads and stores that list, and sends what waited for the first', async () => {
+    setUser('u1', { lists: { devices: entry([['name', true]], 25), other: entry([['name', true]], 200) } });
+    const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
+    act(() => result.current.setPageSize(10));
+    rerender({ ...ARGS, listId: 'other' });
+    expect(result.current.preferences.pageSize).toBe(200);
+    act(() => result.current.toggleColumn('site'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(saveListPreferences.mock.calls.map(([id, prefs]) => [id, prefs.pageSize])).toEqual([['devices', 10], ['other', 200]]);
+  });
+
   it('normalizes stored data', () => {
     stored('u1', entry([['ghost', true], ['status', true], ['status', false], ['name', false]], 500));
     const { result } = renderHook(() => useListPreferences(ARGS));

@@ -169,6 +169,10 @@ interface AuthState {
   // do not redirect. NOT persisted.
   authReconnectAt: number | null;
   sessionGeneration: number;
+  // The sign-in answer carries no preferences. True from a sign-in without them
+  // until GET /users/me answered: until then "none" is not known to be the
+  // person's. Persisted, because that read can be cut off by the page it opens.
+  preferencesUnread: boolean;
 
   // Actions
   setUser: (user: User | null) => void;
@@ -185,12 +189,14 @@ interface AuthState {
   setAuthThrottledUntil: (until: number | null) => void;
 }
 
-type PersistedAuthState = Pick<AuthState, 'user' | 'isAuthenticated'>;
+type PersistedAuthState = Pick<AuthState, 'user' | 'isAuthenticated' | 'preferencesUnread'>;
 
 // Guards handleSessionExpired() below against double-redirects when parallel
 // requests both 401 at once. Reset on login() so a later re-login (or a fresh
 // test) can trigger it again in the same JS context.
 let sessionExpiryInFlight = false;
+
+const lacksPreferences = (user: User | null | undefined): boolean => user != null && user.preferences === undefined;
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -205,6 +211,7 @@ export const useAuthStore = create<AuthState>()(
       authThrottledUntil: null,
       authReconnectAt: null,
       sessionGeneration: 0,
+      preferencesUnread: false,
 
       setUser: (user) => {
         // Another user on this document: the previous partner's previews go now.
@@ -217,6 +224,7 @@ export const useAuthStore = create<AuthState>()(
           sessionGeneration: state.user?.id === user?.id
             ? state.sessionGeneration
             : state.sessionGeneration + 1,
+          preferencesUnread: state.user?.id === user?.id ? state.preferencesUnread : lacksPreferences(user),
         }));
       },
 
@@ -258,6 +266,7 @@ export const useAuthStore = create<AuthState>()(
           authThrottledUntil: null,
           authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
+          preferencesUnread: lacksPreferences(user),
         }));
       },
 
@@ -309,6 +318,7 @@ export const useAuthStore = create<AuthState>()(
           authThrottledUntil: null,
           authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
+          preferencesUnread: false,
         }));
       },
 
@@ -403,10 +413,11 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'breeze-auth',
-      version: 2,
+      version: 3,
       partialize: (state): PersistedAuthState => ({
         user: state.user,
         isAuthenticated: state.isAuthenticated,
+        preferencesUnread: state.preferencesUnread,
       }),
       migrate: (persistedState): PersistedAuthState => {
         const nextState = (persistedState ?? {}) as Partial<PersistedAuthState> & { tokens?: unknown };
@@ -418,6 +429,8 @@ export const useAuthStore = create<AuthState>()(
             typeof nextState.isAuthenticated === 'boolean'
               ? nextState.isAuthenticated
               : nextState.user != null,
+          // Before version 3 nothing said whether the account was read.
+          preferencesUnread: nextState.preferencesUnread ?? lacksPreferences(nextState.user),
         };
       },
       onRehydrateStorage: () => (state) => {
@@ -2487,24 +2500,14 @@ export function fetchAndApplyPreferences(): Promise<void> {
   });
 }
 
-/**
- * Whether this person's preferences were read from the account. The sign-in
- * answer carries none, so `undefined` means "not read yet"; an account that
- * has none says so with `null`, kept as an empty record.
- */
-export function preferencesRead(user: User | null | undefined): boolean {
-  return user != null && user.preferences !== undefined;
-}
-
-/** Reads the preferences unless they were, joining a read that runs already. False: they are still not known. */
+/** Reads the preferences if they are unread, joining a read that runs already. False: they are still not known. */
 export async function ensurePreferencesRead(): Promise<boolean> {
-  const { user, sessionGeneration } = useAuthStore.getState();
-  if (!user) return false;
-  if (!preferencesRead(user)) {
+  const { user, sessionGeneration, preferencesUnread } = useAuthStore.getState();
+  if (preferencesUnread) {
     await (accountRead?.generation === sessionGeneration ? accountRead.done : fetchAndApplyPreferences());
   }
-  const now = useAuthStore.getState().user;
-  return now?.id === user.id && preferencesRead(now);
+  const now = useAuthStore.getState();
+  return now.user?.id === user?.id && !now.preferencesUnread;
 }
 
 async function readAccount(): Promise<void> {
@@ -2568,9 +2571,9 @@ async function readAccount(): Promise<void> {
     if (data.preferences) {
       useAuthStore.getState().updateUser({ preferences: data.preferences });
       applyAppearancePreferences(data.preferences);
-    } else if (!useAuthStore.getState().user?.preferences) {
-      useAuthStore.getState().updateUser({ preferences: {} });
     }
+    // After the preferences, so whoever waits for this finds them.
+    useAuthStore.setState({ preferencesUnread: false });
     applyResolvedLocalePreferences(data.preferences?.locale, data.partnerDefaultLocale);
   } catch (err) {
     // Non-critical for theme — localStorage still has the cached theme — but this

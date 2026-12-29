@@ -28,12 +28,12 @@ export interface UseListPreferencesArgs {
 
 export interface ListPreferencesApi {
   /**
-   * False while the person, or what they saved, is still being read: nothing
-   * is known to load or draw. True as well when that read failed; the list
-   * then shows the defaults.
+   * False while what this person saved is still being read: nothing is known to
+   * load or draw. True as well when that read failed, and while nobody is
+   * signed in; the list then shows the defaults.
    */
   ready: boolean;
-  /** Whose settings these are, and of which list; null while they are not read. The defaults of a failed read are no one's. */
+  /** Whose settings these are, and of which list; null for defaults that stand in for settings not read. */
   owner: string | null;
   preferences: ListPreferences;
   visibleColumnIds: string[];
@@ -153,9 +153,9 @@ function readHeld(userId: string | undefined, args: UseListPreferencesArgs, wait
   if (userId) {
     const local = readLocal(userId, args.listId);
     if (local !== undefined) return { ...held, known: true, prefs: apply(normalize(local, args)) };
-    const user = useAuthStore.getState().user;
-    if (user?.id === userId && user.preferences !== undefined) {
-      const lists = (user.preferences as { lists?: unknown } | null)?.lists;
+    const { user, preferencesUnread } = useAuthStore.getState();
+    if (!preferencesUnread) {
+      const lists = (user?.preferences as { lists?: unknown } | null | undefined)?.lists;
       return { ...held, known: true, prefs: apply(normalize(isRecord(lists) ? lists[args.listId] : undefined, args)) };
     }
   }
@@ -166,14 +166,14 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   // While React hydrates the server's HTML there is no user, whoever is signed in:
   // the first render is the server's, and the next one, before the paint, has the person.
   const userId = useAuthStore((s) => s.user?.id);
-  const accountRead = useAuthStore((s) => s.user?.preferences !== undefined);
+  const accountUnread = useAuthStore((s) => s.preferencesUnread);
   const argsRef = useRef(args);
   argsRef.current = args;
 
   const [state, setHeld] = useState<Held>(() => readHeld(userId, args, []));
   let held = state;
   const moved = state.userId !== userId || state.listId !== args.listId;
-  if (moved || (!state.known && accountRead)) {
+  if (moved || (!state.known && !accountUnread)) {
     // A change waits for the person who made it, or for the first one known after it.
     const carried = state.listId === args.listId && (!moved || state.userId === undefined);
     const next = readHeld(userId, args, carried ? state.waiting : []);
@@ -325,7 +325,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const known = useMemo(() => new Set(argsRef.current.columnIds), [columnKey]);
 
   return {
-    ready: held.known || (userId !== undefined && unread === userId),
+    ready: held.known || userId === undefined || unread === userId,
     owner: held.known ? listPreferencesStorageKey(held.userId!, held.listId) : null,
     preferences: effective,
     visibleColumnIds: effective.columns.filter((c) => c.visible && known.has(c.id)).map((c) => c.id),

@@ -42,9 +42,9 @@ const OTHERS: ListPreferences = {
 const key = (user: string) => `breeze.list.${user}.fruit`;
 const inBrowser = (user: string, prefs: ListPreferences) => window.localStorage.setItem(key(user), JSON.stringify(prefs));
 const stored = (user: string) => JSON.parse(window.localStorage.getItem(key(user)) ?? 'null') as ListPreferences | null;
-/** `preferences` undefined: the account has not been read since sign-in. */
-const signIn = (id: string, preferences?: unknown) =>
-  useAuthStore.setState({ user: { id, email: 'u@example.test', name: 'U', permissions: [], preferences } as unknown as User });
+const person = (id: string, preferences?: unknown) => ({ id, email: 'u@example.test', name: 'U', permissions: [], preferences }) as unknown as User;
+/** The user this browser holds, whose account was read. */
+const signIn = (id: string, preferences: unknown) => useAuthStore.setState({ user: person(id, preferences), preferencesUnread: false });
 
 const load = vi.fn((_query: ListQueryState, _signal: AbortSignal): Promise<Page<Fruit>> => Promise.resolve({ rows: ROWS.slice(0, 3), total: 300 }));
 const server = { kind: 'server' as const, supports: () => ({ ok: true as const }), toServerQuery: (s: ListQueryState) => s, load };
@@ -68,7 +68,8 @@ const account = () => {
   let answer!: (response: Response) => void;
   const fetched = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
   vi.stubGlobal('fetch', fetched);
-  useAuthStore.setState({ tokens: { accessToken: 'x', expiresInSeconds: 3600 }, isAuthenticated: true });
+  // As the sign-in page does; its answer carries no preferences.
+  useAuthStore.getState().login(person('u1'), { accessToken: 'x', expiresInSeconds: 3600 });
   return { fetched, answer: (body: unknown, status = 200) => act(async () => { answer(new Response(JSON.stringify(body), { status })); }) };
 };
 
@@ -78,7 +79,7 @@ const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   window.history.replaceState(null, '', '/fruit');
   window.localStorage.clear();
-  useAuthStore.setState({ user: null, tokens: null, isAuthenticated: false });
+  useAuthStore.setState({ user: null, tokens: null, isAuthenticated: false, preferencesUnread: false });
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   load.mockClear();
   saveListPreferences.mockReset();
@@ -151,7 +152,6 @@ describe('a full page load of a list the server draws', () => {
 describe('settings that are not known yet', () => {
   it('waits for the account, then asks for its rows once', async () => {
     const { fetched, answer } = account();
-    signIn('u1');
     render(<ObjectList {...props} />);
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(load).not.toHaveBeenCalled();
@@ -164,7 +164,6 @@ describe('settings that are not known yet', () => {
 
   it('a change made meanwhile is applied on top of what was saved, and nothing is stored before', async () => {
     const { answer } = account();
-    signIn('u1');
     render(<ObjectList {...props} />);
     toggle('kind'); // shown by default: the person hides it. It is hidden in the saved ones too, and stays so.
     toggle('weight'); // hidden by default: shown, as in the saved ones
@@ -179,7 +178,6 @@ describe('settings that are not known yet', () => {
 
   it('an account without any preferences is an answer too', async () => {
     const { answer } = account();
-    signIn('u1');
     render(<ObjectList {...props} />);
     await answer({ id: 'u1', preferences: null });
     await waitFor(() => expect(headers()).toEqual(['Name', 'Kind']));
@@ -190,7 +188,6 @@ describe('settings that are not known yet', () => {
   it('when the account cannot be read: the defaults, and a change is stored only once it can', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { fetched, answer } = account();
-    signIn('u1');
     render(<ObjectList {...props} />);
     await answer({ error: 'x' }, 404);
     await waitFor(() => expect(headers()).toEqual(['Name', 'Kind']));
