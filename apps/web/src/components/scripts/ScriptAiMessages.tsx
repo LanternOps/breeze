@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { Bot, User, Wrench, Check, X, Loader2 } from 'lucide-react';
 import { useScriptAiStore, type ScriptAiMessage } from '@/stores/scriptAiStore';
 import { SafeMarkdownImage } from '@/lib/safeMarkdownImage';
+import { useFrameCoalescedMessages } from '@/lib/useFrameCoalescedMessages';
 import { approvalsPageHref } from '@/lib/chatToolApproval';
 import ApprovalAskReason from '../ai/ApprovalAskReason';
 
@@ -132,7 +133,8 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
 
 export default function ScriptAiMessages() {
   const { t } = useTranslation('scripts');
-  const { messages, isStreaming, isLoading } = useScriptAiStore();
+  const { messages: liveMessages, isLoading } = useScriptAiStore();
+  const messages = useFrameCoalescedMessages(liveMessages);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll the chat container (not the page) as messages stream in

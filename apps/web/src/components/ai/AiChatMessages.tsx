@@ -14,6 +14,7 @@ import AiPlanProgressBar from "./AiPlanProgressBar";
 import type { ActionPlanStep } from "@breeze/shared";
 import { isDocsUrl } from "@/lib/safeHref";
 import { SafeMarkdownImage } from "@/lib/safeMarkdownImage";
+import { useFrameCoalescedMessages } from "@/lib/useFrameCoalescedMessages";
 import { useHelpStore } from "@/stores/helpStore";
 import { MentionLink, useChatMentions } from "./ChatMentions";
 import { rehypeMentions } from "./mentionIndex";
@@ -157,7 +158,7 @@ function isCardCall(call: ToolCall): boolean {
 }
 
 export default function AiChatMessages({
-  messages,
+  messages: liveMessages,
   pendingApproval,
   pendingPlan,
   activePlan,
@@ -183,6 +184,7 @@ export default function AiChatMessages({
   transcriptPurgedAt = null,
 }: AiChatMessagesProps) {
   const { t, i18n } = useTranslation("ai");
+  const messages = useFrameCoalescedMessages(liveMessages);
   const quickActions = [
     {
       label: t("aiChatMessages.quickActions.serverHealth.label"),
