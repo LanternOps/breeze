@@ -70,9 +70,11 @@ export interface BodyLimitPolicy {
   /**
    * For a route that reads its body before it knows the sender: at most `max`
    * requests over `above` bytes (or of unknown length) are read at the same time
-   * by one API process. Another one gets a 503, which the sender tries again.
+   * by one API process, and `maxPerAddress` from one address. Another one gets a
+   * 503, which the sender tries again. A body that has not arrived within
+   * `readWithinMs` is given up with a 408, so a slow sender cannot keep a place.
    */
-  largeAtOnce?: { above: number; max: number };
+  largeAtOnce?: { above: number; max: number; maxPerAddress: number; readWithinMs: number };
 }
 
 export const ASSIST_SCREENSHOT_BODY_LIMIT: BodyLimitPolicy = {
@@ -102,7 +104,7 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   if (path === '/api/v1/webhooks/tickets/email-inbound') {
     return {
       rule: 'inbound-email', maxSize: 32 * 1024 * 1024, error: 'Message too large (max 32 MB)',
-      largeAtOnce: { above: 1024 * 1024, max: 4 },
+      largeAtOnce: { above: 1024 * 1024, max: 4, maxPerAddress: 2, readWithinMs: 60_000 },
     };
   }
   // Agent enrollment: answered before any credential is checked, so the body
