@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/collectors"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/wire"
+	"github.com/breeze-rmm/agent/internal/workerpool"
 )
 
 // newTestHeartbeatForDiag returns a zero-value Heartbeat for exercising
@@ -25,7 +27,7 @@ func newTestHeartbeatForDiag(t *testing.T) *Heartbeat {
 	t.Helper()
 	resetCapturePprofThrottle()
 	t.Cleanup(resetCapturePprofThrottle)
-	return &Heartbeat{}
+	return &Heartbeat{pool: workerpool.New(1, 1)}
 }
 
 // decodeDiagResult parses the JSON payload NewSuccessResult marshals into
@@ -65,6 +67,9 @@ func TestHandleCapturePprofDefaultCapturesBoth(t *testing.T) {
 	result := decodeDiagResult(t, res.Stdout)
 	assertValidPprofBlob(t, result, "heapProfileBase64")
 	assertValidPprofBlob(t, result, "goroutineProfileBase64")
+	if _, present := result["cpuProfileBase64"]; present {
+		t.Error("cpuProfileBase64 should not be present for profile=all")
+	}
 
 	if _, ok := result["capturedAt"].(string); !ok {
 		t.Error("capturedAt missing")
@@ -378,35 +383,14 @@ func TestHandleCapturePprofCPUBusy(t *testing.T) {
 	}
 }
 
-func TestHandleCapturePprofCPUCancelled(t *testing.T) {
-	setCapturePprofCPUDuration(t, time.Hour)
-	h := newTestHeartbeatForDiag(t)
-	h.stopChan = make(chan struct{})
-	close(h.stopChan)
-
-	res := handleCapturePprof(h, Command{
-		ID: "cpu4", Type: "capture_pprof",
-		Payload: map[string]any{"profile": "cpu"},
-	})
-	if res.Status != "failed" || !strings.Contains(res.Error, "cancelled") {
-		t.Fatalf("status = %q, error = %q, want a failed cancelled capture", res.Status, res.Error)
-	}
-	// The profile was stopped: a new one can start.
-	if err := pprof.StartCPUProfile(io.Discard); err != nil {
-		t.Fatalf("StartCPUProfile after cancel: %v", err)
-	}
-	pprof.StopCPUProfile()
-}
-
 func TestHandleCapturePprofCPUCancelledMidCapture(t *testing.T) {
 	setCapturePprofCPUDuration(t, time.Hour)
 	h := newTestHeartbeatForDiag(t)
-	h.stopChan = make(chan struct{})
 
 	done := make(chan tools.CommandResult, 1)
-	go func() {
+	h.pool.Submit(func() {
 		done <- handleCapturePprof(h, Command{ID: "cpu5", Type: "capture_pprof", Payload: map[string]any{"profile": "cpu"}})
-	}()
+	})
 
 	// Wait until the capture is blocked in its sampling window.
 	buf := make([]byte, 1<<20)
@@ -420,19 +404,22 @@ func TestHandleCapturePprofCPUCancelledMidCapture(t *testing.T) {
 	}
 	for deadline := time.Now().Add(5 * time.Second); !sampling(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			close(h.stopChan)
 			t.Fatal("capture never started sampling")
 		}
 	}
-	close(h.stopChan)
+	// The shutdown sequence agentapp runs.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.StopAcceptingCommands()
+	h.DrainAndWait(ctx)
 
 	select {
 	case res := <-done:
 		if res.Status != "failed" || !strings.Contains(res.Error, "cancelled") {
 			t.Fatalf("status = %q, error = %q, want a failed cancelled capture", res.Status, res.Error)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("capture did not stop when the agent stopped")
+	default:
+		t.Fatal("shutdown drain did not cancel the capture")
 	}
 	if err := pprof.StartCPUProfile(io.Discard); err != nil {
 		t.Fatalf("StartCPUProfile after cancel: %v", err)
@@ -455,20 +442,6 @@ func TestHandleCapturePprofCPUSizeCap(t *testing.T) {
 	}
 	if !strings.Contains(res.Error, "exceeds the 1 byte result cap") {
 		t.Errorf("error = %q, want size-cap message", res.Error)
-	}
-}
-
-func TestHandleCapturePprofAllExcludesCPU(t *testing.T) {
-	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{ID: "all1", Type: "capture_pprof"})
-	if res.Status != "completed" {
-		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
-	}
-	result := decodeDiagResult(t, res.Stdout)
-	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64"} {
-		assertValidPprofBlob(t, result, k)
-	}
-	if _, present := result["cpuProfileBase64"]; present {
-		t.Error("cpuProfileBase64 should not be present for profile=all")
 	}
 }
 

@@ -168,7 +168,7 @@ func handleCapturePprof(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 
 	if wantCPU {
-		b64, size, err := captureCPUProfile(time.Duration(capturePprofCPUDurationNs.Load()), h.stopChan)
+		b64, size, err := captureCPUProfile(time.Duration(capturePprofCPUDurationNs.Load()), h.pool.Stopping())
 		if err != nil {
 			return tools.CommandResult{Status: "failed", Error: err.Error()}
 		}

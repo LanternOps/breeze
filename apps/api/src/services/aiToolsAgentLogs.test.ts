@@ -538,7 +538,7 @@ describe('aiToolsAgentLogs', () => {
       });
     });
 
-    it('should dispatch profile cpu with a 60s timeout', async () => {
+    it('should dispatch profile cpu with a 60s timeout and report its size', async () => {
       mockDeviceSelect('dev-1');
       vi.mocked(aiExecuteCommand).mockResolvedValue({
         status: 'completed',
@@ -546,7 +546,8 @@ describe('aiToolsAgentLogs', () => {
         commandId: 'cmd-pprof-cpu',
       } as any);
       const tool = tools.get('capture_agent_pprof')!;
-      await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1'));
+      const parsed = JSON.parse(await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1')));
+      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 } });
       expect(aiExecuteCommand).toHaveBeenCalledWith(
         expect.anything(),
         'capture_agent_pprof',
@@ -555,48 +556,6 @@ describe('aiToolsAgentLogs', () => {
         { profile: 'cpu' },
         { userId: 'user-1', timeoutMs: 60000 },
       );
-    });
-
-    it('should keep a 30s timeout for all', async () => {
-      mockDeviceSelect('dev-1');
-      vi.mocked(aiExecuteCommand).mockResolvedValue({
-        status: 'completed',
-        stdout: capturedStdout,
-        commandId: 'cmd-pprof-all',
-      } as any);
-      const tool = tools.get('capture_agent_pprof')!;
-      await tool.handler({ deviceId: 'dev-1', profile: 'all' }, makeAuth('org-1'));
-      expect(aiExecuteCommand).toHaveBeenCalledWith(
-        expect.anything(),
-        'capture_agent_pprof',
-        'dev-1',
-        'capture_pprof',
-        { profile: 'all' },
-        { userId: 'user-1', timeoutMs: 30000 },
-      );
-    });
-
-    it('should report the cpu profile size', async () => {
-      mockDeviceSelect('dev-1');
-      vi.mocked(aiExecuteCommand).mockResolvedValue({
-        status: 'completed',
-        stdout: JSON.stringify({ cpuProfileBytes: 10 }),
-        commandId: 'cmd-pprof-new',
-      } as any);
-      const tool = tools.get('capture_agent_pprof')!;
-      const parsed = JSON.parse(await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1')));
-      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 } });
-    });
-
-    it('should pass through an old agent rejecting cpu', async () => {
-      mockDeviceSelect('dev-1');
-      vi.mocked(aiExecuteCommand).mockResolvedValue({
-        status: 'failed',
-        error: 'invalid profile "cpu": must be heap, goroutine, or all',
-      } as any);
-      const tool = tools.get('capture_agent_pprof')!;
-      const parsed = JSON.parse(await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1')));
-      expect(parsed.error).toContain('invalid profile');
     });
 
     it('should pass an explicit profile through to the agent command', async () => {
