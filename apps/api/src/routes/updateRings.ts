@@ -55,6 +55,9 @@ import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
 import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
 import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
+import { techFacingDeviceConditions } from '../services/deviceStats';
+import { summarizeRingCompliance } from '../services/patchCompliance/ringCompliance';
+import { loadDeviceRingFacts } from '../services/patchCompliance/standings';
 import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   canManagePartnerWidePolicies,
@@ -1120,6 +1123,14 @@ updateRingRoutes.get(
     // assignment was excluded for matching agent-reported fields.
     const warningsField = warnings.length ? { warnings } : {};
 
+    // Of the caller's devices, those judged against this ring: the ring of the policy that
+    // wins for each, so a device assigned to it by a policy that loses is not among them.
+    const orgCondition = auth.orgCondition(devices.orgId);
+    const ringCompliance = summarizeRingCompliance(await loadDeviceRingFacts([
+      ...techFacingDeviceConditions(),
+      ...(orgCondition ? [orgCondition] : []),
+    ], id));
+
     if (deviceIds.length === 0) {
       return c.json({
         data: {
@@ -1127,6 +1138,7 @@ updateRingRoutes.get(
           ringName: ring.name,
           summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
           compliancePercent: 100,
+          ringCompliance,
           ...warningsField,
         },
       });
@@ -1144,6 +1156,7 @@ updateRingRoutes.get(
           summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
           compliancePercent: 100,
           approvedPatches: 0,
+          ringCompliance,
           ...warningsField,
         },
       });
@@ -1184,6 +1197,7 @@ updateRingRoutes.get(
         compliancePercent,
         approvedPatches: approvedPatchIds.length,
         totalDevices: deviceIds.length,
+        ringCompliance,
         ...warningsField,
       },
     });
