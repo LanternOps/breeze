@@ -1,7 +1,7 @@
 // #5317: the server copies force_mfa onto a clone; a toggle change in the
 // clone modal must ride the existing clone→PATCH step (#822), an unchanged
 // toggle must not trigger one, and edit must PATCH the toggle's value.
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RolesPage from './RolesPage';
@@ -75,7 +75,7 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
 
   async function cloneSystemRole(flipToggle: boolean) {
     render(<RolesPage />);
-    await waitFor(() => expect(screen.getByText('Partner Admin')).toBeInTheDocument());
+    await screen.findAllByText('Partner Admin');
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' })[0]);
 
     await screen.findByPlaceholderText('e.g., Technician');
@@ -108,8 +108,8 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
 
   it('edit: PATCH body carries the toggle value', async () => {
     render(<RolesPage />);
-    await waitFor(() => expect(screen.getByText('Technician')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findAllByText('Technician');
+    fireEvent.click(within(screen.getByTestId('roles-list-table')).getByRole('button', { name: 'Edit' }));
 
     await screen.findByRole('checkbox', TOGGLE);
     await waitForFormSeeded();
@@ -131,8 +131,8 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
 
   it('system roles stay view-only: no Edit button, so the toggle is only reachable via Clone', async () => {
     render(<RolesPage />);
-    await waitFor(() => expect(screen.getByText('Partner Admin')).toBeInTheDocument());
+    await screen.findAllByText('Partner Admin');
     // One Edit button — the custom role's. The system row offers Clone only.
-    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    expect(within(screen.getByTestId('roles-list-table')).getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
   });
 });

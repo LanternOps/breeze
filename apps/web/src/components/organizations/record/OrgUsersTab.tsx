@@ -31,6 +31,9 @@ export interface OrgUsersTabProps {
 type Member = User & { roleId: string };
 type MemberDialog = { kind: 'role' | 'remove' | 'resetMfa'; userId: string };
 
+const sameEmail = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** A refusal the form that sent it explains. The rest (no answer, a server fault) is a toast. */
 const isRefusal = (status: number): boolean => status >= 400 && status < 500;
 
@@ -48,6 +51,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const { t: tSettings } = useTranslation('settings');
   const { can } = usePermissions();
   const currentUserId = useAuthStore((s) => s.user?.id);
+  const currentUserEmail = useAuthStore((s) => s.user?.email);
   const canInvite = can('users', 'invite');
   const canWrite = can('users', 'write');
   const canDelete = can('users', 'delete');
@@ -76,12 +80,15 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, (url) =>
     fetchAllSites<{ id: string; name: string }>(url, { orgIdOverride: orgId }, { strictShape: true }),
   );
+  const ownEmail = sameEmail(teamEmail, currentUserEmail);
   // The refusal names nobody, so the person is looked up in the team's list.
-  const team = useRead(teamEmail && canMove ? '/users' : null, async (url, signal) => {
+  const team = useRead(teamEmail && canMove && !ownEmail ? '/users' : null, async (url, signal) => {
     const body = await readBody<{ data?: Record<string, unknown>[] }>(await orgFetch(url, { signal }));
     return (body.data ?? []).map((raw) => toUserRow(raw, (at) => at ?? ''));
   });
-  const teammate = team.data?.find((user) => user.email.toLowerCase() === teamEmail?.trim().toLowerCase());
+  const teammate = team.data?.find((user) => sameEmail(user.email, teamEmail));
+  // Nobody can move themselves (`USER_MOVE_SELF`). The id also counts: the signed-in email can be out of date.
+  const isSelf = ownEmail || (!!teammate && teammate.id === currentUserId);
 
   const rows = useMemo<Member[]>(
     () =>
@@ -277,10 +284,11 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
           onSubmit={invite}
           onCancel={close}
           loading={submitting}
-          errorMessage={refusal ?? rolesError}
+          errorMessage={refusal && isSelf ? t('orgRecord.users.refusals.partnerSelf') : (refusal ?? rolesError)}
           errorAction={
             refusal &&
-            teammate && (
+            teammate &&
+            !isSelf && (
               <button
                 type="button"
                 data-testid="org-users-move-teammate"
