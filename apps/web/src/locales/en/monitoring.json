@@ -785,6 +785,7 @@
     "title": "Effective monitors",
     "empty": "No monitors apply to this device.",
     "error": "Could not load effective monitors.",
+    "resetConfirm": "Reset the escalation of the monitor “{{monitor}}” on {{device}}? This clears the recurrence counter and resumes automatic responses. It does not close the open episode or resolve the alert.",
     "monitor": "Monitor",
     "kind": "Kind",
     "policy": "Source policy",
