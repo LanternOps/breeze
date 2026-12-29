@@ -43,7 +43,7 @@ Small points, a commit each:
 
 - **One organization only:** the page of that organization, as before: no Organization column, no prompt.
 - **Limited to some sites:** the web page adds no limit of its own. It shows the rows and numbers that the two reads answer. Not checked against a real API, since the reads do not exist yet.
-- **May only read:** the assets of every organization, the tiles, the filters and the settings link. No checkboxes, approve, dismiss, pause, disable or New Profile. Add network asset is drawn for this person too, as before; with All organizations it is disabled.
+- **May only read:** the assets of every organization, the tiles, the filters and the settings link. No checkboxes, approve, dismiss, pause, disable or New Profile.
 - **Without any organization:** Discovery asks for an organization in place of the page. On Monitoring, Assets and Results ask inside the tab, and Templates lists the templates. Discovery, Assets and Results read nothing.
 
 ## Look at this in a browser
@@ -91,6 +91,8 @@ Refused calls: none.
 ## Found beside this work
 
 On a phone (390 px) the tab strip of `/monitoring` was empty in the dev server, with one organization as well as with all. The strip of `/discovery` is fine. The part is `components/shared/OverflowTabs.tsx`, which this PR does not change; its first drawing on the server and in the browser seem to differ (inferred, not proved). Not tried on `main` or in a production build.
+
+One private note for the orchestrator: `apps/web/src/components/monitoring/MonitoringPage.tsx`.
 
 ## Decisions for the owner
 
