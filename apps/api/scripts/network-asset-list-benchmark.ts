@@ -55,7 +55,7 @@ type Fleet = { partnerId: string; orgIds: string[]; largeOrgId: string; largeOrg
 type Caller = { name: AssetBenchmarkCaller; scope: NetworkAssetScope; context: DbAccessContext };
 
 const query = <T extends Record<string, unknown>>(statement: SQL): Promise<T[]> =>
-  withSystemDbAccessContext(async () => [...await db.execute<T>(statement)], TAG);
+  withSystemDbAccessContext(async () => [...await db.execute<T>(statement)] as T[], TAG);
 
 function first<T>(rows: readonly T[], what: string): T {
   if (rows[0] === undefined) throw new Error(`benchmark: ${what} is missing`);

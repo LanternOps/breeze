@@ -15,7 +15,6 @@
  * form of whoever refused (`formatZodError`, or the `path` of the device list), so read `error`, not `details`.
  */
 import { Hono, type Context } from 'hono';
-import type { ZodError } from 'zod';
 import {
   ERROR_CODES,
   networkAssetListQuerySchema,
@@ -42,7 +41,7 @@ const listShape = (query: NetworkAssetListQuery) => ({
   monitored: query.monitored,
 });
 
-function refuseQuery(result: { success: boolean; error?: ZodError }, c: Context) {
+function refuseQuery(result: { success: boolean; error?: Parameters<typeof formatZodError>[0] }, c: Context) {
   if (!result.success) return c.json({ ...formatZodError(result.error!), code: ERROR_CODES.INVALID_LIST_QUERY }, 400);
 }
 

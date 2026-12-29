@@ -23,7 +23,8 @@ import {
 } from './networkAssetListFixtures';
 import { getTestDb } from './setup';
 
-const is = (field: string, operator: FilterOperator, value: FilterValue = null): FilterCondition => ({ field, operator, value });
+const is = (field: string, operator: FilterOperator, value: FilterValue | null = null) =>
+  ({ field, operator, value }) as FilterCondition;
 const group = (operator: 'AND' | 'OR', ...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator, conditions });
 const asked = (...conditions: FilterConditionGroup['conditions']) => ({ filter: JSON.stringify(group('AND', ...conditions)) });
 

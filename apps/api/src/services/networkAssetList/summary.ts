@@ -86,7 +86,7 @@ export async function runNetworkAssetSummary(
   if (scope.allowedSiteIds?.length === 0) return summary;
 
   const read = async <T extends Record<string, unknown>>(statement: SQL, name: DeviceListReadName): Promise<T[]> =>
-    [...await boundedRead(deadline, Date.now, (tx) => tx.execute<T>(statement), undefined, name)];
+    [...await boundedRead(deadline, Date.now, (tx) => tx.execute<T>(statement), undefined, name)] as T[];
 
   const pending = new Map<NetworkAssetType, number>();
   for (const kind of await read<AssetKind>(kindsSql(scope), 'counts')) {
