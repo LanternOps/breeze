@@ -59,24 +59,32 @@ function seed(parameters: unknown[]): Seeded {
 }
 
 function cleanup({ scriptId, deviceIds, groupId }: Seeded): void {
+  const devices = `('${deviceIds.join("', '")}')`;
   // The enabled flow first and by itself: it is gone also when a later statement fails.
   sql(`DELETE FROM flows WHERE definition::text LIKE '%${scriptId}%';`);
-  // The hourly security posture job can write a snapshot for these devices during the test.
+  // Besides the seeded rows: what a run would leave (a test that found one fails, and must still clean up), and
+  // what the background jobs can write for any device: dynamic group memberships and posture snapshots.
   sql(`
+    DELETE FROM device_commands WHERE device_id IN ${devices};
+    DELETE FROM script_executions WHERE script_id = '${scriptId}' OR device_id IN ${devices};
+    DELETE FROM script_execution_batches WHERE script_id = '${scriptId}';
     DELETE FROM scripts WHERE id = '${scriptId}';
-    DELETE FROM device_group_memberships WHERE group_id = '${groupId}';
+    DELETE FROM group_membership_log WHERE device_id IN ${devices};
+    DELETE FROM device_group_memberships WHERE device_id IN ${devices};
     DELETE FROM device_groups WHERE id = '${groupId}';
-    DELETE FROM security_posture_snapshots WHERE device_id IN ('${deviceIds.join("', '")}');
-    DELETE FROM devices WHERE id IN ('${deviceIds.join("', '")}');
+    DELETE FROM security_posture_snapshots WHERE device_id IN ${devices};
+    DELETE FROM devices WHERE id IN ${devices};
   `);
 }
 
 const test = base.extend<{ parameters: unknown[]; seeded: Seeded; runs: string[] }>({
   parameters: [[], { option: true }],
   // A fixture and not a hook: it ends also after a test that failed or ran out of time.
-  seeded: async ({ parameters }, use) => {
+  seeded: async ({ parameters, authedPage }, use) => {
     const data = seed(parameters);
     await use(data);
+    // A save that is still on its way would store its flow after the cleanup.
+    await authedPage.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
     cleanup(data);
   },
   /** Every request that would run a script now. */
@@ -92,6 +100,13 @@ const test = base.extend<{ parameters: unknown[]; seeded: Seeded; runs: string[]
 /** The definition of the flow as it is stored. */
 function storedFlow(id: string): FlowDocument {
   return JSON.parse(sqlValue(`SELECT definition FROM flows WHERE id = '${id}';`)) as FlowDocument;
+}
+
+/** Nothing ran: no request of the page, and nothing that the server stored for the script. */
+function expectNothingRan(runs: string[], { scriptId }: Seeded): void {
+  expect(runs, 'requests to run the script now').toEqual([]);
+  expect(sqlValue(`SELECT (SELECT count(*) FROM script_executions WHERE script_id = '${scriptId}')
+    + (SELECT count(*) FROM device_commands WHERE payload::text LIKE '%${scriptId}%');`), 'stored runs of the script').toBe('0');
 }
 
 const scriptStep = (flow: FlowDocument) => flow.steps.find((step) => step.tool === 'run_script_on_targets')?.input;
@@ -148,6 +163,8 @@ async function saveAndEnable(page: Page, editor: FlowEditorPage): Promise<string
 }
 
 test.describe('Schedule… in the run dialogs', () => {
+  // Several full page loads in each test: more than the 30 s of the config allow for on a busy stack.
+  test.describe.configure({ timeout: 90_000 });
   test.beforeEach(clearRefreshState);
   test.beforeEach(async ({ authedPage: page }) => {
     await pinTemplateOrg(page);
@@ -169,7 +186,7 @@ test.describe('Schedule… in the run dialogs', () => {
       target: { type: 'devices', deviceIds: expect.arrayContaining(seeded.deviceIds) },
     });
     expect((scriptStep(flow)?.target as { deviceIds: string[] }).deviceIds).toHaveLength(seeded.deviceIds.length);
-    expect(runs, 'requests to run the script now').toEqual([]);
+    expectNothingRan(runs, seeded);
   });
 
   test('reload and Back keep the choice', async ({ authedPage: page, seeded, runs }) => {
@@ -206,7 +223,14 @@ test.describe('Schedule… in the run dialogs', () => {
     await page.goForward();
     await expect(editor.prefillNotice()).toBeVisible({ timeout: 20_000 });
     await expect(editor.cron()).toHaveValue(EVERY_SUNDAY);
-    expect(runs, 'requests to run the script now').toEqual([]);
+
+    // And with the same devices: what it saves now holds both.
+    await editor.save();
+    await page.waitForURL(/\/flows\/[0-9a-f-]{36}\/edit/);
+    const target = scriptStep(storedFlow(editor.currentFlowIdFromUrl()!))?.target as { type: string; deviceIds: string[] };
+    expect(target.type).toBe('devices');
+    expect([...target.deviceIds].sort()).toEqual([...seeded.deviceIds].sort());
+    expectNothingRan(runs, seeded);
   });
 
   test('a schedule from Device groups holds the group, not its devices', async ({ authedPage: page, seeded, runs }) => {
@@ -225,7 +249,7 @@ test.describe('Schedule… in the run dialogs', () => {
       target: { type: 'groups', groupIds: [seeded.groupId] },
     });
     for (const id of seeded.deviceIds) expect(JSON.stringify(flow)).not.toContain(id);
-    expect(runs, 'requests to run the script now').toEqual([]);
+    expectNothingRan(runs, seeded);
   });
 
   test.describe('a script with a parameter', () => {
@@ -255,7 +279,7 @@ test.describe('Schedule… in the run dialogs', () => {
         parameters: { [PARAMETER]: value },
         target: { type: 'groups', groupIds: [seeded.groupId] },
       });
-      expect(runs, 'requests to run the script now').toEqual([]);
+      expectNothingRan(runs, seeded);
     });
   });
 });
