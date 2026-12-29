@@ -5,7 +5,7 @@ import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceList
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
-import { flowPrefillKeyOf, readFlowPrefill } from '@/lib/flowPrefill';
+import { FLOW_PREFILL_STORAGE_PREFIX, flowPrefillKeyOf, readFlowPrefill } from '@/lib/flowPrefill';
 import { useFeaturesStore } from '@/stores/featuresStore';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -248,6 +248,45 @@ describe('ApplicationDevicesDrawer: Run script', () => {
       });
       expect(sent()).toEqual([]);
       expect(screen.queryByText('Collect logs')).toBeNull();
+    } finally {
+      useFeaturesStore.setState(features);
+    }
+  });
+
+  it('stores nothing and opens no page when the drawer is closed while the organization is read (#15666)', async () => {
+    const features = useFeaturesStore.getState();
+    useFeaturesStore.setState({ features: { ...features.features, flows: true }, loaded: true, load: async () => {} });
+    try {
+      useOrgStore.setState({ currentOrgId: uuid(77) } as never);
+      sessionStorage.clear();
+      const { unmount } = render(drawer());
+      await screen.findAllByText('host-1');
+      fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
+      fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+      const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+      await waitFor(() => expect(run).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(run);
+      fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+      const button = await screen.findByTestId('script-picker-schedule-script-1');
+      const base = listFetch.getMockImplementation()!;
+      let release!: (response: Response) => void;
+      const held = new Promise<Response>((resolve) => { release = resolve; });
+      let reads = 0;
+      listFetch.mockImplementation((url: string, init?: RequestInit) => {
+        if (!url.startsWith('/devices/options?')) return base(url, init);
+        reads += 1;
+        return held;
+      });
+      fireEvent.click(button);
+      // The device that no page showed is being read.
+      await waitFor(() => expect(reads).toBe(1));
+      unmount();
+      await act(async () => {
+        release(json({ data: [{ id: uuid(250), hostname: 'host-250', displayName: null, siteId: 'site-1' }] }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(Object.keys(sessionStorage).filter((slot) => slot.startsWith(FLOW_PREFILL_STORAGE_PREFIX))).toEqual([]);
     } finally {
       useFeaturesStore.setState(features);
     }
