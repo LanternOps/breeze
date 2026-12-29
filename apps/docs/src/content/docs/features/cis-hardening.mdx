@@ -30,7 +30,7 @@ Open **CIS Benchmarks** from the Security section of the left sidebar. Summary c
 
 A partner-scope user can own a baseline **partner-wide** so it applies across every organization the partner manages.
 
-Requesting a remediation is API-only today (see [Remediation](#remediation) below). The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can reject their own request but not approve it.
+Requesting a remediation is API-only today (see [Remediation](#remediation) below). The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can approve or reject their own request.
 
 ---
 
@@ -426,7 +426,7 @@ Authorization: Bearer <token>
 | `approved` | boolean | Yes | `true` to approve (queue for execution), `false` to reject (cancel) |
 | `note` | string | No | Approval or rejection note (max 1,000 chars) |
 
-The person who requested a fix can approve it. Approving needs the `devices:execute` permission and MFA, and the audit log entry lists the actions a person approved for themselves in `ownRequestActionIds`.
+The person who requested a fix can approve it. Approving needs the `devices:execute` permission, and MFA when your MFA policy requires it. The audit log entry lists the actions a person approved for themselves in `ownRequestActionIds`.
 
 **When approved:**
 - Status changes from `pending_approval` to `queued`

@@ -104,7 +104,7 @@ const isDecidable = (rem: Remediation) =>
 export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediationsTabProps) {
   const { t } = useTranslation('security');
   // Mirrors the route's `requireCisExecute` (devices:execute). UX only — the
-  // API re-checks it, plus MFA, site scope and maker/checker.
+  // API re-checks it, plus MFA and site scope.
   const { can } = usePermissions();
   const canDecide = can('devices', 'execute');
   const [decision, setDecision] = useState<Decision | null>(null);

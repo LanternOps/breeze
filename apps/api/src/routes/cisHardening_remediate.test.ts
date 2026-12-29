@@ -373,6 +373,41 @@ describe('CIS hardening routes', () => {
       }));
     });
 
+    it('names only the own, still pending actions, each under its own organization (#15922)', async () => {
+      const OTHER_ORG = '99999999-9999-4999-8999-999999999999';
+      const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+      const action = (n: number, orgId: string, requestedBy: string, extra: Record<string, unknown> = {}) =>
+        ({ id: id(n), orgId, requestedBy, action: 'apply', status: 'pending_approval', approvalStatus: 'pending', ...extra });
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([
+            action(1, ORG_ID, 'user-1'),
+            action(2, ORG_ID, 'user-2'),
+            action(3, ORG_ID, 'user-1', { status: 'completed', approvalStatus: 'approved' }),
+            action(4, OTHER_ORG, 'user-1'),
+          ]),
+        }),
+      } as any);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      } as any);
+      vi.mocked(scheduleCisRemediationWithResult).mockResolvedValueOnce({
+        queuedActionIds: [id(1), id(2), id(4)],
+        failedActionIds: [],
+      } as any);
+
+      const res = await app.request('/cis/remediate/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ actionIds: [1, 2, 3, 4].map(id), approved: true }),
+      });
+
+      expect(res.status).toBe(200);
+      const own = Object.fromEntries(vi.mocked(writeRouteAudit).mock.calls.map(([, entry]) =>
+        [entry.orgId, (entry.details as Record<string, unknown>).ownRequestActionIds]));
+      expect(own).toEqual({ [ORG_ID]: [id(1)], [OTHER_ORG]: [id(4)] });
+    });
+
     it('lets the requester reject their own actions', async () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({

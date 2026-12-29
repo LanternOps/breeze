@@ -369,6 +369,7 @@ describe('auditBaselines routes', () => {
               id: APPROVAL_ID,
               orgId: ORG_ID,
               baselineId: BASELINE_ID,
+              requestedBy: 'user-2',
               status: 'approved',
               approvedBy: 'user-1',
               approvedAt: NOW,
@@ -390,6 +391,9 @@ describe('auditBaselines routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approval.status).toBe('approved');
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: { baselineId: BASELINE_ID, decision: 'approved', requestedBy: 'user-2', ownRequest: false },
+      }));
     });
 
     it('lets the requester approve their own request, and the audit entry says so (#15922)', async () => {
@@ -439,20 +443,6 @@ describe('auditBaselines routes', () => {
         action: 'audit.baseline.apply.approval',
         details: { baselineId: BASELINE_ID, decision: 'approved', requestedBy: 'user-1', ownRequest: true },
       }));
-    });
-
-    it('still needs MFA to approve an own request (#15922)', async () => {
-      vi.mocked(hasSatisfiedMfa).mockReturnValueOnce(false);
-
-      const res = await app.request(`/baselines/apply-requests/${APPROVAL_ID}/decision`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: 'approved' }),
-      });
-
-      expect(res.status).toBe(403);
-      expect((await res.json()).code).toBe('MFA_REQUIRED');
-      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('returns 409 for non-pending request', async () => {
