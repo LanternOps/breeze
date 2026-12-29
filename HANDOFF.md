@@ -1,9 +1,39 @@
 # Handoff: wave 5 of #15666, the editor opens filled in (#15671)
 
 - PR: #15767, https://github.com/LanternOps/breeze/pull/15767 (ready, open, not merged)
-- Branch: `feature/15666-schedule-script-from-run-dialog/wave-15671`, tip `a9f7effcc742a050e22fc0c9ff8e834842fa5071`
+- Branch: `feature/15666-schedule-script-from-run-dialog/wave-15671`, tip `2ee89c3271a34b20169f762852e8f4f4c31447ba` (round 1: `a9f7effcc7`)
 - Contract of wave 1 (names, types, texts): no change needed.
 - Comes after #15719, #15725, #15644 and #15648. The branch contains them and `origin/main`. No merge had a conflict.
+
+## Round 2
+
+Tip `2ee89c3271a34b20169f762852e8f4f4c31447ba`, one push. No name in `lib/flowPrefill.ts` or `useNewRecordOrg` changed. `FlowFormView`'s `onListsFailedChange` keeps its first argument and gained a second one.
+
+| Point | What I did | Red first |
+|---|---|---|
+| 1. Owner | When the partner may not be chosen, the page asks which organization the flow is for, in both editors. None is taken, and what belongs to the partner is cleared by the same function as in any change of owner. If the right comes back, the person still chooses. While the right is not known, the choice and the devices stay, also in the entry, and Save waits. | `FlowEditorPage.orgSwitch.test.tsx`: all 4 tests under "a flow for all organizations, and the right to make one". `FlowEditorPage.prefill.test.tsx`: "a right that is lost while the page is open asks…", "opened by a person who is known not to have that right…", "while the right is not known nothing is dropped…" |
+| 2. Person | The signed-in person is compared in every phase. A late answer changes neither the address nor opens the dialog, and the stored flow is not read for someone else. If the address is already the stored flow's, that flow is read afresh for the new person. | "another person signs in while the stored flow is read…" (2 cases), "another person signs in while the create runs…", "another person at the address of the stored flow…" |
+| 3. Step link and Back | The link in the list of problems keeps the other keys. So does the step button in the list of steps, which had the same fault. An entry is read again, with its age, each time its key comes back. | "a link to a step keeps the choice…", "a step chosen in the list of steps…", "Back to the choice shows it with its changes…", and in `FlowIssuesPanel.test.tsx` "keeps the other keys…" |
+| 4. Lists | Scripts count when a step runs one, channels when a step notifies, the target as before. This is read from the document, so a step typed in the Document tab counts too. The notice with Retry follows it, and so does the line above the triggers. | "channels that may not be read do not hold a flow that notifies nobody" |
+| 5. Document that is not whole | The step list takes only objects with a `tool`. A field of a type that the list cannot print is left out there. The text stays as typed. | "a document that is not whole does not break the page…" |
+| Focus | `preventScroll`, then `block: 'nearest'`. In a window of 950 px the notice and the time are both in view. | "the focus scrolls no further than the time needs…" |
+
+**To know:**
+
+- "All devices" stays when the page asks for the organization, as in any change of owner today. Nothing is sent before an organization is chosen.
+- One existing test changed: "does not save while a list cannot be read for it" in `FlowEditorPage.orgSwitch.test.tsx` now adds a notice to its flow, because of point 4.
+- `FlowEditorPage.tsx` is new on the allowlist of `no-direct-scroll-into-view.test.ts`, because of the `block: 'nearest'` you asked for.
+- New file `components/flows/stepHash.ts`. Changed outside the plan's list, because of the points: `FlowIssuesPanel.tsx`, `FlowStepList.tsx`, `FlowFormView.tsx`.
+- Not seen red: the two `stepsToShow` cases in `editorState.test.ts`, and two tests that pin behaviour that stays ("they hold one that does…", "scripts that cannot be read hold…").
+- One private note for the orchestrator. File to look at: `apps/web/src/components/flows/editor/useFlowPrefillEntry.ts`.
+
+**Checks:** the three web commands below gave 1488, 869 (1 todo) and 745 passed. `pnpm pre-pr`: exit code 1, 62 passed and 1 failed. Web, shared and docs typechecks, web lint and script contracts passed. The API typecheck ran out of memory again, so its result is unknown. Browser, Chromium with the API mocked: the 11 steps of round 1 and 5 new ones ok. No second review was run.
+
+**Merges:** `origin/main` twice (8 commits, no conflict, no flow page or editor file). The four branches had not moved. `pre-pr` and the browser walk ran before these merges, the three web commands between them. On the tip: the web typecheck (0 errors), `src/lib/__tests__` with `src/lib/i18n` (1243 passed, 1 todo) and `src/components/flows/editor` (363 passed).
+
+**The strix comment** was posted again after the push. The added footer is there again.
+
+Everything below is round 1. Its decisions are answered: 1 stays, with the scrolling above; 2 and 3 stay as they are.
 
 ## Decisions for the owner
 
