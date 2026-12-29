@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * tsconfig.src.json (runtime code, emits .d.ts) and tsconfig.tests.json (the
  * test files, checked against those declarations). Both must keep build info
  * so a second `pnpm --filter @breeze/api typecheck` in the same checkout only
- * re-checks what changed. Measured 2026-12-13 on one machine, single samples:
+ * re-checks what changed. Measured 2026-12-13 with TypeScript 5, single samples:
  * without build info the test half re-checked all ~8,000 test files on every
  * run (about 160 s and 13 GB even with nothing changed); with it, an unchanged
  * tree takes under a second and a one-file test edit about 16 s and 6 GB.

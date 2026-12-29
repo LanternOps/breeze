@@ -264,7 +264,7 @@ async function queueScriptCommand(deviceId: string): Promise<string> {
  * `Response` and the declared type holds. Do not "simplify" the `async` away:
  * apps/api/tsconfig.tests.json includes every `*.test.ts` under `src`, so this
  * integration file IS typechecked by CI's required Type Check job
- * (`tsc --build apps/api/tsconfig.tests.json`) and dropping the keyword
+ * (`pnpm --filter @breeze/api typecheck`) and dropping the keyword
  * reddens it — a test file being out of typecheck scope is NOT true here.
  */
 async function heartbeat(app: Hono, device: SeededDevice): Promise<Response> {
