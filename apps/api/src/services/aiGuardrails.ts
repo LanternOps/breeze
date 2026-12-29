@@ -385,7 +385,6 @@ export const TIER1_ACTIONS: Record<string, string[]> = {
   // tools that read the same tables (manage_software_policies list/get). The
   // writes stay at the base tier 3, classified per action below.
   manage_software_policy: ['list', 'get'],
-  manage_browser_policy: ['list'],
 };
 
 /**
@@ -1029,7 +1028,6 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   // irreversible but single-device and tenant-internal (sup by the class
   // rule); the three finding status flips have no reopen path (kept sup).
   manage_software_policy: ['create', 'update', 'delete'],
-  manage_browser_policy: ['create', 'update', 'apply'],
   manage_peripheral_policy: ['create', 'update', 'disable', 'add_exception', 'remove_exception'],
   remediate_sensitive_data: ['encrypt', 'quarantine', 'secure_delete', 'accept_risk', 'false_positive', 'mark_remediated'],
   // W03 (#6757) — see the TIER3_ACTIONS notes for each. manage_hyperv_vm is
@@ -1215,7 +1213,7 @@ export const TIER3_SUPERVISED_TOOLS = new Set<string>([
   'manage_startup_items',
   'take_screenshot', 'analyze_screen',
   'apply_cis_remediation', 'manage_hyperv_vm', 'manage_peripheral_policy',
-  'manage_software_policy', 'manage_browser_policy',
+  'manage_software_policy',
   // Full-control W12 (#6782): bootstrap_homebrew has no action (whole tool); manage_device_software's two actions are
   // enumerated in TIER3_SUPERVISED_ACTIONS — this is the backstop.
   'bootstrap_homebrew', 'manage_device_software',
@@ -2633,13 +2631,6 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   get_dns_security: { resource: 'devices', action: 'read' },
   // PATCH /dns-security/policies/:id/domains (routes/dnsSecurity.ts): an organization-wide filter, not a device setting.
   manage_dns_policy: { resource: 'organizations', action: 'write' },
-  get_browser_security: { resource: 'devices', action: 'read' },
-  manage_browser_policy: {
-    list: { resource: 'devices', action: 'read' },
-    create: { resource: 'devices', action: 'write' },
-    update: { resource: 'devices', action: 'write' },
-    apply: { resource: 'devices', action: 'execute' },   // queues real deviceCommands (parity: apply_cis_remediation)
-  },
   get_sensitive_data_overview: { resource: 'devices', action: 'read' },
   remediate_sensitive_data: {
     encrypt: { resource: 'devices', action: 'execute' },
@@ -3680,7 +3671,7 @@ const SITE_ARRAY_INPUT_KEYS = ['siteIds', 'site_ids'];
  *
  * `{ level: 'site', targetId }` (apply_configuration_policy,
  * preview_configuration_change), `{ targetType: 'site', targetIds: [...] }`
- * (manage_software_policies, manage_browser_policy) and
+ * (manage_software_policies) and
  * `{ target_type: 'site', target_ids: { siteIds: [...] } }` (the peripheral
  * policy tools) all name a site with no site-shaped KEY anywhere, so the
  * site-named lookup above sees nothing at all. 2026-09-17 audit §2.8.

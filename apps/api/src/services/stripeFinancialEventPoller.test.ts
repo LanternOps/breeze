@@ -233,12 +233,13 @@ describe('blocked reversal alerting', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  const wheres: SQL[] = [];
   async function sweep(opts: { lastError: string | null; lastPolledAt: Date | null; blocked: number; fresh: number }) {
     const connection = { ...base, livemode: false, cursorCreated: 1792368000, pageAfter: null,
       scanUpperCreated: null, lastError: opts.lastError, lastPolledAt: opts.lastPolledAt };
     m.select.mockImplementation(() => {
       const chain = {
-        from: () => chain, where: () => chain, orderBy: () => chain,
+        from: () => chain, where: (condition: SQL) => { wheres.push(condition); return chain; }, orderBy: () => chain,
         limit: async () => [connection],
         then: (resolve: (rows: unknown[]) => unknown) =>
           Promise.resolve([{ value: opts.blocked, fresh: opts.fresh }]).then(resolve),
@@ -279,6 +280,15 @@ describe('blocked reversal alerting', () => {
     await sweep({ lastError: 'Stripe payment reversal reconciliation could not complete and will retry automatically.',
       lastPolledAt: previousPoll, blocked: 41, fresh: 0 });
     expect(m.capture).toHaveBeenCalledOnce();
+  });
+
+  it('does not count a payment event Breeze has no payment for as a reversal (BREEZE-4S)', async () => {
+    wheres.length = 0;
+    await sweep({ lastError: null, lastPolledAt: previousPoll, blocked: 0, fresh: 0 });
+    const blocked = wheres.map(w => new PgDialect().sqlToQuery(w)).find(q => q.params.includes('blocked'));
+    expect(blocked).toBeDefined();
+    expect(blocked!.params).toEqual(expect.arrayContaining(['payment_intent.%', 'payment_mapping_not_ready_retry_exhausted']));
+    expect(blocked!.sql).toMatch(/not \(?"stripe_financial_events"\."event_type" like/);
   });
 
   it('neither pages nor sets the banner when nothing is blocked', async () => {

@@ -68,6 +68,7 @@
       },
       "refusals": {
         "partnerMember": "Bu kişi kendi ekibinizde yer alıyor ve bir ekip üyesi aynı zamanda bir kuruluşun üyesi olamaz. Onu buraya getirmek için aşağıda veya Ayarlar > Kullanıcılar bölümünde kişinin satırında sunulan “Kuruluşa taşı…” seçeneğini kullanın. Bunun için tüm kuruluşlara erişim ile kullanıcı davet etme ve kaldırma izni gerekir.",
+        "partnerSelf": "Bu sizin kendi hesabınız. Ekibinizin bir üyesi aynı zamanda bir kuruluşun üyesi olamaz. Kendinizi taşıyamazsınız: bunu ekibinizdeki başka bir yöneticiden isteyin veya farklı bir e-posta adresi davet edin.",
         "otherOrgMember": "Bu kişi zaten kuruluşlarınızdan bir diğerinin üyesi. Bir hesap yalnızca bir kuruluşa ait olabilir: önce oradan kaldırın veya farklı bir e-posta adresi davet edin.",
         "alreadyMember": "Bu kişi zaten bu kuruluşun üyesi.",
         "outsideAccess": "Bu kişinin bu kuruluş dışında da erişimi var; örneğin ekibinizde veya başka bir kuruluşta. Değişiklik hesabın tamamını etkilediği için buradan yapılamaz. Destek ekibiyle iletişime geçin.",

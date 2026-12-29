@@ -274,6 +274,82 @@ describe('AI Operator task read routes (W07, #5205/#5212) — real Postgres', ()
     });
   });
 
+  describe('wait reason and search, with the organization, the site limit and the pages', () => {
+    /** Every id of the list, page by page. */
+    async function walk(env: TestEnvironment, query: string, limit = 2): Promise<string[]> {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 20; page += 1) {
+        const res = await get(env, `/tasks?limit=${limit}&${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(res.body.data.length).toBeLessThanOrEqual(limit);
+        ids.push(...(res.body.data as Array<{ id: string }>).map((row) => row.id));
+        cursor = res.body.nextCursor;
+        if (!cursor) return ids;
+      }
+      throw new Error('the walk did not end');
+    }
+
+    runDb('every condition holds on every page, newest first', async () => {
+      const env = await setupTestEnvironment({ scope: 'organization' });
+      const other = await setupTestEnvironment({ scope: 'organization' });
+      const outSite = await createSite({ orgId: env.organization.id, name: 'Out-of-scope site' });
+      await restrictUserToSites(env, [env.site.id]);
+      const agent = await insertAgent(env.organization.id, env.user.id);
+      const inDevice = await insertDevice(env.organization.id, env.site.id);
+      const outDevice = await insertDevice(env.organization.id, outSite.id);
+      let minute = 0;
+      const add = (overrides: Partial<typeof aiOperatorTasks.$inferInsert>) => insertTask(env.organization.id, agent, env.user.id, {
+        createdAt: new Date(Date.UTC(2026, 8, 1, 0, minute++)), state: 'waiting', waitReason: 'approval', ...overrides,
+      });
+
+      const byObjective = await add({ objective: 'Restart the Print SPOOLER' });
+      const onDevice = await add({ objective: 'Check a service', deviceId: inDevice, targetLabel: 'spooler-host' });
+      const forInformation = await add({ objective: 'spooler again', waitReason: 'information' });
+      const paused = await add({ objective: 'spooler, paused', state: 'paused' });
+      const forDevice = await add({ objective: 'spooler, device offline', waitReason: 'device' });
+      const finished = await add({ objective: 'spooler, done', state: 'completed' });
+      const elsewhere = await add({ objective: 'spooler, other site', deviceId: outDevice, targetLabel: 'spooler-out' });
+      const running = await add({ objective: 'spooler, running', state: 'running', waitReason: null });
+      const unrelated = await add({ objective: 'Offboard a person', targetLabel: 'Dana Example' });
+      await insertTask(other.organization.id, await insertAgent(other.organization.id, other.user.id), other.user.id, {
+        objective: 'spooler of another organization', state: 'waiting', waitReason: 'approval',
+      });
+
+      expect(await walk(env, 'waitReason=approval,information&search=spooler')).toEqual([paused, forInformation, onDevice, byObjective]);
+      expect(await walk(env, 'waitReason=approval,information&search=spooler&state=waiting', 1)).toEqual([forInformation, onDevice, byObjective]);
+      expect(await walk(env, 'waitReason=device')).toEqual([forDevice]);
+      expect(await walk(env, 'waitReason=approval')).toEqual([unrelated, paused, onDevice, byObjective]);
+      expect(await walk(env, 'waitReason=approval&state=completed')).toEqual([]);
+      expect(await walk(env, 'search=spooler')).toEqual([running, finished, forDevice, paused, forInformation, onDevice, byObjective]);
+      expect(await walk(env, 'search=dana%20EXAMPLE')).toEqual([unrelated]);
+      // Without the parameters, the list is what it was.
+      const all = await walk(env, '');
+      expect(all).toEqual([unrelated, running, finished, forDevice, paused, forInformation, onDevice, byObjective]);
+      expect(all).not.toContain(elsewhere);
+
+      // Information the task's own agent run owes is not a question to a person.
+      const asked = await add({ objective: 'spooler, asked', waitReason: 'information', waitDependencyKind: 'user_answer', waitDependencyId: randomUUID() });
+      const ownRun = await add({ objective: 'spooler, agent at work', waitReason: 'information', waitDependencyKind: 'run', waitDependencyId: randomUUID() });
+      expect(await walk(env, 'waitReason=information&search=spooler')).toEqual([ownRun, asked, forInformation]);
+      expect(await walk(env, 'needsPerson=true&search=spooler')).toEqual([asked, paused, forInformation, onDevice, byObjective]);
+    });
+
+    runDb('%, _ and \\ in a search are characters to find, not wildcards', async () => {
+      const env = await setupTestEnvironment({ scope: 'organization' });
+      const agent = await insertAgent(env.organization.id, env.user.id);
+      const task = (objective: string) => insertTask(env.organization.id, agent, env.user.id, { objective });
+      const percent = await task('Disk at 90% on the server');
+      const underscore = await task('Restart my_service');
+      const backslash = await task('Clean C:\\Temp');
+      await task('Restart myXservice');
+
+      expect(await walk(env, `search=${encodeURIComponent('%')}`)).toEqual([percent]);
+      expect(await walk(env, `search=${encodeURIComponent('my_service')}`)).toEqual([underscore]);
+      expect(await walk(env, `search=${encodeURIComponent('C:\\T')}`)).toEqual([backslash]);
+    });
+  });
+
   describe('keyset pagination (real Postgres) — cursor resumption, not just single-page trim', () => {
     // pr-test-analyzer review fix (PR #5254): the unit suite only proves a
     // single page trims its peeked row; it never decodes a real `nextCursor`

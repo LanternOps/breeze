@@ -28,6 +28,30 @@ describe('topology database outbox repair worker', () => {
     await runTopologyRepairTick();
     expect(mocks.drain).not.toHaveBeenCalled(); expect(mocks.prune).not.toHaveBeenCalled();
   });
+  it('does not report a backlog on a site whose materialization is off (BREEZE-4E)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+    mocks.execute.mockResolvedValue([{ ...site, oldest: new Date('2026-10-23T16:33:44Z') }]);
+    mocks.flags.mockResolvedValue({ materialization: false });
+    await runTopologyRepairTick();
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
+  it('reports a backlog on a site that should be draining, even when its drain fails', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+    mocks.execute.mockResolvedValue([{ ...site, oldest: new Date('2027-01-01T23:00:00Z') }]);
+    await runTopologyRepairTick();
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    expect(mocks.capture.mock.calls[0]![0].message).toBe('Topology outbox backlog is older than 15 minutes');
+    vi.advanceTimersByTime(6 * 60_000);
+    mocks.capture.mockClear();
+    mocks.drain.mockRejectedValue(new Error('projection failed'));
+    await runTopologyRepairTick();
+    expect(mocks.capture.mock.calls.map(call => (call[0] as Error).message))
+      .toEqual(['Topology outbox backlog is older than 15 minutes', 'projection failed']);
+    // Clear the per-site backoff for the tests that follow.
+    mocks.drain.mockResolvedValue({ complete: true });
+    vi.advanceTimersByTime(60_000);
+    await runTopologyRepairTick();
+  });
   it('drains a bounded site batch without contacting Redis', async () => {
     await runTopologyRepairTick();
     expect(mocks.drain).toHaveBeenCalledWith({ orgId: site.org_id, siteId: site.site_id }, { batchSize: 200 });

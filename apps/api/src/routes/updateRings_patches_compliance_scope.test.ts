@@ -37,7 +37,8 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
-    delete: vi.fn()
+    delete: vi.fn(),
+    execute: vi.fn(async () => [{ nestloop: 'on', jit: 'on' }])
   }
 ,
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
