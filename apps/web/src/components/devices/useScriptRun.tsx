@@ -143,9 +143,16 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
     if (!devices) return;
     const isOpen = () => onScreen.current.devices === devices;
     const mayAct = () => onScreen.current.canAct(devices);
+    let listSelection: unknown;
+    try {
+      listSelection = leaving?.selection();
+    } catch (err) {
+      // Only the way back is poorer for it.
+      console.warn('[useScriptRun] the list did not give its selection', err);
+    }
     const left = mayAct() && await scheduling.schedule(
       { script, runAs, parameters, target: scheduleTarget },
-      { isCurrent: () => isOpen() && mayAct(), listSelection: leaving?.selection(), keepKey: leaving?.keepKey },
+      { isCurrent: () => isOpen() && mayAct(), listSelection, keepKey: leaving?.keepKey },
     );
     // Back shows the page without the dialog. It also closes, as for a run, when
     // the page no longer has the devices; otherwise it stays and says why.

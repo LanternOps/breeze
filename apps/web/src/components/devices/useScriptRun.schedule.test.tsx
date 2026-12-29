@@ -330,4 +330,14 @@ describe('useScriptRun: Schedule…', () => {
     expect(leaving.keepKey).toHaveBeenCalledExactlyOnceWith(keyOf());
     expect(readListSelection(keyOf(), 'user-1')).toEqual({ ticks: ['d1', 'd2'] });
   });
+
+  it('a list that cannot give its selection loses the ticks and not the button', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<Host leaving={{ selection: () => { throw new Error('no snapshot'); }, keepKey: vi.fn() }} />);
+    openPicker();
+    await pressSchedule();
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    expect(readListSelection(keyOf(), 'user-1')).toBeNull();
+    expect(warn).toHaveBeenCalled();
+  });
 });

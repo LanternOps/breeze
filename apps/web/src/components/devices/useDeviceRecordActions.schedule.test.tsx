@@ -139,4 +139,45 @@ describe('useDeviceRecordActions: Schedule…', () => {
     expect(slots()).toEqual([]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
+
+  it('closed and opened again on the same device: the earlier press does not count for the new dialog', async () => {
+    let answerRead!: () => void;
+    const gate = new Promise<void>((resolve) => { answerRead = resolve; });
+    readOwner = () => gate;
+    const unknown = { ...device, orgId: '' } as Device;
+    render(<Host shown={unknown} />);
+    await openPicker(unknown);
+    await pressSchedule();
+    fireEvent.click(screen.getByText('Cancel'));
+    await openPicker(unknown);
+    await screen.findByTestId('script-picker-schedule-s1');
+    await act(async () => {
+      answerRead();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(slots()).toEqual([]);
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a failed read keeps the dialog open and says so', async () => {
+    readOwner = async () => { throw new TypeError('Failed to fetch'); };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknown = { ...device, orgId: '' } as Device;
+    render(<Host shown={unknown} />);
+    await openPicker(unknown);
+    await pressSchedule();
+    expect(await screen.findByText('The organization of the devices could not be read. Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(slots()).toEqual([]);
+  });
+
+  it('unsaved work on the page and the person stays: the dialog stays, and no choice is kept', async () => {
+    navigateMock.mockResolvedValue('stayed');
+    render(<Host />);
+    await openPicker();
+    await pressSchedule();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(slots()).toEqual([]);
+  });
 });
