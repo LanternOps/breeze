@@ -3169,6 +3169,8 @@
       "noPatchAgent": "Bu kuruluş için geçerli bir yama aracısı yok.",
       "actRecipientsUnreachable": "Seçilen bildirim rollerinin etkin üyesi yok, bu nedenle kimseye sorulamaz. Uygula modunu etkinleştirmeden önce üyesi olan bir rol seçin.",
       "invalidScriptIds": "Bir veya daha fazla betik bu aracı için yetkilendirilemiyor.",
+      "unknownAllowlistEntry": "Eklediğiniz araçların bazıları yok ya da izin gerektirmiyor.",
+      "allowlistEntryRejected": "{{entry}}: Böyle bir araç yok ya da yalnızca okuma yapıyor ve izin gerektirmiyor. Kaydetmek için kaldırın.",
       "toolAllowlistTooLong": "Bu aracı en fazla {{max}} araç iznine sahip olabilir. {{selected}} tane seçtiniz. Bu aracının ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "scriptRejected": "Betik {{id}}: {{reason}}",
       "scriptReject": {

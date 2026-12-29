@@ -41,7 +41,7 @@ import { AgentModelNotAllowedError } from '../services/aiAgents/agentModelErrors
 // Resolves to the MOCKED class (vi.mock('../services/aiAgents/agentService')
 // below) — needed so a PATCH test can construct the exact instance
 // `updateAgentMock` rejects with.
-import { ModeNotAllowedForKindError, UnknownToolCapabilityError } from '../services/aiAgents/agentService';
+import { ModeNotAllowedForKindError, UnknownAllowlistEntryError, UnknownToolCapabilityError } from '../services/aiAgents/agentService';
 import { TroubleshootAgentEditError } from '../services/aiAgents/troubleshootAgentEdit';
 
 const {
@@ -283,6 +283,13 @@ vi.mock('../services/aiAgents/agentService', () => ({
   InvalidSupervisedActionKeysError,
   SupervisedKeysGrantOnlyError,
   // Agent tool grants W2 (#13236) — faithful: mapError reads `.code` and `.unknown`.
+  UnknownAllowlistEntryError: class UnknownAllowlistEntryError extends Error {
+    readonly code = 'unknown_tool_allowlist_entry';
+    constructor(public unknown: string[]) {
+      super(`These tools do not exist or need no permission: ${unknown.join(', ')}`);
+      this.name = 'UnknownAllowlistEntryError';
+    }
+  },
   UnknownToolCapabilityError: class UnknownToolCapabilityError extends Error {
     readonly code = 'unknown_tool_capability';
     constructor(public unknown: string[]) {
@@ -6373,6 +6380,17 @@ describe('toolCapabilitiesChosen and ungrantedOperationCount (agent tool grants 
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'unknown_tool_capability', unknown: ['no_such_capability'] });
+  });
+
+  it('a refused allowlist entry → 400 unknown_tool_allowlist_entry naming the entries (#13197)', async () => {
+    updateAgentMock.mockRejectedValueOnce(new UnknownAllowlistEntryError(['restart_spooler']));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ toolAllowlist: ['restart_spooler'] }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'unknown_tool_allowlist_entry', unknown: ['restart_spooler'] });
   });
 
   it('PATCH with an unknown capability id → 400 unknown_tool_capability', async () => {
