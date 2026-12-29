@@ -19,7 +19,9 @@ import { assetAddressSql, assetLastSeenSql, collectionStateSql, monitoringSql, t
 /** The scanned ranges, a set of (org_id, range): `scannedNetworksSql`. */
 export type ScannedRanges = SQL;
 
-type Compiled = { where: SQL; needs?: readonly AssetJoin[] };
+type Compiled = { where: SQL; needs?: readonly AssetJoin[]; outside?: boolean };
+/** What the conditions of a filter need beside their SQL. */
+type Needed = { joins: Set<AssetJoin>; outside: boolean };
 
 /** A comparison of a column that can be empty: a negative one keeps the rows without a value. */
 function compare(column: SQL, { operator, value }: FilterCondition): SQL {
@@ -34,20 +36,20 @@ const address = (): SQL => sql`${assetAddressSql()}::inet`;
 
 /**
  * An address outside every scanned range of the asset's OWN organization. Null, so not outside, without an address or
- * without a range to hold it against. The ranges are read once for each `outside`, as one object of organization and
- * ranges, and each asset looks its organization up in it.
+ * without a range to hold it against. Each asset looks its organization up in what `scannedRangesClause` read.
  */
-function outsideScannedNetworks(ranges: ScannedRanges | null): SQL {
-  if (!ranges) throw new Error('the filter "outside" needs the scanned ranges');
-  return sql`NOT (${address()} <<= ANY (((
-    SELECT jsonb_object_agg(by_org.org_id, by_org.ranges)
-      FROM (SELECT scanned.org_id, array_agg(scanned.range::text)::text AS ranges FROM (${ranges}) scanned GROUP BY scanned.org_id) by_org
-  ) ->> ${discoveredAssets.orgId}::text)::inet[]))`;
-}
+const outsideScannedNetworks = (): SQL =>
+  sql`NOT (${address()} <<= ANY (((SELECT by_org FROM scanned_ranges) ->> ${discoveredAssets.orgId}::text)::inet[]))`;
 
-function network(value: string, ranges: ScannedRanges | null): SQL {
+/** The scanned ranges as one object of organization and ranges, read once however often the statement names `outside`. */
+const scannedRangesClause = (ranges: ScannedRanges): SQL => sql`WITH scanned_ranges AS (
+    SELECT jsonb_object_agg(grouped.org_id, grouped.ranges) AS by_org
+      FROM (SELECT scanned.org_id, array_agg(scanned.range::text)::text AS ranges FROM (${ranges}) scanned GROUP BY scanned.org_id) grouped
+  )`;
+
+function network(value: string): SQL {
   if (value === 'none') return sql`${discoveredAssets.ipAddress} IS NULL`;
-  if (value === 'outside') return outsideScannedNetworks(ranges);
+  if (value === 'outside') return outsideScannedNetworks();
   return sql`${address()} <<= ${value}::inet`;
 }
 
@@ -70,7 +72,7 @@ function manufacturer(condition: FilterCondition): SQL {
 }
 
 /** One condition that `checkNetworkAssetFilter` took. */
-function compileCondition(condition: FilterCondition, ranges: ScannedRanges | null): Compiled {
+function compileCondition(condition: FilterCondition): Compiled {
   const field = condition.field as NetworkAssetFilterField;
   switch (field) {
     case 'organization': return { where: applyOperator(sql`${discoveredAssets.orgId}`, condition.operator, condition.value) };
@@ -86,8 +88,8 @@ function compileCondition(condition: FilterCondition, ranges: ScannedRanges | nu
     case 'manufacturer': return { where: manufacturer(condition) };
     case 'tags': return { where: tags(condition) };
     case 'network': {
-      const values = [condition.value as string | string[]].flat();
-      return { where: sql.join(values.map((value) => network(value, ranges)), sql` OR `) };
+      const values = [...new Set([condition.value as string | string[]].flat())];
+      return { where: sql.join(values.map(network), sql` OR `), outside: values.includes('outside') };
     }
     case 'printerState':
     case 'runsOutWithinDays':
@@ -100,26 +102,33 @@ function compileCondition(condition: FilterCondition, ranges: ScannedRanges | nu
   }
 }
 
-function compileGroup(group: FilterConditionGroup, ranges: ScannedRanges | null, needs: Set<AssetJoin>): SQL {
+function compileGroup(group: FilterConditionGroup, needed: Needed): SQL {
   // As in the device list, a group without conditions says nothing.
   if (group.conditions.length === 0) return sql`true`;
   const parts = group.conditions.map((entry) => {
-    if ('conditions' in entry) return compileGroup(entry, ranges, needs);
-    const compiled = compileCondition(entry, ranges);
-    for (const join of compiled.needs ?? []) needs.add(join);
+    if ('conditions' in entry) return compileGroup(entry, needed);
+    const compiled = compileCondition(entry);
+    for (const join of compiled.needs ?? []) needed.joins.add(join);
+    if (compiled.outside) needed.outside = true;
     return sql`(${compiled.where})`;
   });
   return sql`(${sql.join(parts, group.operator === 'OR' ? sql` OR ` : sql` AND `)})`;
 }
 
-/** The condition of the caller's filter and the joins it reads. The read adds it to the scope condition with AND. */
+/**
+ * The condition of the caller's filter and the joins it reads. The read adds it to the scope condition with AND, and puts
+ * `with` in front of each statement that carries it; it is empty unless the filter names `outside`.
+ */
 export function compileNetworkAssetFilter(
   filter: FilterConditionGroup | null,
   ctx: { scope: NetworkAssetScope; siteId: string | null; ranges: ScannedRanges | null },
-): { where: SQL; needs: ReadonlySet<AssetJoin> } {
-  const needs = new Set<AssetJoin>();
-  if (!filter) return { where: sql`true`, needs };
+): { where: SQL; needs: ReadonlySet<AssetJoin>; with: SQL } {
+  const needed: Needed = { joins: new Set(), outside: false };
+  if (!filter) return { where: sql`true`, needs: needed.joins, with: sql`` };
   const problem = checkNetworkAssetFilter(filter, 'api');
   if (problem) throw invalidListQuery(problem.reason, ['filter']);
-  return { where: compileGroup(filter, ctx.ranges, needs), needs };
+  const where = compileGroup(filter, needed);
+  if (!needed.outside) return { where, needs: needed.joins, with: sql`` };
+  if (!ctx.ranges) throw new Error('the filter "outside" needs the scanned ranges');
+  return { where, needs: needed.joins, with: scannedRangesClause(ctx.ranges) };
 }

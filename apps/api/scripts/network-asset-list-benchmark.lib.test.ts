@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEVICE_LIST_BENCHMARK_TARGETS } from './device-list-query-benchmark.lib';
 import {
@@ -101,4 +104,17 @@ describe('the fixture and the arguments', () => {
     expect(() => parseAssetBenchmarkArgs(['--cleanup', '--keep-data'])).toThrow();
     expect(() => parseAssetBenchmarkArgs(['--nope'])).toThrow(/--nope/);
   });
+});
+
+describe('the script', () => {
+  it.each([['--keep-data'], ['--cleanup']])('refuses to run without its confirmation (%s)', (option) => {
+    // Nothing listens at this address, so a script that does not refuse fails for another reason and writes nothing.
+    const nowhere = 'postgresql://nobody:nothing@127.0.0.1:1/nowhere';
+    const run = spawnSync(process.execPath, ['--import', 'tsx', 'network-asset-list-benchmark.ts', option], {
+      cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8', timeout: 50_000,
+      env: { ...process.env, NETWORK_ASSET_BENCHMARK_CONFIRM: '', DATABASE_URL: nowhere, DATABASE_URL_APP: nowhere },
+    });
+    expect(run.stderr).toContain('NETWORK_ASSET_BENCHMARK_CONFIRM=1 is required');
+    expect(run.status).toBe(1);
+  }, 60_000);
 });

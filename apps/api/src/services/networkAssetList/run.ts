@@ -49,6 +49,7 @@ export async function runNetworkAssetList(
 
   const ids = await boundedRead(deadline, Date.now, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
+      ${filter.with}
       SELECT ${discoveredAssets.id} AS id
         FROM ${assetBaseFrom(scope, new Set([...matching, ...order.needs]))}
        WHERE ${where}
@@ -70,6 +71,7 @@ export async function runNetworkAssetList(
   let total: number | null = null;
   if (query.includeTotal) {
     const [row] = await boundedRead(deadline, Date.now, (tx) => tx.execute<{ total: unknown }>(sql`
+      ${filter.with}
       SELECT count(*) AS total FROM ${assetBaseFrom(scope, matching)} WHERE ${where}`), undefined, 'counts');
     total = Number(row?.total ?? 0);
   }
