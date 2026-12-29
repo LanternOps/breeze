@@ -135,10 +135,10 @@ test.describe('Flows editor', () => {
     await page.waitForURL(new RegExp(`/flows/${UUID_RE}/edit`, 'i'));
     expect(editor.currentFlowIdFromUrl()).toBeTruthy();
 
-    // A second Save of the unchanged draft succeeds: no conflict banner.
+    // A second Save of the unchanged draft sends nothing and says so (#15423): no conflict banner.
     await expect(editor.saveButton()).toBeEnabled();
     await editor.save();
-    await expect(editor.savedNotice()).toBeVisible();
+    await expect(editor.unchangedNotice()).toBeVisible();
     await expect(editor.conflict()).toHaveCount(0);
   });
 
