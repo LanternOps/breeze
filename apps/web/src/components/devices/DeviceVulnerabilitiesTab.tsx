@@ -145,6 +145,7 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
   const [groups, setGroups] = useState<SoftwareGroup[]>([]);
   const [findings, setFindings] = useState<DeviceVulnFinding[]>([]);
   const [stats, setStats] = useState<DeviceVulnStats>(EMPTY_STATS);
+  const [notChecked, setNotChecked] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -177,6 +178,7 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
       setGroups(res.groups);
       setFindings(res.findings);
       setStats(res.stats);
+      setNotChecked(res.notChecked ?? []);
       setShownFor(question);
       setLoading(false);
     } catch (err) {
@@ -467,6 +469,12 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
           <option value="all">{t('common:labels.all')}</option>
         </select>
       </div>
+
+      {!error && current && notChecked.length > 0 && (
+        <p data-testid="device-vulnerabilities-not-checked" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          {t('deviceVulnerabilitiesTab.notChecked', { names: notChecked.join(', ') })}
+        </p>
+      )}
 
       <StateRegion label={t('deviceDetails.vulnerabilities')}>
       {error ? (

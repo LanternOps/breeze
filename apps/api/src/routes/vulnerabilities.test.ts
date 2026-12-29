@@ -86,6 +86,7 @@ vi.mock('../services/vulnerabilityFleetSql', () => ({
   getSoftwareGroupDeviceFindings: vi.fn(async () => []),
   aggregateFleetStats: vi.fn(async () => ({})),
 }));
+vi.mock('../services/vulnerabilityCorrelation', () => ({ readUncheckedSqlServers: vi.fn(async () => ['Microsoft SQL Server 2019 (64-bit)']) }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/ticketService', async () => {
   const actual = await vi.importActual<typeof import('../services/ticketService')>('../services/ticketService');
@@ -714,6 +715,7 @@ describe('GET /vulnerabilities/devices/:deviceId/software', () => {
     expect(body.stats.openTotal).toBe(3);
     expect(body.stats.critical).toBe(1);
     expect(body.stats.patchReadyFindingCount).toBe(2);
+    expect(body.notChecked).toEqual(['Microsoft SQL Server 2019 (64-bit)']);
     expect(body.findings.every((f: any) => typeof f.groupKey === 'string')).toBe(true);
     // Documented invariant of this layer: cvssVector is never surfaced here (it's
     // catalog-only detail, not part of the device drill-down shape). Also pin the

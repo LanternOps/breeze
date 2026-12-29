@@ -39,6 +39,7 @@ import { platformAdminMiddleware } from '../middleware/platformAdmin';
 import { userRateLimit } from '../middleware/userRateLimit';
 import { enqueueVulnSourceSync, enqueueVulnCorrelation } from '../jobs/vulnerabilityJobs';
 
+import { readUncheckedSqlServers } from '../services/vulnerabilityCorrelation';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 export const vulnerabilityRoutes = new Hono();
 
@@ -773,6 +774,7 @@ vulnerabilityRoutes.get(
       groups: groupFindings(rows),
       findings: rows.map(toDeviceFindingItem),
       stats: computeDeviceStats(rows),
+      notChecked: await readUncheckedSqlServers(deviceId),
     });
   },
 );

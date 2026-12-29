@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { installedSqlServer, readSqlServerBuild, sqlServerFixApplies, sqlServerRelease } from './sqlServerServicing';
+import { installedSqlServer, readSqlServerBuild, sqlServerFixApplies, sqlServerRelease, uncheckedSqlServers } from './sqlServerServicing';
 
 describe('readSqlServerBuild', () => {
   // Product names and builds from the MSRC documents.
@@ -33,6 +33,10 @@ describe('sqlServerRelease', () => {
 });
 
 describe('installedSqlServer', () => {
+  it('reads the row of an instance', () => {
+    expect(installedSqlServer('Microsoft SQL Server 2022 instance MSSQLSERVER', '16.0.4335.5')).toEqual({ release: '2022', track: 'cu' });
+  });
+
   it('reads LocalDB, whose version is its patch level', () => {
     expect(installedSqlServer('Microsoft SQL Server 2019 LocalDB ', '15.0.2220.5')).toEqual({ release: '2019', track: 'gdr' });
   });
@@ -52,4 +56,25 @@ it('a fix counts only for its own release and track', () => {
   expect(fix('Microsoft SQL Server 2019 for x64-based Systems (CU32)', '15.0.4520.7')).toBe(false);
   expect(fix('Microsoft SQL Server 2022 for x64-based Systems (GDR)', '16.0.1230.4')).toBe(false);
   expect(fix('Microsoft ODBC Driver 17 for SQL Server', '15.0.2220.5')).toBe(false);
+});
+
+describe('uncheckedSqlServers', () => {
+  const row = (name: string, version: string | null = null) => ({ name, version });
+  it('names a full installation when the agent does not list its instance', () => {
+    expect(uncheckedSqlServers([row('Microsoft SQL Server 2019 (64-bit)'), row('Microsoft SQL Server 2019 T-SQL Language Service', '15.0.2000.5')]))
+      .toEqual(['Microsoft SQL Server 2019 (64-bit)']);
+  });
+  it('names nothing when the instance shows its patch level', () => {
+    expect(uncheckedSqlServers([row('Microsoft SQL Server 2019 (64-bit)'), row('Microsoft SQL Server 2019 instance SQLEXPRESS', '15.0.2220.5')])).toEqual([]);
+  });
+  it('names an instance without a patch level, or with a build of an old release', () => {
+    expect(uncheckedSqlServers([
+      row('Microsoft SQL Server 2014 instance OLD', '12.0.6449.1'),
+      row('Microsoft SQL Server 2022 instance A'),
+      row('Microsoft SQL Server 2022 (64-bit)'),
+    ])).toEqual(['Microsoft SQL Server 2014 instance OLD', 'Microsoft SQL Server 2022 instance A']);
+  });
+  it('LocalDB and tools are no full installation', () => {
+    expect(uncheckedSqlServers([row('Microsoft SQL Server 2019 LocalDB', '15.0.2220.5'), row('SQL Server Management Studio', '20.2')])).toEqual([]);
+  });
 });

@@ -49,9 +49,21 @@ export function sqlServerRelease(productName: string): string | null {
  */
 const LOCALDB = /^Microsoft SQL Server (20\d\d) LocalDB$/i;
 
+/**
+ * The row the agent adds for each instance, with the patch level of its setup key as the
+ * version (agent/internal/collectors/software_sqlserver.go).
+ */
+const INSTANCE = /^Microsoft SQL Server (20\d\d) instance \S.*$/i;
+
+/** The entry of a full installation. It keeps the first version, or has none. */
+const FULL_INSTALLATION = /^Microsoft SQL Server (20\d\d)(?: \(64-bit\))?$/i;
+
+/** An installed row that is one SQL Server instance. */
+export const isSqlServerInstance = (name: string): boolean => INSTANCE.test(name.trim());
+
 /** The build of an installed entry that shows its patch level, or null. */
 export function installedSqlServer(name: string, version: string | null): SqlServerBuild | null {
-  const release = LOCALDB.exec(name.trim())?.[1];
+  const release = (LOCALDB.exec(name.trim()) ?? INSTANCE.exec(name.trim()))?.[1];
   const build = release && version ? readSqlServerBuild(version) : null;
   return build && build.release === release ? build : null;
 }
@@ -63,4 +75,19 @@ export function sqlServerFixApplies(installed: SqlServerBuild, fix: { productNam
     && build.release === installed.release
     && build.track === installed.track
     && sqlServerRelease(fix.productName) === installed.release;
+}
+
+/**
+ * The names of installed SQL Servers whose patch level is not known, so that no CVE can be
+ * found or ruled out: an instance with no build the table above can read, and a full
+ * installation on a device whose agent does not list the instances yet.
+ */
+export function uncheckedSqlServers(installed: ReadonlyArray<{ name: string; version: string | null }>): string[] {
+  const listed = new Set(installed.flatMap((row) => INSTANCE.exec(row.name.trim())?.[1] ?? []));
+  const names = installed.filter((row) => {
+    if (isSqlServerInstance(row.name)) return installedSqlServer(row.name, row.version) === null;
+    const release = FULL_INSTALLATION.exec(row.name.trim())?.[1];
+    return release !== undefined && !listed.has(release);
+  }).map((row) => row.name.trim());
+  return [...new Set(names)].sort();
 }
