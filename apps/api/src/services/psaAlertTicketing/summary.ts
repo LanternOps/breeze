@@ -42,7 +42,13 @@ export interface TicketSummaryLimits {
   suffix?: string | null;
 }
 
-/** `[SEV] title — hostname`, cut to the PSA's limit. */
+/** Whether the title already names the host as a word of its own: `PC-1` is not in "PC-10 is offline". */
+function namesHost(title: string, hostname: string): boolean {
+  const escaped = hostname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}._-])${escaped}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'iu').test(title);
+}
+
+/** `[SEV] title — hostname`, without the hostname when the title has it (#12320), cut to the PSA's limit. */
 export function buildTicketSummary(input: TicketSummaryInput, limits: TicketSummaryLimits): string {
   const suffix = limits.suffix ?? '';
   const budget = limits.maxCodePoints - Array.from(suffix).length;
@@ -50,7 +56,9 @@ export function buildTicketSummary(input: TicketSummaryInput, limits: TicketSumm
     throw new Error(`Ticket summary limit ${limits.maxCodePoints} cannot hold the required marker`);
   }
   const hostname = input.hostname ? oneLine(input.hostname) : '';
-  const text = `[${oneLine(input.severity).toUpperCase()}] ${oneLine(input.title)}${hostname ? `${SEPARATOR}${hostname}` : ''}`;
+  const title = oneLine(input.title);
+  const host = hostname && !namesHost(title, hostname) ? `${SEPARATOR}${hostname}` : '';
+  const text = `[${oneLine(input.severity).toUpperCase()}] ${title}${host}`;
   return truncateCodePoints(text, budget) + suffix;
 }
 
