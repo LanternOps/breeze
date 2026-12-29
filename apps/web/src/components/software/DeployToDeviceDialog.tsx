@@ -4,6 +4,7 @@ import { Loader2, Search } from 'lucide-react';
 import '@/lib/i18n';
 import { asList } from '@/lib/asList';
 import { navigateTo } from '@/lib/navigation';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { deployDevicesPath } from '@/lib/selectionHandoff';
 import { ActionError, runAction } from '@/lib/runAction';
 import { cn } from '@/lib/utils';
@@ -259,6 +260,10 @@ export default function DeployToDeviceDialog({ device, deviceName, onClose, onDe
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
             href={deployDevicesPath([device.id], orgId)}
+            // On the Software page itself the link only moves the hash: the window makes room for the wizard.
+            onClick={(event) => {
+              if (claimSamePageHashClick(event)) close();
+            }}
             className="text-sm text-primary underline-offset-4 hover:underline"
             data-testid="deploy-to-device-advanced"
           >

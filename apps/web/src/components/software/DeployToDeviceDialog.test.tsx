@@ -135,4 +135,16 @@ describe('DeployToDeviceDialog', () => {
     open();
     expect(screen.getByTestId('deploy-to-device-advanced')).toHaveAttribute('href', `/software#deploy=${DEVICE.id}&org=${DEVICE.orgId}`);
   });
+
+  it('on the Software page the link moves the hash itself and the window closes', () => {
+    window.history.replaceState(null, '', '/software');
+    try {
+      const { onClose } = open();
+      expect(fireEvent.click(screen.getByTestId('deploy-to-device-advanced'))).toBe(false);
+      expect(window.location.hash).toBe(`#deploy=${DEVICE.id}&org=${DEVICE.orgId}`);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
 });
