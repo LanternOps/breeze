@@ -42,13 +42,18 @@ test('bans direct SQLSTATE reads in every linted folder', () => {
     { status: 1, findings: paths.map(path => `${path} breeze(no-direct-sqlstate)`).sort() });
 });
 
-test('keeps the exemptions', () => {
+test('exempts only the listed files', () => {
   assert.deepEqual(lint({
     'apps/api/src/a.test.ts': bannedImport,
     'apps/api/src/lib/validation.ts': bannedImport,
+    'apps/api/src/lib/a.ts': bannedImport,
     'apps/web/src/a.ts': bannedImport,
     'packages/shared/src/utils/pgErrors.ts': sqlstateRead,
-  }), { status: 0, findings: [] });
+    'packages/shared/src/utils/a.ts': sqlstateRead,
+  }), { status: 1, findings: [
+    'apps/api/src/lib/a.ts eslint(no-restricted-imports)',
+    'packages/shared/src/utils/a.ts breeze(no-direct-sqlstate)',
+  ] });
 });
 
 test('honours a suppression comment', () => {
