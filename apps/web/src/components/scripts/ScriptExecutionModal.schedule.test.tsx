@@ -327,6 +327,8 @@ describe('Schedule… for groups', () => {
     fireEvent.click(screen.getByTestId('run-target-mode-devices'));
     await chooseGroups();
     await screen.findByTestId('group-checkbox-g-1');
+    // The picker tells the dialog what it read right after it has drawn it.
+    await settle();
     fireEvent.click(scheduleButton());
     expect(notices()).toContain('1 selected group(s) no longer exist');
     await expectNoHandOff();
