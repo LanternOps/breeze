@@ -59,11 +59,14 @@ function seed(parameters: unknown[]): Seeded {
 }
 
 function cleanup({ scriptId, deviceIds, groupId }: Seeded): void {
+  // The enabled flow first and by itself: it is gone also when a later statement fails.
+  sql(`DELETE FROM flows WHERE definition::text LIKE '%${scriptId}%';`);
+  // The hourly security posture job can write a snapshot for these devices during the test.
   sql(`
-    DELETE FROM flows WHERE definition::text LIKE '%${scriptId}%';
     DELETE FROM scripts WHERE id = '${scriptId}';
     DELETE FROM device_group_memberships WHERE group_id = '${groupId}';
     DELETE FROM device_groups WHERE id = '${groupId}';
+    DELETE FROM security_posture_snapshots WHERE device_id IN ('${deviceIds.join("', '")}');
     DELETE FROM devices WHERE id IN ('${deviceIds.join("', '")}');
   `);
 }
