@@ -254,7 +254,7 @@ const { ActPrerequisitesNotMetError, InvalidSupervisedActionKeysError, Supervise
 }));
 
 // W5 PR C (#5220): the save-time flow-tool warning reads flows; stubbed here.
-vi.mock('../services/flows/agentFlowTools', () => ({ unknownFlowToolNames: vi.fn(async () => []) }));
+vi.mock('../services/flows/agentFlowTools', () => ({ unknownFlowToolNames: vi.fn(async () => []), draftFlowCatalogTools: vi.fn(async () => []) }));
 
 vi.mock('../services/aiAgents/agentService', () => ({
   AgentInvariantError: class AgentInvariantError extends Error {},
@@ -5861,6 +5861,24 @@ describe('POST /ai-agents/preview', () => {
       withinCeiling: true, unattendedBlockedBy: null,
     }]);
     expect(body.data.readOnlyToolCount).toBe(0);
+  });
+
+  it('lists a ticked flow as a proposal by its name, and leaves one that does not resolve unrecognised (#13749)', async () => {
+    const { draftFlowCatalogTools } = await import('../services/flows/agentFlowTools');
+    vi.mocked(draftFlowCatalogTools).mockClear().mockResolvedValueOnce([{
+      name: 'flow__report', label: 'Weekly report', capability: 'automations_reports', tier: 1, readOnly: false,
+      operations: [{ key: 'flow__report', action: null, tier: 1, readOnly: false, policyDecidable: false, actEligible: false, actRequiresAuthorizedScripts: false }],
+    }]);
+    const toolAllowlist = ['manage_services:restart', 'flow__report', 'flow__gone'];
+    const res = await previewRequest(buildApp(), { kind: 'triage', mode: 'shadow', toolAllowlist, ownerScope: 'organization' });
+
+    const { data } = (await res.json()) as { data: { operations: Array<Record<string, unknown>>; unrecognised: string[] } };
+    expect(data.operations.map((op) => [op.key, op.label, op.outcome])).toEqual([
+      ['manage_services:restart', undefined, 'approval_request'],
+      ['flow__report', 'Weekly report', 'logged_proposal'],
+    ]);
+    expect(data.unrecognised).toEqual(['flow__gone']);
+    expect(draftFlowCatalogTools).toHaveBeenCalledWith(expect.anything(), { partnerWide: false, orgId: ORG_ID, toolAllowlist });
   });
 
   it('rejects a body missing the required kind field', async () => {
