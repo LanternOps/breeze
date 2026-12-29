@@ -138,8 +138,6 @@ async function seed(partnerId: string): Promise<void> {
   if (orgs.length !== counts.length) throw new Error(`expected ${counts.length} organizations, got ${orgs.length}`);
   // The large one is the first, so it does not end alone.
   await each([...orgs.entries()], ([ordinal, { id }]) => seedOrganization(id, counts[ordinal]!));
-  await analyze();
-  await query(sql`UPDATE partners SET settings = settings || '{"complete": true}' WHERE id = ${partnerId}`);
 }
 
 /** Only the owner of a table can analyze it; for the request role the server warns and skips it. */
@@ -160,14 +158,17 @@ async function analyze(): Promise<void> {
 async function fleetOf(partnerId: string): Promise<Fleet> {
   const orgs = await query<{ id: string }>(sql`
     SELECT id FROM organizations WHERE partner_id = ${partnerId} ORDER BY (settings->>'ordinal')::int`);
-  const written = first(await query<{ count: string; complete: boolean }>(sql`
-    SELECT (SELECT count(*) FROM discovered_assets a JOIN organizations o ON o.id = a.org_id WHERE o.partner_id = p.id) AS count,
-           p.settings ? 'complete' AS complete
-      FROM partners p WHERE p.id = ${partnerId}`), 'the count');
-  console.log(`[${TAG}] ${written.count} assets in ${orgs.length} organizations`);
-  if (!written.complete || Number(written.count) !== assetFixtureDistribution().reduce((a, b) => a + b, 0)) {
+  const written = first(await query<{ assets: string; enrollments: string }>(sql`
+    SELECT (SELECT count(*) FROM discovered_assets a JOIN organizations o ON o.id = a.org_id WHERE o.partner_id = ${partnerId}) AS assets,
+           (SELECT count(*) FROM snmp_devices d JOIN organizations o ON o.id = d.org_id WHERE o.partner_id = ${partnerId}) AS enrollments`), 'the count');
+  console.log(`[${TAG}] ${written.assets} assets in ${orgs.length} organizations`);
+  // The enrollments are written last, in one transaction with the checks: one for every fourth asset.
+  const expected = assetFixtureDistribution();
+  if (Number(written.assets) !== expected.reduce((a, b) => a + b, 0)
+    || Number(written.enrollments) !== expected.reduce((a, b) => a + Math.floor(b / 4), 0)) {
     throw new Error('the data is not complete: remove it with --cleanup and run again');
   }
+  await analyze();
   const largeOrgId = first(orgs, 'the large organization').id;
   const profile = first(await query<{ id: string; site_id: string }>(sql`
     SELECT id, site_id FROM discovery_profiles WHERE org_id = ${largeOrgId} ORDER BY name LIMIT 1`), 'its profile');
