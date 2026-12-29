@@ -63,7 +63,7 @@ let root: Root;
 let container: HTMLDivElement;
 let nextSession = 0;
 /** Every WebRTC session the viewer opened, oldest first. */
-let opened: Array<{ control: FakeChannel; drop: () => void }>;
+let opened: Array<{ control: FakeChannel; drop: () => void; close: ReturnType<typeof vi.fn> }>;
 
 beforeEach(() => {
   opened = [];
@@ -97,7 +97,8 @@ async function connect(extra: Record<string, unknown>, kind: ConnectionInput['ki
   }));
   mocks.connectWebRTC.mockImplementation(async (_auth, deps) => {
     const control = new FakeChannel();
-    opened.push({ control, drop: () => deps.onDisconnected() });
+    const close = vi.fn();
+    opened.push({ control, drop: () => deps.onDisconnected(), close });
     // The transport reports the connection once the viewer has installed this session.
     setTimeout(() => deps.onConnected(), 0);
     return {
@@ -108,7 +109,7 @@ async function connect(extra: Record<string, unknown>, kind: ConnectionInput['ki
       controlChannel: control,
       inputChannel: new FakeChannel(),
       openReliableInput: () => null,
-      close: () => {},
+      close,
     };
   });
   // The exchange is deduped per session, so every case has its own.
@@ -246,5 +247,38 @@ describe('DesktopViewer display picker across WebRTC sessions (#15083)', () => {
     expect(pickerButtons()).toHaveLength(0);
     act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
     expect(highlighted()).toEqual(['1']);
+  });
+});
+
+describe('DesktopViewer session switch to a disconnected session (#2160)', () => {
+  /** Connects, reports session 2 with `state` and asks for it, as a stale list would. */
+  async function switchTo2(state: string | undefined) {
+    const control = await connect({});
+    act(() => control.receive({
+      type: 'sessions',
+      sessions: [
+        { sessionId: 1, username: 'one', state: 'active', type: 'console' },
+        { sessionId: 2, username: 'two', state, type: 'rdp' },
+      ],
+    }));
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Session"]')!;
+    await act(async () => {
+      select.value = '2';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('keeps the current connection', async () => {
+    await switchTo2('disconnected');
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.close).not.toHaveBeenCalled();
+  });
+
+  it('still switches when the agent reports no state', async () => {
+    await switchTo2(undefined);
+    await attached(1);
+    expect(opened[0]!.close).toHaveBeenCalled();
+    expect(mocks.connectWebRTC.mock.calls[1]![1].targetSessionId).toBe(2);
   });
 });

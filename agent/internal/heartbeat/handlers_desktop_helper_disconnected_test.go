@@ -1,7 +1,9 @@
 package heartbeat
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -235,7 +237,7 @@ func TestOnDemandDesktopStartKeepsAConnectedConsoleHelper(t *testing.T) {
 }
 
 // Screenshots and computer control look the helper up for every action. Once
-// the wait has ended in a disconnected session, the next lookups must not wait
+// the wait has ended in a disconnected session, their next lookups must not wait
 // again, but a connected session still wins as soon as it has a helper.
 func TestDisconnectedFallbackIsNotWaitedForTwice(t *testing.T) {
 	asWindowsDesktopHost(t)
@@ -245,7 +247,7 @@ func TestDisconnectedFallbackIsNotWaitedForTwice(t *testing.T) {
 	spawns := 0
 	h := &Heartbeat{sessionBroker: broker, spawnHelper: func(string) error { spawns++; return nil }}
 	for i := range 3 {
-		if got := h.findOrSpawnHelper(""); got != rdp {
+		if got := h.findOrSpawnToolHelper(); got != rdp {
 			t.Fatalf("lookup %d did not return the disconnected session", i+1)
 		}
 	}
@@ -253,7 +255,155 @@ func TestDisconnectedFallbackIsNotWaitedForTwice(t *testing.T) {
 		t.Fatalf("waited %d times, want once", spawns)
 	}
 	console.SetCapabilities(&ipc.Capabilities{CanCapture: true})
-	if got := h.findOrSpawnHelper(""); got != console {
+	if got := h.findOrSpawnToolHelper(); got != console {
 		t.Fatal("the console helper must win as soon as it can capture")
 	}
+}
+
+// A remote desktop start never uses that memory: a person who has connected
+// again since the last fallback has a helper that is still starting, and the
+// start must give it its time.
+func TestDesktopStartWaitsAgainAfterARecentFallback(t *testing.T) {
+	asWindowsDesktopHost(t)
+	console, rdp := captureHelper("1", false), captureHelper("2", true)
+	broker := newTestBrokerWithSessions(t, console, rdp)
+	broker.SetSessionDisconnectedFunc(disconnectedSet("2"))
+	spawns := 0
+	h := &Heartbeat{sessionBroker: broker, spawnHelper: func(string) error {
+		spawns++
+		if spawns == 2 {
+			console.SetCapabilities(&ipc.Capabilities{CanCapture: true}) // it arrives
+		}
+		return nil
+	}}
+	if got := h.findOrSpawnToolHelper(); got != rdp {
+		t.Fatal("setup: the screenshot did not fall back to the disconnected session")
+	}
+	if got := h.findOrSpawnHelper(""); got != console {
+		t.Fatal("the start took the disconnected session at once, want the console helper that was still starting")
+	}
+}
+
+// The session list is capped and leaves out entries it cannot read, so a
+// disconnected session can be missing from it. Its state still reads, so it
+// exists: another person's helper must not stand in for it.
+func TestChosenDisconnectedSessionMissingFromTheListIsNotSubstituted(t *testing.T) {
+	asWindowsDesktopHost(t)
+	winSessionStillExistsFn = func(string) bool { return false }
+	for name, helpers := range map[string][]*sessionbroker.Session{
+		"its helper is gone":            {captureHelper("1", true), captureHelper("2", true)},
+		"its helper is still connected": {captureHelper("1", true), captureHelper("3", true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broker := newTestBrokerWithSessions(t, helpers...)
+			broker.SetSessionDisconnectedFunc(disconnectedSet("3"))
+			h := &Heartbeat{sessionBroker: broker, spawnHelper: func(string) error { return nil }}
+			for _, allow := range []bool{false, true} {
+				if got := h.findActiveHelper("3", allow); got != nil {
+					t.Fatalf("allowDisconnected=%v: session %s stands in for the chosen session 3", allow, got.WinSessionID)
+				}
+			}
+			if got := h.findOrSpawnHelper("3"); got != nil {
+				t.Fatalf("session %s stands in for the chosen session 3", got.WinSessionID)
+			}
+			status, msg := startDesktopFor(h, map[string]any{"targetSessionId": float64(3)})
+			if status != "failed" || !strings.Contains(msg, "Windows session 3: it is disconnected") {
+				t.Fatalf("status %q, error %q; want failed with the disconnected reason", status, msg)
+			}
+		})
+	}
+}
+
+// A chosen disconnected session is refused before the start leases a helper or
+// asks anybody: the reason is the disconnected session, not a denied consent.
+func TestHandleStartDesktopRefusesChosenDisconnectedSessionFirst(t *testing.T) {
+	for _, mode := range []string{"always-on", "on-demand"} {
+		for _, prompted := range []bool{true, false} {
+			for _, target := range []string{"2", "1"} { // 1 is the console
+				t.Run(fmt.Sprintf("%s/prompt=%v/session %s", mode, prompted, target), func(t *testing.T) {
+					asWindowsDesktopHost(t)
+					withConsentSeams(t, occupancyOccupied, true)
+					c := newConsentTestHelper(t, "helper-consent-refused", []string{ipc.ScopeConsentUI}, ipc.ConsentProtocolVersion)
+					c.session.WinSessionID = target
+					asked := make(chan string, 1)
+					go func() {
+						_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+						if env, err := c.conn.Recv(); err == nil {
+							asked <- env.Type
+						}
+					}()
+					broker := newTestBrokerWithSessions(t, c.session)
+					broker.SetSessionDisconnectedFunc(disconnectedSet(target))
+					f := &fakeLifecycle{mode: mode}
+					h := &Heartbeat{
+						isService:       true,
+						sessionBroker:   broker,
+						helperLifecycle: f,
+						desktopMgr:      desktop.NewSessionManager(),
+						helperFinder: func(string) *sessionbroker.Session {
+							t.Error("must not look for a helper")
+							return nil
+						},
+					}
+					if mode == "on-demand" {
+						// A connected helper exempts only a start without a target.
+						n, _ := strconv.Atoi(target)
+						key := sessionbroker.HelperKey{WindowsSessionID: uint32(n), Role: ipc.HelperRoleSystem}
+						setUnexportedField(t, broker, "helperByKey", map[sessionbroker.HelperKey]*sessionbroker.Session{key: c.session})
+					}
+					cmd := startDesktopCmd("sess-refused", consentModePrompt("block", 1000))
+					if !prompted {
+						delete(cmd.Payload, "prompt")
+					}
+					n, _ := strconv.Atoi(target)
+					cmd.Payload["targetSessionId"] = float64(n)
+
+					res := handleStartDesktop(h, cmd)
+					if want := disconnectedTargetError(target).Error(); res.Status != "failed" || res.Error != want {
+						t.Fatalf("status %q, error %q, stdout %q; want failed with %q", res.Status, res.Error, res.Stdout, want)
+					}
+					select {
+					case typ := <-asked:
+						t.Fatalf("the user was sent %q", typ)
+					case <-time.After(20 * time.Millisecond):
+					}
+					if acquired, _, waited, _ := f.snapshot(); len(acquired) != 0 || len(waited) != 0 {
+						t.Fatalf("leased %v and waited for %v before the refusal", acquired, waited)
+					}
+					h.mu.Lock()
+					defer h.mu.Unlock()
+					if len(h.desktopTargets) != 0 || len(h.desktopLeases) != 0 {
+						t.Fatalf("leftover state: targets %v, leases %v", h.desktopTargets, h.desktopLeases)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Without a target an on-demand start gets the console. Its connected helper is
+// used although the session reads as disconnected.
+func TestHandleStartDesktopOnDemandUntargetedKeepsTheConsoleHelper(t *testing.T) {
+	asWindowsDesktopHost(t)
+	const sessionID = "sess-untargeted-console"
+	helper, _, closeHelper := recordingDesktopHelper(t, sessionID, "1", "S-1-5-18")
+	defer closeHelper()
+	broker := newTestBrokerWithSessions(t, helper)
+	broker.SetSessionDisconnectedFunc(disconnectedSet("1"))
+	key := sessionbroker.HelperKey{WindowsSessionID: 1, Role: ipc.HelperRoleSystem}
+	setUnexportedField(t, broker, "helperByKey", map[sessionbroker.HelperKey]*sessionbroker.Session{key: helper})
+	h := &Heartbeat{
+		isService:     true,
+		sessionBroker: broker,
+		desktopMgr:    desktop.NewSessionManager(),
+		helperLifecycle: &fakeLifecycle{mode: "on-demand", waitResults: map[sessionbroker.HelperKey]sessionbroker.HelperWaitResult{
+			key: {Status: sessionbroker.HelperWaitReady, Session: helper},
+		}},
+	}
+	cmd := startDesktopCmd(sessionID, nil)
+	delete(cmd.Payload, "prompt")
+	if res := handleStartDesktop(h, cmd); res.Status != "completed" {
+		t.Fatalf("status %q, error %q; want the start to go through", res.Status, res.Error)
+	}
+	h.releaseDesktopLeases(sessionID)
 }

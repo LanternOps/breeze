@@ -118,4 +118,25 @@ describe('ViewerToolbar session picker (#13600)', () => {
     render({ sessions: SESSIONS, activeSessionId: 2 });
     expect(select().selectedOptions[0]!.textContent).toContain('bob');
   });
+
+  const option = (id: number) => select().querySelector<HTMLOptionElement>(`option[value="${id}"]`)!;
+
+  it('marks a disconnected session and does not let it be chosen (#2160)', () => {
+    render({ sessions: SESSIONS, activeSessionId: 1 });
+    expect(option(2).disabled).toBe(true);
+    expect(option(2).textContent).toContain('disconnected');
+    expect(option(1).disabled).toBe(false);
+  });
+
+  it('keeps the shown session selectable when it is disconnected (#2160)', () => {
+    render({ sessions: SESSIONS, activeSessionId: 2 });
+    expect(option(2).disabled).toBe(false);
+    expect(option(2).textContent).toContain('disconnected');
+  });
+
+  it('keeps a session without a state selectable (#2160)', () => {
+    const { state: _state, ...noState } = SESSIONS[1]!;
+    render({ sessions: [SESSIONS[0]!, noState as (typeof SESSIONS)[number]], activeSessionId: 1 });
+    expect(option(2).disabled).toBe(false);
+  });
 });

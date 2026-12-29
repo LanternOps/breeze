@@ -717,7 +717,12 @@ export default function ViewerToolbar({
               {/* The viewer is not told which session it attached to; never show another user as current. */}
               {activeSessionId == null && <option value="" disabled>{strings.session}</option>}
               {sessions.map((s) => (
-                <option key={s.sessionId} value={s.sessionId}>
+                // A disconnected session has no screen, and the device refuses it. The one shown now stays.
+                <option
+                  key={s.sessionId}
+                  value={s.sessionId}
+                  disabled={s.state === 'disconnected' && s.sessionId !== activeSessionId}
+                >
                   {sessionLabel(s, strings)}
                 </option>
               ))}

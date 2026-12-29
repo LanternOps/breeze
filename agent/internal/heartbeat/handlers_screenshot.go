@@ -106,7 +106,7 @@ func (h *Heartbeat) executeToolViaHelper(cmdType string, payload map[string]any,
 				break
 			}
 		}
-		session := h.findOrSpawnHelper("")
+		session := h.findOrSpawnToolHelper()
 		if session == nil {
 			return tools.NewErrorResult(
 				fmt.Errorf("no user helper available for %s after spawn attempt", cmdType),
