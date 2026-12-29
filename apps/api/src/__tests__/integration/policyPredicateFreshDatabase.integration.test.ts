@@ -49,6 +49,20 @@ async function networkPolicies(): Promise<string[]> {
   });
 }
 
+// What a conversion must leave alone: the name, command, kind (permissive or
+// restrictive) and roles of every policy on every table the pass lists. The
+// roles are names, in order; PUBLIC has no role row.
+async function listedPolicyAttributes(): Promise<Array<Record<string, unknown>>> {
+  const rows = await scratch.owner<Array<Record<string, unknown>>>`
+    SELECT p.polrelid::regclass::text AS "table", p.polname AS policy, p.polcmd AS command, p.polpermissive AS permissive,
+           ARRAY(SELECT coalesce(r.rolname, 'PUBLIC') FROM unnest(p.polroles) AS x(oid)
+                   LEFT JOIN pg_roles r ON r.oid = x.oid ORDER BY 1)::text[] AS roles
+      FROM pg_policy p
+     WHERE p.polrelid = ANY (public.breeze_policy_predicate_canary_tables()::oid[])
+     ORDER BY 1, 2`;
+  return rows.map((r) => ({ ...r }));
+}
+
 beforeAll(async () => {
   scratch = await createMigratedScratchDatabase('breeze_test_policy_fresh');
 }, 600_000);
@@ -142,8 +156,11 @@ describe('the network asset tables on a fresh and on an upgraded database', () =
 
   afterAll(async () => { await applyList(THIS_LIST); });
 
-  it.each(['fresh', 'upgraded'] as const)('%s: per_row restores every policy byte for byte', async (kind) => {
+  it.each(['fresh', 'upgraded'] as const)('%s: the conversion keeps each policy\'s roles, command and kind, and per_row restores every policy byte for byte', async (kind) => {
     const original = await networkPolicies();
+    const attributes = await listedPolicyAttributes();
+    expect([...new Set(attributes.map((a) => a.table))].sort())
+      .toEqual((await canary(scratch.owner)).map((t) => t.replace(/^public\./, '')).sort());
     expect(original).toHaveLength(5 * 4 + 2);
     expect(await forms()).toEqual({ network: 21, devices: 4 });
     if (kind === 'upgraded') {
@@ -161,6 +178,7 @@ describe('the network asset tables on a fresh and on an upgraded database', () =
     await converge('per_statement');
     expect(await forms()).toEqual({ network: 0, devices: 0 });
     expect(await networkPolicies()).not.toEqual(original);
+    expect(await listedPolicyAttributes()).toEqual(attributes);
     await converge('per_row');
     expect(await forms()).toEqual({ network: 21, devices: 4 });
     expect(await networkPolicies()).toEqual(original);
