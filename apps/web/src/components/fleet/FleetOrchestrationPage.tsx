@@ -297,8 +297,7 @@ export default function FleetOrchestrationPage() {
     if (!canUseAi) return;
     // On the tab the user picked: a Wisp thread a Wisp page left bound must
     // not receive a prompt sent from this page.
-    const store = useAiStore.getState();
-    void store.openOnPickedTab().then(() => useAiStore.getState().sendMessage(prompt));
+    void useAiStore.getState().askOnPickedTab(prompt);
   };
 
   // The stat strip is now secondary: a failure or a slow load in the stats
