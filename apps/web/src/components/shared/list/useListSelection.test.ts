@@ -221,3 +221,32 @@ describe('useListSelection: untickRows (#14460)', () => {
     expect(result.current.isSelected('f1')).toBe(true);
   });
 });
+
+describe('settle', () => {
+  it('unticks only the rows an action was carried out on, also those of another page', () => {
+    const { result } = setup();
+    act(() => result.current.togglePage(page1));
+    act(() => result.current.toggleRow(page2[0]!));
+    act(() => result.current.settle({ rowIds: ['f1', 'f5'] }));
+    expect([...result.current.tickedRows().keys()]).toEqual(['f2', 'f3', 'f4']);
+  });
+
+  it('clears the "all matching" selection it ran on, or leaves in it what was refused', () => {
+    const { result } = setup();
+    const query = { filter: 'a' };
+    act(() => result.current.selectAllMatching(query, 40));
+    act(() => result.current.settle({ rowIds: ['f1', 'f2'], matching: { query, whole: false } }));
+    expect(result.current.selectedCount).toBe(38);
+    expect(result.current.isSelected('f1')).toBe(false);
+    act(() => result.current.settle({ rowIds: ['f3'], matching: { query, whole: true } }));
+    expect(result.current.selectedCount).toBe(0);
+  });
+
+  it('leaves an "all matching" selection made since as it is', () => {
+    const { result } = setup();
+    act(() => result.current.selectAllMatching({ filter: 'b' }, 40));
+    act(() => result.current.settle({ rowIds: ['f1'], matching: { query: { filter: 'b' }, whole: true } }));
+    act(() => result.current.settle({ rowIds: ['f1'] }));
+    expect(result.current.selectedCount).toBe(40);
+  });
+});

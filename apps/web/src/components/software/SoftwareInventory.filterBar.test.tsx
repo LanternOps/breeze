@@ -479,7 +479,9 @@ describe('the keyboard focus', () => {
     await press(user, menu);
     await press(user, menuItem(action, 'Zoom'));
     await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
-    await waitFor(() => expect(menu).not.toBeInTheDocument());
+    await pause(50);
+    // Read in place: the row and its button are the ones from before.
+    expect(menu).toBeInTheDocument();
     await waitFor(() => expect(inRow('Zoom')).toContainElement(document.activeElement as HTMLElement));
   });
 

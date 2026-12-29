@@ -225,6 +225,8 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
@@ -255,6 +257,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
@@ -275,6 +279,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),

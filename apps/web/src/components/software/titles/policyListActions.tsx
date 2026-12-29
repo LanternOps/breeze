@@ -19,13 +19,15 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
+import type { SettledRows } from '../../shared/list/useListSelection';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
 import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
 import { noteDefaultListWrite, type DefaultListWriteNotes } from './defaultListNotes';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
+import { useSiteLimited } from './useSiteLimited';
 import { useTitlesChange } from './useTitlesChange';
-import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
+import { titleKeyFromRowId, titleRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 type ListWrite = 'approve' | 'deny' | 'clear';
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
@@ -188,6 +190,18 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
     console.error(`[software] the "${action}" bulk result could not be shown`, err);
     showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });
   }
+  return notRefused(titles, result);
+}
+
+/** The titles of a bulk change that now are as asked, changed or already so; the others were refused. */
+function notRefused(titles: SoftwareTitleKey[], result: BulkWriteResult): SoftwareTitleKey[] {
+  // The server compares a name and a publisher without their case.
+  const identity = (title: SoftwareTitleKey) => titleRowId(title).toLowerCase();
+  const results = Array.isArray(result?.results) ? result.results : [];
+  const refused = new Set(
+    results.filter((r) => r.outcome === 'skipped' || r.outcome === 'failed').map((r) => identity(r.id)),
+  );
+  return titles.filter((title) => !refused.has(identity(title)));
 }
 
 /** Toasts a failure runAction has not already toasted. */
@@ -211,6 +225,34 @@ interface PendingTitles {
 /** The titles a question names; it counts the others. */
 const TITLES_NAMED = 10;
 
+/**
+ * What Approve or Deny of these titles reaches: each with its publisher, or
+ * every publisher when it has none, in all versions, and the organization it
+ * holds for. The ones without a publisher reach furthest and come first.
+ */
+function TitlesReach({ titles, organization }: { titles: SoftwareTitleKey[]; organization: string }) {
+  const { t } = useTranslation('policies');
+  const named = [...titles.filter((title) => !title.vendor), ...titles.filter((title) => title.vendor)].slice(0, TITLES_NAMED);
+  const others = titles.length - named.length;
+  return (
+    <>
+      <ul className="list-disc break-words pl-5">
+        {named.map((title) => (
+          <li key={titleRowId(title)}>
+            {t('software.softwareInventory.bulk.publisherAndVersions', {
+              name: title.name,
+              publisher: title.vendor || t('software.softwareInventory.bulk.everyPublisher'),
+              interpolation: { escapeValue: false },
+            })}
+          </li>
+        ))}
+      </ul>
+      {others > 0 && <p>{t('software.softwareInventory.bulk.andMore', { formatted: formatNumber(others) })}</p>}
+      <p>{t('software.softwareInventory.bulk.wholeOrganization', { name: organization, interpolation: { escapeValue: false } })}</p>
+    </>
+  );
+}
+
 /** A Clear ends keep removing for the title, as its status line read it in that organization and site. It leaves a deactivated list as it is. */
 function clearEnds(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): boolean {
   const summary = knownTitleRemovalSummary(orgId, title, siteId);
@@ -224,6 +266,8 @@ interface PendingMatching {
   orgId: string;
   /** The site it was captured on, or null. */
   siteId: string | null;
+  /** The captured query, which names the selection it came from. */
+  query: SoftwareTitleQuery;
   resolution: SoftwareTitleResolution;
 }
 
@@ -237,9 +281,15 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   element: ReactNode;
 } {
   const { t } = useTranslation('policies');
-  const { scope, orgId, siteId, refresh } = ctx;
+  const { scope, orgId, siteId, refresh, written: takeAway } = ctx;
+  const written = useCallback(
+    (done: SettledRows<SoftwareTitleQuery>) => (takeAway ? takeAway(done) : refresh()),
+    [takeAway, refresh],
+  );
   // Each of these writes asks for it (`/software-inventory/approve|deny|clear|bulk`).
-  const canWrite = usePermissions().can('devices', 'write');
+  const mayWrite = usePermissions().can('devices', 'write');
+  const siteLimited = useSiteLimited(orgId, siteId);
+  const canWrite = mayWrite && !siteLimited;
   const [pending, setPending] = useState<PendingMatching | null>(null);
   const [pendingTitles, setPendingTitles] = useState<PendingTitles | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -251,19 +301,19 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     setPendingTitles(null);
   });
 
-  /** One title by the row route, several in one bulk request; whether the write landed. */
+  /** One title by the row route, several in one bulk request: the ones that now are as asked, or null when nothing was written. */
   const writeTitles = useCallback(
-    async (action: ListWrite, titles: SoftwareTitleKey[], target: string | null): Promise<boolean> => {
-      if (titles.length === 0) return false;
+    async (action: ListWrite, titles: SoftwareTitleKey[], target: string | null): Promise<SoftwareTitleKey[] | null> => {
+      if (titles.length === 0) return null;
       try {
         if (!target) throw new Error(t('software.softwareInventory.chooseOrganizationToChange'));
-        if (titles.length === 1) await writeDefaultList(action, titles[0]!, target, t);
-        else await writeDefaultListBulk(action, titles, target, t);
+        if (titles.length > 1) return await writeDefaultListBulk(action, titles, target, t);
+        await writeDefaultList(action, titles[0]!, target, t);
       } catch (err) {
         toastUnlessToasted(err, failedText(action, t));
-        return false;
+        return null;
       }
-      return true;
+      return titles;
     },
     [t],
   );
@@ -282,7 +332,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         return;
       }
       if (seq !== resolveSeq.current || !capturedOrg) return;
-      setPending({ action, label, orgId: capturedOrg, siteId: targets.query.siteId ?? null, resolution });
+      setPending({ action, label, orgId: capturedOrg, siteId: targets.query.siteId ?? null, query: targets.query, resolution });
     },
     [t],
   );
@@ -301,13 +351,17 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       // #14794: Clear ends keep removing and cancels the queued automatic
       // uninstalls, so on a title that keeps removing (as its status line read
       // it) it asks first, once for the batch. Any other Clear runs at once.
-      // Approve and Deny of several titles say first what they do, as for "all matching".
-      const asks = action === 'clear' ? titles.some((title) => clearEnds(orgId, siteId, title)) : orgId !== null && titles.length > 1;
+      // Approve and Deny of several titles say first what they do, as for "all
+      // matching"; so does one title without a publisher, which takes every title of that name.
+      const asks = action === 'clear'
+        ? titles.some((title) => clearEnds(orgId, siteId, title))
+        : orgId !== null && (titles.length > 1 || titles.some((title) => !title.vendor));
       if (asks) {
         setPendingTitles({ action, label, titles, orgId });
         return;
       }
-      if (await writeTitles(action, titles, orgId)) refresh();
+      const done = await writeTitles(action, titles, orgId);
+      if (done) written({ rowIds: done.map(titleRowId) });
     };
     const approveLabel = t('software.softwareInventory.approve');
     const denyLabel = t('software.softwareInventory.deny');
@@ -344,7 +398,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         run: run('clear', clearLabel),
       },
     ];
-  }, [t, canWrite, scope, orgId, siteId, refresh, resolveMatching, writeTitles]);
+  }, [t, canWrite, scope, orgId, siteId, written, resolveMatching, writeTitles]);
 
   const askedOrgId = pending?.orgId ?? pendingTitles?.orgId ?? null;
   const pendingOrgName = useOrgStore((s) =>
@@ -361,11 +415,12 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
 
   const confirm = async () => {
     if (!pending) return;
-    const { action, orgId: target, resolution } = pending;
+    const { action, orgId: target, query, resolution } = pending;
     if (resolution.overCap || resolution.eligibleIds.length === 0) return;
     setSubmitting(true);
+    let done: SoftwareTitleKey[];
     try {
-      await writeDefaultListBulk(action, resolution.eligibleIds, target, t);
+      done = await writeDefaultListBulk(action, resolution.eligibleIds, target, t);
     } catch (err) {
       toastUnlessToasted(err, failedText(action, t));
       setSubmitting(false);
@@ -374,16 +429,16 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     }
     setSubmitting(false);
     setPending((open) => (open === pending ? null : open));
-    refresh();
+    written({ rowIds: done.map(titleRowId), matching: { query, whole: done.length === resolution.eligibleIds.length } });
   };
 
   const confirmTitles = async () => {
     if (!pendingTitles) return;
     setSubmitting(true);
-    const written = await writeTitles(pendingTitles.action, pendingTitles.titles, pendingTitles.orgId);
+    const done = await writeTitles(pendingTitles.action, pendingTitles.titles, pendingTitles.orgId);
     setSubmitting(false);
     closeTitles(pendingTitles);
-    if (written) refresh();
+    if (done) written({ rowIds: done.map(titleRowId) });
   };
 
   let element: ReactNode = null;
@@ -412,7 +467,8 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   if (pendingTitles && pendingTitles.action !== 'clear') {
     const { action, titles } = pendingTitles;
     const formatted = formatNumber(titles.length);
-    const others = titles.length - TITLES_NAMED;
+    const one = titles.length === 1 ? { name: titles[0]!.name, interpolation: { escapeValue: false } } : null;
+    const organization = pendingOrgName ?? pendingTitles.orgId ?? '';
     element = (
       <ConfirmDialog
         open
@@ -420,8 +476,12 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         onConfirm={() => void confirmTitles()}
         title={
           action === 'approve'
-            ? t('software.softwareInventory.bulk.confirmApproveTickedTitle', { formatted })
-            : t('software.softwareInventory.bulk.confirmDenyTickedTitle', { formatted })
+            ? one
+              ? t('software.softwareInventory.bulk.confirmApproveOneTitle', one)
+              : t('software.softwareInventory.bulk.confirmApproveTickedTitle', { formatted })
+            : one
+              ? t('software.softwareInventory.bulk.confirmDenyOneTitle', one)
+              : t('software.softwareInventory.bulk.confirmDenyTickedTitle', { formatted })
         }
         variant="warning"
         confirmLabel={pendingTitles.label}
@@ -435,13 +495,8 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         }
       >
         <div className="space-y-1 text-sm">
-          <p>{t('software.softwareInventory.bulk.organization', { name: pendingOrgName ?? pendingTitles.orgId ?? '' })}</p>
-          <ul className="list-disc break-words pl-5">
-            {titles.slice(0, TITLES_NAMED).map((title) => (
-              <li key={JSON.stringify([title.name, title.vendor])}>{title.name}</li>
-            ))}
-          </ul>
-          {others > 0 && <p>{t('software.softwareInventory.bulk.andMore', { formatted: formatNumber(others) })}</p>}
+          <p>{t('software.softwareInventory.bulk.organization', { name: organization })}</p>
+          <TitlesReach titles={titles} organization={organization} />
         </div>
       </ConfirmDialog>
     );
@@ -493,8 +548,15 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
             <p>{t('software.softwareInventory.bulk.alreadyApplied', { formatted: formatNumber(alreadyApplied) })}</p>
           )}
           {excluded > 0 && <p>{t('software.softwareInventory.bulk.excluded', { formatted: formatNumber(excluded) })}</p>}
-          {pending.action === 'approve' && !blocked && (
-            <p className="text-muted-foreground">{t('software.softwareInventory.bulk.approveMeaning')}</p>
+          {pending.action !== 'clear' && !blocked && (
+            <>
+              <TitlesReach titles={resolution.eligibleIds} organization={pendingOrgName ?? pending.orgId} />
+              <p className="text-muted-foreground">
+                {pending.action === 'approve'
+                  ? t('software.softwareInventory.bulk.approveMeaning')
+                  : t('software.softwareInventory.bulk.denyMeaning')}
+              </p>
+            </>
           )}
           {pending.action === 'clear' && !blocked && clearEndsKeepRemoving && (
             <p className="text-muted-foreground">{t('software.softwareInventory.clearKeepRemovingMessage')}</p>

@@ -8,7 +8,7 @@ import { SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { useRead } from "../shared/states";
-import { readPolicyCoverage } from "./SoftwarePolicyCoverageBadge";
+import { readPolicyCoverage } from "./policyCoverageReads";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
@@ -77,9 +77,19 @@ type PolicyFormProps = {
   executableRuleCount?: number;
   /** Why the API refused automatic uninstall in the last save, shown at the option. */
   autoUninstallError?: string | null;
-  /** Software catalog items available to link a rule to. Fetched once by the
-   *  parent (ComplianceDashboard); an empty array degrades the picker to "no
-   *  catalog items" rather than blocking the form (#5509). */
+  /** The name of the organization that owns the policy; null for one of all
+   *  organizations. Left out while the owner is chosen here, or has no known name. */
+  ownerName?: string | null;
+  /** What "This organization only" means, by name. */
+  organizationName?: string;
+  /** Told which owner a new policy gets: the packages depend on it. */
+  onOwnerScopeChange?: (scope: PolicyFormValues["ownerScope"]) => void;
+  /** The number of devices counts only those the person can see, and there may
+   *  be others. */
+  reachIsLeast?: boolean;
+  /** The packages that the policy's owner can install (usePolicyCatalog); an
+   *  empty array degrades the picker to "no catalog items" rather than blocking
+   *  the form (#5509). */
   catalogItems?: CatalogOption[];
   /** True when the catalog fetch failed. An empty picker then means "we could
    *  not load it", not "this org has no catalog items" — the two must not look
@@ -87,6 +97,8 @@ type PolicyFormProps = {
   catalogUnavailable?: boolean;
   /** The catalog has more packages than `catalogItems`; the picker says so. */
   catalogTruncated?: boolean;
+  /** The packages are still being read. */
+  catalogLoading?: boolean;
   /** Shows the policy without a way to change or save it. */
   readOnly?: boolean;
   /** Told when closing the form would, or would no longer, lose something. */
@@ -110,6 +122,11 @@ export default function PolicyForm({
   catalogUnavailable = false,
   canArmRemoval = false,
   catalogTruncated = false,
+  catalogLoading = false,
+  ownerName,
+  organizationName,
+  onOwnerScopeChange,
+  reachIsLeast = false,
   readOnly = false,
   onDirtyChange,
 }: PolicyFormProps) {
@@ -178,6 +195,8 @@ export default function PolicyForm({
   const rulesWithoutCatalog = watchSoftware.filter(
     (rule) => !rule.catalogId,
   ).length;
+  const watchOwnerScope = watch("ownerScope");
+  useEffect(() => onOwnerScopeChange?.(watchOwnerScope), [watchOwnerScope, onOwnerScopeChange]);
   const [dryRun, setDryRun] = useState<DryRunState>({ status: "idle" });
   useEffect(() => {
     if (
@@ -239,6 +258,14 @@ export default function PolicyForm({
       })}
     >
       <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+      {!showOwnerScope && ownerName !== undefined && (
+        <p className="break-words text-sm text-muted-foreground" data-testid="software-policy-owner-name">
+          {i18n.t("common:labels.organization")}:{" "}
+          <span className="font-medium text-foreground">
+            {ownerName ?? i18n.t("policies:software.policyForm.allOrganizations")}
+          </span>
+        </p>
+      )}
       {/* Ownership scope — partner-scope creators only (#2126) */}
       {showOwnerScope && (
         <fieldset
@@ -268,6 +295,7 @@ export default function PolicyForm({
               data-testid="software-policy-owner-org"
             />
             {i18n.t("policies:software.policyForm.thisOrganizationOnly")}
+            {organizationName ? ` (${organizationName})` : ""}
           </label>
         </fieldset>
       )}
@@ -546,6 +574,12 @@ export default function PolicyForm({
           </p>
         )}
 
+        {catalogLoading && (
+          <p className="text-xs text-muted-foreground" role="status" data-testid="software-catalog-loading">
+            {i18n.t("policies:software.policyForm.catalogLoading")}
+          </p>
+        )}
+
         {catalogTruncated && !catalogUnavailable && (
           <p className="text-xs text-muted-foreground" data-testid="software-catalog-truncated">
             {i18n.t("policies:software.policyForm.catalogTruncated", { count: catalogItems.length })}
@@ -665,7 +699,10 @@ export default function PolicyForm({
             {!policyId
               ? i18n.t("policies:software.policyForm.reachNewPolicy")
               : reach.data
-                ? i18n.t("policies:software.policyForm.reach", { count: reach.data.appliesToDeviceCount })
+                ? i18n.t(
+                    /* i18n-dynamic */ reachIsLeast ? "policies:software.policyForm.reachAtLeast" : "policies:software.policyForm.reach",
+                    { count: reach.data.appliesToDeviceCount },
+                  )
                 : reach.error
                   ? i18n.t("policies:software.policyForm.reachUnavailable")
                   : i18n.t("policies:software.policyForm.reachLoading")}

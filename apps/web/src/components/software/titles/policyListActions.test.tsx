@@ -146,11 +146,11 @@ describe('software title row actions', () => {
   it('Approve and Deny write the title to the default list and refresh the list', async () => {
     const c = ctx();
     fetchMock.mockResolvedValue(json({ success: true }));
-    await runOn(c, 'approve', row({ vendor: null }));
+    await runOn(c, 'approve', row());
     expect(fetchMock).toHaveBeenLastCalledWith('/software-inventory/approve', {
       method: 'POST',
       orgIdOverride: 'org-1',
-      body: JSON.stringify({ softwareName: 'Zoom' }),
+      body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" approved and allowed' });
     await runOn(c, 'deny', row());
@@ -447,6 +447,47 @@ describe('software title bulk actions', () => {
     expect(JSON.parse(bulkCalls()[0]![1].body).action).toBe(id);
     await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
   });
+
+  it('the question says for each title whose it is, that all versions are meant, and for whom it holds', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    await act(() => h.action('deny').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+    expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Slack: every publisher, all versions',
+      'Zoom: Zoom Video, all versions',
+    ]);
+    expect(dialog).toHaveTextContent('This holds for the whole organization First Org, on every device of every site.');
+  });
+
+  it('the question about all matching titles says the same', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
+    expect(dialog).toHaveTextContent('Zoom: Zoom Video, all versions');
+    expect(dialog).toHaveTextContent('This holds for the whole organization First Org');
+    expect(dialog).toHaveTextContent('Denied titles go on the default blocklist');
+  });
+
+  it.each([['approve', 'Approve Slack?'], ['deny', 'Deny Slack?']])(
+    '%s of one title without a publisher asks first: it takes every title of that name', async (id, question) => {
+      const c = ctx({ orgId: ORG_A });
+      const h = mountHarness(c);
+      await act(() => h.action(id).run({ mode: 'ids', ids: [titleRowId(row({ name: 'Slack', vendor: null }))], facts: [] }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+      expect(dialog).toHaveTextContent(question);
+      expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
+      fetchMock.mockResolvedValueOnce(json({ success: true }));
+      fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit'));
+      await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0]).toEqual([`/software-inventory/${id}`, {
+        method: 'POST', orgIdOverride: ORG_A, body: JSON.stringify({ softwareName: 'Slack' }),
+      }]);
+    });
 
   it('Cancel on the question about ticked titles writes nothing', async () => {
     const h = mountHarness(ctx({ orgId: ORG_A }));

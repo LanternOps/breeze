@@ -44,7 +44,7 @@ A software policy is owned at one of two scopes, chosen when the policy is creat
 - **This organization only** — the policy applies only to devices in the organization it was created for. This is the default.
 - **All organizations (partner-wide template)** — the policy applies to devices in **every** organization you manage, including organizations created later. Use this for standards you want enforced fleet-wide (e.g. "no unauthorized remote access tools") without recreating the policy per customer.
 
-In the web UI, the owner scope is a **Scope** selector shown only when creating a new policy as a partner-level user — choose **All organizations** or **This organization only**. The selector is not shown when editing an existing policy, because ownership cannot change after creation.
+In the web UI, the owner scope is a **Scope** selector shown only when creating a new policy as a partner-level user — choose **All organizations** or **This organization only**. The selector is not shown when editing an existing policy, because ownership cannot change after creation; the editor names the owner instead. **All organizations** is offered to users with full partner access. Other partner users choose an organization in the header first and create policies for it, and can view but not change policies of all organizations. The packages you can link to a rule are those the owner can install: an organization's own packages and those of all organizations, or for a policy of all organizations only the latter.
 
 Creating, editing, or deleting a partner-wide policy requires a partner-level user with full access to every organization under the partner (not a user restricted to a subset of organizations). Users without that access can still see partner-wide policies (they appear in compliance results and violation lists for their organizations) but cannot modify or delete them.
 
@@ -344,7 +344,9 @@ An allowlist can have `enforceMode` and `autoUninstall` on together only when it
 
 ### On-Demand Remediation
 
-The **Policies** tab of the Software page lists every software policy. Search it by name, mode or organization, filter it, or choose between active and inactive policies. Select a policy's name to open it. The row menu holds **Check Compliance**, **Edit** and **Deactivate**; **Remediate** needs the `devices:execute` permission, as a check does, and the other two need `devices:write`. While **Enforce** is on, the editor shows how many devices the policy applies to now.
+The **Policies** tab of the Software page lists every software policy. Search it by name, mode or organization, filter it, or choose between active and inactive policies. Select a policy's name to open it. The row menu holds **Check Compliance**, **Edit** and **Deactivate**; **Remediate** needs the `devices:execute` permission, as a check does, and the other two need `devices:write`. While **Enforce** is on, the editor shows how many devices the policy applies to now. For a policy of all organizations, and for a user of a single organization, the number is a minimum, because there can be devices that you cannot see.
+
+The editor opens with the policy as it is stored now, and does not open when that cannot be read. If someone else changes the policy while you edit it, saving asks first whether your version should replace theirs.
 
 **Recent Violations** shows up to 500 entries. Choose a policy there to see only its violations, also those that are older than the newest 500 of all policies.
 
