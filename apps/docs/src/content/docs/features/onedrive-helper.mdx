@@ -99,6 +99,14 @@ Below the header:
 
 ---
 
+## Check status across devices
+
+The **OneDrive** page (`/onedrive`) lists every device that reported a OneDrive state, with its sign-in, Files On-Demand, Known Folder Move, libraries, drift and the time of its last report. Select a column header to sort by it.
+
+**Known Folder Move** sorts by the share of the reported folders that are redirected, so a device with 3 of 3 stands above one with 4 of 10. Devices with an equal share are sorted by name. A device that reported no folders, or whose number is unknown, stands last in both directions.
+
+---
+
 ## Troubleshooting
 
 **No OneDrive state on the device tab.** The agent reports OneDrive state on its next heartbeat *after* a policy applies. If the tab shows "No OneDrive state reported yet," confirm the policy is assigned to the device and give the agent a sync cycle to report.

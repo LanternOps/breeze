@@ -113,6 +113,17 @@ describe('DeviceDetails header state (#9026)', () => {
     expect(screen.getByTestId('device-status-pill')).toHaveTextContent('Offline · last seen 25 minutes ago');
   });
 
+  it.each([[25, '25 minutes ago'], [60 * 24 * 12, '12 days ago']])('writes the last contact of %i minutes ago in the figures as the status pill does', (minutes, text) => {
+    render(<DeviceDetails device={{ ...base, status: 'offline', lastSeen: minutesAgo(minutes) }} />);
+    expect(screen.getByTestId('device-status-pill')).toHaveTextContent(text);
+    expect(screen.getByTestId('device-stat-last-seen')).toHaveTextContent(text);
+  });
+
+  it('shows "—" in the figures for a device that never reported', () => {
+    render(<DeviceDetails device={{ ...base, status: 'offline', lastSeen: '' }} />);
+    expect(screen.getByTestId('device-stat-last-seen')).toHaveTextContent('—');
+  });
+
   it('mounts the Talk-to-Wisp button in the header with the device and its org (W08 Task 10)', () => {
     render(<DeviceDetails device={base} />);
     const button = screen.getByTestId('wisp-talk-button-mock');
