@@ -98,10 +98,7 @@ export default function PasswordPolicyPage() {
         operator: "equals",
         value: false,
       }),
-      {
-        ...quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
-        activeLabel: t("securityPasswordPolicyPage.unknownFilterChip"),
-      },
+      quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
       ...osQuickFilters({
         windows: t("securityPasswordPolicyPage.windows"),
         macos: t("securityPasswordPolicyPage.macos"),

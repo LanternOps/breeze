@@ -148,6 +148,22 @@ describe('the security filter fields', () => {
     expect(labels['securityStatus.provider']!.values).toMatchObject({ windows_defender: 'Microsoft Defender', unknown: 'Unknown' });
   });
 
+  it('the filter names a value as the column shows it: On and Off, and the encryption methods', () => {
+    for (const [key, id, value] of [
+      ['securityStatus.firewallEnabled', 'firewallEnabled', (on: boolean) => ({ firewallEnabled: on })],
+      ['securityStatus.realTimeProtection', 'antivirusRealTime', (on: boolean) => ({ realTimeProtection: on })],
+    ] as const) {
+      expect(labels[key]!.values).toEqual({ true: text(id, reported(value(true))), false: text(id, reported(value(false))) });
+    }
+    for (const encryptionMethod of DEVICE_FACTS.security.fields.find((fact) => fact.key === 'securityStatus.encryptionMethod')!.values!) {
+      expect(labels['securityStatus.encryptionMethod']!.values![encryptionMethod]).toBe(text('encryptionMethod', reported({ encryptionMethod })));
+    }
+    // A yes/no field has names for its values, and stays a yes/no field.
+    const firewall = factFilterFields('security', { answer: LIST_ONLY }, labels, 'Security').find((field) => field.key === 'securityStatus.firewallEnabled')!;
+    expect(firewall).toMatchObject({ type: 'boolean', enumLabels: { true: 'On', false: 'Off' } });
+    expect(firewall).not.toHaveProperty('enumValues');
+  });
+
   it('a filter and its column have one name', () => {
     for (const col of columns) expect(labels[col.sortKey!]!.label).toBe(col.label);
   });

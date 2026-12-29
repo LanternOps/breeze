@@ -452,10 +452,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Cobertura",
-    "disabled": "Desactivado",
     "unknown": "Desconocido",
-    "unknownFilterChip": "Cortafuegos es Desconocido",
-    "enabled": "Activado",
     "firewall": "Cortafuegos",
     "firewallStatus": "Estado del cortafuegos",
     "linux": "Linux",
@@ -537,8 +534,7 @@
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
     "details": "Detalles",
-    "unknown": "Desconocido",
-    "unknownFilterChip": "Cumplimiento es Desconocido"
+    "unknown": "Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",

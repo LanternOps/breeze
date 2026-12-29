@@ -174,7 +174,8 @@ export function factFilterFields(
       categoryLabel,
       type: fact.type,
       operators: fact.operators.filter((operator) => named || !fact.newOperators?.includes(operator)),
-      ...(fact.values ? { enumValues: [...fact.values], enumLabels: words.values ?? {} } : {}),
+      ...(fact.values ? { enumValues: [...fact.values] } : {}),
+      ...(words.values ? { enumLabels: words.values } : {}),
     };
     return [{ ...definition, ...(inRules ? { inRules } : {}) }];
   });

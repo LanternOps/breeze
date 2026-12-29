@@ -134,11 +134,15 @@ function columns(t: TFunction): ListColumn<DeviceRow>[] {
   ];
 }
 
+/** The yes/no facts whose column says On and Off. */
+const ON_OFF: ReadonlySet<string> = new Set(['securityStatus.firewallEnabled', 'securityStatus.realTimeProtection']);
+
 /** Every fact's name in the filter, and its values' names. */
 const filterLabels: DeviceFactColumns['filterLabels'] = (t) =>
   Object.fromEntries(DEVICE_FACTS.security.fields.map(({ key, values }) => [key, {
     label: t(/* i18n-dynamic */ `factsSecurity:fields.${key.slice(key.lastIndexOf('.') + 1)}`),
     ...(values ? { values: Object.fromEntries(values.map((value) => [value, t(/* i18n-dynamic */ `factsSecurity:values.${value}`)])) } : {}),
+    ...(ON_OFF.has(key) ? { values: { true: t('factsSecurity:values.on'), false: t('factsSecurity:values.off') } } : {}),
   }]));
 
 export const SECURITY_FACT_COLUMNS: DeviceFactColumns = {

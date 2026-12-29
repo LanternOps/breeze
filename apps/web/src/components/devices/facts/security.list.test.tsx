@@ -86,3 +86,17 @@ it('an older server leaves the list as it was: no fact is offered or asked for',
   fireEvent.click(screen.getByTestId('filter-more-button'));
   expect(screen.queryByTestId('filter-add-field-securityStatus.firewallEnabled')).toBeNull();
 });
+
+it('any list offers the encryption method as a choice, by the names the column shows', async () => {
+  const server = await open('', factsNamed);
+  fireEvent.click(await screen.findByTestId('filter-more-button'));
+  fireEvent.click(await screen.findByTestId('filter-add-field-securityStatus.encryptionMethod'));
+  await waitFor(() => expect(server.queries.at(-1)?.filter).toEqual({
+    operator: 'AND', conditions: [{ field: 'securityStatus.encryptionMethod', operator: 'equals', value: 'bitlocker' }],
+  }));
+  const chip = await screen.findByTestId('filter-chip-securityStatus.encryptionMethod');
+  expect(chip).toHaveTextContent('Encryption method is BitLocker');
+  fireEvent.click(chip);
+  const select = await screen.findByTestId('value-enum-select');
+  expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['BitLocker', 'FileVault', 'LUKS', 'ZFS', 'None', 'Unknown']);
+});

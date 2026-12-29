@@ -149,6 +149,16 @@ describe('PasswordPolicyPage on the shared device list', () => {
     }
   });
 
+  it('the active Unknown chip has the name and the words of the filter', async () => {
+    const server = serve();
+    render(<PasswordPolicyPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Unknown' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(1));
+    expect(within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.passwordPolicyCompliant'))
+      .toHaveTextContent(/^Password policy is unknown$/);
+  });
+
   it('a report with a setting nobody read and no failure is Unknown, never Non-compliant', async () => {
     serve({ rows: [device(9, { passwordPolicyCompliant: null })] });
     render(<PasswordPolicyPage />);

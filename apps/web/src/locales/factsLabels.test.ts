@@ -88,6 +88,16 @@ it.each(locales)('%s: antivirus products keep the names the API gives them', (lo
   }
 });
 
+it.each(locales)('%s: an encryption method is named in the filter as the cells and the volumes name it', (locale) => {
+  const { values } = read(locale, 'factsSecurity');
+  const { securityEncryptionPage: cells } = JSON.parse(readFileSync(join(here, locale, 'security.json'), 'utf8')) as { securityEncryptionPage: Record<string, string> };
+  for (const method of DEVICE_FACTS.security.fields.find(({ key }) => key === 'securityStatus.encryptionMethod')!.values ?? []) {
+    expect(values[method], method).toBe(cells[method]);
+  }
+  // Product names are the same in every language.
+  expect([values.bitlocker, values.filevault, values.luks, values.zfs]).toEqual(['BitLocker', 'FileVault', 'LUKS', 'ZFS']);
+});
+
 it.each(locales)('%s: On, Off, Yes, No and the three answers read the same in both files', (locale) => {
   const [security, onedrive] = [read(locale, 'factsSecurity').values, read(locale, 'factsOnedrive').values];
   for (const key of COMMON_VALUES) expect(onedrive[key], key).toBe(security[key]);

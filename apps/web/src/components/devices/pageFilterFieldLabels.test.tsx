@@ -16,7 +16,6 @@ import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
-import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { threatFilterFields } from '../security/threatFilterCatalog';
@@ -63,7 +62,6 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
-  encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
@@ -241,7 +239,7 @@ describe('useDeviceFilterFields', () => {
 
 describe('the filter controls show a page field by its own label', () => {
   const firewall = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === 'securityStatus.firewallEnabled');
-  const method = build(FACTORIES.encryptionFilterFields!).fields.find((f) => f.key === 'securityStatus.encryptionMethod')!;
+  const method = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === 'securityStatus.encryptionMethod')!;
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());

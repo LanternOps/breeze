@@ -31,7 +31,7 @@ export const FIREWALL_UNKNOWN_CONDITION: FilterCondition = { field: "securitySta
 
 /**
  * The tiles (#13852), one counts request: the list's total and the conditions
- * of the Enabled, Disabled, Unknown and Not reported quick filters, which add
+ * of the On, Off, Unknown and Not reported quick filters, which add
  * up to the total (#14388).
  */
 export const FIREWALL_TILES = {
@@ -58,20 +58,17 @@ export default function FirewallPage() {
 
   const quickFilters = useMemo(
     () => [
-      quickFilter("firewall-enabled", t("securityFirewallPage.enabled"), {
+      quickFilter("firewall-enabled", t("factsSecurity:values.on"), {
         field: "securityStatus.firewallEnabled",
         operator: "equals",
         value: true,
       }),
-      quickFilter("firewall-disabled", t("securityFirewallPage.disabled"), {
+      quickFilter("firewall-disabled", t("factsSecurity:values.off"), {
         field: "securityStatus.firewallEnabled",
         operator: "equals",
         value: false,
       }),
-      {
-        ...quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
-        activeLabel: t("securityFirewallPage.unknownFilterChip"),
-      },
+      quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
       ...osQuickFilters({
         windows: t("securityFirewallPage.windows"),
         macos: t("securityFirewallPage.macos"),
@@ -123,7 +120,7 @@ export default function FirewallPage() {
         />
         <SecurityStatCard
           icon={Shield}
-          label={t("securityFirewallPage.enabled")}
+          label={t("factsSecurity:values.on")}
           testId="firewall-stat-enabled"
           href={listHref("enabled")}
           value={stat(summary?.enabled)}
@@ -131,7 +128,7 @@ export default function FirewallPage() {
         />
         <SecurityStatCard
           icon={ShieldOff}
-          label={t("securityFirewallPage.disabled")}
+          label={t("factsSecurity:values.off")}
           testId="firewall-stat-disabled"
           href={listHref("disabled")}
           value={stat(summary?.disabled)}

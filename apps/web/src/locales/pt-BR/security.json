@@ -452,10 +452,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Cobertura",
-    "disabled": "Desabilitado",
     "unknown": "Desconhecido",
-    "unknownFilterChip": "Firewall é Desconhecido",
-    "enabled": "Habilitado",
     "firewall": "Firewall",
     "firewallStatus": "Status do firewall",
     "linux": "Linux",
@@ -537,8 +534,7 @@
     "totalDevices": "Total de dispositivos",
     "windows": "Windows",
     "details": "Detalhes",
-    "unknown": "Desconhecido",
-    "unknownFilterChip": "Conformidade é Desconhecido"
+    "unknown": "Desconhecido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Não foi possível atualizar a recomendação.",

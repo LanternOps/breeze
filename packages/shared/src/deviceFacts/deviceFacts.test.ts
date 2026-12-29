@@ -65,7 +65,7 @@ describe('device facts', () => {
       'securityStatus.passwordPolicyCompliant': ['boolean', [...IS, ...KNOWN]],
       'securityStatus.threatsDetected': ['number', NUMBER],
       'securityStatus.encryptionStatus': ['enum', ENUM],
-      'securityStatus.encryptionMethod': ['string', ENUM],
+      'securityStatus.encryptionMethod': ['enum', ENUM],
       'securityStatus.recoveryKeyEscrowed': ['boolean', IS],
       'securityStatus.localAccounts': ['number', [...NUMBER, ...KNOWN]],
       'securityStatus.adminAccounts': ['number', [...NUMBER, ...KNOWN]],
@@ -118,6 +118,8 @@ describe('device facts', () => {
       }
     }
     expect(deviceFactField('securityStatus.antivirusStatus')?.values).toEqual(['protected', 'unprotected', 'unknown']);
+    // What an agent reports (BitLocker, FileVault, LUKS, ZFS) and the server's two own words, exactly as it compares them.
+    expect(deviceFactField('securityStatus.encryptionMethod')?.values).toEqual(['bitlocker', 'filevault', 'luks', 'zfs', 'none', 'unknown']);
     expect(deviceFactField('securityStatus.encryptionStatus')?.values).toEqual(['encrypted', 'partial', 'unencrypted', 'unknown']);
   });
 

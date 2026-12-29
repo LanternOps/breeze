@@ -1,8 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
-import type { TFunction } from "i18next";
-import type { FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, HardDrive, Lock } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
@@ -13,19 +11,16 @@ import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
 import { securityListHref } from "./securityListHref";
 import { useDeviceDetails } from "./useDeviceDetails";
 import EncryptionDetailsDrawer, { reportedVolumes } from "./EncryptionDetailsDrawer";
-import { encryptionMethodLabel } from "./encryptionLabels";
 import {
   SecurityDeviceList,
   SummaryTiles,
   osQuickFilters,
   quickFilter,
-  securityFilterField,
   securityStatusOf,
   useListAccessDenied,
 } from "./securityDeviceList";
 import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
 
-type T = TFunction<"security">;
 type MethodTile = "bitlocker" | "filevault" | "luks" | "none" | "unknown" | "other";
 
 /** Preference key of the list. */
@@ -63,29 +58,6 @@ export const ENCRYPTION_DEFAULT_COLUMNS: readonly string[] = [
   "recoveryKeyEscrowed",
 ];
 
-// Every device-level method the server stores (#13852): what an agent reports
-// (bitlocker on Windows, filevault on macOS, luks or zfs on Linux) plus the
-// server's none and unknown.
-const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "zfs", "none", "unknown"] as const;
-
-/**
- * The method as a choice of the values the server compares (lower case), with
- * the column's labels. The family's own field is free text, which would leave
- * a person to type `bitlocker` exactly; every other field is the family's.
- */
-export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
-  return [
-    {
-      ...securityFilterField("encryptionMethod", t("factsSecurity:fields.encryptionMethod"), {
-        values: ENCRYPTION_METHODS,
-        labels: Object.fromEntries(ENCRYPTION_METHODS.map((method) => [method, encryptionMethodLabel(method, t)])),
-      }),
-      category: "facts.security",
-      categoryLabel: t("factsSecurity:family"),
-    },
-  ];
-}
-
 export default function EncryptionPage() {
   const { t } = useTranslation("security");
   const tiles = useSecurityTiles(ENCRYPTION_TILES, "EncryptionPage");
@@ -101,7 +73,6 @@ export default function EncryptionPage() {
   const details = useDeviceDetails(t("securityEncryptionPage.details"));
   const pageActions = useMemo(() => [details.action], [details.action]);
 
-  const filterFields = useMemo(() => encryptionFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       ...(["encrypted", "partial", "unencrypted", "unknown"] as const).map((state) =>
@@ -268,7 +239,6 @@ export default function EncryptionPage() {
         listId={ENCRYPTION_LIST_ID}
         label={t("securityEncryptionPage.encryptionStatus")}
         defaultColumns={ENCRYPTION_DEFAULT_COLUMNS}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}
