@@ -176,7 +176,7 @@ export function factFilterFields(
       operators: fact.operators.filter((operator) => named || !fact.newOperators?.includes(operator)),
       ...(fact.values ? { enumValues: [...fact.values], enumLabels: words.values ?? {} } : {}),
     };
-    return [{ ...definition, ...(inRules ? { inRules, ruleOperators: fact.groupOperators ?? fact.operators } : {}) }];
+    return [{ ...definition, ...(inRules ? { inRules } : {}) }];
   });
 }
 

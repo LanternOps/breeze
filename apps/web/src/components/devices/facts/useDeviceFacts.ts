@@ -85,6 +85,7 @@ function ask(userId: string): void {
   if (memory?.userId === userId) {
     if (!triesAgain(memory, path)) return;
     memory = { userId, path, state: ASKING };
+    for (const listener of [...listeners]) listener();
   } else {
     memory = { userId, path, state: WAITING };
   }
@@ -108,11 +109,13 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 export function useDeviceFacts(enabled = true): DeviceFactsState {
   const userId = useAuthStore((s) => s.user?.id);
   const state = useSyncExternalStore(subscribe, currentMemory, () => null);
+  // Also when a read begun on an earlier page brought nothing while this one was open.
+  const again = memory !== null && memory.userId === userId && triesAgain(memory, window.location.pathname);
   useIsomorphicLayoutEffect(() => {
     if (enabled && userId) ask(userId);
-  }, [enabled, userId]);
+  }, [enabled, userId, again]);
   if (!enabled || !userId) return NONE;
   // Another user's answer, or none asked for yet (this render's effect asks).
   if (!state || memory?.userId !== userId) return WAITING;
-  return triesAgain(memory, window.location.pathname) ? ASKING : state;
+  return again ? ASKING : state;
 }

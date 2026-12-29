@@ -114,7 +114,7 @@ export interface ListFacts {
   supports(group: FilterConditionGroup): FilterSupport;
   /** Whether the address may keep the sort. One the server may still name stays; `forQuery` leaves it out meanwhile. */
   sortAllowed(cls: DeviceListClass, key: string): boolean;
-  /** Whether a group's rule can hold the condition. */
+  /** Whether a group's rule can hold a condition on a fact. */
   inRules(condition: FilterCondition): boolean;
   /** The Devices page can show this filter: it names no fact that the server did not name. */
   devicesPageTakes(filter: FilterConditionGroup | null | undefined): boolean;
@@ -281,6 +281,8 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     [full, page, asking, offer, filtered, sortTaken],
   );
 
+  const inRules = useCallback((condition: FilterCondition) => factInRules(condition, offer), [offer]);
+
   return {
     columns,
     fields,
@@ -292,7 +294,7 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     onRequest,
     supports,
     sortAllowed,
-    inRules: (condition) => factInRules(condition, offer),
+    inRules,
     devicesPageTakes: (filter) => !filterNeedsUnnamedFact(filter, offer),
     ownNamed: offer.own && factsNamed(offer, offer.own) ? offer.own : undefined,
     exportColumnLimit: factLimits(offer).exportProjectionColumns,

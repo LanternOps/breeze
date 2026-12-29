@@ -116,6 +116,38 @@ describe('useDeviceFacts', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([['at once', 0], ['after the wait ran out', FACTS_WAIT_MS + 100]])('a first read that brings nothing after the page changed is tried again there, once: %s', async (_name, wait) => {
+    vi.useFakeTimers();
+    const answers: Array<(res: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    renderHook(() => useDeviceFacts()).unmount();
+    goTo('/security/firewall');
+    // Two lists on the new page share the second try.
+    const lists = [renderHook(() => useDeviceFacts()), renderHook(() => useDeviceFacts())];
+    act(() => { vi.advanceTimersByTime(wait); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => answers[0]!(json({}, 500)));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Under way, and nobody waits for it.
+    for (const { result } of lists) expect(result.current).toEqual(STILL_ASKING);
+
+    await act(async () => answers[1]!(json({}, 500)));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const { result } of lists) expect(result.current).toEqual(NOTHING);
+  });
+
+  it('the second try after a change of page brings the facts to the list', async () => {
+    const answers: Array<(res: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    renderHook(() => useDeviceFacts()).unmount();
+    goTo('/security/firewall');
+    const { result } = renderHook(() => useDeviceFacts());
+    await act(async () => answers[0]!(json({}, 404)));
+    await act(async () => answers[1]?.(json(ANSWER)));
+    expect(result.current).toEqual({ waiting: false, asking: false, answer: ANSWER });
+  });
+
   it('a list that offers no facts asks nothing', () => {
     expect(renderHook(() => useDeviceFacts(false)).result.current).toEqual(NOTHING);
     expect(fetchMock).not.toHaveBeenCalled();
