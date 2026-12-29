@@ -84,7 +84,6 @@ const NO_DEVICE_TEXT: Readonly<Record<string, string>> = {
   collect_evidence: 'queued-command status; device output lands in incident evidence (get_incident_timeline)',
   release_containment: 'queued-command id and server-owned episode scalars only; the handler drops the agent-authored lastAgentReport',
   list_incidents: 'safe projection of technician/AI-authored incident fields',
-  manage_browser_policy: 'technician-authored policy fields and Breeze status only',
   // aiToolsFleet.ts became a device-command file when manage_patches scan started
   // queueing patch_scan (#10383); manage_patches itself is fenced (errorMessage).
   manage_deployments: 'admin-authored deployment rows (name, payload, target/rollout config), per-device status counts and device hostnames only',

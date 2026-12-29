@@ -46,6 +46,7 @@ describe('DEVICE_LIST_SORT', () => {
       'onedrive.signedIn',
       'onedrive.filesOnDemandOn',
       'onedrive.kfmRedirected',
+      'onedrive.kfmShare',
       'onedrive.mountedCount',
       'onedrive.entitledCount',
       'onedrive.driftCount',
