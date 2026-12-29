@@ -128,6 +128,20 @@ describe('backup SLA breach alerts (#13895)', () => {
     expect(await alertsOf(orgId)).toHaveLength(1);
   });
 
+  runDb('a breach that moved with its device does not name the policy of the organization before', async () => {
+    const before = await seed();
+    const after = await seed({ name: 'Other' });
+    await withSystemDbAccessContext(checkCompliance);
+    // What a move does (DEVICE_ORG_DENORMALIZED_TABLES): the events follow, the policy stays.
+    await getTestDb().update(devices).set({ orgId: after.orgId, siteId: after.siteId }).where(eq(devices.id, before.deviceId));
+    await getTestDb().update(backupSlaEvents).set({ orgId: after.orgId }).where(eq(backupSlaEvents.deviceId, before.deviceId));
+
+    await raisePendingSlaAlerts();
+    const raised = await alertsOf(after.orgId);
+    expect(raised.map((alert) => alert.deviceId)).toEqual([after.deviceId]);
+    expect(await alertsOf(before.orgId)).toHaveLength(0);
+  });
+
   runDb('the switched-off built-in rule raises nothing', async () => {
     const { orgId, siteId } = await seed();
     await check();

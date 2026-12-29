@@ -153,8 +153,12 @@ export async function raisePendingSlaAlerts(): Promise<number> {
       configName: backupSlaConfigs.name,
     })
     .from(backupSlaEvents)
-    .innerJoin(backupSlaConfigs, eq(backupSlaConfigs.id, backupSlaEvents.slaConfigId))
-    // The device's own organization, so a breach left behind by a move raises nothing.
+    // A device that moves takes its events along, but the config stays with the
+    // organization before: that one's name must not reach the new one's alert.
+    .innerJoin(backupSlaConfigs, and(
+      eq(backupSlaConfigs.id, backupSlaEvents.slaConfigId),
+      eq(backupSlaConfigs.orgId, backupSlaEvents.orgId),
+    ))
     .innerJoin(devices, and(eq(devices.id, backupSlaEvents.deviceId), eq(devices.orgId, backupSlaEvents.orgId)))
     .where(and(
       isNull(backupSlaEvents.resolvedAt),
