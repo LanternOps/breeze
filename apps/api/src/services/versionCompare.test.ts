@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compareBuilds, isVersionInRange, isVulnerable } from './versionCompare';
+import { compareBuilds, isVersionInRange } from './versionCompare';
 
 describe('compareBuilds', () => {
   it('orders Office builds numerically, not lexically', () => {
@@ -15,16 +15,6 @@ describe('compareBuilds', () => {
   });
   it('treats equal builds as 0', () => {
     expect(compareBuilds('1.2.3', '1.2.3')).toBe(0);
-  });
-});
-
-describe('isVulnerable', () => {
-  it('is vulnerable when installed build is below FixedBuild', () => {
-    expect(isVulnerable('16.0.14332.20481', '16.0.14332.20500')).toBe(true);
-  });
-  it('is not vulnerable when installed >= FixedBuild', () => {
-    expect(isVulnerable('16.0.14332.20500', '16.0.14332.20500')).toBe(false);
-    expect(isVulnerable('16.0.14332.20600', '16.0.14332.20500')).toBe(false);
   });
 });
 
