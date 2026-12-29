@@ -315,6 +315,60 @@ describe('an account that is read late', () => {
   });
 });
 
+describe('overlapping reads and changes from elsewhere', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.useFakeTimers(); });
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('a person who signs out and in again waits the whole limit, and not longer', async () => {
+    account();
+    render(<ObjectList {...props} />);
+    await pass(3000);
+    await act(async () => useAuthStore.getState().logout());
+    await pass(10_000);
+    load.mockClear();
+    await act(async () => { account(); });
+    await pass(4500);
+    expect(load).not.toHaveBeenCalled();
+    await pass(600);
+    expect(headers()).toEqual(['Name', 'Kind']);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('an older read that fails says nothing while a newer one runs', async () => {
+    const reads: Array<(r: Response) => void> = [];
+    account();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { reads.push(resolve); })));
+    await act(async () => useAuthStore.getState().logout());
+    useAuthStore.getState().login(person('u1'), { accessToken: 'x', expiresInSeconds: 3600 });
+    render(<ObjectList {...props} />);
+    await pass(6000);
+    toggle('weight'); // the first read is too old to wait for
+    expect(reads).toHaveLength(2);
+    await act(async () => reads[0]!(new Response('{}', { status: 404 })));
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => reads[1]!(new Response(JSON.stringify({ id: 'u1', preferences: { lists: { fruit: SAVED } } }))));
+    expect(visible(stored('u1'))).toEqual(['weight', 'name']);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('an order another tab saved starts at page 1', async () => {
+    const { sort: _none, ...unsorted } = SAVED;
+    inBrowser('u1', { ...unsorted, pageSize: 50 } as ListPreferences);
+    signIn('u1', {});
+    render(<ObjectList {...props} />);
+    await pass(100);
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await pass(100);
+    expect(address().get('page')).toBe('2');
+    inBrowser('u1', { ...SAVED, pageSize: 50 } as ListPreferences);
+    load.mockClear();
+    toggle('kind');
+    await pass(100);
+    expect(load.mock.calls.map(([q]) => [q.page, q.sort])).toEqual([[1, SAVED.sort]]);
+    expect(address().get('page')).toBeNull();
+  });
+});
+
 describe('another person in the same tab', () => {
   it('whose account is not read yet sees nothing of the first, and gets no order the first one chose', async () => {
     inBrowser('u1', SAVED);

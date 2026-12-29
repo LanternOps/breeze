@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensurePreferencesRead, useAuthStore, type User } from './auth';
+import { ensurePreferencesRead, fetchAndApplyPreferences, useAuthStore, type User } from './auth';
 
 // A list stores nothing until it is known what the person saved. The sign-in
 // answer carries no preferences, and the read after it can be cut off by the
@@ -81,6 +81,20 @@ describe('preferencesUnread', () => {
   });
 });
 
+it('an older read that answers after a newer one changes nothing', async () => {
+  const reads: Array<(r: Response) => void> = [];
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { reads.push(resolve); })));
+  useAuthStore.getState().login(person(), tokens);
+  const both = [fetchAndApplyPreferences(), fetchAndApplyPreferences()];
+  const reply = (theme: string) => new Response(JSON.stringify({ id: 'u1', preferences: { theme } }));
+  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  reads[1]!(reply('dark'));
+  await both[1];
+  reads[0]!(reply('light'));
+  await both[0];
+  expect(useAuthStore.getState().user?.preferences).toEqual({ theme: 'dark' });
+});
+
 // The store is created while the module loads: what fails then cannot use `useAuthStore`.
 describe('a page load', () => {
   const entry = (state: object, version = 2) => JSON.stringify({ state, version });
@@ -129,5 +143,15 @@ describe('a page load', () => {
     expect(store.getState().tokens).toEqual(tokens);
     expect(() => state.logout()).not.toThrow();
     expect(store.getState().user).toBeNull();
+    // The next page load must not open the session that ended.
+    expect(localStorage.getItem('breeze-auth')).toBeNull();
+  });
+
+  it('a refused renewal keeps the entry of the same person', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    localStorage.setItem('breeze-auth', old);
+    refuse();
+    (await open()).setTokens(tokens);
+    expect(localStorage.getItem('breeze-auth')).toBe(old);
   });
 });

@@ -335,7 +335,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // The settings in use may give way while the list is open. Another person's: what the
   // address says because it was the first one's setting goes with them, and so does an
   // order they chose that was not saved yet. The person's own, after defaults that stood
-  // in for them: a page of another size or order is another page. The render that brings
+  // in for them or a change in another tab: a page of another size or order is another page. The render that brings
   // the change loads nothing, so it sends one request.
   const userId = useAuthStore((s) => s.user?.id);
   const inUse = { userId, owner: prefs.owner, pageSize: prefs.preferences.pageSize, sort: ownSort };
@@ -346,7 +346,6 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     ((was.userId !== undefined && was.userId !== userId) || (was.owner !== null && inUse.owner !== null && was.owner !== inUse.owner));
   const otherPages =
     was !== null &&
-    was.owner === null &&
     inUse.owner !== null &&
     hash.page > 1 &&
     ((hash.pageSize === null && was.pageSize !== inUse.pageSize) || (hash.sort === null && !sameSort(was.sort, inUse.sort)));

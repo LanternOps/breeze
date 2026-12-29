@@ -156,6 +156,20 @@ describe('useListPreferences', () => {
       expect(result.current.visibleColumnIds).toEqual(['name', 'status', 'os', 'site']);
       expect(result.current.preferences.pageSize).toBe(25);
     });
+
+    it('a refused write of one list says nothing about the copy of another', () => {
+      stored('u1', entry([['name', true]]));
+      const other = (pageSize: number) => localStorage.setItem(listPreferencesStorageKey('u1', 'other'), JSON.stringify(entry([['name', true], ['site', true]], pageSize)));
+      other(25);
+      const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      act(() => result.current.toggleColumn('site'));
+      refuse.mockRestore();
+      rerender({ ...ARGS, listId: 'other' });
+      other(100);
+      act(() => result.current.toggleColumn('os'));
+      expect(result.current.preferences.pageSize).toBe(100);
+    });
   });
 
   it('a hook given another list reads and stores that list, and sends what waited for the first', async () => {

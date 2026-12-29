@@ -199,6 +199,14 @@ let sessionExpiryInFlight = false;
 
 const lacksPreferences = (user: User | null | undefined): boolean => user != null && user.preferences === undefined;
 
+function storedUserId(entry: string | null): string | null {
+  try {
+    return JSON.parse(entry ?? 'null')?.state?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The browser's storage, except that a write it refuses (full, or forbidden) does
  * not throw. The middleware writes after every change, so a session that was
@@ -214,8 +222,10 @@ function forgivingStorage() {
       try {
         localStorage.setItem(name, value);
       } catch (err) {
-        if (!told) console.warn('[auth] this browser refuses to store the session; it lasts until the page is left', err);
+        if (!told) console.warn('[auth] this browser refuses to store the session', err);
         told = true;
+        // What it still holds opens the next page, so it must not be another person's.
+        if (storedUserId(localStorage.getItem(name)) !== storedUserId(value)) localStorage.removeItem(name);
       }
     },
   };
@@ -2532,7 +2542,7 @@ let accountRead: { generation: number; startedAt: number; done: Promise<void> } 
 
 /** Reads GET /users/me into the signed-in user. Never rejects. */
 export function fetchAndApplyPreferences(): Promise<void> {
-  const read = { generation: useAuthStore.getState().sessionGeneration, startedAt: Date.now(), done: readAccount() };
+  const read = { generation: useAuthStore.getState().sessionGeneration, startedAt: Date.now(), done: readAccount((readsStarted += 1)) };
   accountRead = read;
   return read.done.finally(() => {
     if (accountRead === read) accountRead = null;
@@ -2550,7 +2560,10 @@ export async function ensurePreferencesRead(): Promise<boolean> {
   return now.user?.id === user?.id && !now.preferencesUnread;
 }
 
-async function readAccount(): Promise<void> {
+let readsStarted = 0;
+let lastAnswered = 0;
+
+async function readAccount(read: number): Promise<void> {
   // Fence on the session: a same-document sign-out followed by another
   // account's sign-in must never receive the previous account's /users/me
   // (permissions, platform-admin flag, preferences, locale).
@@ -2576,6 +2589,8 @@ async function readAccount(): Promise<void> {
       console.warn('[fetchAndApplyPreferences] /users/me answered for a different user; response dropped');
       return;
     }
+    if (read < lastAnswered) return; // a read that began later has answered already
+    lastAnswered = read;
     // isPlatformAdmin rides along with this refresh: fresh logins carry it in
     // the login payload, but sessions persisted before the field existed only
     // learn it here — without the merge, the platform-admin nav stays hidden

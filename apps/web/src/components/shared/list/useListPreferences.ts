@@ -210,8 +210,8 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const pending = useRef<{ userId: string; listId: string; prefs: ListPreferences } | null>(null);
   // The first failed write of a run toasts through runAction; later ones are quiet until a write succeeds.
   const hasFailed = useRef(false);
-  // This browser refused the last change, so its copy is older than what is shown.
-  const localBehind = useRef(false);
+  // The list whose last change this browser refused: its copy is older than what is shown.
+  const localBehind = useRef<string | null>(null);
 
   const flush = useCallback(() => {
     if (timer.current) {
@@ -246,7 +246,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   const store = useCallback(
     (userId: string, listId: string, prefs: ListPreferences) => {
-      localBehind.current = !writeLocal(userId, listId, prefs);
+      localBehind.current = writeLocal(userId, listId, prefs) ? null : listPreferencesStorageKey(userId, listId);
       if (pending.current && (pending.current.userId !== userId || pending.current.listId !== listId)) flush();
       pending.current = { userId, listId, prefs };
       if (timer.current) clearTimeout(timer.current);
@@ -257,17 +257,29 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   // The person whose account could not be read, or not in time; a change asks again.
   const [unread, setUnread] = useState<string | null>(null);
-  // One wait for a person, however often they ask while it runs.
-  const wait = useRef<{ forUser: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // One wait, however often the person asks while it runs.
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endWait = useCallback(() => {
-    if (wait.current) clearTimeout(wait.current.timer);
+    if (wait.current) clearTimeout(wait.current);
     wait.current = null;
   }, []);
+  // Only the last time the account was asked for can say that it could not be read.
+  const asked = useRef(0);
   const toldUnread = useRef(false);
+  // The next person, also the same one after a sign-out, starts anew.
+  useEffect(
+    () => () => {
+      endWait();
+      asked.current += 1;
+      toldUnread.current = false;
+      setUnread(null);
+    },
+    [held.userId, endWait],
+  );
   const readAccount = useCallback((forUser: string) => {
+    asked.current += 1;
+    const ask = asked.current;
     const done = (read: boolean) => {
-      // The answer for someone who left says nothing about the person here now.
-      if (latest.current.userId !== forUser) return;
       endWait();
       setUnread(read ? null : forUser);
       if (read) toldUnread.current = false;
@@ -276,11 +288,12 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
       showToast({ type: 'error', message: i18n.t('common:list.preferences.accountUnread') });
     };
     // The read itself can take without end. An answer after the limit still counts.
-    if (wait.current?.forUser !== forUser) {
-      endWait();
-      wait.current = { forUser, timer: setTimeout(() => done(false), ACCOUNT_READ_LIMIT_MS) };
-    }
-    ensurePreferencesRead().then(done, () => done(false));
+    wait.current ??= setTimeout(() => done(false), ACCOUNT_READ_LIMIT_MS);
+    const settled = (read: boolean) => {
+      // The answer for someone who left says nothing about the person here now.
+      if (latest.current.userId === forUser && (read || ask === asked.current)) done(read);
+    };
+    ensurePreferencesRead().then(settled, () => settled(false));
   }, [endWait]);
   // Asked again after a failure when the session is there again.
   const hasSession = useAuthStore((s) => Boolean(s.tokens?.accessToken));
@@ -298,7 +311,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
       // Read against the columns known now, so a column registered since the
       // last write is there to change (a custom field that loaded after mount).
       // On top of this browser's copy, which another tab may have changed since.
-      const newest = userId && known && !localBehind.current ? readLocal(userId, listId) : undefined;
+      const newest = userId && known && localBehind.current !== listPreferencesStorageKey(userId, listId) ? readLocal(userId, listId) : undefined;
       const next = normalize(update(normalize(newest ?? prefs, argsRef.current)), argsRef.current);
       latest.current = { ...latest.current, prefs: next, waiting: known ? waiting : [...waiting, update] };
       setHeld(latest.current);
@@ -321,14 +334,13 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   useEffect(
     () => () => {
       flush();
-      endWait();
       const left = latest.current;
       if (left.known || !left.userId || left.waiting.length === 0) return;
       storeWhenRead(left, argsRef.current).catch((err: unknown) => {
         console.warn(`[list] saving preferences for "${left.listId}" failed; kept in this browser`, err);
       });
     },
-    [flush, endWait],
+    [flush],
   );
 
   const toggleColumn = useCallback(
