@@ -77,6 +77,11 @@ export interface ListSelectionStore<Row, Q = unknown> {
   read(): unknown;
   /** The list puts in it what gives the selection now: a `SelectionSnapshot`, or null when nothing is selected. Empty while there is no list. */
   ref: MutableRefObject<(() => unknown) | null>;
+  /**
+   * A selection that was read can wait for its filter. Asked before it is ticked after all:
+   * false when the page is no longer the one it was read for, and then it never is.
+   */
+  stillStored?(): boolean;
   /** The stored selection is ticked again: this is it, its rows as the page just read has them. */
   onRestored?(snapshot: SelectionSnapshot<Row, Q>): void;
   /** The selection is no longer the stored one, or the one last taken from `ref`: that one does not come back any more. */
@@ -470,6 +475,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       if (taken) selectionStore.onChanged?.();
       const stored = taken ? null : selectionStore.read();
       comeback.current = stored === null || stored === undefined ? { step: 'over' } : { step: 'waiting', stored };
+    } else if (comeback.current.step === 'waiting' && selectionStore.stillStored?.() === false) {
+      comeback.current = { step: 'over' };
     }
     if (comeback.current.step !== 'waiting' || !selection.restore(comeback.current.stored, { rows: pageRows, total: data.total })) return;
     comeback.current = { step: 'stored', as: null };

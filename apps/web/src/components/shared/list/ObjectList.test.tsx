@@ -1928,6 +1928,30 @@ describe('ObjectList: ticks that come back (#15675)', () => {
     expect(next.read).toHaveBeenCalledTimes(1);
   });
 
+  it('a selection that waits is not ticked once the page says that it is over', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    const view = renderList({ source, selectionStore: store, selectionKey: 'group-1' });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    const value = JSON.parse(JSON.stringify(store.ref.current!()));
+    view.unmount();
+    const again = serverSource();
+    const stillStored = vi.fn(() => false);
+    const next = { ...makeStore(value), stillStored };
+    const { rerender, props } = renderList({ source: again.source, selectionStore: next });
+    await settle(again.last(), { rows: fruits(50), total: 60 });
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(stillStored).toHaveBeenCalledTimes(1);
+    expect(count()).toBeUndefined();
+    // Over for good.
+    stillStored.mockReturnValue(true);
+    rerender(<ObjectList {...props} selectionKey="group-2" />);
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(count()).toBeUndefined();
+    expect(next.onRestored).not.toHaveBeenCalled();
+  });
+
   it('a change after the selection was handed out is told: the stored one is no longer this one', async () => {
     const { source, last } = serverSource();
     const store = makeStore();
