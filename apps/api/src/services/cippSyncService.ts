@@ -132,10 +132,14 @@ async function importUsersForTenant(
       if (emailRows.length > 0) contactId = emailRows[0]?.id as string;
     }
     if (contactId) {
+      // Compose the optional photo_url assignment as a sql Fragment so the
+      // literal ", photo_url = " stays in the SQL text; a nested template
+      // literal would fold it into the parameter value and break the scan.
+      const photoFrag = photoUrl ? sql`, photo_url = ${photoUrl}` : sql``;
       await db.execute(sql`UPDATE contacts SET name = ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, email = ${email}, department = ${values.department}, company = ${values.company},
             office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, title = ${values.title},
             employee_type = ${values.employee_type}, employee_id = ${values.employee_id}, hire_date = ${hireDate}, active = ${values.active}, licensed = ${values.licensed},
-            privileged = ${values.privileged}, updated_at = now()${photoUrl ? `, photo_url = ${photoUrl}` : ''} WHERE id = ${contactId}`);
+            privileged = ${values.privileged}, updated_at = now()${photoFrag} WHERE id = ${contactId}`);
       await db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${contactId}) ON CONFLICT DO NOTHING`);
     } else {
       const inserted = rowsOf(
