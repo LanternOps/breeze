@@ -207,7 +207,6 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('sensitiveDataWorker'),
   consumers('securityScanWorker'),
   consumers('peripheralJobs', ['peripheralAnomalyWorker', 'peripheralPolicyDistributionWorker']),
-  consumers('browserSecurityWorker', ['browserSecurityEvalWorker']),
   consumers('c2cBackupWorker'),
   consumers('backupSlaWorker'),
   consumers('backupSeedMonitor'),

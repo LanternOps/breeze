@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
+  useAuthStore: Object.assign((selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'u-me' } }) }),
 }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope, orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: mocks.scope, orgId: null, partnerId: 'p1' } }) }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: mocks.showToast }));
@@ -112,7 +112,7 @@ describe('completing an access review', () => {
   it('gives the reason from the server when it is refused, and keeps the window open', async () => {
     answers['POST /access-reviews/rev-1/complete'] = () => json({ error: 'Review is already completed' }, 400);
     render(<AccessReviewPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Review' }))[0]!);
     fireEvent.click(await screen.findByRole('button', { name: 'Complete Review' }));
     fireEvent.click(await screen.findByTestId('access-review-complete-confirm'));
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Review is already completed' })));
@@ -135,6 +135,6 @@ describe('reading the access reviews', () => {
     const retry = await screen.findByTestId('access-reviews-error-retry');
     answers['GET /access-reviews'] = list;
     fireEvent.click(retry);
-    expect(await screen.findByText('Q4 Review')).toBeInTheDocument();
+    expect(await screen.findAllByText('Q4 Review')).not.toHaveLength(0);
   });
 });

@@ -980,6 +980,10 @@
       "needsYouApprovals_other": "{{count}} in attesa della tua approvazione",
       "threadPaused": "Wisp è in pausa. Riprendilo dall’intestazione per continuare a parlare.",
       "threadEnded": "Questa autorizzazione è terminata. Avviane una nuova per parlare con Wisp.",
+      "endedConversations": "Le tue conversazioni con questa autorizzazione",
+      "endedConversationsEmpty": "Non hai avuto conversazioni con Wisp con questa autorizzazione.",
+      "endedConversationsFailed": "Impossibile caricare le tue conversazioni",
+      "endedConversationsOlder": "Mostra conversazioni precedenti",
       "threadOpening": "Apertura della conversazione…",
       "threadOpenFailed": "Impossibile aprire la conversazione.",
       "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
@@ -1356,6 +1360,13 @@
       "partnerEnforced_one": "{{display}} conversazione nelle tue organizzazioni è da rimuovere con questo periodo; i suoi messaggi verranno rimossi nella prossima esecuzione notturna.",
       "partnerEnforced_other": "{{display}} conversazioni nelle tue organizzazioni sono da rimuovere con questo periodo; i loro messaggi verranno rimossi nella prossima esecuzione notturna."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Conversazione senza titolo",
+    "loadFailed": "Impossibile caricare la conversazione",
+    "notFound": "Questa conversazione non è più disponibile per te.",
+    "empty": "Questa conversazione non contiene messaggi.",
+    "titlesFailed": "Non è stato possibile caricare alcuni titoli delle conversazioni. L'elenco mostra invece i loro ID."
   },
   "aiErrorBanner": {
     "timedOut": "Questa risposta è scaduta",
