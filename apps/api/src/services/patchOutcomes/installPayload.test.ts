@@ -224,7 +224,7 @@ describe('buildInstallPatchesPayload: version holds (#14133)', () => {
       ok: false,
       refused: [{
         patchId: 'p-winget', reason: 'agent_too_old_for_held_package', packageId: 'Zoom.Zoom', version: '6.4.1.1234',
-        reasonCode: 'manual', expiresAt: null,
+        reasonCode: 'manual', origin: 'manual', expiresAt: null,
       }],
     });
   });

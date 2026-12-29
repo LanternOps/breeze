@@ -938,7 +938,7 @@
       "why": "Motif",
       "until": "Jusqu'au",
       "actions": "Actions",
-      "type": "Type"
+      "type": "Origine"
     },
     "why": {
       "removesApp_one": "A supprimé l'application sur {{count}} de vos appareils",

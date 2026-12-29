@@ -1113,7 +1113,7 @@ describe('device patch routes', () => {
       expect(await res.json()).toEqual({
         error: 'A version of a package in this install is held',
         code: 'held_version',
-        held: [{ patchId: PATCH_ID, packageId: 'Zoom.Zoom', version: '6.4.1', reasonCode: 'removes_app', expiresAt: EXPIRES }],
+        held: [{ patchId: PATCH_ID, reason: 'held_version', packageId: 'Zoom.Zoom', version: '6.4.1', reasonCode: 'removes_app', origin: 'auto', expiresAt: EXPIRES }],
       });
       expect(queueCommandForExecution).not.toHaveBeenCalled();
       // Installs outside a ring use the defaults: automatic holds count.
@@ -1124,7 +1124,10 @@ describe('device patch routes', () => {
       zoomHeld('6.5.0');
       const res = await install({ patchIds: [PATCH_ID] }, '0.1.0');
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe('agent_too_old_for_held_package');
+      const body = await res.json();
+      expect(body.code).toBe('agent_too_old_for_held_package');
+      // #14627: each item says why it is refused, so a client never offers to confirm this one.
+      expect(body.held).toEqual([expect.objectContaining({ patchId: PATCH_ID, reason: 'agent_too_old_for_held_package' })]);
       expect(queueCommandForExecution).not.toHaveBeenCalled();
     });
 

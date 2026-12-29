@@ -1665,7 +1665,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     fetchWithAuthMock.mockImplementation(async (url: string) =>
       String(url).includes('/patches/install') ? answers.shift()! : makeJsonResponse({ data: { compliancePercent: 10, pending: [heldPatch, other], installed: [] } }));
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
-    fireEvent.click(await screen.findByRole('button', { name: /Install.*Third.?Party/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Install 3rd-party patches/ }));
     fireEvent.click(await screen.findByTestId('confirm-install-patches'));
 
     const dialog = await screen.findByTestId('held-install-dialog');

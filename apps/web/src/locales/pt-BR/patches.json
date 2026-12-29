@@ -982,7 +982,7 @@
     "releaseRow": "Liberar {{packageId}} {{version}}",
     "type": {
       "auto": "Automática",
-      "manual": "Manual",
+      "manual": "Por um técnico",
       "advisory": "Aviso da Breeze"
     }
   },
