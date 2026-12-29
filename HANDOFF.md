@@ -1,13 +1,45 @@
-| # | page | finding | result | note |
-
 ## State
 
-Round 2 of the review.
+Round 2 of the review is finished and pushed to the pull request branch.
 
-- **Done:** round 1 is on the pull request branch. For round 2 every point was read against the code, and all nine hold. No code of round 2 exists yet: the code on this branch is that of the pull request.
-- **Open:** the fixes and tests for points 1 to 9, the merge of `main`, the checks, the push to the pull request branch, the review request and the "Round 2" table of this file.
-- **Waiting for:** nothing.
-- **Blocked by:** nothing. The work stopped on a tool call that got no answer; it goes on now.
+- **Done:** all nine points, with tests; `main` merged; targeted tests and `pnpm pre-pr` run; `@strix-security review` asked in a comment of its own.
+- **Open:** nothing of round 2 in the web. What needs the server is under "Needs the API".
+- **Waiting for:** CI (paused until a release is out) and the answer to the security review.
+- **Blocked by:** nothing.
+- The code on this branch is that of the pull request branch, plus this file.
+
+## Round 2
+
+All nine points held when read against the code. Files are in `apps/web/src/components/software/` unless named.
+
+| # | point | result | where | test |
+|---|---|---|---|---|
+| 1 | Number before Enforce can be too low | fixed: "at least N; devices you cannot see may be affected too" for a policy of all organizations and for every person of one organization | `PolicyForm.tsx`, `ComplianceDashboard.tsx` | `ComplianceDashboard.freshPolicy.test.tsx` |
+| 2 | Saving can overwrite newer rules | fixed in the web: no form without a fresh read; read again before the save; a question when the policy changed, and again when it changed once more. The guard in the server needs the API | `ComplianceDashboard.tsx` (`openPolicy`, `handleFormSubmit`) | `ComplianceDashboard.freshPolicy.test.tsx` |
+| 3 | Approve and Deny say too little | fixed: publisher or "every publisher", all versions, whole organization with its name; the same in the question for "all matching". Applications without a publisher come first. One such application alone asks as well | `titles/policyListActions.tsx` | `titles/policyListActions.test.tsx` |
+| 4 | Packages of the wrong organization | fixed: read for the owner of the policy; the form names the owner | `usePolicyCatalog.ts`, `PolicyForm.tsx` | `ComplianceDashboard.freshPolicy.test.tsx` |
+| 5 | Buttons that the server refuses | fixed where the web knows it: site-limited people on the inventory, and policies of all organizations, each with one line why. On the policies page a site limit is not known: needs the API | `titles/useSiteLimited.ts`, `titles/createPolicyAction.ts`, `SoftwarePolicyList.tsx`, `ComplianceDashboard.tsx` | `SoftwareInventory.ticks.test.tsx`, `ComplianceDashboard.freshPolicy.test.tsx` |
+| 6 | A late answer takes ticks away | fixed: only what was done is unticked; refused stays ticked; an answer for another organization or site changes nothing in the list | `SoftwareInventory.tsx`, `../shared/list/useListSelection.ts`, `../shared/list/ObjectList.tsx` | `SoftwareInventory.ticks.test.tsx`, `useListSelection.test.ts` |
+| 7 | Refresh keeps old device numbers | fixed: read again; the old number stays until the new one is there | `SoftwarePolicyCoverageBadge.tsx`, `policyCoverageReads.ts` | `ComplianceDashboard.requests.test.tsx` |
+| 8 | "Open in Devices" with the devices of one version | link left out while the filter has a version or a removal field; there is no exact translation | `softwareDeviceList.tsx`, `ApplicationDevicesDrawer.tsx`, `../devices/list/DeviceListView.tsx` | `ApplicationDevicesDrawer.test.tsx` |
+| 9 | Cost with many policies | fixed, numbers below | `usePolicyCatalog.ts`, `policyCoverageReads.ts`, `ComplianceDashboard.tsx` | `ComplianceDashboard.requests.test.tsx` |
+
+Requests to open the policies page, with 200 policies on one page and 10,000 packages:
+
+| | before | after |
+|---|---|---|
+| packages | 100 | 0 (100 when a form opens, once for each owner until Refresh) |
+| device numbers | 200, all at once | 12 (rows on screen), four at a time; the others as they are scrolled to |
+| the rest | 4 | 4 |
+| **total** | **304** | **16** (the test holds exactly this) |
+
+The names of policies are counted once in a map instead of comparing each with all.
+
+Touched outside the software folder: `ObjectList` has a new optional property (`settledRows`), and `openInDevicesFilter` of `DeviceListView` can be a function. Without them nothing changes for other lists. `pageFilterFieldLabels.test.tsx` and the baselines were not changed.
+
+## Round 1
+
+| # | page | finding | result | note |
 |---|---|---|---|---|
 | 1 | Policies | F2 at most 100 active policies | fixed | Reads every page (200 each, up to 5,000 for each status) into the shared list; a note shows "x of y" beyond that. |
 | 2 | Policies | F4 recent violations end at 500, numbers open nothing | fixed in part, rest needs the API | Violations can be narrowed to one policy, so older ones than the newest 500 of all are reachable. The number of violations reads the rest (up to 500) and opens it. Devices checked and compliant open nothing: there is no list of them. |
@@ -27,8 +59,7 @@ Round 2 of the review.
 ## PR
 
 PR 15656: https://github.com/LanternOps/breeze/pull/15656 (open, not merged)
-Branch `fix/software-inventory-pages-say-more`, target `main`. Two feature commits, one for each page, then docs and the review fixes.
-About 2,730 changed lines without locale files: above the 2,500 aim. The last ~250 are review fixes with their tests; nothing was added after that.
+Branch `fix/software-inventory-pages-say-more`, target `main`. Round 2 is one commit on top of the merge of `main`. Above the 2,500 lines aim.
 
 ## Look at in a browser
 
@@ -41,19 +72,27 @@ About 2,730 changed lines without locale files: above the 2,500 aim. The last ~2
   - Recent violations narrowed to one policy, and the number of violations pressed;
   - two organizations that each have a "Default Blocklist"; a policy that another one overrides.
 
+- Round 2: Deny for one application without a publisher; tick, confirm, Escape, tick others; the drawer of one version (no "Open in Devices"); a policy of another organization than the one in the header (owner and packages); the same policy edited in two tabs; the policies page as a person of one organization, and as an MSP person without the right to policies of all organizations.
+
 ## Checks
 
 | check | result |
 |---|---|
-| `pnpm pre-pr` (after the last code change; eslint, `astro check`/typecheck of web and docs, contracts) | 61 passed, 0 failed, 0 skipped |
-| `src/components/software` | 98 files, 1353 tests passed |
-| `src/lib/__tests__`, `src/locales`, `src/lib/i18n`, `src/components/devices/pageFilterFieldLabels.test.tsx` | 108 files, 2004 passed, 1 todo |
-| `src/components/shared` | 103 files, 1531 tests passed |
+| `pnpm pre-pr` (after the last code change; includes `astro check` of web and docs) | 61 passed, 0 failed |
+| `src/components/software`, `src/lib/__tests__`, `src/locales`, `src/lib/i18n`, `softwareFetch`, `pageFilterFieldLabels.test.tsx` | 209 files, 3401 tests passed, 1 todo; one unhandled rejection from a test of the packages, corrected after this run |
+| `src/components/software` again, after the last code change | 101 files, 1394 tests passed |
+| `src/components/shared`, `src/components/devices/list`, device group form | 3514 tests passed |
 | docs | `software-inventory.mdx`, `software-policies.mdx` brought up to date |
 
 `origin/main` was merged before these runs. Node 22.24.0 was used; the repo pins 22.23.4.
 
-Seen red:
+Seen red, round 2:
+- Policies page: 21 of 26 new tests failed before the code.
+- Inventory page: 8 new tests failed before the code (questions 4, "Open in Devices" 2, ticks 2), then the site limit, and "leaves the ticks of another organization alone".
+- Only seen green: the unit tests of `settle`, the error after a change, "all matching" unticked, the read that overlaps a change, and creating for the only organization.
+- Adapted because the behaviour changed on purpose: tests that approved one application without a publisher at once, and three that expected the list to be mounted again.
+
+Seen red, round 1:
 - Inventory page: 14 tests failed before the code was written.
 - Policies page: the code came first, against the brief. Its new and adapted tests were then run against the former sources of the six changed files: 37 failed, 31 passed.
 - Review fixes: 9 new tests failed before the fixes, and the "late answer" test failed against the former file. The tests "opens the form of a link once the permissions are known" and the narrowed-then-pressed number of violations were only seen green.
@@ -62,7 +101,9 @@ Refused calls: none.
 
 ## Review
 
-Review run: in-session reviewer subagent. 11 findings (3 medium, 3 low to medium, 5 low), all fixed. Details are in the PR comment.
+Round 2 had no second independent review; the diff was read once more by its author, which found the answer that arrives after a switch of organization.
+
+Round 1 review run: in-session reviewer subagent. 11 findings (3 medium, 3 low to medium, 5 low), all fixed. Details are in the PR comment.
 
 ## Not verified
 
@@ -77,11 +118,19 @@ Review run: in-session reviewer subagent. 11 findings (3 medium, 3 low to medium
 - F4: a list of the devices checked and of the compliant ones; an offset and a total for violations.
 - F16: the organization in a row of the violations.
 - F17: a device list filter and columns for security agent coverage and for policy violations.
+- Overwriting newer rules: a condition on the version of the policy when it is saved. The web reads and asks, but two saves in the same moment can still cross.
+- A flag for people who are limited to some sites, beside the other rights of the person: for the buttons of the policies page, and for an exact device number in the form.
+- An owner filter for the packages, so that those of all organizations can be read alone.
+- A device filter for an application's version with its publisher, and for removals, so that "Open in Devices" can carry them.
 - F22: the devices behind a policy's count; the configuration policy of a managed policy.
 
 ## Decisions for the owner
 
-- Approve/Deny of one application still acts at once; the question comes from two on.
+- Approve/Deny of one application with a publisher still acts at once. Without a publisher it asks, because it takes every application of that name.
+- Every person of one organization reads "at least N", also one who sees all its sites: the web cannot tell them apart.
+- "Open in Devices" is left out for one version instead of opening a list that is not the same.
+- A person without the right to policies of all organizations chooses an organization before Create Policy shows.
+- A policy of all organizations offers only packages of all organizations.
 - Enforce and Auto-uninstall show the number of devices in the form, with no extra question on save.
 - Managed policies, and all policies for people who may only read, open in a read-only form.
 - Remediate stays a button in the row; the other actions are in the row menu.
@@ -89,4 +138,4 @@ Review run: in-session reviewer subagent. 11 findings (3 medium, 3 low to medium
 
 ## Release note
 
-The Software page lists every software policy with search, filters and sorting, opens the devices of a software version, asks before several applications are approved or denied, and shows how many devices a policy reaches before you enforce it.
+The Software page lists every software policy with search, filters and sorting, opens the devices of a software version, asks before several applications are approved or denied, and shows how many devices a policy reaches before you enforce it. It asks before a save replaces a policy that somebody else changed.
