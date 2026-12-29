@@ -49,7 +49,7 @@ import {
   findRecentCompletedSnapshotForDevice,
   resolveVaultForResult,
 } from '../services/vaultSyncPersistence';
-import { claimConsumeOnce, consumeDispatchedExpectation, recordDispatchedExpectation } from '../services/agentWorkExpectation';
+import { checkDispatchedExpectation, claimConsumeOnce, consumeDispatchedExpectation, releaseConsumeOnce } from '../services/agentWorkExpectation';
 import {
   applyBackupCommandAck,
   applyBackupProgress,
@@ -1744,6 +1744,11 @@ async function updateDeviceStatus(
  * Handle command results for commands dispatched directly via WebSocket
  * (without a deviceCommands DB record). This covers discovery scans
  * and SNMP polls which use their own job tracking tables.
+ *
+ * @returns 'processing_failed' when the result could not be recorded now but may
+ *   be later (#14835): the caller must not acknowledge it, because the agent
+ *   deletes its copy on the acknowledgement. A throw means the same. Nothing is
+ *   returned for a result that was recorded, repeated, invalid or not expected.
  */
 export async function processOrphanedCommandResult(
   agentId: string,
@@ -1758,7 +1763,7 @@ export async function processOrphanedCommandResult(
      */
     afterCommit?: (work: CommandResultAfterCommit) => void;
   } = {},
-): Promise<void> {
+): Promise<'processing_failed' | void> {
   // #2434 chokepoint: redact agent-supplied error/stderr ONCE at ingest so
   // every persistence branch below (discovery job errors, tunnel session
   // errorMessage, backup job errorLog, restore metadata, vault sync state)
@@ -2009,39 +2014,48 @@ export async function processOrphanedCommandResult(
       }
 
       // Consume-once on the derived tuple: the same snapshot can't drive repeated
-      // or overwriting vault-state updates. Fail-closed (Redis down ⇒ dropped).
-      const claim = await claimConsumeOnce('vault_sync', authenticatedDeviceId, `${snapshotId}:${vault.id}`);
+      // or overwriting vault-state updates. Fail-closed (Redis down ⇒ not accepted,
+      // and the agent is asked for it again).
+      const claimKey = `${snapshotId}:${vault.id}`;
+      const claim = await claimConsumeOnce('vault_sync', authenticatedDeviceId, claimKey);
+      if (claim.unavailable) return 'processing_failed';
       if (!claim.ok) {
         console.warn(
           `[AgentWs] Dropping vault auto-sync result for snapshot ${snapshotId} (vault ${vault.id}) from agent ${agentId}: ` +
-          `already consumed or Redis unavailable. reason=consume-once-rejected`
+          `already consumed. reason=consume-once-rejected`
         );
         return;
       }
 
-      if (validationError) {
-        console.warn(`[AgentWs] ${validationError} for orphaned auto-sync ${result.commandId}`);
-        // Snapshot-correlated + consumed: a malformed payload from an otherwise
-        // legitimate sync is surfaced to operators as a failure on the resolved vault.
+      try {
+        if (validationError) {
+          console.warn(`[AgentWs] ${validationError} for orphaned auto-sync ${result.commandId}`);
+          // Snapshot-correlated + consumed: a malformed payload from an otherwise
+          // legitimate sync is surfaced to operators as a failure on the resolved vault.
+          await applyVaultSyncCommandResult({
+            deviceId: authenticatedDeviceId,
+            resultStatus: 'failed',
+            error: validationError,
+            allowSingleVaultFallback: false,
+          });
+          return;
+        }
         await applyVaultSyncCommandResult({
           deviceId: authenticatedDeviceId,
-          resultStatus: 'failed',
-          error: validationError,
+          resultStatus: normalizedResult.status,
+          stdout,
+          stderr: normalizedResult.stderr,
+          error: normalizedResult.error,
           allowSingleVaultFallback: false,
         });
-        return;
+      } catch (err) {
+        await releaseConsumeOnce('vault_sync', authenticatedDeviceId, claimKey);
+        throw err;
       }
-      await applyVaultSyncCommandResult({
-        deviceId: authenticatedDeviceId,
-        resultStatus: normalizedResult.status,
-        stdout,
-        stderr: normalizedResult.stderr,
-        error: normalizedResult.error,
-        allowSingleVaultFallback: false,
-      });
     } catch (err) {
-      console.error(`[AgentWs] Failed to process vault auto-sync result for ${agentId}:`, err);
-      captureException(err);
+      // Not recorded: the throw rolls the transaction back, and the caller reports it and does not acknowledge.
+      console.error(`[AgentWs] Failed to process vault auto-sync result for ${agentId}`);
+      throw err;
     }
     return;
   }
@@ -2302,7 +2316,7 @@ export async function processOrphanedCommandResult(
       return;
     }
 
-    // Both guards below MUST run before consumeDispatchedExpectation: it is
+    // Both guards below MUST run before the expectation is consumed: it is
     // one-shot, and consuming it for a non-terminal signal would cause the
     // real terminal result to be dropped later as a "replay".
 
@@ -2343,9 +2357,14 @@ export async function processOrphanedCommandResult(
     // dispatch we recorded and hasn't already been consumed. This blocks a
     // compromised agent that preemptively reports `completed` with fabricated
     // metadata, replays a result, or re-drives an already-terminal/never-dispatched
-    // job UUID. Fail-closed: Redis unavailable ⇒ dropped (not trusted).
-    const backupExpectation = await consumeDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
-    if (!backupExpectation.ok) {
+    // job UUID. Fail-closed: Redis unavailable ⇒ not trusted, and the agent is
+    // asked for the result again (#14835).
+    const backupExpectation = await checkDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
+    if (backupExpectation === 'unavailable') {
+      console.warn(`[AgentWs] Cannot check the dispatch of backup job ${backupJob.id}; asking agent ${agentId} for the result again`);
+      return 'processing_failed';
+    }
+    if (backupExpectation !== 'outstanding') {
       console.warn(
         `[AgentWs] Dropping backup result for job ${backupJob.id} from agent ${agentId}: ` +
         `no outstanding dispatch expectation (forged, replayed, or already-consumed). reason=expectation-not-consumed`
@@ -2353,6 +2372,19 @@ export async function processOrphanedCommandResult(
       return;
     }
     console.log(`[AgentWs] Processing backup result for job ${backupJob.id} from agent ${agentId}`);
+    // The expectation is consumed only once the result is recorded and this
+    // transaction has committed. Until then the agent may send the result again.
+    // Two results that arrive together cannot both count: the queue job has one
+    // id per backup job, and a finished job refuses a second result.
+    const consumeExpectation = () => {
+      const settle: CommandResultAfterCommit = {
+        kind: 'afterCommit',
+        label: `backup: consume the dispatch expectation of job ${backupJob.id}`,
+        run: async () => { await consumeDispatchedExpectation('backup', backupJob.deviceId, backupJob.id); },
+      };
+      if (options.afterCommit) options.afterCommit(settle);
+      else runAfterDbContextCommit(settle.label, settle.run);
+    };
     try {
       // backup_run is not a "critical family", so the WS layer does not populate
       // result.result from the agent's stdout. Fall back to parsing stdout JSON so
@@ -2437,7 +2469,7 @@ export async function processOrphanedCommandResult(
             actorId: agentId,
             source: 'route:agentWs:backup-result',
           },
-          // The expectation was consumed above; the consumer may record an
+          // The expectation was checked above; the consumer may record an
           // attestation for this result.
           { dispatchExpectationVerified: true },
         ));
@@ -2459,7 +2491,12 @@ export async function processOrphanedCommandResult(
           console.warn(`[AgentWs] Ignoring stale inline backup result for job ${backupJob.id} from agent ${agentId}`);
         }
       }
+      consumeExpectation();
     } catch (err) {
+      // Not recorded, and it can work later (queue or database error): the
+      // expectation stands, the caller reports the error and does not
+      // acknowledge, so the agent sends the result again.
+      if (!(err instanceof z.ZodError)) throw err;
       console.error(`[AgentWs] Failed to process backup results for ${agentId}:`, err);
       captureException(err);
       // Scope note: this catches a ZodError from ANY strict schema on the
@@ -2467,55 +2504,39 @@ export async function processOrphanedCommandResult(
       // job keys too), not only the backup-result fields. That breadth is
       // deliberate — every one of them is a deterministic server-side
       // rejection, and describeZodIssues names which field failed.
-      if (err instanceof z.ZodError) {
-        // #5413 lesson (a): a schema rejection is DETERMINISTIC — the strict
-        // queue schema (jobs/queueSchemas.ts) refused a payload the route
-        // schema already accepted, and every retry of the identical result
-        // will be refused again. Re-recording the expectation here is what
-        // left three Windows file jobs `running` forever with the device
-        // online, no snapshot row and no reaper rule covering "result
-        // rejected". Fail the job loudly instead so the class fails fast.
-        const detail = describeZodIssues(err);
-        console.error(
-          `[AgentWs] Backup result for job ${backupJob.id} was REJECTED by the queue schema ` +
-            `(${detail}) — failing the job instead of dropping the result. This is a ` +
-            'server-side schema gap: a field accepted by routes/backup/resultSchemas.ts must ' +
-            'also be declared in jobs/queueSchemas.ts (#5413).'
+      // #5413 lesson (a): a schema rejection is DETERMINISTIC — the strict
+      // queue schema (jobs/queueSchemas.ts) refused a payload the route
+      // schema already accepted, and every retry of the identical result
+      // will be refused again. Keeping the expectation here is what
+      // left three Windows file jobs `running` forever with the device
+      // online, no snapshot row and no reaper rule covering "result
+      // rejected". Fail the job loudly instead so the class fails fast.
+      const detail = describeZodIssues(err);
+      console.error(
+        `[AgentWs] Backup result for job ${backupJob.id} was REJECTED by the queue schema ` +
+          `(${detail}) — failing the job instead of dropping the result. This is a ` +
+          'server-side schema gap: a field accepted by routes/backup/resultSchemas.ts must ' +
+          'also be declared in jobs/queueSchemas.ts (#5413).'
+      );
+      // A throw here leaves the expectation in place and the result
+      // unacknowledged: the retry lands in this branch again.
+      const failed = await applyBackupCommandResultToJob({
+        jobId: backupJob.id,
+        orgId: backupJob.orgId,
+        deviceId: backupJob.deviceId,
+        resultStatus: 'failed',
+        result: {
+          error: `Backup result rejected by the server queue-result schema: ${detail}`,
+        },
+      });
+      if (!failed.applied) {
+        // Guarded no-op (job already terminal/cancelled). Say so, or the
+        // log above reads as "job failed" while the row was untouched.
+        console.warn(
+          `[AgentWs] Backup job ${backupJob.id} was already terminal — schema-rejection failure not applied`
         );
-        try {
-          const failed = await applyBackupCommandResultToJob({
-            jobId: backupJob.id,
-            orgId: backupJob.orgId,
-            deviceId: backupJob.deviceId,
-            resultStatus: 'failed',
-            result: {
-              error: `Backup result rejected by the server queue-result schema: ${detail}`,
-            },
-          });
-          if (!failed.applied) {
-            // Guarded no-op (job already terminal/cancelled). Say so, or the
-            // log above reads as "job failed" while the row was untouched.
-            console.warn(
-              `[AgentWs] Backup job ${backupJob.id} was already terminal — schema-rejection failure not applied`
-            );
-          }
-        } catch (failErr) {
-          console.error(`[AgentWs] Failed to fail backup job ${backupJob.id} after a schema rejection:`, failErr);
-          captureException(failErr);
-          // The fail-write itself broke (transient DB/Redis). Without this the
-          // job would be left running with its expectation already consumed —
-          // the very state this branch exists to prevent. Re-arm so a
-          // legitimate agent retry can still be accepted; it will land in this
-          // same branch and get another chance to fail the job.
-          await recordDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
-        }
-        return;
       }
-      // We already consumed the dispatch expectation but persistence failed
-      // (e.g. transient BullMQ/DB error). Re-record it so a legitimate agent
-      // retry of this same result can be accepted instead of being permanently
-      // dropped as "already-consumed". Best-effort; safe to no-op on Redis down.
-      await recordDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
+      consumeExpectation();
     }
     return;
   }
@@ -2556,8 +2577,9 @@ export async function processOrphanedCommandResult(
       }
       await updateRestoreJobFromResult(restoreJob, commandType, normalizedResult);
     } catch (err) {
-      console.error(`[AgentWs] Failed to process restore results for ${agentId}:`, err);
-      captureException(err);
+      // Not recorded: the caller reports the error and does not acknowledge.
+      console.error(`[AgentWs] Failed to process restore results for ${agentId}`);
+      throw err;
     }
     return;
   }
@@ -2663,7 +2685,8 @@ async function runWithAgentOrgDbAccess<T>(
  *
  * @returns 'processing_failed' when the result could not be recorded — a
  *   persistence failure (row parked reopenable) or an unexpected error before
- *   the finalize transaction settled (logged + captured, row untouched);
+ *   the finalize transaction settled (logged + captured, row untouched),
+ *   or a result without a command row that could not be recorded now (#14835);
  *   'handled' for everything else (recorded, duplicate, orphaned, ignored, or
  *   an error in a post-commit follow-up).
  */
@@ -2781,12 +2804,13 @@ async function processCommandResult(
     // (an accepted discovery result's enqueue, #12502) runs only after that
     // wrap has committed, and before the agent is acknowledged; a rollback
     // propagates and delivers nothing. The work never throws.
-    const processOrphanedResultThenDeliver = async (): Promise<void> => {
+    const processOrphanedResultThenDeliver = async (): Promise<CommandResultIngestOutcome> => {
       let owed: CommandResultAfterCommit | undefined;
-      await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
+      const outcome = await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
         processOrphanedCommandResult(agentId, deviceId ?? '', result, { afterCommit: (work) => { owed = work; } })
       );
       if (owed) await owed.run();
+      return outcome ?? 'handled';
     };
 
     // Non-UUID command IDs (for example mon-* and snmp-*) are dispatched directly
@@ -2796,8 +2820,7 @@ async function processCommandResult(
     // the ambient db, so they need the tenant context the removed
     // message-level wrap used to provide.
     if (!UUID_REGEX.test(result.commandId)) {
-      await processOrphanedResultThenDeliver();
-      return 'handled';
+      return await processOrphanedResultThenDeliver();
     }
 
     // Look up command by ID + deviceId directly (device_commands has no RLS).
@@ -2909,8 +2932,7 @@ async function processCommandResult(
       // Discovery and SNMP commands are dispatched directly via WebSocket
       // without creating a deviceCommands record. Handle them here (short org
       // wrap for the same reason as the non-UUID branch above, #3021).
-      await processOrphanedResultThenDeliver();
-      return 'handled';
+      return await processOrphanedResultThenDeliver();
     }
 
     if (command.targetRole && command.targetRole !== 'agent') {

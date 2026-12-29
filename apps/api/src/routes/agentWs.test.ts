@@ -459,9 +459,11 @@ vi.mock('../services/commandDispatch', () => ({
 // the Redis-backed expectation service and the DB-writing job-completion
 // persister are mocked here — everything else in the guard chain is real.
 vi.mock('../services/agentWorkExpectation', () => ({
+  checkDispatchedExpectation: vi.fn(),
   claimConsumeOnce: vi.fn(),
   consumeDispatchedExpectation: vi.fn(),
   recordDispatchedExpectation: vi.fn(),
+  releaseConsumeOnce: vi.fn(),
   refreshDispatchedExpectation: vi.fn(),
 }));
 
@@ -621,8 +623,8 @@ import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { endHeldDesktopSessionNow, holdDesktopPeerDropForReconnect } from '../services/desktopReconnectGrace';
 import { publishEvent } from '../services/eventBus';
 import {
+  checkDispatchedExpectation,
   consumeDispatchedExpectation,
-  recordDispatchedExpectation,
   refreshDispatchedExpectation,
 } from '../services/agentWorkExpectation';
 import { applyBackupCommandResultToJob } from '../services/backupResultPersistence';
@@ -4673,7 +4675,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
     await handlers.onMessage({
       data: JSON.stringify({
         type: 'command_result', commandId: jobId, status: 'completed', result,
@@ -4933,7 +4935,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
     vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
       applied: true,
       snapshotDbId: null,
@@ -4968,7 +4970,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
     vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
       applied: true,
       snapshotDbId: 'snap-db-1',
@@ -5008,7 +5010,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
     vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
       applied: true,
       snapshotDbId: 'snap-db-1',
@@ -5051,7 +5053,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
 
     await handlers.onMessage({
       data: JSON.stringify({
@@ -5073,7 +5075,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       'device-123',
       expect.objectContaining({ status: 'completed', agentStatus: 'partial' }),
       expect.anything(),
-      // The expectation was consumed before enqueueing, so the consumer may
+      // The expectation was checked before enqueueing, so the consumer may
       // record a snapshot attestation for this result.
       { dispatchExpectationVerified: true }
     );
@@ -5097,7 +5099,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
+    vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
     vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
       applied: true,
       snapshotDbId: null,
@@ -5144,11 +5146,76 @@ describe('backup command_result non-terminal guards (guard ordering integration)
         }),
       })
     );
-    // And the expectation is NOT re-armed — a retry of the identical payload
-    // would be rejected identically, so re-arming only re-hangs the job.
-    expect(recordDispatchedExpectation).not.toHaveBeenCalled();
+    // And the expectation is used up — a retry of the identical payload
+    // would be rejected identically, so keeping it only re-hangs the job.
+    expect(consumeDispatchedExpectation).toHaveBeenCalledWith('backup', 'device-123', jobId);
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
 
     errorSpy.mockRestore();
+  });
+
+  // #14835: an `ack` makes the agent delete its copy, so it may only follow a recorded result.
+  describe('a result that cannot be recorded now is not acknowledged (#14835)', () => {
+    const report = async () => {
+      const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+        .mockReturnValueOnce(selectAgentDevice([]) as any)
+        .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
+      await handlers.onMessage({
+        data: JSON.stringify({ type: 'command_result', commandId: jobId, status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1' }) }),
+      } as any, ws as any);
+      return vi.mocked(ws.send).mock.calls.map(([frame]) => JSON.parse(String(frame))).filter((frame) => frame.commandId === jobId);
+    };
+    let errorSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => errorSpy.mockRestore());
+
+    it('when the dispatch cannot be checked', async () => {
+      vi.mocked(checkDispatchedExpectation).mockResolvedValue('unavailable');
+      expect(await report()).toMatchObject([{ type: 'error', code: 'RESULT_PROCESSING_FAILED' }]);
+      expect(enqueueBackupResults).not.toHaveBeenCalled();
+      expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
+    });
+
+    it('when the queue refuses it, and the dispatch stays open for the retry', async () => {
+      vi.mocked(isRedisAvailable).mockReturnValue(true);
+      vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
+      vi.mocked(enqueueBackupResults).mockRejectedValueOnce(new Error('Connection is closed.')).mockResolvedValueOnce('job');
+      expect(await report()).toMatchObject([{ type: 'error', code: 'RESULT_PROCESSING_FAILED' }]);
+      expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+      expect(await report()).toMatchObject([{ type: 'ack' }]);
+      expect(consumeDispatchedExpectation).toHaveBeenCalledTimes(1);
+    });
+
+    it('when the inline write fails', async () => {
+      vi.mocked(isRedisAvailable).mockReturnValue(false);
+      vi.mocked(checkDispatchedExpectation).mockResolvedValue('outstanding');
+      vi.mocked(applyBackupCommandResultToJob).mockRejectedValueOnce(new Error('connection lost'));
+      expect(await report()).toMatchObject([{ type: 'error', code: 'RESULT_PROCESSING_FAILED' }]);
+      expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    });
+
+    it('when a restore result cannot be written', async () => {
+      const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+      const restore = { id: 'restore-1', orgId: 'org-123', agentId: 'agent-123', status: 'running', restoreType: 'selective', targetConfig: null };
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+        .mockReturnValueOnce(selectAgentDevice([]) as any)
+        .mockReturnValueOnce(selectWithInnerJoin([]) as any)
+        .mockReturnValueOnce(selectWithInnerJoin([restore]) as any);
+      vi.mocked(updateRestoreJobFromResult).mockRejectedValueOnce(new Error('connection lost'));
+      await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId: jobId, status: 'completed', stdout: '{}' }) } as any, ws as any);
+      expect(updateRestoreJobFromResult).toHaveBeenCalledTimes(1);
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"RESULT_PROCESSING_FAILED"'));
+    });
+
+    it('but a repeated or unexpected result is', async () => {
+      vi.mocked(checkDispatchedExpectation).mockResolvedValue('missing');
+      expect(await report()).toMatchObject([{ type: 'ack' }]);
+      expect(enqueueBackupResults).not.toHaveBeenCalled();
+      expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    });
   });
 });
 

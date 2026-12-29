@@ -20,8 +20,8 @@
  */
 import './setup';
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { withDbAccessContext } from '../../db';
 import { createPartner, createOrganization, createSite } from './db-utils';
@@ -33,7 +33,8 @@ import {
   localVaults,
 } from '../../db/schema';
 import { processOrphanedCommandResult } from '../../routes/agentWs';
-import { recordDispatchedExpectation } from '../../services/agentWorkExpectation';
+import { checkDispatchedExpectation, recordDispatchedExpectation } from '../../services/agentWorkExpectation';
+import { getRedis } from '../../services/redis';
 import { getBackupQueue } from '../../jobs/backupEnqueue';
 
 type OrphanResult = Parameters<typeof processOrphanedCommandResult>[2];
@@ -371,5 +372,81 @@ describe('F6 — backup completion forgery integrity', () => {
     await runHandler(a.orgId, a.agentId, a.deviceId, backupResult(jobB));
 
     expect(await resultJobExists(jobB)).toBe(false);
+  });
+});
+
+/** An `ack` makes the agent delete its copy, so a result that was not recorded must be refused and accepted again later. */
+describe('#14835 — a result that could not be recorded can be sent again', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('backup: the dispatch cannot be checked, then it can', async () => {
+    const s = await seedDeviceWithBackup();
+    const jobId = await insertBackupJob(s, 'running');
+    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+
+    vi.spyOn(getRedis()!, 'exists').mockRejectedValueOnce(new Error('Command timed out'));
+    expect(await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).toBe('processing_failed');
+    expect(await resultJobExists(jobId)).toBe(false);
+
+    expect(await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).toBeUndefined();
+    expect(await resultJobExists(jobId)).toBe(true);
+    expect(await checkDispatchedExpectation('backup', s.deviceId, jobId)).toBe('missing');
+  });
+
+  it('backup: the queue refuses the result and Redis is gone right after it, then both are back', async () => {
+    const s = await seedDeviceWithBackup();
+    const jobId = await insertBackupJob(s, 'running');
+    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+
+    vi.spyOn(getBackupQueue(), 'add').mockRejectedValueOnce(new Error('Connection is closed.'));
+    const set = vi.spyOn(getRedis()!, 'set').mockRejectedValue(new Error('Connection is closed.'));
+    await expect(runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).rejects.toThrow('Connection is closed.');
+    set.mockRestore();
+
+    await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
+    expect(await resultJobExists(jobId)).toBe(true);
+  });
+
+  it('backup: the transaction fails after the result was taken, and the dispatch stays open', async () => {
+    const s = await seedDeviceWithBackup();
+    const jobId = await insertBackupJob(s, 'running');
+    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+
+    const context = { scope: 'organization' as const, orgId: s.orgId, accessibleOrgIds: [s.orgId], accessiblePartnerIds: [], currentPartnerId: null };
+    await expect(withDbAccessContext(context, async () => {
+      await processOrphanedCommandResult(s.agentId, s.deviceId, backupResult(jobId));
+      throw new Error('commit failed');
+    })).rejects.toThrow('commit failed');
+    expect(await checkDispatchedExpectation('backup', s.deviceId, jobId)).toBe('outstanding');
+  });
+
+  it('backup: two results at the same time make one queue job', async () => {
+    const s = await seedDeviceWithBackup();
+    const jobId = await insertBackupJob(s, 'running');
+    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+    await Promise.all([1, 2].map(() => runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))));
+    expect(await getBackupQueue().getJobCountByTypes('waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed')).toBe(1);
+  });
+
+  it('vault: the claim cannot be made, or the write fails; the same result is applied later', async () => {
+    const s = await seedDeviceWithBackup();
+    const vaultId = await insertVault(s);
+    await insertCompletedSnapshot(s, 'snap-retry', new Date(), await insertBackupJob(s, 'completed'));
+    const send = () => runHandler(s.orgId, s.agentId, s.deviceId, vaultSyncResult('snap-retry', vaultId));
+
+    const set = vi.spyOn(getRedis()!, 'set').mockRejectedValueOnce(new Error('Command timed out'));
+    expect(await send()).toBe('processing_failed');
+    set.mockRestore();
+
+    const db = getTestDb();
+    await db.execute(sql`ALTER TABLE local_vaults ADD CONSTRAINT refuse_sync_14835 CHECK (last_sync_status IS NULL)`);
+    try {
+      await expect(send()).rejects.toThrow();
+    } finally {
+      await db.execute(sql`ALTER TABLE local_vaults DROP CONSTRAINT refuse_sync_14835`);
+    }
+    expect((await getVault(vaultId)).lastSyncStatus).toBeNull();
+    expect(await send()).toBeUndefined();
+    expect((await getVault(vaultId)).lastSyncStatus).toBe('completed');
   });
 });
