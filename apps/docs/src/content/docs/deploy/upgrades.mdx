@@ -551,6 +551,13 @@ The script changes apply as soon as you fetch the current `guided-setup.sh` from
 | In `.env`, a comment after a closing quote (`KEY="value" # comment`) now ends the value for `guided-setup.sh`, as it did for Compose. | Nothing. |
 | New optional file `deploy/docker-compose.multi-api.monitoring.yml`, and a change in `monitoring/prometheus.yml` that goes with it. | Only for the monitoring stack with several API containers; see [Scaling](/deploy/scaling/#monitoring-several-api-containers). |
 
+### Unreleased: network asset tables join the row-security policy pass
+
+| Change | Required action |
+|---|---|
+| The start-up pass over the row-security policies also converts the discovered asset, SNMP device, network monitor, discovery job, discovery profile and site tables, so their policies evaluate the caller's tenant context once per statement. Which rows a caller can read or write does not change. The pass works as before: a brief exclusive lock on one table at a time, a table in use is skipped and retried at the next start, and statements that use the table, including inserts of rows that refer to a site, wait while the pass waits for or holds its lock. `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true` still turns it off. | Nothing. |
+| With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the [`CALL` command](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once, also if you ran it for an earlier release. |
+
 ### v0.134.0: several API containers on one host (Beta)
 
 | Change | Required action |
