@@ -1518,6 +1518,85 @@ describe('ObjectList: a quiet re-read (refreshToken)', () => {
   });
 });
 
+describe('ObjectList: a quiet re-read that failed', () => {
+  const stale = () => screen.queryByTestId('fruit-list-stale');
+  const fail = (call: { reject(err: unknown): void }, err: unknown = new Error('offline')) => act(async () => { call.reject(err); });
+  /** A list whose re-read after an action failed. */
+  const showStale = async () => {
+    const { source, calls } = serverSource();
+    const { props, rerender } = renderList({ source, refreshToken: 0 });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+    rerender(<ObjectList {...props} refreshToken={1} />);
+    expect(stale()).toBeNull();
+    await fail(calls[1]!);
+    return { calls, rerender, props };
+  };
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { vi.mocked(console.warn).mockRestore(); });
+
+  it('is said above the rows, which stay; Retry reads them again in place', async () => {
+    const { calls } = await showStale();
+    expect(stale()).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(within(table()).getAllByRole('row').length).toBeGreaterThan(1);
+    const retry = screen.getByTestId('fruit-list-stale-retry');
+    fireEvent.click(retry);
+    expect(calls).toHaveLength(3);
+    // Still there, and it takes no second press, until the answer comes.
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(calls).toHaveLength(3);
+    expect(table()).toBeInTheDocument();
+    expect(table()).not.toHaveAttribute('aria-busy');
+    await settle(calls[2]!, { rows: [{ ...fruits(1)[0]!, name: 'Renamed' }], total: 1 });
+    expect(within(table()).getByText('Renamed')).toBeInTheDocument();
+    expect(stale()).toBeNull();
+  });
+
+  it('a Retry that fails too can be pressed again', async () => {
+    const { calls } = await showStale();
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    await fail(calls[2]!);
+    expect(screen.getByTestId('fruit-list-stale-retry')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    expect(calls).toHaveLength(4);
+  });
+
+  it('is gone after the next action whose re-read works, and after another read of the list', async () => {
+    const { calls, rerender, props } = await showStale();
+    rerender(<ObjectList {...props} refreshToken={2} />);
+    await settle(calls[2]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+
+    rerender(<ObjectList {...props} refreshToken={3} />);
+    await fail(calls[3]!);
+    expect(stale()).toBeInTheDocument();
+    rerender(<ObjectList {...props} refreshToken={3} sourceKey="other" />);
+    expect(stale()).toBeNull();
+    await settle(calls[4]!, { rows: fruits(1), total: 1 });
+    expect(stale()).toBeNull();
+  });
+
+  it('a read that starts while Retry is on its way ends it, and the button is free again', async () => {
+    const { calls } = await showStale();
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    fireEvent.click(within(table()).getByRole('button', { name: /Name/ }));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(screen.queryByTestId('fruit-list-stale-retry')?.getAttribute('aria-disabled') ?? null).toBeNull();
+    await settle(calls[3]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+  });
+
+  it('says nothing for a session that ended: the login page is on its way', async () => {
+    const { source, calls } = serverSource();
+    const { props, rerender } = renderList({ source, refreshToken: 0 });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    rerender(<ObjectList {...props} refreshToken={1} />);
+    await fail(calls[1]!, new AuthSessionExpiredError());
+    expect(stale()).toBeNull();
+  });
+});
+
 describe('ObjectList after Retry', () => {
   it('shows the loading state at once and keeps focus in the list', async () => {
     const { source, calls } = serverSource();

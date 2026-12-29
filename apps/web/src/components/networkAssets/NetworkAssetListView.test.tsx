@@ -402,6 +402,28 @@ describe('a row', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('Asset 1, Contoso (10.0.0.1)');
   });
 
+  it('an action that worked, and a re-read that did not: the list says that it is old, and Retry reads it', async () => {
+    const real = fetchMock.getMockImplementation()!;
+    show();
+    await table();
+    let down = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (down && !init?.method && url.startsWith('/network/assets') ? answer(500, {}) : real(url, init)));
+    menu('a1');
+    fireEvent.click(screen.getByTestId('network-row-approve-a1'));
+    const stale = await screen.findByTestId('network-assets-stale');
+    expect(writes()).toHaveLength(1);
+    expect(stale).toHaveTextContent('What is shown may be out of date.');
+    expect(rowIds()).toHaveLength(30);
+
+    down = false;
+    rows = ASSETS.slice(1);
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(rowIds()).toHaveLength(29));
+    expect(screen.queryByTestId('network-assets-stale')).toBeNull();
+    expect(writes()).toHaveLength(1);
+  });
+
   it('with one organization does not repeat it', async () => {
     show();
     await table();
