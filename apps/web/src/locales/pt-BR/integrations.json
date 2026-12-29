@@ -326,6 +326,7 @@
       "verification_failed": "Falha na verificação",
       "destination_access_denied": "O destino recusou o acesso",
       "destination_not_found": "Destino não encontrado",
+      "destination_refusing": "O destino recusou o acesso ou não foi encontrado",
       "destination_failing": "O destino está falhando",
       "unknown": "Requer atenção"
     }

@@ -1822,6 +1822,7 @@
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
+      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Testez ensuite la connexion.",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
     }
   },

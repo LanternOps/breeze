@@ -1822,6 +1822,7 @@
     },
     "destination": {
       "title": "{{name}}: o último backup falhou em {{failing}} de {{total}} dispositivos",
+      "refusing": "O destino de backup recusa solicitações ou informa que o bucket ou seus objetos estão ausentes. Verifique se a chave de acesso é válida e pode gravar, se o bucket ainda existe, e sua política e regras de ciclo de vida. Depois teste a conexão.",
       "link": "Abrir perfis de backup para testar a conexão"
     }
   },

@@ -1822,6 +1822,7 @@
     },
     "destination": {
       "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",
+      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann den Verbindungstest aus.",
       "link": "Sicherungsprofile öffnen, um die Verbindung zu testen"
     }
   },

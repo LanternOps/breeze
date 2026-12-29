@@ -1822,6 +1822,7 @@
     },
     "destination": {
       "title": "{{name}}: l’ultimo backup non è riuscito su {{failing}} dispositivi su {{total}}",
+      "refusing": "La destinazione di backup rifiuta le richieste o segnala che il bucket o i suoi oggetti mancano. Verifica che la chiave di accesso sia valida e possa scrivere, che il bucket esista ancora, e la sua policy e le regole del ciclo di vita. Poi testa la connessione.",
       "link": "Apri i profili di backup per testare la connessione"
     }
   },

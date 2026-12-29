@@ -623,6 +623,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         <BackupFailureCategoryHint
                           category={item.failureCategory ?? 'storage'}
                           cause={item.failureCause}
+                          hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
                           className="mt-1"
                         />
                         <a
