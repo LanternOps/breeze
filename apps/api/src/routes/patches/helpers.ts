@@ -109,7 +109,17 @@ export async function upsertPatchApproval(values: {
     ON CONFLICT (partner_id, patch_id, COALESCE(ring_id, '00000000-0000-0000-0000-000000000000'::uuid))
     DO UPDATE SET
       status = EXCLUDED.status, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at,
-      defer_until = EXCLUDED.defer_until, notes = EXCLUDED.notes, updated_at = NOW()
+      -- An approval keeps the end of the deferral it replaces: the chosen date, or now
+      -- when that comes first or there is none. Patch compliance counts the deadline
+      -- from it (#15191). Decisions read the date on deferred rows only.
+      defer_until = CASE
+        WHEN EXCLUDED.status = 'approved' AND patch_approvals.status = 'deferred'
+          THEN LEAST(patch_approvals.defer_until, NOW() AT TIME ZONE 'UTC')
+        WHEN EXCLUDED.status = 'approved' AND patch_approvals.status = 'approved'
+          THEN patch_approvals.defer_until
+        ELSE EXCLUDED.defer_until
+      END,
+      notes = EXCLUDED.notes, updated_at = NOW()
   `);
 }
 

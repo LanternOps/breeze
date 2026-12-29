@@ -5,6 +5,7 @@ import { db, withDbAccessContext } from '../../db';
 import { devices, patches } from '../../db/schema';
 import * as enrichmentModule from '../../services/thirdPartyEnrichment';
 import * as auditEvents from '../../services/auditEvents';
+import { recordPatchReport } from '../../services/patchCompliance/store';
 import { patchesRoutes, fillUnsetSeverity } from './patches';
 
 const AGENT_ID = 'agent-001';
@@ -93,6 +94,8 @@ vi.mock('../../db/schema', () => ({
     enumValues: ['critical', 'important', 'moderate', 'low', 'unknown'],
   },
 }));
+
+vi.mock('../../services/patchCompliance/store', () => ({ recordPatchReport: vi.fn(async () => undefined) }));
 
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
@@ -1025,6 +1028,26 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     ] as Array<[string, Record<string, unknown>, string?]>) {
       expect((await updatesOf(body, path)).map((u) => u.table), name).not.toContain(tables.devices);
     }
+  });
+
+  // The scan dates of patch compliance (#15191), one for each group of updates.
+  it.each<[string, string, Record<string, unknown>, [boolean, boolean], string?]>([
+    ['both groups', 'windows', { full: true, coveredSources: ['microsoft', 'third_party'], patches: [] }, [true, true]],
+    ['winget did not run', 'windows', { full: true, coveredSources: ['microsoft'], patches: [] }, [true, false]],
+    ['only winget ran', 'windows', { full: true, coveredSources: ['third_party'], patches: [] }, [false, true]],
+    ['one source', 'windows', { source: 'third_party', full: true, coveredSources: ['third_party'], patches: [] }, [false, false]],
+    ['a refused row', 'windows', { full: true, coveredSources: ['microsoft', 'third_party'], patches: [{ name: 'x', source: 'microsoft', externalId: 'x\u0000y' }] }, [false, false]],
+    ['no coverage', 'windows', { full: true, patches: [{ name: 'KB5000001', source: 'microsoft', externalId: 'KB5000001' }] }, [true, true]],
+    ['no coverage, on Linux', 'linux', { full: true, patches: [{ name: 'curl', source: 'linux', externalId: 'apt:curl' }] }, [true, false]],
+    ['no coverage and nothing found', 'windows', { full: true, patches: [] }, [false, false]],
+    ['the combined route', 'windows', { patches: [{ name: 'KB5000001', source: 'microsoft', externalId: 'KB5000001' }], installed: [] }, [true, true], 'patches'],
+    ['the combined route with nothing found', 'windows', { patches: [], installed: [] }, [false, false], 'patches'],
+    ['the installed list', 'windows', { full: true, coveredSources: ['third_party'], installed: [] }, [false, false], 'patches/installed'],
+  ])('marks the device for patch compliance, with the groups that were scanned: %s', async (_name, osType, body, [os, thirdParty], path) => {
+    mockDeviceLookup(osType);
+    vi.mocked(recordPatchReport).mockClear();
+    await updatesOf(body, path);
+    expect(vi.mocked(recordPatchReport).mock.calls.map((call) => call.slice(1))).toEqual([[DEVICE_ID, { os, thirdParty }]]);
   });
 
   it('says so in the log when the device row is no longer this agent\'s', async () => {
