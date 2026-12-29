@@ -717,6 +717,16 @@ describe('desktopWs', () => {
       expect(ws.close).not.toHaveBeenCalled();
     });
 
+    it('tells the viewer that a late click was skipped, without ending the session (#15126)', async () => {
+      for (let i = 0; i < 500; i++) await press(i);
+      await input({ type: 'mouse_down', button: 'left', x: 1, y: 1 });
+      await input({ type: 'mouse_up', button: 'left', x: 1, y: 1 });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(viewerFrames()).toEqual([expect.objectContaining({ type: 'notice', code: 'INPUT_CLICK_LATE' })]);
+      expect(delivered().at(-1)?.payload.event).toMatchObject({ type: 'mouse_up' });
+      expect(ws.close).not.toHaveBeenCalled();
+    });
+
     it('delivers nothing after the session ended', async () => {
       for (let i = 0; i < 200; i++) await press(i);
       const before = delivered().length;
