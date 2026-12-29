@@ -319,10 +319,16 @@ func TestPrincipalDeferredRoutePreservesBudget(t *testing.T) {
 // Assist stayed without a credential for up to 45 minutes after the server was
 // back.
 func TestPrincipalOutageKeepsBudgetAndEndsWithTheHeartbeat(t *testing.T) {
-	for name, down := range map[string]func(*http.Request) (*http.Response, error){
+	outages := map[string]func(*http.Request) (*http.Response, error){
 		"no connection": func(*http.Request) (*http.Response, error) { return nil, errors.New("dial tcp: i/o timeout") },
-		"proxy answers": func(r *http.Request) (*http.Response, error) { return failoverResponse(r, 502, "bad gateway"), nil },
-	} {
+	}
+	// 520 to 524 and 530 are Cloudflare's own.
+	for _, status := range []int{502, 503, 504, 520, 521, 522, 523, 524, 530} {
+		outages[fmt.Sprintf("proxy answers %d", status)] = func(r *http.Request) (*http.Response, error) {
+			return failoverResponse(r, status, "origin is down"), nil
+		}
+	}
+	for name, down := range outages {
 		t.Run(name, func(t *testing.T) {
 			h := newPrincipalHarness(t)
 			calls, up := 0, false

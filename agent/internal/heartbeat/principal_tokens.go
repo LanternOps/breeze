@@ -199,7 +199,8 @@ var errAssistIdentityOff = errors.New("assist credential mint disabled")
 // errPrincipalServerUnavailable means that no answer came from the API itself:
 // the connection failed, or a proxy in front of it answered for it. Such an
 // attempt is retried with the usual backoff but uses no hourly budget (#14414).
-// The API keeps its own limit per person, so a lost answer cannot add up.
+// An answer that was lost on its way back can still count at the API, which
+// allows six per person and hour and then answers 429 with a wait.
 var errPrincipalServerUnavailable = errors.New("assist credential server unavailable")
 
 // A negative delay selects the next rolling-window slot. A valid zero delay
@@ -258,7 +259,10 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 		}
 	}
 	switch resp.StatusCode {
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+		// Cloudflare's own errors for a server that it cannot reach or that
+		// does not answer it.
+		520, 521, 522, 523, 524, 530:
 		return principalMintResult{}, fmt.Errorf("%w: HTTP %d", errPrincipalServerUnavailable, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusCreated {
