@@ -11,7 +11,8 @@
  * site at all gets an empty page, and zeros.
  *
  * Every refusal is `{ error, code? }`. One of the request itself carries `INVALID_LIST_QUERY`, whether the schema or
- * the read refuses it, so a page can tell it from an organization that was not named.
+ * the read refuses it, so a page can tell it from an organization that was not named. It also has `details`, in the
+ * form of whoever refused (`formatZodError`, or the `path` of the device list), so read `error`, not `details`.
  */
 import { Hono, type Context } from 'hono';
 import type { ZodError } from 'zod';

@@ -230,7 +230,11 @@ describe('GET /network/assets', () => {
         profile: { id: profile!.id, name: 'Nightly' }, tags: ['core', 'a, b'],
         webPages: { state: 'found', pages: [expect.objectContaining({ port: 443 })] },
         firstSeenAt: '2026-12-01T08:00:00.000Z', lastSeenAt: '2026-12-02T08:00:00.120Z',
-        reachability: expect.objectContaining({ state: expect.any(String) }),
+        // The four fields of the contract: what the loader knows beyond them stays on the record page.
+        reachability: {
+          state: 'unverified', source: null, observedAt: null,
+          lastKnown: { state: 'responding', source: 'snmp', observedAt: '2026-12-02T09:00:00.000Z' },
+        },
         monitoring: 'active', collection: 'collecting',
         snmp: { version: 'v2c', intervalSeconds: 120, lastPolledAt: '2026-12-02T09:00:00.000Z', isActive: true },
         checks: { total: 0, active: 0 },

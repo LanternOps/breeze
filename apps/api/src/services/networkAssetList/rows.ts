@@ -86,6 +86,11 @@ export async function readNetworkAssetFields(
   return new Map([...rows].map((row) => [row.id, row]));
 }
 
+/** The contract's part of what the loader knows; its `detail` belongs to the record page. */
+function shownReachability(known: NetworkAssetReachability | null): NetworkAssetReachability | null {
+  return known && { state: known.state, source: known.source, observedAt: known.observedAt, lastKnown: known.lastKnown };
+}
+
 export function toNetworkAssetListRow(row: AssetFieldRow, reachability: NetworkAssetReachability | null): NetworkAssetListRow {
   return {
     id: row.id,
@@ -110,7 +115,7 @@ export function toNetworkAssetListRow(row: AssetFieldRow, reachability: NetworkA
       webPages: findWebPages(row.open_ports),
       firstSeenAt: iso(row.first_seen_at)!,
       lastSeenAt: iso(row.last_seen_at),
-      reachability,
+      reachability: shownReachability(reachability),
       monitoring: row.monitoring,
       collection: row.collection,
       snmp: row.has_snmp

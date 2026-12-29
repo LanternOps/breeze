@@ -3,7 +3,8 @@
  * `networkAssetScopeCondition` behind the real auth middleware, permission resolver and request db context.
  *
  * The probe route below reads with the condition twice: on the request's own connection, and on the admin connection,
- * where row security does not apply. Both must give the same rows, so the condition is shown to hold by itself.
+ * where row security does not apply. Both must give the same rows, so the condition is shown to hold by itself. The
+ * assets are printers, so that `loadPrinterFleet`, which builds its own predicates, can be held to the same rows.
  */
 import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -13,6 +14,7 @@ import { db } from '../../db';
 import { discoveredAssets, organizationUsers, partnerUsers, users } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { resolveNetworkAssetScope, networkAssetScopeCondition } from '../../services/networkAssetScope';
+import { loadPrinterFleet } from '../../services/networkPrinterFleet';
 import { clearPermissionCache, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   createIntegrationTestClient,
@@ -23,7 +25,9 @@ import {
 } from './db-utils';
 import { getTestDb } from './setup';
 
-type Answer = { rows: string[]; total: number; unprotectedRows: string[]; restrictedToNothing: boolean };
+type Answer = {
+  rows: string[]; total: number; unprotectedRows: string[]; printers: string[]; restrictedToNothing: boolean;
+};
 
 const app = new Hono<{ Variables: { auth: AuthContext; permissions: UserPermissions } }>();
 app.use('*', authMiddleware);
@@ -41,10 +45,11 @@ app.get(
     const rows = await db.select(label).from(discoveredAssets).where(where);
     const [total] = await db.select({ n: count() }).from(discoveredAssets).where(where);
     const unprotected = await getTestDb().select(label).from(discoveredAssets).where(where);
+    const fleet = await loadPrinterFleet(resolved.scope);
     const names = (list: Array<{ label: string | null }>) => list.map((r) => r.label!).sort();
     const answer: Answer = {
       rows: names(rows), total: total!.n, unprotectedRows: names(unprotected),
-      restrictedToNothing: resolved.restrictedToNothing,
+      printers: fleet.printers.map((p) => p.name).sort(), restrictedToNothing: resolved.restrictedToNothing,
     };
     return c.json(answer);
   },
@@ -66,7 +71,7 @@ async function fixture(options: SetupTestEnvironmentOptions) {
     ['A1', a.id, a1.id], ['A2', a.id, a2.id], ['B1', b.id, b1.id], ['B2', b.id, b2.id], ['C1', c.id, c1.id],
   ] as const;
   await getTestDb().insert(discoveredAssets).values(places.flatMap(([name, orgId, siteId], place) => [1, 2].map((n) => ({
-    orgId, siteId, label: `${name}-${n}`, ipAddress: `10.40.${place}.${n}`, assetType: 'switch' as const,
+    orgId, siteId, label: `${name}-${n}`, ipAddress: `10.40.${place}.${n}`, assetType: 'printer' as const,
   }))));
   return { client, other, a, b, c, a1, a2, b1, c1 };
 }
@@ -79,6 +84,7 @@ async function expectRows(client: IntegrationTestClient, query: string, sitesSee
   expect(answer.rows).toEqual(expected);
   expect(answer.total).toBe(expected.length);
   expect(answer.unprotectedRows).toEqual(expected);
+  expect(answer.printers).toEqual(expected);
   return answer;
 }
 
@@ -124,6 +130,14 @@ describe('network asset scope (real auth)', () => {
       await expectRows(f.client, `?siteId=${f.b1.id}`, []);
     });
 
+    it('without access to any organization sees nothing', async () => {
+      await getTestDb().update(partnerUsers).set({ orgAccess: 'none' })
+        .where(eq(partnerUsers.userId, f.client.env.user.id));
+      await clearPermissionCache(f.client.env.user.id);
+      await expectRows(f.client, '', []);
+      await expectRefused(f.client, `?orgId=${f.a.id}`, 403, ORG_DENIED);
+    });
+
     it('a malformed organization is a 400', async () => {
       await expectRefused(f.client, '?orgId=not-an-id', 400, 'Invalid orgId');
     });
@@ -143,6 +157,18 @@ describe('network asset scope (real auth)', () => {
       await expectRows(f.client, '', ['A1', 'A2']);
       await expectRows(f.client, `?orgId=${f.a.id}`, ['A1', 'A2']);
       await expectRefused(f.client, `?orgId=${f.b.id}`, 403, ORG_DENIED);
+      await expectRows(f.client, `?siteId=${f.b1.id}`, []);
+    });
+
+    it('R3: limited to two sites of three sees both', async () => {
+      const a3 = await createSite({ orgId: f.a.id, name: 'A3' });
+      await getTestDb().insert(discoveredAssets).values({
+        orgId: f.a.id, siteId: a3.id, label: 'A3-1', ipAddress: '10.40.9.1', assetType: 'printer',
+      });
+      await limitTo([f.a1.id, f.a2.id]);
+      await expectRows(f.client, '', ['A1', 'A2']);
+      await expectRows(f.client, `?siteId=${f.a2.id}`, ['A2']);
+      await expectRefused(f.client, `?siteId=${a3.id}`, 403, SITE_DENIED);
     });
 
     it('R3: limited to one site sees that site, named or not, and is refused another one', async () => {
