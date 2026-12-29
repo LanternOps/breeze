@@ -45,7 +45,7 @@ func collectSQLServerInstances() ([]SoftwareItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer key.Close()
+	defer func() { _ = key.Close() }()
 	names, err := key.ReadValueNames(-1)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func collectSQLServerInstances() ([]SoftwareItem, error) {
 		patchLevel := ""
 		if setup, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\`+id+`\Setup`, access); err == nil {
 			patchLevel, _ = readStringValue(setup, "PatchLevel")
-			setup.Close()
+			_ = setup.Close()
 		}
 		if patchLevel == "" {
 			slog.Warn("SQL Server instance shows no patch level", "instance", name)
