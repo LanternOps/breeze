@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuditResult } from '@breeze/shared';
 import { db } from '../../db';
+import { uuidIsOneOf } from '../../db/sqlValues';
 import { organizations, patchApprovals, patchPolicies } from '../../db/schema';
 import { writeRouteAudit, type AuthContext } from '../../services/auditEvents';
 import type { AuthContext as MiddlewareAuthContext } from '../../middleware/auth';
@@ -211,6 +212,16 @@ export async function resolvePartnerIdForOrg(orgId: string): Promise<string | nu
     .where(eq(organizations.id, orgId))
     .limit(1);
   return row?.partnerId ?? null;
+}
+
+/** `resolvePartnerIdForOrg` for many orgs in one statement. An org the caller cannot see has no entry. */
+export async function resolvePartnerIdsForOrgs(orgIds: string[]): Promise<Map<string, string>> {
+  if (orgIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(uuidIsOneOf(organizations.id, orgIds));
+  return new Map(rows.map((r) => [r.id, r.partnerId]));
 }
 
 export function resolvePatchReportOrgId(
