@@ -35,6 +35,12 @@ const src = readTsconfig('tsconfig.src.json');
 const tests = readTsconfig('tsconfig.tests.json');
 
 describe('api type-check projects keep build info', () => {
+  it('the typecheck script runs the TypeScript 7 compiler by its file, not the shared tsc name', () => {
+    const manifest = JSON.parse(readFileSync(path.join(API_ROOT, 'package.json'), 'utf8'));
+    expect(manifest.scripts.typecheck).toBe('node node_modules/typescript-native/bin/tsc --build tsconfig.tests.json');
+    expect(manifest.devDependencies['typescript-native']).toMatch(/^npm:typescript@7\./);
+  });
+
   it('the test project is incremental and writes its build info under .tsbuild', () => {
     expect(tests.compilerOptions?.incremental).toBe(true);
     expect(tests.compilerOptions?.tsBuildInfoFile).toBe('./.tsbuild/tests.tsbuildinfo');

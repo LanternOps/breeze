@@ -44,7 +44,7 @@
     "acceptances:verify-hashes:prod": "node dist/scripts/verify-acceptance-hashes.cjs",
     "secrets:reencrypt": "tsx ../../scripts/re-encrypt-secrets.ts",
     "start": "node dist/index.cjs",
-    "typecheck": "tsc --build tsconfig.tests.json",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --build tsconfig.tests.json",
     "test": "vitest",
     "worker:closure": "tsx scripts/worker-closure-report.ts",
     "test:coverage": "vitest run --coverage",
