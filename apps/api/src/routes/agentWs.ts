@@ -1668,6 +1668,14 @@ function wsReasonForTerminalRejection(
 const TERMINAL_DEVICE_STATUSES = ['decommissioned', 'quarantined'] as const;
 
 /**
+ * How long after an `update_status` an open still keeps the status 'updating'.
+ * Normally the next heartbeat ends it. When heartbeats keep failing while the
+ * socket reconnects, each open refreshes last_seen_at, so the offline detector
+ * never expires it either (#14284).
+ */
+export const OPEN_KEEPS_UPDATING_MS = 15 * 60 * 1000;
+
+/**
  * Update device status when WebSocket connects/disconnects.
  *
  * Never overwrites terminal lifecycle statuses: decommission/quarantine are
@@ -1701,26 +1709,25 @@ async function updateDeviceStatus(
         agent,
         {
           // A repair changes only an offline status ('updating' stays). An
-          // open keeps 'updating' too: it runs after its lease answer, so an
-          // `update_status` the agent sent at once can commit before it.
+          // open keeps a recent 'updating' too: it runs after its lease answer,
+          // so an `update_status` the agent sent at once can commit before it.
           status: write === 'repair'
             ? sql`CASE WHEN ${devices.status} = 'offline' THEN 'online' ELSE ${devices.status} END`
             : write === 'open'
-              ? sql`CASE WHEN ${devices.status} = 'updating' THEN ${devices.status} ELSE 'online' END`
+              ? sql`CASE WHEN ${devices.status} = 'updating' AND ${devices.updateAttemptLastAt} > now() - ${OPEN_KEEPS_UPDATING_MS}::int * interval '1 millisecond' THEN ${devices.status} ELSE 'online' END`
               : status,
           lastSeenAt: new Date(),
           updatedAt: new Date(),
         },
         {
           where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
-          returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+          returning: { orgId: devices.orgId, status: devices.status, previousStatus: previousDeviceStatus() },
         },
       );
     });
     // Groups whose rule uses `status`, after the caller's transaction commits;
     // nothing when the device already had this status.
-    const kept = (write === 'repair' && written?.previousStatus !== 'offline')
-      || (write === 'open' && written?.previousStatus === 'updating');
+    const kept = write !== 'heartbeat' && written?.status !== status;
     if (written && !kept) {
       requestStatusTransitionReevaluation({
         deviceId: agent.deviceId,
