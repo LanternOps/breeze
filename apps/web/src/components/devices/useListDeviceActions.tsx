@@ -11,6 +11,7 @@ const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
   hostname: row.displayName || row.hostname,
   os: (row.os ?? '') as ScriptTarget['os'],
   orgId: row.orgId,
+  siteId: row.siteId,
 });
 
 /**
