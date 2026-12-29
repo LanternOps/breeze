@@ -40,7 +40,7 @@
       "eventType": "Type d’événement",
       "product": "Produit",
       "serialNumber": "Numéro de série",
-      "device": "Dispositif",
+      "device": "Appareil",
       "policy": "Politique"
     },
     "pagination": "Affichage de {{from}} à {{to}} sur {{total}}",
@@ -86,7 +86,7 @@
     "openFailed": "Impossible d’ouvrir la politique",
     "empty": "Aucune politique périphérique n’a été trouvée. Créez-en un pour commencer.",
     "columns": {
-      "deviceClass": "Classe de dispositifs",
+      "deviceClass": "Classe d’appareils",
       "action": "Action",
       "exceptions": "Exceptions",
       "created": "Création"
@@ -110,13 +110,13 @@
     "thisOrganization": "Cette organisation uniquement",
     "appliesTo": "S'applique à",
     "targets": {
-      "organization": "Tous les dispositifs",
+      "organization": "Tous les appareils",
       "site": "Sites spécifiques ({{total}})",
-      "group": "Groupes de dispositifs spécifiques ({{total}})",
-      "device": "Dispositifs spécifiques ({{total}})"
+      "group": "Groupes d’appareils spécifiques ({{total}})",
+      "device": "Appareils spécifiques ({{total}})"
     },
     "targetReadOnlyHint": "Les cibles ne peuvent pas être modifiées dans ce formulaire. L'enregistrement conserve les cibles actuelles.",
-    "deviceClass": "Classe de dispositifs",
+    "deviceClass": "Classe d’appareils",
     "classes": {
       "storage": "Stockage",
       "all_usb": "Tout en USB",

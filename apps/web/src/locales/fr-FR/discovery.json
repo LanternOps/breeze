@@ -532,7 +532,7 @@
     "actions": {
       "acknowledge": "Accuser réception",
       "acknowledging": "En acquiesçant...",
-      "linkDevice": "Dispositif de liaison",
+      "linkDevice": "Appareil de liaison",
       "linking": "En liant..."
     },
     "alreadyAcknowledged": "Cet événement est déjà reconnu.",
@@ -548,10 +548,10 @@
       "acknowledgedAt": "Reconnu à",
       "alert": "Alerte",
       "assetType": "Type d’actif",
-      "linkedDevice": "Dispositif lié",
+      "linkedDevice": "Appareil lié",
       "subnet": "Sous-réseau"
     },
-    "linkManagedDeviceTitle": "Dispositif géré par le lien",
+    "linkManagedDeviceTitle": "Appareil géré par le lien",
     "noNotes": "Aucune note enregistrée.",
     "noStates": "Rien n’a été enregistré sur cet actif avant ou après la modification.",
     "notLinked": "Non lié",
@@ -603,7 +603,7 @@
     "columns": {
       "detected": "Détecté",
       "event": "Événement",
-      "linkedDevice": "Dispositif lié"
+      "linkedDevice": "Appareil lié"
     },
     "description": "Examiner et trier les événements de changement de réseau à travers les profils de découverte.",
     "empty": {
@@ -698,7 +698,7 @@
     "adjacencyNote": "Les lignes de connexion n’apparaissent que lorsque l’adjacence réelle est mesurée (LLDP/CDP/SNMP). Aucun n’a encore été collecté, donc les actifs sont regroupés par sous-réseau sans liens inférés.",
     "allDevices": "Tous les appareils ({{count}})",
     "canvasAriaEmpty": "Carte topologique du réseau : aucun appareil encore découvert.",
-    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} dispositif{{suffix}}. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
+    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} appareil{{suffix}}. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
     "confidence": "{{confidence}} confiance",
     "connectHint": "Appuyez sur un autre nœud pour vous connecter",
     "connection": "Connexion",

@@ -1,6 +1,6 @@
 {
   "title": "Contacts responsables",
-  "subtitle": "Résolu pour cet enregistrement. Les affectations plus spécifiques sont prioritaires.",
+  "subtitle": "Déterminé pour cet élément. Les affectations les plus spécifiques sont prioritaires.",
   "loading": "Chargement des contacts responsables…",
   "loadFailed": "Impossible de charger les contacts responsables.",
   "empty": "Aucun contact responsable n’est encore attribué.",

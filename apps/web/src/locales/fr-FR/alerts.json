@@ -51,7 +51,7 @@
     "directlyRelatedAlerts": "Associées directement à cette alerte",
     "relatedAlertsFailed": "Impossible de charger les alertes associées.",
     "deviceInformation": "Informations sur l’appareil",
-    "device": "Dispositif",
+    "device": "Appareil",
     "alertRule": "Règle d’alerte",
     "managedInConfigurationPolicies": "Géré dans les politiques de configuration",
     "timeline": "Chronologie",
@@ -62,7 +62,7 @@
     "contextData": "Données contextuelles",
     "failedToFetchAlert": "Impossible de récupérer l’alerte",
     "object": "alerte",
-    "unknownDevice": "Dispositif inconnu",
+    "unknownDevice": "Appareil inconnu",
     "alertsBreadcrumb": "Alertes",
     "alertFallback": "Alerte",
     "unknownMetric": "Indicateur inconnu",
@@ -108,7 +108,7 @@
     "model": "Modèle",
     "openDeviceAnomalies": "Anomalies d’appareils ouverts",
     "deviceInformation": "Informations sur l’appareil",
-    "device": "Dispositif",
+    "device": "Appareil",
     "alertRule": "Règle d’alerte",
     "managedInConfigurationPolicies": "Géré dans les politiques de configuration",
     "triggered": "Déclenché",
@@ -192,7 +192,7 @@
     }
   },
   "alertList": {
-    "of": "de",
+    "of": "sur",
     "selected": "Sélectionné",
     "bulkActions": "Actions en vrac",
     "acknowledge": "Accuser réception",
@@ -201,7 +201,7 @@
     "dismissPermanently": "Ignorer définitivement",
     "clearSelection": "Effacer la sélection",
     "selectAllAlerts": "Sélectionnez toutes les alertes",
-    "device": "Dispositif",
+    "device": "Appareil",
     "title": "Titre",
     "severity": "Gravité",
     "status": "Statut",
@@ -274,7 +274,7 @@
     "organization": "Organisation",
     "site": "Site",
     "group": "Groupe",
-    "device": "Dispositif",
+    "device": "Appareil",
     "target": "Cible",
     "noTargetsAvailable": "Aucune cible disponible",
     "overrideSettings": "Paramètres de dérogation",
@@ -302,7 +302,7 @@
     "severity": "Gravité",
     "description": "Description",
     "describeWhatThisRuleMonitors": "Décrivez ce que cette règle surveille...",
-    "targetDevices": "Dispositifs ciblés",
+    "targetDevices": "Appareils ciblés",
     "simple": "Simple",
     "advanced": "Avancé",
     "targetType": "Type de cible",
@@ -348,19 +348,19 @@
       "all": "Tous les appareils",
       "site": "Sites spécifiques",
       "group": "Groupes spécifiques",
-      "device": "Dispositifs spécifiques"
+      "device": "Appareils spécifiques"
     },
     "targetPlural": {
       "site": "Sites",
       "group": "Groupes",
-      "device": "Dispositifs",
-      "all": "Dispositifs"
+      "device": "Appareils",
+      "all": "Appareils"
     },
     "targetPluralLower": {
       "site": "Sites",
       "group": "Groupes",
-      "device": "Dispositifs",
-      "all": "Dispositifs"
+      "device": "Appareils",
+      "all": "Appareils"
     },
     "metricOption": {
       "cpu": "CPU Utilisation",
@@ -402,7 +402,7 @@
     "org": "Organisation",
     "site": "Site",
     "group": "Groupe",
-    "device": "Dispositif",
+    "device": "Appareil",
     "allStatus": "Tout statut",
     "active": "Actives",
     "paused": "En pause",
@@ -552,7 +552,7 @@
       "alerts": "Alertes",
       "correlations": "Corrélations",
       "monitors": "Moniteurs",
-      "delivery": "Livraison"
+      "delivery": "Envoi"
     }
   },
   "deliveryPage": {
@@ -564,7 +564,7 @@
     "discardConfirm": "Abandonner les modifications",
     "channelLinkFailed": "Le canal de ce lien n'a pas pu être ouvert. Il n'existe peut-être plus, appartient à une autre organisation ou vous ne pouvez pas le modifier.",
     "nameMissing": "Saisissez un nom.",
-    "title": "Livraison",
+    "title": "Envoi",
     "subtitle": "Qui est prévenu, et comment.",
     "precedence": "Le réglage de notification propre au moniteur l'emporte ; sinon, la première ligne correspondante en partant du haut.",
     "sections": {
@@ -683,7 +683,7 @@
     "emptyDescription": "Un groupe apparaît lorsque plusieurs alertes semblent avoir la même cause. Les alertes isolées restent dans la liste des alertes.",
     "openAlerts": "Aller aux alertes",
     "related": "Liés",
-    "score": "Partition",
+    "score": "Score",
     "noiseCut": "Coupe de bruit",
     "acknowledgeGroup": "Acquitter le groupe",
     "resolveGroup": "Résoudre le groupe",

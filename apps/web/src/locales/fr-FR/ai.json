@@ -395,7 +395,7 @@
       "creditCard": "Numéros de carte de crédit (validés par Luhn)",
       "ssn": "Numéro de sécurité sociale / cartes d’identité nationales",
       "iban": "Numéros de compte IBAN",
-      "apiKey": "API clés & jetons",
+      "apiKey": "Clés API et jetons",
       "email": "Adresses e-mail",
       "phone": "Numéros de téléphone"
     },

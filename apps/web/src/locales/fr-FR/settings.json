@@ -519,7 +519,7 @@
       "refresh": "Actualiser les modèles"
     },
     "residency": {
-      "label": "Exiger la résidence des données",
+      "label": "Imposer la localisation des données",
       "savedOn": "La résidence des données est désormais exigée",
       "savedOff": "La résidence des données n'est plus exigée",
       "saveFailed": "Impossible de mettre à jour le réglage de résidence.",
@@ -622,7 +622,7 @@
         "missing": "Absent chez le fournisseur",
         "retired": "Retiré"
       },
-      "defaultFor": "Par défaut pour {{count}} fonctionnalité(s)",
+      "defaultFor": "Fonctionnalités qui l’utilisent par défaut : {{count}}",
       "enabledAt": "{{name}} activé à {{rate}}",
       "enabled": "{{name}} activé",
       "disabled": "{{name}} désactivé",
@@ -993,7 +993,7 @@
     "enable": "Activez l’expédition centralisée du journal d’événements",
     "endpoint": "URL du point de terminaison des journaux",
     "indexPrefix": "Préfixe d’index",
-    "apiKey": "API Clé",
+    "apiKey": "Clé API",
     "username": "Nom d’utilisateur (authentification de base)",
     "password": "Mot de passe (authentification de base)",
     "notSet": "Non défini — les organisations se configurent individuellement",
@@ -1049,11 +1049,11 @@
     "company": "Entreprise",
     "companyName": "Nom de l’entreprise",
     "address": "Adresse",
-    "addressDescription": "Utilisé pour des PDF de marque, des factures et des pieds de page d’email.",
+    "addressDescription": "Utilisée pour les PDF de marque, les factures et les pieds de page d’e-mail.",
     "street1": "Rue 1",
     "street2": "Rue 2",
     "city": "Ville",
-    "region": "État / Région",
+    "region": "Région / État",
     "postalCode": "Code postal",
     "country": "Pays",
     "contact": "Contact",
@@ -1074,7 +1074,7 @@
       "emailSignature": "Cordialement,\nL'équipe Acme MSP"
     },
     "countries": {
-      "select": "— Pays sélectionné —",
+      "select": "— Sélectionnez un pays —",
       "US": "États-Unis",
       "CA": "Canada",
       "MX": "Mexique",
@@ -1150,8 +1150,8 @@
     "logoLowRes": "Ce logo fait {{width}} × {{height}} px. Les rapports, devis et factures l’impriment jusqu’à environ 64 mm (2,5 po) de large ; il paraîtra donc flou à l’impression. Importez une version d’au moins 600 px sur son côté le plus long.",
     "invalidSavedLogo": "Les données du logo enregistré sont invalides. Supprimez le logo ou téléversez-en un nouveau.",
     "pasteUrl": "Ou coller une image URL",
-    "customCss": "Personnalisé CSS",
-    "customCssPlaceholder": "/* Personnalisé CSS appliqué à toutes les organisations d’enfants */",
+    "customCss": "CSS personnalisé",
+    "customCssPlaceholder": "/* CSS personnalisé appliqué à toutes les organisations enfants */",
     "customCssHelp": "Ajouté au portail de chaque client, avant le CSS personnalisé propre à l’organisation, qui peut le remplacer. @import et les url() non HTTPS ne sont pas autorisés."
   },
   "partnerSecurity": {
@@ -1290,8 +1290,8 @@
         "description": "Fuseau horaire, langue, formats, horaires"
       },
       "defaults": {
-        "label": "Défauts",
-        "description": "Maintenance, broches d’agent"
+        "label": "Valeurs par défaut",
+        "description": "Maintenance, versions d’agent épinglées"
       },
       "security": {
         "label": "Sécurité",
@@ -1310,7 +1310,7 @@
         "description": "Adresse d’expédition, SMTP et valeurs par défaut de Slack et Pushover"
       },
       "ticketing": {
-        "label": "Ticketterie",
+        "label": "Tickets",
         "description": "Statuts, SLA, catégories, formulaires",
         "linkCta": "Gérer les paramètres de tickets →"
       },
@@ -1339,16 +1339,16 @@
         "description": "Logo et couleurs"
       },
       "loginBranding": {
-        "label": "Connexion Branding",
+        "label": "Image de marque de la connexion",
         "description": "Apparence de la page de connexion"
       },
       "modules": {
         "label": "Modules",
-        "description": "Service desk, facturation et topologie activés/désactivés"
+        "description": "Centre de services, facturation et topologie activés ou désactivés"
       },
       "aiApprovals": {
         "label": "Approbations IA",
-        "description": "Mode d'approbation et délai d'attente de Breeze AI pour une approbation"
+        "description": "Mode et délai d’attente des approbations de Breeze AI"
       },
       "callerVerification": {
         "label": "Vérification de l’appelant",
@@ -1376,7 +1376,7 @@
     "loading": "Chargement des paramètres du partenaire...",
     "accessRequired": "Accès partenaire requis",
     "accessDescription": "Les paramètres partenaires ne sont accessibles qu’aux utilisateurs de niveau partenaire.",
-    "title": "Paramètres partenaires",
+    "title": "Paramètres du partenaire",
     "description": "Configurez les paramètres par défaut pour {{name}}.",
     "yourMsp": "votre MSP",
     "saveSettings": "Enregistrer les paramètres",
@@ -1641,7 +1641,7 @@
   "loginBranding": {
     "saved": "Enregistrement de la marque enregistrée",
     "saveFailed": "Impossible d’enregistrer l’identité visuelle de connexion",
-    "title": "Connexion Branding",
+    "title": "Image de marque de la connexion",
     "description": "Marquez l’écran de connexion du technicien. Affiché automatiquement lorsque ce déploiement se résout à un seul partenaire (configuration typique auto-hébergée). Chaque partenaire dispose aussi de sa propre page de connexion (ci-dessous), qui l’affiche sur tout déploiement.",
     "signInPage": "Votre page de connexion",
     "signInPageHelp": "Partagez ce lien avec vos techniciens. Il affiche votre image de marque et votre bouton de connexion SSO sur tout déploiement, y compris les déploiements hébergés partagés.",
@@ -1669,7 +1669,7 @@
     "noOrganization": "Aucune organisation sélectionnée",
     "saveFailed": "Impossible d’enregistrer la marque",
     "uploadFailed": "Impossible de télécharger des actifs de identité visuelle",
-    "saved": "Paramètres de branding enregistrés.",
+    "saved": "Image de marque enregistrée.",
     "saveError": "Quelque chose a mal tourné en sauvant la marque.",
     "resetSuccess": "Les changements se réinitialisent à l’état de enregistrement précédent.",
     "loading": "Chargement des paramètres de marque...",
@@ -1699,7 +1699,7 @@
     "emailBodyPreview": "Vous avez fermé 12 tickets cette semaine. Votre temps de réponse moyen était de 23 minutes.",
     "viewDashboard": "Voir tableau de bord",
     "questions": "Des questions ? {{email}}",
-    "portalPreview": "Aperçu du branding du portail",
+    "portalPreview": "Aperçu de l’image de marque du portail",
     "faviconPreview": "Aperçu de Favicon",
     "portalLogoPreview": "Aperçu du logo du portail",
     "newRequest": "Nouvelle demande",
@@ -2133,7 +2133,7 @@
       "4": "L4 — clé matérielle + code PIN"
     },
     "unreachableLevelHint": "Les niveaux qu’un appareil d’approbateur ne peut pas atteindre pour un niveau de risque sont indisponibles.",
-    "requireEnrollment": "Exiger un dispositif d’approbateur enregistré (appliquer — bloquer les approbations sous-assurées)",
+    "requireEnrollment": "Exiger un appareil d’approbateur enregistré (appliquer — bloquer les approbations sous-assurées)",
     "enforcement": {
       "inherit": "Valeur par défaut de la plateforme",
       "required": "Obligatoire",
@@ -2182,9 +2182,9 @@
   },
   "orgBrandingEditor": {
     "title": "Image de marque",
-    "description": "Logo, couleurs et CSS personnalisé pour le portail client et les documents de {{organization}}.",
+    "description": "Logo, couleurs et CSS personnalisés du portail client et des documents de {{organization}}.",
     "save": "Enregistrer l’identité visuelle",
-    "saved": "Paramètres de branding enregistrés.",
+    "saved": "Image de marque enregistrée.",
     "saveError": "Échec de l’enregistrement de l’image de marque.",
     "managedByPartner": "Géré par un partenaire",
     "logo": {
@@ -2226,7 +2226,7 @@
     "policies": {
       "title": "Politiques par défaut",
       "fields": {
-        "deviceCompliance": "Conformité des dispositifs",
+        "deviceCompliance": "Conformité des appareils",
         "dataProtection": "Protection des données",
         "accessControl": "Contrôle d’accès"
       },
@@ -2313,7 +2313,7 @@
     },
     "authentication": {
       "title": "Authentification",
-      "apiKey": "API Clé",
+      "apiKey": "Clé API",
       "usernamePassword": "Nom d’utilisateur / Mot de passe",
       "apiKeyPlaceholder": "Saisie API",
       "username": "Nom d’utilisateur",
@@ -2457,7 +2457,7 @@
       }
     },
     "loading": "Paramètres de chargement du portail...",
-    "save": "Paramètres du portail d’enregistrement",
+    "save": "Enregistrer les paramètres du portail",
     "toasts": {
       "saved": "Paramètres du portail enregistrés"
     },
@@ -2478,8 +2478,8 @@
           "description": "Les clients peuvent ouvrir et suivre les tickets de support depuis le portail."
         },
         "enableAssetCheckout": {
-          "label": "Vérification des actifs",
-          "description": "Les clients peuvent emprunter et réinstaller les appareils."
+          "label": "Prêt de matériel",
+          "description": "Les clients peuvent emprunter des appareils et les rendre."
         },
         "enableSelfService": {
           "label": "Libre-service",
@@ -5652,30 +5652,30 @@
   },
   "apiKeyForm": {
     "devicesRead": "Appareils : Lecture",
-    "devicesWrite": "Dispositifs : Écriture",
-    "aIRead": "IA : Lisez",
+    "devicesWrite": "Appareils : Écriture",
+    "aIRead": "IA : Lecture",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Interrogez les appareils, alertes et métriques via l’IA/MCP",
-    "aIWrite": "IA : Écrire",
+    "aIWrite": "IA : Écriture",
     "createAutomationsAndManageAlertsViaAIMCP": "Créez des automatisations et gérez les alertes via l’IA/MCP",
-    "aIExecute": "IA : Exécuter",
+    "aIExecute": "IA : Exécution",
     "executeCommandsAndScriptsViaAIMCP": "Exécuter des commandes et des scripts via IA/MCP",
-    "aPIKeyCreated": "API Clé créée",
+    "aPIKeyCreated": "Clé API créée",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Votre nouvelle clé API a été créée avec succès.",
     "aPIKeyRotated": "Clé API renouvelée",
     "keyHasANewValue": "« {{name}} » a une nouvelle clé. L’ancienne ne fonctionne plus.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Cette clé ne sera affichée qu’une seule fois. Veuillez les copier et les stocker en toute sécurité.",
-    "yourAPIKey": "Votre API Clé",
+    "yourAPIKey": "Votre clé API",
     "copied": "Copié",
     "copy": "Copier",
     "copyFailed": "La clé n’a pas été copiée. Sélectionnez-la ci-dessus et copiez-la à la main avant de fermer cette fenêtre.",
     "done": "Terminé",
     "name": "Nom",
-    "myAPIKey": "Ma API Clé",
+    "myAPIKey": "Ma clé API",
     "expiration": "Expiration",
-    "neverExpires": "Ne expire jamais",
+    "neverExpires": "N’expire jamais",
     "rateLimitRequestsPerHour": "Limite de requêtes par heure",
     "rateLimitHint": "Facultatif. Si le champ reste vide, la clé peut faire {{limit}} requêtes par heure.",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "selectAll": "Sélectionner tout",
     "clearAll": "Tout effacer",
     "adminOnly": "Réservé à l’administration",
@@ -5690,13 +5690,13 @@
     "closeWithoutCopying": "Fermer sans copier la clé ?"
   },
   "apiKeyList": {
-    "aPIKeys": "API Clés",
+    "aPIKeys": "Clés API",
     "countSummary": "{{shown}} sur {{total}} clés",
     "pageSummary": "Page {{current}} sur {{total}}",
     "searchByName": "Rechercher par nom",
     "name": "Nom",
-    "keyPrefix": "Préfixe de tonalité",
-    "scopes": "Champs d’action",
+    "keyPrefix": "Préfixe de clé",
+    "scopes": "Périmètres",
     "created": "Création",
     "lastUsed": "Dernière utilisation",
     "status": "Statut",
@@ -5722,27 +5722,27 @@
   "apiKeysPage": {
     "loadingAPIKeys": "Chargement des API des clés...",
     "tryAgain": "Réessayer",
-    "aPIKeys": "API Clés",
-    "manageAPIKeysForProgrammaticAccessToYourAccount": "Gérez API les clés pour l’accès programmatique à votre compte.",
+    "aPIKeys": "Clés API",
+    "manageAPIKeysForProgrammaticAccessToYourAccount": "Gérez les clés API pour l’accès programmatique à votre compte.",
     "createKey": "Créer une clé",
     "createAPIKey": "Créer une clé API",
     "aPIKeyDetails": "API Détails clés",
     "name": "Nom",
-    "keyPrefix": "Préfixe de tonalité",
+    "keyPrefix": "Préfixe de clé",
     "status": "Statut",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "created": "Création",
     "createdBy": "Créée par",
     "lastUsed": "Dernière utilisation",
     "expires": "Expiration",
-    "rateLimit": "Limite de taux",
+    "rateLimit": "Limite de requêtes",
     "close": "Fermer",
     "rotateAPIKey": "Renouveler la clé API",
     "areYouSureYouWantToRotate": "Êtes-vous sûr de vouloir faire une rotation",
     "thisWillGenerateANewKeyAndInvalidateTheCurrentOneImmedia": "? Cela générera une nouvelle clé et invalidera immédiatement la clé actuelle.",
     "anyApplicationsUsingThisKeyWillNeedToBeUpdatedWithTheNew": "Toute application utilisant cette clé devra être mise à jour avec la nouvelle clé.",
     "cancel": "Annuler",
-    "revokeAPIKey": "Révoquer API Clé",
+    "revokeAPIKey": "Révoquer la clé API",
     "areYouSureYouWantToRevoke": "Êtes-vous sûr de vouloir révoquer ?",
     "thisActionCannotBeUndone": "? Cette action ne peut être annulée.",
     "anyApplicationsUsingThisKeyWillImmediatelyLoseAccess": "Toute application utilisant cette clé perdra immédiatement l’access.",
@@ -5750,9 +5750,9 @@
     "failedToFetchAPIKeys": "Impossible de récupérer les clés API",
     "noOrganizationSelected": "Aucune organisation sélectionnée",
     "failedToRotateAPIKey": "Impossible de faire pivoter clé API",
-    "failedToRevokeAPIKey": "Impossible de révoquer API clé",
+    "failedToRevokeAPIKey": "Impossible de révoquer la clé API",
     "anErrorOccurred": "Une erreur s’est produite",
-    "failedToCreateAPIKey": "Impossible de créer API clé",
+    "failedToCreateAPIKey": "Impossible de créer la clé API",
     "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des permissions spécifiques.",
     "never": "Jamais",
     "default": "Par défaut",
@@ -5795,7 +5795,7 @@
     "registering": "Enregistrement...",
     "registerThisDevice": "Enregistrez cet appareil",
     "revoking": "Révoque...",
-    "revokeDevice": "Révoquer le dispositif",
+    "revokeDevice": "Révoquer l’appareil",
     "incorrectCode": "Code incorrect.",
     "incorrectPassword": "Mot de passe incorrect.",
     "passkeyVerificationFailed": "Échec de la vérification par clé d’accès — veuillez réessayer.",
@@ -6553,7 +6553,7 @@
     "yourClientId": "your-client-id",
     "clientSecret": "Secret client",
     "leaveBlankToKeepExisting": "(laisser vide pour continuer à exister)",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "openidProfileEmail": "Email de profil OpenID",
     "spaceSeparatedListOfOAuthScopesToRequest": "Liste séparée en espace des portées OAuth à demander",
     "attributeMapping": "Cartographie des attributs",
@@ -6718,7 +6718,7 @@
     "aPIKeyHeaders": "En-têtes de clé API",
     "bearerToken": "Jeton porteur",
     "basicAuth": "Authentification de base",
-    "aPIKey": "API clé",
+    "aPIKey": "Clé API",
     "aPISecret": "Secret API",
     "accountID": "Compte ID",
     "testPath": "Chemin d’essai",
@@ -6847,7 +6847,7 @@
     "none": "Aucun",
     "add": "Ajouter",
     "name": "Nom",
-    "defaults": "Défauts",
+    "defaults": "Valeurs par défaut",
     "status": "Statut",
     "loading": "Chargement.",
     "categoriesFailedToLoad": "Les catégories ne se sont pas chargées.",
@@ -6902,7 +6902,7 @@
     "statusDeactivated": "Le statut « {{name}} » est maintenant inactif",
     "orderSaved": "Ordre enregistré",
     "ticketStatuses": "Statut des tickets",
-    "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Gérez les statuts disponibles dans votre file d’attente de ticketterie. Des statuts intégrés sont nécessaires et ne peuvent pas être supprimés.",
+    "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Gérez les statuts disponibles dans votre file de tickets. Les statuts intégrés sont obligatoires et ne peuvent pas être supprimés.",
     "name": "Nom",
     "statusName": "Nom de statut",
     "coreState": "État central",
@@ -6932,7 +6932,7 @@
     "statusInactive": "Ce statut est désactivé."
   },
   "ticketingSettingsPage": {
-    "ticketingSettings": "Paramètres de ticketterie",
+    "ticketingSettings": "Paramètres des tickets",
     "configureTicketStatusesPrioritySLADefaultsCategoriesAndB": "Configurez les statuts des tickets, les priorités SLA par défaut, les catégories et les exportations de facturation."
   },
   "ticketingSettingsTabs": {
@@ -7141,11 +7141,11 @@
       "billingDescription": "Adresse fiscale et de facturation",
       "pax8": "Marché Pax8",
       "pax8Description": "Abonnements et commandes",
-      "cloudTenants": "Locataires cloud",
+      "cloudTenants": "Tenants cloud",
       "cloudTenantsDescription": "Ouvre Intégrations et passe l’en-tête à cette organisation",
       "extensions": "Modules d'extension",
       "extensionsDescription": "Sections d'extensions tierces",
-      "portalBranding": "Portail & Branding",
+      "portalBranding": "Portail et image de marque",
       "branding": "Image de marque",
       "brandingDescription": "Logo, couleurs et CSS personnalisé",
       "portal": "Portail client",
@@ -7154,7 +7154,7 @@
       "security": "Sécurité",
       "securityDescription": "Politiques d’accès et MFA",
       "approvalSecurity": "Sécurité de l’approbation",
-      "approvalSecurityDescription": "Vérification par montée en puissance",
+      "approvalSecurityDescription": "Vérification renforcée",
       "remoteAccess": "Accès à distance",
       "remoteAccessDescription": "VNC, proxy et tunnels",
       "eventLogs": "Journaux d’événements",
@@ -7164,7 +7164,7 @@
       "communications": "Communications",
       "notifications": "Notifications",
       "notificationsDescription": "E-mail, Slack, webhooks",
-      "ticketing": "Ticketterie",
+      "ticketing": "Tickets",
       "ticketingDescription": "SLA et les dérogations de facturation",
       "ai": "IA",
       "aiDescription": "Budget de Breeze AI, limites de fréquence et mode d’approbation"
@@ -7764,7 +7764,7 @@
     "tabs": {
       "details": "Détails",
       "policies": "Politiques de configuration",
-      "devices": "Dispositifs"
+      "devices": "Appareils"
     },
     "details": {
       "title": "Informations sur le site",
@@ -7806,7 +7806,7 @@
       "filterOnly": "{{names}} uniquement"
     },
     "devices": {
-      "title": "Dispositifs",
+      "title": "Appareils",
       "assigned": "Appareils attribués à ce site",
       "viewAll": "Voir tous les appareils"
     },
@@ -7924,7 +7924,7 @@
       "timezone": "Fuse horaire",
       "address": "Adresse",
       "contact": "Interlocuteur",
-      "devices": "Dispositifs"
+      "devices": "Appareils"
     },
     "empty": "Aucun site trouvé. Ajoutez un site pour commencer."
   },
@@ -8290,7 +8290,7 @@
     },
     "searchLabel": "Rechercher des utilisateurs",
     "searchPlaceholder": "Rechercher par nom, e-mail ou rôle",
-    "count": "{{filtered}} d’utilisateurs {{total}}",
+    "count": "Utilisateurs : {{filtered}} sur {{total}}",
     "siteAccess": {
       "all": "Tous les sites",
       "count_one": "{{count}} site",

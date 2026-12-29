@@ -48,7 +48,7 @@
           "title": "Conformité aux politiques"
         },
         "osBreakdown": {
-          "subtitle": "Part des dispositifs gérés",
+          "subtitle": "Part des appareils gérés",
           "title": "Distribution du système d’exploitation"
         },
         "performance": {
@@ -85,7 +85,7 @@
       "alertSummary": "Résumé de l’alerte",
       "critical": "Critique",
       "criticalAndWarningAlerts": "Alertes critiques et d’alerte",
-      "deviceOverview": "Aperçu des dispositifs",
+      "deviceOverview": "Aperçu des appareils",
       "fleetAvailabilitySummary": "Résumé de la disponibilité de la flotte",
       "last12Weeks": "Les 12 dernières semaines",
       "offline": "Hors ligne",
@@ -170,7 +170,7 @@
       "noDevices": "Aucun appareil mesuré pour le moment",
       "status": {
         "atRisk": "À risque",
-        "breach": "Brèche",
+        "breach": "Dépassé",
         "compliant": "Conforme"
       },
       "targetUptime": "Target {{target}} % de disponibilité",
@@ -695,7 +695,7 @@
         },
         "alerts": {
           "alert_id": "Alerte ID",
-          "device": "Dispositif",
+          "device": "Appareil",
           "duration_minutes": "Durée (min)",
           "resolved_at": "Résolu à",
           "rule": "Règle",
@@ -706,11 +706,11 @@
         },
         "compliance": {
           "control_family": "Famille de contrôle",
-          "device_count": "Dispositifs",
+          "device_count": "Appareils",
           "exception_count": "Exceptions",
           "last_audit": "Dernier audit",
           "policy": "Politique",
-          "score": "Partition",
+          "score": "Score",
           "status": "Statut"
         },
         "devices": {
@@ -721,7 +721,7 @@
           "memory": "Utilisation de la mémoire",
           "os": "OS",
           "owner": "Propriétaire",
-          "patch_level": "Niveau de patch",
+          "patch_level": "Niveau de correctif",
           "product_number": "Numéro de produit",
           "serial": "Feuilleton",
           "site": "Site",
@@ -729,7 +729,7 @@
         },
         "patches": {
           "approved_at": "Approuvé à",
-          "device_count": "Dispositifs",
+          "device_count": "Appareils",
           "missing_count": "Manquants",
           "patch_id": "ID du correctif",
           "release_date": "Date de sortie",

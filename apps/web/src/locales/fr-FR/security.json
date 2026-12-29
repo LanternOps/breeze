@@ -222,7 +222,7 @@
     "default": "Par défaut",
     "defaultAccounts": "Comptes par défaut",
     "defaultAccts": "Comptes par défaut",
-    "device": "Dispositif",
+    "device": "Appareil",
     "enabled": "Activé",
     "issues": "Problèmes",
     "lastLogin": "Dernière connexion",
@@ -283,7 +283,7 @@
     "agentDefinitions": "Agent/Définitions",
     "definitionsUpdated": "Définitions mises à jour {{time}}",
     "detectedAV": "AV détecté",
-    "deviceSecurityStatus": "Statut de sécurité des dispositifs",
+    "deviceSecurityStatus": "Statut de sécurité des appareils",
     "disabled": "Désactivé",
     "diskEncryption": "Chiffrement du disque",
     "enabled": "Activé",
@@ -477,7 +477,7 @@
     "allStatuses": "Tous les statuts",
     "category": "Catégorie",
     "critical": "Critique",
-    "device": "Dispositif",
+    "device": "Appareil",
     "dismissed": "Ignoré",
     "failedToCreateIncident": "Impossible de créer un incident",
     "high": "Élevée",
@@ -644,7 +644,7 @@
     "allStatuses": "Tous les statuts",
     "critical": "Critique",
     "detected": "Détecté",
-    "device": "Dispositif",
+    "device": "Appareil",
     "endDate": "Date de fin",
     "failedToCreateIncident": "Impossible de créer un incident",
     "high": "Élevée",
@@ -681,10 +681,10 @@
     "c2": "C+",
     "c3": "C-",
     "category": "Catégorie",
-    "devicesAudited": "Dispositifs audités",
+    "devicesAudited": "Appareils audités",
     "grade": "Note",
     "overallScore": "Score global",
-    "score": "Partition",
+    "score": "Score",
     "scoreBreakdownByCategory": "Répartition des scores par catégorie",
     "securityScore": "Score de sécurité",
     "status": "Statut",
@@ -705,10 +705,10 @@
     "critical": "Critique",
     "dataUnavailable": "Données indisponibles",
     "defaultAdmins": "Administrateurs par défaut",
-    "devicesAudited": "{{count}} dispositifs audités",
+    "devicesAudited": "Appareils audités : {{count}}",
     "devicesReviewed_one": "{{countLabel}} appareil testé",
     "devicesReviewed_other": "{{countLabel}} appareils testés",
-    "devicesTracked": "{{count}} appareils suivis",
+    "devicesTracked": "Appareils suivis : {{count}}",
     "disabled": "Désactivé",
     "diskProtection": "Protection du disque",
     "elevated": "Élevé",
@@ -718,7 +718,7 @@
     "firewallStatus": "Statut du pare-feu",
     "goToDevices": "Aller aux appareils",
     "high": "Élevée",
-    "highRisk": "Haut risque",
+    "highRisk": "Risque élevé",
     "low": "Faible",
     "medium": "Moyenne",
     "moreDevices": "+{{count}} autres",
@@ -726,8 +726,8 @@
     "noDevicesReportingYet": "Aucun appareil ne signale encore",
     "noRecommendationsRightNowKeepMonitoringFor": "Aucune recommandation pour le moment. Continuez à surveiller les nouvelles directives.",
     "noWeakAdminAccountsDetected": "Aucun compte administrateur faible détecté.",
-    "openItems_one": "{{countLabel}} article ouvert",
-    "openItems_other": "{{countLabel}} articles ouverts",
+    "openItems_one": "{{countLabel}} élément ouvert",
+    "openItems_other": "{{countLabel}} éléments ouverts",
     "overallPosture": "Posture générale",
     "postureCapped": "Le score et les recommandations couvrent au plus {{limit}} appareils.",
     "passwordPolicy": "Politique des mots de passe",
@@ -738,7 +738,7 @@
     "refresh": "Actualiser",
     "remediationGuidance": "Conseils pour la remédiation",
     "retry": "Réessayer",
-    "scoreMovementOverTime": "Mouvement du score au fil du temps",
+    "scoreMovementOverTime": "Évolution du score dans le temps",
     "security": "Sécurité",
     "securityDataCouldNotBeLoaded": "Les données de sécurité ne pouvaient pas être chargées. Vérifiez votre connexion et réessayez.",
     "securityPostureAppearsOnceDevicesReport": "La posture de sécurité apparaît ici une fois que les appareils sont enregistrés et commencent à faire des rapports.",
@@ -748,7 +748,7 @@
     "someSecurityDataCouldNotBeLoaded": "Certaines données de sécurité n’ont pas pu être chargées. Les valeurs affichées peuvent être incomplètes.",
     "strong": "Fort",
     "trackProtectionCoverageVulnerabilitiesAndPolicyCompliance": "Suivez la protection, la couverture des vulnérabilités et la conformité aux politiques.",
-    "trendInsights": "Informations sur les tendances",
+    "trendInsights": "Analyse des tendances",
     "unprotected": "Non protégé",
     "updated": "Mise à jour {{time}}",
     "viewDetails": "Voir les détails",
@@ -842,11 +842,11 @@
     "partOfSweep": "Fait partie d'un balayage",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
-    "device": "Dispositif",
-    "devices": "Dispositifs",
-    "devicesSelected": "{{count}} dispositifs sélectionnés",
+    "device": "Appareil",
+    "devices": "Appareils",
+    "devicesSelected": "{{count}} appareils sélectionnés",
     "devicesSelected_one": "{{count}} appareil sélectionné",
-    "devicesSelected_other": "{{count}} dispositifs sélectionnés",
+    "devicesSelected_other": "{{count}} appareils sélectionnés",
     "devicesShown": "{{shown}} appareils affichés sur {{total}}. Utilisez la recherche pour trouver les autres.",
     "duration": "Durée",
     "failed": "Échec",
@@ -958,7 +958,7 @@
   "securityThreatDetail": {
     "actionFailed": "Échec de l'action",
     "detected": "Détecté",
-    "device": "Dispositif",
+    "device": "Appareil",
     "deviceInfo": "Informations sur l’appareil",
     "filePath": "Chemin de fichier",
     "investigateContainAndResolveThisDetection": "Enquêter, contenir et résoudre cette détection.",
@@ -1018,7 +1018,7 @@
     "clearSelection": "Effacer la sélection",
     "critical": "Critique",
     "detected": "Détecté",
-    "device": "Dispositif",
+    "device": "Appareil",
     "high": "Élevée",
     "low": "Faible",
     "medium": "Moyenne",
@@ -1049,11 +1049,11 @@
     "currentScore": "Score actuel",
     "encryption": "Chiffrement",
     "firewall": "Pare-feu",
-    "overall": "Globalisation",
+    "overall": "Global",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
     "previousScore": "Score précédent",
-    "scoreMovementOverTime": "Mouvement du score au fil du temps",
+    "scoreMovementOverTime": "Évolution du score dans le temps",
     "securityTrends": "Tendances en matière de sécurité",
     "trend": "Tendance",
     "unableToLoadTrendsData": "Impossible de charger les données de tendances.",
@@ -1154,7 +1154,7 @@
     "critical": "Critique",
     "detected": "Détecté",
     "detectedThreatsAcrossAllDevices": "Menaces détectées sur tous les appareils",
-    "device": "Dispositif",
+    "device": "Appareil",
     "loadFailed": "Les menaces n'ont pas pu être chargées",
     "malware": "Logiciel malveillant",
     "matchingFilters": "Selon les filtres",
@@ -1223,7 +1223,7 @@
     },
     "table": {
       "requested": "Demandé",
-      "device": "Dispositif",
+      "device": "Appareil",
       "user": "Utilisateur",
       "target": "Cible",
       "flow": "Flux",
@@ -1264,7 +1264,7 @@
       "emptyDescription": "Les fenêtres d’élévation approuvées apparaîtront ici jusqu’à leur expiration ou leur révocation."
     },
     "table": {
-      "device": "Dispositif",
+      "device": "Appareil",
       "user": "Utilisateur",
       "target": "Cible",
       "flow": "Flux",
@@ -1314,12 +1314,12 @@
     "empty": {
       "title": "Aucune demande d’élévation",
       "pendingDescription": "Rien ne t’attend. Nouvelles invites UAC, demandes d’administration JIT et actions d’outils IA en file d’attente ici.",
-      "policyPrefix": "Ne pas voir les demandes attendues ? La capture UAC est contrôlée par chaque dispositif par",
+      "policyPrefix": "Ne pas voir les demandes attendues ? La capture UAC est contrôlée par chaque appareil par",
       "policyLink": "Politiques de configuration → accès privilégié"
     },
     "table": {
       "requested": "Demandé",
-      "device": "Dispositif",
+      "device": "Appareil",
       "user": "Utilisateur",
       "target": "Cible",
       "flow": "Flux",
@@ -1707,7 +1707,7 @@
       "risk": "Risque",
       "confidence": "Confiance",
       "status": "Statut",
-      "device": "Dispositif",
+      "device": "Appareil",
       "lastSeen": "Dernière détection",
       "actions": "Actions"
     },
@@ -1851,7 +1851,7 @@
     },
     "table": {
       "scanId": "Scanner ID",
-      "device": "Dispositif",
+      "device": "Appareil",
       "status": "Statut",
       "findings": "Constats",
       "started": "Démarré",
@@ -1875,7 +1875,7 @@
     "providers": {
       "umbrella": {
         "label": "Cisco Umbrella",
-        "helpText": "API clé + secret du Reportage Umbrella API ; OrganizationId depuis votre tableau de bord Umbrella URL.",
+        "helpText": "Clé API et secret d’un identifiant Umbrella API Keys. L’identifiant d’organisation est facultatif : le jeton détermine lui-même l’organisation.",
         "apiKeyPlaceholder": "reporting-api-key",
         "apiSecretPlaceholder": "reporting-api-secret",
         "organizationIdPlaceholder": "1234567"
@@ -1913,7 +1913,7 @@
       "provider": "Fournisseur",
       "displayName": "Nom d’affichage",
       "descriptionOptional": "Description (optionnelle)",
-      "apiKey": "API clé",
+      "apiKey": "Clé API",
       "apiSecret": "Secret API",
       "apiToken": "API jeton",
       "organizationId": "Organisation ID",
@@ -1981,7 +1981,7 @@
     }
   },
   "dnsSecurityDnsSecurityPage": {
-    "title": "DNS Sécurité",
+    "title": "Sécurité DNS",
     "description": "DNS intégrations de filtrage, politiques de blocklist/allowlist, et événements de menace à travers Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole et AdGuard Home.",
     "tabs": {
       "overview": "Aperçu",
@@ -2246,7 +2246,7 @@
     },
     "table": {
       "when": "Quand",
-      "device": "Dispositif",
+      "device": "Appareil",
       "domain": "Domaine",
       "category": "Catégorie",
       "action": "Action"
@@ -2271,7 +2271,7 @@
   "cisHardeningCisSummaryCards": {
     "averageScore": "Score moyen",
     "averageScoreTooltip": "Pourcentage de réussite des contrôles sur tous les appareils et les références. Plus c’est élevé, mieux c’est.",
-    "failingDevices": "Dispositifs défaillants",
+    "failingDevices": "Appareils défaillants",
     "activeBaselines": "Lignes de base actives",
     "pendingRemediations": "En attente de remédiations",
     "pendingRemediationsTooltip": "Des corrections automatisées sont en attente d’approbation. Vérifiez-les avant de les appliquer : certaines modifications peuvent affecter le comportement du système.",
@@ -2288,10 +2288,10 @@
       "linux": "Linux"
     },
     "table": {
-      "device": "Dispositif",
+      "device": "Appareil",
       "baseline": "Référence",
       "os": "OS",
-      "score": "Partition",
+      "score": "Score",
       "failedChecks": "Échecs",
       "lastScanned": "Dernier scan"
     },
@@ -2439,7 +2439,7 @@
     },
     "table": {
       "checkId": "ID du contrôle",
-      "device": "Dispositif",
+      "device": "Appareil",
       "baseline": "Référence",
       "action": "Action",
       "status": "Statut",
@@ -2646,11 +2646,11 @@
     },
     "empty": {
       "title": "Aucun résultat de conformité",
-      "description": "Aucun dispositif n’a encore été évalué selon cette référence de référence.",
+      "description": "Aucun appareil n’a encore été évalué selon cette référence de référence.",
       "inactiveSuffix": " Activez cette référence pour commencer l’évaluation de la dérive."
     },
     "cards": {
-      "devicesEvaluated": "Dispositifs évalués",
+      "devicesEvaluated": "Appareils évalués",
       "compliant": "Conformes",
       "averageScore": "Score moyen"
     },
@@ -2660,7 +2660,7 @@
       "compliant": "Conformes",
       "nonCompliant": "Non-conformes"
     },
-    "summary": "Le résumé montre des dispositifs {{compliant}} conformes et {{nonCompliant}} non conformes. Cliquez sur un appareil dans la page Appareils pour voir les détails de référence de l’audit par appareil."
+    "summary": "Le résumé montre des appareils {{compliant}} conformes et {{nonCompliant}} non conformes. Cliquez sur un appareil dans la page Appareils pour voir les détails de référence de l’audit par appareil."
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
@@ -2682,7 +2682,7 @@
     "table": {
       "baseline": "Référence",
       "os": "OS",
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "avgScore": "Score moyen",
       "status": "Statut"
     },
@@ -2721,7 +2721,7 @@
       "preview": "2. Aperçu",
       "requested": "3. Approbation"
     },
-    "noDevices": "Aucun dispositif {{osType}} trouvé dans cette organisation.",
+    "noDevices": "Aucun appareil {{osType}} trouvé dans cette organisation.",
     "table": {
       "hostname": "Nom d’hôte",
       "os": "OS",
@@ -2729,7 +2729,7 @@
     },
     "windowsOnlyNotice": "L'application n'est disponible que pour les références Windows ; l'aperçu des modifications est donc désactivé pour cette référence.",
     "noPermission": "Vous n’avez pas l’autorisation d’appliquer une référence aux appareils.",
-    "selectedDevices": "{{selected}} de {{total}} dispositifs sélectionnés",
+    "selectedDevices": "{{selected}} de {{total}} appareils sélectionnés",
     "actions": {
       "previewChanges": "Aperçu des modifications",
       "back": "Retour",
@@ -2740,7 +2740,7 @@
     },
     "dryRun": {
       "title": "Résultats des essais à blanc",
-      "eligibleDevices": "Dispositifs éligibles",
+      "eligibleDevices": "Appareils éligibles",
       "skipped": "Sauté",
       "skippedDevices": "Appareils sauté"
     },
@@ -2756,7 +2756,7 @@
     "approvalsTable": {
       "baseline": "Référence",
       "status": "Statut",
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "created": "Création",
       "expires": "Expiration",
       "actions": "Actions",

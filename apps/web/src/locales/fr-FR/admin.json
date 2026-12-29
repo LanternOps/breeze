@@ -193,9 +193,9 @@
       }
     },
     "quarantinedDevices": {
-      "title": "Dispositifs en quarantaine",
+      "title": "Appareils en quarantaine",
       "description": "Appareils mis en quarantaine en raison de certificats mTLS expirés ou non valides. Approuvez la réémission des certificats ou refusez la mise hors service.",
-      "loading": "Chargement des dispositifs en quarantaine...",
+      "loading": "Chargement des appareils en quarantaine...",
       "refresh": "Actualiser",
       "retry": "Réessayer",
       "success": {
@@ -226,9 +226,9 @@
         "approve": "Approuver",
         "deny": "Refuser"
       },
-      "count": "{{count}} dispositif de quarantaine",
-      "count_one": "{{count}} dispositif en quarantaine",
-      "count_other": "{{count}} dispositifs en quarantaine",
+      "count": "{{count}} appareil de quarantaine",
+      "count_one": "{{count}} appareil en quarantaine",
+      "count_other": "{{count}} appareils en quarantaine",
       "denyDialog": {
         "title": "Refuser l’appareil",
         "descriptionPrefix": "Êtes-vous sûr de vouloir refuser",
@@ -269,7 +269,7 @@
         "title": "Accès administrateur de plateforme requis",
         "prefix": "Le catalogue tiers est géré par des administrateurs de plateformes Breeze. Votre compte",
         "role": "Un administrateur d’organisation/partenaire",
-        "suffix": "Peut consulter le catalogue sélectionné via des flux de patch normaux mais ne peut pas le modifier directement."
+        "suffix": "Peut consulter le catalogue sélectionné via des flux de correctif normaux mais ne peut pas le modifier directement."
       },
       "table": {
         "vendor": "Fournisseur",
@@ -342,7 +342,7 @@
       "title": "Appareils de confiance",
       "backToUsers": "Retour aux utilisateurs",
       "retry": "Réessayer",
-      "unknownDevice": "Dispositif inconnu",
+      "unknownDevice": "Appareil inconnu",
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",

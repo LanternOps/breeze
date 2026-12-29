@@ -357,7 +357,7 @@
       "parentPid": "PID parent",
       "priority": "Priorité",
       "startTime": "Heure de début",
-      "threads": "Fils de filage"
+      "threads": "Threads"
     },
     "errors": {
       "handlerNotConfigured": "Le gestionnaire d'arrêt de processus n'est pas configuré",
@@ -559,7 +559,7 @@
   },
   "remoteFilesPage": {
     "breadcrumbs": {
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "fileManager": "Gestionnaire de fichiers"
     },
     "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
@@ -568,7 +568,7 @@
     "deviceOfflineTitle": "L’appareil est hors ligne",
     "errorTitle": "Impossible d’ouvrir le gestionnaire de fichiers",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -617,7 +617,7 @@
     "deviceNotFoundTitle": "Appareil introuvable",
     "errorTitle": "Impossible d’ouvrir le terminal",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -914,7 +914,7 @@
     "subtitle": "Consulter les sessions à distance terminées",
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
-    "viewDevice": "Dispositif de vue",
+    "viewDevice": "Appareil de vue",
     "viewRecording": "Voir l’enregistrement",
     "exportPartial": "Le fichier ne contient que {{shown}} sessions sur {{total}}. Exportez à nouveau pour toutes les obtenir."
   },
