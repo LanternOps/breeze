@@ -411,7 +411,7 @@ func TestHandleCapturePprofCPUCancelledMidCapture(t *testing.T) {
 	// Wait until the capture is blocked in its sampling window.
 	buf := make([]byte, 1<<20)
 	sampling := func() bool {
-		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
 			if strings.Contains(g, "[select") && strings.Contains(g, "heartbeat.captureCPUProfile(") {
 				return true
 			}
