@@ -1,4 +1,13 @@
 | # | page | finding | result | note |
+
+## State
+
+Round 2 of the review.
+
+- **Done:** round 1 is on the pull request branch. For round 2 every point was read against the code, and all nine hold. No code of round 2 exists yet: the code on this branch is that of the pull request.
+- **Open:** the fixes and tests for points 1 to 9, the merge of `main`, the checks, the push to the pull request branch, the review request and the "Round 2" table of this file.
+- **Waiting for:** nothing.
+- **Blocked by:** nothing. The work stopped on a tool call that got no answer; it goes on now.
 |---|---|---|---|---|
 | 1 | Policies | F2 at most 100 active policies | fixed | Reads every page (200 each, up to 5,000 for each status) into the shared list; a note shows "x of y" beyond that. |
 | 2 | Policies | F4 recent violations end at 500, numbers open nothing | fixed in part, rest needs the API | Violations can be narrowed to one policy, so older ones than the newest 500 of all are reachable. The number of violations reads the rest (up to 500) and opens it. Devices checked and compliant open nothing: there is no list of them. |
