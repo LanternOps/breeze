@@ -1353,3 +1353,23 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
     expect(screen.queryByText(message)).toBeNull();
   });
 });
+
+describe('ScriptPickerModal: a default that is not among the options', () => {
+  it('shows what the run gets, until another one is chosen', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [{
+      id: 'sel', name: 'With Mode', language: 'bash', category: 'General', osTypes: ['linux'],
+      parameters: [{ name: 'mode', type: 'select', options: 'safe,fast', defaultValue: 'legacy' }],
+    }] }));
+    const onSelect = vi.fn().mockReturnValue(false);
+    render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} deviceHostname="pc" deviceOs="linux" />);
+    fireEvent.click(await screen.findByText('With Mode'));
+    const field = screen.getByLabelText('mode') as HTMLSelectElement;
+    expect(field.selectedOptions[0]!.text).toBe('legacy (not in the list)');
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0]![2]).toEqual({ mode: 'legacy' });
+    fireEvent.change(field, { target: { value: 'safe' } });
+    expect([...field.options].map((option) => option.value)).toEqual(['', 'safe', 'fast']);
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[1]![2]).toEqual({ mode: 'safe' });
+  });
+});
