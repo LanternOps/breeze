@@ -42,7 +42,6 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
   const { can } = usePermissions();
   /** Every finding read here: an action that was sent is still known after another one was opened. */
   const known = useRef(new Map<string, FindingRow>());
-  const body = useRef<HTMLDivElement>(null);
 
   // Not before the organization is known, which the request names.
   const readKey = findingKey === null || scope.status === 'loading' ? null : JSON.stringify([findingKey, scope.orgId]);
@@ -64,7 +63,7 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
     onChanged();
   };
   const options = { rowOf: (key: string) => known.current.get(key), onChanged: changed };
-  const sent = useFindingActions({ ...options, focusTarget: () => body.current?.closest<HTMLElement>('[role="dialog"]') ?? null });
+  const sent = useFindingActions(options);
   const incident = useIncidentAction(options);
 
   const finding = read.data === 'gone' ? null : read.data;
@@ -81,7 +80,7 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
         // A question about the finding opens above it.
         yieldEscapeToModalsAbove
       >
-        <div ref={body} className="min-h-0 flex-1 overflow-y-auto p-5 text-sm">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 text-sm">
           <ReadRegion read={read} label={t('finding')} errorTitle={t('loadFailed')} layout="block" testId={TEST_ID}>
             {(data) =>
               data === 'gone' ? (

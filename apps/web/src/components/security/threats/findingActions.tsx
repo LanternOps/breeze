@@ -22,7 +22,7 @@ export interface FindingActionsOptions {
   rowOf(key: string): FindingRow | undefined;
   /** Something was sent: the list is read again. */
   onChanged(): void;
-  /** Where the focus goes when the whole of a result is closed; null while something lies over this place. */
+  /** Where the focus goes when the whole of a result is closed and no other dialog or drawer is open. */
   focusTarget?(): HTMLElement | null;
 }
 
@@ -100,13 +100,14 @@ function standingBefore(rows: FindingRow[]): ReadonlyMap<FindingKey, Standing> {
 }
 
 /**
- * Whether the finding still stands as it did when the action went out. Another
- * word is the source's answer, and so is a failure of this action that is later
- * than the last one known then. Both times are the server's: the web's own
- * clock can differ.
+ * Whether the action failed after it was sent: later than the last failure that
+ * was known then. Both times are the server's, for the web's own clock can differ.
  */
-const holds = ({ action, words, failedAt }: SentEntry, row: FindingRow): boolean =>
-  words.has(wordOf(row)) && !(failedAt !== null && row.lastActionFailure?.action === action && failureTime(row) > failedAt);
+const failedSince = ({ action, failedAt }: SentEntry, row: FindingRow): boolean =>
+  failedAt !== null && row.lastActionFailure?.action === action && failureTime(row) > failedAt;
+
+/** Whether the finding still stands as it did when the action went out: neither another word nor a failure has come since. */
+const holds = (entry: SentEntry, row: FindingRow): boolean => entry.words.has(wordOf(row)) && !failedSince(entry, row);
 
 /** Whether a place shows the finding now as something else than the person was asked about. */
 const changedSince = (action: SentAction, asked: FindingRow): boolean =>
@@ -150,10 +151,9 @@ function ResultReport({ report, onClose }: { report: Report; onClose(): void }) 
   // The button that opened it went with its toast.
   useEffect(() => () => {
     if (!focusLost()) return;
-    for (const reader of readers) {
-      const target = reader.current.focusTarget?.();
-      if (target) return target.focus({ preventScroll: true });
-    }
+    const above = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1);
+    const target = above ?? [...readers].map((reader) => reader.current.focusTarget?.()).find(Boolean);
+    target?.focus({ preventScroll: true });
   }, []);
   return (
     <Dialog open onClose={onClose} title={report.message} maxWidth="md" className="p-6">
@@ -226,11 +226,11 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   }, []);
 
   // The source has answered: the finding stands differently now, and may come to stand as before.
-  // Not while another place still shows it as it was.
+  // Not while another place still shows its old word. A failure is one wherever it is read.
   useEffect(() => {
     const moved = (key: FindingKey, entry: SentEntry) => {
       const shown = shownNow(key);
-      return shown.length > 0 && !shown.some((row) => holds(entry, row));
+      return shown.some((row) => failedSince(entry, row)) || (shown.length > 0 && !shown.some((row) => entry.words.has(wordOf(row))));
     };
     if (![...sentEntries].some(([key, list]) => list.some((entry) => moved(key, entry)))) return;
     const kept = [...sentEntries].map(([key, list]) => [key, list.filter((entry) => !moved(key, entry))] as const);
@@ -291,7 +291,11 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
       detail,
       // What went wrong is not taken away before it is read.
       duration: 0,
-      ...(readers.size > 0 ? { action: { label: t('threatActions:result.showAll'), onClick: () => { if (readers.size > 0) setOpenReport(whole); } } } : {}),
+      ...(readers.size > 0 ? { action: { label: t('threatActions:result.showAll'), onClick: () => {
+        if (readers.size > 0) setOpenReport(whole);
+        // The toast stays from page to page, and closes with its button: another page can only tell it again.
+        else showToast({ type: 'warning', message, detail, duration: 0 });
+      } } } : {}),
     });
   };
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FindingRow } from '@breeze/shared';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import ToastContainer, { _resetToastQueueForTests } from '../../shared/Toast';
+import ToastContainer, { _resetToastQueueForTests, type showToast } from '../../shared/Toast';
 import { EXAMPLE_ORG, exampleAnswer, exampleDetail, exampleRow } from './threatsTestKit';
 
 const ROW = exampleRow('s1');
@@ -22,6 +22,11 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
     return path.startsWith('/security/findings/') ? reply(200, { data: exampleDetail(ROW) }) : reply(200, exampleAnswer([ROW]));
   },
 }));
+const toastsSeen = vi.hoisted(() => [] as Array<Parameters<typeof showToast>[0]>);
+vi.mock('../../shared/Toast', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../shared/Toast')>();
+  return { ...real, showToast: (toast: Parameters<typeof showToast>[0]) => { toastsSeen.push(toast); real.showToast(toast); } };
+});
 vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn(async () => undefined) }));
 vi.mock('@/lib/featureFlags', async (importOriginal) => ({ ...(await importOriginal<object>()), ENABLE_EDR_INTEGRATIONS: true }));
 
@@ -39,6 +44,7 @@ afterEach(() => {
   cleanup();
   _forgetSentActionsForTests();
   _resetToastQueueForTests();
+  toastsSeen.length = 0;
 });
 
 const press = async (element: HTMLElement) => {
@@ -80,6 +86,30 @@ it('while the drawer is open, the focus goes back into it', async () => {
   expect(report()).toHaveTextContent('Not yours');
   await closeReport();
   await waitFor(() => expect(screen.getByTestId('finding-drawer')).toContainElement(document.activeElement as HTMLElement));
+});
+
+it('over an open question the focus goes back to the question', async () => {
+  await showList();
+  await sendFromDrawer();
+  await answerCame();
+  await press(await screen.findByTestId(`finding-drawer-menu-${ROW.key}`));
+  await press(screen.getByTestId(`finding-drawer-action-kill-${ROW.key}`));
+  await showAll();
+  await closeReport();
+  const question = screen.getByTestId('threat-action-dialog').closest('[role="dialog"]') ?? screen.getByTestId('threat-action-dialog');
+  await waitFor(() => expect(question).toContainElement(document.activeElement as HTMLElement));
+});
+
+it('on a page without threats the result is told again, and does not go with its button', async () => {
+  const page = render(<Page open rowOf={() => ROW} />);
+  await sendFromDrawer();
+  await answerCame();
+  page.unmount();
+  const toast = toastsSeen.at(-1);
+  render(<ToastContainer />);
+  act(() => toast!.action!.onClick());
+  expect(await screen.findByTestId('toast')).toHaveTextContent('Not yours');
+  expect(screen.queryByTestId('toast-action')).toBeNull();
 });
 
 /** A page that takes its drawer away when it closes. */

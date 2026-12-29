@@ -234,8 +234,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
     if (switched) close();
   }, [settled, place, close]);
 
-  // Behind an open drawer nothing takes the focus.
-  const own = useFindingActions({ rowOf, onChanged: readAgain, focusTarget: () => (openKey === null ? region.current : null) });
+  const own = useFindingActions({ rowOf, onChanged: readAgain, focusTarget: () => region.current });
   const incidents = useIncidentAction({ rowOf, onChanged: readAgain });
   const actions = [...own.actions, ...incidents.actions];
   const { can } = usePermissions();

@@ -142,7 +142,10 @@ export interface FindingRow {
   vendorLink: string | null;
   disconnected: boolean;
   actions: FindingAction[];
-  /** Null: the last try did not fail, or there was none. Missing: the server does not say. */
+  /**
+   * Null: no try yet, the last one did not fail, or a newer one was accepted and
+   * its result is not known. Missing: the server does not say.
+   */
   lastActionFailure?: FindingActionFailure | null;
 }
 

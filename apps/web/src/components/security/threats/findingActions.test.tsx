@@ -606,6 +606,15 @@ describe('not twice', () => {
       }
     });
 
+    it('stays free when a later failure of another action takes its place, also with an old reading elsewhere', async () => {
+      const row = s1(1, { lastActionFailure: null });
+      const drawer = render(<Probe row={row} />);
+      free(await sendThenRead({ lastActionFailure: null }, failedAt(1)));
+      act(() => readAgain([s1(1, failedAt(2, 'kill'))]));
+      free(s1(1, failedAt(2, 'kill')));
+      drawer.unmount();
+    });
+
     it('a failure that another place had read already does not free it', async () => {
       const row = s1(1, { lastActionFailure: null });
       show([row]);
