@@ -120,7 +120,10 @@ export default function PrintersPage() {
   const scopedSiteId = siteFromHash.siteId;
   const siteInHash = siteFromHash.scope.status !== 'reading' && siteFromHash.scope.status !== 'none';
 
-  const [fleet, setFleet] = useState<Load<PrinterFleetResponse>>({ status: 'idle' });
+  const [fleetRead, setFleet] = useState<Load<PrinterFleetResponse> & { siteId?: string }>({ status: 'idle' });
+  // From the first render of another site on, the printers of the one before are not the answer:
+  // a list that saw them would put the page of the address back to their last one.
+  const fleet: Load<PrinterFleetResponse> = fleetRead.status === 'ready' && fleetRead.siteId !== scopedSiteId ? { status: 'loading' } : fleetRead;
   const [usage, setUsage] = useState<Load<PrinterUsageResponse>>({ status: 'idle' });
   // Every printer the list shows, over all its pages and in its order: what the supplies export holds.
   const [listedRows, setListedRows] = useState(NO_ROWS);
@@ -153,7 +156,7 @@ export default function PrintersPage() {
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as PrinterFleetResponse;
       if (seq !== fleetSeq.current) return;
-      setFleet({ status: 'ready', data });
+      setFleet({ status: 'ready', data, siteId });
     } catch {
       if (seq !== fleetSeq.current) return;
       if (keepRows) showToast({ type: 'error', message: stableT('common:recordPage.refreshFailed') });
@@ -477,7 +480,8 @@ export default function PrintersPage() {
       page="printers"
       listId="network-assets.printers"
       source={source}
-      sourceKey={`${scopeKey}:${scopedSiteId ?? ''}`}
+      // Not the site: choosing or leaving one drops the page from the address, and Back brings it again.
+      sourceKey={scopeKey}
       defaultSort={ATTENTION_FIRST}
       legacySortKeys={PRINTER_LEGACY_SORTS}
       filterState={filterState}

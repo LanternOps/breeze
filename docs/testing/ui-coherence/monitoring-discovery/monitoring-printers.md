@@ -20,7 +20,7 @@
 | 11 | One home, reachable by search | Pass | code |
 | 12 | State lives in the URL | Pass: tab, period, site, filter, search, order, page and rows per page | app |
 | 13 | One skeleton per page type | Pass | code |
-| 14 | One overlay grammar | n/a: no overlay | code |
+| 14 | One overlay grammar | Pass: the row menu, its question and the column chooser are the shared ones | code |
 | 15 | Every state is designed | Partial | code |
 
 ## Tabs

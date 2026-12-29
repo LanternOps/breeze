@@ -1296,6 +1296,76 @@ describe('PrintersPage — pages of the supplies', () => {
   });
 });
 
+describe('PrintersPage — Back from a chosen site', () => {
+  it('returns to the page of the list it left', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => row({ assetId: `p-${String(i + 1).padStart(3, '0')}`, name: `Printer ${String(i + 1).padStart(3, '0')}`, pages30d: i }));
+    fetchMock.mockImplementation((url: string) => Promise.resolve(res(
+      url.startsWith('/orgs/sites/') ? { id: SITE_WH, name: 'Site', orgId: 'org-1' }
+        : url.includes(`siteId=${SITE_WH}`) ? withRow({ assetId: 'p-site', siteId: SITE_WH })
+          : { ...FLEET, truncated: true, printers: [...many, ...PRINTERS.filter((p) => p.siteId === SITE_WH)] },
+    )));
+    openAt('#supplies&sort=pages.asc&page=2');
+    render(<PrintersPage />);
+    await table();
+    const first = shownIds()[0];
+    expect(linked().page).toBe(2);
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
+    await screen.findByTestId(`${ROW}p-site`);
+    expect(linked().page).toBe(1);
+    act(() => { window.history.back(); });
+    await waitFor(() => expect(shownIds()).toHaveLength(50));
+    expect(linked().page).toBe(2);
+    expect(shownIds()[0]).toBe(first);
+  });
+});
+
+describe('PrintersPage — rows of an earlier scope', () => {
+  /** The first answer at once, the next one never: what stays on screen is the earlier scope's. */
+  const answerOnce = () => {
+    let answered = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites/')) return Promise.resolve(res({ id: SITE_WH, name: 'Site', orgId: 'org-1' }));
+      if (answered) return new Promise<Response>(() => undefined);
+      answered = true;
+      return Promise.resolve(res({ ...FLEET, truncated: true }));
+    });
+  };
+  const nothingLeft = async (reads: number) => {
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/monitoring/printers'))).toHaveLength(reads));
+    expect(shownIds()).toEqual([]);
+    expect(screen.queryByTestId('printers-card-monitored')).toBeNull();
+    expect(screen.queryByTestId('printers-export-csv')).toBeNull();
+    expect(await screen.findByTestId('network-assets-state-loading')).toBeInTheDocument();
+  };
+
+  it('are gone while another organization is read', async () => {
+    answerOnce();
+    const view = render(<PrintersPage />);
+    await table();
+    scopeState.orgId = 'org-2';
+    view.rerender(<PrintersPage />);
+    await nothingLeft(2);
+  });
+
+  it('are gone while a site is read', async () => {
+    answerOnce();
+    render(<PrintersPage />);
+    await table();
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
+    await nothingLeft(2);
+  });
+
+  it('are gone while the list without the site is read', async () => {
+    answerOnce();
+    openAt(`#supplies&site=${SITE_WH}`);
+    render(<PrintersPage />);
+    await table();
+    openAt('#supplies');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await nothingLeft(2);
+  });
+});
+
 describe('PrintersPage — the list as the shared one', () => {
   it('has the columns of today to start with, and the others to choose', async () => {
     renderPage({ scope: 'all' });
