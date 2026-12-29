@@ -1019,6 +1019,15 @@
     "scopeCue": {
       "viewing": "Estás viendo un dispositivo de {{org}}",
       "switch": "Cambiar a {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancelar reinicio",
+      "keep": "Mantenerlo",
+      "title": "¿Cancelar el reinicio programado?",
+      "message": "El reinicio de {{device}} a las {{time}} no se realizará. Las actualizaciones que necesitan un reinicio lo siguen esperando, y Breeze puede programar otro más tarde, por ejemplo después de la próxima ejecución de parches.",
+      "sent": "Se indicó a {{device}} que cancele su reinicio. El aviso desaparece con su próximo informe.",
+      "offline": "El dispositivo no está en línea, así que su reinicio no se puede cancelar ahora.",
+      "error": "No se pudo cancelar el reinicio"
     }
   },
   "deviceEdrPanel": {
