@@ -4,17 +4,16 @@ import {
   SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
   SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
 } from "@breeze/shared";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { showToast } from "../shared/Toast";
 import RemediateConfirmDialog from "./RemediateConfirmDialog";
-import PolicyForm, {
-  type CatalogOption,
-  type PolicyFormValues,
-} from "./PolicyForm";
+import PolicyForm, { type PolicyFormValues } from "./PolicyForm";
+import { useJwtClaims } from "@/lib/authScope";
+import { usePolicyCatalog, type PolicyOwner } from "./usePolicyCatalog";
+import { forgetRunningCoverage, PolicyCoverageVersionContext } from "./policyCoverageReads";
 import { useHashState } from "@/lib/useHashState";
-import { fetchAllSoftware } from "@/lib/softwareFetch";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { useTranslation } from "react-i18next";
@@ -100,6 +99,22 @@ function writeDashboardHash(key: string, value: string | null): void {
   );
 }
 
+/** The stored policy; throws when it cannot be read, null when the server has none for this person. */
+async function readPolicy(id: string): Promise<Policy | null> {
+  const res = await fetchWithAuth(`/software-policies/${id}`);
+  if (res.status === 404) return null;
+  const policy = (await readBody<{ data?: Policy | null } | null>(res))?.data;
+  if (!policy) throw new Error("software policy: malformed response");
+  return policy;
+}
+
+/** What changes when somebody saves a policy: its stamps, and all that a save can write. */
+const versionOf = (policy: Policy) =>
+  JSON.stringify([
+    policy.updatedAt, policy.approvalGeneration, policy.name, policy.description, policy.mode, policy.rules,
+    policy.isActive, policy.enforceMode, policy.remediationOptions, policy.managedByLinkId,
+  ]);
+
 const readInactivePolicies = (_key: string, signal: AbortSignal) => readSoftwarePolicies(false, signal);
 
 /** The one policy the violations are of, from `#violationsOf=<id>`; null for all. */
@@ -162,10 +177,22 @@ export default function ComplianceDashboard({
   const activeListed = activeRead && missing(activePolicies) === 0;
   // Policies that were read by their id; null for one the server does not show this person.
   const [readById, setReadById] = useState<ReadonlyMap<string, Policy | null>>(new Map());
-  const namedPolicies = new Map(
-    [...[...readById.values()].filter((policy) => policy !== null), ...(inactive?.rows ?? []), ...activeRows]
-      .map((policy) => [policy.id, policy]),
+  const namedPolicies = useMemo(
+    () => new Map(
+      [...[...readById.values()].filter((policy) => policy !== null), ...(inactive?.rows ?? []), ...activeRows]
+        .map((policy) => [policy.id, policy]),
+    ),
+    [readById, inactive, activeRows],
   );
+  /** How many policies have a name, so that a shared one is found without comparing them all. */
+  const nameCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { name } of namedPolicies.values()) {
+      const shown = softwarePolicyDisplayName(name);
+      counts.set(shown, (counts.get(shown) ?? 0) + 1);
+    }
+    return counts;
+  }, [namedPolicies]);
   // A number opens a list only when that list shows exactly what it counts.
   const violatingDevices = new Set((violations.rows ?? []).map((row) => row.device.id)).size;
   // Before all are read, the press reads the rest; more than the server gives in
@@ -186,53 +213,38 @@ export default function ComplianceDashboard({
   // Bumped for every prefilled create so a second prefill re-mounts the form.
   const [prefillNonce, setPrefillNonce] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  // Catalog items for PolicyForm's per-rule catalog-link picker (#5509). Read on
-  // its own: a catalog hiccup must not blank the whole dashboard, and an empty
-  // picker after a failure must say so instead of "no catalog items".
-  const [catalog, setCatalog] = useState<{ items: CatalogOption[]; truncated: boolean; unavailable: boolean }>({
-    items: [], truncated: false, unavailable: false,
-  });
-  useEffect(() => {
-    let cancelled = false;
-    fetchAllSoftware().then(
-      ({ data, truncated }) => {
-        const items = data
-          .map((item) => ({
-            id: String(item.id ?? ""),
-            name: String(item.name ?? ""),
-            vendor: item.vendor ? String(item.vendor) : undefined,
-          }))
-          .filter((item) => item.id.length > 0);
-        if (!cancelled) setCatalog({ items, truncated, unavailable: false });
-      },
-      (err: unknown) => {
-        console.warn("[ComplianceDashboard] Failed to load software catalog for policy linking:", err);
-        if (!cancelled) setCatalog((prev) => ({ ...prev, unavailable: true }));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   // Ownership axis (#2126, mirrors ConfigPolicyCreatePage #1724): partner-scope
   // creators may own a policy partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
-  const organizationName = (orgId: string | null | undefined) =>
-    orgId ? organizations.find((org) => org.id === orgId)?.name : undefined;
+  const organizationNames = useMemo(() => new Map(organizations.map((org) => [org.id, org.name])), [organizations]);
+  const organizationName = (orgId: string | null | undefined) => (orgId ? organizationNames.get(orgId) : undefined);
   /** The name of a policy, with its owner where another policy has the same one. */
   const distinctName = (policy: Pick<Policy, "id" | "name" | "orgId">) => {
     const name = softwarePolicyDisplayName(policy.name);
-    const shared = [...namedPolicies.values()].some(
-      (other) => other.id !== policy.id && softwarePolicyDisplayName(other.name) === name,
-    );
+    const shared = (nameCounts.get(name) ?? 0) > (namedPolicies.has(policy.id) ? 1 : 0);
     const owner = policy.orgId ? organizationName(policy.orgId) : i18n.t("policies:software.complianceDashboard.allOrgs");
     return shared && owner ? `${name} (${owner})` : name;
   };
   // An inactive policy that the violations are narrowed to is a choice as well.
   const chosenPolicy = violationsOf !== null && !activeIds.has(violationsOf) ? namedPolicies.get(violationsOf) : undefined;
-  const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  const policyChoices = useMemo(
+    () => (chosenPolicy ? [...activeRows, chosenPolicy] : activeRows)
+      .map((policy) => ({ id: policy.id, name: distinctName(policy) }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    // `distinctName` follows the names and the organizations; its words follow the language.
+    [activeRows, chosenPolicy, nameCounts, organizationNames, i18n.language],
+  );
+  const { isPartnerScope, defaultOwnerScope: usualOwnerScope } = useDefaultOwnerScope();
+  // A person of one organization can be limited to some of its sites, which is not known here.
+  const jwt = useJwtClaims();
+  const seesWholeOrganizations = jwt.status === "resolved" && (jwt.claims.scope === "partner" || jwt.claims.scope === "system");
   const { can, permissions } = usePermissions();
+  // Absent from an older API: then the server's answer decides.
+  const mayChangePartnerWide = useAuthStore((state) => state.user?.canManagePartnerWide) ?? true;
+  const defaultOwnerScope = mayChangePartnerWide ? usualOwnerScope : "organization";
+  // With one organization there is nothing to choose in the header.
+  const headerOrgId = currentOrgId ?? (organizations.length === 1 ? organizations[0]!.id : null);
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
   const [coverageSummary, setCoverageSummary] = useState<
     CoverageVendorSummary[]
@@ -308,10 +320,16 @@ export default function ComplianceDashboard({
     if (!violations.complete || violationsOf !== null) await violations.loadAll();
     goTo(violationsHeading.current);
   };
+  // The device numbers and the packages belong to the state that was read: a refresh reads them again.
+  const [readVersion, setReadVersion] = useState(0);
   const newestRefresh = useRef(0);
   const refresh = useCallback(async () => {
     const run = ++newestRefresh.current;
     setLoading(true);
+    if (run > 1) {
+      forgetRunningCoverage();
+      setReadVersion(run);
+    }
     // One that could not be shown is asked for again.
     setReadById((earlier) => new Map([...earlier].filter(([, policy]) => policy !== null)));
     reloadInactive();
@@ -347,8 +365,11 @@ export default function ComplianceDashboard({
     refresh();
   }, [refresh]);
   const canWrite = can("devices", "write");
-  const mayCreate = useRef(canWrite);
-  mayCreate.current = canWrite;
+  // Such a person creates policies for one organization, so one has to be chosen.
+  const createNeedsOrganization = canWrite && isPartnerScope && !mayChangePartnerWide && !currentOrgId && organizations.length > 1;
+  const canCreate = canWrite && !createNeedsOrganization;
+  const mayCreate = useRef(canCreate);
+  mayCreate.current = canCreate;
   // A restored session learns the permissions a moment later: the link waits for them.
   const permissionsKnown = permissions !== undefined;
   // Support prefill from prop or URL: ?prefill=1&name=...&vendor=...&mode=...
@@ -400,56 +421,24 @@ export default function ComplianceDashboard({
   const remember = (id: string, policy: Policy | null) =>
     setReadById((earlier) => new Map(earlier).set(id, policy));
 
-  const handleEdit = async (policy: Policy, key: string) => {
+  /** Opens a policy as it is stored now. While that cannot be read nothing opens: a save would write old rules back. */
+  const openPolicy = async (id: string, key: string) => {
     if (modalModeRef.current !== "closed") return;
     const press = ++newestPress.current;
     setOpeningKey(key);
-    let latest = policy;
-    let failure: string | null = null;
     try {
-      const res = await fetchWithAuth(`/software-policies/${policy.id}`);
-      if (res.ok) {
-        const data = await res.json();
-        latest = data.data ?? policy;
-      } else {
-        console.warn(
-          `[ComplianceDashboard] Failed to load policy ${policy.id}: ${res.status}`,
-        );
-        failure = i18n.t(
-          "policies:software.complianceDashboard.couldNotLoadLatestPolicyDetailsShowing",
-        );
+      const policy = await readPolicy(id);
+      // Of a violation, only the id was known: that the server shows no such policy is said there.
+      if (policy !== null || !namedPolicies.has(id)) remember(id, policy);
+      if (press !== newestPress.current) return;
+      if (policy !== null) {
+        setSelectedPolicy(policy);
+        setModalMode("edit");
+      } else if (namedPolicies.has(id)) {
+        showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
       }
     } catch (err) {
-      console.warn(
-        "[ComplianceDashboard] Error fetching policy for edit:",
-        err,
-      );
-      failure = i18n.t(
-        "policies:software.complianceDashboard.couldNotLoadPolicyDetailsShowingCached",
-      );
-    }
-    if (press !== newestPress.current) return;
-    setOpeningKey(null);
-    if (failure) showToast({ type: "error", message: failure });
-    else remember(policy.id, latest);
-    setSelectedPolicy(latest);
-    setModalMode("edit");
-  };
-  // A policy of a violation whose name no read reached: only its id is known,
-  // so nothing opens until the server has answered.
-  const handleOpenUnread = async (id: string, key: string) => {
-    if (modalModeRef.current !== "closed") return;
-    const press = ++newestPress.current;
-    setOpeningKey(key);
-    try {
-      const res = await fetchWithAuth(`/software-policies/${id}`);
-      const policy = res.status === 404 ? null : (await readBody<{ data?: Policy | null } | null>(res))?.data;
-      if (policy === undefined) throw new Error("software policy: malformed response");
-      remember(id, policy);
-      if (press !== newestPress.current || policy === null) return;
-      setSelectedPolicy(policy);
-      setModalMode("edit");
-    } catch (err) {
+      console.warn(`[ComplianceDashboard] Failed to load policy ${id}:`, err);
       // Null: the session ended, and the redirect to the login page takes over.
       if (loadErrorFromThrown(err) === null || press !== newestPress.current) return;
       showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
@@ -487,19 +476,42 @@ export default function ComplianceDashboard({
 
   // The refusal the open form shows at Auto-uninstall.
   const [autoUninstallError, setAutoUninstallError] = useState<string | null>(null);
-  const handleFormSubmit = async (values: PolicyFormValues) => {
+  // A save that waits for a yes: `latest` is what somebody else stored after the form opened.
+  const [changedMeanwhile, setChangedMeanwhile] = useState<{ values: PolicyFormValues; latest: Policy } | null>(null);
+  /** `seen`: the version of the policy that the person knows they replace. */
+  const handleFormSubmit = async (values: PolicyFormValues, seen: Policy | null = selectedPolicy) => {
     setSubmitting(true);
     setAutoUninstallError(null);
     const shown = newestPress.current;
     const isEdit = modalMode === "edit" && selectedPolicy;
-    const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
+    let stored: Policy | null = null;
+    if (isEdit && seen) {
+      try {
+        stored = await readPolicy(selectedPolicy.id);
+        if (stored === null) throw new Error("software policy: not found");
+      } catch (err) {
+        setSubmitting(false);
+        // Null: the session ended, and the redirect to the login page takes over.
+        if (loadErrorFromThrown(err) === null) return;
+        console.warn(`[ComplianceDashboard] Policy ${selectedPolicy.id} could not be read before the save:`, err);
+        showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.notSavedReadFailed") });
+        return;
+      }
+      if (versionOf(stored) !== versionOf(seen)) {
+        setSubmitting(false);
+        setChangedMeanwhile({ values, latest: stored });
+        return;
+      }
+    }
+    setChangedMeanwhile(null);
+    const storedOptions = stored?.remediationOptions ?? null;
     // An edit of an enforced policy with no grace period writes one only when
     // the person changed what the field showed (#14840). A new policy, and one
     // whose enforcement is turned on here, gets it explicitly.
     const graceStaysUnset =
       isEdit &&
       selectedPolicy.enforceMode &&
-      storedOptions?.gracePeriod == null &&
+      selectedPolicy.remediationOptions?.gracePeriod == null &&
       values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     const body = {
       name: values.name,
@@ -753,11 +765,33 @@ export default function ComplianceDashboard({
     setModalMode("closed");
     setSelectedPolicy(null);
     setAutoUninstallError(null);
+    setChangedMeanwhile(null);
+    setChosenScope(undefined);
   };
   const [formDirty, setFormDirty] = useState(false);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: closeModal });
   // What cannot be saved is shown, not offered for a change.
-  const formReadOnly = modalMode === "edit" && (!canWrite || Boolean(selectedPolicy?.managedByLinkId));
+  const partnerWideReadOnly = !mayChangePartnerWide && selectedPolicy?.orgId === null;
+  const formReadOnly =
+    modalMode === "edit" && (!canWrite || partnerWideReadOnly || Boolean(selectedPolicy?.managedByLinkId));
+  const showOwnerScope = modalMode === "create" && isPartnerScope && mayChangePartnerWide;
+  // The form says which owner is chosen for a new policy; without a choice it is the organization in the header.
+  const [chosenScope, setChosenScope] = useState<PolicyFormValues["ownerScope"]>();
+  const formOwner: PolicyOwner | null =
+    modalMode === "edit"
+      ? selectedPolicy?.orgId ? { orgId: selectedPolicy.orgId } : "partner"
+      : modalMode === "create"
+        ? showOwnerScope && (chosenScope ?? defaultOwnerScope) === "partner"
+          ? "partner"
+          : headerOrgId ? { orgId: headerOrgId } : "partner"
+        : null;
+  // A form that only shows a policy needs the names of the linked packages, and nothing when there are none.
+  const needsCatalog = !formReadOnly || Boolean(selectedPolicy?.rules?.software?.some((rule) => rule.catalogId));
+  const catalog = usePolicyCatalog(
+    needsCatalog ? formOwner : null,
+    isPartnerScope ? currentOrgId ?? organizations[0]?.id ?? null : null,
+    readVersion,
+  );
   const formTitle =
     modalMode === "create"
       ? i18n.t("policies:software.complianceDashboard.createSoftwarePolicy")
@@ -820,7 +854,7 @@ export default function ComplianceDashboard({
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           {i18n.t("common:actions.refresh")}
         </button>
-        {canWrite && (
+        {canCreate && (
         <button
           type="button"
           onClick={handleCreate}
@@ -831,6 +865,12 @@ export default function ComplianceDashboard({
         </button>
         )}
       </div>
+
+      {createNeedsOrganization && (
+        <p className="text-right text-sm text-muted-foreground" data-testid="software-policy-create-note">
+          {i18n.t("policies:software.complianceDashboard.createNeedsOrganization")}
+        </p>
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -1037,21 +1077,29 @@ export default function ComplianceDashboard({
             })}
           </p>
         )}
+        {!mayChangePartnerWide && (canWrite || can("devices", "execute")) && policies.some((policy) => policy.orgId === null) && (
+          <p className="border-b px-4 py-2 text-xs text-muted-foreground" data-testid="software-policy-partner-wide-note">
+            {i18n.t("policies:software.complianceDashboard.partnerWideReadOnlyHint")}
+          </p>
+        )}
         {!listUnknown && (
           <div className="p-4">
+            <PolicyCoverageVersionContext.Provider value={readVersion}>
             <SoftwarePolicyList
               policies={policies}
               loading={policyStatus !== "active" && inactive === null && inactivePolicies.loading}
               status={policyStatus}
               organizations={organizations}
               openingId={openingKey?.startsWith("table:") ? openingKey.slice("table:".length) : null}
-              onOpen={can("devices", "read") || canWrite ? (policy) => void handleEdit(policy, `table:${policy.id}`) : undefined}
+              onOpen={can("devices", "read") || canWrite ? (policy) => void openPolicy(policy.id, `table:${policy.id}`) : undefined}
               onSwitchOn={(policy) => void askToSwitchOn(policy)}
               readingToSwitchOn={readingToSwitchOn !== null}
               onCheck={(policy) => void handleCheckCompliance(policy)}
               onRemediate={setRemediatePolicy}
               onDeactivate={handleDelete}
+              mayChangePartnerWide={mayChangePartnerWide}
             />
+            </PolicyCoverageVersionContext.Provider>
           </div>
         )}
       </div>
@@ -1064,17 +1112,12 @@ export default function ComplianceDashboard({
         onRetryPolicies={namesMissing && inactivePolicies.error ? reloadInactive : undefined}
         notShown={(id) => readById.get(id) === null || (activeListed && inactive !== null && missing(inactive) === 0)}
         policy={violationsOf}
-        policyChoices={(chosenPolicy ? [...activeRows, chosenPolicy] : activeRows)
-          .map((policy) => ({ id: policy.id, name: distinctName(policy) }))
-          .sort((a, b) => a.name.localeCompare(b.name))}
+        policyChoices={policyChoices}
         onChoosePolicy={chooseViolationsOf}
         openingKey={openingKey}
         onOpenPolicy={
           can("devices", "read")
-            ? (id, key) => {
-                const policy = namedPolicies.get(id);
-                void (policy ? handleEdit(policy, key) : handleOpenUnread(id, key));
-              }
+            ? (id, key) => void openPolicy(id, key)
             : undefined
         }
       />
@@ -1103,7 +1146,9 @@ export default function ComplianceDashboard({
                 <p className="mb-4 rounded-md border bg-muted/20 p-3 text-sm" data-testid="software-policy-read-only">
                   {selectedPolicy?.managedByLinkId
                     ? i18n.t("policies:software.complianceDashboard.managedByConfigPolicyHint")
-                    : i18n.t("policies:software.complianceDashboard.readOnlyHint")}
+                    : canWrite
+                      ? i18n.t("policies:software.complianceDashboard.partnerWideReadOnlyHint")
+                      : i18n.t("policies:software.complianceDashboard.readOnlyHint")}
                 </p>
               )}
               <PolicyForm
@@ -1115,7 +1160,7 @@ export default function ComplianceDashboard({
                     ? `create-${prefillNonce}`
                     : (selectedPolicy?.id ?? "create")
                 }
-                onSubmit={handleFormSubmit}
+                onSubmit={(values) => handleFormSubmit(values)}
                 onCancel={requestClose}
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
@@ -1146,9 +1191,12 @@ export default function ComplianceDashboard({
                       )
                 }
                 loading={submitting}
-                showOwnerScope={
-                  modalMode === "create" && isPartnerScope
-                }
+                showOwnerScope={showOwnerScope}
+                onOwnerScopeChange={setChosenScope}
+                organizationName={organizationName(headerOrgId)}
+                ownerName={formOwner === "partner" ? (modalMode === "edit" ? null : undefined) : organizationName(formOwner?.orgId)}
+                // The server counts the devices that the person can see.
+                reachIsLeast={selectedPolicy?.orgId === null || !seesWholeOrganizations}
                 policyId={
                   modalMode === "edit" ? selectedPolicy?.id || undefined : undefined
                 }
@@ -1161,10 +1209,29 @@ export default function ComplianceDashboard({
                 catalogItems={catalog.items}
                 catalogTruncated={catalog.truncated}
                 catalogUnavailable={catalog.unavailable}
+                catalogLoading={catalog.loading}
               />
             </div>
       </Dialog>
       {discardDialog}
+      {changedMeanwhile && (
+        <ConfirmDialog
+          open
+          onClose={() => setChangedMeanwhile(null)}
+          onConfirm={() => void handleFormSubmit(changedMeanwhile.values, changedMeanwhile.latest)}
+          title={i18n.t("policies:software.complianceDashboard.changedMeanwhileTitle")}
+          message={i18n.t("policies:software.complianceDashboard.changedMeanwhile", {
+            name: softwarePolicyDisplayName(changedMeanwhile.latest.name),
+            interpolation: { escapeValue: false },
+          })}
+          variant="warning"
+          confirmLabel={i18n.t("policies:software.complianceDashboard.saveAnyway")}
+          cancelLabel={i18n.t("policies:software.complianceDashboard.keepEditing")}
+          isLoading={submitting}
+          confirmTestId="software-policy-save-anyway"
+          dialogTestId="software-policy-changed-dialog"
+        />
+      )}
 
       <RemediateConfirmDialog
         open={remediatePolicy !== null}

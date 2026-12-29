@@ -123,7 +123,7 @@ async function getOrgIdsForAuth(
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read
 // per-device metrics / capacity predictions for devices in other sites within
-// the same org. Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// the same org. Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,

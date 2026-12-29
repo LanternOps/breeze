@@ -80,6 +80,15 @@ export function softwareInstalledPreset(name: string, vendor: string | null | un
   };
 }
 
+/** The fields only the drawer's projections know; the Devices page cannot read a filter that has one. */
+const isProjectionField = (field: string) => field.startsWith('software.app.') || field.startsWith('softwareRemoval.');
+
+/** Whether the filter names a field that the Devices page does not have, at any depth. */
+export function hasProjectionField(filter: FilterConditionGroup | null): boolean {
+  return (filter?.conditions ?? []).some((node) =>
+    'conditions' in node ? hasProjectionField(node) : isProjectionField(node.field));
+}
+
 /** The versions of the application on the device, highest first. */
 export function softwareVersions(row: DeviceRow): string[] {
   const software = row.projections?.software as DeviceListSoftwareProjection | undefined;

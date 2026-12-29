@@ -253,7 +253,10 @@ describe("ComplianceDashboard — catalog fetch failure is not indistinguishable
   });
 
   it("tells the operator the catalog could not be loaded when the fetch throws", async () => {
-    mockCatalog(Promise.reject(new Error("offline")));
+    // The packages are read only when the form opens; until then nobody awaits this.
+    const offline = Promise.reject(new Error("offline"));
+    offline.catch(() => {});
+    mockCatalog(offline);
     await renderLoaded();
     fireEvent.click(screen.getByText("Create Policy"));
     expect(

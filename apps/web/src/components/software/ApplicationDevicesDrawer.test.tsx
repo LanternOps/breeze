@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
@@ -138,6 +138,21 @@ describe('ApplicationDevicesDrawer', () => {
       { field: 'software.installed', operator: 'equals', value: 'Chrome' },
       { field: 'software.vendor', operator: 'equals', value: 'Google LLC' },
     ]);
+  });
+
+  // Devices knows neither field, so the link would open a list that cannot be read.
+  it.each([
+    ['one version', { field: 'software.app.version', operator: 'equals', value: '1.0' }],
+    ['a removal', { field: 'softwareRemoval.status', operator: 'in', value: ['failed'] }],
+  ])('offers no Open in Devices while the list is narrowed to %s, and offers it again without', async (_name, condition) => {
+    const filters = encodeListFilter({ operator: 'AND', conditions: [condition] } as never);
+    window.history.replaceState(null, '', `/software#inventory&app=Chrome&devices.filters=${filters}`);
+    serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(screen.queryByTestId('software-app-devices-list-open-in-devices')).toBeNull();
+    act(() => { window.location.hash = '#inventory&app=Chrome'; });
+    expect(await screen.findByTestId('software-app-devices-list-open-in-devices')).toBeInTheDocument();
   });
 
   it('select all matching on the software filter hands the query, projection included, to the deploy wizard', async () => {

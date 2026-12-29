@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { softwareRemovalTitleKey, type SoftwareRemovalSummary, type SoftwareRemovalTitleSummary } from '@breeze/shared';
+import { softwareRemovalTitleKey, type FilterConditionGroup, type SoftwareRemovalSummary, type SoftwareRemovalTitleSummary } from '@breeze/shared';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -19,6 +19,7 @@ import {
   SOFTWARE_APP_DEVICES_HASH_PREFIX,
   SOFTWARE_APP_DEVICES_LIST_ID,
   softwareAppDevicesPageActions,
+  hasProjectionField,
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
@@ -139,7 +140,14 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     [softwareName, vendor],
   );
   const preset = useMemo(
-    () => softwareInstalledPreset(softwareName, vendor, siteId),
+    () => {
+      const installed = softwareInstalledPreset(softwareName, vendor, siteId);
+      return {
+        ...installed,
+        // The catalog has no exact match for a version of this publisher's application, nor for a removal.
+        openInDevicesFilter: (own: FilterConditionGroup | null) => (hasProjectionField(own) ? null : installed.openInDevicesFilter),
+      };
+    },
     [softwareName, vendor, siteId],
   );
   const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], []);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDetailDto } from '@breeze/shared';
@@ -22,16 +22,21 @@ const CODE_MESSAGES: Record<string, string> = {
   not_manual: 'run.notManual',
   flow_not_found: 'errors.notFound',
   MFA_REQUIRED: 'errors:MFA_REQUIRED',
+  flow_monthly_cap_reached: 'usage.refused.flow_monthly_cap_reached',
+  owner_monthly_cap_reached: 'usage.refused.owner_monthly_cap_reached',
 };
 
 export function FlowRunDialog({
   open,
   flow,
   onClose,
+  onBusyChange,
 }: {
   open: boolean;
   flow: FlowDetailDto;
   onClose: () => void;
+  /** Told when the start is sent and when it is answered: until then the dialog stays. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
   const organizations = useOrgStore((s) => s.organizations) ?? [];
@@ -48,6 +53,8 @@ export function FlowRunDialog({
   const [notEnabled, setNotEnabled] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const sending = useRef(false); // two clicks can come before `submitting` is drawn
+  const ownOrg = partnerWide ? undefined : organizations.find((o) => o.id === flow.orgId)?.name;
 
   const orgOptions = organizations
     .filter((o) => SELECTABLE_ORG_STATUSES.has(o.status))
@@ -57,7 +64,7 @@ export function FlowRunDialog({
   const orgId = orgOptions.some((o) => o.id === chosenOrgId) ? chosenOrgId : '';
 
   const submit = async () => {
-    if (submitting) return;
+    if (sending.current) return;
     const nextErrors: Record<string, string> = {};
     const payload: Record<string, unknown> = {};
     if (partnerWide && !orgId) nextErrors.org = t('run.orgRequired');
@@ -91,7 +98,9 @@ export function FlowRunDialog({
     setCodeError(null);
     if (Object.keys(nextErrors).length > 0) return;
 
+    sending.current = true;
     setSubmitting(true);
+    onBusyChange?.(true);
     try {
       const { runId } = await startFlowRun(flow.id, { ...(partnerWide ? { orgId } : {}), inputs: payload });
       onClose();
@@ -107,7 +116,7 @@ export function FlowRunDialog({
         };
         // MFA_REQUIRED rides `code`; its `error` is prose ("MFA required").
         const code = err.code === 'MFA_REQUIRED' ? 'MFA_REQUIRED' : (body.error ?? err.code);
-        if (err.status === 429 || code === 'flow_queue_full') setQueueFull(true);
+        if (code === 'flow_queue_full' || (err.status === 429 && !(code && CODE_MESSAGES[code]))) setQueueFull(true);
         else if (code === 'permission_missing') {
           const list = (body.permissions ?? body.missing ?? []).map((m) => (typeof m === 'string' ? m : m.permission ?? ''));
           setPermissionMissing(list.filter(Boolean).join(', '));
@@ -119,16 +128,24 @@ export function FlowRunDialog({
         showToast({ type: 'error', message: t('errors.runFailed') });
       }
     } finally {
+      sending.current = false;
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
+  // The answer to a start under way has to land here: a refusal is only said in this dialog.
+  const close = () => { if (!submitting) onClose(); };
   const setValue = (name: string, v: string | boolean) => setValues((prev) => ({ ...prev, [name]: v }));
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('run.title')} maxWidth="md" className="p-6">
+    <Dialog open={open} onClose={close} title={t('run.title')} maxWidth="md" className="p-6">
       <div className="space-y-4" data-testid="flow-run-dialog">
-        <h2 className="text-lg font-semibold">{t('run.title')}</h2>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">{t('run.title')}</h2>
+          <p className="break-words text-sm text-muted-foreground" data-testid="flow-run-name">{flow.name}</p>
+          {ownOrg && <p className="break-words text-sm text-muted-foreground" data-testid="flow-run-own-org"><span className="font-medium">{t('run.org')}</span> {ownOrg}</p>}
+        </div>
 
         {partnerWide && (
           <div className="space-y-1">
@@ -211,7 +228,7 @@ export function FlowRunDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" className="rounded border px-3 py-1.5 text-sm" data-testid="flow-run-cancel" onClick={onClose}>
+          <button type="button" className="rounded border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="flow-run-cancel" disabled={submitting} onClick={close}>
             {t('actions.cancel')}
           </button>
           <button

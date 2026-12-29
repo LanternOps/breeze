@@ -33,12 +33,14 @@ export type SoftwarePolicyListProps = {
   onCheck: (policy: SoftwarePolicy) => void;
   onRemediate: (policy: SoftwarePolicy) => void;
   onDeactivate: (policy: SoftwarePolicy) => void;
+  /** False for a person whose changes to policies of all organizations the server refuses. */
+  mayChangePartnerWide: boolean;
 };
 
 /** Every software policy of the chosen status: searched, filtered and sorted in the browser. */
 export default function SoftwarePolicyList({
   policies, loading, status, organizations, openingId, onOpen,
-  onSwitchOn, readingToSwitchOn, onCheck, onRemediate, onDeactivate,
+  onSwitchOn, readingToSwitchOn, onCheck, onRemediate, onDeactivate, mayChangePartnerWide,
 }: SoftwarePolicyListProps) {
   const { t, i18n: { language } } = useTranslation(["policies", "common"]);
   const orgNames = useMemo(() => new Map(organizations.map((org) => [org.id.toLowerCase(), org.name])), [organizations]);
@@ -89,7 +91,7 @@ export default function SoftwarePolicyList({
       ) : (
         <span className="font-medium">{nameOf(policy)}</span>
       )}
-      {policy.isActive && <SoftwarePolicyCoverageBadge policyId={policy.id} />}
+      {policy.isActive && <SoftwarePolicyCoverageBadge policyId={policy.id} inList />}
       {policy.isActive && policy.enforceMode && policy.remediationOptions?.autoInstall && (
         <span
           data-testid="policy-autoinstall-badge"
@@ -164,19 +166,21 @@ export default function SoftwarePolicyList({
     id, label, permission, visibleFor, appliesTo: () => true, surfaces: ["row"], run: on(run), ...more,
   });
   // The permissions of the routes. A policy that a configuration policy makes
-  // is changed there; the server refuses all but a check here.
+  // is changed there; the server refuses all but a check here. A policy of all
+  // organizations can only be remediated without access to each of them.
+  const mayChange = (p: SoftwarePolicy) => mayChangePartnerWide || p.orgId !== null;
   const actions = [
     action("switch-on", t("policies:software.complianceDashboard.switchOn"), "devices:write",
-      (p) => !p.isActive && !p.managedByLinkId, onSwitchOn,
+      (p) => !p.isActive && !p.managedByLinkId && mayChange(p), onSwitchOn,
       { primary: true, blockedReason: readingToSwitchOn ? t("policies:software.complianceDashboard.readingPolicy") : undefined }),
     // `mode` is compared to the stored value, never to a translated word: an
     // audit policy reports and changes nothing.
     action("remediate", t("policies:software.complianceDashboard.remediate"), "devices:execute",
       (p) => p.isActive && p.mode !== "audit" && !p.managedByLinkId, onRemediate, { primary: true }),
-    action("check", t("policies:software.complianceDashboard.checkCompliance"), "devices:execute", (p) => p.isActive, onCheck),
-    action("edit", t("common:actions.edit"), "devices:write", (p) => !p.managedByLinkId, (p) => onOpen?.(p)),
+    action("check", t("policies:software.complianceDashboard.checkCompliance"), "devices:execute", (p) => p.isActive && mayChange(p), onCheck),
+    action("edit", t("common:actions.edit"), "devices:write", (p) => !p.managedByLinkId && mayChange(p), (p) => onOpen?.(p)),
     action("deactivate", t("policies:software.complianceDashboard.deactivate"), "devices:write",
-      (p) => p.isActive && !p.managedByLinkId, onDeactivate, { confirm: "destructive" }),
+      (p) => p.isActive && !p.managedByLinkId && mayChange(p), onDeactivate, { confirm: "destructive" }),
   ];
 
   return (

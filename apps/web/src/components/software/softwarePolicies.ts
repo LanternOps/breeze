@@ -41,6 +41,8 @@ export type SoftwarePolicy = {
   } | null;
   createdAt?: string;
   updatedAt?: string;
+  /** Goes up with each save. */
+  approvalGeneration?: number;
 };
 
 export type SoftwarePolicyRows = { rows: SoftwarePolicy[]; total: number };
