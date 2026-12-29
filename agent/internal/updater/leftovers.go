@@ -3,6 +3,7 @@ package updater
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -11,6 +12,11 @@ const (
 	downloadTempPattern = "breeze-agent-dev-*"
 	pkgTempPattern      = "breeze-agent-*.pkg"
 )
+
+// leftoverName matches only what os.CreateTemp makes of the two patterns: it
+// puts digits in place of the star. A package that somebody downloaded from a
+// release, such as breeze-agent-darwin-arm64.pkg, is not ours to remove.
+var leftoverName = regexp.MustCompile(`^breeze-agent-(dev-[0-9]+|[0-9]+\.pkg)$`)
 
 // leftoverMinAge keeps the sweep away from a download that is still in use: on
 // macOS `installer` may still be reading its .pkg while the agent it has just
@@ -43,10 +49,13 @@ func sweepLeftoversIn(dir string, now time.Time) {
 			return
 		}
 		for _, path := range paths {
-			// Lstat: the temp folder is writable for everyone, so only a plain
-			// file is taken, never a link or a folder with such a name.
+			if !leftoverName.MatchString(filepath.Base(path)) {
+				continue
+			}
+			// Lstat: the temp folder can be shared, so only a plain file of the
+			// agent's own user is taken, never a link or a folder with such a name.
 			info, err := os.Lstat(path)
-			if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < leftoverMinAge {
+			if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < leftoverMinAge || !ownFile(path, info) {
 				continue
 			}
 			if err := os.Remove(path); err != nil {

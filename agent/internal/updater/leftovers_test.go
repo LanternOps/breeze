@@ -32,8 +32,11 @@ func TestSweepLeftoversRemovesOnlyOldDownloads(t *testing.T) {
 		write("breeze-agent-789.pkg", time.Minute),
 		write("breeze-agent-notes.txt", 48*time.Hour),
 		write("somebody-elses.pkg", 48*time.Hour),
+		// The package people download from a release.
+		write("breeze-agent-darwin-arm64.pkg", 48*time.Hour),
+		write("breeze-agent-dev-build", 48*time.Hour),
 	}
-	folder := filepath.Join(dir, "breeze-agent-dev-folder")
+	folder := filepath.Join(dir, "breeze-agent-dev-111")
 	if err := os.Mkdir(folder, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +48,7 @@ func TestSweepLeftoversRemovesOnlyOldDownloads(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		// Its age does not protect it on the second pass below.
 		target := write("target", 48*time.Hour)
-		link := filepath.Join(dir, "breeze-agent-dev-link")
+		link := filepath.Join(dir, "breeze-agent-dev-222")
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
