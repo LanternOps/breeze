@@ -125,6 +125,7 @@ export function FieldSelector({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label={t('filters.searchFields')}
                 placeholder={t('filters.searchFields')}
                 className="h-8 w-full rounded-md border bg-background pl-8 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />

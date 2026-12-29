@@ -524,6 +524,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                 if (e.key === 'Enter') void searchProducts();
               }}
               className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
+              aria-label={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')}
               placeholder={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')}
               data-testid="td-synnex-search-query"
             />

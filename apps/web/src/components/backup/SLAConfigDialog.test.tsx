@@ -207,3 +207,17 @@ describe('SLAConfigDialog API contract', () => {
     unmount();
   });
 });
+
+describe('SLAConfigDialog accessible names (#12858)', () => {
+  it('names the close button and exposes both toggles as switches with their state', () => {
+    fetchMock.mockResolvedValue(ok({ data: [] }));
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    const toggles = screen.getAllByRole('switch');
+    expect(toggles.map((toggle) => toggle.getAttribute('aria-labelledby') && document.getElementById(toggle.getAttribute('aria-labelledby')!)?.textContent))
+      .toEqual(['Alert on breach', 'Active']);
+    const before = toggles[0]!.getAttribute('aria-checked');
+    fireEvent.click(toggles[0]!);
+    expect(toggles[0]!.getAttribute('aria-checked')).toBe(before === 'true' ? 'false' : 'true');
+  });
+});

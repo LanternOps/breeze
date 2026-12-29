@@ -578,6 +578,7 @@ function TdSynnexSftpPanel() {
                 if (e.key === 'Enter') void loadProducts(query);
               }}
               className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
+              aria-label={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')}
               placeholder={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')}
               data-testid="td-synnex-sftp-search"
             />

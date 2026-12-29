@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '../../lib/i18n';
@@ -201,6 +201,7 @@ export default function NotificationChannelForm({
   lead,
   onDirtyChange
 }: NotificationChannelFormProps) {
+  const fieldId = useId();
   const { t } = useTranslation('alerts');
   const notificationChannelSchema = useMemo(() => createNotificationChannelSchema(t), [t]);
   const {
@@ -385,6 +386,7 @@ export default function NotificationChannelForm({
             {emailFields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
+                  aria-label={t('notificationChannelForm.recipientNumber', { number: index + 1 })}
                   placeholder={t('notificationChannelForm.emailExampleCom')}
                   className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`emailRecipients.${index}.value`)}
@@ -392,6 +394,7 @@ export default function NotificationChannelForm({
                 {emailFields.length > 1 && (
                   <button
                     type="button"
+                    aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.recipientNumber', { number: index + 1 })}`}
                     onClick={() => removeEmail(index)}
                     className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
                   >
@@ -667,17 +670,20 @@ export default function NotificationChannelForm({
                   {headerFields.map((field, index) => (
                     <div key={field.id} className="flex items-center gap-2">
                       <input
+                        aria-label={`${t('notificationChannelForm.headerKey')} ${index + 1}`}
                         placeholder={t('notificationChannelForm.headerKey')}
                         className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`webhookHeaders.${index}.key`)}
                       />
                       <input
+                        aria-label={`${t('notificationChannelForm.headerValue')} ${index + 1}`}
                         placeholder={t('notificationChannelForm.headerValue')}
                         className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`webhookHeaders.${index}.value`)}
                       />
                       <button
                         type="button"
+                        aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.headerKey')} ${index + 1}`}
                         onClick={() => removeHeader(index)}
                         className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                       >
@@ -693,8 +699,9 @@ export default function NotificationChannelForm({
 
             {/* Authentication */}
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('notificationChannelForm.authentication')}</label>
+              <label htmlFor={`${fieldId}-authentication`} className="text-sm font-medium">{t('notificationChannelForm.authentication')}</label>
               <select
+                id={`${fieldId}-authentication`}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('webhookAuthType')}
               >
@@ -773,6 +780,7 @@ export default function NotificationChannelForm({
             {smsFields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
+                  aria-label={t('notificationChannelForm.phoneNumber', { number: index + 1 })}
                   placeholder="+1234567890"
                   className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`smsPhoneNumbers.${index}.value`)}
@@ -780,6 +788,7 @@ export default function NotificationChannelForm({
                 {smsFields.length > 1 && (
                   <button
                     type="button"
+                    aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.phoneNumber', { number: index + 1 })}`}
                     onClick={() => removeSms(index)}
                     className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
                   >

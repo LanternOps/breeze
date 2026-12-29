@@ -148,6 +148,7 @@ export default function DiscoveryProfileList({
         type="button"
         onClick={() => onViewJobs?.(profile.id)}
         className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+        aria-label={`${t('discoveryProfileList.actions.viewJobs')}: ${profile.name}`}
         title={t('discoveryProfileList.actions.viewJobs')}
       >
         <List className="h-4 w-4" />
@@ -171,6 +172,7 @@ export default function DiscoveryProfileList({
         type="button"
         onClick={() => onEdit(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+        aria-label={`${t('discoveryProfileList.actions.editProfile')}: ${profile.name}`}
         title={t('discoveryProfileList.actions.editProfile')}
       >
         <Pencil className="h-4 w-4" />
@@ -179,6 +181,7 @@ export default function DiscoveryProfileList({
         type="button"
         onClick={() => onDelete(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
+        aria-label={`${t('discoveryProfileList.actions.deleteProfile')}: ${profile.name}`}
         title={t('discoveryProfileList.actions.deleteProfile')}
       >
         <Trash2 className="h-4 w-4" />

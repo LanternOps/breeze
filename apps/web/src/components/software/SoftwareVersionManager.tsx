@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -272,6 +272,7 @@ export default function SoftwareVersionManager({
   packageManagers = [],
   onBusyChange,
 }: SoftwareVersionManagerProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1110,10 +1111,11 @@ export default function SoftwareVersionManager({
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-version`} className="text-xs font-semibold uppercase text-muted-foreground">
                 {i18n.t("policies:software.softwareVersionManager.version")}
               </label>
               <input
+                id={`${fieldId}-version`}
                 ref={versionInputRef}
                 type="text"
                 value={formState.version}
@@ -1138,12 +1140,13 @@ export default function SoftwareVersionManager({
               )}
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-architecture`} className="text-xs font-semibold uppercase text-muted-foreground">
                 {i18n.t(
                   "policies:software.softwareVersionManager.architecture",
                 )}
               </label>
               <select
+                id={`${fieldId}-architecture`}
                 value={formState.architecture}
                 onChange={(event) =>
                   setFormState((prev) => ({
@@ -1255,10 +1258,10 @@ export default function SoftwareVersionManager({
           </div>
 
           <div className="mt-4">
-            <label className="text-xs font-semibold uppercase text-muted-foreground">
+            <span id={`${fieldId}-supportedOS`} className="text-xs font-semibold uppercase text-muted-foreground">
               {i18n.t("policies:software.softwareVersionManager.supportedOS")}
-            </label>
-            <div className="mt-2 flex items-center gap-4">
+            </span>
+            <div role="group" aria-labelledby={`${fieldId}-supportedOS`} className="mt-2 flex items-center gap-4">
               {[
                 i18n.t("policies:software.softwareVersionManager.windows"),
                 i18n.t("policies:software.softwareVersionManager.macOS"),
@@ -1522,12 +1525,13 @@ export default function SoftwareVersionManager({
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                  <label htmlFor={`${fieldId}-releaseNotes`} className="text-xs font-semibold uppercase text-muted-foreground">
                     {i18n.t(
                       "policies:software.softwareVersionManager.releaseNotes",
                     )}
                   </label>
                   <textarea
+                    id={`${fieldId}-releaseNotes`}
                     value={formState.notes}
                     onChange={(event) =>
                       setFormState((prev) => ({

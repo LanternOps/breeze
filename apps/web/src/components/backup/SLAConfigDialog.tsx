@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -41,6 +41,7 @@ const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((
 
 export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProps) {
   const { t } = useTranslation('backup');
+  const fieldId = useId();
   const isEdit = !!config;
 
   const [name, setName] = useState(config?.name ?? '');
@@ -173,7 +174,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
           <h3 className="text-lg font-semibold text-foreground">
             {isEdit ? 'Edit SLA Configuration' : 'Add SLA Configuration'}
           </h3>
-          <button type="button" onClick={() => onClose()} className="rounded-md p-1 hover:bg-muted">
+          <button type="button" aria-label={t('common:actions.close')} onClick={() => onClose()} className="rounded-md p-1 hover:bg-muted">
             <X className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
@@ -320,11 +321,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
           {/* Toggles */}
           <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
             <div>
-              <p className="text-sm font-medium">{t('sLAConfigDialog.alertOnBreach')}</p>
+              <p id={`${fieldId}-alertOnBreach`} className="text-sm font-medium">{t('sLAConfigDialog.alertOnBreach')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.sendAlertWhenSlaIsBreached')}</p>
             </div>
             <button
               type="button"
+              role="switch"
+              aria-checked={alertOnBreach}
+              aria-labelledby={`${fieldId}-alertOnBreach`}
               onClick={() => setAlertOnBreach(!alertOnBreach)}
               className={cn(
                 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -337,11 +341,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
 
           <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
             <div>
-              <p className="text-sm font-medium">{t('sLAConfigDialog.active')}</p>
+              <p id={`${fieldId}-active`} className="text-sm font-medium">{t('sLAConfigDialog.active')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.enableSlaMonitoring')}</p>
             </div>
             <button
               type="button"
+              role="switch"
+              aria-checked={active}
+              aria-labelledby={`${fieldId}-active`}
               onClick={() => setActive(!active)}
               className={cn(
                 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',

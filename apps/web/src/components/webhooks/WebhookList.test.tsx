@@ -40,3 +40,8 @@ describe('WebhookList delivery stats (#9656)', () => {
     expect(screen.getByText(/2026/)).toBeInTheDocument();
   });
 });
+
+it('names the search box (#12858)', () => {
+  render(<WebhookList webhooks={[]} />);
+  expect(screen.getByRole('searchbox').getAttribute('aria-label')).toBeTruthy();
+});

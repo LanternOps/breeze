@@ -157,6 +157,7 @@ export default function WebhookList({
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <input
             type="search"
+            aria-label={t('longTail.webhooks.WebhookList.searchPlaceholder')}
             placeholder={t('longTail.webhooks.WebhookList.searchPlaceholder')}
             value={query}
             onChange={event => setQuery(event.target.value)}

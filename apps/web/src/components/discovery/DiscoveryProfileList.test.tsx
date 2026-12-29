@@ -51,3 +51,13 @@ describe('DiscoveryProfileList', () => {
   });
 });
 import '@/lib/i18n';
+
+describe('DiscoveryProfileList accessible names (#12858)', () => {
+  it('names the icon buttons of a row with their action and the profile', () => {
+    render(<DiscoveryProfileList profiles={profiles} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    const { name } = profiles[0]!;
+    for (const action of ['View jobs', 'Edit profile', 'Delete profile']) {
+      expect(desktop().getByRole('button', { name: `${action}: ${name}` })).toBeTruthy();
+    }
+  });
+});

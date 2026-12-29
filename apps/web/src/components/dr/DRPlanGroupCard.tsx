@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -103,6 +103,7 @@ export default function DRPlanGroupCard({
   onRemove,
   onCanSubmitChange,
 }: DRPlanGroupCardProps) {
+  const fieldId = useId();
   const { t } = useTranslation('backup');
   // These two step types belong to hidden features in the feature maturity registry.
   const { available: vmRestoreAvailable } = useFeatureAvailable('backup_vm_restore_new');
@@ -207,8 +208,9 @@ export default function DRPlanGroupCard({
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,280px)_160px_200px_minmax(0,1fr)]">
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
+            <label htmlFor={`${fieldId}-groupName`} className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
             <input
+              id={`${fieldId}-groupName`}
               value={group.name}
               onChange={(event) => {
                 const name = event.target.value;
@@ -248,10 +250,11 @@ export default function DRPlanGroupCard({
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.estimatedDuration')}</label>
+          <label htmlFor={`${fieldId}-estimatedDuration`} className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.estimatedDuration')}</label>
           <div className="relative">
             <Clock3 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
+              id={`${fieldId}-estimatedDuration`}
               type="number"
               min={0}
               value={group.estimatedDurationMinutes}
@@ -265,8 +268,9 @@ export default function DRPlanGroupCard({
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.dependency')}</label>
+          <label htmlFor={`${fieldId}-dependency`} className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.dependency')}</label>
           <select
+            id={`${fieldId}-dependency`}
             value={group.dependsOnGroupKey ?? ''}
             onChange={(event) => {
               const dependsOnGroupKey = event.target.value || null;
