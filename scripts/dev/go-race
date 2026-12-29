@@ -37,7 +37,7 @@ def main():
         if not os.path.exists(binary):
             print(f"no test files in {package}", file=sys.stderr)
             return 1
-        directory = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", package], cwd=AGENT, text=True).strip()
+        directory = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", package], cwd=AGENT, env=env, text=True).strip()
         listed = subprocess.run([binary, f"-test.list={pattern}"], cwd=directory, text=True, stdout=subprocess.PIPE)
         if listed.returncode:
             print(listed.stdout, file=sys.stderr)
@@ -62,7 +62,7 @@ def main():
         done = shard & set(re.findall(r"^.*\x16--- (?:PASS|FAIL|SKIP): (\S+)", result.stdout, re.M))
         finished += len(done)
         if result.returncode or done != shard:
-            print(result.stdout.replace("\x16", ""))
+            print(re.sub(r"[\x0e\x0f\x16]", "", result.stdout))
     failed = [name for result in results for name in re.findall(r"^.*\x16--- FAIL: (\S+)", result.stdout, re.M)]
     ok = finished == len(names) and not any(result.returncode for result in results)
     print(f"{'ok' if ok else 'FAIL'} {package}: {finished} of {len(names)} tests finished"
