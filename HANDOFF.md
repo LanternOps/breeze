@@ -40,7 +40,7 @@ No place was found where the old start value of 0 was asked for on purpose. The 
 
 ## Checks
 
-**Suites**
+**Suites (round 1)**
 
 - `npx vitest run src/components/shared/filter src/components/filters src/components/devices` plus the new deployment and script tests: 443 files, 7,428 tests passed.
 - Page suites (`onedrive security patches software automations flows scripts monitoring alerts reports`, `src/hooks`, `lib/filterConditionCompleteness`): 611 files, 8,755 tests passed. Run before the last layout-only change to the editor (its position below `sm`).
@@ -73,9 +73,32 @@ None.
 
 ## Decisions for the owner
 
-1. A new **text** condition still opens with the focus on the operator, not on the text box. A number now goes straight to its box. Should text do the same?
-2. Emptying a number (or a text) in Advanced loads the list without that condition until a new value is typed. Keep this, or hold the list as it was?
+Both answered in round 2: a new text condition also gets its box focused (done); emptying a value in Advanced stays as it is.
+
+## Round 2
+
+**What changed**
+
+- **Enter applies.** Enter in the number or text box of a condition's editor does what Apply does when the condition is complete. When it is not complete, or the page refuses it, nothing happens and the editor stays open. After it, the focus is on the chip, as after Apply. Escape is unchanged.
+- **Not** in list, pick, date, duration or `software.version` inputs, and not while a text is being composed.
+- **No form around the filter is submitted** by Enter in a value input: in the editor, in Advanced and in the rule builder of the group form, script dialog and deployment wizard. The group form has the test. Before, Enter in the value box saved the group.
+- **A new text condition has the focus in its box.** Pick lists, dates and yes/no are unchanged.
+
+**How:** `filters/enterKey.ts` (new) decides; `ValueInput` marks its single number and text box with `data-single-value`, so page editors built on it behave the same. Used in `ActiveChips.tsx`, `AdvancedFilter.tsx` and `FilterBuilder.tsx`.
+
+**Checks**
+
+- Red first: 12 of the new tests failed before the change (`shared/filter/enterApplies.test.tsx`, `DeviceGroupFormDialog.incompleteCondition.test.tsx`).
+- `src/components/{shared/filter,filters,devices,software,scripts}`: 583 files, 9,623 tests passed.
+- `src/components/{onedrive,security,patches,automations,flows,monitoring,alerts,reports,tickets,backup,fleet}`, `src/hooks`, `lib/filterConditionCompleteness`: 611 files, 10,317 tests passed.
+- `pnpm pre-pr`: 60 passed, 0 failed, 0 skipped.
+- Browser, Chromium, mocked answers, Devices at 1280 and 390 px and OneDrive at 1280 px: Enter while empty sent 0 requests; 14, 0 and a text with Enter sent exactly one each.
+- `main` had not moved, so there was nothing to merge. One push.
+
+**Not verified:** a real input method (only simulated key events), Safari and Firefox. No reviewer subagent ran on this round. The script dialog and deployment wizard share the tested rule builder but have no Enter test of their own.
+
+**Seen, not changed:** Enter in the bar's own search box and in the "Add filter" field search does not go through this change, so inside a form it could still submit it.
 
 ## Release note
 
-Filters: choosing a number field, such as disk usage or CPU cores, now opens an empty box and waits for your number instead of filtering on 0 and emptying the list.
+Filters: choosing a number field, such as disk usage or CPU cores, now opens an empty box and waits for your number instead of filtering on 0 and emptying the list. For numbers and texts you can type at once and press Enter to apply.
