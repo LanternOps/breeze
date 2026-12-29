@@ -36,7 +36,8 @@ describe('executionRefusedFieldsUsed', () => {
     const withoutComments = block![1]!.replace(/\/\/.*$/gm, '');
     const apiFields = [...withoutComments.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
     expect(apiFields.length).toBeGreaterThan(5);
-    // The facts come from the shared definitions on both sides, so the API's source does not quote them.
+    // The facts are added as one shared list (`DEVICE_FACT_KEYS`), never quoted, so this source says nothing
+    // about them: the API's own test of its execution targets covers its side.
     expect([...EXECUTION_REFUSED_FIELDS].sort()).toEqual([...new Set([...apiFields, ...DEVICE_FACT_KEYS])].sort());
   });
 });
