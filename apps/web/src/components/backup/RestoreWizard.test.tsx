@@ -1059,6 +1059,78 @@ describe('RestoreWizard', () => {
     expect(screen.queryByTestId('restore-result-restricted-descriptors')).toBeNull();
   });
 
+  describe('restore to another device (#13905)', () => {
+    let posts: Record<string, unknown>[];
+    beforeEach(() => {
+      posts = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') return makeJsonResponse({ data: [
+          { id: 'snap-1', deviceId: 'old', deviceName: 'OLD-PC', deviceOsType: 'windows', label: 'Old' },
+          { id: 'snap-2', deviceId: 'mac', deviceName: 'MAC', deviceOsType: 'macos', label: 'Mac' },
+        ] });
+        if (url.startsWith('/devices/options?')) {
+          return makeJsonResponse({
+            data: [{ id: 'new', hostname: 'new-pc', displayName: 'NEW-PC', osType: 'windows', status: 'online' }],
+            page: { hasMore: false, total: 1, nextCursor: null },
+          });
+        }
+        if (url === '/backup/restore' && init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          return makeJsonResponse({ id: 'job', snapshotId: 'snap-1', deviceId: 'new', status: 'pending' });
+        }
+        return makeJsonResponse({ data: [] });
+      });
+    });
+    const step = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    async function openDestination(source = 'old') {
+      render(<RestoreWizard orgId="org-1" />);
+      fireEvent.change(await screen.findByTestId('restore-device-select'), { target: { value: source } });
+      step(/^Destination$|Destination/i);
+    }
+
+    it('offers online devices of the organization with the same system, and restores to the chosen one', async () => {
+      await openDestination();
+      expect(screen.getByTestId('restore-target-source')).toBeChecked();
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options'))).toBe(false);
+
+      fireEvent.click(screen.getByTestId('restore-target-other'));
+      fireEvent.click(await screen.findByRole('radio', { name: /NEW-PC/ }));
+      const asked = new URLSearchParams(String(fetchMock.mock.calls.find(([url]) => String(url).startsWith('/devices/options'))![0]).split('?')[1]);
+      expect(Object.fromEntries(asked)).toMatchObject({ orgId: 'org-1', osType: 'windows', status: 'online' });
+
+      step(/Review/i);
+      expect(screen.getByTestId('restore-review-device')).toHaveTextContent('OLD-PC');
+      expect(screen.getByTestId('restore-review-target')).toHaveTextContent('NEW-PC');
+      step(/Start restore/i);
+      expect(await screen.findByTestId('restore-success-banner')).toHaveTextContent('Restore queued on NEW-PC.');
+      expect(posts).toEqual([expect.objectContaining({ snapshotId: 'snap-1', deviceId: 'new' })]);
+      expect(posts[0]).not.toHaveProperty('targetPath');
+    });
+
+    it('does not start without a chosen device', async () => {
+      await openDestination();
+      fireEvent.click(screen.getByTestId('restore-target-other'));
+      step(/Review/i);
+      expect(screen.getByTestId('restore-review-target')).toHaveTextContent('No device chosen');
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+    });
+
+    it('sends no device for the backed-up one, and forgets the choice with another backup', async () => {
+      await openDestination();
+      fireEvent.click(screen.getByTestId('restore-target-other'));
+      fireEvent.click(await screen.findByRole('radio', { name: /NEW-PC/ }));
+      step(/Select snapshot/i);
+      fireEvent.change(screen.getByTestId('restore-device-select'), { target: { value: 'mac' } });
+      step(/Review/i);
+      expect(screen.queryByTestId('restore-review-target')).toBeNull();
+      step(/Start restore/i);
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toMatchObject({ snapshotId: 'snap-2' });
+      expect(posts[0]).not.toHaveProperty('deviceId');
+    });
+  });
+
   it('blocks the restore until an alternate destination path is typed (#6349)', async () => {
     // The wizard shipped with the demo path '/restore/nyc-db-14' pre-filled.
     // It was unreachable so nobody saw it; mounted, that is a restore pointed

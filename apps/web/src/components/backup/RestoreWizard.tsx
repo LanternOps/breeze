@@ -33,6 +33,8 @@ import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
+import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
@@ -217,6 +219,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   // its original. The operator confirms that explicitly; the confirmation is
   // dropped whenever the path changes, so it never carries to another path.
   const [overwriteOriginals, setOverwriteOriginals] = useState(false);
+  // #13905: a device other than the backed-up one. Tied to the source it was
+  // chosen for, so it never carries over to a backup of another device.
+  const [otherTarget, setOtherTarget] = useState<{ sourceKey: string | null; id: string; name: string } | null>(null);
+  const [targetSearch, setTargetSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [restoreError, setRestoreError] = useState<string>();
@@ -348,7 +354,19 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
-  // The wizard restores to the snapshot's own device: its OS decides, as on the server (#12747).
+  const target = otherTarget && otherTarget.sourceKey === deviceKey ? otherTarget : null;
+  const targetMissing = target !== null && !target.id;
+  const targetName = target ? target.name || null : selectedSnapshot?.deviceName ?? null;
+  // The server restores only to an online device of the same organization.
+  const targetOptions = useDeviceOptions({
+    search: targetSearch,
+    orgId,
+    osType: selectedSnapshot?.deviceOsType ?? undefined,
+    status: 'online',
+    includeIds: target?.id ? [target.id] : [],
+    enabled: step === 3 && target !== null,
+  });
+  // Another device is offered only with the same OS, so this one decides, as on the server (#12747).
   const alternateIsRoot = destination === 'alternate' && isVolumeRootRestoreTarget(alternatePath, selectedSnapshot?.deviceOsType);
   const rootTargetUnconfirmed = alternateIsRoot && !overwriteOriginals;
   const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
@@ -538,7 +556,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
 
   const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'files');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
-    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    const startedAt = begin(targetName);
     if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     try {
       setRestoring(true);
@@ -546,6 +564,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
       setRestoreSuccess(undefined);
       const requestBody = {
         snapshotId,
+        ...(target?.id ? { deviceId: target.id } : {}),
         restoreType,
         selectedPaths: restoreType === 'selective' ? Array.from(selectedFiles) : [],
         targetPath: destination === 'alternate' ? alternatePath : undefined,
@@ -575,10 +594,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
         suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
       end(startedAt);
-      setRestoreJob(created);
       // Name the device, not the job UUID; the Latest restore job panel
       // below carries the details and the Cancel control.
-      const deviceName = created.deviceName ?? selectedSnapshot?.deviceName ?? null;
+      const deviceName = created.deviceName ?? targetName;
+      setRestoreJob({ ...created, deviceName });
       const started = `${created.status}`.toLowerCase() === 'running';
       let confirmation: string;
       if (deviceName) {
@@ -615,7 +634,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     } finally {
       setRestoring(false);
     }
-  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t, removePrivatePoint]);
+  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, snapshotId, t, target?.id, targetName, removePrivatePoint]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -928,6 +947,52 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 <p className="text-sm text-muted-foreground">
                   {t('restoreWizard.restoreToAStagingFolderOrProvideAn')} </p>
               </div>
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium text-muted-foreground">{t('restoreWizard.targetDevice')}</legend>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="radio"
+                    name="restore-target-device"
+                    data-testid="restore-target-source"
+                    checked={target === null}
+                    onChange={() => {
+                      setOtherTarget(null);
+                      setOverwriteOriginals(false);
+                    }}
+                  />
+                  {t('restoreWizard.targetSource', { device: selectedSnapshot?.deviceName || t('restoreWizard.unknownDevice') })}
+                </label>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="radio"
+                    name="restore-target-device"
+                    data-testid="restore-target-other"
+                    checked={target !== null}
+                    onChange={() => {
+                      setOtherTarget({ sourceKey: deviceKey, id: '', name: '' });
+                      setOverwriteOriginals(false);
+                    }}
+                  />
+                  {t('restoreWizard.targetOther')}
+                </label>
+                {target && (
+                  <div data-testid="restore-target-picker" className="space-y-2">
+                    <p className="text-xs text-muted-foreground">{t('restoreWizard.targetOtherHint')}</p>
+                    <DeviceOptionPicker
+                      result={targetOptions}
+                      selectedIds={target.id ? [target.id] : []}
+                      onSelectedIdsChange={([id = '']) => {
+                        const option = targetOptions.options.find((item) => item.id === id);
+                        setOtherTarget({ sourceKey: deviceKey, id, name: option?.displayName?.trim() || option?.hostname || '' });
+                        setOverwriteOriginals(false);
+                      }}
+                      search={targetSearch}
+                      onSearchChange={setTargetSearch}
+                      selectionMode="single"
+                    />
+                  </div>
+                )}
+              </fieldset>
               <div className="grid gap-4 md:grid-cols-2">
                 <button
                   onClick={() => setDestination('original')}
@@ -1059,6 +1124,13 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <MapPin className="h-4 w-4 text-primary" />
                     {t('restoreWizard.destination')} </div>
+                  {target ? (
+                    <p data-testid="restore-review-target" className="mt-2 text-xs font-medium text-foreground">
+                      {target.id
+                        ? t('restoreWizard.reviewTarget', { device: target.name || t('restoreWizard.unknownDevice') })
+                        : t('restoreWizard.reviewTargetMissing')}
+                    </p>
+                  ) : null}
                   <p className="mt-2 text-xs text-muted-foreground">
                     {destination === 'original'
                       ? t('restoreWizard.stagingFolder')
@@ -1109,6 +1181,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   restoring ||
                   unanswered !== null ||
                   !selectedSnapshot ||
+                  targetMissing ||
                   (restoreType === 'selective' && selectedFiles.size === 0) ||
                   (destination === 'alternate' && !alternatePath.trim()) ||
                   rootTargetUnconfirmed
