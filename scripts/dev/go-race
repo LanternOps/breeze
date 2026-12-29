@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """go-race: race-test one Go package with its tests spread over processes.
 
-  scripts/dev/go-race ./internal/heartbeat [-run REGEX]
+  scripts/dev/go-race ./internal/heartbeat [-run REGEX]   (no subtests, so no "/")
 
 For packages whose tests mostly wait. Processes share no globals, so tests that
 swap package variables stay safe, which t.Parallel would not keep. GO_RACE_JOBS
 sets the number of processes (default 32).
+
+Processes do share local ports, so a test server can rarely get another test's
+request and fail. Run a lone failure again with -run before you trust it.
 """
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -21,7 +24,7 @@ AGENT = Path(__file__).resolve().parents[2] / "agent"
 
 def main():
     args = sys.argv[1:]
-    if len(args) not in (1, 3) or (len(args) == 3 and args[1] != "-run"):
+    if len(args) not in (1, 3) or (len(args) == 3 and (args[1] != "-run" or "/" in args[2])):
         print(__doc__, file=sys.stderr)
         return 2
     package, pattern = args[0], args[2] if len(args) == 3 else "."
@@ -30,6 +33,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="go-race-") as temp:
         binary = os.path.join(temp, "package.test")
         if subprocess.run(["go", "test", "-race", "-c", "-o", binary, package], cwd=AGENT, env=env).returncode:
+            return 1
+        if not os.path.exists(binary):
+            print(f"no test files in {package}", file=sys.stderr)
             return 1
         directory = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", package], cwd=AGENT, text=True).strip()
         listed = subprocess.run([binary, f"-test.list={pattern}"], cwd=directory, text=True, stdout=subprocess.PIPE, check=True)
@@ -42,7 +48,7 @@ def main():
         # Every jobs-th test: slow neighbours in a file land in different processes.
         def run(index):
             only = "|".join(names[index::jobs])
-            return subprocess.run([binary, "-test.v", "-test.paniconexit0", "-test.timeout=20m", f"-test.run=^({only})$"], cwd=directory,
+            return subprocess.run([binary, "-test.v=test2json", "-test.paniconexit0", "-test.timeout=20m", f"-test.run=^({only})$"], cwd=directory,
                                   text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
         with ThreadPoolExecutor(jobs) as pool:
@@ -50,11 +56,11 @@ def main():
     finished = 0
     for index, result in enumerate(results):
         shard = set(names[index::jobs])
-        done = shard & set(re.findall(r"^--- (?:PASS|FAIL|SKIP): (\S+)", result.stdout, re.M))
+        done = shard & set(re.findall(r"^.*\x16--- (?:PASS|FAIL|SKIP): (\S+)", result.stdout, re.M))
         finished += len(done)
         if result.returncode or done != shard:
-            print(result.stdout)
-    failed = [name for result in results for name in re.findall(r"^--- FAIL: (\S+)", result.stdout, re.M)]
+            print(result.stdout.replace("\x16", ""))
+    failed = [name for result in results for name in re.findall(r"^.*\x16--- FAIL: (\S+)", result.stdout, re.M)]
     ok = finished == len(names) and not any(result.returncode for result in results)
     print(f"{'ok' if ok else 'FAIL'} {package}: {finished} of {len(names)} tests finished"
           f" in {time.monotonic() - start:.0f}s, {jobs} processes {' '.join(failed)}".rstrip())
