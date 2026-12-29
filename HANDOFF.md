@@ -3,7 +3,7 @@
 Pull request: #15755, https://github.com/LanternOps/breeze/pull/15755
 Branch: `feature/15690-device-questions-on-devices-list/wave-15706`. Comes after #15734, #15727 and #15730, all three merged into it.
 
-No name or text of the contract was missing or wrong. One small addition to it: `ruleOperators` beside `inRules` (see Deviations).
+No name or text of the contract was missing or wrong. Round 2 is at the end of this file.
 
 ## What the plan asked for
 
@@ -22,7 +22,7 @@ The answer that never comes, comes late, or comes after the person changed the c
 
 ## Deviations
 
-- `ruleOperators` was added beside `inRules`: a group can compare some facts in fewer ways than a list can.
+- `ruleOperators` was added beside `inRules`: a group can compare some facts in fewer ways than a list can. Removed again in round 2.
 - One more file, `facts/useListFacts.tsx`: the hook between the answer and the list.
 - `factFamilyLabel` in `facts/index.ts`: `DeviceFactColumns` holds no name for the family, and the chooser and the filter need one.
 - A list that needs the answer waits three seconds at most (`FACTS_WAIT_MS`). The plan names no number.
@@ -76,3 +76,36 @@ Refused calls: none.
 ## Release note
 
 None until W4.
+
+## Round 2
+
+Pushed once to the PR branch. `@strix-security review` was not posted, and CI was not waited for.
+
+| Point | What changed | Test |
+|---|---|---|
+| 1. "Open in Devices" loses a chosen group | `openInDevicesHref` takes the groups. The link carries the page's fixed groups, else those the address names, on every page that has the link. The address holds several groups and the Devices page sends them as this list does, so the link never has to be hidden for them. Class is as it was | `DeviceListView.facts.test.tsx`: "leads to no more devices than the list shows", 5 cases; each follows the link and compares the groups asked for |
+| 2. "Save as group" for a fact that groups do not take | `filterUsesFields` asks `factInRules` for every condition on a fact, at any depth, by its key. The list hands the question down in a new `FactInRulesContext` (`pageFilterFields.ts`). Outside a device list nothing changes. The filter's count of matching devices follows the same rule | the same file: "a fact the list has no field for is saved in a group only when the server takes it in rules"; "a fact field of the page's own is judged the same way" |
+| 3. A failed first read is not tried again after a change of page | When the read settles without an answer and the page is another one, the open lists start one new read there. Nobody waits for it, and several lists share it. If that one brings nothing either, no other starts on that page | `useDeviceFacts.test.ts`: "a first read that brings nothing after the page changed is tried again there, once", 2 cases; "the second try after a change of page brings the facts to the list" |
+
+All ten cases were seen failing first, for the missing behaviour.
+
+Two effects to know:
+
+- `ruleOperators` is gone from `PageFilterField`: `factInRules` already knows which comparisons a group takes. `inRules` stays, as in the contract; for a fact inside a device list, `factInRules` decides.
+- A page's own field for a fact (`filterFields`) can now be saved in a group once the server takes the family in rules. Before, it never could.
+
+Merges: `main` had nothing new and does not hold #15621 yet, so `onedrive.kfmShare` was not added. Wave 15694 had one new commit, a merge of `main`; merging it changed no file.
+
+| Check | Result |
+|---|---|
+| `apps/web`: list, filter bar, filter fields, facts, group page | 47 files, 1218 passed |
+| `apps/web`: the pages that mount the list | 199 files, 4535 passed |
+| `apps/web`: `lib/i18n`, `lib/__tests__/no-` | 44 files, 858 passed |
+| ESLint on the changed files, `astro check` | no errors |
+| `apps/api`: the three contract suites that scan `apps/web/src` | 3 files, 16 passed |
+
+Not verified in round 2:
+
+- `pnpm pre-pr` as a whole was not run again: the type check of `@breeze/api` runs out of memory here. No API file changed. The other contract suites were not run again either.
+- Nothing was looked at in a browser. To check point 1: open a list with "Open in Devices" and `group=<id>` in the address, follow the link, and compare the two totals.
+- No second review of these changes.
