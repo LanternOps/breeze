@@ -20,14 +20,16 @@ import (
 	"github.com/breeze-rmm/agent/internal/workerpool"
 )
 
-// newTestHeartbeatForDiag returns a zero-value Heartbeat for exercising
+// newTestHeartbeatForDiag returns a minimal Heartbeat for exercising
 // handleCapturePprof and clears the package-level capture throttle so each
 // test starts with a fresh rate-limit slot.
 func newTestHeartbeatForDiag(t *testing.T) *Heartbeat {
 	t.Helper()
 	resetCapturePprofThrottle()
 	t.Cleanup(resetCapturePprofThrottle)
-	return &Heartbeat{pool: workerpool.New(1, 1)}
+	pool := workerpool.New(1, 1)
+	t.Cleanup(func() { pool.Shutdown(context.Background()) })
+	return &Heartbeat{pool: pool}
 }
 
 // decodeDiagResult parses the JSON payload NewSuccessResult marshals into

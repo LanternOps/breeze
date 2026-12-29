@@ -446,7 +446,7 @@ export function registerAgentLogTools(aiTools: Map<string, AiTool>): void {
           profile: {
             type: 'string',
             enum: [...CAPTURE_PPROF_PROFILES],
-            description: 'Which profile(s) to capture (default: all)',
+            description: 'Which profile(s) to capture (default: all, which is heap and goroutine, not cpu)',
           },
         },
         required: ['deviceId'],
