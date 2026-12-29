@@ -16,7 +16,8 @@ const READ_NAME = /(?:^|[/-])(?:query|counts?|summary|targets|verdicts|preview|v
 /** `file route` → the address it is mounted at. */
 const READS: Record<string, string> = {
   'aiAgents.ts /preview': '/ai/agents/preview',
-  'configurationPolicies/resolution.ts /effective/:deviceId/diff': '/configuration-policies/effective/x/diff',
+  'customFieldImport.ts /import/preview': '/custom-fields/import/preview',
+  'devices/customFieldImport.ts /custom-fields/import/preview': '/devices/custom-fields/import/preview',
   'devices/query.ts /query': '/devices/query',
   'devices/queryCounts.ts /query/counts': '/devices/query/counts',
   'devices/queryTargets.ts /query/targets': '/devices/query/targets',
@@ -42,9 +43,8 @@ const RECORDED: Record<string, string> = {
   'devices/filesystem.ts /:id/filesystem/cleanup-preview': 'writes its own audit event',
   'filters.ts /:id/preview': 'writes its own audit event',
   'filters.ts /preview': 'writes its own audit event',
+  'configurationPolicies/resolution.ts /effective/:deviceId/diff': 'writes the assignments in a transaction that it rolls back',
   'admin/monitorConversion.ts /partners/:partnerId/preview': 'the step before a bulk write or a merge, kept with it',
-  'customFieldImport.ts /import/preview': 'the step before a bulk write or a merge, kept with it',
-  'devices/customFieldImport.ts /custom-fields/import/preview': 'the step before a bulk write or a merge, kept with it',
   'fleetDesign.ts /:reportRunId/apply/preview': 'the step before a bulk write or a merge, kept with it',
   'monitorDefinitions.conversion.ts /partner/preview': 'the step before a bulk write or a merge, kept with it',
   'orgContacts.ts /contacts/import/preview': 'the step before a bulk write or a merge, kept with it',

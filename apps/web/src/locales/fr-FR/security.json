@@ -834,6 +834,12 @@
     "activeScans": "Scans actifs",
     "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annuler l'analyse sur {{device}} ?",
+    "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
+    "keepScan": "Conserver l'analyse",
+    "scanAlreadyEnded": "L'analyse est déjà terminée.",
+    "scanOfSweep": "Cette analyse fait partie d'un balayage. Annulez plutôt le balayage.",
+    "partOfSweep": "Fait partie d'un balayage",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
     "device": "Dispositif",
@@ -1151,8 +1157,11 @@
     "device": "Dispositif",
     "loadFailed": "Les menaces n'ont pas pu être chargées",
     "malware": "Logiciel malveillant",
+    "matchingFilters": "Selon les filtres",
     "next": "Suivant",
     "noThreatsFound": "Aucune menace trouvée.",
+    "notCountedForDevice": "Non compté pour un seul appareil",
+    "openThreat": "Ouvrir la menace",
     "pageOfTotal": "Page {{page}} de {{totalPages}} ({{total}} total)",
     "previous": "Précédent",
     "pup": "PUP",
@@ -1171,11 +1180,13 @@
     "vulnerabilities": "Menaces",
     "quarantineSent": "Mise en quarantaine envoyée, pas encore confirmée par l'appareil",
     "removalSent": "Suppression envoyée, pas encore confirmée par l'appareil",
+    "restoreSent": "Restauration envoyée, pas encore confirmée par l'appareil",
     "quarantineSentCount_one": "Mise en quarantaine envoyée pour {{count}} menace. Elle attend l'appareil.",
     "quarantineSentCount_other": "Mise en quarantaine envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "removalSentCount_one": "Suppression envoyée pour {{count}} menace. Elle attend l'appareil.",
     "removalSentCount_other": "Suppression envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "requestFailed": "La demande n'a pas pu être envoyée",
+    "requestFailedFor": "La demande pour « {{name}} » a échoué. Raison : {{reason}}",
     "requestsFailed_one": "{{count}} demande a échoué et sa menace reste sélectionnée. Raison : {{reason}}",
     "requestsFailed_other": "{{count}} demandes ont échoué et leurs menaces restent sélectionnées. Dernière raison : {{reason}}"
   },
@@ -2034,6 +2045,11 @@
       "title": "Aucune intégration DNS configurée",
       "description": "Connectez un fournisseur pris en charge pour commencer à ingérer les journaux de requêtes DNS."
     },
+    "coverage": {
+      "with": "Organisations disposant d’une intégration DNS active : {{covered}} sur {{total}}",
+      "sites": "Une intégration est configurée pour l’ensemble d’une organisation. Elle ne peut pas être limitée à un site.",
+      "without": "Organisations sans intégration DNS active : {{total}}"
+    },
     "table": {
       "name": "Nom",
       "provider": "Fournisseur",
@@ -2872,6 +2888,17 @@
       "busy_same_sweep": "Un balayage identique est encore actif sur ces appareils.",
       "rule_set_not_eligible": "Le système d'exploitation ou l'organisation de l'appareil est hors de portée de l'ensemble de règles."
     },
+    "cancelDialog": {
+      "title_one": "Annuler ce balayage sur {{count}} appareil ?",
+      "title_other": "Annuler ce balayage sur {{count}} appareils ?",
+      "titleMany_one": "Annuler {{count}} balayage ?",
+      "titleMany_other": "Annuler {{count}} balayages ?",
+      "message": "Les appareils qui n'ont pas encore reçu leur analyse, par exemple ceux qui sont hors ligne, ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "progress": "En attente : {{queued}} · Attribués ou en cours : {{running}}",
+      "confirm": "Annuler le balayage",
+      "confirmMany": "Annuler tous les balayages",
+      "keep": "Laisser continuer"
+    },
     "dialog": {
       "title": "Balayer les appareils à la recherche de correspondances IOC",
       "ruleSets": "Ensembles de règles : {{names}}",
@@ -2938,11 +2965,13 @@
     },
     "panel": {
       "empty": "Aucun balayage IOC pour le moment. Lancez-en un depuis un ensemble de règles de détection.",
+      "loadFailed": "Les balayages n'ont pas pu être chargés",
       "refreshFailed": "La liste n'a pas pu être actualisée. Ce que vous voyez est peut-être obsolète.",
       "allSweeps": "Tous les balayages",
       "openGroup": "Ouvrir le groupe",
       "cancel": "Annuler",
       "cancelAll": "Tout annuler",
+      "groupCancelRefused": "Rien n'a été annulé. Un groupe s'annule uniquement en entier, et vous ne pouvez pas annuler tous ses balayages. Vous pouvez annuler les autres un par un.",
       "resweep": "Balayer à nouveau avec les règles actuelles",
       "rulesChanged": "Règles modifiées depuis le début de ce balayage",
       "queued": "En file d'attente : {{queued}}",
@@ -2999,6 +3028,11 @@
       "builtin": "Breeze (intégré)",
       "allOrgs": "Toutes les organisations",
       "organization": "Organisation"
+    },
+    "filters": {
+      "searchScope": "Rechercher des ensembles de règles par nom ou description",
+      "notHere": "Les ensembles de règles ne peuvent pas être filtrés par ce critère",
+      "ownerNotKnown": "Organisation inconnue"
     },
     "badges": {
       "builtin": "Intégré",
@@ -3079,10 +3113,12 @@
         "import": "Importer des IOC",
         "test": "Tester un fichier"
       },
-      "rename": "Renommer l’ensemble de règles",
+      "editDetails": "Modifier le nom et la description",
       "enabled": "Activé",
       "autoQuarantine": "Quarantaine automatique",
       "autoQuarantineHelp": "Placer en quarantaine les fichiers correspondants sur chaque appareil qui analyse avec cet ensemble.",
+      "autoQuarantineOn": "La quarantaine automatique est activée.",
+      "autoQuarantineOff": "La quarantaine automatique est désactivée.",
       "deleteSet": "Supprimer",
       "deleteSetTitle": "Supprimer cet ensemble de règles ?",
       "deleteSetMessage": "Ses règles sont également supprimées. Les stratégies qui le mentionnent encore le signaleront comme introuvable lors de leur prochaine analyse.",
@@ -3103,6 +3139,9 @@
       "errorLine": "Ligne {{line}} :",
       "publishedVersion": "Version publiée {{version}}",
       "readOnlyBuiltin": "L’ensemble de règles intégré est en lecture seule. Ses règles sont mises à jour avec les versions de Breeze.",
+      "readOnlyPermission": "Vous n’êtes pas autorisé à modifier les ensembles de règles.",
+      "readOnlyPartnerWide": "Cet ensemble de règles concerne toutes les organisations. Vous ne disposez pas de l’accès nécessaire pour le modifier.",
+      "rulesNeedExecute": "La quarantaine automatique est activée pour cet ensemble de règles. La modification de ses règles nécessite l’autorisation devices:execute.",
       "refreshFailed": "La modification a été envoyée, mais l’ensemble de règles n’a pas pu être rechargé. L’affichage n’est peut-être pas à jour."
     },
     "dialog": {

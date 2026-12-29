@@ -25,12 +25,12 @@ export const READ_ONLY_POST_PATHS: readonly RegExp[] = [
   at('patches/install/preview'),
   at('security/sweeps/preview'),
   at('software/deployment-requests/preview'),
-  at(`configuration-policies/effective/${ID}/diff`),
   at(`update-rings/${ID}/held-indefinitely/preview`),
   at('pam/rules/preview'),
   at('ai/agents/preview'),
   at('reports/series/recipients/preview'),
   at('ticket-routing-rules/test'),
+  at('(?:devices/)?custom-fields/import/preview'),
   // Checks of a form's input.
   at('flows/validate'),
   at('snmp/oids/validate'),

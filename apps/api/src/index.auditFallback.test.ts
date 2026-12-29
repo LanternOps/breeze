@@ -253,7 +253,7 @@ describe('generic audit fallback: reads that use POST (#15364)', () => {
 
   it.each([
     '/devices/query', '/devices/query/counts', '/devices/query/targets', `/device-groups/${orgId}/preview`,
-    '/groups/execution-verdicts', '/software-inventory/removals/summary', `/configuration-policies/effective/${actorId}/diff`,
+    '/groups/execution-verdicts', '/software-inventory/removals/summary',
   ])('%s leaves no row', (path) => {
     expect(eligible(`/api/v1${path}`)).toBe(false);
   });
@@ -261,6 +261,7 @@ describe('generic audit fallback: reads that use POST (#15364)', () => {
   it.each([
     '/devices', '/devices/query/export', '/devices/bulk/commands', '/groups', `/groups/${orgId}/evaluate`, '/patches/install',
     '/software-inventory/remove', '/security/sweeps', '/flows', '/ai/agents', '/orgs/import/preview',
+    `/configuration-policies/effective/${actorId}/diff`,
   ])('%s is still recorded', (path) => {
     expect(eligible(`/api/v1${path}`)).toBe(true);
   });
