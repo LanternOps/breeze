@@ -43,7 +43,9 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
    - Monthly (`keepMonthly`): 30 days
    - Yearly (`keepYearly`): 365 days
 
-   Breeze uses the longest window that applies, measured from backup completion. For a snapshot tagged only as weekly, `keepWeekly: 4` gives 28 days. If `retentionDays: 30`, the window is 30 days.
+   Every snapshot is tagged daily. When GFS is configured, a snapshot also gets a weekly tag if it completes on the configured weekday (Sunday by default), a monthly tag on the last day of the month, and a yearly tag on December 31. These dates are based on the backup completion time in UTC.
+
+   Breeze uses the longest window that applies, measured from backup completion. For a snapshot tagged daily and weekly only, `keepDaily: 7` and `keepWeekly: 4` give a 28-day GFS window. If `retentionDays: 30`, the window is 30 days.
 
    The version limit (`maxVersions`) applies separately, after the age check. If a device exceeds this limit for a configuration, Breeze can prune older snapshots before their retention window ends. See [storage retention rules](/backup/storage/#creating-a-storage-configuration) for protections such as legal holds and the last restorable snapshot.
 
