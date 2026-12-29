@@ -3626,7 +3626,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           status: 'completed',
           rowCount: outcome.rowCount,
           reportType: reportDef.type,
-          message: 'Report generated. Use action download with this runId as reportRunId to read it.',
+          message: 'Report generated and stored in the history of this report. Action download with this runId as reportRunId gives a link for the user, not the content.',
         });
       }
 

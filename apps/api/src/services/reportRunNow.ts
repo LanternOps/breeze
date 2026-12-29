@@ -5,7 +5,7 @@
  * also finished by it (#15334). The caller has already authorized the
  * definition and resolved the authority the run executes under.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { reportRuns, reports } from '../db/schema';
 import { generateReport, previousBaselineFor, UnsupportedReportScopeError } from './reportGenerationService';
@@ -51,13 +51,14 @@ export async function runSavedReportNow(params: {
   const deliveryStatus = report.schedule && report.schedule !== 'one_time'
     ? ('not_scheduled' as const)
     : null;
+  const startedAt = new Date();
   const [run] = await db
     .insert(reportRuns)
     .values({
       reportId: report.id,
       ...reportRunOwnerColumns(report),
       status: 'pending',
-      startedAt: new Date(),
+      startedAt,
       requestedByKind: 'user',
       requestedByUserId: params.requestedByUserId,
       requestedByPortalUserId: null,
@@ -99,11 +100,18 @@ export async function runSavedReportNow(params: {
           rowCount: rows,
         })
         .where(eq(reportRuns.id, run.id));
-      // Only a run that finished moves "last generated".
+      // Only a run that finished moves "last generated", and it moves to the
+      // run's START: the schedule compares it with the scheduled minute
+      // (isDue), so the end of a run that crosses that minute would count as
+      // the scheduled report, and its email would not be sent. Never backwards:
+      // the schedule or a later run may have moved it while this one ran.
       await db
         .update(reports)
-        .set({ lastGeneratedAt: completedAt, updatedAt: completedAt })
-        .where(eq(reports.id, report.id));
+        .set({ lastGeneratedAt: startedAt, updatedAt: completedAt })
+        .where(and(
+          eq(reports.id, report.id),
+          or(isNull(reports.lastGeneratedAt), lt(reports.lastGeneratedAt, startedAt)),
+        ));
       return rows;
     });
     return { status: 'completed', runId: run.id, rowCount };
