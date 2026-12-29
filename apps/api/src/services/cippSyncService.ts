@@ -394,7 +394,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
       result.licenses += 1;
       await db.execute(sql`INSERT INTO cipp_licenses (integration_id, org_id, tenant_id, sku, sku_part_number, consumed, available)
         VALUES (${integrationId}, ${orgId}, ${tenantId}, ${String(l.sku ?? l.skuId ?? l.sku_id ?? '')}, ${l.skuPartNumber ? String(l.skuPartNumber) : null},
-          ${typeof l.consumed === 'number' ? l.consumed : null}, ${typeof l.available === 'number' ? l.available : null})
+          ${typeof l.consumed === 'number' ? l.consumed : 0}, ${typeof l.available === 'number' ? l.available : 0})
         ON CONFLICT (org_id, tenant_id, sku) DO UPDATE SET sku_part_number = EXCLUDED.sku_part_number,
           consumed = EXCLUDED.consumed, available = EXCLUDED.available, synced_at = now()`);
     }
