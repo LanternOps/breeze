@@ -21,6 +21,7 @@ import {
 import DiscoveryJobList from './DiscoveryJobList';
 import DiscoveredAssetList, { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
 import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { readBody, useRead } from '../shared/states/useRead';
 import NetworkTopologyMap from './NetworkTopologyMap';
 import NetworkChangesPanel from './NetworkChangesPanel';
@@ -230,13 +231,22 @@ export default function DiscoveryPage() {
   const [askDiscard, setAskDiscard] = useState(false);
   useUnsavedGuard(profileDirty, t('discoveryPage.modal.unsaved.leave'));
   // The quick view: from a row of the Assets tab, a node of the map, or `?asset=<id>` (#1322).
-  const [quickViewId, setQuickViewId] = useState<string | null>(null);
+  const [quickViewOf, setQuickViewOf] = useState<{ assetId: string; tab: DiscoveryTab } | null>(null);
+  const quickViewId = quickViewOf?.assetId ?? null;
+  const openQuickView = useCallback((assetId: string) => {
+    setQuickViewOf({ assetId, tab: parseDiscoveryHash(window.location.hash).tab });
+  }, []);
   useEffect(() => {
     const assetId = new URLSearchParams(window.location.search).get('asset');
-    if (assetId) setQuickViewId(assetId);
-  }, []);
+    if (assetId) openQuickView(assetId);
+  }, [openQuickView]);
+  // Left with Back, it does not come back with its tab. The address, not `activeTab`: that is not read yet at first.
+  useEffect(() => {
+    const { tab } = parseDiscoveryHash(window.location.hash);
+    setQuickViewOf((open) => (open && open.tab !== tab ? null : open));
+  }, [activeTab]);
   const closeQuickView = () => {
-    setQuickViewId(null);
+    setQuickViewOf(null);
     dropAssetFromAddress();
   };
   // By id, whatever the list or the map shows. Not with All organizations: the page asks for one first.
@@ -658,7 +668,7 @@ export default function DiscoveryPage() {
           siteId={siteFromHash.siteId}
           profileNames={profileNames}
           profileNamesState={profileNamesState}
-          onViewDetails={setQuickViewId}
+          onViewDetails={openQuickView}
         />
       )}
 
@@ -672,7 +682,7 @@ export default function DiscoveryPage() {
             sites={sites}
             organization={{ currentOrgId, selectOrganization }}
             legacy={readsAllowed
-              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={setQuickViewId} />
+              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={openQuickView} />
               : <p role="status" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>}
           />
         </>
@@ -700,7 +710,18 @@ export default function DiscoveryPage() {
       )}
       </div>
       {quickViewId && readsAllowed && (activeTab === 'assets' || activeTab === 'topology') && (
-        <AssetDetailModal open asset={quickView.data} loading={quickView.loading} onClose={closeQuickView} />
+        quickView.error?.retryable ? (
+          <Dialog open onClose={closeQuickView} title={t('assetDetailModal.deviceDetailsTitle')} maxWidth="md" className="p-6">
+            <LoadErrorState
+              error={quickView.error}
+              onRetry={quickView.reload}
+              title={t('assetDetailModal.detailsUnavailableTitle')}
+              testId="discovery-quick-view-failed"
+            />
+          </Dialog>
+        ) : (
+          <AssetDetailModal open asset={quickView.data} loading={quickView.loading} onClose={closeQuickView} />
+        )
       )}
         </>
       )}

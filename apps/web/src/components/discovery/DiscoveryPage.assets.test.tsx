@@ -23,6 +23,7 @@ const ROWS = Array.from({ length: 30 }, (_, i) => assetRow(i + 1));
 const record = (id: string) => ({ id, hostname: `host-${id}`, ipAddress: '10.0.0.9', assetType: 'printer', approvalStatus: 'pending', openPorts: [] });
 let details: Record<string, () => Response | Promise<Response>>;
 let list: (url: string) => Response;
+let summary: () => Response;
 const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
 const assetReads = () => urls().filter((url) => /^\/(network|discovery)\/assets/.test(url));
 
@@ -35,10 +36,11 @@ beforeEach(() => {
   } as never);
   details = {};
   list = (url) => assetPage(url, ROWS);
+  summary = () => reply({ data: assetSummary() });
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
     if (url.startsWith('/orgs/sites/')) return url.endsWith(SITE) ? reply({ id: SITE, name: 'HQ', orgId: ORG }) : reply({ error: 'x' }, 404);
-    if (url.startsWith('/network/assets/summary')) return reply({ data: assetSummary() });
+    if (url.startsWith('/network/assets/summary')) return summary();
     if (url.startsWith('/network/assets')) return list(url);
     const id = /^\/discovery\/assets\/([^/?]+)$/.exec(url)?.[1];
     if (id) return details[id]?.() ?? reply({ data: record(id) });
@@ -100,6 +102,37 @@ describe('the quick view', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('Details unavailable');
     expect(await screen.findByTestId('network-assets-table')).toBeInTheDocument();
   });
+
+  it('a failed read is not a removed asset: Retry reads it again', async () => {
+    details.a1 = () => reply({ error: 'x' }, 500);
+    open('/discovery?asset=a1#assets');
+    const failed = await screen.findByTestId('discovery-quick-view-failed');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('may have been removed');
+    details = {};
+    fireEvent.click(within(failed).getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByRole('dialog', { name: 'host-a1' })).toBeInTheDocument();
+  });
+
+  it('left with Back, it does not open again with the tab', async () => {
+    open('/discovery#assets');
+    fireEvent.click(within(await screen.findByTestId('network-assets-table-row-a1')).getByTestId('network-row-menu-a1'));
+    fireEvent.click(screen.getByTestId('network-row-details-a1'));
+    await screen.findByRole('dialog', { name: 'host-a1' });
+    const go = (hash: string) => act(async () => {
+      window.history.replaceState(null, '', `/discovery${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await go('#profiles');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await go('#assets');
+    expect(await screen.findByTestId('network-assets-table-row-a1')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('?asset= opens over the map too', async () => {
+    open('/discovery?asset=far-away#topology');
+    expect(await screen.findByRole('dialog', { name: 'host-far-away' })).toBeInTheDocument();
+  });
 });
 
 describe('the reads', () => {
@@ -130,5 +163,17 @@ describe('the reads', () => {
     list = (url) => assetPage(url, ROWS);
     fireEvent.click(screen.getByTestId('network-assets-state-retry'));
     expect(await screen.findByTestId('network-assets-table-row-a1')).toBeInTheDocument();
+  });
+
+  it('Retry of the list reads the numbers too when they had failed', async () => {
+    list = () => reply({ error: 'Not found' }, 404);
+    summary = () => reply({ error: 'Not found' }, 404);
+    open('/discovery#assets');
+    await screen.findByTestId('network-assets-state-error');
+    await waitFor(() => expect(within(screen.getByTestId('network-assets-tile-pending')).getByText('Unknown')).toBeInTheDocument());
+    list = (url) => assetPage(url, ROWS);
+    summary = () => reply({ data: assetSummary() });
+    fireEvent.click(screen.getByTestId('network-assets-state-retry'));
+    await waitFor(() => expect(screen.getByTestId('network-assets-tile-pending')).toHaveTextContent('7'));
   });
 });

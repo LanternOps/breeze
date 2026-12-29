@@ -21,7 +21,7 @@ vi.mock('../../lib/listPreferences', () => ({
 
 const onViewDetails = vi.fn();
 let rows: NetworkAssetListRow[];
-let answers: { list?: () => Response; summary?: () => Response; write?: (ids: string[]) => Response };
+let answers: { list?: () => Response; summary?: () => Response; write?: (ids: string[]) => Response | Promise<Response> };
 const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
 const isSummary = (url: string) => url.startsWith('/network/assets/summary');
 const listReads = () => urls().filter((url) => url.startsWith('/network/assets') && !isSummary(url));
@@ -280,6 +280,21 @@ describe('approving and dismissing', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([lists + again, summaries + again]));
     expect(screen.getByTestId('network-assets-bulk-count')).toHaveTextContent('1 selected');
+  });
+
+  it('a change that ends under another site reads that site', async () => {
+    let answer = (_: Response) => {};
+    answers.write = () => new Promise<Response>((resolve) => { answer = resolve; });
+    const view = show('#assets', { siteId: SITE });
+    await table();
+    tick('a1');
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    view.rerender(<DiscoveredAssetList onViewDetails={onViewDetails} />);
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([2, 2]));
+    answer(reply({ approvedCount: 1 }));
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([3, 3]));
+    expect([listReads().at(-1), summaryReads().at(-1)].some((url) => url!.includes('siteId'))).toBe(false);
   });
 
   it('a change from the menu of a row reads list and numbers again and keeps the ticks', async () => {

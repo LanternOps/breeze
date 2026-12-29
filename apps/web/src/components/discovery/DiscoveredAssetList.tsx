@@ -140,7 +140,20 @@ function AssetsTab({
       if (outcome === 'done') setDecided((n) => n + 1);
     },
   });
-  const source = useMemo(() => networkAssetSource({ orgId, siteId: site }), [orgId, site]);
+  // Retry is the list's own: once it has an answer again, numbers that had failed are read again too.
+  const readNumbersAgain = useRef<(() => void) | null>(null);
+  readNumbersAgain.current = summary.error ? summary.reload : null;
+  const source = useMemo(() => {
+    const read = networkAssetSource({ orgId, siteId: site });
+    return {
+      ...read,
+      load: async (...args: Parameters<typeof read.load>) => {
+        const page = await read.load(...args);
+        readNumbersAgain.current?.();
+        return page;
+      },
+    };
+  }, [orgId, site]);
 
   return (
     <>
