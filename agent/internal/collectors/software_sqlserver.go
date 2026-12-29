@@ -14,16 +14,23 @@ var sqlServerReleases = map[string]string{
 	"17": "2025",
 }
 
+// SoftwareKindSQLServerInstance marks the rows of sqlServerInstanceItem. It is a
+// contract with the server (sqlServerServicing.ts).
+const SoftwareKindSQLServerInstance = "sql_server_instance"
+
 // sqlServerInstanceItem describes one SQL Server instance as installed software,
 // with its patch level as the version (#15625). The entries of the Uninstall key
 // keep the version of the first installation, or show none, so they do not tell
 // whether the instance is patched.
 //
-// instanceID is the registry id, for example MSSQL15.SQLEXPRESS. A patch level that
-// cannot be read is left empty: the server then says that the instance was not
-// checked. The name is a contract with the server (sqlServerServicing.ts).
+// instanceID is the registry id, for example MSSQL15.SQLEXPRESS. An instance whose id
+// or patch level cannot be read, or whose release is not known here, is listed all
+// the same: the server then says that it was not checked, and keeps its findings.
 func sqlServerInstanceItem(instance, instanceID, patchLevel string) (SoftwareItem, bool) {
 	instance = strings.TrimSpace(instance)
+	if instance == "" {
+		return SoftwareItem{}, false
+	}
 	patchLevel = strings.TrimSpace(patchLevel)
 	major, _, _ := strings.Cut(patchLevel, ".")
 	if major == "" {
@@ -32,13 +39,14 @@ func sqlServerInstanceItem(instance, instanceID, patchLevel string) (SoftwareIte
 	}
 	// MSSQL10_50 is 2008 R2; its build starts with 10 as well.
 	major, _, _ = strings.Cut(major, "_")
-	release, ok := sqlServerReleases[major]
-	if instance == "" || !ok {
-		return SoftwareItem{}, false
+	name := "Microsoft SQL Server "
+	if release, ok := sqlServerReleases[major]; ok {
+		name += release + " "
 	}
 	return sanitizeSoftwareInventoryItem(SoftwareItem{
-		Name:    "Microsoft SQL Server " + release + " instance " + instance,
+		Name:    name + "instance " + instance,
 		Version: patchLevel,
 		Vendor:  "Microsoft Corporation",
+		Kind:    SoftwareKindSQLServerInstance,
 	}), true
 }

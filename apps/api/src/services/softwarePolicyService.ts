@@ -29,6 +29,8 @@ export type SoftwareInventoryRow = {
   version: string | null;
   vendor: string | null;
   catalogId: string | null;
+  /** Set on a row the agent adds itself (#15625). */
+  kind?: string | null;
 };
 
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
@@ -529,7 +531,7 @@ export function evaluateSoftwareInventoryDetailed(
 ): { violations: SoftwarePolicyViolation[]; matchedRuleNames: Set<string> } {
   // The agent's row of a SQL Server instance only carries its patch level (#15625). The
   // program is listed under its own name, so a policy judges that one, and only once.
-  const inventory = reported.filter((row) => !isSqlServerInstance(row.name));
+  const inventory = reported.filter((row) => !isSqlServerInstance(row));
   const violations: SoftwarePolicyViolation[] = [];
   const matchedRuleNames = new Set<string>();
   const detectedAt = new Date().toISOString();
@@ -645,6 +647,7 @@ export async function getSoftwareInventoryByDeviceIds(
         version: softwareInventory.version,
         vendor: softwareInventory.vendor,
         catalogId: softwareInventory.catalogId,
+        kind: softwareInventory.kind,
       })
       .from(softwareInventory)
       .where(inArray(softwareInventory.deviceId, chunk));
@@ -657,6 +660,7 @@ export async function getSoftwareInventoryByDeviceIds(
         version: row.version,
         vendor: row.vendor,
         catalogId: row.catalogId,
+        kind: row.kind,
       });
     }
   }
@@ -677,6 +681,7 @@ export async function evaluateSoftwarePolicyForDevice(
       version: softwareInventory.version,
       vendor: softwareInventory.vendor,
       catalogId: softwareInventory.catalogId,
+      kind: softwareInventory.kind,
     })
     .from(softwareInventory)
     .where(eq(softwareInventory.deviceId, deviceId));

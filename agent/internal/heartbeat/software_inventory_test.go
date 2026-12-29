@@ -48,3 +48,48 @@ func TestSendSoftwareInventoryUploadsV2IncompleteEvidenceWithRunningVersion(t *t
 		t.Fatal("software observation was not uploaded")
 	}
 }
+
+// The report of an API without the `kind` field is strict: one marked row and it refuses all.
+func TestSendSoftwareInventoryMarkedRowsOnlyWhenTheServerKnowsThem(t *testing.T) {
+	for _, accepted := range []bool{true, false} {
+		received := make(chan map[string]any, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var report map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&report)
+			received <- report
+		}))
+		h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "6.7.8", nil, nil)
+		h.softwareItemKindFn = func() bool { return accepted }
+		h.softwareObservationFn = func() (collectors.SoftwareInventoryObservationV2, error) {
+			return collectors.SoftwareInventoryObservationV2{ItemCount: 2, Items: []collectors.SoftwareItem{
+				{Name: "Program"}, {Name: "Instance", Kind: collectors.SoftwareKindSQLServerInstance},
+			}}, nil
+		}
+		h.sendSoftwareInventory()
+		report := <-received
+		server.Close()
+		items := report["items"].([]any)
+		want := 1
+		if accepted {
+			want = 2
+		}
+		if len(items) != want || report["itemCount"] != float64(want) {
+			t.Fatalf("accepted=%v: report=%v", accepted, report)
+		}
+		if _, marked := items[0].(map[string]any)["kind"]; marked {
+			t.Errorf("an ordinary program carries a kind: %v", items[0])
+		}
+		if accepted && items[1].(map[string]any)["kind"] != "sql_server_instance" {
+			t.Errorf("instance row = %v", items[1])
+		}
+	}
+}
+
+func TestSoftwareItemKindNeedsTheServersWord(t *testing.T) {
+	if softwareItemKindCapability != "software_item_kind" {
+		t.Errorf("capability = %q, the API advertises software_item_kind", softwareItemKindCapability)
+	}
+	if (&Heartbeat{}).serverAcceptsSoftwareItemKind() {
+		t.Error("accepted without a connection")
+	}
+}

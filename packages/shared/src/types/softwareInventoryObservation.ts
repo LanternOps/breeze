@@ -9,6 +9,8 @@ export interface SoftwareInventoryItem {
   uninstallString?: string;
   fileHash?: string;
   hashAlgorithm?: string;
+  /** Set on a row the agent adds itself, such as `sql_server_instance`; absent for an installed program. */
+  kind?: string;
 }
 
 export type SoftwareInventoryCompleteness = 'complete' | 'partial' | 'failed';
@@ -40,6 +42,8 @@ export const softwareInventoryItemSchema = z.object({
   uninstallString: z.string().max(8192).optional(),
   fileHash: z.string().max(128).optional(),
   hashAlgorithm: z.string().max(10).optional(),
+  // Not an enum: a kind of a newer agent must not refuse its whole report.
+  kind: z.string().min(1).max(40).optional(),
 }).strict();
 
 const sourceNameSchema = z.string().min(1).max(100);

@@ -35,7 +35,8 @@ var sqlServerInstancesCollect = collectSQLServerInstances
 
 // collectSQLServerInstances lists the SQL Server instances with their patch level.
 // No SQL Server is no error. A list that cannot be read is one: without its rows the
-// server would take the instances for removed and close their findings.
+// server would take the instances for removed and close their findings. So the whole
+// registry source fails, and the server keeps the last complete inventory.
 func collectSQLServerInstances() ([]SoftwareItem, error) {
 	const access = registry.QUERY_VALUE | registry.WOW64_64KEY
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\Instance Names\SQL`, access)
@@ -55,12 +56,14 @@ func collectSQLServerInstances() ([]SoftwareItem, error) {
 		id, err := readStringValue(key, name)
 		if err != nil {
 			slog.Warn("SQL Server instance has no readable id", "instance", name, "error", err.Error())
-			continue
+			id = ""
 		}
 		patchLevel := ""
-		if setup, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\`+id+`\Setup`, access); err == nil {
-			patchLevel, _ = readStringValue(setup, "PatchLevel")
-			_ = setup.Close()
+		if id != "" {
+			if setup, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\`+id+`\Setup`, access); err == nil {
+				patchLevel, _ = readStringValue(setup, "PatchLevel")
+				_ = setup.Close()
+			}
 		}
 		if patchLevel == "" {
 			slog.Warn("SQL Server instance shows no patch level", "instance", name)
