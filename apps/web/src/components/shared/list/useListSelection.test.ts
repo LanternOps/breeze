@@ -221,3 +221,104 @@ describe('useListSelection: untickRows (#14460)', () => {
     expect(result.current.isSelected('f1')).toBe(true);
   });
 });
+
+describe('useListSelection: snapshot and restore (#15675)', () => {
+  /** As the store of the browser gives it back. */
+  const stored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+  const tickThree = () => {
+    const { result } = setup();
+    act(() => result.current.toggleRow(page2[1]!));
+    act(() => result.current.toggleRow(page1[2]!));
+    act(() => result.current.toggleRow(page1[0]!));
+    return stored(result.current.snapshot());
+  };
+
+  it('restores rows of two pages in tick order, with their facts', () => {
+    const snapshot = tickThree();
+    const { result } = setup();
+    let ok = false;
+    act(() => { ok = result.current.restore(snapshot); });
+    expect(ok).toBe(true);
+    expect([...result.current.tickedRows().keys()]).toEqual(['f6', 'f3', 'f1']);
+    expect(result.current.targets()).toEqual({ mode: 'ids', ids: ['f6', 'f3', 'f1'], facts: [factsOf(page2[1]!), factsOf(page1[2]!), factsOf(page1[0]!)] });
+    expect(result.current.announcement).toBe('3 selected');
+  });
+
+  it('a row that is on the page now comes back as it is now', () => {
+    const snapshot = tickThree();
+    const { result } = setup();
+    const moved = fruit(1, { orgId: 'org-b' });
+    act(() => { result.current.restore(snapshot, { rows: [moved], total: 8 }); });
+    expect(result.current.tickedRows().get('f1')).toEqual({ row: moved, facts: factsOf(moved) });
+    expect(result.current.tickedRows().get('f6')!.facts).toEqual(factsOf(page2[1]!));
+    expect([...result.current.tickedRows().keys()]).toEqual(['f6', 'f3', 'f1']);
+  });
+
+  it('restores "all matching" with its exclusions', () => {
+    const first = setup();
+    act(() => first.result.current.selectAllMatching({ filter: 'ripe' }, 10));
+    act(() => first.result.current.toggleRow(page1[1]!));
+    const { result } = setup();
+    act(() => { result.current.restore(stored(first.result.current.snapshot())); });
+    expect(result.current.targets()).toEqual({ mode: 'matching', query: { filter: 'ripe' }, excluded: ['f2'] });
+    expect(result.current.selectedCount).toBe(9);
+  });
+
+  it('"all matching" counts what matches now', () => {
+    const first = setup();
+    act(() => first.result.current.selectAllMatching({ filter: 'ripe' }, 10));
+    act(() => first.result.current.toggleRow(page1[1]!));
+    const { result } = setup();
+    act(() => { result.current.restore(stored(first.result.current.snapshot()), { rows: page1, total: 13 }); });
+    expect(result.current.selectedCount).toBe(12);
+  });
+
+  it('restores nothing under another filter, search or organization', () => {
+    const snapshot = tickThree();
+    const { result } = setup({ resetKey: 'filter-b' });
+    let ok = true;
+    act(() => { ok = result.current.restore(snapshot); });
+    expect(ok).toBe(false);
+    expect(result.current.selectedCount).toBe(0);
+    expect(result.current.announcement).toBe('');
+  });
+
+  it('a snapshot names the filter shown now, not the first one', () => {
+    const args: UseListSelectionArgs<Fruit> = { getRowId: (row) => row.id, resetKey: 'filter-a' };
+    const { result, rerender } = renderHook((props: UseListSelectionArgs<Fruit>) => useListSelection<Fruit, Query>(props), { initialProps: args });
+    rerender({ ...args, resetKey: 'filter-b' });
+    expect(result.current.snapshot()).toEqual({ v: 1, resetKey: 'filter-b', mode: 'ids', rows: [] });
+  });
+
+  const row = { row: page1[0], facts: factsOf(page1[0]!) };
+  it.each([
+    ['nothing', null],
+    ['text', 'f1'],
+    ['a list', [row]],
+    ['another version', { v: 2, resetKey: 'filter-a', mode: 'ids', rows: [row] }],
+    ['another mode', { v: 1, resetKey: 'filter-a', mode: 'none', rows: [row] }],
+    ['no rows', { v: 1, resetKey: 'filter-a', mode: 'ids' }],
+    ['one row it cannot name among good ones', { v: 1, resetKey: 'filter-a', mode: 'ids', rows: [row, { row: { name: 'x' }, facts: null }] }],
+    ['a row that is none', { v: 1, resetKey: 'filter-a', mode: 'ids', rows: [{ row: null, facts: null }] }],
+    ['facts that are none', { v: 1, resetKey: 'filter-a', mode: 'ids', rows: [{ row: page1[0], facts: { status: 1 } }] }],
+    ['no query', { v: 1, resetKey: 'filter-a', mode: 'matching', excluded: [], total: 3 }],
+    ['an exclusion that is no id', { v: 1, resetKey: 'filter-a', mode: 'matching', query: {}, excluded: [1], total: 3 }],
+    ['a total that is no number', { v: 1, resetKey: 'filter-a', mode: 'matching', query: {}, excluded: [], total: null }],
+  ])('ignores a stored value it does not know: %s', (_what, value) => {
+    const { result } = setup();
+    let ok = true;
+    act(() => { ok = result.current.restore(value); });
+    expect(ok).toBe(false);
+    expect(result.current.selectedCount).toBe(0);
+  });
+
+  it('a change of filter after it clears the restored ticks', () => {
+    const snapshot = tickThree();
+    const args: UseListSelectionArgs<Fruit> = { getRowId: (r) => r.id, resetKey: 'filter-a' };
+    const { result, rerender } = renderHook((props: UseListSelectionArgs<Fruit>) => useListSelection<Fruit, Query>(props), { initialProps: args });
+    act(() => { result.current.restore(snapshot); });
+    expect(result.current.selectedCount).toBe(3);
+    rerender({ ...args, resetKey: 'filter-b' });
+    expect(result.current.selectedCount).toBe(0);
+  });
+});
