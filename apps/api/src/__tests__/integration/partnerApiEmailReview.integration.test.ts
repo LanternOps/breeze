@@ -86,7 +86,7 @@ describe('Partner API email review (#15065)', () => {
     const first = await call('GET', '/email-review?limit=1');
     expect(first.status).toBe(200);
     expect(first.json.data).toEqual([expect.objectContaining({
-      id: held[0], fromAddress: 'jane@customer.example', subject: 'Printer is down', reason: 'unknown sender',
+      id: held[0], fromAddress: 'jane@customer.example', subject: 'Printer is down',
     })]);
     expect((await call('POST', `/email-review/${held[0]}/dismiss`)).status).toBe(200);
     const rest = await call('GET', `/email-review?limit=5&cursor=${encodeURIComponent(first.json.nextCursor)}`);
@@ -101,6 +101,22 @@ describe('Partner API email review (#15065)', () => {
     const { json } = await call('GET', '/email-review');
     expect(json.data).toEqual([expect.objectContaining({ id: row.id, subject: null, withheldFields: ['subject'] })]);
     expect(JSON.stringify(json)).not.toContain('Hunter2');
+  });
+
+  runDb('does not tell the error of a failed email, which can quote its text', async () => {
+    const mine = await seed();
+    const held = await heldMail(mine.partner.id);
+    const row = await heldMail(mine.partner.id, {
+      parseStatus: 'failed', error: 'Failed query: insert into "tickets" ... params: Printer is down,It does not print.',
+    });
+    const call = client((await issueKey(mine.partner.id, mine.user.id, BOTH)).rawKey);
+    const { json } = await call('GET', '/email-review');
+    expect(json.data).toHaveLength(2);
+    expect(json.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: row.id, status: 'failed', reason: 'processing failed' }),
+      expect.objectContaining({ id: held.id, status: 'quarantined', reason: 'unknown sender' }),
+    ]));
+    expect(JSON.stringify(json)).not.toContain('It does not print');
   });
 
   runDb('converts into a ticket of the chosen organization, once, as the principal', async () => {

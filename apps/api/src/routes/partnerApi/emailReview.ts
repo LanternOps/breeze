@@ -55,6 +55,12 @@ const listQuery = z.object({
 
 const TEXT_FIELDS = ['fromAddress', 'toAddress', 'subject', 'reason'] as const;
 
+/**
+ * A failed email stores the error that stopped it. The error of a database statement
+ * quotes its values, the text of the email among them, so only the fact is told.
+ */
+const PROCESSING_FAILED = 'processing failed';
+
 /** Each text is checked alone, so that one of them never hides the email itself. */
 function toRecord(row: {
   id: string; fromAddress: string | null; toAddress: string | null; subject: string | null;
@@ -66,7 +72,7 @@ function toRecord(row: {
     toAddress: row.toAddress,
     subject: row.subject,
     status: row.parseStatus as PartnerEmailReviewRecord['status'],
-    reason: row.error,
+    reason: row.parseStatus === 'failed' ? PROCESSING_FAILED : row.error,
     receivedAt: row.createdAt.toISOString(),
   };
   const withheld = TEXT_FIELDS.filter((field) => !inspectDefinitionForSecrets({ [field]: record[field] }, RESOURCE).safe);
