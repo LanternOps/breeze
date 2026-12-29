@@ -12,10 +12,10 @@ import { PageHeader } from '../shared/PageHeader';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import {
   MONITORING_TABS,
+  monitoringShowingNewAsset,
   monitoringWithoutSite,
   parseMonitoringHash,
   parseMonitoringSite,
-  writeMonitoringFilters,
   writeMonitoringHash,
   type MonitoringTab,
   type MonitoringView,
@@ -215,7 +215,7 @@ export default function MonitoringPage() {
         defaultSiteId={siteId}
         onCreated={(id) => {
           const { pathname, search, hash } = window.location;
-          replaceUrl(`${pathname}${search}${writeMonitoringFilters(hash, { all: '1', state: '', type: '', q: '' })}`);
+          replaceUrl(`${pathname}${search}${monitoringShowingNewAsset(hash)}`);
           setCreatedAssetId(id);
         }}
         onClose={() => {
