@@ -159,6 +159,7 @@ export function ValueInput({
       <input
         type="number"
         data-testid="value-number-input"
+        data-single-value=""
         value={numberInputValue(value)}
         // Empty is no number, not 0: the condition waits.
         onChange={(e) => onChange(Number.isNaN(e.target.valueAsNumber) ? '' : e.target.valueAsNumber)}
@@ -188,6 +189,7 @@ export function ValueInput({
     <input
       type="text"
       data-testid="value-text-input"
+      data-single-value=""
       value={typeof value === 'string' ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}

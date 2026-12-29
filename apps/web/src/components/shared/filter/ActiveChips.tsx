@@ -7,6 +7,7 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { ConditionEditor } from './ConditionEditor';
 import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
+import { enterInValue } from '../../filters/enterKey';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
 import { editRefusals, isAnyOf, isGroup, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
 import type { PartId } from './partId';
@@ -346,9 +347,9 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    // A number field just added waits for its number, so typing goes there at once.
-    const number = startOpen ? editorRef.current?.querySelector<HTMLElement>('input[type="number"]') : null;
-    (number ?? editorRef.current?.querySelector<HTMLElement>('select, input'))?.focus();
+    // A number or text field just added waits for its value, so typing goes there at once.
+    const box = startOpen ? editorRef.current?.querySelector<HTMLElement>('[data-single-value]') : null;
+    (box ?? editorRef.current?.querySelector<HTMLElement>('select, input'))?.focus();
   }, [open]);
 
   const text = field ? (label ?? conditionText(field, condition)) : t('filterBar.unknownField', { field: condition.field });
@@ -358,6 +359,11 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   const editing = open && field ? editorField(field, edited) : null;
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (enterInValue(event)) {
+      // Unlike Apply on a field just added, it does not take away one that has no value yet.
+      if (mayApply) close('apply');
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();

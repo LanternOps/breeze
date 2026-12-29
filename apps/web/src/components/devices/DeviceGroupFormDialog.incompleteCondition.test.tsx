@@ -154,6 +154,20 @@ describe('a number condition built in the dialog (#13119)', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(sentBody('POST').filterConditions).toEqual(and({ field: 'uptimeSeconds', operator: 'equals', value: 0 }));
   });
+
+  it.each([['hostname', 'value-text-input', 'web'], ['uptimeSeconds', 'value-number-input', '5'], ['lastSeenAt', 'value-date-input', '']])(
+    'Enter in the value of %s does not save the group',
+    async (key, box, typed) => {
+      render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
+        initialFilter={and(web)} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await settle();
+      await userEvent.type(screen.getByTestId('group-name-input'), 'Idle');
+      await pick(key);
+      await userEvent.type(screen.getByTestId(box), `${typed}{Enter}`);
+      expect(savedCall('POST')).toBeUndefined();
+      expect(screen.queryByTestId('group-form-error')).toBeNull();
+    },
+  );
 });
 
 describe('DeviceGroupFormDialog saves a rule whose every condition is complete (#14356)', () => {
