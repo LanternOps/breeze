@@ -1,7 +1,9 @@
 -- The start-up policy pass also converts the network asset tables, so their
 -- tenant policies evaluate the caller's tenant context once per statement:
 -- public.discovered_assets, public.snmp_devices, public.network_monitors,
--- public.discovery_jobs, public.discovery_profiles and public.sites.
+-- public.discovery_jobs, public.discovery_profiles and public.sites. On
+-- public.network_monitors, whose rows belong to an organization or to a
+-- partner, this is the organization part of the policy.
 --
 -- public.breeze_policy_predicate_canary_tables() is redefined with those
 -- tables added. It now returns public.devices, public.device_metrics,
