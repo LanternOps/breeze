@@ -87,6 +87,8 @@ type streamLanes struct {
 	pieceLogs    logging.RepeatLimit
 	// output is there for each tunnel with data on its way to the server.
 	output map[string]*tunnelOutput
+	// unconfirmed is the tunnel data the server did not confirm (tunnel_confirm.go).
+	unconfirmed unconfirmedData
 	// clock is replaced by tests.
 	clock func() time.Time
 }

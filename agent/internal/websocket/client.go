@@ -193,6 +193,8 @@ type Client struct {
 	// them onto the fresh connection, so a plain WS blip loses nothing.
 	resultChan      chan outboundResult
 	binaryFrameChan chan []byte
+	// confirmChan asks pingPump for a ping that confirms tunnel data (tunnel_confirm.go).
+	confirmChan chan struct{}
 	// orderedCmdChan carries order-sensitive interactive commands (terminal
 	// input/resize/lifecycle) to a single consumer goroutine. Dispatching every
 	// command on its own goroutine (`go processCommand`) is fine for
@@ -500,6 +502,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		boundChan:       make(chan boundFrame, 2+ReconcileRequestsPerWindow),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
+		confirmChan:     make(chan struct{}, 1),
 		orderedCmdChan:  make(chan Command, 512),
 		resends:         newSentResultTracker(),
 	}
@@ -869,6 +872,8 @@ func (c *Client) reconnectLoop() {
 				return
 			}
 
+			c.endUnconfirmedTunnels()
+
 			kind, code := classifyDisconnect(readErr, c.localClose.Swap(false))
 			within, drained := c.takeDrainHint()
 			sleep = waits.afterLoss(kind, code, lasted, within, drained)
@@ -925,7 +930,8 @@ func (c *Client) readPump() error {
 	defer close(reconcile.ended)
 
 	_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
-	conn.SetPongHandler(func(string) error {
+	conn.SetPongHandler(func(data string) error {
+		c.handlePong(data)
 		_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
 		return nil
 	})
