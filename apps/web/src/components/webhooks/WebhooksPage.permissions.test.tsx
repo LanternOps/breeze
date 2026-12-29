@@ -12,7 +12,7 @@ const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async importOriginal => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock.mockImplementation((url: string) => {
-    const data = String(url).endsWith('/deliveries')
+    const data = String(url).includes('/deliveries')
       ? [
           {
             id: 'delivery-1',
@@ -36,7 +36,7 @@ vi.mock('../../stores/auth', async importOriginal => ({
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
         ];
-    return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: vi.fn().mockResolvedValue({ data }) });
+    return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: vi.fn().mockResolvedValue({ data, pagination: { total: data.length } }) });
   }),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -84,8 +84,8 @@ describe('WebhooksPage read is gated on webhooks:read', () => {
     h.granted.add('webhooks:read');
     await renderLoaded();
     expect(screen.queryByTestId('webhooks-access-denied')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledWith('/webhooks');
-    expect(fetchMock).toHaveBeenCalledWith('/webhooks/wh-1/deliveries');
+    expect(fetchMock).toHaveBeenCalledWith('/webhooks?page=1&limit=100');
+    expect(fetchMock).toHaveBeenCalledWith('/webhooks/wh-1/deliveries?page=1&limit=50', expect.anything());
   });
 });
 

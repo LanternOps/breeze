@@ -152,6 +152,20 @@
     },
     "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée; filtrez par statut pour la voir."
   },
+  "alertStale": {
+    "badge": "Appareil hors ligne",
+    "since": "Hors ligne depuis le {{date}}",
+    "explain": "Aucune nouvelle mesure n’arrive tant que l’appareil est hors ligne : cette alerte n’est peut-être plus à jour.",
+    "filter": "Non vérifiée tant que hors ligne",
+    "filterActive": "Alertes non vérifiées tant que hors ligne uniquement",
+    "yes": "oui",
+    "no": "non",
+    "summary_one": "{{count}} sur un appareil hors ligne",
+    "summary_other": "{{count}} sur des appareils hors ligne",
+    "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
+    "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
+    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
+  },
   "alertFilters": {
     "category": "Alerte",
     "ofDevice": "Appareil : {{name}}",
@@ -167,6 +181,7 @@
     "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
     "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre comme groupe d’appareils",
     "sitesFailed": "Impossible de charger les sites",
+    "orgsFailed": "Impossible de charger les organisations",
     "refused": {
       "nested": "Les conditions sur l’alerte ne peuvent être jointes que par ET, hors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
@@ -558,6 +573,13 @@
       "escalation": "Politiques d'escalade",
       "inheritedChannels": "Partagés par votre partenaire"
     },
+    "search": {
+      "rules": "Rechercher des règles par nom, condition, canal ou politique",
+      "ruleObjects": "règles de routage",
+      "policies": "Rechercher des politiques par nom",
+      "policyObjects": "politiques d’escalade",
+      "shown": "{{shown}} sur {{total}} affichées"
+    },
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",
@@ -639,7 +661,18 @@
     "inboxReduction": "Réduction de la boîte de réception",
     "avgNoiseCut": "Réduction moyenne du bruit",
     "tileScope": "dans les {{limit}} groupes les plus récents",
-    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents. Il peut en exister de plus anciens.",
+    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents, et la recherche et les filtres ne portent que sur ceux-ci. Il peut en exister de plus anciens.",
+    "filters": {
+      "category": "Groupe d’alertes",
+      "search": "Rechercher des groupes par alerte ou appareil",
+      "notHere": "Les groupes d’alertes ne peuvent pas être filtrés selon ce critère",
+      "object": "groupes d’alertes",
+      "shown_one": "Groupes affichés : {{shown}} sur {{total}}",
+      "shown_other": "Groupes affichés : {{shown}} sur {{total}}",
+      "hidesLinked": "Le filtre masque le groupe que cette adresse ouvre.",
+      "showAllGroups": "Afficher tous les groupes",
+      "showAllAlerts": "Afficher toutes les alertes groupées"
+    },
     "correlatedAlertGroups": "Groupes d’alerte corrélés",
     "clusterAlertsByLikelyIncidentAndShared": "Alertes ayant probablement la même cause, regroupées par preuves communes.",
     "refresh": "Actualiser",

@@ -22,8 +22,6 @@ import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjec
 import HashLink from '@/components/shared/HashLink';
 import { useListFocus } from '@/components/shared/list/useListFocus';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
-import { navigateTo } from '@/lib/navigation';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
 import {
   orgBackups,
   orgConfigPolicies,
@@ -38,6 +36,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
 import { useLatest, type OrgFetch, type OrgSummary } from './orgRecordFetch';
 import { ORG_RECORD_TABS, type OrgRecordTab, type ServiceManagementMode } from './orgRecordTabs';
+import { useSwitchToOrgFirst } from './useSwitchToOrgFirst';
 
 export interface OrgOverviewTabProps {
   orgId: string;
@@ -332,26 +331,9 @@ export default function OrgOverviewTab({
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
     target && 'tab' in target && !tabs.includes(target.tab) ? null : target;
 
-  /**
-   * Software inventory, network assets and the map read the header's
-   * organization, so the click switches to this one first (the pattern of
-   * OrgDevicesTab's "Add device"); policies carry the organization in their
-   * hash and just go. A modified or middle click keeps the anchor's default.
-   */
-  const switchToOrgFirst = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>, destination?: string) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const href = destination ?? event.currentTarget.getAttribute('href');
-      if (!href) return;
-      event.preventDefault();
-      if (useOrgStore.getState().currentOrgId === orgId) {
-        void navigateTo(href);
-        return;
-      }
-      void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName: orgName ?? orgId }), href);
-    },
-    [orgId, orgName, t],
-  );
+  // Software inventory, network assets and the map read the header's organization;
+  // policies carry theirs in their hash and just go.
+  const switchToOrgFirst = useSwitchToOrgFirst(orgId, orgName);
 
   /** The click switches first; in a new tab `/alerts?orgId=` switches by itself. Both keep the filter. */
   const criticalAlertsHash = encodeAlertsHash(CRITICAL_ALERTS);

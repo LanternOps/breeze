@@ -26,7 +26,7 @@ const ID = 'src/components/psa/PsaConnectionsPage.test.tsx > PsaConnectionsPage 
 const FILE = 'apps/web/src/components/psa/PsaConnectionsPage.test.tsx';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-const sighting = (over = {}) => ({ runner: 'vitest-web', id: ID, file: FILE, kind: 'fail_pass', run: 1, attempt: 1, job: 'Test Web (shard 3/4)', pr: 11312, event: 'pull_request', sha: 'a'.repeat(40), at: iso(T0 - 2 * H), untouched: true, ...over });
+const sighting = (over = {}) => ({ runner: 'vitest-web', id: ID, file: FILE, kind: 'fail_pass', run: 1, attempt: 1, job: 'Test Web (shard 3/6)', pr: 11312, event: 'pull_request', sha: 'a'.repeat(40), at: iso(T0 - 2 * H), untouched: true, ...over });
 // Corroborated: 3 runs, 2 PRs, one in the queue, one fail_other.
 const CORROBORATED = [sighting({ run: 1 }), sighting({ run: 2, pr: 11338, kind: 'fail_other' }), sighting({ run: 3, pr: 11338, event: 'merge_group', kind: 'fail_fail', queueBase: 'b'.repeat(40) })];
 

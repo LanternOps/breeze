@@ -34,6 +34,8 @@ export type WispThreadTimeline = {
   /** What last failed for the current target (the rows on screen stay), with its retry. */
   failed: TimelineFailure | null;
   retry: () => void;
+  /** Re-reads the newest page and merges it, as a changed `refreshKey` does. */
+  refresh: () => Promise<void>;
 };
 
 /**
@@ -157,5 +159,6 @@ export function useWispThreadTimeline(target: TimelineTarget, refreshKey: number
     settled: current !== null || failed === 'first',
     failed,
     retry,
+    refresh: loadFirstPage,
   };
 }

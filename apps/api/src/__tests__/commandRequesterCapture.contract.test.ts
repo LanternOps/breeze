@@ -44,7 +44,6 @@ const DEVICES_EXECUTE: readonly string[] = [
   'routes/patches/operations.ts',
   'services/aiToolsBackup.ts',
   'services/aiToolsBackupVm.ts',
-  'services/aiToolsBrowser.ts',
   'services/aiToolsFleet.ts',
   'services/aiToolsHyperv.ts',
   'services/aiToolsIncident.ts',

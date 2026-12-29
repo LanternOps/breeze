@@ -9,6 +9,8 @@ DNS Security provides DNS-level threat prevention for your managed fleet by inte
 
 You manage DNS Security from the **Security → DNS Security** page in the left menu. The page has tabs for an overview, blocked-event feed, policy management, and provider integrations. The API endpoints below back the same workflows for scripts and automations.
 
+With **All organizations** selected, each integration and each policy names its organization, and the **Integrations** tab says how many organizations have an active DNS integration and lists the ones without. An organization whose integration is switched off counts as without one. An integration is set up for a whole organization, not for a single site.
+
 Integrations connect Breeze to your existing DNS filtering infrastructure. Each integration is scoped to an organization and stores encrypted API credentials for the target provider. Once connected, Breeze periodically syncs DNS security events from the provider and stores them in the `dns_security_events` table, where they can be queried, filtered, and analyzed. Policies define domain-level allowlists and blocklists that are pushed back to the provider through a sync pipeline.
 
 ---
@@ -331,6 +333,8 @@ Changing policy domains needs the `organizations:write` permission, through the 
 ---
 
 ## Security Events
+
+The **Events** tab shows blocked queries of the last seven days until you choose another action or period, and it can be filtered by domain, category, integration, and device. A number on the **Overview** tab opens the events it counts, and a blocked domain opens a search for that name in the events. Users with `organizations:write` can allow or block the domain of an event from its row; the change goes to a policy of the integration that reported it.
 
 DNS security events are the individual records of DNS queries processed by your DNS filter provider. Each event captures the queried domain, the action taken, the threat category (if applicable), and the source device.
 

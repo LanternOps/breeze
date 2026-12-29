@@ -9,7 +9,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: 'alerts', action: 'write' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: { id: string; name: string }[] }) => unknown) => selector({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Northwind' }] }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -39,7 +39,7 @@ function install(reads: Array<() => Response | Promise<Response>>) {
     if (input === '/monitor-definitions/m1' && init?.method === 'PATCH') return json({ data: { id: 'm1' } });
     if (input === '/monitor-definitions/m1/attachments' && init?.method === 'POST') return json({ data: {} }, 201);
     if (input === '/monitor-definitions/m1') return reads[Math.min(read++, reads.length - 1)]();
-    if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy' }] });
+    if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy', orgId: 'org-1' }] });
     return json({ data: [] });
   });
 }

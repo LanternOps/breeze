@@ -1,73 +1,62 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { Patch } from './PatchList';
+import { listedStatus } from './patchListFilterQuery';
+import type { PatchDecision, TickedPatch } from './usePatchCatalog';
+
+type Selection = ReadonlyMap<string, TickedPatch>;
+const NONE: Selection = new Map();
+const byId = (patches: Iterable<TickedPatch>): Selection => new Map([...patches].map((patch) => [patch.id, patch]));
 
 /**
- * Checkbox selection for the patch table.
- *
- * `pageIdList` is the *current page* — the header checkbox and its
- * indeterminate state describe that page only. `matchingIds` is every patch
- * that survives the active filters across all pages; it backs the
- * "select all N matching" escape hatch, without which approving a catalog
- * larger than one page means one select-all click per page (#3157). It
- * defaults to the page, so a single-argument caller keeps the pre-#3157
- * behaviour and `allMatchingSelected` collapses to `allPageSelected`.
- * Selection itself is a Set that persists across page changes either way, and
- * holds only rows of `matchingIds`.
+ * The ticked patches of the list, over all its pages. The page holds only the
+ * rows of one page, so each ticked patch is kept with the status it had when it
+ * was ticked. What was decided since is not taken over here: the check before a
+ * bulk action compares with it, and says which ticks are gone (`PatchList`).
+ * Only a decision made in this page (`decision`) ends a tick at once.
  */
-export function usePatchSelection(pageIdList: string[], matchingIds: string[] = pageIdList) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+export function usePatchSelection(rows: readonly Patch[], decision: PatchDecision | null) {
+  const [selected, setSelected] = useState<Selection>(NONE);
 
-  // A row that is not in the list any more is ticked no more, also when it comes back.
-  const matching = useMemo(() => new Set(matchingIds), [matchingIds]);
-  if ([...selectedIds].some(id => !matching.has(id))) {
-    setSelectedIds(new Set([...selectedIds].filter(id => matching.has(id))));
+  const [seen, setSeen] = useState(decision);
+  if (seen !== decision) {
+    setSeen(decision);
+    if (decision !== null && selected.size > 0) {
+      const { ids, change } = decision;
+      setSelected(byId([...selected.values()].filter((patch) => !ids.has(patch.id) || listedStatus({ ...patch, ...change }) === listedStatus(patch))));
+    }
   }
 
-  const pageIds = useMemo(() => new Set(pageIdList), [pageIdList]);
-  const allPageSelected = pageIdList.length > 0 && pageIdList.every(id => selectedIds.has(id));
-  const somePageSelected = pageIdList.some(id => selectedIds.has(id));
-  const allMatchingSelected =
-    matchingIds.length > 0 && matchingIds.every(id => selectedIds.has(id));
+  const allPageSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const somePageSelected = rows.some((row) => selected.has(row.id));
 
-  const selectAllMatching = useCallback(() => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      for (const id of matchingIds) next.add(id);
-      return next;
-    });
-  }, [matchingIds]);
-
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  const replace = useCallback((patches: Iterable<TickedPatch>) => setSelected(byId(patches)), []);
+  const toggleSelect = useCallback((patch: TickedPatch) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (!next.delete(patch.id)) next.set(patch.id, patch);
       return next;
     });
   }, []);
-
-  const toggleSelectAll = useCallback(() => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (allPageSelected) {
-        for (const id of pageIds) next.delete(id);
-      } else {
-        for (const id of pageIds) next.add(id);
+  const togglePage = () => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      for (const row of rows) {
+        if (allPageSelected) next.delete(row.id);
+        else if (!next.has(row.id)) next.set(row.id, row);
       }
       return next;
     });
-  }, [allPageSelected, pageIds]);
-
-  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  };
+  const clearSelection = useCallback(() => setSelected(NONE), []);
 
   return {
-    selectedIds,
-    setSelectedIds,
+    selected,
+    selectedPatches: useMemo(() => [...selected.values()], [selected]),
     allPageSelected,
     somePageSelected,
-    allMatchingSelected,
-    selectAllMatching,
+    replace,
     toggleSelect,
-    toggleSelectAll,
+    togglePage,
     clearSelection,
   };
 }

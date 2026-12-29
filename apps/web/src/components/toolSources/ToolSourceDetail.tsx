@@ -21,17 +21,13 @@ import {
   type ToolSourceToolDto,
 } from './api';
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
+import { discoveryEnded } from './discoveryEnded';
 import { ToolSourceForm } from './ToolSourceForm';
 import { ToolTestDrawer } from './ToolTestDrawer';
+import { useMayChangeToolSource } from './useToolSourceActions';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
-
-/** A finished discovery moves `lastDiscoveredAt`; a failed one only leaves the source in error. */
-function discoveryEnded(before: ToolSourceDto, now: ToolSourceDto): boolean {
-  return now.lastDiscoveredAt !== before.lastDiscoveredAt
-    || (now.status === 'error' && now.updatedAt !== before.updatedAt);
-}
 
 /**
  * One tool source: its connection facts, its discovered tools, and the
@@ -43,6 +39,7 @@ function discoveryEnded(before: ToolSourceDto, now: ToolSourceDto): boolean {
 export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   const { t } = useTranslation('toolSources');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const mayChange = useMayChangeToolSource();
   const [source, setSource] = useState<ToolSourceDto | null>(null);
   const [tools, setTools] = useState<ToolSourceToolDto[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -55,6 +52,13 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   // The source as it was when a discovery started that has not ended within the poll.
   const [pendingSince, setPendingSince] = useState<ToolSourceDto | null>(null);
   const loadedOnce = useRef(false);
+  // An answer from before a tool was changed must not take the change back.
+  const reads = useRef(0);
+  const toolsFrom = useRef(0);
+  const updateTools = useCallback((change: (tools: ToolSourceToolDto[]) => ToolSourceToolDto[]) => {
+    toolsFrom.current = reads.current;
+    setTools(change);
+  }, []);
   // The re-discover poll below runs for up to a minute. Without this the loop
   // keeps setting state (and issuing requests) after the user has navigated
   // away — a leak whose only symptom in production is a React warning.
@@ -62,6 +66,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   useEffect(() => () => { mounted.current = false; }, []);
 
   const load = useCallback(async (): Promise<ToolSourceDto | null> => {
+    const read = ++reads.current;
     try {
       const [loadedSource, loadedTools] = await Promise.all([
         getToolSource(fetchWithAuth, sourceId),
@@ -69,7 +74,10 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
       ]);
       if (!mounted.current) return loadedSource;
       setSource(loadedSource);
-      setTools(loadedTools);
+      if (read > toolsFrom.current) {
+        toolsFrom.current = read;
+        setTools(loadedTools);
+      }
       setLoadError(null);
       setRefreshFailed(false);
       loadedOnce.current = true;
@@ -98,7 +106,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
         successMessage: (result) => result?.warning ? '' : t('toasts.discoveryQueued'),
       });
       if (result?.warning === 'discovery_not_queued') {
-        showToast({ type: 'warning', message: t('toasts.discoveryNotQueued') });
+        showToast({ type: 'warning', message: t('toasts.rediscoveryNotQueued') });
         return;
       }
     } catch (err) {
@@ -253,6 +261,8 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
           sourceId={sourceId}
           kind={source.kind}
           tools={tools}
+          canChange={mayChange(source)}
+          updateTools={updateTools}
           onChanged={() => void load()}
           onTest={(tool) => setTesting(tool)}
         />

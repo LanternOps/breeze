@@ -26,13 +26,14 @@ async function endsStayed(
   fetchPage: (page: number, limit: number) => Promise<unknown>,
   ends: ReadonlyMap<number, string>,
   firstId: (body: unknown) => string | undefined,
+  wanted: () => boolean,
 ): Promise<boolean> {
   const left = [...ends];
   while (left.length > 0) {
     const same = await Promise.all(left.splice(0, ENDS_AT_A_TIME).map(
       async ([position, id]) => firstId(await fetchPage(position, 1)) === id,
     ));
-    if (same.includes(false)) return false;
+    if (same.includes(false) || !wanted()) return false;
   }
   return true;
 }
@@ -93,7 +94,7 @@ export async function readWholeList<T>(
       ends.delete(rows.size); // nothing was read after the last row
       let stayed: boolean;
       try {
-        stayed = await endsStayed(fetchPage, ends, (body) => asList<T>(body, ...aliasKeys).map(id)[0]);
+        stayed = await endsStayed(fetchPage, ends, (body) => asList<T>(body, ...aliasKeys).map(id)[0], wanted);
       } catch (err) {
         // The rows are there; only that they are all of them is not known.
         console.warn('[readWholeList] could not check the list', err);

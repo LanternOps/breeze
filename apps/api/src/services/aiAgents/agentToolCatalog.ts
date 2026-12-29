@@ -368,8 +368,6 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   configuration_policy_compliance: 'config_policies',
   manage_dns_policy: 'config_policies',
   get_dns_security: 'config_policies',
-  manage_browser_policy: 'config_policies',
-  get_browser_security: 'config_policies',
   manage_peripheral_policy: 'config_policies',
   manage_peripheral_policies: 'config_policies',
   get_peripheral_activity: 'config_policies',

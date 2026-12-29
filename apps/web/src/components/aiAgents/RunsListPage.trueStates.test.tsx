@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string; allOrgs: boolean }) => unknown) =>
-    selector({ currentOrgId: 'org-1', allOrgs: false }),
+  useOrgStore: (selector: (s: unknown) => unknown) =>
+    selector({ currentOrgId: 'org-1', allOrgs: false, organizations: [], organizationsLoaded: true }),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 

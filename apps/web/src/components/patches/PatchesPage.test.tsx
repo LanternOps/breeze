@@ -14,6 +14,7 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => <div data-testid="compliance-tab" /> }));
@@ -59,7 +60,7 @@ vi.mock('../../lib/authScope', () => {
   };
 });
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -84,7 +85,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -127,7 +128,7 @@ describe('PatchesPage', () => {
         return makeJsonResponse({ data: [] });
       }
 
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -202,7 +203,7 @@ describe('PatchesPage', () => {
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
 
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -257,7 +258,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -288,11 +289,7 @@ describe('PatchesPage', () => {
     expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
   });
 
-  it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {
-    // Regression: selecting a ring previously fetched `/update-rings/:id/patches`
-    // with NO limit, so the endpoint defaulted to a 50-row page and the visible
-    // list collapsed from the all-rings 200 down to 50. The ring path must now
-    // send the same `?limit=200` as the all-rings path.
+  it('reads the patches of the ring when a ring is selected', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
@@ -304,7 +301,7 @@ describe('PatchesPage', () => {
         });
       }
 
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -320,7 +317,7 @@ describe('PatchesPage', () => {
         });
       }
 
-      if (url === '/update-rings/ring-1/patches?limit=200') {
+      if (url === '/update-rings/ring-1/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -350,10 +347,8 @@ describe('PatchesPage', () => {
     fireEvent.change(ringSelect, { target: { value: 'ring-1' } });
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200');
+      expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog');
     });
-    // The ring path must never be fetched without the limit (the old bug).
-    expect(fetchMock).not.toHaveBeenCalledWith('/update-rings/ring-1/patches');
     await screen.findAllByText('Ring Scoped Patch');
   });
 
@@ -370,7 +365,7 @@ describe('PatchesPage', () => {
           ],
         });
       }
-      if (url === '/patches?limit=200' || url.startsWith('/update-rings/')) {
+      if (url === '/patches?view=catalog' || url.startsWith('/update-rings/')) {
         return makeJsonResponse({
           data: [
             {
@@ -416,7 +411,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -461,7 +456,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -497,7 +492,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({
           data: [
             {
@@ -542,7 +537,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       return makeJsonResponse({}, false, 404);
     });
 
@@ -566,7 +561,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       if (url === '/devices?limit=200') return makeJsonResponse({ devices: [] });
       return makeJsonResponse({}, false, 404);
@@ -594,7 +589,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       if (url === '/devices?limit=200') return makeJsonResponse({ devices: [] });
       return makeJsonResponse({}, false, 404);
@@ -616,7 +611,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       if (url === '/devices?limit=200') return makeJsonResponse({ devices: [] });
       return makeJsonResponse({}, false, 404);
@@ -641,7 +636,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       if (url === '/devices?limit=200') return makeJsonResponse({ devices: [] });
       return makeJsonResponse({}, false, 404);
@@ -661,7 +656,7 @@ describe('PatchesPage', () => {
   const emptyDataFetch = async (input: unknown): Promise<Response> => {
     const url = String(input);
     if (url === '/update-rings') return makeJsonResponse({ data: [] });
-    if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+    if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
     if (url === '/patches/compliance') {
       return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
     }
@@ -752,7 +747,7 @@ describe('PatchesPage', () => {
       if (url === '/update-rings' && (!init || init.method === undefined)) {
         return makeJsonResponse({ data: [] });
       }
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/update-rings' && init?.method === 'POST') {
         return makeJsonResponse({ data: { id: 'ring-new' } });
       }
@@ -790,7 +785,7 @@ describe('PatchesPage', () => {
       if (url === '/update-rings' && (!init || init.method === undefined)) {
         return makeJsonResponse({ data: [] });
       }
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/update-rings' && init?.method === 'POST') {
         return makeJsonResponse({ error: 'Ring name already in use' }, false, 409);
       }
@@ -817,7 +812,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -871,7 +866,7 @@ describe('PatchesPage', () => {
         return makeJsonResponse({ data: [] });
       }
 
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -949,7 +944,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       const page = /^\/devices\?limit=100&page=(\d+)$/.exec(url);
       if (page) {
         const n = Number(page[1]);
@@ -988,7 +983,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       const page = /^\/devices\?limit=100&page=(\d+)$/.exec(url);
       if (page) {
         const n = Number(page[1]);
@@ -1027,7 +1022,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -1073,7 +1068,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({ error: 'internal server error' }, false, 500);
@@ -1132,7 +1127,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -1169,7 +1164,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -1222,7 +1217,7 @@ describe('PatchesPage', () => {
       const url = String(input);
 
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -1263,7 +1258,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
           data: [
@@ -1322,7 +1317,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
           data: Array.from({ length: 10 }, (_, i) => ({ id: `device-${i + 1}`, hostname: `W${i + 1}` })),
@@ -1376,7 +1371,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
 
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
@@ -1419,7 +1414,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
       if (url === '/devices?limit=100&page=1') {
         return makeJsonResponse({
           data: Array.from({ length: 5 }, (_, i) => ({ id: `device-${i + 1}`, hostname: `W${i + 1}` })),
@@ -1463,12 +1458,8 @@ describe('PatchesPage', () => {
     );
   });
 
-  // ---- #3157: the catalog must be walked page-by-page ----
-  //
-  // The page used to issue exactly one `?limit=200` request. 200 is the API's
-  // MAX_PAGE_LIMIT, and PatchList filters/sorts/paginates client-side over
-  // whatever that single response contained, so a partner with 333 patches
-  // could never see — let alone select or approve — patches 201-333.
+  // #3157: every patch of the catalog can be reached, selected and approved,
+  // also past the 200 rows that one answer can hold.
   describe('patch catalog paging (#3157)', () => {
     const makePatch = (n: number) => ({
       id: `patch-${n}`,
@@ -1480,219 +1471,7 @@ describe('PatchesPage', () => {
       approvalStatus: 'pending',
     });
 
-    it('walks every page until the reported total is exhausted', async () => {
-      const page1 = Array.from({ length: 200 }, (_, i) => makePatch(i + 1));
-      const page2 = Array.from({ length: 133 }, (_, i) => makePatch(i + 201));
-
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: page1,
-            counts: { linux: 333 },
-            pagination: { page: 1, limit: 200, total: 333 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          return makeJsonResponse({
-            data: page2,
-            counts: { linux: 333 },
-            pagination: { page: 2, limit: 200, total: 333 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      // The tail of the catalog is only reachable if page 2 was fetched.
-      await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledWith('/patches?limit=200&page=2');
-      });
-      // ...and it must not keep walking past the last page.
-      await waitFor(() => {
-        expect(fetchMock).not.toHaveBeenCalledWith('/patches?limit=200&page=3');
-      });
-
-      // Patch 333 came from page 2 — with the old single-request fetch it never
-      // reached the browser at all. Page size defaults to 25, so assert via the
-      // pagination footer that all 333 rows are loaded (14 pages of 25).
-      await screen.findByText('Page 1 of 14');
-    });
-
-    it('walks the ring-scoped endpoint the same way', async () => {
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') {
-          return makeJsonResponse({
-            data: [{ id: 'ring-1', name: 'Ring 1', ringOrder: 1, deferralDays: 0, enabled: true }],
-          });
-        }
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({ data: [], pagination: { page: 1, limit: 200, total: 0 } });
-        }
-        if (url === '/update-rings/ring-1/patches?limit=200') {
-          return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch(i + 1)),
-            pagination: { page: 1, limit: 200, total: 240 },
-          });
-        }
-        if (url === '/update-rings/ring-1/patches?limit=200&page=2') {
-          return makeJsonResponse({
-            data: Array.from({ length: 40 }, (_, i) => makePatch(i + 201)),
-            pagination: { page: 2, limit: 200, total: 240 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      // The RingSelector's <select> owns the "All Rings" option; switch it to the ring.
-      const ringOption = await screen.findByRole('option', { name: /All Rings/ });
-      const ringSelect = ringOption.closest('select') as HTMLSelectElement;
-      fireEvent.change(ringSelect, { target: { value: 'ring-1' } });
-
-      await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200&page=2');
-      });
-    });
-
-    it('stops at the page cap and says so rather than silently truncating', async () => {
-      // 20,000 patches would be 100 pages. The walk stops at 25 (5,000) and the
-      // user is told the list is capped — an invisible cap is the bug itself.
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url.startsWith('/patches?limit=200')) {
-          // Distinct ids per page — the walk dedupes, so a mock that repeated
-          // ids would collapse to one page's worth and mask the cap.
-          const pageNum = Number(new URLSearchParams(url.split('?')[1]).get('page') ?? '1');
-          return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch((pageNum - 1) * 200 + i + 1)),
-            pagination: { page: pageNum, limit: 200, total: 20000 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      const notice = await screen.findByTestId('patches-truncated-notice');
-      // Genuinely capped: a reload cannot help, so this variant points at the API.
-      expect(notice.getAttribute('data-cause')).toBe('cap');
-      expect(notice.textContent).toContain('use the patches API');
-      expect(screen.queryByTestId('patches-reload')).toBeNull();
-      expect(notice.textContent).toContain('5000');
-      expect(notice.textContent).toContain('20000');
-      expect(fetchMock).toHaveBeenCalledWith('/patches?limit=200&page=25');
-      expect(fetchMock).not.toHaveBeenCalledWith('/patches?limit=200&page=26');
-    });
-
-    it('issues a single request when the response carries no pagination metadata', async () => {
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') return makeJsonResponse({ data: [makePatch(1)] });
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      await screen.findAllByText('Linux Update 1');
-      expect(fetchMock).not.toHaveBeenCalledWith('/patches?limit=200&page=2');
-    });
-
-    it('drops rows repeated across pages and flags the list as short', async () => {
-      // Offset paging can repeat a row when the catalog shifts mid-walk.
-      // Duplicates would collide on React keys and inflate "select all N
-      // matching", so they're dropped — but the resulting short list must not
-      // be presented as the complete catalog.
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: [makePatch(1), makePatch(2)],
-            pagination: { page: 1, limit: 2, total: 4 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          // patch-2 repeats; only patch-3 is new.
-          return makeJsonResponse({
-            data: [makePatch(2), makePatch(3)],
-            pagination: { page: 2, limit: 2, total: 4 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      const notice = await screen.findByTestId('patches-truncated-notice');
-      // 3 distinct rows survived of the 4 the server reported. The cap wasn't
-      // reached, so this is the "catalog shifted" case — a reload can fix it,
-      // and the notice must say so rather than sending the user to the API.
-      expect(notice.getAttribute('data-cause')).toBe('shifted');
-      expect(notice.textContent).toContain('Reload to see the rest');
-      expect(screen.getByTestId('patches-reload')).toBeTruthy();
-      expect(notice.textContent).toContain('3');
-      expect(notice.textContent).toContain('4');
-      expect(desktop().getAllByRole('row').slice(1)).toHaveLength(3);
-    });
-
-    it('flags the list as short when a later page returns no pagination metadata', async () => {
-      // Page 1 promised 400; page 2 came back malformed. Stopping is fine —
-      // silently showing 200 rows as the whole catalog is not.
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch(i + 1)),
-            pagination: { page: 1, limit: 200, total: 400 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          return makeJsonResponse({ data: [] });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      const notice = await screen.findByTestId('patches-truncated-notice');
-      expect(notice.getAttribute('data-cause')).toBe('shifted');
-      expect(notice.textContent).toContain('200');
-      expect(notice.textContent).toContain('400');
-    });
-
-    it('counts on a source chip the rows that were loaded, not the number for the catalog', async () => {
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: [{ ...makePatch(1), source: 'microsoft' }, makePatch(2)],
-            counts: { microsoft: 0, apple: 0, linux: 333, third_party: 0, custom: 0 },
-            pagination: { page: 1, limit: 200, total: 2 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      // A press on the chip leaves these rows, so the number says so.
-      await waitFor(() => expect(screen.getByTestId('patches-filter-linux').textContent).toContain('(1)'));
-    });
-
     it('shows an error in place of the list when another ring cannot be read, not a silent swap', async () => {
-      // Regression: PatchList's full-page error state only renders when the
-      // list is EMPTY, and a failed walk deliberately keeps the previous array.
-      // Without a banner, switching rings and having the walk fail would show
-      // the all-rings catalog under a ring selection with no indication at all.
       let ringPageOneFails = false;
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
@@ -1701,10 +1480,9 @@ describe('PatchesPage', () => {
             data: [{ id: 'ring-1', name: 'Ring 1', ringOrder: 1, deferralDays: 0, enabled: true }],
           });
         }
-        if (url === '/patches?limit=200') {
+        if (url === '/patches?view=catalog') {
           return makeJsonResponse({
             data: [{ ...makePatch(1), title: 'All Rings Patch' }],
-            pagination: { page: 1, limit: 200, total: 1 },
           });
         }
         if (url.startsWith('/update-rings/ring-1/patches')) {
@@ -1729,25 +1507,14 @@ describe('PatchesPage', () => {
       expect(screen.queryAllByText('All Rings Patch')).toHaveLength(0);
     });
 
-    it('end-to-end: 333 patches walk in, select-all-matching, and all 333 are approved', async () => {
-      // The bug as reported, start to finish. The three other suites each cover
-      // one leg (walk / select / server accept); this is the only test that
-      // proves the legs connect, so a `.slice(0, 200)` anywhere along the path
-      // can't ship green.
+    it('end-to-end: 333 patches, select-all-matching, and all 333 are approved', async () => {
       const approvedBatches: string[][] = [];
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
+        if (url === '/patches?view=catalog') {
           return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch(i + 1)),
-            pagination: { page: 1, limit: 200, total: 333 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          return makeJsonResponse({
-            data: Array.from({ length: 133 }, (_, i) => makePatch(i + 201)),
-            pagination: { page: 2, limit: 200, total: 333 },
+            data: Array.from({ length: 333 }, (_, i) => makePatch(i + 1)),
           });
         }
         if (url === '/patches/bulk-approve') {
@@ -1760,13 +1527,12 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      // All 333 loaded: 14 pages at the default page size of 25.
-      await screen.findByText('Page 1 of 14');
+      expect(await screen.findByTestId('patch-list-pager-range')).toHaveTextContent('1–25 of 333');
 
       // Select the visible page, then escalate to the whole filtered set.
       fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
       fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
-      expect(screen.getByText('333 selected')).toBeTruthy();
+      expect(await screen.findByText('333 selected')).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
       fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
@@ -1774,7 +1540,7 @@ describe('PatchesPage', () => {
       await waitFor(() => {
         const submitted = approvedBatches.flat();
         expect(submitted).toHaveLength(333);
-        // Every id exactly once, including the tail that only page 2 supplied.
+        // Every id exactly once, including those past one answer.
         expect(new Set(submitted).size).toBe(333);
         expect(submitted).toContain('patch-333');
       });
@@ -1792,16 +1558,9 @@ describe('PatchesPage', () => {
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
+        if (url === '/patches?view=catalog') {
           return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch(i + 1)),
-            pagination: { page: 1, limit: 200, total: 250 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          return makeJsonResponse({
-            data: Array.from({ length: 50 }, (_, i) => makePatch(i + 201)),
-            pagination: { page: 2, limit: 200, total: 250 },
+            data: Array.from({ length: 250 }, (_, i) => makePatch(i + 1)),
           });
         }
         if (url === '/patches/bulk-approve') {
@@ -1821,90 +1580,17 @@ describe('PatchesPage', () => {
       });
 
       render(<PatchesPage />);
-      await screen.findByText('Page 1 of 10');
+      await screen.findByTestId('patch-list-pager-range');
 
       fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
       fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
+      await screen.findByText('250 selected');
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
       fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       // The abort message must not erase the 3 the server already refused.
       const err = await screen.findByText(/3 patches were also rejected/);
       expect(err.textContent).toContain('Failed to approve patches');
-    });
-
-    it('discards a superseded walk when the ring changes mid-walk', async () => {
-      // A walk is now up to 25 sequential requests, so the window in which a
-      // stale walk can finish last and repaint the list is much wider than it
-      // was for the old single request. Hold page 2 of the all-rings walk open
-      // until the ring walk has finished, then release it: the ring's patches
-      // must survive.
-      let releaseAllRingsPage2: () => void = () => {};
-      const allRingsPage2Gate = new Promise<void>((resolve) => { releaseAllRingsPage2 = resolve; });
-
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') {
-          return makeJsonResponse({
-            data: [{ id: 'ring-1', name: 'Ring 1', ringOrder: 1, deferralDays: 0, enabled: true }],
-          });
-        }
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: [makePatch(1)],
-            pagination: { page: 1, limit: 200, total: 201 },
-          });
-        }
-        if (url === '/patches?limit=200&page=2') {
-          await allRingsPage2Gate;
-          return makeJsonResponse({
-            data: [makePatch(2)],
-            pagination: { page: 2, limit: 200, total: 201 },
-          });
-        }
-        if (url === '/update-rings/ring-1/patches?limit=200') {
-          return makeJsonResponse({
-            data: [{ ...makePatch(99), title: 'Ring Only Patch' }],
-            pagination: { page: 1, limit: 200, total: 1 },
-          });
-        }
-        return makeJsonResponse({}, false, 404);
-      });
-
-      render(<PatchesPage />);
-
-      const ringOption = await screen.findByRole('option', { name: /All Rings/ });
-      const ringSelect = ringOption.closest('select') as HTMLSelectElement;
-      fireEvent.change(ringSelect, { target: { value: 'ring-1' } });
-
-      await screen.findAllByText('Ring Only Patch');
-
-      await act(async () => {
-        releaseAllRingsPage2();
-        await allRingsPage2Gate;
-      });
-
-      // The abandoned all-rings walk must not clobber the ring's list.
-      expect(await screen.findAllByText('Ring Only Patch')).not.toHaveLength(0);
-      expect(screen.queryByText('Linux Update 1')).toBeNull();
-    });
-
-    it('surfaces an error when a later page fails instead of showing a partial list', async () => {
-      fetchMock.mockImplementation(async (input) => {
-        const url = String(input);
-        if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') {
-          return makeJsonResponse({
-            data: Array.from({ length: 200 }, (_, i) => makePatch(i + 1)),
-            pagination: { page: 1, limit: 200, total: 333 },
-          });
-        }
-        return makeJsonResponse({}, false, 500);
-      });
-
-      render(<PatchesPage />);
-
-      await screen.findByTestId('patch-list-failed');
     });
   });
 
@@ -1915,7 +1601,7 @@ describe('PatchesPage', () => {
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+        if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
         if (url === '/patches/jobs?page=1&limit=25') {
           return makeJsonResponse({
@@ -1952,7 +1638,7 @@ describe('PatchesPage', () => {
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
-        if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+        if (url === '/patches?view=catalog') return makeJsonResponse({ data: [] });
         if (url === '/patches/compliance') return makeJsonResponse({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
         if (url === '/patches/jobs?page=1&limit=25') {
           return makeJsonResponse({
@@ -2007,6 +1693,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 describe('PatchesPage: the keyboard focus', () => {
+  let approved: boolean;
   const patch = (n: number, approvalStatus = 'pending') => ({
     id: `patch-${n}`, title: `Update ${n}`, severity: 'critical', source: 'microsoft', os: 'windows',
     releaseDate: '2026-04-01T00:00:00.000Z', approvalStatus,
@@ -2019,13 +1706,15 @@ describe('PatchesPage: the keyboard focus', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    approved = false;
     orgState.currentOrgId = 'org-1';
     jwtScope.scope = 'partner';
     window.history.replaceState({}, '', '/#patches');
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return makeJsonResponse({ data: [] });
-      if (url === '/patches?limit=200') return makeJsonResponse({ data: [patch(1), patch(2), patch(3)] });
+      if (url === '/patches?view=catalog') return makeJsonResponse({ data: [patch(1), patch(2, approved ? 'approved' : 'pending'), patch(3)] });
+      if (url === '/patches/patch-2/approve') approved = true;
       if (/\/(approve|decline)$/.test(url)) return makeJsonResponse({ id: 'x', status: 'ok' });
       return makeJsonResponse({}, false, 404);
     });

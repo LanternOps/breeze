@@ -234,7 +234,7 @@ export const discoveredAssets = pgTable('discovered_assets', {
   // command id the result handler compare-and-swaps against.
   lastProbeAt: timestamp('last_probe_at', { withTimezone: true }),
   lastProbeStatus: varchar('last_probe_status', { length: 12 }).$type<'pending' | 'ok' | 'failed'>(),
-  lastProbeResponseMs: integer('last_probe_response_ms'),
+  lastProbeResponseMs: real('last_probe_response_ms'),
   lastProbeRef: varchar('last_probe_ref', { length: 80 }),
   lastJobId: uuid('last_job_id').references(() => discoveryJobs.id, { onDelete: 'set null' }),
   discoveryMethods: discoveryMethodEnum('discovery_methods').array().default([]),

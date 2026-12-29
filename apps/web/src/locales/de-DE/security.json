@@ -141,6 +141,7 @@
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "rejected": "Abgelehnt",
+      "refused": "Gestoppt",
       "expired": "Abgelaufen",
       "cancelled": "Abgebrochen"
     },
@@ -182,6 +183,8 @@
     "error": "Fehler",
     "failed": "Fehlgeschlagen",
     "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen unter den Aufrufen und Anfragen gefunden, die Sie sehen können.",
+    "noMatch": "Kein Eintrag entspricht Ihrer Suche.",
+    "titlesIncomplete": "Nicht jeder Unterhaltungstitel ist bekannt, daher kann hier ein Eintrag fehlen.",
     "rejected": "Abgelehnt",
     "rejectionsAndDenials": "Abgelehnt und blockiert",
     "stopped": "Gestoppt",
@@ -831,6 +834,12 @@
     "activeScans": "Aktive Scans",
     "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Scan auf {{device}} abbrechen?",
+    "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",
+    "keepScan": "Scan beibehalten",
+    "scanAlreadyEnded": "Der Scan ist bereits beendet.",
+    "scanOfSweep": "Dieser Scan gehört zu einem Sweep. Brechen Sie stattdessen den Sweep ab.",
+    "partOfSweep": "Teil eines Sweeps",
     "customPath": "Benutzerdefinierter Pfad",
     "customScan": "Benutzerdefinierter Scan",
     "device": "Gerät",
@@ -1148,8 +1157,11 @@
     "device": "Gerät",
     "loadFailed": "Die Bedrohungen konnten nicht geladen werden",
     "malware": "Schadsoftware",
+    "matchingFilters": "Passend zu den Filtern",
     "next": "Als nächstes",
     "noThreatsFound": "Keine Bedrohungen gefunden.",
+    "notCountedForDevice": "Für ein einzelnes Gerät nicht gezählt",
+    "openThreat": "Bedrohung öffnen",
     "pageOfTotal": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
     "previous": "Zurück",
     "pup": "PUP",
@@ -1168,11 +1180,13 @@
     "vulnerabilities": "Bedrohungen",
     "quarantineSent": "Quarantäne angefordert, vom Gerät noch nicht bestätigt",
     "removalSent": "Entfernung angefordert, vom Gerät noch nicht bestätigt",
+    "restoreSent": "Wiederherstellung angefordert, vom Gerät noch nicht bestätigt",
     "quarantineSentCount_one": "Quarantäne für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "quarantineSentCount_other": "Quarantäne für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "removalSentCount_other": "Entfernung für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "requestFailed": "Die Anforderung konnte nicht gesendet werden",
+    "requestFailedFor": "Die Anforderung für „{{name}}“ ist fehlgeschlagen. Grund: {{reason}}",
     "requestsFailed_one": "{{count}} Anforderung ist fehlgeschlagen, die Bedrohung bleibt ausgewählt. Grund: {{reason}}",
     "requestsFailed_other": "{{count}} Anforderungen sind fehlgeschlagen, die Bedrohungen bleiben ausgewählt. Letzter Grund: {{reason}}"
   },
@@ -1632,6 +1646,10 @@
       "devicesNotReady": "Die Geräteliste wird noch geladen oder ist unvollständig. Warten Sie, bis sie fertig ist, und versuchen Sie es erneut.",
       "devicesLoadFailed": "Die Geräteliste konnte nicht geladen werden. Verwenden Sie „Wiederholen“ in der Geräteliste und versuchen Sie es erneut."
     },
+    "started": {
+      "scans": "Gestartete Scans: {{scans}}",
+      "skipped": "Gestartete Scans: {{scans}}. Übersprungene Geräte: {{skipped}}"
+    },
     "title": "Scan erstellen",
     "form": {
       "policyOptional": "Richtlinie (optional)",
@@ -1659,8 +1677,8 @@
       "openFindings": "Offene Befunde"
     },
     "charts": {
-      "findingsByDataType": "Befunde nach Datentyp",
-      "riskDistribution": "Risikoverteilung"
+      "findingsByDataType": "Alle Befunde nach Datentyp, offene und geschlossene",
+      "riskDistribution": "Alle Befunde nach Risiko, offene und geschlossene"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1708,7 @@
       "confidence": "Vertrauen",
       "status": "Status",
       "device": "Gerät",
-      "found": "Gefunden",
+      "lastSeen": "Zuletzt gesehen",
       "actions": "Aktionen"
     },
     "empty": {
@@ -1726,6 +1744,8 @@
     },
     "toasts": {
       "policyUpdated": "Richtlinie aktualisiert",
+      "policyOn": "Richtlinie „{{name}}“ eingeschaltet",
+      "policyOff": "Richtlinie „{{name}}“ ausgeschaltet",
       "policyCreated": "Richtlinie erstellt",
       "policyDeleted": "Richtlinie „{{name}}“ gelöscht"
     },
@@ -1837,6 +1857,7 @@
       "started": "Begonnen",
       "duration": "Dauer"
     },
+    "newest": "Es werden die neuesten {{shown}} Scans angezeigt. Ältere sind nicht aufgeführt.",
     "empty": "Noch keine Scans. Erstellen Sie zunächst einen neuen Scan."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +2005,7 @@
     },
     "topBlocked": {
       "title": "Top blockierte Domains",
+      "search": "Ereignisse, deren Domain {{domain}} enthält, auch längere Namen",
       "empty": "Im aktuellen Fenster sind keine blockierten Domänen vorhanden."
     },
     "loading": "Laden…",
@@ -2022,6 +2044,11 @@
     "empty": {
       "title": "Keine DNS Integrationen konfiguriert",
       "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
+    },
+    "coverage": {
+      "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
+      "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
+      "without": "Organisationen ohne aktive DNS-Integration: {{total}}"
     },
     "table": {
       "name": "Name",
@@ -2076,6 +2103,7 @@
       "newPolicy": "Neue Richtlinie",
       "hide": "Verstecken",
       "editDomains": "Domänen bearbeiten",
+      "showDomains": "Domains anzeigen",
       "removeDomain": "Entfernen Sie {{domain}}",
       "add": "Hinzufügen"
     },
@@ -2092,14 +2120,24 @@
       "blocklist": "Blockliste",
       "allowlist": "Zulassungsliste"
     },
-    "domainCount": "{{integrationName}} · {{count}} Domains",
-    "domainCount_one": "{{integrationName}} · {{count}} Domain",
-    "domainCount_other": "{{integrationName}} · {{count}} Domains",
+    "domainCount_one": "{{count}} Domain",
+    "domainCount_other": "{{count}} Domains",
     "noDomains": "Noch keine Domains.",
+    "removeQuestion": {
+      "title": "Domain entfernen",
+      "blocklist": "{{domain}} aus „{{policy}}“ entfernen? Geräte, die {{integration}} nutzen, können sie dann erreichen, sofern keine andere Regel sie blockiert.",
+      "allowlist": "{{domain}} aus „{{policy}}“ entfernen? {{integration}} kann sie dann wieder blockieren."
+    },
     "fields": {
       "addDomains": "Domänen hinzufügen"
     },
     "addDomainsHelp": "(eine pro Zeile, durch Kommas getrennt, oder fügen Sie eine Liste ein)",
+    "problems": {
+      "tooLong_one": "{{count}} Name ist länger als {{max}} Zeichen, daher wurde nichts gesendet. Er beginnt mit „{{start}}“.",
+      "tooLong_other": "{{count}} Namen sind länger als {{max}} Zeichen, daher wurde nichts gesendet. Der erste beginnt mit „{{start}}“.",
+      "tooMany": "Das sind {{total}} Domains, und höchstens {{max}} können auf einmal gesendet werden. Es wurde nichts gesendet: Entfernen Sie einige und fügen Sie sie danach hinzu.",
+      "allListed": "Diese Domains stehen bereits auf der Liste."
+    },
     "placeholders": {
       "domains": "Malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2173,65 @@
       "last30d": "Letzte 30 Tage",
       "last90d": "Letzte 90 Tage"
     },
-    "showAll": "Alle anzeigen (nicht nur blockiert)",
+    "filters": {
+      "domain": "Domain enthält",
+      "actions": {
+        "blocked": "Blockiert",
+        "allowed": "Erlaubt",
+        "redirected": "Umgeleitet",
+        "all": "Alle Aktionen"
+      },
+      "allCategories": "Alle Kategorien",
+      "allIntegrations": "Alle Integrationen",
+      "oneIntegration": "Eine Integration"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Krypto-Mining",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Inhalte für Erwachsene",
+      "gambling": "Glücksspiel",
+      "social_media": "Soziale Medien",
+      "streaming": "Streaming",
+      "unknown": "Unbekannt"
+    },
+    "rule": {
+      "allow": "{{domain}} erlauben",
+      "block": "{{domain}} blockieren",
+      "button": {
+        "allow": "Erlauben",
+        "block": "Blockieren"
+      },
+      "confirm": {
+        "allow": "Domain erlauben",
+        "block": "Domain blockieren"
+      },
+      "explain": "Die Änderung wird an den DNS-Anbieter gesendet und gilt für jedes Gerät, das diese Integration nutzt.",
+      "add": {
+        "allowlist": "Zur Zulassungsliste „{{policy}}“ hinzufügen",
+        "blocklist": "Zur Blockliste „{{policy}}“ hinzufügen"
+      },
+      "remove": {
+        "blocklist": "Aus der Blockliste „{{policy}}“ entfernen",
+        "allowlist": "Aus der Zulassungsliste „{{policy}}“ entfernen"
+      },
+      "done": {
+        "add": "{{domain}} zu „{{policy}}“ hinzugefügt",
+        "remove": "{{domain}} aus „{{policy}}“ entfernt"
+      },
+      "none": {
+        "allow": "Diese Integration hat keine aktive Zulassungsliste für die Domain, und keine ihrer Blocklisten nennt sie.",
+        "block": "Diese Integration hat keine aktive Blockliste für die Domain, und keine ihrer Zulassungslisten nennt sie."
+      },
+      "already": "Die Domain steht bereits in „{{policies}}“.",
+      "before": "Ereignisse aus der Zeit vor dieser Änderung zeigen weiterhin, was damals geschah.",
+      "still": "Eine andere Liste nennt die Domain weiterhin und kann stattdessen entscheiden: {{policies}}",
+      "openPolicies": "Richtlinien öffnen"
+    },
     "actions": {
       "refresh": "Aktualisieren",
       "allowed": "erlaubt",
@@ -2146,7 +2242,7 @@
       "allTitle": "Keine DNS Ereignisse aufgezeichnet",
       "blockedTitle": "Keine blockierten DNS Ereignisse",
       "allDescription": "Konfigurieren Sie eine Integration und warten Sie, bis die erste 15-minütige Synchronisierung abgeschlossen ist.",
-      "blockedDescription": "Im letzten Fenster wurden keine Bedrohungen blockiert. Versuchen Sie, „Alle anzeigen“ zu aktivieren, um den zulässigen Datenverkehr anzuzeigen."
+      "blockedDescription": "In diesem Zeitraum wurde nichts blockiert. Wählen Sie „Alle Aktionen“, um andere Abfragen zu sehen."
     },
     "table": {
       "when": "Wann",
@@ -2448,6 +2544,14 @@
       "noPermission": "Sie sind nicht berechtigt, Baselines zu ändern."
     },
     "loading": "Baselines werden geladen...",
+    "filters": {
+      "search": "Name oder Organisation suchen",
+      "searchName": "Name suchen",
+      "os": "Betriebssystem",
+      "allOs": "Alle Betriebssysteme",
+      "state": "Zustand",
+      "allStates": "Aktiv und inaktiv"
+    },
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten"
@@ -2458,6 +2562,8 @@
       "confirm": "Aktivieren"
     },
     "baselineCount": "{{count}} Baselines",
+    "shownOfTotal": "{{shown}} von {{total}} Baselines",
+    "hiddenByFilter": "„{{name}}“ steht nicht in der Liste: Die Suche oder ein Filter lässt den Eintrag weg.",
     "baselineCount_one": "{{count}} Baseline",
     "baselineCount_other": "{{count}} Baselines",
     "table": {
@@ -2656,6 +2762,12 @@
       "actions": "Aktionen",
       "requestedBy": "Angefragt von"
     },
+    "approvalFilters": {
+      "search": "Baseline, Organisation oder Person suchen",
+      "searchOneOrg": "Baseline oder Person suchen",
+      "allStatuses": "Alle Status",
+      "object": "Genehmigungsanfragen"
+    },
     "baselineState": {
       "changed": "Die Baseline wurde seit dieser Anfrage geändert. Stellen Sie eine neue Anfrage, um die aktuellen Einstellungen anzuwenden.",
       "notRecorded": "Diese Anfrage enthält nicht die Baseline-Einstellungen, für die sie gilt. Stellen Sie eine neue Anfrage."
@@ -2776,6 +2888,17 @@
       "busy_same_sweep": "Auf diesen Geräten ist noch ein identischer Sweep aktiv.",
       "rule_set_not_eligible": "Betriebssystem oder Organisation des Geräts liegen außerhalb der Reichweite des Regelsatzes."
     },
+    "cancelDialog": {
+      "title_one": "Diesen Sweep auf {{count}} Gerät abbrechen?",
+      "title_other": "Diesen Sweep auf {{count}} Geräten abbrechen?",
+      "titleMany_one": "{{count}} Sweep abbrechen?",
+      "titleMany_other": "{{count}} Sweeps abbrechen?",
+      "message": "Geräte, die ihren Scan noch nicht erhalten haben, etwa weil sie offline sind, werden nicht geprüft. Ein Gerät, das seinen Scan bereits erhalten hat, führt ihn zu Ende und meldet weiterhin, was es findet. Ein abgebrochener Sweep kann nicht fortgesetzt werden.",
+      "progress": "Wartend: {{queued}} · Zugeteilt oder in Arbeit: {{running}}",
+      "confirm": "Sweep abbrechen",
+      "confirmMany": "Alle Sweeps abbrechen",
+      "keep": "Weiterlaufen lassen"
+    },
     "dialog": {
       "title": "Geräte auf IOC-Treffer prüfen",
       "ruleSets": "Regelsätze: {{names}}",
@@ -2842,11 +2965,13 @@
     },
     "panel": {
       "empty": "Noch keine IOC-Sweeps. Starten Sie einen über einen Regelsatz für Erkennungsregeln.",
+      "loadFailed": "Die Sweeps konnten nicht geladen werden",
       "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet.",
       "allSweeps": "Alle Sweeps",
       "openGroup": "Gruppe öffnen",
       "cancel": "Abbrechen",
       "cancelAll": "Alle abbrechen",
+      "groupCancelRefused": "Es wurde nichts abgebrochen. Eine Gruppe wird nur als Ganzes abgebrochen, und Sie dürfen nicht jeden Sweep darin abbrechen. Die übrigen können Sie einzeln abbrechen.",
       "resweep": "Erneut mit den aktuellen Regeln prüfen",
       "rulesChanged": "Regeln seit dem Start dieses Sweeps geändert",
       "queued": "In der Warteschlange: {{queued}}",
@@ -2903,6 +3028,11 @@
       "builtin": "Breeze (integriert)",
       "allOrgs": "Alle Organisationen",
       "organization": "Organisation"
+    },
+    "filters": {
+      "searchScope": "Regelsätze nach Bezeichnung oder Beschreibung durchsuchen",
+      "notHere": "Die Regelsätze können hiernach nicht gefiltert werden",
+      "ownerNotKnown": "Organisation nicht bekannt"
     },
     "badges": {
       "builtin": "Integriert",
@@ -2983,10 +3113,12 @@
         "import": "IOCs importieren",
         "test": "Datei testen"
       },
-      "rename": "Regelsatz umbenennen",
+      "editDetails": "Bezeichnung und Beschreibung bearbeiten",
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
       "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
+      "autoQuarantineOn": "Die automatische Quarantäne ist eingeschaltet.",
+      "autoQuarantineOff": "Die automatische Quarantäne ist ausgeschaltet.",
       "deleteSet": "Löschen",
       "deleteSetTitle": "Diesen Regelsatz löschen?",
       "deleteSetMessage": "Seine Regeln werden ebenfalls gelöscht. Richtlinien, die ihn noch enthalten, melden ihn beim nächsten Scan als nicht gefunden.",
@@ -3007,6 +3139,9 @@
       "errorLine": "Zeile {{line}}:",
       "publishedVersion": "Veröffentlichte Version {{version}}",
       "readOnlyBuiltin": "Der integrierte Regelsatz ist schreibgeschützt. Seine Regeln werden mit Breeze-Versionen aktualisiert.",
+      "readOnlyPermission": "Sie haben keine Berechtigung, Regelsätze zu ändern.",
+      "readOnlyPartnerWide": "Dieser Regelsatz gilt für alle Organisationen. Sie haben keinen Zugriff, um ihn zu ändern.",
+      "rulesNeedExecute": "Für diesen Regelsatz ist die automatische Quarantäne aktiv. Zum Ändern seiner Regeln ist die Berechtigung devices:execute erforderlich.",
       "refreshFailed": "Die Änderung wurde gesendet, aber der Regelsatz konnte nicht neu geladen werden. Die Anzeige ist möglicherweise veraltet."
     },
     "dialog": {

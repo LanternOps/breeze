@@ -36,11 +36,11 @@ import {
   useThreatRequests,
 } from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
+import { offeredThreatActions, type BreezeThreatAction } from "./threatActions";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
-type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
@@ -68,17 +68,6 @@ type TimelineEvent = {
     className?: string;
   }>;
 };
-/**
- * What the device can still do. Quarantining moves the file away and removing
- * deletes it: after either, the file is no longer at its path. A restored file
- * is back there because somebody decided so: nothing more is offered.
- */
-const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
-  active: ["quarantine", "remove"],
-  quarantined: ["restore"],
-  removed: [],
-  restored: [],
-};
 /** Defender found it and holds the file (#3695): no Breeze rule fired. */
 const isDefenderThreat = (threat: ThreatDetailData) => threat.providerId === "windows_defender";
 /**
@@ -86,7 +75,7 @@ const isDefenderThreat = (threat: ThreatDetailData) => threat.providerId === "wi
  * where it keeps a file, so the server refuses that restore.
  */
 const offeredFor = (threat: ThreatDetailData, rule: YaraThreatRuleView | null) =>
-  (OFFERED[threat.status] ?? []).filter(
+  offeredThreatActions(threat.status).filter(
     (action) => action !== "restore" || !isDefenderThreat(threat) || Boolean(rule?.quarantinedTo),
   );
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };

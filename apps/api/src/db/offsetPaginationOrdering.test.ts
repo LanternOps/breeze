@@ -65,8 +65,8 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
   },
   {
     file: 'services/timeSync/fleet.ts',
-    orderByContains: '...fleetOrder',
-    reason: 'time sync fleet: fleetOrder is a shared array ending in asc(devices.id), the base table key',
+    orderByContains: '...rowOrder(q)',
+    reason: 'time sync fleet: rowOrder (same file) ends both of its branches in asc(devices.id), the base table key; without a sort it is the shared array fleetOrder',
   },
   {
     file: 'services/aiAgents/agentService.ts',

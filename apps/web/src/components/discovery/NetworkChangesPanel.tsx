@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
+import { EntityLink } from '../shared/EntityLink';
 import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
@@ -480,10 +481,17 @@ export default function NetworkChangesPanel({
           <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${type.color}`}>
             {t(/* i18n-dynamic */ `networkEvents.type.${change.eventType}`)}
           </span>
-          <span className="font-mono text-sm">{change.ipAddress}</span>
+          <span className="font-mono text-sm">
+            {/* The name is the link; an asset without one is opened by its address. */}
+            {change.assetId && !change.hostname
+              ? <EntityLink kind="networkDevice" id={change.assetId} name={change.ipAddress} />
+              : change.ipAddress}
+          </span>
         </div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {change.hostname ?? t('networkChangesPanel.unknownHost')} • {change.macAddress ?? t('networkChangesPanel.noMac')}
+          {change.assetId && change.hostname
+            ? <EntityLink kind="networkDevice" id={change.assetId} name={change.hostname} tone="muted" />
+            : (change.hostname || t('networkChangesPanel.unknownHost'))} • {change.macAddress ?? t('networkChangesPanel.noMac')}
         </div>
       </>
     );

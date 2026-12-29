@@ -44,7 +44,7 @@ describe('Policies: none and none that match', () => {
   });
 
   it('says that the filter matches nothing, and clears it', async () => {
-    serve(fetchWithAuth, { [POLICIES]: (url) => policies(...(url.includes('?') ? [] : ['Block sticks']))(url) });
+    serve(fetchWithAuth, { [POLICIES]: (url) => policies(...(url.includes('deviceClass') ? [] : ['Block sticks']))(url) });
     render(<PeripheralPoliciesList />);
     await screen.findByText('Block sticks');
     fireEvent.change(screen.getByRole('combobox', { name: 'Device class' }), { target: { value: 'bluetooth' } });
@@ -59,10 +59,10 @@ describe('Activity', () => {
     serve(fetchWithAuth, { [ACTIVITY]: activity(0) });
     render(<PeripheralActivityLog />);
     expect(await screen.findByTestId('peripheral-activity-none')).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText('Vendor'), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByPlaceholderText('Vendor (whole name)'), { target: { value: 'Acme' } });
     fireEvent.click(await screen.findByTestId('peripheral-activity-no-match-clear-filters'));
     expect(await screen.findByTestId('peripheral-activity-none')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Vendor')).toHaveValue('');
+    expect(screen.getByPlaceholderText('Vendor (whole name)')).toHaveValue('');
   });
 
   it('the rows of page 1 do not stay when page 2 cannot be read', async () => {

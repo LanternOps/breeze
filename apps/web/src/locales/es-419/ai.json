@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Activo",
+      "consentedOff": "Consentimiento otorgado, IA desactivada",
       "consentPending": "Consentimiento pendiente",
       "notProvisioned": "No aprovisionado"
     },
@@ -435,6 +436,8 @@
       "flag": "No se pudo marcar la sesión",
       "unflag": "No se pudo desmarcar la sesión",
       "load": "No se pudieron cargar las sesiones.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
+      "users": "No se pudieron cargar los usuarios, por lo que aquí no se puede elegir ninguno.",
       "loadTranscript": "No se pudo cargar la transcripción de la sesión."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
       "load": "No se pudieron cargar las plantillas.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "update": "No se pudo actualizar la plantilla",
       "create": "No se pudo crear la plantilla"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Exportación fallida",
-      "load": "No se pudo cargar el informe de uso."
+      "load": "No se pudo cargar el informe de uso.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas."
     },
     "fromMonth": "Desde el mes",
     "toMonth": "al mes",
+    "utcMonths": "Los meses se cuentan en UTC, por lo que el uso al principio o al final de un mes puede contarse en el mes contiguo.",
     "allOrganizations": "Todas las organizaciones",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "Revisando {{org}}…",
-      "checkingUnnamed": "Revisando un cliente…"
+      "checkingUnnamed": "Revisando un cliente…",
+      "unread": "No se pudo leer qué está revisando Wisp ahora"
     },
     "thread": {
       "notFound": "Este hilo de Wisp no existe o no es tuyo.",
@@ -973,8 +980,14 @@
       "needsYouApprovals_other": "{{count}} esperan tu aprobación",
       "threadPaused": "Wisp está en pausa. Reanúdalo desde el encabezado para seguir conversando.",
       "threadEnded": "Este permiso terminó. Inicia uno nuevo para hablar con Wisp.",
+      "endedConversations": "Tus conversaciones con este permiso",
+      "endedConversationsEmpty": "No tuviste ninguna conversación con Wisp con este permiso.",
+      "endedConversationsFailed": "No se pudieron cargar tus conversaciones",
+      "endedConversationsOlder": "Mostrar conversaciones anteriores",
       "threadOpening": "Abriendo la conversación…",
       "threadOpenFailed": "No se pudo abrir la conversación.",
+      "threadMoved": "El panel lateral ya no muestra esta conversación.",
+      "threadContinueHere": "Continuarla aquí",
       "threadDismissError": "Descartar",
       "openChats": "Todos los chats",
       "memory": "Memoria",
@@ -1112,6 +1125,8 @@
     "rail": {
       "workersTitle": "Trabajadores",
       "workersEmpty": "No hay especialistas en ejecución.",
+      "workersNoneRecent_one": "No hay especialistas en la última {{count}} actividad.",
+      "workersNoneRecent_other": "No hay especialistas en las últimas {{count}} actividades.",
       "allRuns": "Todas las ejecuciones",
       "details": "Detalles",
       "ended": "Este permiso terminó, así que sus alertas, trabajadores y actividad ya no se muestran.",
@@ -1221,6 +1236,16 @@
       "withheld": "Solo ves una parte de esta organización, por lo que no puedes reconocerlo aquí."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir solicitud",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir sitio",
+      "quote": "Abrir cotización",
+      "invoice": "Abrir factura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Varias organizaciones",
     "useful": "Útil",
     "notUseful": "No útil",
     "feedbackNotePlaceholder": "¿Qué habría sido mejor? (opcional)",
@@ -1335,6 +1360,13 @@
       "partnerEnforced_one": "{{display}} conversación en sus organizaciones debe eliminarse con este período; sus mensajes se eliminarán en la próxima ejecución nocturna.",
       "partnerEnforced_other": "{{display}} conversaciones en sus organizaciones deben eliminarse con este período; sus mensajes se eliminarán en la próxima ejecución nocturna."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Conversación sin título",
+    "loadFailed": "No se pudo cargar la conversación",
+    "notFound": "Esta conversación ya no está disponible para ti.",
+    "empty": "Esta conversación no tiene mensajes.",
+    "titlesFailed": "No se pudieron cargar algunos títulos de conversaciones. La lista muestra sus ID en su lugar."
   },
   "aiErrorBanner": {
     "timedOut": "Esta respuesta agotó el tiempo de espera",

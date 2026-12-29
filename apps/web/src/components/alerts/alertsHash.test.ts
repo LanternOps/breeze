@@ -161,6 +161,12 @@ describe('alerts hash: what an organization switch keeps', () => {
     });
   });
 
+  it('drops the organization of the alert: the one that is chosen next is another', () => {
+    const filter = and(is('status', 'active'), is('orgId', SITE_ID));
+    expect(parseAlertsHash(hashAcrossOrgSwitch(`#${filters(filter)}`)!).filter).toEqual(and(is('status', 'active')));
+    expect(hashAcrossOrgSwitch(`#${filters(and(is('orgId', SITE_ID)))}`)).toBeNull();
+  });
+
   it('keeps nothing when only device conditions, a search or an alert were there', () => {
     expect(hashAcrossOrgSwitch(`#${filters(and(GROUP))}`)).toBeNull();
     expect(hashAcrossOrgSwitch(`#${ALERT_ID}&q=disk`)).toBeNull();

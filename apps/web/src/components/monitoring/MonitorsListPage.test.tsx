@@ -154,7 +154,7 @@ describe('MonitorsListPage (#5289)', () => {
   it('attaches one monitor to a configuration policy from its row', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({}, true, 201);
-      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: null, partnerId: 'p-1' }] });
+      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: 'org-1', partnerId: null }] });
       return json({ data: input.startsWith('/monitor-definitions') ? rows : [] });
     });
     render(<MonitorsListPage />);
@@ -162,7 +162,7 @@ describe('MonitorsListPage (#5289)', () => {
     fireEvent.click(screen.getByTestId('monitors-list-action-attach-m-org'));
     const dialog = await screen.findByTestId('deploy-monitor-dialog');
     expect(dialog).toHaveTextContent('Disk usage');
-    await within(dialog).findByRole('option', { name: 'Servers (All organizations)' });
+    await within(dialog).findByRole('option', { name: 'Servers (Northwind)' });
     fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp-1' } });
     const reads = () => fetchMock.mock.calls.filter(([url, init]) => isList(url) && !init).length;
     const before = reads();
@@ -170,6 +170,49 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(screen.queryByTestId('deploy-monitor-dialog')).toBeNull());
     expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions/m-org/attachments', { method: 'POST', body: JSON.stringify({ configPolicyId: 'cp-1' }) });
     await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it('keeps what was chosen for the recommended monitors while the list is read again', async () => {
+    const offline = { ...rows[1]!, builtinKey: 'offline', attachmentCount: 0 };
+    let again: () => void = () => {};
+    let reads = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method) return json({ data: {} });
+      if (!/^\/monitor-definitions(\?|$)/.test(input)) return json({ data: [] });
+      reads += 1;
+      if (reads > 1) await new Promise<void>((resolve) => { again = resolve; });
+      return json({ data: [rows[0], offline] });
+    });
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    fireEvent.click(within(screen.getByTestId('monitors-list-table-row-m-org')).getByRole('switch'));
+    fireEvent.click(screen.getByTestId('recommended-open'));
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+    await act(async () => again());
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+  });
+
+  it('attaches the ticked monitors to one configuration policy', async () => {
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ data: { configPolicyId: 'cp-1' } }, true, 201);
+      if (input.endsWith('/features')) return json({ data: [] });
+      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: 'org-1', partnerId: null }] });
+      return json({ data: input.startsWith('/monitor-definitions') ? rows : [] });
+    });
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    for (const id of ['m-org', 'm-partner']) fireEvent.click(within(screen.getByTestId(`monitors-list-table-row-${id}`)).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('monitors-list-bulk-action-attach'));
+    expect(await screen.findByTestId('deploy-monitor-dialog')).toHaveTextContent('2 monitors');
+    await screen.findByRole('option', { name: 'Servers (Northwind)' });
+    fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp-1' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    await waitFor(() => expect(screen.queryByTestId('deploy-monitor-dialog')).toBeNull());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual([
+      '/monitor-definitions/m-org/attachments', '/monitor-definitions/m-partner/attachments',
+    ]);
   });
 
   it('deletes a monitor and refetches the list', async () => {
@@ -418,14 +461,41 @@ describe('MonitorsListPage (#5289)', () => {
     expect(row.getByTestId('monitors-list-enabled-m-org')).toHaveAttribute('title', expect.stringMatching(/permission/));
   });
 
-  it('attaching the recommended monitors follows devices:write, the permission its route asks for', async () => {
-    auth.permissions = [{ resource: 'alerts', action: 'write' }];
-    fetchMock.mockImplementation(async (input: string) =>
-      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline' }] : [] }));
-    render(<MonitorsListPage />);
-    await screen.findByTestId('monitors-list-table-row-m-org');
-    expect(screen.getByTestId('monitors-list-new')).toBeInTheDocument();
-    expect(screen.queryByTestId('library-recommended')).toBeNull();
+  describe('who sees the recommended monitors', () => {
+    const recommend = () => fetchMock.mockImplementation(async (input: string) =>
+      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline', attachmentCount: 0 }] : [] }));
+
+    it('nobody without devices:write', async () => {
+      auth.permissions = [{ resource: 'alerts', action: 'write' }];
+      recommend();
+      render(<MonitorsListPage />);
+      await screen.findByTestId('monitors-list-table-row-m-org');
+      expect(screen.getByTestId('monitors-list-new')).toBeInTheDocument();
+      expect(screen.queryByTestId('library-recommended')).toBeNull();
+    });
+
+    it('a person with devices:write, who can press Attach when the monitors may be changed too', async () => {
+      auth.permissions = [{ resource: 'devices', action: 'write' }];
+      recommend();
+      const { unmount } = render(<MonitorsListPage />);
+      expect(await screen.findByTestId('recommended-open')).toBeDisabled();
+      expect(screen.getByTestId('recommended-read-only')).toHaveTextContent('You do not have permission to change monitors.');
+      unmount();
+      auth.permissions = EDITOR;
+      render(<MonitorsListPage />);
+      expect(await screen.findByTestId('recommended-open')).toBeEnabled();
+      expect(screen.queryByTestId('recommended-read-only')).toBeNull();
+    });
+  });
+
+  it('closes the dialog of the recommended monitors when another organization is chosen', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: isList(input) ? [{ ...rows[1]!, builtinKey: 'offline', attachmentCount: 0 }] : [] }));
+    const view = render(<MonitorsListPage />);
+    fireEvent.click(await screen.findByTestId('recommended-open'));
+    expect(screen.getByTestId('deploy-monitor-dialog')).toBeInTheDocument();
+    org.currentOrgId = 'org-2';
+    view.rerender(<MonitorsListPage />);
+    await waitFor(() => expect(screen.queryByTestId('deploy-monitor-dialog')).toBeNull());
   });
 
   it('without partner-wide access only the switch of a monitor for all organizations is locked', async () => {
