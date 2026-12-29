@@ -78,6 +78,9 @@ let page: Awaited<ReturnType<typeof hydrateFromServer>> | undefined;
 const originalMatchMedia = window.matchMedia;
 
 beforeEach(() => {
+  // A change still waiting from the test before belongs to u1's next list: this one takes it.
+  signIn('u1', {});
+  render(<ObjectList {...props} />).unmount();
   window.history.replaceState(null, '', '/fruit');
   window.localStorage.clear();
   useAuthStore.setState({ user: null, tokens: null, isAuthenticated: false, preferencesUnread: false });
