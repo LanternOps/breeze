@@ -801,23 +801,22 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       // back over its original. This tool cannot confirm that; a person
       // can, from the Restore wizard. (The input schema refuses it first,
       // before an approval is asked for; this keeps the handler safe alone.)
-      if (typeof input.targetPath === 'string' && isVolumeRootRestoreTarget(input.targetPath)) {
-        return JSON.stringify({
-          error: VOLUME_ROOT_TARGET_REFUSAL,
-          code: RESTORE_WOULD_OVERWRITE_ORIGINALS,
-        });
-      }
+      // What only macOS reads as a root is decided once the device is known (#12747).
+      const isRootTarget = (osType: string) => typeof input.targetPath === 'string' && isVolumeRootRestoreTarget(input.targetPath, osType);
+      const rootTargetRefusal = JSON.stringify({ error: VOLUME_ROOT_TARGET_REFUSAL, code: RESTORE_WOULD_OVERWRITE_ORIGINALS });
+      if (isRootTarget('linux')) return rootTargetRefusal;
 
       // Verify device access
       const deviceConditions: SQL[] = [eq(devices.id, deviceId), notParkedDeviceCondition()];
       const dc = orgWhere(auth, devices.orgId);
       if (dc) deviceConditions.push(dc);
       const [device] = await db.select({
-        id: devices.id, orgId: devices.orgId, siteId: devices.siteId,
+        id: devices.id, orgId: devices.orgId, siteId: devices.siteId, osType: devices.osType,
       }).from(devices)
         .where(and(...deviceConditions)).limit(1);
       if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
       if (deviceSiteDenied(auth, device.siteId, device.id)) return JSON.stringify({ error: 'Device not found or access denied' });
+      if (isRootTarget(device.osType)) return rootTargetRefusal;
       // The restore job belongs to the target DEVICE's org, not
       // `accessibleOrgIds[0]` (#6667).
       const orgId = device.orgId;
