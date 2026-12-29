@@ -148,7 +148,13 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
   const tenants = (await fetchJson(cippUrl(conn.base_url, '/api/ListTenants'), token)) as Array<Record<string, unknown>>;
   const result: CippSyncResult = { ok: true, tenantsSeen: tenants.length, usersSeen: 0, usersImported: 0, groups: 0, licenses: 0, devices: 0, mfa: 0 };
 
-  for (const t of tenants) {
+  // The writes below touch FORCE-RLS tables (contacts, custom_field_definitions,
+  // contact_custom_field_values) as well as the un-RLSed cipp_* tables, so run
+  // them under a system context — bare-pool writes under breeze_app would
+  // silently match 0 rows / trip RLS on the first contact write.
+  return runOutsideDbContext(() =>
+    withSystemDbAccessContext(async () => {
+      for (const t of tenants) {
     const { domain, tenantId } = tenantFilterOf(t);
     if (!domain && !tenantId) continue;
     const filterParam = domain || tenantId;
@@ -198,10 +204,10 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
     const ls = await fetchCippList(conn, `/api/ListLicenses?${q}`, token);
     for (const l of ls) {
       result.licenses += 1;
-      await db.execute(sql`INSERT INTO cipp_licenses (integration_id, org_id, tenant_id, sku, sku_part_number, consumed, available)
+      await db.execute(sql`INSERT INTO cipp_licenses (integration_id, org_id, tenant_id, sku_id, sku_part_number, consumed, available)
         VALUES (${integrationId}, ${orgId}, ${tenantId}, ${String(l.sku ?? l.skuId ?? l.sku_id ?? '')}, ${l.skuPartNumber ? String(l.skuPartNumber) : null},
           ${typeof l.consumed === 'number' ? l.consumed : null}, ${typeof l.available === 'number' ? l.available : null})
-        ON CONFLICT (org_id, tenant_id, sku) DO UPDATE SET sku_part_number = EXCLUDED.sku_part_number,
+        ON CONFLICT (org_id, tenant_id, sku_id) DO UPDATE SET sku_part_number = EXCLUDED.sku_part_number,
           consumed = EXCLUDED.consumed, available = EXCLUDED.available, synced_at = now()`);
     }
 
@@ -223,7 +229,9 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
   }
 
   await db.execute(sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'ok', last_sync_error = null, updated_at = now() WHERE id = ${integrationId}`);
-  return result;
+      return result;
+    }),
+  );
 }
 
 export async function listCippIntegrationsForPartner(partnerId: string) {

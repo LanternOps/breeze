@@ -19,7 +19,12 @@ import {
   listCippTenantMappings,
   syncCippIntegration,
 } from '../services/cippSyncService';
-import { buildCippTenantSuggestions, mapCippTenant } from '../services/cippCompanyMapping';
+import {
+  buildCippTenantSuggestions,
+  CippMapRefusedError,
+  mapCippTenant,
+  mapCippTenantsBulk,
+} from '../services/cippCompanyMapping';
 import { cippUrl, encryptCippSecret, fetchCippList, getCippToken, type CippConnection } from '../services/cippClient';
 
 export const cippRoutes = new Hono();
@@ -215,14 +220,55 @@ cippRoutes.post(
     const conn = await fetchConnection(readPartner(c as never));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     if (!body.cippTenantId) return c.json({ error: 'cippTenantId required' }, 400);
-    await mapCippTenant(
-      String((conn as Record<string, unknown>).id),
-      readPartner(c as never),
-      body.cippTenantId,
-      body.orgId ?? null,
-      body.ignored ?? false,
-    );
-    return c.json({ ok: true });
+    try {
+      const mapped = await mapCippTenant(
+        String((conn as Record<string, unknown>).id),
+        readPartner(c as never),
+        body.cippTenantId,
+        body.orgId ?? null,
+        body.ignored ?? false,
+      );
+      return c.json({ success: true, data: mapped });
+    } catch (err) {
+      if (err instanceof CippMapRefusedError) {
+        return c.json({ success: false, error: err.message }, 400);
+      }
+      throw err;
+    }
+  },
+);
+
+cippRoutes.post(
+  '/tenants/mappings/bulk',
+  authMiddleware,
+  requireScope('partner', 'user'),
+  requireMfa(),
+  requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
+  async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      mappings?: Array<{ cippTenantId?: unknown; orgId?: unknown }>;
+    } | null;
+    if (!body?.mappings || body.mappings.length === 0) {
+      return c.json({ success: false, error: 'mappings must be a non-empty array' }, 400);
+    }
+    if (body.mappings.some((m) => typeof m.cippTenantId !== 'string' || typeof m.orgId !== 'string')) {
+      return c.json({ success: false, error: 'Each mapping needs cippTenantId and orgId' }, 400);
+    }
+    const conn = await fetchConnection(readPartner(c as never));
+    if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
+    try {
+      const mapped = await mapCippTenantsBulk({
+        integrationId: String((conn as Record<string, unknown>).id),
+        partnerId: readPartner(c as never),
+        items: body.mappings.map((m) => ({ cippTenantId: m.cippTenantId as string, orgId: m.orgId as string })),
+      });
+      return c.json({ success: true, data: mapped });
+    } catch (err) {
+      if (err instanceof CippMapRefusedError) {
+        return c.json({ success: false, error: err.message }, 400);
+      }
+      throw err;
+    }
   },
 );
 

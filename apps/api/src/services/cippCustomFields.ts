@@ -18,9 +18,9 @@ export const CIPP_USER_CUSTOM_FIELDS: { key: string; label: string; type: 'text'
 export async function ensureCippCustomFields(orgId: string): Promise<void> {
   for (const field of CIPP_USER_CUSTOM_FIELDS) {
     await db.execute(sql`INSERT INTO custom_field_definitions
-        (org_id, scope, field_key, label, field_type, is_active, created_at, updated_at)
-      VALUES (${orgId}, 'contact', ${field.key}, ${field.label}, ${field.type}, true, now(), now())
-      ON CONFLICT (org_id, scope, field_key) DO NOTHING`);
+        (org_id, scope, field_key, name, type, created_at, updated_at)
+      VALUES (${orgId}, 'contact', ${field.key}, ${field.label}, ${field.type}, now(), now())
+      ON CONFLICT (org_id, field_key) WHERE org_id IS NOT NULL DO NOTHING`);
   }
 }
 

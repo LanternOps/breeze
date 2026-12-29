@@ -126,6 +126,13 @@ END $$;
 
 -- Promote the former org-scoped extension connection into a partner
 -- integration (one per partner, first org wins if several were set up).
+-- Guarded: on a fresh install the extension never ran, so cipp_connections
+-- does not exist and the promote is a no-op.
+DO $$ BEGIN
+IF EXISTS (
+  SELECT 1 FROM information_schema.tables
+  WHERE table_schema = 'public' AND table_name = 'cipp_connections'
+) THEN
 INSERT INTO cipp_integrations (
   partner_id, name, base_url, client_id, client_secret_encrypted,
   tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active
@@ -140,6 +147,8 @@ WHERE NOT EXISTS (
   SELECT 1 FROM cipp_integrations ci WHERE ci.partner_id = o.partner_id
 )
 ORDER BY o.partner_id, cc.updated_at DESC;
+END IF;
+END $$;
 
 DROP TABLE IF EXISTS cipp_client_mappings;
 DROP TABLE IF EXISTS cipp_connections;
