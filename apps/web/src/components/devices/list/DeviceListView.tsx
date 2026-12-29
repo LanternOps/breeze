@@ -80,7 +80,7 @@ import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type PageRule, type QuickFilter } from '../DeviceFilterToolbar';
 import { V2_FILTER_FIELDS } from '../filterFields';
 import { SHOW_FACTS_KEY, useListFacts, waitsForFacts } from '../facts/useListFacts';
-import { PageFilterFieldsContext } from '../pageFilterFields';
+import { FactInRulesContext, PageFilterFieldsContext } from '../pageFilterFields';
 import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
 import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
@@ -423,7 +423,8 @@ function seedLegacyPreferences(userId: string | undefined, listId: string): void
 }
 
 /**
- * `/devices` with the preset, the user's filter and search, and removed devices when this list shows them.
+ * `/devices` with the preset, the user's filter and search, the groups that narrow this list, and removed
+ * devices when it shows them: never more devices than the list shows.
  * From a page about a family of facts, with that family's columns and its class of devices.
  */
 export function openInDevicesHref(
@@ -432,10 +433,11 @@ export function openInDevicesHref(
   search: string,
   showRemoved = false,
   showFacts?: DeviceFactFamily,
+  groupIds: readonly string[] = [],
 ): string {
   // As the list sends it (`toDeviceListQuery`): a row still being built is no part of it.
   const combined = combinePresetFilter(preset, filter && withoutIncompleteConditions(filter)) ?? null;
-  const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search, ...(showFacts ? { cls: 'agent' } : {}) });
+  const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search, groupIds: [...groupIds], ...(showFacts ? { cls: 'agent' } : {}) });
   const withFacts = showFacts ? writeHashKeys(hash, { [SHOW_FACTS_KEY]: [showFacts] }, []) : hash;
   return `/devices${withRemovedInHash(withFacts, showRemoved)}`;
 }
@@ -1113,7 +1115,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (api.held || preset?.openInDevicesFilter === null || (ownFacts ? !facts.ownNamed : !preset)) return null;
     const own = preset ? (preset.openInDevicesFilter ?? preset.filter) : null;
     if (!facts.devicesPageTakes(own) || !facts.devicesPageTakes(api.filter)) return null;
-    return openInDevicesHref(own, api.filter, api.search, includeDecommissioned, facts.ownNamed);
+    return openInDevicesHref(own, api.filter, api.search, includeDecommissioned, facts.ownNamed, fixedGroupIds ?? api.groupIds);
   };
 
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
@@ -1204,6 +1206,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   return (
     <ListOptionsOrgContext.Provider value={optionsOrgId}>
     <PageFilterFieldsContext.Provider value={facts.fields}>
+    <FactInRulesContext.Provider value={facts.inRules}>
     {startChat.dialog}
     {review.dialog}
     {review.bar}
@@ -1285,6 +1288,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         ) : null}
       </MatchingConfirmDialog>
     )}
+    </FactInRulesContext.Provider>
     </PageFilterFieldsContext.Provider>
     </ListOptionsOrgContext.Provider>
   );
