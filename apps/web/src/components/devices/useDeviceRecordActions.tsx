@@ -31,7 +31,7 @@ import {
   wakeFriendlyErrorMessage,
 } from "../../services/deviceActions";
 import { navigateTo } from "@/lib/navigation";
-import { deployDevicesPath } from "@/lib/selectionHandoff";
+import DeployToDeviceDialog from "../software/DeployToDeviceDialog";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
@@ -103,6 +103,7 @@ export function useDeviceRecordActions({
     useState<Device | null>(null);
   const [changeSiteOpen, setChangeSiteOpen] = useState(false);
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
+  const [deployOpen, setDeployOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [moveOrgDialogOpen, setMoveOrgDialogOpen] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
@@ -117,6 +118,7 @@ export function useDeviceRecordActions({
     setPendingPermanentDelete(null);
     setChangeSiteOpen(false);
     setScriptPickerOpen(false);
+    setDeployOpen(false);
     setMaintenanceDialogOpen(false);
     setMoveOrgDialogOpen(false);
     setMessageOpen(false);
@@ -321,9 +323,7 @@ export function useDeviceRecordActions({
           return;
 
         case "deploy-software":
-          // Carry the device into the deploy wizard via the hash (#2866), with
-          // its organization: the wizard works in the header's, which may be another.
-          void navigateTo(deployDevicesPath([device.id], device.orgId));
+          setDeployOpen(true);
           return;
 
         case "run-script":
@@ -599,6 +599,16 @@ export function useDeviceRecordActions({
           onClose={() => setMessageOpen(false)}
           targets={{ deviceIds: [device.id] }}
           devices={[{ id: device.id, hostname: device.hostname, osType: device.os, agentVersion: device.agentVersion }]}
+        />
+      )}
+      {deployOpen && (
+        <DeployToDeviceDialog
+          device={device}
+          deviceName={named(device)}
+          onClose={() => setDeployOpen(false)}
+          onDeployed={() => {
+            if (isShown(device)) onActed?.();
+          }}
         />
       )}
       {addToGroup && (

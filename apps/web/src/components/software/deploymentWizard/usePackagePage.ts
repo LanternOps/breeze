@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { asList } from '@/lib/asList';
-import { fetchWithAuth } from '../../../stores/auth';
 import { useDebouncedSearch } from '../../billing/shared/usePagedBillingList';
 import { useKnownTotal } from '../../shared/list/useKnownTotal';
 import { readBody, useRead, type Read } from '../../shared/states/useRead';
-import { readPackageOptions, totalOf, type SoftwareOption } from './packageOptions';
+import { readCatalog, readPackageOptions, totalOf, type SoftwareOption } from './packageOptions';
 
 /** The server's page size of `GET /software/catalog`. */
 export const PACKAGE_PAGE_SIZE = 50;
@@ -33,7 +32,7 @@ export interface PackagePageView {
  * the search and the pages are the server's. A library that fits on the page
  * already read is searched there, without a request.
  */
-export function usePackagePage(query: string, libraryTotal: number | null): PackagePageView {
+export function usePackagePage(query: string, libraryTotal: number | null, orgId?: string): PackagePageView {
   const paged = libraryTotal !== null && libraryTotal > PACKAGE_PAGE_SIZE;
   const settled = useDebouncedSearch(query);
   const search = paged ? settled : '';
@@ -46,9 +45,9 @@ export function usePackagePage(query: string, libraryTotal: number | null): Pack
   if (search) params.set('search', search);
   const asked = params.toString();
   const read = useRead<PackagePage>(asked ? `/software/catalog?${asked}` : null, async (url, signal) => {
-    const payload = await readBody<unknown>(await fetchWithAuth(url, { signal }));
+    const payload = await readBody<unknown>(await readCatalog(url, orgId, signal));
     const rows: unknown = asList(payload, 'catalog');
-    return { items: await readPackageOptions(Array.isArray(rows) ? rows : []), total: totalOf(payload) };
+    return { items: await readPackageOptions(Array.isArray(rows) ? rows : [], orgId), total: totalOf(payload) };
   });
   const searchTotal = useKnownTotal(search, asked ? (read.data?.total ?? null) : libraryTotal);
   return {

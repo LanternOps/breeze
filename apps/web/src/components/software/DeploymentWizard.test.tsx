@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractDeployFailure } from './DeploymentWizard';
+import { extractDeployFailure } from './deploymentWizard/deploymentResult';
 
 // The deploy endpoint returns HTTP 200 with { data: { status: 'failed', message } }
 // when a built-in EDR deploy can't proceed (org unmapped / integration disconnected).

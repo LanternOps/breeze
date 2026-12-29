@@ -6151,6 +6151,15 @@
     "empty": "No devices at {{name}} yet",
     "addDevice": "Add device"
   },
+  "deployToDevice": {
+    "title": "Deploy software to {{hostname}}",
+    "summary": "{{name}} will be installed on {{hostname}}. The deployment starts at once.",
+    "hidden_one": "{{count}} package is not shown because it has nothing to install on this device's operating system.",
+    "hidden_other": "{{count}} packages are not shown because they have nothing to install on this device's operating system.",
+    "advanced": "Advanced options",
+    "deploy": "Deploy",
+    "started": "Deployment of {{name}} to {{hostname}} created"
+  },
   "deviceRecord": {
     "object": "device",
     "hostname": "Hostname",

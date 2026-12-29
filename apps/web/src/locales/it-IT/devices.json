@@ -6151,6 +6151,15 @@
     "empty": "Nessun dispositivo presso {{name}} per ora",
     "addDevice": "Aggiungi dispositivo"
   },
+  "deployToDevice": {
+    "title": "Distribuisci software su {{hostname}}",
+    "summary": "{{name}} verrà installato su {{hostname}}. La distribuzione inizia subito.",
+    "hidden_one": "{{count}} pacchetto non è mostrato perché non ha nulla da installare sul sistema operativo di questo dispositivo.",
+    "hidden_other": "{{count}} pacchetti non sono mostrati perché non hanno nulla da installare sul sistema operativo di questo dispositivo.",
+    "advanced": "Opzioni avanzate",
+    "deploy": "Distribuisci",
+    "started": "Distribuzione di {{name}} su {{hostname}} creata"
+  },
   "deviceRecord": {
     "object": "dispositivo",
     "hostname": "Nome host",

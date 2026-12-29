@@ -6151,6 +6151,15 @@
     "empty": "Aucun appareil à {{name}} pour l'instant",
     "addDevice": "Ajouter un appareil"
   },
+  "deployToDevice": {
+    "title": "Déployer un logiciel sur {{hostname}}",
+    "summary": "{{name}} sera installé sur {{hostname}}. Le déploiement commence immédiatement.",
+    "hidden_one": "{{count}} paquet n'est pas affiché, car il n'a rien à installer sur le système d'exploitation de cet appareil.",
+    "hidden_other": "{{count}} paquets ne sont pas affichés, car ils n'ont rien à installer sur le système d'exploitation de cet appareil.",
+    "advanced": "Options avancées",
+    "deploy": "Déployer",
+    "started": "Déploiement de {{name}} sur {{hostname}} créé"
+  },
   "deviceRecord": {
     "object": "appareil",
     "hostname": "Nom d’hôte",

@@ -6151,6 +6151,15 @@
     "empty": "{{name}} için henüz cihaz yok",
     "addDevice": "Cihaz ekle"
   },
+  "deployToDevice": {
+    "title": "{{hostname}} cihazına yazılım dağıt",
+    "summary": "{{name}}, {{hostname}} cihazına kurulacak. Dağıtım hemen başlar.",
+    "hidden_one": "{{count}} paket gösterilmiyor çünkü bu cihazın işletim sistemi için kurulacak bir şey içermiyor.",
+    "hidden_other": "{{count}} paket gösterilmiyor çünkü bu cihazın işletim sistemi için kurulacak bir şey içermiyorlar.",
+    "advanced": "Gelişmiş seçenekler",
+    "deploy": "Dağıt",
+    "started": "{{name}} için {{hostname}} cihazına dağıtım oluşturuldu"
+  },
   "deviceRecord": {
     "object": "cihaz",
     "hostname": "Ana bilgisayar adı",

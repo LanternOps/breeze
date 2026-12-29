@@ -34,6 +34,7 @@ import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { REBOOT_QUESTION } from './rebootQuestion';
 import { useRebootTimings } from './useRebootTimings';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
+import DeployToDeviceDialog from '../software/DeployToDeviceDialog';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
@@ -453,6 +454,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // the SET (not just a flag) is what lets the completion handler name the
   // devices the server reported back on.
   const [maintenanceDialogDevices, setMaintenanceDialogDevices] = useState<Device[] | null>(null);
+  const [deployDevice, setDeployDevice] = useState<Device | null>(null);
   // vm_host link creation (#2308): the bulk action opens a host-picker modal
   // over the selected devices; null = closed.
   const [vmHostPickerDevices, setVmHostPickerDevices] = useState<Device[] | null>(null);
@@ -891,8 +893,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           break;
 
         case 'deploy-software':
-          // Carry the device into the deploy wizard via the hash (#2866).
-          void navigateTo(`/software#deploy=${device.id}`);
+          setDeployDevice(device);
           return;
 
         case 'terminal':
@@ -1995,8 +1996,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         id,
         (rows: DeviceRow[]) =>
           // One device is asked about by name, with Undo and "Delete anyway", as on its card (#14905).
+          // Software for one device is picked in a dialog over the list (#13494); more devices go to the wizard.
           // A shutdown that waits for its device keeps the bulk question: it says what is queued.
-          rows.length === 1 && ASKED_BY_NAME.has(id) && (id !== 'shutdown' || rows[0].status === 'online')
+          rows.length === 1 && (id === 'deploy-software' || ASKED_BY_NAME.has(id)) && (id !== 'shutdown' || rows[0].status === 'online')
             ? handleDeviceAction(id, deviceRowToLegacyDevice(rows[0]))
             : handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
@@ -2327,6 +2329,14 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           busy={actionInProgress}
           onConfirm={hostId => void handleVmHostConfirm(hostId)}
           onClose={() => setVmHostPickerDevices(null)}
+        />
+      )}
+
+      {deployDevice && (
+        <DeployToDeviceDialog
+          device={deployDevice}
+          deviceName={deviceLabelWithHostname(deployDevice.displayName, deployDevice.hostname)}
+          onClose={() => setDeployDevice(null)}
         />
       )}
 

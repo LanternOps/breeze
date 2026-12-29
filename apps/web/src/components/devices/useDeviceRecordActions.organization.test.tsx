@@ -1,6 +1,6 @@
 /** The actions of a device's menu ask for the device's organization, whatever the header stands on. */
 import '@/lib/i18n';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -58,9 +58,11 @@ describe.each([['another organization', OTHER_ORG], ['All organizations', null]]
     render(<Host />);
   });
 
-  it('carries the device and its organization to the deploy wizard', async () => {
+  it('picks software in a dialog over the page, in the organization of the device', async () => {
     await act(async () => { await actions.handleAction('deploy-software', device); });
-    expect(navigateTo).toHaveBeenCalledWith(`/software#deploy=${DEVICE_ID}&org=${DEVICE_ORG}`);
+    expect(await screen.findByTestId('deploy-to-device-advanced')).toHaveAttribute('href', `/software#deploy=${DEVICE_ID}&org=${DEVICE_ORG}`);
+    expect(navigateTo).not.toHaveBeenCalled();
+    await waitFor(() => expect(askedFor('/software/catalog')).toEqual([DEVICE_ORG]));
   });
 
   it('clears its sessions, runs a script and reads the removal window there', async () => {

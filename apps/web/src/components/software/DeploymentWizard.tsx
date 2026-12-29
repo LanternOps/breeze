@@ -55,15 +55,22 @@ import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine"
 import { AskedPackageNotice, type AskedPackageProblem } from "./deploymentWizard/AskedPackageNotice";
 import { ChosenTargets, type ChosenTarget } from "./deploymentWizard/ChosenTargets";
 import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
-import { readPackageOptions, totalOf, type SoftwareOption } from "./deploymentWizard/packageOptions";
+import {
+  defaultVersionIdOf,
+  enabledMethodsOf,
+  isDeployableSoftware,
+  readPackageOptions,
+  totalOf,
+  usesManagerPath,
+  type SoftwareOption,
+} from "./deploymentWizard/packageOptions";
+import { extractDeployFailure, parseDeploymentResult, type DeploymentResult } from "./deploymentWizard/deploymentResult";
 import { PACKAGE_PAGE_SIZE, usePackagePage } from "./deploymentWizard/usePackagePage";
 import OrganizationStep from "./deploymentWizard/OrganizationStep";
 import { useDeploymentsScope } from "./useDeploymentsScope";
 import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { ListPager } from "../shared/list/ListPager";
 type WizardStep = "software" | "targets" | "configure" | "review";
-const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
-  (item?.versions.find((version) => version.isLatest) ?? item?.versions[0])?.id ?? "";
 /** A fleet deployment takes only the packages of the partner itself (#13183). */
 const canBeChosen = (item: SoftwareOption, fleetActive: boolean) =>
   isDeployableSoftware(item) && !(fleetActive && item.orgId !== null);
@@ -108,43 +115,6 @@ export function methodKindLabel(kind: string): string {
   if (kind === "homebrew_cask") return "brew cask";
   if (kind === "homebrew_formula") return "brew formula";
   return kind;
-}
-const enabledMethodsOf = (item: SoftwareOption | undefined) =>
-  item?.installMethods.filter((method) => method.enabled) ?? [];
-/**
- * A catalog item is deployable when it has an uploaded version OR at least one
- * enabled package-manager method (winget/Homebrew items ship zero versions).
- */
-export function isDeployableSoftware(item: SoftwareOption): boolean {
-  return !item.readFailed && (item.versions.length > 0 || enabledMethodsOf(item).length > 0);
-}
-/**
- * Manager path = the item has no uploaded version to deploy, so the install is
- * delegated to winget/Homebrew. An item carrying BOTH keeps the version path
- * (the API accepts exactly one of softwareVersionId / catalogId).
- */
-export function usesManagerPath(item: SoftwareOption | undefined): boolean {
-  if (!item || item.readFailed) return false;
-  return item.versions.length === 0 && enabledMethodsOf(item).length > 0;
-}
-/**
- * A deploy POST returns HTTP 200 even when the server fails the deployment up front
- * (built-in EDR packages: target org unmapped / integration disconnected). runAction's
- * isApiFailure does NOT treat a `{ status: 'failed' }` body as a failure, so callers
- * must check explicitly. Returns the user-facing message, or null on success.
- */
-export function extractDeployFailure(
-  result:
-    | {
-        status?: string;
-        message?: string;
-        [key: string]: unknown;
-      }
-    | null
-    | undefined,
-): string | null {
-  if (result?.status === "failed") return result.message ?? "Deployment failed";
-  return null;
 }
 /** A chosen start time that is not ahead any more; the server refuses it. */
 const isPast = (localTime: string) => localTime !== "" && new Date(localTime).getTime() <= Date.now();
@@ -1133,13 +1103,7 @@ function DeploymentWizardSteps({
                 scheduleType === "maintenance" ? selectedWindow?.id : undefined,
               options: forceReinstall ? { forceReinstall: true } : undefined,
             };
-      const result = await runAction<{
-        id?: string;
-        status?: string;
-        message?: string;
-        deployments?: unknown[];
-        warnings: string[];
-      }>({
+      const result = await runAction<DeploymentResult>({
         request: () =>
           fetchWithAuth("/software/deployments", {
             method: "POST",
@@ -1148,17 +1112,7 @@ function DeploymentWizardSteps({
         errorFallback: i18n.t(
           "policies:software.deploymentWizard.deploymentFailed",
         ),
-        parseSuccess: (data) => {
-          const raw = data as { data?: unknown; deployments?: unknown[]; warnings?: unknown };
-          const d = raw?.data ?? data;
-          return {
-            ...((d ?? {}) as { id?: string; status?: string; message?: string }),
-            deployments: raw?.deployments,
-            warnings: Array.isArray(raw?.warnings)
-              ? raw.warnings.filter((w): w is string => typeof w === "string")
-              : [],
-          };
-        },
+        parseSuccess: parseDeploymentResult,
       });
       // Built-in EDR deploys return HTTP 200 with status 'failed' when the target
       // org is unmapped or the integration is disconnected — surface that.
