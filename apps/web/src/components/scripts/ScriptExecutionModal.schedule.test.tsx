@@ -1,5 +1,7 @@
 import '@/lib/i18n';
 
+import { useState } from 'react';
+
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -248,6 +250,15 @@ describe('Schedule… for devices', () => {
     expect(stored().parameters).not.toHaveProperty('gone');
   });
 
+  it('Run again with a choice that the script no longer offers: the field shows what travels', async () => {
+    const mode: ScriptParameter[] = [{ name: 'mode', type: 'select', options: 'safe,fast' }];
+    render(modal({ script: script({ parameters: mode }), orgId: 'org-b', initialDeviceIds: ['d-1'], initialParameters: { mode: 'legacy' } }));
+    await listed();
+    expect(screen.getByLabelText<HTMLSelectElement>('mode').selectedOptions[0]!.text).toBe('legacy (not in the list)');
+    await press();
+    expect(stored().parameters).toEqual({ mode: 'legacy' });
+  });
+
   it.each([['pinned to an organization', 'org-b'], ['with nothing pinned', undefined]])(
     'Run again of a device that is gone, %s: the press says so and nothing is stored', async (_what, orgId) => {
       delete owners['d-2'];
@@ -392,6 +403,18 @@ describe('Schedule… and the checks of a run', () => {
     await expectNoHandOff();
   });
 
+  it('the refusal for an unfinished filter goes when the filter is closed', async () => {
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+    fireEvent.click(screen.getByText('Advanced Filters'));
+    await screen.findByTestId('script-advanced-filter-incomplete');
+    fireEvent.click(scheduleButton());
+    expect(notices()).toContain('Finish every condition');
+    fireEvent.click(screen.getByText('Advanced Filters'));
+    expect(notices()).toBe('');
+    await press();
+  });
+
   it('a browser that stores nothing: the dialog stays and says so', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
@@ -528,13 +551,22 @@ describe('Schedule… while it works', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('can be closed while the organization is read, and nothing opens then', async () => {
-    gate = new Promise(() => {});
-    render(modal({ initialDeviceIds: ['d-1'] }));
+  it('can be closed while the organization is read, and the answer that comes then opens nothing', async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    function Page() {
+      const [shown, setShown] = useState(true);
+      return shown ? modal({ initialDeviceIds: ['d-1'], onClose: () => setShown(false) }) : <p>closed</p>;
+    }
+    render(<Page />);
     await listed();
     fireEvent.click(scheduleButton());
     fireEvent.click(screen.getByText('Cancel'));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('closed')).toBeTruthy();
+    const before = ownerReads().length;
+    await act(async () => { open(); });
+    await waitFor(() => expect(ownerReads().length).toBeGreaterThan(before)); // the answer did arrive
+    await expectNoHandOff();
   });
 
   it('a second tap where the first one was does nothing', async () => {

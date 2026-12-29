@@ -111,6 +111,12 @@ function guardAfterPress(event: ReactMouseEvent) {
 /** The link of this dialog in the address of the Scripts list. Elsewhere `run` names a run, not a script. */
 const linksToDialog = (scriptId: string) => parseHashGrammar(window.location.hash, []).params.run?.join() === scriptId;
 
+/** Whether the address names a dialog of the Scripts list, this one or another. */
+const linksToAnyDialog = () => {
+  const { params } = parseHashGrammar(window.location.hash, []);
+  return Boolean(params.run?.[0] || params.open?.[0]);
+};
+
 function setDialogLink(scriptId: string | null) {
   const hash = writeHashKeys(window.location.hash, { run: scriptId === null ? null : [scriptId] }, []);
   replaceUrl(window.location.pathname + window.location.search + hash);
@@ -517,6 +523,8 @@ export default function ScriptExecutionModal({
   const scheduleNoticesId = useId();
   const choice = JSON.stringify([
     isOpen, script.id, orgId, targetMode, groupMode ? selectedGroupIds : [...selectedDeviceIds], parameters, runAs,
+    // The refusal can be about the filter, so it goes with it.
+    !groupMode && filterIncomplete,
   ]);
   /** `ended`: the press is over and the page was not left. */
   const [pressed, setPressed] = useState<{ choice: string; refusal: string | null; ended?: boolean } | null>(null);
@@ -529,6 +537,23 @@ export default function ScriptExecutionModal({
   const closingHeld = executionState === 'submitting' || (scheduling && leaving);
   // A press can end without a text of its own, when the header changed during the read.
   const pressAnswer = pressed && (pressed.refusal ?? scheduler.message ?? (pressed.ended ? t('scriptSchedule:checkFailed') : null));
+  /** A press took the link of this dialog out of the address, and it is not back yet. */
+  const linkRemoved = useRef(false);
+  // Someone followed a link to a dialog during the read: the press is over. The list decides
+  // what the address and the screen show then.
+  const linkFollowed = () => linkRemoved.current && linksToAnyDialog();
+  const reading = scheduling && !leaving;
+  useEffect(() => {
+    if (!reading) return;
+    const onHashChange = () => {
+      if (!linkFollowed()) return;
+      linkRemoved.current = false;
+      livePress.current = null;
+      setPressed((now) => now && { ...now, refusal: t('scriptSchedule:checkFailed') });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [reading, t]);
   const isOpenNow = useRef(false);
   useEffect(() => {
     isOpenNow.current = isOpen;
@@ -591,18 +616,25 @@ export default function ScriptExecutionModal({
     if (press.refusal !== null) return;
     setLeaving(false);
     // Back shows the list, not this dialog again without the choice.
-    const linked = linksToDialog(script.id);
-    if (linked) setDialogLink(null);
+    if (linksToDialog(script.id)) {
+      linkRemoved.current = true;
+      setDialogLink(null);
+    }
     let opening = false;
     void scheduler.schedule(
       { script, parameters, runAs, target: scheduleTarget() },
       {
-        isCurrent: () => livePress.current === press,
+        isCurrent: () => livePress.current === press && !linkFollowed(),
         keepKey: () => { opening = true; setLeaving(true); },
       },
     ).then((left) => {
       if (left) return;
-      if (linked && isOpenNow.current) setDialogLink(script.id);
+      // Not under a later press, which also needs the address without it.
+      const later = livePress.current !== null && livePress.current !== press && livePress.current.refusal === null;
+      if (linkRemoved.current && !later) {
+        if (isOpenNow.current && !linksToAnyDialog()) setDialogLink(script.id);
+        linkRemoved.current = false;
+      }
       // When the person chose to stay there is nothing to say.
       if (!opening) setPressed((now) => (now === press ? { ...press, ended: true } : now));
     });
