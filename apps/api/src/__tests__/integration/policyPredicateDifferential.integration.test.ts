@@ -1023,7 +1023,7 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each(REFUSE_ALL)('%s sees nothing and every write is refused', async (ctx) => {
     const run = await runScript(ctx, { convert: false });
-    const described = new Map(TARGETS.flatMap((x) => script(x, tenants).map((s) => [`${x.table} ${s.name}`, s] as const)));
+    const described = new Map<string, Step>(TARGETS.flatMap((x) => script(x, tenants).map((s) => [`${x.table} ${s.name}`, s] as const)));
     // Partner-wide monitors are governed by the partner list and are asserted
     // in their own test below.
     const partnerRemains = ctx === 'malformed list';
