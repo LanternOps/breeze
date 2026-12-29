@@ -528,7 +528,7 @@ describe('what the server\'s word on the facts adds to the page (#15690)', () =>
     expect(await saveButton()).toBeEnabled();
     fireEvent.click(await saveButton());
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getAllByTestId('condition-field-button')).toHaveLength(2);
+    expect(within(dialog).getAllByTestId('condition-field-button').map((button) => button.textContent)).toEqual(['OneDrive report', 'Library drift']);
   });
 
   it('until then saving is off and names the page\'s own filter', async () => {

@@ -234,9 +234,6 @@ function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGrou
 export default function DeviceGroupsPage() {
   const { t } = useTranslation("devices");
   const dashboard = useDashboardGroups();
-  // Static catalog + org/partner custom fields (#8843): the rule builder's
-  // field picker and the card's condition chips both draw from it.
-  const filterFields = useDeviceFilterFields();
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   const [ownerFilter, setOwnerFilter] = useHashState<GroupOwnerScope | "all">("all", (hash) => {
     const owner = new URLSearchParams(hash).get("owner");
@@ -260,6 +257,13 @@ export default function DeviceGroupsPage() {
     replaceUrl(`${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
   };
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  // Static catalog + org/partner custom fields (#8843), and the names of the device
+  // facts the cards' rules hold (#15690): the condition chips draw from it.
+  const cardRules = useMemo<FilterConditionGroup>(
+    () => ({ operator: "AND", conditions: groups.flatMap((group) => group.filterConditions ?? []) }),
+    [groups],
+  );
+  const filterFields = useDeviceFilterFields(null, { alsoName: cardRules });
   const visibleGroups = useMemo(
     () => groups.filter((group) =>
       (ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter) &&
