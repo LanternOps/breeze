@@ -599,7 +599,7 @@ describe('DiscoveryPage', () => {
       render(<DiscoveryPage />);
 
       await screen.findByTestId('org-required-state');
-      expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/assets/asset-9');
+      expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/discovery/assets'))).toEqual([]);
     });
 
     it('hides the New Profile action while in All-Orgs mode', async () => {

@@ -1,6 +1,8 @@
 import TopologyEntry from '../topology/TopologyEntry';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useMemo, useState, useEffect } from 'react';
+import { useHashState } from '@/lib/useHashState';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { ClipboardList, GitCompare, History, Network, Plus, Radar, Server, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
@@ -17,8 +19,9 @@ import {
   type ApiDiscoverySchedule,
 } from './discoveryProfileEdit';
 import DiscoveryJobList from './DiscoveryJobList';
-import DiscoveredAssetList, { mapAsset, toDetail } from './DiscoveredAssetList';
+import DiscoveredAssetList, { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
 import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
+import { readBody, useRead } from '../shared/states/useRead';
 import NetworkTopologyMap from './NetworkTopologyMap';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
@@ -152,9 +155,13 @@ function mapProfileToDisplay(profile: ApiDiscoveryProfile, t: TFunction): Discov
   };
 }
 
-function getTabFromHash(): DiscoveryTab {
-  if (typeof window === 'undefined') return 'assets';
-  return parseDiscoveryHash(window.location.hash).tab;
+/** `?asset=<id>` opened the quick view; closed, it must not open again on a reload or from a copied link. */
+function dropAssetFromAddress(): void {
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  if (!params.has('asset')) return;
+  params.delete('asset');
+  replaceUrl(`${pathname}${params.size > 0 ? `?${params}` : ''}${hash}`);
 }
 
 export default function DiscoveryPage() {
@@ -205,15 +212,9 @@ export default function DiscoveryPage() {
   }, [readsAllowed, currentOrgId]);
   const keepViewWhileResolving = siteStatus === 'pending' && shownOrgId !== null && shownOrgId === currentOrgId;
 
-  const [activeTab, setActiveTab] = useState<DiscoveryTab>('assets');
-
-  // Sync tab from the hash after hydration + listen for hash changes.
-  useEffect(() => {
-    setActiveTab(getTabFromHash());
-    const onHashChange = () => setActiveTab(getTabFromHash());
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  // Read together with the hash state of the tabs (`useHashState` has one listener): on Back a tab that
+  // is left is then gone before it could write its own keys into the address of the next one.
+  const [activeTab, setActiveTab] = useHashState<DiscoveryTab>('assets', (hash) => parseDiscoveryHash(hash).tab);
   const [profiles, setProfiles] = useState<ApiDiscoveryProfile[]>([]);
   const [profilesKnown, setProfilesKnown] = useState(false);
   const [profilesLoading, setProfilesLoading] = useState(true);
@@ -228,50 +229,25 @@ export default function DiscoveryPage() {
   const [profileDirty, setProfileDirty] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
   useUnsavedGuard(profileDirty, t('discoveryPage.modal.unsaved.leave'));
-  const [topologyAssetId, setTopologyAssetId] = useState<string | null>(null);
-  const [topologyAsset, setTopologyAsset] = useState<AssetDetail | null>(null);
-  const [topologyAssetLoading, setTopologyAssetLoading] = useState(false);
-
-  // Deep link from the unified Devices list (#1322): `?asset=<id>` opens that
-  // discovered asset in the detail modal, reusing the topology-node viewer.
+  // The quick view: from a row of the Assets tab, a node of the map, or `?asset=<id>` (#1322).
+  const [quickViewId, setQuickViewId] = useState<string | null>(null);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const assetId = new URLSearchParams(window.location.search).get('asset');
-    if (assetId) setTopologyAssetId(assetId);
+    if (assetId) setQuickViewId(assetId);
   }, []);
-
-  // Fetch asset detail when a topology node is clicked (or via the `?asset=`
-  // deep link above). Skip in All-Orgs mode: this asset-detail endpoint is
-  // org-scoped too, so an unscoped fetch would 400 just like the list requests.
-  useEffect(() => {
-    if (!topologyAssetId || allOrgsMode || !readsAllowed) {
-      setTopologyAsset(null);
-      return;
-    }
-    let cancelled = false;
-    setTopologyAssetLoading(true);
-    fetchWithAuth(`/discovery/assets/${topologyAssetId}`)
-      .then(async res => {
-        if (cancelled) return;
-        if (!res.ok) {
-          setTopologyAsset(null);
-          return;
-        }
-        const data = await res.json();
-        const raw = data.data ?? data.asset ?? data;
-        // Run the same API→view mapping the asset list uses (ipAddress→ip,
-        // openPorts normalization, etc.) so the modal renders identically whether
-        // it was opened from the list or a topology node click (#1728).
-        if (!cancelled) setTopologyAsset(toDetail(mapAsset(raw)));
-      })
-      .catch(() => {
-        if (!cancelled) setTopologyAsset(null);
-      })
-      .finally(() => {
-        if (!cancelled) setTopologyAssetLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [topologyAssetId, allOrgsMode, readsAllowed]);
+  const closeQuickView = () => {
+    setQuickViewId(null);
+    dropAssetFromAddress();
+  };
+  // By id, whatever the list or the map shows. Not with All organizations: the page asks for one first.
+  const quickView = useRead<AssetDetail>(
+    quickViewId && !allOrgsMode && readsAllowed ? `/discovery/assets/${encodeURIComponent(quickViewId)}` : null,
+    async (url, signal) => {
+      const body = await readBody<Record<string, unknown>>(await fetchWithAuth(url, { signal }));
+      // The mapping the older map uses too, so the quick view is the same from everywhere (#1728).
+      return toDetail(mapAsset((body.data ?? body.asset ?? body) as ApiDiscoveryAsset));
+    },
+  );
 
   const tabLabels: Record<DiscoveryTab, string> = {
     profiles: t('discoveryPage.tabs.profiles'),
@@ -678,7 +654,12 @@ export default function DiscoveryPage() {
       )}
 
       {activeTab === 'assets' && readsAllowed && (
-        <DiscoveredAssetList siteId={siteFromHash.siteId} profileNames={profileNames} profileNamesState={profileNamesState} />
+        <DiscoveredAssetList
+          siteId={siteFromHash.siteId}
+          profileNames={profileNames}
+          profileNamesState={profileNamesState}
+          onViewDetails={setQuickViewId}
+        />
       )}
 
       {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
@@ -691,17 +672,9 @@ export default function DiscoveryPage() {
             sites={sites}
             organization={{ currentOrgId, selectOrganization }}
             legacy={readsAllowed
-              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />
+              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={setQuickViewId} />
               : <p role="status" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>}
           />
-          {topologyAssetId && (
-            <AssetDetailModal
-              open={!!topologyAssetId}
-              asset={topologyAsset}
-              loading={topologyAssetLoading}
-              onClose={() => setTopologyAssetId(null)}
-            />
-          )}
         </>
       )}
 
@@ -726,6 +699,9 @@ export default function DiscoveryPage() {
         />
       )}
       </div>
+      {quickViewId && readsAllowed && (activeTab === 'assets' || activeTab === 'topology') && (
+        <AssetDetailModal open asset={quickView.data} loading={quickView.loading} onClose={closeQuickView} />
+      )}
         </>
       )}
 
