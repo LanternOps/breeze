@@ -1935,7 +1935,7 @@
     "addressViaMailbox": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Microsoft 365 conectado que aparece abajo: esa vía no necesita un dominio entrante.",
     "triageOrganization": "Organización de clasificación predeterminada",
     "unknownSenders": "Remitentes desconocidos",
-    "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado o una respuesta a un ticket existente.",
+    "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado, un contacto de una sola organización o una respuesta a un ticket existente.",
     "quarantine": "Cuarentena para revisión",
     "default": "por defecto",
     "quarantineDescription": "Retenido en la cola Tickets → Revisar para conversión o descarte manual.",

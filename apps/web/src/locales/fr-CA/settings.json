@@ -1935,7 +1935,7 @@
     "addressViaMailbox": "Aucune adresse entrante native n’est configurée, mais les courriels arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous — cette voie n’a besoin d’aucun domaine entrant.",
     "triageOrganization": "Organisation par défaut du triage",
     "unknownSenders": "Expéditeurs inconnus",
-    "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, ou une réponse à un billet existant ?",
+    "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, un contact d’une seule organisation, ou une réponse à un billet existant ?",
     "quarantine": "Quarantaine pour révision",
     "default": "Par défaut",
     "quarantineDescription": "Maintenu dans la file d’attente des billets → révision pour conversion manuelle ou annulation.",

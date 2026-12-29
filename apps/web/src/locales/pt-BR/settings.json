@@ -1935,7 +1935,7 @@
     "addressViaMailbox": "Nenhum endereço de entrada nativo está configurado, mas os e-mails continuam chegando pela caixa de correio do Microsoft 365 conectada abaixo — esse caminho não precisa de um domínio de entrada.",
     "triageOrganization": "Organização de triagem padrão",
     "unknownSenders": "Remetentes desconhecidos",
-    "unknownDescription": "O que fazer com mensagens cujo remetente não é usuário do portal, domínio de cliente mapeado nem resposta a um chamado existente.",
+    "unknownDescription": "O que fazer com mensagens cujo remetente não é usuário do portal, domínio de cliente mapeado, contato de uma única organização nem resposta a um chamado existente.",
     "quarantine": "Colocar em quarentena para revisão",
     "default": "padrão",
     "quarantineDescription": "Mantida na fila Chamados → Revisão para conversão ou dispensa manual.",
