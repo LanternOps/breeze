@@ -342,7 +342,10 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
     setAlignRight(ref.current.getBoundingClientRect().left + EDITOR_WIDTH > window.innerWidth);
   }, [open]);
   useEffect(() => {
-    if (open) editorRef.current?.querySelector<HTMLElement>('select, input')?.focus();
+    if (!open) return;
+    // A number field just added waits for its number, so typing goes there at once.
+    const number = startOpen ? editorRef.current?.querySelector<HTMLElement>('input[type="number"]') : null;
+    (number ?? editorRef.current?.querySelector<HTMLElement>('select, input'))?.focus();
   }, [open]);
 
   const text = field ? (label ?? conditionText(field, condition)) : t('filterBar.unknownField', { field: condition.field });

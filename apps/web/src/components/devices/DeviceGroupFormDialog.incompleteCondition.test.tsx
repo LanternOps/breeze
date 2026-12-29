@@ -126,6 +126,36 @@ describe('DeviceGroupFormDialog refuses a rule with an incomplete condition (#14
   });
 });
 
+describe('a number condition built in the dialog (#13119)', () => {
+  const pick = async (key: string) => {
+    await userEvent.click(screen.getByTestId('condition-field-button'));
+    await userEvent.click(screen.getByTestId(`condition-field-${key}`));
+  };
+
+  it('is never saved with a number nobody typed; a typed 0 is saved', async () => {
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
+      initialFilter={and(web)} onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Idle');
+    await pick('uptimeSeconds');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByTestId('group-form-error')).toHaveTextContent(incomplete('uptimeSeconds'));
+    expect(savedCall('POST')).toBeUndefined();
+
+    // Typed and erased again: still none.
+    await userEvent.type(screen.getByTestId('value-number-input'), '5');
+    await userEvent.clear(screen.getByTestId('value-number-input'));
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(savedCall('POST')).toBeUndefined();
+
+    await userEvent.type(screen.getByTestId('value-number-input'), '0');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sentBody('POST').filterConditions).toEqual(and({ field: 'uptimeSeconds', operator: 'equals', value: 0 }));
+  });
+});
+
 describe('DeviceGroupFormDialog saves a rule whose every condition is complete (#14356)', () => {
   it.each<[string, FilterConditionGroup]>([
     ['a rule made only of conditions that take no value', and(
