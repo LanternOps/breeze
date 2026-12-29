@@ -80,3 +80,40 @@ None.
 ## Release note
 
 Scripts can be scheduled on device groups from the Device groups page. The flow follows the group: devices that join later are included.
+
+# Round 2
+
+Branch tip merged with `origin/main`, wave 5 and wave 4 before the push. Tests first for every point.
+
+**For waves 6 and 8: `components/scripts/schedule/` changed here** (files of #15735). The contract's names stay; no host has to change.
+
+| Point | State |
+|---|---|
+| 1. An identity the person may no longer choose | A new reason `identity` in `scheduleRules.ts`, asked at the press and after the read of the organization. It comes as `message`, not through `blockFor`, because a button does not know the identity in the dialog. `elevated` and its text are unchanged. Text in 8 locales |
+| 2. Above the limit without `scripts:read` | The message of today, no picker; judged when the number arrives |
+| 3. Devices at sites without access | The existing text in both steps, after the line about the limit when both apply |
+| 4. Cancel while the page is being left | One guard for the whole page: no press counts until the navigation has settled, from any dialog. It is also asked before a press that was reading stores its choice. A person who stays can press again |
+| 5. A press that ended without a word | `checkFailed` when the dialog is still open and is the one that was pressed; nothing when it is closed. The same when the person changed or flows were switched off meanwhile |
+| The confirmed run sends the same request | Tested in four situations: beside **Schedule…**, without flows, without the right to schedule, after a press that did not leave the page |
+
+Groups stay fixed when **Run script** is pressed, as asked.
+
+## To know
+
+- **Point 1, the way out:** in the list, "Script default" can be chosen again. In the parameter step the script's own identity is locked for this person by the shared `RunContextSelect`, so they go back to the list and choose "Script default" there. That component was not changed.
+- A script that comes without its saved identity counts as "another identity" for a person who may not choose, because the flow would then carry one.
+- **Point 3** is part of the `schedule` props of the picker, so the line is not in the dialog while flows are off. The run question has it as before.
+- Decision 1 of round 1 is settled for other sites. Refused groups and members that wait for admission are still named in the run question only.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Device groups page, `scripts/schedule`, `ScriptPickerModal` | 21 files, 422 passed |
+| `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, `flowPrefill`, `FlowEditorPage.prefill` | 109 files, 1978 passed, 1 todo |
+| `pnpm pre-pr` | 62 of 63 passed; the typecheck of `@breeze/api` ran out of memory and is left to CI |
+| On the final state, after the last fix and merges | `eslint` on the changed web files and the web `tsc --noEmit` passed; `pre-pr` as a whole was not repeated |
+
+Seen red: 9 tests for points 1 to 3, 2 for points 4 and 5. The tests of the confirmed run, of a cancelled or failed navigation, of the closed dialog and of a press that was still reading when another one left were not seen red.
+
+In a browser (mocked answers): the two lines in both steps at 390 px, and the way to the editor and back at 1280 px. Points 1, 2, 4 and 5 are covered by tests only. Refused calls: none.
