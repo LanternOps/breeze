@@ -120,7 +120,9 @@ function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, ke
 
   const chosenDevice = entriesOf(filter).find(isOn('deviceId')) as FilterCondition | undefined;
   const device = answer?.data.find((row) => row.device?.id === chosenDevice?.value)?.device;
-  const describe: FilterBarProps['describe'] = (field, { value }) => {
+  const describe: FilterBarProps['describe'] = (field, condition) => {
+    const { value } = condition;
+    if (isOpen(condition)) return t('threats:filter.open');
     if (field.key === 'state' && same(value, ALL_STATES)) return t('threats:filter.allStates');
     if (field.key === 'orgId') {
       const name = organizations.find((org) => org.id === value)?.name;
@@ -152,7 +154,8 @@ function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, ke
       state={state}
       fields={fields}
       quickFilters={quickFilters}
-      impliedConditions={STARTS_WITH}
+      // Beside a stored word of the source the list does not start with a state; a filter it cannot send can always be cleared.
+      impliedConditions={api.held || entriesOf(filter).some(isOn('status')) ? undefined : STARTS_WITH}
       hiddenFields={hidden}
       supports={supports}
       search={{ scope: t('threats:search'), maxLength: 200, wait: false }}

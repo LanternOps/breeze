@@ -175,6 +175,47 @@ describe('the state that the list starts with', () => {
     expect(screen.queryByTestId('findings-empty-clear')).toBeNull();
   });
 
+  it('written in another order it reads the same, and taken out it leaves every state', async () => {
+    withFilter({ state: ['in_progress', 'open'] });
+    render(<ThreatsPage />);
+    await loaded();
+    expect(stateChip()).toHaveTextContent('Open or in progress');
+    fireEvent.click(screen.getByTestId('findings-filter-chip-state-remove'));
+    await waitFor(() => expect(state()?.split(',')).toHaveLength(4));
+    expect(clear()).toBeInTheDocument();
+  });
+
+  it('changed in its editor it is a filter of the person', async () => {
+    render(<ThreatsPage />);
+    await loaded();
+    fireEvent.click(stateChip());
+    fireEvent.click(within(screen.getByTestId('findings-filter-chip-state-editor')).getByRole('checkbox', { name: 'In progress' }));
+    fireEvent.click(screen.getByTestId('findings-filter-chip-state-apply'));
+    await waitFor(() => expect(state()).toBe('open'));
+    expect(stateChip()).not.toHaveAccessibleDescription();
+    expect(clear()).toBeInTheDocument();
+  });
+
+  it('added beside a stored word of the source it is a filter of the person: the list did not start with it', async () => {
+    phone();
+    withFilter({ status: ['allowed'] });
+    render(<ThreatsPage />);
+    await loaded();
+    fireEvent.click(screen.getByTestId('findings-filter-quick-open'));
+    await waitFor(() => expect(state()).toBe(START));
+    expect(asked.at(-1)!.searchParams.get('status')).toBe('allowed');
+    expect(button()).toHaveTextContent('Filters (2 active)');
+    expect(stateChip()).not.toHaveAccessibleDescription();
+  });
+
+  it('twice in a link that the list cannot send, the bar offers to clear it', async () => {
+    const open = filterOf({ state: ['open', 'in_progress'] }).conditions[0]!;
+    window.history.replaceState(null, '', `${PATH}#findings.filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [open, open] })!)}`);
+    render(<ThreatsPage />);
+    expect(await screen.findByTestId('findings-state-unreadable')).toBeInTheDocument();
+    expect(clear()).toBeInTheDocument();
+  });
+
   it('the empty text speaks of a filter only when the person set one', async () => {
     server.empty = true;
     const { unmount } = render(<ThreatsPage />);
