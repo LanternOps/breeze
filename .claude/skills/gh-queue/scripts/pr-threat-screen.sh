@@ -109,7 +109,7 @@ section "listeners / outbound calls / file writes / timers" "$TMP/net"
 
 # 10. Tests deleted or skipped
 grep -nE '^\-.*(it\(|test\(|describe\(|func Test)' "$TMP/diff" | head -20 > "$TMP/tdel" || true
-grep -nE '^\+.*(\.skip\(|xit\(|xdescribe\(|t\.Skip\(|@ts-ignore|@ts-expect-error|eslint-disable|nolint|#\[allow)' "$TMP/diff" | head -20 >> "$TMP/tdel" || true
+grep -nE '^\+.*(\.skip\(|xit\(|xdescribe\(|t\.Skip\(|@ts-ignore|@ts-expect-error|(es|ox)lint-disable|nolint|#\[allow)' "$TMP/diff" | head -20 >> "$TMP/tdel" || true
 section "tests removed / skipped / lint suppressed" "$TMP/tdel"
 
 echo; echo "(end of screen #$PR — empty sections mean no mechanical signal, not safe)"

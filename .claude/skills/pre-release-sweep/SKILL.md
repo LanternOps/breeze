@@ -118,9 +118,9 @@ trailing-slash path). Dispatch a sonnet agent per fix with the exact
 repro + file. Tell it: lint/typecheck **in the foreground** with `timeout 240`
 (a backgrounded run stalls the agent with the fix uncommitted — `SendMessage`
 it to finish if that happens); `--pool=threads --maxWorkers=2` if vitest can't
-start workers under the running stack; never an `eslint-disable` for a rule
-not in the package's eslint config (the comment itself is the lint error).
-Verify its commit exists, skim the diff, and run eslint on the changed files
+start workers under the running stack; never an `oxlint-disable` for a rule
+not in `.oxlintrc.json`.
+Verify its commit exists, skim the diff, and run `pnpm lint:oxlint`
 yourself before recording it. Run the heavy web `tsc --noEmit` once from the
 main session, not per agent.
 Anything larger → GitHub issue via `github-issues`, dedupe first, cite the doc.

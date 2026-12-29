@@ -97,7 +97,7 @@ make build-all # Cross-platform builds
 
 ## Code Style
 
-- **TypeScript**: ESLint with project config. Run `pnpm lint` to check.
+- **TypeScript**: Oxlint with the root `.oxlintrc.json`. Run `pnpm lint` to check.
 - **Go**: Standard `gofmt` formatting. Run `gofmt -w .` in the `agent/` directory.
 
 ## Pull Request Process

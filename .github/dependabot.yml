@@ -134,8 +134,6 @@ updates:
           - "patch"
       linting:
         patterns:
-          - "eslint"
-          - "@eslint/*"
           - "prettier"
         update-types:
           - "minor"
