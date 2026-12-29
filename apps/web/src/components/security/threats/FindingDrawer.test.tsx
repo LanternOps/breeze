@@ -143,6 +143,32 @@ describe('what the drawer shows', () => {
     expect(screen.getByTestId('finding-drawer-last-failure')).toHaveTextContent('the file is in use');
   });
 
+  const failure = { action: 'quarantine', at: '2026-12-02T10:00:00.000Z' } as const;
+  const failed = () => screen.queryByTestId('finding-drawer-last-failure');
+
+  it.each(['the file is in use', null])('says which action failed and when, with the reason where there is one: %s', async (reason) => {
+    const row = exampleRow('breeze', { lastActionFailure: failure });
+    serveDetail(row, { lastActionError: reason });
+    await open(row.key);
+    expect(failed()).toHaveTextContent(`Last try failed: Quarantine, ${formatDateTime(failure.at)}${reason ?? ''}`);
+  });
+
+  it.each([['quarantine', false], ['remove', true]] as const)('while %s is under way, a failed quarantine is shown: %s', async (pending, shown) => {
+    const row = exampleRow('breeze', { lastActionFailure: failure });
+    serveDetail(row, { lastActionError: 'the file is in use' });
+    Object.assign(sending, { pending, pendingKey: row.key });
+    await open(row.key);
+    expect(failed() !== null).toBe(shown);
+  });
+
+  it('a server that does not send the time: the reason stays also while an action is under way', async () => {
+    const row = exampleRow('breeze');
+    serveDetail(row, { lastActionError: 'the file is in use' });
+    Object.assign(sending, { pending: 'quarantine', pendingKey: row.key });
+    await open(row.key);
+    expect(failed()).toHaveTextContent('The last action failed');
+  });
+
   it('links to the incident for a viewer who may open it, and says to others that there is one', async () => {
     const linked = exampleRow('s1', { incident: { id: 'inc-7' } });
     serveDetail(linked);
