@@ -635,7 +635,8 @@
           "certificate": "Não foi possível verificar o certificado do servidor de armazenamento.",
           "access_denied": "O armazenamento recusou a chave de acesso. Verifique a chave, o segredo e as permissões no bucket.",
           "bucket_not_found": "O bucket não foi encontrado. Verifique o nome e a região."
-        }
+        },
+        "pathCovered": "{{path}} fica dentro de {{outer}}, então seus arquivos são lidos e enviados uma vez para cada um dos dois caminhos. Mantenha ambos só se {{outer}} deixar alguns de fora."
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",

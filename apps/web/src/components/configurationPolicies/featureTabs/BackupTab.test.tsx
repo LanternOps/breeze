@@ -648,6 +648,26 @@ describe('BackupTab', () => {
     expect(screen.getByTestId('save-blocked-hint')).toBeTruthy();
   });
 
+  it('says when a backup folder lies inside another one, and never for exclusions (#13809)', async () => {
+    const file = { paths: ['C:\\Users', 'C:\\'], excludes: ['/a/b', '/a'] };
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={{
+          ...baseLink,
+          inlineSettings: { ...baseLink.inlineSettings, targets: file, paths: file.paths },
+        }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+
+    await screen.findByText('Primary S3');
+    const notes = screen.getAllByTestId('backup-path-covered');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveTextContent('C:\\Users lies inside C:\\,');
+  });
+
   it('flushes a typed-but-not-added backup path on save', async () => {
     render(
       <BackupTab

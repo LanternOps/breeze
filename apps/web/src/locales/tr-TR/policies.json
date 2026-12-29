@@ -635,7 +635,8 @@
           "certificate": "Depolama sunucusunun sertifikası doğrulanamadı.",
           "access_denied": "Depolama, erişim anahtarını reddetti. Anahtarı, gizli anahtarını ve bucket üzerindeki izinlerini denetleyin.",
           "bucket_not_found": "Bucket bulunamadı. Adını ve bölgesini denetleyin."
-        }
+        },
+        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
