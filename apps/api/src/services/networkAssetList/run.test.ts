@@ -122,6 +122,27 @@ describe('runNetworkAssetList', () => {
     expect(state.statements).toHaveLength(2);
   });
 
+  it.each([
+    ['organization', '"organizations"'], ['site', '"sites"'], ['linkedDevice', '"devices"'], ['profile', '"discovery_profiles"'],
+    ['collection', '"snmp_devices"'], ['checks', '"network_monitors"'],
+  ])('counts without what only the order by %s reads', async (sortBy, table) => {
+    state.answers = [[], [{ total: 3 }]];
+    await runNetworkAssetList({ scope: scope(), query: query({ sortBy }) });
+    const [page, count] = state.statements;
+    expect(page!.sql).toContain(table);
+    expect(count!.sql).toContain('count(*) AS total FROM "discovered_assets"');
+    expect(count!.sql).not.toContain('JOIN');
+  });
+
+  it('counts with what monitored reads', async () => {
+    state.answers = [[], [{ total: 3 }]];
+    await runNetworkAssetList({ scope: scope(), query: query({ sortBy: 'organization', monitored: 'true' }) });
+    const count = state.statements[1]!.sql;
+    expect(count).toContain('"snmp_devices"');
+    expect(count).toContain('"network_monitors"');
+    expect(count).not.toContain('"organizations"');
+  });
+
   it('reads nothing for a caller without a site', async () => {
     expect(await runNetworkAssetList({ scope: scope({ allowedSiteIds: [] }), query: query() }))
       .toEqual({ data: [], page: 1, limit: 50, total: 0 });
