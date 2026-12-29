@@ -1,17 +1,46 @@
 # Handoff: waves W6 and W7 (OneDrive page, group rule builder)
 
-PR: #15780, https://github.com/LanternOps/breeze/pull/15780 (ready, comes after #15755; also holds #15621)
+PR: #15780, https://github.com/LanternOps/breeze/pull/15780 (ready, comes after #15755; #15621 is on `main` by now)
 
-## Read first: one gap in a file of #15755
-
-The column "Folder backup" sorts by `onedrive.kfmShare`, as the brief asks. That key is a registered sort key but not a fact, so `factFamilyOfSort` in `apps/web/src/components/devices/facts/factRequest.ts` does not know it. Effect on lists other than `/onedrive`, confirmed with a throwaway test on `DeviceListView`:
-
-- `#sort=onedrive.kfmShare.desc` with the column hidden sends the sort **without** `include: onedrive`; the same link with `onedrive.driftCount` sends it. By its code the API refuses such a sort (400), and the list then falls back to its default order with a message. No wrong devices are shown.
-- On class All the column cannot be sorted even when `limits.classAllSort` is true (`deviceListSortKeyAllowed` in `packages/shared` asks the same question).
-
-Smallest fix, not made here because the file belongs to #15755: let `factFamilyOfSort` also take the family's registered sort keys, for example `ONEDRIVE_FACT_SORT_KEYS.includes(key)` gives `'onedrive'`.
+The gap that round 1 reported here (`onedrive.kfmShare` sorted without its projection) is fixed in this PR: see "Round 2".
 
 No name or text of the contract was changed.
+
+## Round 2
+
+| Asked | Where it stands |
+|---|---|
+| 1. The family definition says its sort keys; `factFamilyOfSort` and `deviceListSortKeyAllowed` ask that; parity test | done: `sortKeys` on `DeviceFactFamilyDefinition`, `deviceFactFamilyOfSort(key)` in `packages/shared/src/deviceFacts/index.ts` |
+| 2. `DeviceListView`: hidden column sends the projection; class All exactly with `limits.classAllSort` | done: `DeviceListView.factSorts.test.tsx`, with the real OneDrive columns |
+| 3. Order when projections run out: filter, sort, columns | unchanged, and now tested for `onedrive.kfmShare` |
+| "is empty" on the last report | stays |
+
+The parity test also holds each family's list equal to the registered projection sort keys with its prefix, so a new key cannot be registered and left out of its family.
+
+**Know this for the API part:** the security family's list has four sort keys that are no facts: `securityStatus.status`, `.riskLevel`, `.lastScanAt`, `.definitionsUpdatedAt`. With the rule as asked they belong to the family too, so on class All the web allows them once `classAllSort` is true. A test of #15734 said that class All refuses two of them (`status`, `riskLevel`); it is changed accordingly. The server must therefore take every key of a family's `sortKeys` on class All before it answers `classAllSort: true`.
+
+**Files of #15755 that change:** `facts/factRequest.ts` and `constants/deviceListColumns.ts`, their tests, and the family definitions in `packages/shared/src/deviceFacts/`.
+
+**Red first:** 3 shared and 4 web tests failed before the fix. The `classAllSort: false` case was green before, as it should be.
+
+**Merges:** `origin/main` twice. The second brought #15621 as one commit; its three conflicts were with the copy this branch already held (no difference between the two), so this branch's side was kept.
+
+**Checks**
+
+- `cd packages/shared && npx vitest run` (whole package): 431 files, 9907 tests passed, 1 skipped.
+- `cd apps/web && npx vitest run src/components/filters src/lib/executionRefusedFields src/components/devices/DeviceGroup src/components/onedrive src/components/security/deviceBulkActions`: 52 files, 1602 tests passed.
+- `cd apps/web && npx vitest run src/components/devices/DeviceFilterToolbar src/components/devices/list src/components/devices/DevicesPage src/components/devices/facts src/components/devices/pageFilter src/lib/i18n src/locales src/lib/__tests__/no-`: 124 files, 3047 tests passed.
+- `cd apps/web && npx vitest run src/components/configurationPolicies/appliesTo src/components/alerts/AlertFilterBar src/components/security`: 77 files, 1367 tests passed.
+- `pnpm pre-pr`: 63 passed, 1 failed. **The API typecheck ran out of memory here.** Run alone afterwards, its runtime half (`tsconfig.src.json`) passes; its test half runs out of memory again and is left to CI. This PR changes no API file of its own.
+- These ran before the last merge of `origin/main` (#15621, which this branch already held). After it, again: this PR's own suites and their neighbours (web 74 files, 2197 tests; shared 22 files, 248 tests), the web and shared typechecks, and ESLint on the touched web folder. `pre-pr` was not repeated.
+
+**Review:** no new reviewer in this round.
+
+**Not verified:** the change was not opened in a browser or sent to a real server; the test half of the API typecheck; the full API and web suites and the integration suites (CI).
+
+**Decisions for the owner:** none open.
+
+# Round 1
 
 ## What the plan asked for
 
@@ -85,5 +114,4 @@ None.
 
 ## Decisions for the owner
 
-- Take the one-line fix for `onedrive.kfmShare` into #15755, or as a small PR after it?
-- Should `/onedrive` hide "is empty" on the last report again? It would need a page field that overrides the shared one.
+Both answered in round 2: the sort fix goes here, "is empty" stays.
