@@ -4,12 +4,14 @@
  * through the admin connection.
  */
 import './setup';
+import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
 import { monitoringPrintersRoutes } from '../../routes/monitoringPrinters';
 import {
+  apiKeys,
   discoveredAssets,
   networkPrinterDailyReadings,
   networkPrinters,
@@ -145,7 +147,14 @@ describe('GET /monitoring/printers (real auth)', () => {
   });
 
   it('returns 401 with only an API key', async () => {
-    const init = { headers: { 'X-API-Key': 'brz_no_session' } };
+    // A live key with the scope, on the organization that a session would read.
+    const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
+    const rawKey = `brz_${randomBytes(32).toString('hex')}`;
+    await getTestDb().insert(apiKeys).values({
+      orgId: env.organization.id, createdBy: env.user.id, name: 'reader', status: 'active', scopes: ['devices:read'],
+      keyHash: createHash('sha256').update(rawKey).digest('hex'), keyPrefix: rawKey.slice(0, 12),
+    });
+    const init = { headers: { 'X-API-Key': rawKey } };
     expect((await app.request('/monitoring/printers', init)).status).toBe(401);
     expect((await app.request(`/monitoring/printers/usage?${USAGE}`, init)).status).toBe(401);
   });

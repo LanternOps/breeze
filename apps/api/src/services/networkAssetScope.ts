@@ -1,5 +1,6 @@
 /**
- * Which network assets a caller sees (#15695): one rule for every read that lists or counts them.
+ * Which network assets a caller sees (#15695). The printer reads resolve their scope here, and the reads of the network
+ * asset list are built on both functions.
  *
  * `resolveNetworkAssetScope` answers for the request: refused, restricted to nothing, or a scope.
  * `networkAssetScopeCondition` turns that scope into the condition on `discovered_assets` that every statement of the
@@ -48,8 +49,10 @@ export function resolveNetworkAssetScope(
 }
 
 /**
- * The one condition both asset reads put into every statement: organization, site, the caller's sites. It is on
- * `discovered_assets`, so a statement on another table reaches it through the asset.
+ * The one condition on `discovered_assets`: organization, site, the caller's sites. Every statement of the asset list
+ * reads carries it. A statement that also reads another table with an organization of its own (a profile, an
+ * enrollment, a check) joins that table within the asset's organization as well; this condition limits the asset only.
+ * Printers builds the same predicates in `networkPrinterFleet.ts`, and the integration test holds the two together.
  *
  * Fails closed: a scope that yields no organization at all throws, and an empty allow-list matches nothing.
  */
