@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceBootPerformanceTab from './DeviceBootPerformanceTab';
@@ -14,12 +15,17 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.granted.has(`${r}:${a}`) }),
 }));
 
+const seriesNames = vi.hoisted(() => vi.fn());
 // recharts measures its container; jsdom has no layout.
 vi.mock('recharts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('recharts')>();
   return {
     ...actual,
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    AreaChart: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Area: ({ name }: { name: string }) => { seriesNames(name); return null; },
+    Line: ({ name }: { name: string }) => { seriesNames(name); return null; },
+    XAxis: () => null, YAxis: () => null, Tooltip: () => null, Legend: () => null, CartesianGrid: () => null,
   };
 });
 
@@ -66,5 +72,18 @@ describe('DeviceBootPerformanceTab — Collect now needs devices:execute', () =>
     perms.granted = new Set(['devices:read', 'devices:execute']);
     render(<DeviceBootPerformanceTab deviceId={DEVICE_ID} />);
     expect(await screen.findByTestId('boot-performance-collect')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceBootPerformanceTab — the chart speaks the language of the page', () => {
+  it('names the phases of the boot in German', async () => {
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ boots: [BOOT, { ...BOOT, id: 'boot-2', bootTimestamp: '2026-09-21T08:00:00Z' }], summary: null }));
+    render(<DeviceBootPerformanceTab deviceId={DEVICE_ID} />);
+    const names = () => seriesNames.mock.calls.map(([name]) => name);
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['BIOS', 'Betriebssystem-Loader', 'Bereit für den Desktop', 'Gesamtzeit'])));
+    expect(names()).not.toContain('Desktop Ready');
+    await act(async () => { await i18n.changeLanguage('en'); });
   });
 });

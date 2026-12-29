@@ -632,6 +632,14 @@ async function loadServices(orgId: string, siteId: string | null | undefined): P
   }));
 }
 
+/** `discovered_assets.open_ports` holds `{ port, service }` objects; bare numbers are accepted too. */
+function portNumbers(openPorts: unknown): number[] {
+  if (!Array.isArray(openPorts)) return [];
+  return openPorts
+    .map((entry) => Number(typeof entry === 'object' && entry !== null ? (entry as { port?: unknown }).port : entry))
+    .filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535);
+}
+
 /**
  * Network: `discovered_assets`/`network_topology`/`network_baselines`/
  * `network_change_events` all carry `org_id` directly (shape 1) — every
@@ -664,7 +672,7 @@ async function loadNetwork(orgId: string, siteId: string | null | undefined): Pr
   return {
     assets: assets.map((a) => ({
       ip: a.ip_address ?? '', type: a.asset_type, hostname: a.hostname,
-      openPorts: Array.isArray(a.open_ports) ? (a.open_ports as unknown[]).map((p) => Number(p)).filter((p) => Number.isFinite(p)) : [],
+      openPorts: portNumbers(a.open_ports),
       linkedDeviceId: a.linked_device_id,
     })),
     topology: topology.map((t) => ({ source: t.source_id, target: t.target_id, connectionType: t.connection_type })),
