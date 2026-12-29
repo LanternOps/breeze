@@ -1964,7 +1964,7 @@
       "line_other": "Superada em {{count}} dispositivos",
       "detail": "Lá, uma política mais específica ou de maior prioridade prevalece para este recurso. Dos dispositivos que você pode ver, esta política alcança {{reached}}.",
       "capped": "Dispositivos demais para contar onde outra política prevalece para este recurso.",
-      "openDevice": "Abra a aba Configuração de um dispositivo para ver qual política se aplica a ele."
+      "openDevice": "Abra a aba Políticas aplicadas de um dispositivo para ver qual política se aplica a ele."
     },
     "restricting": {
       "line_one": "Aplica-se como restrição em {{count}} dispositivo",

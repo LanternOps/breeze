@@ -961,7 +961,7 @@
     "scriptExecutionHistory": "Histórico de execução de scripts",
     "management": "Gerenciamento",
     "agentSettingsAndDeviceManagement": "Configurações do agente e gerenciamento do dispositivo",
-    "config": "Configuração",
+    "config": "Políticas aplicadas",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuração resultante de todas as políticas atribuídas",
     "security": "Segurança",
     "playbooks": "Playbooks",

@@ -1964,7 +1964,7 @@
       "line_other": "Outranked on {{count}} devices",
       "detail": "A more specific or higher-priority policy wins this feature there. Of the devices you can see, this policy reaches {{reached}}.",
       "capped": "Too many devices to count where another policy wins this feature.",
-      "openDevice": "Open a device's Configuration tab to see which policy applies to it."
+      "openDevice": "Open a device's Applied policies tab to see which policy applies to it."
     },
     "restricting": {
       "line_one": "Applies as a restriction on {{count}} device",

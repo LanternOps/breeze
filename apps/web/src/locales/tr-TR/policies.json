@@ -1964,7 +1964,7 @@
       "line_other": "{{count}} cihazda geçersiz kılındı",
       "detail": "Orada bu özellik için daha özel veya daha yüksek öncelikli bir politika geçerli olur. Görebildiğiniz cihazlardan bu politika {{reached}} cihaza ulaşıyor.",
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
-      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Yapılandırma sekmesini açın."
+      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın."
     },
     "restricting": {
       "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",

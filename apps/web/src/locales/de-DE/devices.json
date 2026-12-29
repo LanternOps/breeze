@@ -961,7 +961,7 @@
     "scriptExecutionHistory": "Verlauf der Skriptausführung",
     "management": "Management",
     "agentSettingsAndDeviceManagement": "Agenteneinstellungen und Geräteverwaltung",
-    "config": "Konfiguration",
+    "config": "Angewendete Richtlinien",
     "resolvedConfigurationFromAllAssignedPolicies": "Konfiguration aller zugewiesenen Richtlinien behoben",
     "security": "Sicherheit",
     "playbooks": "Spielbücher",

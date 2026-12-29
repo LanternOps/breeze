@@ -961,7 +961,7 @@
     "scriptExecutionHistory": "Komut dosyası yürütme geçmişi",
     "management": "Yönetim",
     "agentSettingsAndDeviceManagement": "Temsilci ayarları ve cihaz yönetimi",
-    "config": "Yapılandırma",
+    "config": "Uygulanan ilkeler",
     "resolvedConfigurationFromAllAssignedPolicies": "Atanan tüm ilkelerden çözümlenen yapılandırma",
     "security": "Güvenlik",
     "playbooks": "Başucu Kitapları",
