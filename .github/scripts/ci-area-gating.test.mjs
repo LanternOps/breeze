@@ -57,7 +57,8 @@ const classify = (paths, script = new URL('./classify-pr-paths.sh', import.meta.
 };
 // Classifies each path on its own, as its own changed-file list. The scans below
 // probe thousands: the shell starts each classifier, on every core, because a
-// spawn from Node costs more than the classifier itself.
+// spawn from Node costs more than the classifier itself. One timeout covers a
+// whole batch, so it is longer than SPAWN's.
 const classifyEach = async (paths, ...args) => {
   const script = new URL('./classify-pr-paths.sh', import.meta.url).pathname;
   const each = 'set -eo pipefail; script=$1; n=$2; shift 2; args=("${@:1:n}"); shift "$n"\n'
@@ -65,7 +66,7 @@ const classifyEach = async (paths, ...args) => {
   const size = Math.max(1, Math.ceil(paths.length / availableParallelism()));
   const chunks = Array.from({ length: Math.ceil(paths.length / size) }, (_, i) => paths.slice(i * size, (i + 1) * size));
   const outputs = await Promise.all(chunks.map((chunk) =>
-    promisify(execFile)('bash', ['-c', each, '_', script, String(args.length), ...args, ...chunk], { ...SPAWN, maxBuffer: 64 * 1024 * 1024 })));
+    promisify(execFile)('bash', ['-c', each, '_', script, String(args.length), ...args, ...chunk], { ...SPAWN, timeout: 240000, maxBuffer: 64 * 1024 * 1024 })));
   const verdicts = outputs.flatMap(({ stdout }) => stdout.trim().split('\n\n'))
     .map((block) => Object.fromEntries(block.split('\n').map((l) => l.split('='))));
   assert.equal(verdicts.length, paths.length, 'one verdict per path');
