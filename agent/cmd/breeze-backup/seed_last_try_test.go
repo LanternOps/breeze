@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/breeze-rmm/agent/internal/ipc"
 )
@@ -35,6 +38,7 @@ type lastTry struct {
 	reached    chan struct{} // the upload of the big file has begun
 	refuse     chan struct{} // closed to answer that upload with a refusal
 	lost       bool          // the storage session is revoked
+	process    bool          // the helper is a process of its own
 }
 
 const lastTryBig = "big-file"
@@ -184,17 +188,23 @@ func (s *lastTry) run(t *testing.T, meanwhile func(agent *ipc.Conn, signal func(
 	s.mu.Lock()
 	s.reached, s.refuse, s.lost = make(chan struct{}, 8), make(chan struct{}), false
 	s.mu.Unlock()
-	agentSide, helperSide := net.Pipe()
-	defer func() { _ = agentSide.Close() }()
-	agent := ipc.NewConn(agentSide)
-	results := backupResults(agent)
 	ctx, signal := context.WithCancel(t.Context())
 	defer signal()
 	exited := make(chan struct{})
-	go func() {
-		defer close(exited)
-		commandLoop(ctx, ipc.NewConn(helperSide), nil, nil, time.Hour)
-	}()
+	var agentSide net.Conn
+	if s.process {
+		agentSide = s.startProcess(t, exited)
+	} else {
+		var helperSide net.Conn
+		agentSide, helperSide = net.Pipe()
+		go func() {
+			defer close(exited)
+			commandLoop(ctx, ipc.NewConn(helperSide), nil, nil, time.Hour)
+		}()
+	}
+	defer func() { _ = agentSide.Close() }()
+	agent := ipc.NewConn(agentSide)
+	results := backupResults(agent)
 	if err := agent.SendTyped("part", backupipc.TypeBackupCommand, backupipc.BackupCommandRequest{
 		CommandID: "part", CommandType: backupipc.CommandBackupRun, Payload: sessionPayloadJSON(t, payload)}); err != nil {
 		t.Fatal(err)
@@ -337,5 +347,80 @@ func TestSeedLastTrySessionLost(t *testing.T) {
 	})
 	if got := s.record(t); got.Crashes != 2 || got.Stops != 0 || got.Turns != 0 || got.Windows != 0 || got.Reason != "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// startProcess runs the helper as a child of this test. exited closes once it
+// has ended by itself.
+func (s *lastTry) startProcess(t *testing.T, exited chan struct{}) net.Conn {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLastTryProcess$")
+	cmd.Env = append(os.Environ(), "LAST_TRY_ADDR="+listener.Addr().String(), "LAST_TRY_API="+s.api.URL, "LAST_TRY_HOME="+s.home)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer close(exited)
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("the helper did not end by itself: %v", err)
+		}
+	}()
+	return conn
+}
+
+// TestLastTryProcess is the helper process of the test below, not a test.
+func TestLastTryProcess(t *testing.T) {
+	address := os.Getenv("LAST_TRY_ADDR")
+	if address == "" {
+		t.Skip("only runs as a child process")
+	}
+	t.Setenv("HOME", os.Getenv("LAST_TRY_HOME")) // TestMain gave this process another
+	t.Setenv("USERPROFILE", os.Getenv("LAST_TRY_HOME"))
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} // the servers of the parent test
+	runSeedProtocolVersion, helperAgentID = 1, wiringAgentID
+	storageSessionOptions = storagesession.Options{ControlClient: client, StorageClient: client, ControlCallsPerMinute: -1}
+	loadStorageSessionCredentials = func() (storagesession.Credentials, error) {
+		return storagesession.Credentials{AgentID: wiringAgentID, AgentToken: "brz_wiring", ControlPlaneOrigins: []string{os.Getenv("LAST_TRY_API")}}, nil
+	}
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		os.Exit(1)
+	}
+	commandLoop(context.Background(), ipc.NewConn(conn), nil, nil, time.Hour)
+}
+
+// The agent ends the connection and gives the helper 1.5 s before it kills it
+// (sessionbroker.StopBackupHelper). The try is counted and no marker is left
+// when the process is gone.
+func TestSeedLastTryProcessEnds(t *testing.T) {
+	s := newLastTry(t)
+	s.putOff(t)
+	s.process = true
+	for tries := 1; tries <= 2; tries++ {
+		var closed time.Time
+		s.run(t, func(agent *ipc.Conn, _ func()) {
+			closed = time.Now()
+			_ = agent.Close()
+		})
+		t.Logf("the process ended after %v", time.Since(closed))
+		if got := s.record(t); got.Crashes != 2 || got.Stops != tries || got.Turns != tries || got.Reason != "" {
+			t.Fatalf("after %d stops: %+v", tries, got)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(s.state(t, "outstanding")), "flight")); !os.IsNotExist(err) {
+			t.Fatalf("a marker is left: %v", err)
+		}
 	}
 }

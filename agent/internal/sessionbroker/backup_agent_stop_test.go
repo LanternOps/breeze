@@ -162,12 +162,24 @@ func TestBackupHelperDeath_SignalledExitBeforeAgentStop_ReportsAgentStop(t *test
 // The other ordering: the agent's stop has begun, then the helper announces its
 // signalled exit and goes. Same text.
 func TestBackupHelperDeath_AgentStopThenSignalledExit_ReportsAgentStop(t *testing.T) {
+	setStopTimes(t, backupDeathWait, backupDeathWait)
 	rig := newBufferedBackupDeathRig(t)
 	rig.startAsyncRun(t, "cmd-run-1", true)
 
-	stopBackupHelperFast(t, rig.broker)
-	rig.sendStoppingNotice(t)
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); rig.broker.StopBackupHelper() }()
+	bh := rig.broker.backup
+	for stopping := false; !stopping; time.Sleep(time.Millisecond) {
+		bh.mu.Lock()
+		stopping = bh.stopping
+		bh.mu.Unlock()
+	}
+	rig.sendStoppingNotice(t) // while the agent still waits for the run
 	rig.killHelper(t)
+	<-stopped
+	if !rig.session.backupHelperStopSignalled.Load() {
+		t.Fatal("the notice was not read")
+	}
 
 	if got := decodeBackupResult(t, rig.nextForwarded(t)).Stderr; got != wantAgentStopText {
 		t.Fatalf("Stderr = %q, want %q", got, wantAgentStopText)
