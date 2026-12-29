@@ -34,6 +34,13 @@ export interface SoftwareTitleKey {
   vendor: string | null;
 }
 
+/** What the inventory hands to the policy editor: a new policy, or `policyId` with the titles added. Nothing is saved by it. */
+export interface PolicyPrefill {
+  titles: SoftwareTitleKey[];
+  mode?: 'allowlist' | 'blocklist' | 'audit';
+  policyId?: string;
+}
+
 /** The orders `GET /software-inventory` accepts (`sortBy`). */
 export type SoftwareTitleSortKey = 'name' | 'vendor' | 'deviceCount' | 'lastSeen';
 

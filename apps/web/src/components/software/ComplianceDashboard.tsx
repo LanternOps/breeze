@@ -28,6 +28,7 @@ import { asList } from "@/lib/asList";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { formatNumber } from "@/lib/i18n/format";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
@@ -53,6 +54,7 @@ import {
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
 import { DeviceCell } from "../shared/list";
+import type { PolicyPrefill, SoftwareTitleKey } from "./titles/types";
 import RecentViolations, { useRecentViolations } from "./RecentViolations";
 type Policy = {
   id: string;
@@ -103,12 +105,20 @@ type ComplianceOverview = {
 };
 type ModalMode = "closed" | "create" | "edit" | "delete";
 type ComplianceDashboardProps = {
-  prefill?: {
-    name: string;
-    vendor?: string;
-    mode?: string;
-  } | null;
+  prefill?: PolicyPrefill | null;
 };
+type SoftwareRule = NonNullable<Policy["rules"]>["software"][number];
+/** The rule that names a title of the inventory: a `*` in its name is no wildcard. */
+const ruleOfTitle = ({ name, vendor }: SoftwareTitleKey): SoftwareRule => ({
+  name,
+  vendor: vendor || undefined,
+  ...(name.includes("*") ? { literalName: true } : {}),
+});
+/** Whether a rule already names exactly this title. */
+const namesTitle = (rule: SoftwareRule, title: SoftwareTitleKey) =>
+  rule.name.toLowerCase() === title.name.toLowerCase() &&
+  (rule.vendor ?? "").toLowerCase() === (title.vendor ?? "").toLowerCase() &&
+  (!rule.name.includes("*") || rule.literalName === true);
 function parsePolicyMode(
   value: string | null | undefined,
 ): Policy["mode"] | null {
@@ -403,20 +413,53 @@ export default function ComplianceDashboard({
   useEffect(() => {
     refresh();
   }, [refresh]);
+  // The titles that were put into the open form, and those its policy had already (#15264).
+  const [titlesAdded, setTitlesAdded] = useState<{ added: number; already: string[] } | null>(null);
+  const openWithTitles = async (id: string, titles: SoftwareTitleKey[], left: () => boolean) => {
+    try {
+      const policy = (await readBody<{ data?: Policy | null } | null>(await fetchWithAuth(`/software-policies/${id}`)))?.data;
+      if (!policy) throw new Error("software policy: malformed response");
+      // Gone to another tab, or another form was opened meanwhile.
+      if (left() || modalModeRef.current !== "closed") return;
+      if (policy.managedByLinkId) {
+        showToast({ type: "info", message: i18n.t("policies:software.complianceDashboard.managedByConfigPolicyHint") });
+        return;
+      }
+      const stored = policy.rules?.software ?? [];
+      const isStored = (title: SoftwareTitleKey) => stored.some((rule) => namesTitle(rule, title));
+      const added = titles.filter((title) => !isStored(title)).map((title) => ({
+        ...ruleOfTitle(title),
+        // As Approve does it: allowed where it is installed, not demanded everywhere.
+        ...(policy.mode === "allowlist" ? { permittedOnly: true } : {}),
+      }));
+      setTitlesAdded({ added: added.length, already: titles.filter(isStored).map((title) => title.name) });
+      setSelectedPolicy({ ...policy, rules: { ...policy.rules, software: [...stored, ...added] } });
+      setModalMode("edit");
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null || left()) return;
+      showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
+    }
+  };
   // Support prefill from prop or URL: ?prefill=1&name=...&vendor=...&mode=...
   useEffect(() => {
-    let name = "";
-    let prefillVendor = "";
+    let titles: SoftwareTitleKey[] = [];
     let mode: "allowlist" | "blocklist" | "audit" | null = null;
-    if (prefill?.name) {
-      name = prefill.name;
-      prefillVendor = prefill.vendor ?? "";
-      mode = parsePolicyMode(prefill.mode);
+    if (prefill?.policyId) {
+      let left = false;
+      void openWithTitles(prefill.policyId, prefill.titles, () => left);
+      return () => {
+        left = true;
+      };
+    }
+    if (prefill) {
+      titles = prefill.titles;
+      mode = prefill.mode ?? null;
     } else if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("prefill") !== "1") return;
-      name = params.get("name") ?? "";
-      prefillVendor = params.get("vendor") ?? "";
+      const name = params.get("name");
+      if (name) titles = [{ name, vendor: params.get("vendor") }];
       mode = parsePolicyMode(params.get("mode"));
       for (const key of ["prefill", "name", "vendor", "mode"]) params.delete(key);
       const search = params.toString();
@@ -424,13 +467,14 @@ export default function ComplianceDashboard({
         window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
       );
     }
-    if (name) {
+    if (titles.length > 0) {
       setSelectedPolicy({
         id: "",
-        name: `${name} Policy`,
+        // Several titles have no name of their own: the person gives one.
+        name: titles.length === 1 ? `${titles[0]!.name} Policy` : "",
         mode: mode ?? "blocklist",
         rules: {
-          software: [{ name, vendor: prefillVendor || undefined }],
+          software: titles.map(ruleOfTitle),
         },
         isActive: true,
         enforceMode: false,
@@ -818,6 +862,7 @@ export default function ComplianceDashboard({
     setModalMode("closed");
     setSelectedPolicy(null);
     setAutoUninstallError(null);
+    setTitlesAdded(null);
   };
   const policyToFormDefaults = (policy: Policy): Partial<PolicyFormValues> => ({
     name: policy.name,
@@ -1314,6 +1359,16 @@ export default function ComplianceDashboard({
               </button>
             </div>
             <div className="overflow-y-auto px-6 py-4">
+              {titlesAdded && (
+                <div role="status" data-testid="policy-titles-added" className="mb-4 space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  {titlesAdded.added > 0 && (
+                    <p>{i18n.t("policies:software.addToPolicy.added", { formatted: formatNumber(titlesAdded.added) })}</p>
+                  )}
+                  {titlesAdded.already.length > 0 && (
+                    <p>{i18n.t("policies:software.addToPolicy.already", { names: titlesAdded.already.join(", ") })}</p>
+                  )}
+                </div>
+              )}
               <PolicyForm
                 canArmRemoval={can("devices", "execute")}
                 key={
