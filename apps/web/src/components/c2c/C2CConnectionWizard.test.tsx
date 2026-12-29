@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 import { fetchWithAuth } from '../../stores/auth';
@@ -196,6 +197,7 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     fireEvent.click(screen.getAllByRole('checkbox')[1]!);
     for (let i = 0; i < 2; i += 1) pick(/Back/);
     pick(/Google/);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     next();
     // The application and its secret belong to the other provider too.
     expect((screen.getByPlaceholderText('Application (client) ID') as HTMLInputElement).value).toBe('');
@@ -263,12 +265,36 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     pick(/Back/);
     pick(/Back/);
     pick(/Google/);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     next();
     credentials();
     next();
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     next();
     expect(screen.queryByText('no consent today')).toBeNull();
+  });
+
+  it('names what was chosen in the summary, not the codes', async () => {
+    draw();
+    pick(/Microsoft 365/);
+    next();
+    credentials();
+    next();
+    for (const box of screen.getAllByRole('checkbox').slice(0, 2)) fireEvent.click(box);
+    next();
+    const summary = screen.getByText('Scopes:').parentElement!;
+    expect(summary.textContent).toBe('Scopes: Exchange Mailbox, OneDrive');
+  });
+
+  it('says that a connection needs a name before it lets the person go on', () => {
+    draw();
+    pick(/Google/);
+    next();
+    credentials();
+    const name = screen.getByLabelText('Display Name');
+    fireEvent.change(name, { target: { value: ' ' } });
+    expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toContain('Enter a name');
+    expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('offers no way back while the connection is saved', async () => {
