@@ -417,15 +417,7 @@ func Main(v string) {
 	// one-time code (breeze-support-<CODE>-<host>.exe) and are double-clicked,
 	// so there is no subcommand on the command line. Dispatch to `support` by
 	// basename.
-	//
-	// The second condition guards a future service copy launched with an
-	// explicit `support --service-run` argv; without it the dispatch would
-	// prepend a SECOND "support" and cobra would parse the duplicate as a
-	// positional arg.
-	if strings.HasPrefix(strings.ToLower(filepath.Base(os.Args[0])), "breeze-support") &&
-		(len(os.Args) < 2 || os.Args[1] != "support") {
-		rootCmd.SetArgs(append([]string{"support"}, os.Args[1:]...))
-	}
+	prepareSupportClient(rootCmd, os.Args)
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -433,6 +425,25 @@ func Main(v string) {
 		// e.g. `service install --strict-watchdog` → 78).
 		os.Exit(exitCodeFor(err))
 	}
+}
+
+// prepareSupportClient makes root run `support` when argv is that of a
+// double-clicked Quick Support client, and reports whether it did.
+//
+// The second condition guards a future service copy launched with an explicit
+// `support --service-run` argv; without it the dispatch would prepend a SECOND
+// "support" and cobra would parse the duplicate as a positional arg.
+func prepareSupportClient(root *cobra.Command, argv []string) bool {
+	if !strings.HasPrefix(strings.ToLower(filepath.Base(argv[0])), "breeze-support") ||
+		(len(argv) > 1 && argv[1] == "support") {
+		return false
+	}
+	// On Windows cobra ends a program that Explorer started with "This is a
+	// command line tool". That is right for the agent, but a double-click is how
+	// this client is meant to be started (#15802).
+	cobra.MousetrapHelpText = ""
+	root.SetArgs(append([]string{"support"}, argv[1:]...))
+	return true
 }
 
 // repairConfigThenInitLogging runs the startup config repair, then sets up
