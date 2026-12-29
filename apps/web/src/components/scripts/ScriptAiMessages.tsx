@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import ReactMarkdown from 'react-markdown';
@@ -11,7 +11,8 @@ import ApprovalAskReason from '../ai/ApprovalAskReason';
 
 type ScriptsT = TFunction<'scripts'>;
 
-function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }) {
+/** Memoized: the store keeps a finished message's object across streamed deltas, so its markdown is parsed once. */
+const MessageBubble = memo(function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }) {
   const isUser = message.role === 'user';
   const isTool = message.role === 'tool_use' || message.role === 'tool_result';
 
@@ -79,7 +80,7 @@ function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }
       </div>
     </div>
   );
-}
+});
 
 function ApprovalCard({ t }: { t: ScriptsT }) {
   const { pendingApproval, approveExecution } = useScriptAiStore();
