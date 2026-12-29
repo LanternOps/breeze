@@ -21,6 +21,7 @@ import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import { useRunContextLabel } from "../common/RunContext";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
+import { ownerOf } from "../scripts/schedule/scheduleRules";
 import { useScheduleScript, type ScheduleTarget } from "../scripts/schedule/useScheduleScript";
 import ScriptPickerModal, { type OSType, type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
 import { GroupScriptRunTargets } from "./GroupScriptRunTargets";
@@ -181,7 +182,10 @@ export function useGroupScriptRun({
       setError(undefined);
       setRefused(false);
       const { available, blockFor } = latest.current.scheduling;
-      const onlySchedule = preview.count > preview.maxTargets && available && blockFor(ANY_SCRIPT, scheduleTarget(groups)) === null;
+      // No picker in which nothing can be done: `blockFor` leaves an owner that is not known to the press.
+      const target = scheduleTarget(groups);
+      const onlySchedule = preview.count > preview.maxTargets
+        && available && ownerOf(target) !== "unknown" && blockFor(ANY_SCRIPT, target) === null;
       if (canRunPreview(preview) || onlySchedule) {
         setRun({ stage: "pick", groups, scopeKey, preview });
         return;

@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { Children, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
@@ -8,6 +9,7 @@ import type { GroupExecutionSummary, ScriptRunGroupPreview } from '@breeze/share
 
 import DeviceGroupsPage from './DeviceGroupsPage';
 import { useGroupScriptRun } from './GroupScriptRun';
+import ScriptPickerModal from './ScriptPickerModal';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
@@ -937,6 +939,27 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
     expect(entries()).toHaveLength(1);
   });
 
+  it.each<[string, () => void]>([
+    ['Cancel', () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^cancel$/i }))],
+    ['another organization at the top', () => act(() => useOrgStore.setState({ currentOrgId: 'org-2' }))],
+  ])('after %s the late end of a press does not close the next dialog, which takes its own press', async (_what, leave) => {
+    let arrive!: (mode: 'soft') => void;
+    vi.mocked(navigateTo).mockReturnValueOnce(new Promise((done) => { arrive = done; }));
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+    leave();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    if (!screen.queryByTestId('groups-run-script')) fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    await scheduleButton();
+    await act(async () => { arrive('soft'); });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(await scheduleButton());
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(2));
+  });
+
   it('a page that is not left keeps the dialog and no choice', async () => {
     vi.mocked(navigateTo).mockResolvedValue('stayed');
     await pressRunScript('Servers');
@@ -998,6 +1021,7 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
       ['without flows', () => flows(false)],
       ['while it is not known whether flows are on', () => flows(true, false)],
       ['without the right to schedule', withoutScheduling],
+      ['for a group whose organization is not known', () => owners({}, ofOrg('org-1'))],
       ['for groups of two owners', () => owners(partnerWide, ofOrg('org-1'))],
       ['for a partner-wide group without that right', () => { person({ canManagePartnerWide: false }); owners(partnerWide); }],
     ])('%s: the message of today, no picker', async (_what, arrange) => {
@@ -1007,6 +1031,21 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
         expect.objectContaining({ message: expect.stringMatching(/contain 1,?200 devices; a script can run on at most 500/) }),
       ]));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('a click that still arrives at the run path is stopped', async () => {
+      const { result } = renderHook(useGroupScriptRun, {
+        initialProps: { selectedGroupIds: new Set(['group-1']), organizationName: () => undefined, onRan: vi.fn(), onStale: vi.fn() },
+      });
+      await act(() => result.current.start([{ id: 'group-1', name: 'Servers', orgId: 'org-1' }]));
+      type PickerProps = ComponentProps<typeof ScriptPickerModal>;
+      const picker = () => Children.toArray((result.current.dialogs as ReactElement<{ children: ReactNode }>).props.children)
+        .find((child): child is ReactElement<PickerProps> => isValidElement(child) && child.type === ScriptPickerModal)!.props;
+      expect(picker().isOpen).toBe(true);
+      let taken: unknown;
+      act(() => { taken = picker().onSelect({ id: 'script-1', name: 'Restart service' } as never, 'system'); });
+      expect(taken).toBe(false);
+      expect(picker().isOpen).toBe(true);
     });
 
     it('the rights count that the person has when the number arrives', async () => {
