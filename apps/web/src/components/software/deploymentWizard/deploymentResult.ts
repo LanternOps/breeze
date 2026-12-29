@@ -1,12 +1,12 @@
 /** What `POST /software/deployments` answered. */
-export interface DeploymentResult {
+export type DeploymentResult = {
   id?: string;
   status?: string;
   message?: string;
   /** One per platform when the API split a mixed Windows and macOS deployment. */
   deployments?: unknown[];
   warnings: string[];
-}
+};
 
 export function parseDeploymentResult(data: unknown): DeploymentResult {
   const raw = data as { data?: unknown; deployments?: unknown[]; warnings?: unknown };
