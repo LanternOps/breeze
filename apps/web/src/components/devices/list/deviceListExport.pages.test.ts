@@ -45,6 +45,15 @@ describe('page columns of the shared device list export', () => {
     });
   }
 
+  // A column id is a saved choice: two meanings of one id would show the wrong column (#15690).
+  it('no page column has the id of a security fact, which any list can show', () => {
+    const facts = new Set(SECURITY_FACT_COLUMNS.columns(t).map((col) => col.id));
+    const taken = Object.entries(PAGES).flatMap(([page, columns]) =>
+      (page === 'securityFacts' ? [] : columns().filter((col) => facts.has(col.id)).map((col) => `${page}: ${col.id}`)));
+    expect(taken).toEqual([]);
+    expect([...facts].filter((id) => standard.has(id))).toEqual([]);
+  });
+
   it('plans the page column under the header the page shows, after the standard ones', () => {
     const cols = onedriveColumns(t);
     const plan = exportPlan(['hostname', 'onedriveSignedIn', 'onedriveMounted'], cols);

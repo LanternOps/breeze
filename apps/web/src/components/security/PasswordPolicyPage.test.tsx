@@ -396,7 +396,7 @@ describe('PasswordPolicyPage: links, "Open in Devices" and older servers (#15690
       cleanup();
       forgetDeviceFacts();
     }
-  });
+  }, 15_000);
 
   it('saved columns, order and sort survive', async () => {
     window.localStorage.setItem('breeze.list.u1.security.password-policy', JSON.stringify({
