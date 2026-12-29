@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NetworkAssetListRow } from '@breeze/shared';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { useOrgStore } from '@/stores/orgStore';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { encodeListFilter } from '../shared/list';
@@ -200,6 +201,97 @@ describe('a switch in the header, and Back and Forward', () => {
     for (const url of server.urls(/^\/network\/assets\?/)) {
       expect(Object.fromEntries(new URLSearchParams(url.split('?')[1]))).toMatchObject({ orgId: ORG_B, siteId: DEPOT });
     }
+  });
+});
+
+describe('a switch from the header or the prompt, which draws the page anew', () => {
+  /** The page as the switch leaves it: the hash it keeps on the address it has. */
+  const redraw = async (view: ReturnType<typeof open>, orgId: string | null) => {
+    await choose(orgId);
+    const kept = orgSwitchKeptHash();
+    view.unmount();
+    const { pathname, search } = window.location;
+    navigate.mockClear();
+    return open(`${pathname}${search}${kept ? `#${kept.replace(/^#/, '')}` : ''}`);
+  };
+  const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+
+  it('the prompt of Results leads to the results of the organization', async () => {
+    const view = open('/monitoring#results&checkStatus=offline');
+    await showsTab('results');
+    await redraw(view, ORG_B);
+    await settle();
+    expect(selected()).toBe('Results');
+    expect(server.urls(/^\/monitors/).at(-1)).toBe(`/monitors?orgId=${ORG_B}`);
+    asksForNoOrganization();
+  });
+
+  it('the address of the add form opens it in the organization', async () => {
+    const view = open('/monitoring#add-network-asset');
+    await rowOf('b1');
+    await redraw(view, ORG_B);
+    expect(await screen.findByTestId('asset-label')).toBeInTheDocument();
+  });
+
+  it.each(['cleared', 'not cleared'])('an asset that was %s does not come back with the organization', async (how) => {
+    const view = open('/monitoring?assetId=b1#checks');
+    await screen.findByText('Check m1');
+    if (how === 'cleared') fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await redraw(view, ORG);
+    await settle();
+    expect(selected()).toBe('Results');
+    expect(window.location.search).toBe('');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(server.urls(/^\/monitors/).at(-1)).toBe(`/monitors?orgId=${ORG}`);
+  });
+
+  it('the asset stays while the header chooses its first organization', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false } as never);
+    open('/monitoring?assetId=b1#checks');
+    await settle();
+    await act(async () => signIn(ORG_B));
+    await settle();
+    expect(window.location.search).toBe('?assetId=b1');
+    expect(screen.getByText('Check m1')).toBeInTheDocument();
+  });
+
+  it('a check started before the switch reads nothing after it', async () => {
+    signIn(ORG);
+    more = ({ url }) => (url.startsWith('/monitors?') ? { body: { data: [check('m1', ORG, 'a1')] } } : undefined);
+    const view = open('/monitoring#results');
+    await screen.findByText('Check m1');
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByTitle('Run check now')); });
+      view.unmount();
+      useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(server.whileAll()).toEqual([]);
+  });
+
+  it('a template deleted before the switch reads nothing after it', async () => {
+    signIn(ORG);
+    open('/monitoring#templates');
+    const row = within((await within(await screen.findByTestId('responsive-table-desktop')).findByText('Edge Custom')).closest('tr')!);
+    await waitFor(() => expect(row.getByRole('button', { name: 'Delete' })).toBeEnabled());
+    let release = () => {};
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') await new Promise<void>((resolve) => { release = resolve; });
+      return real(input, init);
+    }));
+    fireEvent.click(row.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
+    await choose(null);
+    const before = server.sent.length;
+    await act(async () => release());
+    await settle();
+    // Past the held DELETE only the templates, for the page that is drawn now.
+    const after = server.sent.slice(before).filter(({ method }) => method === 'GET').map(({ url }) => url);
+    expect(after.filter((url) => url !== '/snmp/templates' && url !== '/snmp/templates/tpl-1')).toEqual([]);
   });
 });
 

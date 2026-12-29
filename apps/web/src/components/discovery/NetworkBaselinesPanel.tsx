@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useLive } from '@/hooks/useLive';
 import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { formatNumber } from '@/lib/i18n/format';
@@ -109,7 +110,9 @@ export default function NetworkBaselinesPanel({
     [baselines, editingId]
   );
 
+  const live = useLive();
   const fetchBaselines = useCallback(async () => {
+    if (!live.current) return;
     const request = ++baselinesRequest.current;
     setRefreshing(true);
     setError(null);
@@ -133,7 +136,7 @@ export default function NetworkBaselinesPanel({
     } finally {
       if (request === baselinesRequest.current) setRefreshing(false);
     }
-  }, [currentOrgId, currentSiteId]);
+  }, [currentOrgId, currentSiteId, live]);
 
   // The list as it is when an action ends, not as it was when it started.
   const refetchBaselines = useRef(fetchBaselines);

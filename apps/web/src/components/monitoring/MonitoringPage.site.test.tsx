@@ -27,7 +27,7 @@ const org = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }));
 vi.mock('@/stores/orgStore', () => ({
-  useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state),
+  useOrgStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state), { subscribe: () => () => undefined }),
 }));
 vi.mock('@/hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: '11111111-1111-4111-8111-111111111111', org: null, error: null }),

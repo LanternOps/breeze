@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NetworkAssetListRow } from '@breeze/shared';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { useOrgStore } from '@/stores/orgStore';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { encodeListFilter } from '../shared/list';
@@ -148,23 +149,86 @@ describe('a switch in the header, and Back and Forward', () => {
     readsOnlyAssets();
   });
 
-  it('profiles that arrive after the switch to all are not taken for those of all', async () => {
-    signIn(ORG);
-    let release = () => {};
+  /** Holds the requests that `pattern` names until `release` lets the oldest one go. */
+  const hold = (pattern: RegExp) => {
+    const held: (() => void)[] = [];
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-      if (String(input).includes('/discovery/profiles')) await new Promise<void>((resolve) => { release = resolve; });
+      if (pattern.test(`${init?.method ?? 'GET'} ${input}`)) await new Promise<void>((resolve) => { held.push(resolve); });
       return real(input, init);
     }));
-    more = ({ url }) => (url.startsWith('/discovery/profiles') ? { body: { data: [{ id: 'p1', name: 'Contoso sweep', subnets: [], methods: [] }] } } : undefined);
+    return { held, release: (n: number) => act(async () => { held[n]!(); await new Promise((resolve) => setTimeout(resolve, 30)); }) };
+  };
+  const PROFILE = (name: string) => ({ id: 'p1', name, subnets: [], methods: [] });
+
+  it('profiles of the organization before do not replace those of the one chosen now', async () => {
+    signIn(ORG);
+    more = ({ url }) => (url.startsWith('/discovery/profiles')
+      ? { body: { data: [PROFILE(url.includes(ORG_B) ? 'Fabrikam sweep' : 'Contoso sweep')] } } : undefined);
+    const { held, release } = hold(/GET .*\/discovery\/profiles/);
     open('/discovery#profiles');
-    await settle();
-    await choose(null);
-    await act(async () => release());
-    await settle();
-    await showsTab('profiles');
+    await waitFor(() => expect(held).toHaveLength(1));
     await choose(ORG_B);
+    await waitFor(() => expect(held).toHaveLength(2));
+    await release(1);
+    expect((await screen.findAllByText('Fabrikam sweep')).length).toBeGreaterThan(0);
+    await release(0);
+    expect(screen.getAllByText('Fabrikam sweep').length).toBeGreaterThan(0);
     expect(screen.queryByText('Contoso sweep')).toBeNull();
+  });
+
+  it.each(['the page stays', 'the page is drawn anew'])('a profile deleted before the switch to all reads nothing after it: %s', async (how) => {
+    signIn(ORG);
+    more = ({ url, method }) => (method === 'GET' && url.startsWith('/discovery/profiles') ? { body: { data: [PROFILE('Contoso sweep')] } } : undefined);
+    const view = open('/discovery#profiles');
+    await screen.findAllByText('Contoso sweep');
+    const { held, release } = hold(/DELETE/);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Delete/ })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Delete/ }));
+    await waitFor(() => expect(held).toHaveLength(1));
+    if (how !== 'the page stays') view.unmount();
+    await choose(null);
+    await release(0);
+    // The held DELETE left before the switch; no read follows it.
+    expect(server.whileAll().filter(({ method, url }) => method === 'GET' && !url.startsWith('/network/assets'))).toEqual([]);
+  });
+
+  it('a scan cancelled before the switch to all reads nothing after it', async () => {
+    signIn(ORG);
+    more = ({ url, method }) => (method === 'GET' && url.startsWith('/discovery/jobs')
+      ? { body: { data: [{ id: 'j1', profileName: 'Contoso sweep', status: 'scheduled' }] } } : undefined);
+    open('/discovery#jobs');
+    await screen.findAllByText('Contoso sweep');
+    const { held, release } = hold(/POST .*\/cancel/);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel/ })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getAllByRole('button').at(-1)!);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await choose(null);
+    await release(0);
+    expect(server.whileAll().filter(({ method, url }) => method === 'GET' && !url.startsWith('/network/assets'))).toEqual([]);
+  });
+
+  it('a profile that was opened before the switch to all does not open its form after it', async () => {
+    signIn(ORG);
+    more = ({ url }) => {
+      if (url.startsWith('/discovery/profiles/p1')) return { body: { data: PROFILE('Contoso sweep') } };
+      return url.startsWith('/discovery/profiles') ? { body: { data: [PROFILE('Contoso sweep')] } } : undefined;
+    };
+    open('/discovery#profiles');
+    await screen.findAllByText('Contoso sweep');
+    const { held, release } = hold(/\/discovery\/profiles\/p1/);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0]!);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await choose(null);
+    await release(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the prompt of a tab leads to that tab of the organization, without the filters of the one before', () => {
+    open('/discovery#jobs&jobs.profile=p1');
+    expect(orgSwitchKeptHash()?.replace(/^#/, '')).toBe('jobs');
   });
 });
 

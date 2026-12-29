@@ -41,8 +41,24 @@ const parseTab = (hash: string): MonitoringTab => parseMonitoringHash(hash).tab;
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: parseMonitoringSite,
   withoutSite: monitoringWithoutSite,
-  keepAcrossOrgSwitch: (hash) => hash,
+  // Without a site only the view: a prompt that asks for an organization leads back to its own tab.
+  // The filters stay behind, since they can name what another organization does not have.
+  keepAcrossOrgSwitch: (hash) => {
+    if (parseMonitoringSite(hash) !== null) return hash;
+    const { tab, addingAsset } = parseMonitoringHash(hash);
+    return addingAsset ? 'add-network-asset' : tab;
+  },
+  keepWithoutSite: true,
 };
+
+/** Takes `?assetId=` off the address, so that a switch or a reload does not bring the asset back. */
+function dropAssetFromAddress(): void {
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  if (!params.has('assetId')) return;
+  params.delete('assetId');
+  replaceUrl(`${pathname}${params.size > 0 ? `?${params}` : ''}${hash}`);
+}
 
 /** Open a view of the page and keep the rest of the hash (the site). */
 function openView(view: MonitoringView): void {
@@ -98,6 +114,17 @@ export default function MonitoringPage() {
     }
     assetTab.current = activeTab;
   }, [activeTab]);
+
+  const clearAsset = useCallback(() => {
+    setInitialAssetId(null);
+    dropAssetFromAddress();
+  }, []);
+  // Another organization chosen by hand: the asset is not one of its own. The first choice of the header,
+  // and that of a site in the hash, are not such a change. In the store's own turn, before the switch reads the address.
+  useEffect(() => useOrgStore.subscribe((now, before) => {
+    if (now.currentOrgId === before.currentOrgId || (before.currentOrgId === null && !before.allOrgs)) return;
+    if (parseMonitoringSite(window.location.hash) === null) clearAsset();
+  }), [clearAsset]);
 
   const tabLabels: Record<MonitoringTab, string> = {
     assets: t('longTail.monitoring.MonitoringPage.tabs.assets'),
@@ -196,7 +223,7 @@ export default function MonitoringPage() {
 
       {activeTab === 'results' && canRead && (
         <div {...panel('results')}>
-          <NetworkMonitorList assetId={initialAssetId} onClearAsset={() => setInitialAssetId(null)} siteId={siteId} onClearSite={removeSite} />
+          <NetworkMonitorList assetId={initialAssetId} onClearAsset={clearAsset} siteId={siteId} onClearSite={removeSite} />
         </div>
       )}
 

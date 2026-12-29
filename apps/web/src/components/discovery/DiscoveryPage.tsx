@@ -40,6 +40,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { asList } from '@/lib/asList';
+import { useLive } from '@/hooks/useLive';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, readDiscoveryFilters, type DiscoveryTab } from './discoveryHash';
@@ -64,6 +65,8 @@ const SITE_FROM_HASH: SiteFromHashOptions = {
     return formatDiscoveryHash({ tab, filters: readDiscoveryFilters(hash, tab) });
   },
   keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
+  // A tab that asks for an organization leads back to itself.
+  keepWithoutSite: true,
 };
 
 type ProfileAssetMoveSummary = {
@@ -264,7 +267,13 @@ export default function DiscoveryPage() {
   };
   // The organization can change while a read is on its way: only the newest one may answer.
   const profilesSeq = useRef(0);
+  /** The organization of this render is still the chosen one: what follows an action may outlive it. */
+  const live = useLive();
+  const orgNow = useRef(currentOrgId);
+  orgNow.current = currentOrgId;
+  const orgIsCurrent = useCallback(() => live.current && orgNow.current === currentOrgId, [currentOrgId, live]);
   const fetchProfiles = useCallback(async () => {
+    if (!orgIsCurrent()) return;
     const seq = ++profilesSeq.current;
     // Held while a site in the hash resolves: the selection may be about to change.
     if (!readsAllowed) {
@@ -312,7 +321,7 @@ export default function DiscoveryPage() {
     } finally {
       if (seq === profilesSeq.current) setProfilesLoading(false);
     }
-  }, [currentOrgId, allOrgsMode, readsAllowed, stableT]);
+  }, [orgIsCurrent, currentOrgId, allOrgsMode, readsAllowed, stableT]);
 
   useEffect(() => {
     fetchProfiles();
@@ -547,6 +556,7 @@ export default function DiscoveryPage() {
     setProfileFormError(undefined);
     try {
       const fullProfile = await readProfile(profile.id);
+      if (!orgIsCurrent()) return;
       if (!fullProfile) {
         // Never the list row instead: it carries no SNMP settings, so the form would call them unset.
         setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));

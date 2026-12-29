@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useLive } from '../../hooks/useLive';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import NetworkCheckConversionBanner from './NetworkCheckConversionBanner';
 import { navigateTo } from '@/lib/navigation';
@@ -157,7 +158,10 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
   // A refresh after an action reads the list as it is by then, not as it was when the action started.
   const refetchMonitors = useRef(fetchMonitors);
   refetchMonitors.current = fetchMonitors;
-  const refreshAfterAction = useCallback(() => void refetchMonitors.current(), []);
+  const live = useLive();
+  const refreshAfterAction = useCallback(() => {
+    if (live.current) void refetchMonitors.current();
+  }, [live]);
 
   useEffect(() => {
     fetchMonitors();

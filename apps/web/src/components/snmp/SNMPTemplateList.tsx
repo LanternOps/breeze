@@ -4,6 +4,7 @@ import { Eye, Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useLive } from '@/hooks/useLive';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -117,7 +118,9 @@ export default function SNMPTemplateList({
 
   const rowsOrg = useRef(currentOrgId);
 
+  const live = useLive();
   const fetchTemplates = useCallback(async () => {
+    if (!live.current) return;
     const seq = ++readSeq.current;
     // The usage is counted per organization: another organization's numbers do not stand in.
     if (rowsOrg.current !== currentOrgId) {
@@ -147,7 +150,7 @@ export default function SNMPTemplateList({
     }
     if (usage && !usage.ok) setUsageError(usage.error);
     setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
-  }, [currentOrgId]);
+  }, [currentOrgId, live]);
 
   useEffect(() => {
     void fetchTemplates();

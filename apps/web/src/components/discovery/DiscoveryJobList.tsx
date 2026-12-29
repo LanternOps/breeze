@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Clock, AlertTriangle, PlayCircle, X, ArrowRight, CalendarClock, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useLive } from '@/hooks/useLive';
 import type { TFunction } from 'i18next';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
@@ -181,7 +182,9 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   // A poll can answer after the read that a cancel started: an older answer never replaces a newer one.
   const started = useRef(0);
   const answered = useRef(0);
+  const live = useLive();
   const fetchJobs = useCallback(async (showLoading = true) => {
+    if (!live.current) return;
     const seq = ++started.current;
     const isOld = () => seq < answered.current;
     try {
@@ -213,7 +216,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
         setLoading(false);
       }
     }
-  }, [stableT]);
+  }, [stableT, live]);
 
   const cancelJob = async (job: DiscoveryJob) => {
     const errorFallback = t('discoveryJobList.errors.cancelNamed', { name: job.profileName });
