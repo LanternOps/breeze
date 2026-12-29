@@ -29,6 +29,9 @@ const LISTED_ROOTS = [
   'public.discovery_jobs',
   'public.discovery_profiles',
   'public.sites',
+  'public.alerts',
+  'public.tickets',
+  'public.device_vulnerabilities',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';
