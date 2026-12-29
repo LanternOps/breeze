@@ -1530,6 +1530,8 @@ The warranty worker looks each physical device's serial number up against its ma
 | `HP_WARRANTY_ENABLED` | — | **Currently has no effect.** HP's public support warranty endpoint no longer returns usable data, so the HP lookup is turned off in the API whatever this is set to. |
 
 <Aside>
+  When a vendor rejects the credentials (HTTP 401 or 403), Breeze sends one operator alert to `OPS_ALERT_WEBHOOK_URL` / `OPS_ALERT_EMAIL`, pauses the lookups that need them apart from one try an hour at most, and shows the entry as misconfigured under **System → Connections**. When the vendor answers again, the entry clears and a second message says so. Stored warranty dates are kept meanwhile.
+
   When both Lenovo settings are present the official API is authoritative: a definite "no warranty found" from it is final, and the public endpoint is only consulted when the official call itself fails (bad key, outage). HP's official Warranty API is not available to MSP or RMM vendors, and HP's public support endpoint no longer works for automated lookups, so HP devices stay `unknown`; `HP_WARRANTY_ENABLED` does not change that.
 </Aside>
 
