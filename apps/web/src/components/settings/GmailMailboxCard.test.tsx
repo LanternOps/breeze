@@ -7,7 +7,12 @@ const { fetchWithAuth, fetchAllOrganizationsFrom, grantedActions, showToast } = 
   grantedActions: new Set<string>(['ticket_mailbox:read', 'ticket_mailbox:admin']),
   showToast: vi.fn(),
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: any[]) => fetchWithAuth(...a) }));
+const account = vi.hoisted(() => ({ canManagePartnerWide: true }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: (...a: any[]) => fetchWithAuth(...a),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: account }),
+}));
 vi.mock('../../lib/fetchAllOrganizations', () => ({
   fetchAllOrganizationsFrom: (...a: any[]) => fetchAllOrganizationsFrom(...a),
 }));
@@ -66,6 +71,7 @@ describe('GmailMailboxCard', () => {
     fetchWithAuth.mockReset();
     fetchAllOrganizationsFrom.mockReset();
     showToast.mockReset();
+    account.canManagePartnerWide = true;
     fetchAllOrganizationsFrom.mockResolvedValue([{ id: 'org-1', name: 'Acme' }]);
     grantedActions.clear();
     grantedActions.add('ticket_mailbox:read');
@@ -77,6 +83,31 @@ describe('GmailMailboxCard', () => {
     render(<GmailMailboxCard />);
     expect(screen.queryByTestId('gmail-mailbox-card')).not.toBeInTheDocument();
     expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('without access to all organizations every change is off, with the reason', async () => {
+    account.canManagePartnerWide = false;
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [{ ...GROW, status: 'reauth_required' }] }));
+    render(<GmailMailboxCard />);
+    await screen.findByText('help@client.example');
+    const controls = [
+      ...['gmail-handling-edit', 'gmail-reconnect', 'gmail-disconnect', 'gmail-org', 'gmail-connect'].map((id) => screen.getByTestId(id)),
+      ...screen.getAllByRole('textbox'),
+    ];
+    expect(controls).toHaveLength(7);
+    for (const control of controls) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(
+        'Connecting, changing or disconnecting a mailbox requires full partner org access.');
+    }
+  });
+
+  it('gives no reason to a person who can change the mailbox', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [GROW] }));
+    render(<GmailMailboxCard />);
+    expect(await screen.findByTestId('gmail-disconnect')).toBeEnabled();
+    expect(screen.getByTestId('gmail-handling-edit')).toBeEnabled();
+    expect(screen.queryByTestId('gmail-partner-wide-needed')).not.toBeInTheDocument();
   });
 
   it('shows a load error (not a false empty state) when the connections list fetch fails', async () => {

@@ -64,23 +64,35 @@ describe('M365MailboxCard', () => {
     grantedActions.add('ticket_mailbox:admin');
   });
 
-  it('without access to all organizations Re-test and Disconnect are off, with the reason', async () => {
+  it('without access to all organizations every change is off, with the reason', async () => {
     account.canManagePartnerWide = false;
     const row = { displayName: null, lastPolledAt: null, lastMessageAt: null };
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [
       { ...row, id: 'c1', mailboxAddress: 'error@a.com', status: 'error' },
       { ...row, id: 'c2', mailboxAddress: 'reauth@a.com', status: 'reauth_required' },
+      { ...row, id: 'c3', mailboxAddress: 'expired@a.com', status: 'pending_consent', consentExpired: true },
     ] }));
     render(<M365MailboxCard />);
     await screen.findByText('error@a.com');
-    const reason = 'Re-testing or disconnecting a mailbox requires full partner org access.';
+    const reason = 'Connecting, re-testing, changing or disconnecting a mailbox requires full partner org access.';
     const controls = [
-      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' })];
-    expect(controls).toHaveLength(3);
+      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' }),
+      ...screen.getAllByTestId('m365-arc-sealers-input'), ...screen.getAllByTestId('m365-arc-sealers-save'),
+      ...['m365-retry-consent', 'm365-reconnect', 'm365-connect'].map((id) => screen.getByTestId(id)),
+      screen.getByLabelText('Mailbox address'), screen.getByLabelText(/display name/i)];
+    expect(controls).toHaveLength(13);
     for (const control of controls) {
       expect(control).toBeDisabled();
       expect(control).toHaveAccessibleDescription(reason);
     }
+  });
+
+  it('gives the reason with no mailbox connected too', async () => {
+    account.canManagePartnerWide = false;
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+    render(<M365MailboxCard />);
+    expect(await screen.findByTestId('m365-partner-wide-needed')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mailbox address')).toBeDisabled();
   });
 
   it('hides the mailbox surface and does not fetch without read permission', () => {

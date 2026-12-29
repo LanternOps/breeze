@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 let viewerPermissions: Array<{ resource: string; action: string }> = [];
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   // W07 R2b: the accounts panel reads the viewer's id to decide who may reveal.
   useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } | null }) => unknown) =>
     sel({ user: { id: 'u-viewer', permissions: viewerPermissions } }),
@@ -11,6 +12,7 @@ vi.mock('../../stores/auth', () => ({
 
 import OperatorTaskDetail from './OperatorTaskDetail';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import {
   AI_OPERATOR_TASK_NEXT_ACTIONS,
   AI_OPERATOR_TASK_STATES,
@@ -311,6 +313,20 @@ describe('OperatorTaskDetail panels (W06 R1b)', () => {
     expect(screen.getByTestId('task-step-effects')).toHaveTextContent('Waiting for approval of the plan.');
   });
 
+  it('names a device without a stored name by a word, and its runs by number, never by an id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: {
+      ...identityTask(),
+      target: { deviceId: 'device-9', label: null, detachedAt: null, detachedReason: null },
+      // Newest first, as the server sends them.
+      runs: [{ id: 'run-b', status: 'completed' }, { id: 'run-a', status: 'failed' }],
+    } }));
+    const { container } = render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByRole('link', { name: 'Device' })).toHaveAttribute('href', '/devices/device-9');
+    expect(screen.getByTestId('operator-task-run-run-b')).toHaveTextContent('Run 2');
+    expect(screen.getByTestId('operator-task-run-run-a')).toHaveTextContent('Run 1');
+    expect(container).not.toHaveTextContent(/device-9|run-a|run-b/);
+  });
+
   it('has the objective as its page title, the shared tab strip, and says a run status in words', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { ...identityTask(), runs: [{ id: 'run-1', status: 'awaiting_approval' }] } }));
     render(<OperatorTaskDetail taskId="task-1" />);
@@ -497,5 +513,22 @@ describe('OperatorTaskDetail live updates', () => {
     fireEvent.click(screen.getByTestId('operator-task-refresh-retry'));
     await settle();
     expect(screen.queryByTestId('operator-task-refresh-failed')).not.toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskDetail organization', () => {
+  it('names and links the organization of the task, and says so when the name is not known', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true });
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
+    const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    unmount();
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ orgId: 'org-9' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByTestId('operator-task-org')).toHaveTextContent('Unknown organization');
+    expect(screen.getByTestId('operator-task-org')).not.toHaveTextContent('org-9');
+    // The list of organizations is not read yet: nothing is known about the name.
+    act(() => useOrgStore.setState({ organizationsLoaded: false }));
+    expect(screen.getByTestId('operator-task-org')).toHaveTextContent('—');
   });
 });

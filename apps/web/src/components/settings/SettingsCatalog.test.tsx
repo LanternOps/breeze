@@ -151,6 +151,29 @@ describe('SettingsCatalog', () => {
     expect(screen.getByTestId('settings-no-results')).toBeTruthy();
   });
 
+  it('says on every card what is behind it, and finds a card by those words', () => {
+    state.toolSources = state.flows = state.wisp = true;
+    state.extensionNav = [{ name: 'Sources', href: '/extensions/workspace/sources' }];
+    const { container } = render(<SettingsCatalog />);
+    const cards = [...container.querySelectorAll('a[href]')];
+    expect(cards.length).toBeGreaterThan(25);
+    expect(cards.filter((c) => !c.querySelector('span.text-sm')?.textContent).map((c) => c.getAttribute('href'))).toEqual([]);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'asset tag' } });
+    expect(hrefs(container)).toEqual(['/settings/custom-fields']);
+  });
+
+  it('without a match the AI hub says that only AI settings were searched, and links all settings', () => {
+    const { unmount } = render(<SettingsCatalog group="ai" />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'ticketing' } });
+    expect(screen.getByTestId('settings-no-results')).toHaveTextContent('No AI settings match your search.');
+    expect(screen.getByRole('link', { name: 'Open all settings' })).toHaveAttribute('href', '/settings');
+    unmount();
+    render(<SettingsCatalog />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'zzzzqq' } });
+    expect(screen.getByTestId('settings-no-results')).toHaveTextContent('No settings match your search.');
+    expect(screen.queryByRole('link', { name: 'Open all settings' })).toBeNull();
+  });
+
   // W04 (#10135): the Settings → AI hub is a sidebar entry, not a settings screen.
   it('never renders a sidebar-only entry as a card on the index', () => {
     const { container } = render(<SettingsCatalog />);

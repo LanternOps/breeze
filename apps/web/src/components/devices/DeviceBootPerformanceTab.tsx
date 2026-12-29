@@ -21,7 +21,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { formatDateTime } from "@/lib/dateTimeFormat";
+import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
 import { formatNumber } from "@/lib/i18n/format";
@@ -79,7 +79,7 @@ function formatBootTime(seconds: number | null): string {
 function formatTimestampShort(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+  return formatDate(date, { month: "short", day: "numeric" });
 }
 
 function formatTimestampFull(value: string, timezone?: string): string {
@@ -444,7 +444,7 @@ export default function DeviceBootPerformanceTab({
                   stackId="phases"
                   stroke="#3b82f6"
                   fill="url(#osLoaderGrad)"
-                  name="OS Loader"
+                  name={t("deviceBootPerformanceTab.osLoader")}
                 />
                 <Area
                   type="monotone"
@@ -452,7 +452,7 @@ export default function DeviceBootPerformanceTab({
                   stackId="phases"
                   stroke="#22c55e"
                   fill="url(#desktopGrad)"
-                  name="Desktop Ready"
+                  name={t("deviceBootPerformanceTab.desktopReady")}
                 />
                 <Line
                   type="monotone"
@@ -461,7 +461,7 @@ export default function DeviceBootPerformanceTab({
                   strokeWidth={2}
                   strokeDasharray="5 5"
                   dot={false}
-                  name="Total"
+                  name={t("deviceBootPerformanceTab.totalTime")}
                 />
               </AreaChart>
             ) : (

@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: null, organizations: [] }),
 }));
@@ -36,6 +37,7 @@ const setNow = (iso: string) => vi.setSystemTime(new Date(iso));
 
 describe('LogSearch shows what was found, and nothing that was not', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/logs');
     fetchMock.mockReset();
     vi.useFakeTimers({ toFake: ['Date'] });
     setNow('2026-06-10T12:00:00.000Z');
@@ -48,30 +50,11 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     expect(await screen.findByTestId('log-search-error')).toHaveTextContent('The search is not available');
     expect(screen.queryByText('No logs matched the current filters.')).toBeNull();
     expect(screen.getByTestId('log-search-count')).toBeEmptyDOMElement();
-    expect(screen.getByTestId('log-search-page')).toBeEmptyDOMElement();
 
     fireEvent.click(screen.getByTestId('log-search-error-retry'));
     expect(await screen.findByText('Message a')).toBeInTheDocument();
     expect(screen.queryByTestId('log-search-error')).toBeNull();
     expect(screen.getByTestId('log-search-count')).toHaveTextContent('1 shown of 1 total');
-  });
-
-  it('a failed next page keeps the lines and Retry reads that page', async () => {
-    serve(
-      response({ results: rows(2), total: 4, totalMode: 'exact', limit: 2, hasMore: true }),
-      response({}, false),
-      response({ results: [row('last')], total: 3, totalMode: 'exact', limit: 2, hasMore: false }),
-    );
-    render(<LogSearch />);
-    await screen.findByText('Message log-0');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByTestId('log-search-error');
-    expect(screen.getByText('Message log-0')).toBeInTheDocument();
-    expect(screen.getByTestId('log-search-page')).toHaveTextContent('Page 1 of 2');
-
-    fireEvent.click(screen.getByTestId('log-search-error-retry'));
-    expect(await screen.findByText('Message last')).toBeInTheDocument();
-    expect(searches().map((body) => body.offset)).toEqual([0, 2, 2]);
   });
 
   it('an empty answer still says that nothing matched', async () => {
@@ -88,17 +71,14 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     );
     render(<LogSearch />);
     await waitFor(() => expect(screen.getByTestId('log-search-count')).toHaveTextContent('2 shown of about 12,000 (estimate)'));
-    expect(screen.getByTestId('log-search-page')).toHaveTextContent('Page 1 of about 120');
     search();
     await waitFor(() => expect(screen.getByTestId('log-search-count')).toHaveTextContent('2 shown of 12,000 total'));
-    expect(screen.getByTestId('log-search-page')).toHaveTextContent('Page 1 of 120');
   });
 
   it('gives no total when the estimate is only the lines read so far', async () => {
     serve(response({ results: rows(2), total: 2, totalMode: 'estimated', limit: 2, hasMore: true }));
     render(<LogSearch />);
     await waitFor(() => expect(screen.getByTestId('log-search-count')).toHaveTextContent(/^2 shown$/));
-    expect(screen.getByTestId('log-search-page')).toHaveTextContent(/^Page 1$/);
   });
 
   it('Search again reaches the logs written since, and a second page stays on the same time', async () => {
@@ -108,7 +88,7 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     expect(searches()[0].timeRange).toEqual({ start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
 
     setNow('2026-06-10T15:00:00.000Z');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(searches()).toHaveLength(2));
     expect(searches()[1].timeRange).toEqual(searches()[0].timeRange);
 
@@ -142,10 +122,11 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
 
   describe('saving', () => {
     const save = async () => {
-      vi.spyOn(window, 'prompt').mockReturnValue('Service failures');
       const button = screen.getByRole('button', { name: 'Save Query' });
       await waitFor(() => expect(button).toBeEnabled());
-      await act(async () => { fireEvent.click(button); });
+      fireEvent.click(button);
+      fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Night errors' } });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
       const post = fetchMock.mock.calls.find(([url, init]) => url === '/logs/queries' && init?.method === 'POST')!;
       return JSON.parse(String(post[1]?.body)).filters;
     };
@@ -184,8 +165,8 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     await screen.findByRole('option', { name: 'Service failures' });
     fireEvent.change(screen.getByLabelText('Saved queries'), { target: { value: SAVED_ID } });
     await waitFor(() => expect(searches().at(-1)).toEqual({ savedQueryId: SAVED_ID, offset: 0 }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(searches().at(-1)).toEqual({ savedQueryId: SAVED_ID, offset: 2, timeRange }));
   });
 

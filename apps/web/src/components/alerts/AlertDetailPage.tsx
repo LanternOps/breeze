@@ -28,6 +28,7 @@ import AlertPlace from './AlertPlace';
 import AlertRelated from './AlertRelated';
 import { alertsListAddress } from '@/lib/alertsListAddress';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -35,6 +36,8 @@ import { useOrgStore } from '@/stores/orgStore';
 import type { TicketStatus, TicketPriority } from '../tickets/ticketConfig';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
+import { UserLink } from '../remote/UserLink';
+import { useLinkableUsers } from './useLinkableUsers';
 import { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '../shared/EntityLink';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
@@ -54,7 +57,7 @@ import { alertLifecycleLine } from './alertLifecycleLine';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
-type Alert = AlertSubjectFields & {
+type Alert = AlertSubjectFields & AlertStaleFields & {
   id: string;
   title: string;
   message: string;
@@ -142,6 +145,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const canWrite = can('alerts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [alert, setAlert] = useState<Alert | null>(null);
+  const linkable = useLinkableUsers([alert?.acknowledgedBy, alert?.resolvedBy]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError>();
   // A refresh of a record already on screen failed: the record stays (#14905).
@@ -383,6 +387,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
               </div>
               <AlertPlace orgId={alert.orgId} orgName={alert.orgName} siteId={alert.siteId} siteName={alert.siteName} />
               <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-2 text-sm" />
+              <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-2 text-sm" />
               {lifecycleLine && (
                 <p data-testid="alert-lifecycle-line" className="mt-2 text-sm text-muted-foreground">{lifecycleLine}</p>
               )}
@@ -661,7 +666,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.acknowledgedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.acknowledgedByName || t('alertDetailPage.unknownUser')}
+                        {alert.acknowledgedByName ? <UserLink id={linkable.has(alert.acknowledgedBy) ? alert.acknowledgedBy : null} name={alert.acknowledgedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -681,7 +686,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.resolvedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.resolvedByName || t('alertDetailPage.unknownUser')}
+                        {alert.resolvedByName ? <UserLink id={linkable.has(alert.resolvedBy) ? alert.resolvedBy : null} name={alert.resolvedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>

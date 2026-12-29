@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -120,6 +120,47 @@ describe('Pax8 organization mapping state', () => {
     expect(await screen.findByTestId('pax8-mapping-empty')).toHaveTextContent(/map this organization/i);
     expect(screen.getByRole('combobox', { name: /pax8 company/i })).toBeInTheDocument();
     expect(screen.getByTestId('pax8-new-order')).toBeDisabled();
+  });
+
+  it('says when only the newest orders came, and how many subscriptions there are, and opens the rest', async () => {
+    const user = userEvent.setup();
+    const id = (n: number) => `44444444-4444-4444-8444-${String(n).padStart(12, '0')}`;
+    const subscription = (n: number) => ({
+      id: `snapshot-${n}`, pax8SubscriptionId: `sub-${n}`, productId: 'prod-1', productName: `Product ${n}`,
+      status: 'Active', breezeQuantity: '1.00', quantity: '1.00', quantityKnown: true, lastSeenAt: null, contractLineId: `line-${n}`,
+    });
+    vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    vi.mocked(listPax8Orders).mockImplementation(() => response({ data: Array.from({ length: 100 }, (_, n) => order(id(n))) }));
+    vi.mocked(listPax8Products).mockImplementation(() => response({ data: [] }));
+    vi.mocked(listPax8Subscriptions).mockImplementation((_org, page = 1) => response({
+      data: page === 1 ? Array.from({ length: 100 }, (_, n) => subscription(n)) : [subscription(99), subscription(100), subscription(101)],
+      integrationId: 'integration-1', pagination: { page, limit: 100, total: 102 },
+    }));
+    render(<Pax8OrgTab orgId="org-1" />);
+    expect(await screen.findByTestId('pax8-orders-shown')).toHaveTextContent('Only the 100 most recent orders are shown.');
+    expect(screen.getByTestId('pax8-subscriptions-shown')).toHaveTextContent('100 of 102 subscriptions shown');
+    await user.click(screen.getByTestId('pax8-subscriptions-more'));
+    // One row came twice, because the list moved between the two reads.
+    await waitFor(() => expect(screen.getAllByTestId(/^pax8-breeze-quantity-/)).toHaveLength(102));
+    expect(screen.queryByTestId('pax8-subscriptions-shown')).not.toBeInTheDocument();
+  });
+
+  it('keeps the subscriptions that are shown when the next ones cannot be read', async () => {
+    const user = userEvent.setup();
+    vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    vi.mocked(listPax8Orders).mockImplementation(() => response({ data: [] }));
+    vi.mocked(listPax8Products).mockImplementation(() => response({ data: [] }));
+    vi.mocked(listPax8Subscriptions).mockImplementation((_org, page = 1) => page === 1
+      ? response({ data: [{ id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: null, productName: 'One', status: 'Active',
+        breezeQuantity: null, quantity: '1.00', quantityKnown: true, lastSeenAt: null }], integrationId: 'integration-1',
+        pagination: { page, limit: 100, total: 2 } })
+      : Promise.resolve(new Response('{}', { status: 500 })));
+    render(<Pax8OrgTab orgId="org-1" />);
+    await user.click(await screen.findByTestId('pax8-subscriptions-more'));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('pax8-orders-shown')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pax8-breeze-quantity-snapshot-1')).toBeInTheDocument();
+    expect(screen.getByTestId('pax8-subscriptions-more')).toBeEnabled();
   });
 
   it('blocks a quantity increase when the active commitment forbids it', async () => {

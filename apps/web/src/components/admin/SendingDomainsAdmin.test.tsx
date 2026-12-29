@@ -193,7 +193,7 @@ describe('SendingDomainsAdmin', () => {
 
     answers[0]!(jsonResponse({ success: true, status: 'suspended', statusReason: null }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`)).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`)).toHaveFocus());
   });
 
   it('a refused action can be closed again, and the focus returns to its button', async () => {
@@ -204,7 +204,7 @@ describe('SendingDomainsAdmin', () => {
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     answers[0]!({ ok: false, status: 500, json: async () => { throw new Error('refused'); } } as unknown as Response);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(button).toHaveFocus();
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
   it('shows the auto-suspension reason so the operator can tell it from a manual one', async () => {

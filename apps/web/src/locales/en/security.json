@@ -141,6 +141,7 @@
       "completed": "Completed",
       "failed": "Failed",
       "rejected": "Denied",
+      "refused": "Stopped",
       "expired": "Expired",
       "cancelled": "Cancelled"
     },
@@ -182,6 +183,8 @@
     "error": "Error",
     "failed": "Failed",
     "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
+    "noMatch": "No entry matches your search.",
+    "titlesIncomplete": "Not every conversation title is known, so an entry may be missing here.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",
@@ -831,6 +834,12 @@
     "activeScans": "Active scans",
     "allScanRequestsFailed": "All {{count}} scan requests failed",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Cancel the scan on {{device}}?",
+    "cancelMessage": "1 device: the scan has not started yet and will not run. If the device starts it first, it finishes the scan, and Breeze tells you.",
+    "keepScan": "Keep the scan",
+    "scanAlreadyEnded": "The scan has already ended.",
+    "scanOfSweep": "This scan is part of a sweep. Cancel the sweep instead.",
+    "partOfSweep": "Part of a sweep",
     "customPath": "Custom path",
     "customScan": "Custom scan",
     "device": "Device",
@@ -1148,8 +1157,11 @@
     "device": "Device",
     "loadFailed": "The threats could not be loaded",
     "malware": "Malware",
+    "matchingFilters": "Matching the filters",
     "next": "Next",
     "noThreatsFound": "No threats found.",
+    "notCountedForDevice": "Not counted for one device",
+    "openThreat": "Open threat",
     "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
     "previous": "Previous",
     "pup": "PUP",
@@ -1168,11 +1180,13 @@
     "vulnerabilities": "Threats",
     "quarantineSent": "Quarantine sent, not confirmed by the device yet",
     "removalSent": "Removal sent, not confirmed by the device yet",
+    "restoreSent": "Restore sent, not confirmed by the device yet",
     "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
     "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
     "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
     "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
     "requestFailed": "The request could not be sent",
+    "requestFailedFor": "The request for “{{name}}” failed. Reason: {{reason}}",
     "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
     "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
   },
@@ -1632,6 +1646,10 @@
       "devicesNotReady": "The device list is still loading or incomplete. Wait for it to finish, then try again.",
       "devicesLoadFailed": "The device list could not be loaded. Use Retry in the device list, then try again."
     },
+    "started": {
+      "scans": "Scans started: {{scans}}",
+      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}"
+    },
     "title": "Create Scan",
     "form": {
       "policyOptional": "Policy (optional)",
@@ -1659,8 +1677,8 @@
       "openFindings": "Open Findings"
     },
     "charts": {
-      "findingsByDataType": "Findings by Data Type",
-      "riskDistribution": "Risk Distribution"
+      "findingsByDataType": "All findings by data type, open and closed",
+      "riskDistribution": "All findings by risk, open and closed"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1708,7 @@
       "confidence": "Confidence",
       "status": "Status",
       "device": "Device",
-      "found": "Found",
+      "lastSeen": "Last seen",
       "actions": "Actions"
     },
     "empty": {
@@ -1726,6 +1744,8 @@
     },
     "toasts": {
       "policyUpdated": "Policy updated",
+      "policyOn": "Policy \"{{name}}\" switched on",
+      "policyOff": "Policy \"{{name}}\" switched off",
       "policyCreated": "Policy created",
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
@@ -1837,6 +1857,7 @@
       "started": "Started",
       "duration": "Duration"
     },
+    "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +2005,7 @@
     },
     "topBlocked": {
       "title": "Top blocked domains",
+      "search": "Events whose domain contains {{domain}}, also longer names",
       "empty": "No blocked domains in the current window."
     },
     "loading": "Loading…",
@@ -2022,6 +2044,11 @@
     "empty": {
       "title": "No DNS integrations configured",
       "description": "Connect a supported provider to start ingesting DNS query logs."
+    },
+    "coverage": {
+      "with": "Organizations with an active DNS integration: {{covered}} of {{total}}",
+      "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
+      "without": "Organizations without an active DNS integration: {{total}}"
     },
     "table": {
       "name": "Name",
@@ -2076,6 +2103,7 @@
       "newPolicy": "New policy",
       "hide": "Hide",
       "editDomains": "Edit domains",
+      "showDomains": "Show domains",
       "removeDomain": "Remove {{domain}}",
       "add": "Add"
     },
@@ -2092,14 +2120,24 @@
       "blocklist": "blocklist",
       "allowlist": "allowlist"
     },
-    "domainCount": "{{integrationName}} · {{count}} domains",
-    "domainCount_one": "{{integrationName}} · {{count}} domain",
-    "domainCount_other": "{{integrationName}} · {{count}} domains",
+    "domainCount_one": "{{count}} domain",
+    "domainCount_other": "{{count}} domains",
     "noDomains": "No domains yet.",
+    "removeQuestion": {
+      "title": "Remove domain",
+      "blocklist": "Remove {{domain}} from “{{policy}}”? Devices that use {{integration}} can then reach it, unless another rule blocks it.",
+      "allowlist": "Remove {{domain}} from “{{policy}}”? {{integration}} may then block it again."
+    },
     "fields": {
       "addDomains": "Add domains"
     },
     "addDomainsHelp": "(one per line, comma-separated, or paste a list)",
+    "problems": {
+      "tooLong_one": "{{count}} name is longer than {{max}} characters, so nothing was sent. It starts with “{{start}}”.",
+      "tooLong_other": "{{count}} names are longer than {{max}} characters, so nothing was sent. The first starts with “{{start}}”.",
+      "tooMany": "These are {{total}} domains, and at most {{max}} can be sent at once. Nothing was sent: remove some and add them afterwards.",
+      "allListed": "These domains are on the list already."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2173,65 @@
       "last30d": "Last 30 days",
       "last90d": "Last 90 days"
     },
-    "showAll": "Show all (not just blocked)",
+    "filters": {
+      "domain": "Domain contains",
+      "actions": {
+        "blocked": "Blocked",
+        "allowed": "Allowed",
+        "redirected": "Redirected",
+        "all": "All actions"
+      },
+      "allCategories": "All categories",
+      "allIntegrations": "All integrations",
+      "oneIntegration": "One integration"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Cryptomining",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Adult content",
+      "gambling": "Gambling",
+      "social_media": "Social media",
+      "streaming": "Streaming",
+      "unknown": "Unknown"
+    },
+    "rule": {
+      "allow": "Allow {{domain}}",
+      "block": "Block {{domain}}",
+      "button": {
+        "allow": "Allow",
+        "block": "Block"
+      },
+      "confirm": {
+        "allow": "Allow domain",
+        "block": "Block domain"
+      },
+      "explain": "The change is sent to the DNS provider and applies to every device that uses this integration.",
+      "add": {
+        "allowlist": "Add it to the allowlist “{{policy}}”",
+        "blocklist": "Add it to the blocklist “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Remove it from the blocklist “{{policy}}”",
+        "allowlist": "Remove it from the allowlist “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} added to “{{policy}}”",
+        "remove": "{{domain}} removed from “{{policy}}”"
+      },
+      "none": {
+        "allow": "This integration has no active allowlist to add the domain to, and none of its blocklists names it.",
+        "block": "This integration has no active blocklist to add the domain to, and none of its allowlists names it."
+      },
+      "already": "The domain is already in “{{policies}}”.",
+      "before": "Events from before that change still show what happened then.",
+      "still": "Another list still names the domain and may decide instead: {{policies}}",
+      "openPolicies": "Open policies"
+    },
     "actions": {
       "refresh": "Refresh",
       "allowed": "allowed",
@@ -2146,7 +2242,7 @@
       "allTitle": "No DNS events recorded",
       "blockedTitle": "No blocked DNS events",
       "allDescription": "Configure an integration and wait for the first 15-minute sync to complete.",
-      "blockedDescription": "No threats blocked in the recent window. Try toggling \"Show all\" to see allowed traffic."
+      "blockedDescription": "Nothing was blocked in this period. Choose “All actions” to see other queries."
     },
     "table": {
       "when": "When",
@@ -2448,6 +2544,14 @@
       "noPermission": "You do not have permission to change baselines."
     },
     "loading": "Loading baselines...",
+    "filters": {
+      "search": "Search name or organization",
+      "searchName": "Search name",
+      "os": "Operating system",
+      "allOs": "All operating systems",
+      "state": "State",
+      "allStates": "Active and inactive"
+    },
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit"
@@ -2458,6 +2562,8 @@
       "confirm": "Activate"
     },
     "baselineCount": "{{count}} baselines",
+    "shownOfTotal": "{{shown}} of {{total}} baselines",
+    "hiddenByFilter": "“{{name}}” is not in the list: the search or a filter leaves it out.",
     "baselineCount_one": "{{count}} baseline",
     "baselineCount_other": "{{count}} baselines",
     "table": {
@@ -2656,6 +2762,12 @@
       "actions": "Actions",
       "requestedBy": "Requested by"
     },
+    "approvalFilters": {
+      "search": "Search baseline, organization or person",
+      "searchOneOrg": "Search baseline or person",
+      "allStatuses": "All statuses",
+      "object": "approval requests"
+    },
     "baselineState": {
       "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",
       "notRecorded": "This request does not record the baseline settings it covers. Submit a new request."
@@ -2776,6 +2888,17 @@
       "busy_same_sweep": "An identical sweep is still active on these devices.",
       "rule_set_not_eligible": "The device's operating system or organization is outside the rule set's reach."
     },
+    "cancelDialog": {
+      "title_one": "Cancel this sweep on {{count}} device?",
+      "title_other": "Cancel this sweep on {{count}} devices?",
+      "titleMany_one": "Cancel {{count}} sweep?",
+      "titleMany_other": "Cancel {{count}} sweeps?",
+      "message": "Devices that have not received their scan yet, such as offline ones, are not scanned. A device that already received its scan finishes it and still reports what it finds. A cancelled sweep cannot be resumed.",
+      "progress": "Waiting: {{queued}} · Handed out or running: {{running}}",
+      "confirm": "Cancel sweep",
+      "confirmMany": "Cancel all sweeps",
+      "keep": "Keep it running"
+    },
     "dialog": {
       "title": "Sweep devices for IOC matches",
       "ruleSets": "Rule sets: {{names}}",
@@ -2842,11 +2965,13 @@
     },
     "panel": {
       "empty": "No IOC sweeps yet. Start one from a detection rule set.",
+      "loadFailed": "The sweeps could not be loaded",
       "refreshFailed": "The list could not be refreshed. What you see may be out of date.",
       "allSweeps": "All sweeps",
       "openGroup": "Open group",
       "cancel": "Cancel",
       "cancelAll": "Cancel all",
+      "groupCancelRefused": "Nothing was cancelled. A group is cancelled only as a whole, and you may not cancel every sweep in it. You can cancel the others one by one.",
       "resweep": "Sweep again with the current rules",
       "rulesChanged": "Rules changed since this sweep started",
       "queued": "Queued: {{queued}}",
@@ -2903,6 +3028,11 @@
       "builtin": "Breeze (built-in)",
       "allOrgs": "All organizations",
       "organization": "Organization"
+    },
+    "filters": {
+      "searchScope": "Search rule sets by name or description",
+      "notHere": "The rule sets cannot be filtered by this",
+      "ownerNotKnown": "Organization not known"
     },
     "badges": {
       "builtin": "Built-in",
@@ -2983,10 +3113,12 @@
         "import": "Import IOCs",
         "test": "Test a file"
       },
-      "rename": "Rename rule set",
+      "editDetails": "Edit name and description",
       "enabled": "Enabled",
       "autoQuarantine": "Auto-quarantine",
       "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
+      "autoQuarantineOn": "Auto-quarantine is on.",
+      "autoQuarantineOff": "Auto-quarantine is off.",
       "deleteSet": "Delete",
       "deleteSetTitle": "Delete this rule set?",
       "deleteSetMessage": "Its rules are deleted too. Policies that still list it record it as not found on their next scan.",
@@ -3007,6 +3139,9 @@
       "errorLine": "Line {{line}}:",
       "publishedVersion": "Published version {{version}}",
       "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
+      "readOnlyPermission": "You do not have permission to change rule sets.",
+      "readOnlyPartnerWide": "This rule set is for all organizations. You do not have access to change it.",
+      "rulesNeedExecute": "Auto-quarantine is on for this rule set. Changing its rules needs the devices:execute permission.",
       "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
     },
     "dialog": {

@@ -7,7 +7,8 @@ import AiBudgetThresholdsInput from './AiBudgetThresholdsInput';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import FieldLabel from './partnerSettings/FieldLabel';
 import InheritanceLine from './partnerSettings/InheritanceLine';
-import { TOOL_RATE_LIMIT_MULTIPLIER_MAX, TOOL_RATE_LIMIT_MULTIPLIER_MIN } from '@/lib/aiBudget';
+import FieldError from './partnerSettings/FieldError';
+import { AI_LIMIT_FIELD_IDS, AI_LIMIT_RANGES, isAiLimitValid, type AiLimitKey } from './partnerSettings/partnerFieldLimits';
 
 /** The partner's AI switch for every organization: not set (orgs decide), on, or off. */
 type AiAccess = '' | 'on' | 'off';
@@ -35,7 +36,9 @@ const dollarsToCents = (text: string): number | undefined => (text === '' ? unde
  * An amount kept in cents and typed in dollars. It shows what is typed, and
  * writes the amount with two decimals only once the field is left.
  */
-function DollarInput({ id, cents, onChange, placeholder }: {
+function DollarInput({ id, cents, onChange, placeholder, ...aria }: {
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
   id: string;
   cents: number | null | undefined;
   onChange: (cents: number | undefined) => void;
@@ -49,6 +52,7 @@ function DollarInput({ id, cents, onChange, placeholder }: {
       type="number"
       step="0.01"
       min={0}
+      {...aria}
       value={shown}
       onChange={e => {
         setTyped(e.target.value);
@@ -65,6 +69,17 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
   const { t } = useTranslation('settings');
   const set = (patch: Partial<InheritableAiBudgetSettings>) =>
     onChange({ ...data, ...patch });
+
+  const errorId = (key: AiLimitKey) => `${AI_LIMIT_FIELD_IDS[key]}-error`;
+  const invalidAria = (key: AiLimitKey) =>
+    (isAiLimitValid(key, data[key]) ? {} : { 'aria-invalid': true as const, 'aria-describedby': errorId(key) });
+  const errorOf = (key: AiLimitKey) => !isAiLimitValid(key, data[key]) && (
+    <FieldError id={errorId(key)}>
+      {key === 'monthlyBudgetCents' || key === 'dailyBudgetCents'
+        ? t('partnerAiBudgets.amountInvalid')
+        : t('partnerSecurity.errors.range', AI_LIMIT_RANGES[key])}
+    </FieldError>
+  );
 
   // #9666: `enabled` is the AI on/off switch, not "budget enforcement". A
   // partner value wins over every organization's own AI switch and locks it,
@@ -139,10 +154,12 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
           <FieldLabel htmlFor="partner-ai-budget-monthly-budget" fieldId="aiBudgets.monthlyBudgetCents">{t('partnerAiBudgets.monthlyBudget')}</FieldLabel>
           <DollarInput
             id="partner-ai-budget-monthly-budget"
+            {...invalidAria('monthlyBudgetCents')}
             cents={data.monthlyBudgetCents}
             onChange={monthlyBudgetCents => set({ monthlyBudgetCents })}
             placeholder={t('partnerAiBudgets.notSet')}
           />
+          {errorOf('monthlyBudgetCents')}
           <InheritanceLine fieldId="aiBudgets.monthlyBudgetCents" />
         </div>
 
@@ -150,10 +167,12 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
           <FieldLabel htmlFor="partner-ai-budget-daily-budget" fieldId="aiBudgets.dailyBudgetCents">{t('partnerAiBudgets.dailyBudget')}</FieldLabel>
           <DollarInput
             id="partner-ai-budget-daily-budget"
+            {...invalidAria('dailyBudgetCents')}
             cents={data.dailyBudgetCents}
             onChange={dailyBudgetCents => set({ dailyBudgetCents })}
             placeholder={t('partnerAiBudgets.notSet')}
           />
+          {errorOf('dailyBudgetCents')}
           <InheritanceLine fieldId="aiBudgets.dailyBudgetCents" />
         </div>
 
@@ -166,9 +185,10 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
             onChange={e => set({ maxTurnsPerSession: e.target.value ? Number(e.target.value) : undefined })}
             placeholder={t('partnerAiBudgets.notSet')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            min={1}
-            max={100}
+            {...AI_LIMIT_RANGES.maxTurnsPerSession}
+            {...invalidAria('maxTurnsPerSession')}
           />
+          {errorOf('maxTurnsPerSession')}
           <InheritanceLine fieldId="aiBudgets.maxTurnsPerSession" />
         </div>
 
@@ -181,9 +201,10 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
             onChange={e => set({ messagesPerMinutePerUser: e.target.value ? Number(e.target.value) : undefined })}
             placeholder={t('partnerAiBudgets.notSet')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            min={1}
-            max={60}
+            {...AI_LIMIT_RANGES.messagesPerMinutePerUser}
+            {...invalidAria('messagesPerMinutePerUser')}
           />
+          {errorOf('messagesPerMinutePerUser')}
           <InheritanceLine fieldId="aiBudgets.messagesPerMinutePerUser" />
         </div>
 
@@ -196,9 +217,10 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
             onChange={e => set({ messagesPerHourPerOrg: e.target.value ? Number(e.target.value) : undefined })}
             placeholder={t('partnerAiBudgets.notSet')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            min={1}
-            max={10000}
+            {...AI_LIMIT_RANGES.messagesPerHourPerOrg}
+            {...invalidAria('messagesPerHourPerOrg')}
           />
+          {errorOf('messagesPerHourPerOrg')}
           <InheritanceLine fieldId="aiBudgets.messagesPerHourPerOrg" />
         </div>
 
@@ -213,9 +235,10 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
             placeholder={t('partnerAiBudgets.notSet')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             step={1}
-            min={TOOL_RATE_LIMIT_MULTIPLIER_MIN}
-            max={TOOL_RATE_LIMIT_MULTIPLIER_MAX}
+            {...AI_LIMIT_RANGES.toolRateLimitMultiplier}
+            {...invalidAria('toolRateLimitMultiplier')}
           />
+          {errorOf('toolRateLimitMultiplier')}
           <InheritanceLine fieldId="aiBudgets.toolRateLimitMultiplier" />
           <p className="text-xs text-muted-foreground">{t('aiUsagePage.toolRateLimitMultiplierHelp')}</p>
         </div>

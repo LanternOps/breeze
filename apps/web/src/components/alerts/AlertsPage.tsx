@@ -5,7 +5,7 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
-import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, toggleCounted } from './alertFilterQuery';
+import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, showsStaleOnly, toggleCounted, toggleStaleOnly } from './alertFilterQuery';
 import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
 import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -73,6 +73,15 @@ function siteRefusal(status: number, siteId: string | undefined): SiteRefusal | 
   return null;
 }
 
+/**
+ * The same for a request that names more than the site: 403 and 404 can then be
+ * about the rest, and only the text of the answer says what was refused.
+ */
+const SITE_REFUSED = ['Access to this site denied', 'Site not found'];
+function siteRefusalAmongOthers(status: number, siteId: string | undefined, body: unknown): SiteRefusal | null {
+  return SITE_REFUSED.includes((body as { error?: string } | null)?.error ?? '') ? siteRefusal(status, siteId) : null;
+}
+
 function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: string): Alert[] {
   return rows.map((row) => {
     const nonDeviceOwner = row.ownerKind === 'backup_workload' || row.ownerKind === 'topology_site';
@@ -106,8 +115,8 @@ function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: stri
 const MAX_SEARCH_LENGTH = 200;
 
 function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
-  const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
-  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
+  const { status, severity, orgId, deviceId, startDate, deviceFilter, hideAiNoise, stale } = alertFilterParams(filter, Date.now());
+  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, orgId, deviceId, startDate, search, deviceFilter, hideAiNoise, stale, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 }
 
@@ -131,10 +140,17 @@ function readOpenSeverityCounts(body: unknown): { severity: AlertSeverity; count
   });
 }
 
+/** GET /alerts/summary `stale` → the open alerts whose device is offline; undefined from a server that does not count them. */
+function readStaleCount(body: unknown): number | undefined {
+  const n = (body as { stale?: unknown } | null)?.stale;
+  return typeof n === 'number' && n >= 0 ? n : undefined;
+}
+
 /** What the drawer takes from a GET /alerts/:id body: the fields an action changes, and the site. */
 const DETAIL_FIELDS = [
   'status', 'suppressedUntil', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName',
   'resolvedAt', 'resolvedBy', 'resolvedByName', 'resolutionNote', 'resolutionReason',
+  'stale', 'deviceOfflineSince',
   // The rows of the list do not name the site.
   'siteId', 'siteName',
 ] as const;
@@ -174,6 +190,7 @@ export default function AlertsPage() {
   const [failedView, setFailedView] = useState<string | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [openSeverityCounts, setOpenSeverityCounts] = useState<{ severity: AlertSeverity; count: number }[] | null>(null);
+  const [staleCount, setStaleCount] = useState<number | undefined>(undefined);
   // Every alert in scope, any status (summary `total`). The default list
   // hides dismissed alerts, so an empty list is not proof the scope has none:
   // when this is above zero the list (and its Dismissed filter) stays on
@@ -196,10 +213,11 @@ export default function AlertsPage() {
   const { permissions, can } = usePermissions();
   const permissionsKnown = permissions !== undefined;
   const canReadDevices = can('devices', 'read');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(
-    () => alertFilterSupports(t, { canReadDevices: canReadDevices || !permissionsKnown }),
-    [t, canReadDevices, permissionsKnown],
+    () => alertFilterSupports(t, { canReadDevices: canReadDevices || !permissionsKnown, onlyOrgId: currentOrgId }),
+    [t, canReadDevices, permissionsKnown, currentOrgId],
   );
   const filterHash = useListFilterHash({ legacyKeys: ALERTS_LEGACY_KEYS, supports });
   const { filter, held, clearFilters, setFilter: setHashFilter } = filterHash;
@@ -221,6 +239,8 @@ export default function AlertsPage() {
   }, [waitsForPermissions, readPermissions]);
   const searchTooLong = search.length > MAX_SEARCH_LENGTH;
   const deviceFiltered = devicePartOf(filter) !== null;
+  // The organization of the alert, which one without a device has too.
+  const filterOrgId = alertFilterParams(filter, 0).orgId;
   const filterDeviceId = alertConditionsOf(filter).find((c) => c.field === 'deviceId')?.value;
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site shows its state with no rows.
@@ -240,7 +260,6 @@ export default function AlertsPage() {
   // scope. fetchWithAuth's chokepoint already drops orgId when currentOrgId is
   // null (global route); this just makes the page refetch instead of showing
   // the previous scope.
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const allOrgs = useOrgStore((s) => s.allOrgs);
   // Gates the mount fetch below (#4147, same fix as DevicesPage). Without this,
   // a fresh page load fires an unscoped /alerts fetch in the sub-second window
@@ -332,6 +351,14 @@ export default function AlertsPage() {
     setDetailOpen(false);
     setSelectedAlert(null);
   }
+  // The strip's counts are of the organization in the filter.
+  const [countedOrgId, setCountedOrgId] = useState(filterOrgId);
+  if (countedOrgId !== filterOrgId) {
+    setCountedOrgId(filterOrgId);
+    setOpenSeverityCounts(null);
+    setSummaryFailed(false);
+    setScopeAlertTotal(null);
+  }
   // Nothing is read for a filter that is held, or before the scope is known.
   const listAllowed = filterHash.ready && !held && !waitsForPermissions && !searchTooLong && scopeSettled;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
@@ -367,8 +394,11 @@ export default function AlertsPage() {
         `/alerts?${alertsListParams(filter, search, { page, pageSize }, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
-      // About the site only when the request names nothing else that can be refused.
-      const refusal = response.ok || (filter !== null && namesDevice(filter)) ? null : siteRefusal(response.status, siteId);
+      const refused = response.ok ? null : await response.json().catch(() => null);
+      if (fetchId !== alertsFetchId.current) return;
+      const namesMore = filterOrgId || (filter !== null && namesDevice(filter));
+      const refusal = response.ok ? null
+        : namesMore ? siteRefusalAmongOthers(response.status, siteId, refused) : siteRefusal(response.status, siteId);
       if (refusal) {
         // Shown as the site's state with no rows; never retried without the site.
         setSiteRefused(refusal);
@@ -382,7 +412,7 @@ export default function AlertsPage() {
           void navigateTo('/login', { replace: true });
           return;
         }
-        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        throw loadErrorFromStatus(response.status, refused);
       }
       const data = await response.json();
       if (fetchId !== alertsFetchId.current) return;
@@ -423,10 +453,15 @@ export default function AlertsPage() {
     const fetchId = ++summaryFetchId.current;
     try {
       const response = await fetchWithAuth(
-        siteId ? `/alerts/summary?${new URLSearchParams({ siteId }).toString()}` : '/alerts/summary',
+        // A number of the strip opens the list with the rest of the filter on.
+        siteId || filterOrgId
+          ? `/alerts/summary?${new URLSearchParams({ ...(filterOrgId && { orgId: filterOrgId }), ...(siteId && { siteId }) }).toString()}`
+          : '/alerts/summary',
       );
       if (fetchId !== summaryFetchId.current) return;
-      const refusal = response.ok ? null : siteRefusal(response.status, siteId);
+      const refusal = response.ok ? null
+        : filterOrgId ? siteRefusalAmongOthers(response.status, siteId, await response.json().catch(() => null)) : siteRefusal(response.status, siteId);
+      if (fetchId !== summaryFetchId.current) return;
       if (refusal) {
         setSiteRefused(refusal);
         setOpenSeverityCounts(null);
@@ -440,6 +475,7 @@ export default function AlertsPage() {
       if (!counts) throw new Error('alerts summary: no openBySeverity');
       setOpenSeverityCounts(counts);
       setSummaryFailed(false);
+      setStaleCount(readStaleCount(body));
       const total = Number((body as { total?: unknown }).total);
       setScopeAlertTotal(Number.isFinite(total) && total >= 0 ? total : null);
     } catch (err) {
@@ -451,7 +487,7 @@ export default function AlertsPage() {
       setScopeAlertTotal(null);
     }
     // scopeKey carries the organization, the fleet view and the site.
-  }, [scopeKey, siteId, listAllowed]);
+  }, [scopeKey, siteId, filterOrgId, listAllowed]);
 
   // Id of the alert the drawer is currently for. Detail/ticket responses for
   // any other alert (a superseded click, or a drawer already closed) are
@@ -683,6 +719,9 @@ export default function AlertsPage() {
     if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, withoutAlertId(window.location.hash));
   });
 
+  // The rows are alerts of offline devices only: what is resolved from here is
+  // checked again at the write, and an alert whose device came back stays open.
+  const staleOnly = showsStaleOnly(filter);
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
     // The ref stops the second of two quick presses, which runs before a render.
@@ -696,13 +735,14 @@ export default function AlertsPage() {
       // nothing changed (e.g. every selected alert was already resolved, so
       // suppress skips them all). Toast from the real counts — never a blanket
       // "N suppressed" off the selection size — so a no-op isn't shown as success.
-      const result = await runAction<{ updated?: number; skipped?: number; failed?: number; failedIds?: string[] }>({
+      const result = await runAction<{ updated?: number; skipped?: number; failed?: number; failedIds?: string[]; notStaleIds?: string[] }>({
         request: () => fetchWithAuth('/alerts/bulk', {
           method: 'POST',
           body: JSON.stringify({
             action,
             alertIds: selectedAlerts.map(a => a.id),
-            ...(until ? { until: until.toISOString() } : {})
+            ...(until ? { until: until.toISOString() } : {}),
+            ...(action === 'resolve' && staleOnly ? { onlyIfStale: true } : {}),
           })
         }),
         errorFallback: t('alertsPage.failedBulkAction', { action }),
@@ -715,9 +755,12 @@ export default function AlertsPage() {
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
       const updated = result?.updated ?? 0;
-      const skipped = result?.skipped ?? 0;
+      // Among the skipped ones: left open because the device came back.
+      const notStale = result?.notStaleIds?.length ?? 0;
+      const skipped = (result?.skipped ?? 0) - notStale;
       const failed = result?.failed ?? 0;
       const extras = [
+        notStale ? t('alertStale.notStaleCount', { count: notStale }) : '',
         skipped ? t('alertsPage.skippedCount', { count: skipped }) : '',
         failed ? t('alertsPage.failedCount', { count: failed }) : ''
       ]
@@ -746,8 +789,9 @@ export default function AlertsPage() {
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
     // One alert: the question of its row, which also takes a note. One that is already
-    // finished goes the way of several, whose answer says that it was skipped.
-    if (action === 'resolve' && selectedAlerts.length === 1 && !['resolved', 'dismissed'].includes(selectedAlerts[0]!.status)) {
+    // finished goes the way of several, whose answer says that it was skipped, and so
+    // does one of an offline device: only that request checks the device again.
+    if (action === 'resolve' && !staleOnly && selectedAlerts.length === 1 && !['resolved', 'dismissed'].includes(selectedAlerts[0]!.status)) {
       actions.requestResolve(selectedAlerts[0]!);
     } else if (action !== 'acknowledge' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
       // Suppress always asks for how long.
@@ -823,7 +867,7 @@ export default function AlertsPage() {
         )}
       </StateRegion>
 
-      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
+      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} staleCount={staleCount} staleActive={staleOnly} onFilterStale={() => setFilter(toggleStaleOnly(filter))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
@@ -994,6 +1038,7 @@ export default function AlertsPage() {
           asked={pendingBulk.alerts}
           listed={alerts}
           disabled={bulkSubmitting || actionsBlocked}
+          onlyIfStale={staleOnly}
           onCancel={() => setPendingBulk(null)}
           onConfirm={(unchanged, until) => void executeBulkAction(pendingBulk.action, unchanged, until)}
         />

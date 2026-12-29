@@ -81,8 +81,17 @@ export function lockSkipTotal(counts: LockSkipCounts): number {
   return counts.macos + counts.otherOs + counts.agentUpgrade;
 }
 
-/** "not supported on macOS (2), not supported on this device (1), needs agent 0.134.0 or later (1)". */
+/**
+ * "not supported on macOS (2), needs agent 0.134.0 or later (1)". One skipped
+ * device has one reason, so its text carries no count.
+ */
 export function lockSkipReasons(counts: LockSkipCounts, t: DeviceTranslation): string {
+  const version = LOCK_MIN_AGENT_VERSION;
+  if (lockSkipTotal(counts) === 1) {
+    if (counts.macos) return t('devices:devicesPage.toasts.lockReasonMacosSingle');
+    if (counts.otherOs) return t('devices:devicesPage.toasts.lockReasonOsNotSupportedSingle');
+    return t('devices:devicesPage.toasts.lockReasonAgentUpgradeSingle', { version });
+  }
   const parts: string[] = [];
   if (counts.macos > 0) {
     parts.push(t('devices:devicesPage.toasts.lockReasonMacos', { count: counts.macos }));
@@ -91,10 +100,7 @@ export function lockSkipReasons(counts: LockSkipCounts, t: DeviceTranslation): s
     parts.push(t('devices:devicesPage.toasts.lockReasonOsNotSupported', { count: counts.otherOs }));
   }
   if (counts.agentUpgrade > 0) {
-    parts.push(t('devices:devicesPage.toasts.lockReasonAgentUpgrade', {
-      count: counts.agentUpgrade,
-      version: LOCK_MIN_AGENT_VERSION,
-    }));
+    parts.push(t('devices:devicesPage.toasts.lockReasonAgentUpgrade', { count: counts.agentUpgrade, version }));
   }
   return parts.join(', ');
 }

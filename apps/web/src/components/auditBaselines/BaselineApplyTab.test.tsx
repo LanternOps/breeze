@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineApplyTab from './BaselineApplyTab';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -414,5 +414,125 @@ describe('BaselineApplyTab: who and what a request is for', () => {
     render(<BaselineApplyTab mode="approvals-only" />);
     expect(await screen.findByTestId('apply-request-requester-approval-1')).toHaveTextContent('You');
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/users/'))).toBe(false);
+  });
+});
+
+describe('BaselineApplyTab list of all requests', () => {
+  const request = (id: string, over: Record<string, unknown> = {}) => ({
+    id, orgId: 'org-1', baselineId: `${id}-baseline`, baselineName: `Baseline ${id}`,
+    requestedBy: 'user-2', approvedBy: null, status: 'pending',
+    requestPayload: { deviceIds: ['d1'] },
+    expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+    createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z', baselineMatch: 'matches', ...over,
+  });
+  const names = () => screen.getAllByRole('link').map((link) => link.textContent);
+
+  const serve = (...rows: unknown[]) => fetchMock.mockImplementation(async (input) =>
+    response({ data: String(input).startsWith('/audit-baselines/apply-requests?') ? rows : [] }));
+
+  beforeEach(() => {
+    window.location.hash = '#approvals';
+    // May approve and execute: otherwise no button is drawn, whatever the status.
+    useAuthStore.setState({ user: { id: 'me', name: 'Me', permissions: [{ resource: 'devices', action: 'write' }, { resource: 'users', action: 'read' }] } } as never);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (input) => response({
+      data: String(input).startsWith('/audit-baselines/apply-requests?')
+        ? [
+            request('b', { requestPayload: { deviceIds: ['d1', 'd2', 'd3'] } }),
+            request('c', { expiresAt: '2020-01-01T00:00:00.000Z' }),
+            request('a', { status: 'rejected' }),
+            request('e', { status: 'approved' }),
+            request('d', { status: 'approved', expiresAt: '2020-01-01T00:00:00.000Z' }),
+          ]
+        : [],
+    }));
+  });
+
+  it('calls a request that ran out Expired, and lists it under that status, not under Pending', async () => {
+    render(<BaselineApplyTab mode="approvals-only" />);
+    const status = await screen.findByTestId('baseline-approvals-filter-status');
+    fireEvent.change(status, { target: { value: 'pending' } });
+    expect(names()).toEqual(['Baseline b']);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    fireEvent.change(status, { target: { value: 'approved' } });
+    expect(names()).toEqual(['Baseline e']);
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeInTheDocument();
+    fireEvent.change(status, { target: { value: 'expired' } });
+    expect(names()).toEqual(['Baseline c', 'Baseline d']);
+    // The server refuses every one of these for a request that ran out.
+    expect(screen.queryByRole('button', { name: /Execute|Approve|Reject/ })).toBeNull();
+    expect(within(screen.getByRole('table')).queryByText('Pending')).toBeNull();
+    expect(window.location.hash).toBe('#approvals&status=expired');
+  });
+
+  it('sorts by the number of devices and by baseline', async () => {
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByTestId('baseline-sort-baseline'));
+    expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c', 'Baseline d', 'Baseline e']);
+    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
+    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
+    expect(names()[0]).toBe('Baseline b');
+  });
+
+  it('opens a shared search, and says when nothing matches it', async () => {
+    window.location.hash = '#approvals&q=nothing-like-this';
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByTestId('baseline-approvals-no-match-clear-filters'));
+    expect(names()).toHaveLength(5);
+    // One organization is in view: its name is nothing to search by.
+    expect(screen.getByRole('textbox', { name: 'Search baseline or person' })).toBeInTheDocument();
+  });
+
+  it('sorts by when a request was made', async () => {
+    serve(
+      request('b', { createdAt: '2026-08-02T00:00:00.000Z' }),
+      request('c', { createdAt: '2026-08-10T00:00:00.000Z' }),
+      request('a', { createdAt: '2026-08-01T00:00:00.000Z' }),
+    );
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByTestId('baseline-sort-created'));
+    expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c']);
+    fireEvent.click(screen.getByTestId('baseline-sort-created'));
+    expect(names()).toEqual(['Baseline c', 'Baseline b', 'Baseline a']);
+  });
+
+  it('finds the requests of a person by name', async () => {
+    window.location.hash = '#approvals&q=dana';
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input).startsWith('/users/user-7')) return response({ id: 'user-7', name: 'Dana Fox' });
+      return response({ data: String(input).startsWith('/audit-baselines/apply-requests?') ? [request('b'), request('c', { requestedBy: 'user-7' })] : [] });
+    });
+    render(<BaselineApplyTab mode="approvals-only" />);
+    await waitFor(() => expect(names()).toEqual(['Baseline c']));
+  });
+
+  it('a request that ran out looks the same whether or not the server has marked it', async () => {
+    const over = { expiresAt: '2020-01-01T00:00:00.000Z', baselineMatch: 'changed' };
+    serve(request('b', { ...over, status: 'pending' }), request('c', { ...over, status: 'expired' }));
+    render(<BaselineApplyTab mode="approvals-only" />);
+    await screen.findByRole('link', { name: 'Baseline b' });
+    for (const id of ['b', 'c']) {
+      expect(screen.queryByTestId(`apply-request-baseline-changed-${id}`)).toBeNull();
+      expect(screen.queryByTestId(`apply-request-devices-${id}`)).toBeNull();
+    }
+    expect(within(screen.getByRole('table')).getAllByText('Expired')).toHaveLength(4);
+  });
+
+  it('on a page left open, a request turns Expired and loses its buttons at the minute it runs out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+      serve(request('b', { expiresAt: inMinutes(5) }), request('e', { status: 'approved', expiresAt: inMinutes(10) }));
+      render(<BaselineApplyTab mode="approvals-only" />);
+      expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000); });
+      expect(screen.queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000); });
+      expect(screen.queryByRole('button', { name: 'Execute' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

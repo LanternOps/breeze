@@ -190,7 +190,7 @@ describe('LlmProviderCatalog', () => {
 
       const missing = screen.getByTestId(`${MODEL}-cachewrite`);
       await waitFor(() => expect(missing).toHaveAttribute('aria-invalid', 'true'));
-      expect(missing).toHaveFocus();
+      await waitFor(() => expect(missing).toHaveFocus());
       expect(missing).toHaveAccessibleName(/cache write/i);
       expect(missing).toHaveAccessibleDescription(/enter every price/i);
       expect(screen.getByTestId(`${MODEL}-input`)).not.toHaveAttribute('aria-invalid', 'true');

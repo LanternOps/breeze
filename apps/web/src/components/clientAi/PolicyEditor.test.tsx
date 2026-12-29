@@ -119,7 +119,7 @@ describe('PolicyEditor', () => {
     change(field, value);
     fireEvent.click(screen.getByTestId('ai-office-policy-save'));
     expect(await screen.findByTestId(`ai-office-policy-${key}-error`)).toHaveTextContent(max);
-    expect(screen.getByTestId(field)).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId(field)).toHaveFocus());
     expect(screen.getByTestId(field)).toHaveAttribute('aria-invalid', 'true');
     expect(putCalls()).toHaveLength(0);
     change(field, '20');

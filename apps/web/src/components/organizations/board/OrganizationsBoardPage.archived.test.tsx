@@ -4,15 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
-import { ARCHIVED_ORG, DRAINING_ORG, ALPHA, BETA, GAMMA, flush, mockBoardApi, renderedRowIds } from './boardTestKit';
+import { ARCHIVED_ORG, DRAINING_ORG, ALPHA, BETA, GAMMA, flush, mockBoardApi, renderedRowIds, signInForBoard } from './boardTestKit';
 import { ARCHIVED_SEARCH_DEBOUNCE_MS } from './useArchivedOrganizations';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock, keepHashAcrossOrgSwitch: () => () => {} }));
 // The workspace (OrgSwitcher) selection and the partner's Service Management
 // mode, read through store selectors; mutate per test before rendering.
 const store = vi.hoisted(() => ({
@@ -47,7 +51,7 @@ vi.mock('@/lib/permissions', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
-const row = (id: string) => within(desktop().getByTestId(`org-board-row-${id}`));
+const row = (id: string) => within(desktop().getByTestId(`org-board-table-row-${id}`));
 const archivedFetches = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('includeArchived=true'));
 const settle = () => flush(ARCHIVED_SEARCH_DEBOUNCE_MS + 50);
 
@@ -57,6 +61,7 @@ async function openArchived() {
 }
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-13T00:00:00.000Z')); // ARCHIVED_ORG purges exactly 30 days later
   fetchMock.mockReset();
@@ -76,13 +81,12 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     render(<OrganizationsBoardPage />);
     await settle();
     expect(screen.getByTestId('org-board-filter-archived')).toBeInTheDocument();
-    expect(screen.queryByTestId('org-board-filter-archived-count')).not.toBeInTheDocument();
+    expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent(/^Archived$/);
     expect(archivedFetches()).toHaveLength(0);
     await openArchived();
     expect(archivedFetches()).toHaveLength(1);
     expect(renderedRowIds()).toEqual([ARCHIVED_ORG.id]);
-    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('1');
-    expect(window.location.hash).toBe('#lens=both&filter=archived&sort=manual');
+    expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent('Archived (1)');
   });
 
   it('renders the badge and purge countdown; a draining org reads Archiving…', async () => {
@@ -94,7 +98,6 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(row(ARCHIVED_ORG.id).getByTestId('org-board-archived-purge')).toHaveTextContent('Purges in 30 days');
     expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-badge')).toHaveTextContent('Archiving…');
     expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-purge')).toHaveTextContent('Kept indefinitely');
-    expect(desktop().queryByRole('columnheader', { name: 'Setup' })).not.toBeInTheDocument();
     expect(desktop().queryByTestId('org-board-drag-handle')).not.toBeInTheDocument();
   });
 
@@ -103,12 +106,21 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     render(<OrganizationsBoardPage />);
     await settle();
     await openArchived();
-    fireEvent.click(desktop().getByTestId(`org-board-more-${ARCHIVED_ORG.id}`));
+    fireEvent.click(desktop().getByTestId(`org-board-menu-${ARCHIVED_ORG.id}`));
     const ids = within(screen.getByRole('menu')).getAllByRole('menuitem').map((el) => el.getAttribute('data-testid'));
-    expect(ids).toEqual(['org-board-menu-open-record', 'org-board-menu-restore']);
+    expect(ids).toEqual([`org-board-action-openRecord-${ARCHIVED_ORG.id}`, `org-board-action-restore-${ARCHIVED_ORG.id}`]);
   });
 
-  it('forwards the search term server-side and narrows the rows; no-match copy differs from empty copy', async () => {
+  it('a click on an archived row opens its record', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG] });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    fireEvent.click(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`));
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith(`/organizations/${ARCHIVED_ORG.id}`);
+  });
+
+  it('forwards the search term server-side and narrows the rows', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, { ...DRAINING_ORG, name: 'Zeta Archived', status: 'archived' }] });
     render(<OrganizationsBoardPage />);
     await settle();
@@ -119,18 +131,7 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(renderedRowIds()).toEqual([DRAINING_ORG.id]);
     fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'nothing' } });
     await settle();
-    expect(screen.getByTestId('org-board-archived-empty')).toHaveTextContent('No archived organizations match your search.');
-  });
-
-  it('the number on the chip stays the number of archived organizations while a search narrows the list', async () => {
-    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, { ...DRAINING_ORG, name: 'Zeta Archived', status: 'archived' }] });
-    render(<OrganizationsBoardPage />);
-    await settle();
-    await openArchived();
-    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'zeta' } });
-    await settle();
-    expect(renderedRowIds()).toEqual([DRAINING_ORG.id]);
-    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('org-board-state-no-match')).toBeInTheDocument();
   });
 
   it('says no number when only a search was read', async () => {
@@ -139,15 +140,15 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     render(<OrganizationsBoardPage />);
     await settle();
     expect(renderedRowIds()).toEqual([DRAINING_ORG.id]);
-    expect(screen.queryByTestId('org-board-filter-archived-count')).not.toBeInTheDocument();
+    expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent(/^Archived$/);
   });
 
-  it('shows the empty copy when there are truly no archived organizations', async () => {
+  it('says that nothing matches when there are no archived organizations', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [] });
     render(<OrganizationsBoardPage />);
     await settle();
     await openArchived();
-    expect(screen.getByTestId('org-board-archived-empty')).toHaveTextContent('No archived organizations.');
+    expect(screen.getByTestId('org-board-state-no-match')).toBeInTheDocument();
   });
 
   it('surfaces archivedTruncated as the note it is today', async () => {
@@ -157,14 +158,14 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     await openArchived();
     expect(screen.getByTestId('org-board-archived-truncated-note')).toHaveTextContent('Showing the first 1 archived organizations.');
     // More than it has read: the chip does not say 1 as if that were all.
-    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('1+');
+    expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent(/^Archived$/);
   });
 });
 
 describe('OrganizationsBoardPage — restore', () => {
   async function restore(id: string) {
-    fireEvent.click(desktop().getByTestId(`org-board-more-${id}`));
-    fireEvent.click(screen.getByTestId('org-board-menu-restore'));
+    fireEvent.click(desktop().getByTestId(`org-board-menu-${id}`));
+    fireEvent.click(screen.getByTestId(/^org-board-action-restore-/));
     await settle();
   }
 
@@ -178,9 +179,9 @@ describe('OrganizationsBoardPage — restore', () => {
     await openArchived();
     await restore(ARCHIVED_ORG.id);
     expect(fetchMock).toHaveBeenCalledWith(`/orgs/organizations/${ARCHIVED_ORG.id}/restore`, { method: 'POST' });
-    expect(desktop().queryByTestId(`org-board-row-${ARCHIVED_ORG.id}`)).not.toBeInTheDocument(); // gone from Archived
-    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('0');
-    fireEvent.click(screen.getByTestId('org-board-filter-all'));
+    expect(screen.queryByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`)).not.toBeInTheDocument(); // gone from Archived
+    expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent('Archived (0)');
+    fireEvent.click(screen.getByTestId('org-board-band-all'));
     await settle();
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id, ARCHIVED_ORG.id]);
     expect(row(ARCHIVED_ORG.id).getByText('Trial')).toBeInTheDocument();
@@ -209,7 +210,7 @@ describe('OrganizationsBoardPage — restore', () => {
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: 'This organization is already being permanently deleted and can no longer be restored.' }),
     );
-    expect(desktop().getByTestId(`org-board-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
+    expect(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
     expect(store.fetchOrganizations).not.toHaveBeenCalled();
   });
 
@@ -223,6 +224,6 @@ describe('OrganizationsBoardPage — restore', () => {
     await openArchived();
     await restore(ARCHIVED_ORG.id);
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Organization cannot be restored from its current status' }));
-    expect(desktop().getByTestId(`org-board-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
+    expect(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
   });
 });

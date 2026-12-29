@@ -14,10 +14,11 @@ import {
   STATUS_COLORS,
 } from './constants';
 import { EntityLink } from '../shared/EntityLink';
-import { ReadRegion, readBody, useRead } from '../shared/states';
+import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { formatPercent } from '@/lib/i18n/format';
 import { rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
@@ -265,7 +266,7 @@ export default function FindingsTab() {
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.confidence', { defaultValue: 'Confidence' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.status', { defaultValue: 'Status' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.device', { defaultValue: 'Device' })}</th>
-              <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.found', { defaultValue: 'Found' })}</th>
+              <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.lastSeen')}</th>
               <th className="px-4 py-3 text-right">{t('sensitiveDataFindingsTab.table.actions', { defaultValue: 'Actions' })}</th>
             </tr>
           </thead>
@@ -313,7 +314,7 @@ export default function FindingsTab() {
                     <EntityLink kind="device" id={f.deviceId} name={f.deviceName || f.deviceId.slice(0, 8)} tone="muted" />
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">
-                    {f.lastSeenAt ? new Date(f.lastSeenAt).toLocaleDateString() : '-'}
+                    {f.lastSeenAt ? formatDate(f.lastSeenAt) : <MissingValue reason="unknown" />}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">

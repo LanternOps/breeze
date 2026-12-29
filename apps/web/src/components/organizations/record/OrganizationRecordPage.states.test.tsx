@@ -120,7 +120,7 @@ describe('focus after an archive or a restore', () => {
     archiveThen(() => json(ARCHIVED));
     const user = await archive();
     expect(await screen.findByTestId('org-record-archived-banner')).toBeInTheDocument();
-    expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus());
     await user.click(screen.getByTestId('org-archive-close'));
     await waitFor(() => expect(oneHeading()).toHaveFocus());
     expect(oneHeading()).toHaveTextContent('Acme Dental');
@@ -190,7 +190,7 @@ describe('focus after an archive or a restore', () => {
     expect(readsOf(`${recordPath}/restore`)).toHaveLength(1);
     await act(async () => answer(json({ error: 'No' }, 500)));
     await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled'));
-    expect(restore).toHaveFocus();
+    await waitFor(() => expect(restore).toHaveFocus());
   });
 });
 

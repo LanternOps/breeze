@@ -94,7 +94,7 @@ describe('analytics device aggregates follow the caller\'s site list', () => {
     const restricted = await get(env, '/executive-summary');
     expect(restricted.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
     expect(trendTotal(restricted)).toBe(2);
-    expect(await get(env, '/os-distribution')).toEqual([{ name: 'windows 11', value: 1 }]);
+    expect(await get(env, '/os-distribution')).toEqual([{ name: 'windows 11', value: 1, osType: 'windows', osVersion: '11' }]);
 
     // Visibility follows the device's CURRENT site: moving it out hides it.
     await getTestDb().update(devices).set({ siteId: hiddenSite.id }).where(eq(devices.id, visibleId));

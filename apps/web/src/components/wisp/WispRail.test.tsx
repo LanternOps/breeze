@@ -182,6 +182,13 @@ describe('WispRail', () => {
     expect(screen.getByTestId('wisp-workers')).toBeTruthy();
   });
 
+  it('hands the identity card the note that the live activity could not be read', () => {
+    const { rerender } = render(<WispRail {...mkProps({ currentUnread: true })} />);
+    expect(screen.getByTestId('wisp-identity')).toHaveTextContent("Couldn't read what Wisp is checking now");
+    rerender(<WispRail {...mkProps()} />);
+    expect(screen.getByTestId('wisp-identity')).not.toHaveTextContent("Couldn't read what Wisp is checking now");
+  });
+
   it('links null hides the section', () => {
     const { container } = render(<WispRail {...mkProps({ links: null })} />);
     expect(screen.queryByTestId('wisp-links-panel')).toBeNull();

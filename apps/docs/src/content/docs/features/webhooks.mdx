@@ -674,7 +674,7 @@ Response:
 }
 ```
 
-`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column.
+`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column. The web UI lists 50 deliveries per page, newest first, and names events as the webhook form does; the API name of an event is in its tooltip.
 
 ### Delivery Statistics
 

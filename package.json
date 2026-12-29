@@ -16,7 +16,7 @@
     "agents-md": "node scripts/agents/build-agents-md.mjs",
     "test:agents-md": "node --test scripts/agents/build-agents-md.test.mjs",
     "test:docs-automation": "node --test .github/scripts/docs-automation-retirement.test.mjs",
-    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs scripts/patch-advisory-feed/publish.test.mjs scripts/patch-advisory-feed/workflow.test.mjs && node .github/scripts/check-workflow-security.mjs",
+    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs .github/scripts/hide-lure-comments.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs scripts/patch-advisory-feed/publish.test.mjs scripts/patch-advisory-feed/workflow.test.mjs && node .github/scripts/check-workflow-security.mjs",
     "pin:github-actions": "node scripts/security/pin-github-actions.mjs",
     "test:override-floors": "node --test scripts/security/check-override-floors.test.mjs",
     "check:override-floors": "node scripts/security/check-override-floors.mjs",
@@ -43,8 +43,8 @@
   },
   "devDependencies": {
     "@typescript-eslint/parser": "^8.65.0",
-    "eslint": "^10.15.0",
-    "tsx": "^4.23.15",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
     "turbo": "^2.11.7",
     "typescript": "^5.7.2"
   },
@@ -117,7 +117,6 @@
       "js-yaml@>=4.0.0 <4.3.1": ">=4.3.1 <5.0.0",
       "js-yaml@>=5.0.0 <5.4.1": ">=5.4.1 <6.0.0",
       "nanoid@<3.3.18": ">=3.3.18 <4.0.0",
-      "deepmerge-ts@<8.0.0": ">=8.0.1 <9.0.0",
       "fast-uri": ">=3.1.9 <4.0.0",
       "browserslist@<4.28.7": "4.28.9",
       "happy-dom@<21.0.4": ">=21.0.4 <22.0.0",

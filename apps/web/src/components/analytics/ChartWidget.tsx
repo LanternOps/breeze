@@ -16,10 +16,11 @@ import {
   CartesianGrid,
   Tooltip
 } from 'recharts';
-import { minHeightPxClass } from '@/lib/utils';
-import { formatNumber } from '@/lib/utils';
+import { cn, formatNumber, minHeightPxClass } from '@/lib/utils';
 import { formatPercent } from '@/lib/i18n/format';
 import { parseDateOnly } from '@/lib/dateOnly';
+import { navigateTo } from '@/lib/navigation';
+import { METRIC_LINK_CLASS } from '../dashboard/metricLinkClass';
 
 type ChartType = 'line' | 'bar' | 'area' | 'pie';
 
@@ -29,6 +30,8 @@ type ChartSeries = {
   color?: string;
 };
 
+type ChartEntry = Record<string, number | string | null>;
+
 type ChartWidgetProps = {
   title: string;
   /** When set, the card title links through to the backing page. */
@@ -36,12 +39,15 @@ type ChartWidgetProps = {
   subtitle?: string;
   type: ChartType;
   /** `null` = no value at this point: the line has a gap there, never a 0. */
-  data: Array<Record<string, number | string | null>>;
+  data: ChartEntry[];
   xKey?: string;
   series?: ChartSeries[];
   nameKey?: string;
   valueKey?: string;
   height?: number;
+  /** Pie only: the list of what an entry counts, or null for one that has none. */
+  hrefOf?: (entry: ChartEntry) => string | null;
+  linkTestId?: string;
   /** The data could not be read: drawn in place of the chart, which must not say "No data available" then. */
   failure?: ReactNode;
 };
@@ -92,6 +98,8 @@ export default function ChartWidget({
   nameKey = 'name',
   valueKey = 'value',
   height = 280,
+  hrefOf,
+  linkTestId,
   failure
 }: ChartWidgetProps) {
   const { t } = useTranslation('reports');
@@ -203,9 +211,18 @@ export default function ChartWidget({
                   outerRadius="90%"
                   paddingAngle={3}
                   strokeWidth={0}
+                  // For the mouse only: the rows below are the links.
+                  onClick={(_slice, index) => {
+                    const href = data[index] && hrefOf?.(data[index]);
+                    if (href) void navigateTo(href);
+                  }}
                 >
                   {data.map((entry, index) => (
-                    <Cell key={`${entry[nameKey]}-${index}`} fill={defaultColors[index % defaultColors.length]} />
+                    <Cell
+                      key={`${entry[nameKey]}-${index}`}
+                      fill={defaultColors[index % defaultColors.length]}
+                      cursor={hrefOf?.(entry) ? 'pointer' : undefined}
+                    />
                   ))}
                 </Pie>
               </PieChart>
@@ -231,6 +248,13 @@ export default function ChartWidget({
         <ul className="mt-3 space-y-1.5 text-xs">
           {data.map((entry, index) => {
             const value = Number(entry[valueKey] ?? 0);
+            const href = hrefOf?.(entry);
+            const figure = (
+              <>
+                <span className="min-w-0 flex-1 truncate">{String(entry[nameKey])}</span>{' '}
+                <span className="font-medium tabular-nums">{formatNumber(value)}</span>
+              </>
+            );
             return (
               <li key={`${entry[nameKey]}-${index}`} className="flex items-center gap-2">
                 <span
@@ -238,8 +262,11 @@ export default function ChartWidget({
                   style={{ backgroundColor: defaultColors[index % defaultColors.length] }}
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1 truncate">{String(entry[nameKey])}</span>
-                <span className="font-medium tabular-nums">{formatNumber(value)}</span>
+                {href ? (
+                  <a href={href} data-testid={linkTestId} className={cn(METRIC_LINK_CLASS, 'flex min-w-0 flex-1 items-center gap-2')}>
+                    {figure}
+                  </a>
+                ) : figure}
                 <span className="w-10 text-right text-muted-foreground tabular-nums">
                   {pieTotal > 0 ? formatPercent(value / pieTotal, { maximumFractionDigits: 0 }) : '–'}
                 </span>

@@ -13,6 +13,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
 const ROW = 'tr[data-row-index]';
+const MODAL = '[role="dialog"][aria-modal="true"]';
 
 /** Keys a text entry or a select uses for itself; the list leaves them alone there. */
 const OWN_KEYS_TARGET = 'select,textarea,input:not([type="checkbox"]):not([type="radio"])';
@@ -127,7 +128,8 @@ export function useRovingRows({
     if (!last || rowCount === 0) return;
     const active = document.activeElement;
     const focusLost = !active || active === document.body;
-    if (focusLost && !rowKeys.includes(last.key)) {
+    // Behind an open dialog the focus is the dialog's; once it closed, `useListFocus` finds the place.
+    if (focusLost && !rowKeys.includes(last.key) && !document.querySelector(MODAL)) {
       lastFocused.current = null;
       focusRow(Math.min(last.index, rowCount - 1));
     }

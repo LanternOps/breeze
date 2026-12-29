@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { FleetDesignAutomationEntry, FleetDesignLegacyItem, FleetDesignOutcome } from "@breeze/shared";
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
+import { getDeviceRoleLabel } from "@/lib/deviceRoles";
+import { DesignRoleDevices } from "./DesignRoleDevices";
 import { EntityLink } from "../shared/EntityLink";
 import type { UseDesignSelectionResult } from "./useDesignSelection";
 
@@ -22,6 +24,8 @@ export interface FleetDesignViewerProps {
   unavailable?: string[];
   /** Names of the devices the reader may see; the rest keep their id. */
   deviceNames?: Record<string, string>;
+  /** The organization of the design, whichever one is selected elsewhere. */
+  orgId?: string | null;
 }
 
 function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
@@ -47,37 +51,43 @@ function SelectableRow({
   itemRef,
   label,
   meta,
+  details,
   selection,
 }: {
   itemRef: string;
   label: ReactNode;
   meta?: string;
+  /** Below the row and outside its label, so that using it does not tick the row. */
+  details?: ReactNode;
   selection: UseDesignSelectionResult;
 }) {
   const applied = selection.isApplied(itemRef);
   return (
-    <label
-      className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${applied ? "bg-muted/30" : "cursor-pointer hover:bg-muted/30"}`}
+    <div
+      className={`rounded-md border text-sm ${applied ? "bg-muted/30" : "hover:bg-muted/30"}`}
       data-testid={`fleet-design-item-${itemRef}`}
     >
-      {applied ? (
-        <span className="mt-0.5">
-          <AppliedBadge />
+      <label className={`flex items-start gap-2 px-3 py-2 ${applied ? "" : "cursor-pointer"}`}>
+        {applied ? (
+          <span className="mt-0.5">
+            <AppliedBadge />
+          </span>
+        ) : (
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-muted"
+            checked={selection.isSelected(itemRef)}
+            onChange={() => selection.toggle(itemRef)}
+            data-testid={`fleet-design-item-${itemRef}-checkbox`}
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{label}</span>
+          {meta && <span className="block text-xs text-muted-foreground">{meta}</span>}
         </span>
-      ) : (
-        <input
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 rounded border-muted"
-          checked={selection.isSelected(itemRef)}
-          onChange={() => selection.toggle(itemRef)}
-          data-testid={`fleet-design-item-${itemRef}-checkbox`}
-        />
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{label}</span>
-        {meta && <span className="block text-xs text-muted-foreground">{meta}</span>}
-      </span>
-    </label>
+      </label>
+      {details && <div className="pb-2 pl-9 pr-3">{details}</div>}
+    </div>
   );
 }
 
@@ -93,13 +103,13 @@ const LEGACY_BUCKET_CLASS: Record<FleetDesignLegacyItem["bucket"], string> = {
   needed: "bg-warning/15 text-warning",
 };
 
-export default function FleetDesignViewer({ outcome, selection, unavailable = [], deviceNames = {} }: FleetDesignViewerProps) {
+export default function FleetDesignViewer({ outcome, selection, unavailable = [], deviceNames = {}, orgId = null }: FleetDesignViewerProps) {
   const { t } = useTranslation("fleetDesign");
   const { sections } = outcome;
   const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
     <>
-      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? rc.deviceId} />{" "}
-      {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? t("items.unnamedDevice")} />{" "}
+      {t("items.roleCorrectionLabel", { from: getDeviceRoleLabel(rc.currentRole), to: getDeviceRoleLabel(rc.proposedRole) })}
     </>
   );
   const evidenceTitles: Record<string, string> = {
@@ -155,7 +165,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
               key={f.itemRef}
               itemRef={f.itemRef}
               label={getDeviceFunctionLabel(f.functionKey, f.label)}
-              meta={t("items.functionMeta", { count: f.deviceIds.length, pct: Math.round(f.confidence * 100) })}
+              details={<DesignRoleDevices role={f} orgId={orgId} />}
               selection={selection}
             />
           ) : null,
@@ -289,7 +299,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {sections.unsure.unreachableDevices.map((id) => (
                 <li key={id}>
-                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? id} className={deviceNames[id] ? undefined : "font-mono text-xs"} />
+                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? t("items.unnamedDevice")} />
                 </li>
               ))}
             </ul>
@@ -298,11 +308,9 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
         {sections.unsure.lowConfidenceFunctions.map((f) => (
           <div key={f.functionKey} className="text-sm" data-testid={`fleet-design-low-confidence-${f.functionKey}`}>
             <p>
-              {t("items.lowConfidence", { role: getDeviceFunctionLabel(f.functionKey, f.label) })}{" "}
-              <span className="text-xs text-muted-foreground">
-                {t("items.functionMeta", { count: f.deviceIds.length, pct: Math.round(f.confidence * 100) })}
-              </span>
+              {t("items.lowConfidence", { role: getDeviceFunctionLabel(f.functionKey, f.label) })}
             </p>
+            <DesignRoleDevices role={f} orgId={orgId} />
             {f.evidence.length > 0 && <p className="text-xs text-muted-foreground">{f.evidence.join("; ")}</p>}
           </div>
         ))}

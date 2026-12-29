@@ -5,6 +5,7 @@ import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
 import MaturityBadge from "@/components/shared/MaturityBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PageHeader } from "@/components/shared/PageHeader";
 import OrgsTab from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
@@ -16,7 +17,7 @@ import "@/lib/i18n";
 /**
  * AI for Office — MSP admin surface shell (spec §9). Tab state lives in
  * window.location.hash (#orgs default, #sessions, #usage, #templates,
- * #policy/<orgId>) per the DeviceDetails.tsx hash-tab convention — never
+ * #sessions/<sessionId>, #policy/<orgId>) per the DeviceDetails.tsx hash-tab convention — never
  * query params. Deep links and reloads land on the right tab.
  *
  * The Templates tab is shown only to holders of client_ai_templates:read
@@ -28,7 +29,8 @@ import "@/lib/i18n";
 const SIMPLE_TABS = ["orgs", "sessions", "usage", "templates"] as const;
 type SimpleTab = (typeof SIMPLE_TABS)[number];
 
-export type TabState = { tab: SimpleTab } | { tab: "policy"; orgId: string };
+/** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */
+export type TabState = { tab: SimpleTab; session?: string } | { tab: "policy"; orgId: string };
 
 // Pure parser (leading `#` already stripped by useHashState) so it is
 // SSR-safe — the hash is adopted post-mount by the hook (#2421).
@@ -36,6 +38,10 @@ export function getStateFromHash(hash: string): TabState {
   if (hash.startsWith("policy/")) {
     const orgId = hash.slice("policy/".length);
     if (orgId) return { tab: "policy", orgId };
+  }
+  if (hash.startsWith("sessions/")) {
+    const session = hash.slice("sessions/".length);
+    return session ? { tab: "sessions", session } : { tab: "sessions" };
   }
   if ((SIMPLE_TABS as readonly string[]).includes(hash))
     return { tab: hash as SimpleTab };
@@ -96,7 +102,8 @@ export default function AiForOfficePage() {
   }, [templatesDenied, setState]);
 
   const goTo = (next: TabState) => {
-    window.location.hash = next.tab === "policy" ? `policy/${next.orgId}` : next.tab;
+    window.location.hash =
+      next.tab === "policy" ? `policy/${next.orgId}` : next.session ? `sessions/${next.session}` : next.tab;
     setState(next);
   };
   const switchTab = (tab: SimpleTab) => {
@@ -108,17 +115,11 @@ export default function AiForOfficePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">
-          {t("aiForOfficePage.title")}{' '}
-          <span className="ml-2 align-middle">
-            <MaturityBadge feature="ai_for_office" />
-          </span>
-        </h1>
-        <p className="text-muted-foreground">
-          {t("aiForOfficePage.description")}
-        </p>
-      </div>
+      <PageHeader
+        title={t("aiForOfficePage.title")}
+        badge={<MaturityBadge feature="ai_for_office" />}
+        description={t("aiForOfficePage.description")}
+      />
 
       <div className="border-b">
         <nav className="-mb-px flex gap-4">

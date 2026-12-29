@@ -96,6 +96,11 @@ const pickDevice = async (name: string) => {
   fireEvent.click(await screen.findByRole('radio', { name: new RegExp(name) }));
 };
 const chooseOrg = (id: string) => fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: id } });
+/** The box is on screen before its list is read: an organization that is not in the list yet cannot be picked. */
+const pickOrg = async (id: string) => {
+  await waitFor(() => expect(screen.getByTestId('create-ticket-org-input').querySelector(`option[value="${id}"]`)).not.toBeNull());
+  chooseOrg(id);
+};
 const confirmOrgChange = () => fireEvent.click(screen.getByTestId('create-ticket-org-change-confirm'));
 
 describe('CreateTicketPage', () => {
@@ -114,7 +119,7 @@ describe('CreateTicketPage', () => {
     mockOptionsApi();
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
     expect(screen.getByRole('option', { name: 'Jane Doe (jane@example.com)' })).toBeTruthy();
     fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'contact:contact-1' } });
@@ -137,7 +142,7 @@ describe('CreateTicketPage', () => {
     mockOptionsApi();
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
     fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
     fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'New Person' } });
@@ -158,7 +163,7 @@ describe('CreateTicketPage', () => {
     mockOptionsApi();
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     const manual = () => fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
     const email = (value: string) => fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value } });
     const checkbox = () => screen.getByTestId('create-ticket-save-requester-contact');
@@ -215,6 +220,8 @@ describe('CreateTicketPage', () => {
     }
 
     async function submittedBody() {
+      // Until the list of organizations is there, the box is empty and the form is not sent.
+      await waitFor(() => expect(screen.queryByTestId('create-ticket-org-input')?.matches('[required]:invalid') ?? false).toBe(false));
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
       await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
       fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -228,7 +235,7 @@ describe('CreateTicketPage', () => {
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
       await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
-      expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b');
+      await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b'));
       expect(screen.getByTestId('create-ticket-device-name')).toHaveTextContent('DESK-9');
       expect(await submittedBody()).toMatchObject({ orgId: 'org-b', deviceId: DEVICE });
     });
@@ -269,7 +276,7 @@ describe('CreateTicketPage', () => {
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
       await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
-      chooseOrg('org-a');
+      await pickOrg('org-a');
       confirmOrgChange();
       await waitFor(() => expect(chosenDevice()).toBe(''));
       const body = await submittedBody();
@@ -340,7 +347,7 @@ describe('CreateTicketPage', () => {
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
       await screen.findByRole('option', { name: 'Org B' });
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: org } });
+      await pickOrg(org);
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
         String(url).includes(`orgId=${org}`) && String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
       await waitFor(() => expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled());
@@ -437,7 +444,7 @@ describe('CreateTicketPage', () => {
     await screen.findByRole('option', { name: 'Org B' });
     await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    await pickOrg('org-b');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
     await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -457,7 +464,7 @@ describe('CreateTicketPage', () => {
     mockOptionsApi();
     const { rerender } = render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org B' });
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    await pickOrg('org-b');
     await waitFor(() => expect(readDevices()).toBe(true));
     await screen.findByTestId('create-ticket-form-picker');
     if (!choice) fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: '' } });
@@ -473,7 +480,7 @@ describe('CreateTicketPage', () => {
     render(<CreateTicketPage />);
     await screen.findByTestId('create-ticket-form');
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
     await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -501,7 +508,7 @@ describe('CreateTicketPage', () => {
     expect(typeSelect.value).toBe('incident');
     expect(Array.from(typeSelect.options).map((o) => o.value)).toEqual(['incident', 'service_request', 'problem', 'change']);
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Root cause: DNS' } });
     fireEvent.change(typeSelect, { target: { value: 'problem' } });
     await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
@@ -521,7 +528,7 @@ describe('CreateTicketPage', () => {
     await screen.findByTestId('create-ticket-form');
     await screen.findByRole('option', { name: 'Hardware' });
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
     // The visible default stays Normal even though it is not sent.
     expect(screen.getByTestId('create-ticket-priority-input')).toHaveValue('normal');
@@ -547,7 +554,7 @@ describe('CreateTicketPage', () => {
 
     expect(screen.getByTestId('create-ticket-device-open')).toBeDisabled();
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
 
     await waitFor(() => expect(readDevices()).toBe(true));
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?') && String(url).includes('orgId=org-a'))).toBe(true);
@@ -563,7 +570,7 @@ describe('CreateTicketPage', () => {
     render(<CreateTicketPage />);
     await screen.findByTestId('create-ticket-form');
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     await waitFor(() => expect(readDevices()).toBe(true));
     await pickDevice('PC-1');
     expect(chosenDevice()).toBe('dev-1');
@@ -603,7 +610,7 @@ describe('CreateTicketPage', () => {
 
     await screen.findByTestId('create-ticket-form');
     expect(screen.queryByTestId('create-ticket-load-error')).toBeNull();
-    expect(screen.getByText('Org A')).toBeInTheDocument();
+    expect(await screen.findByText('Org A')).toBeInTheDocument();
   });
 
   describe('requester picker', () => {
@@ -612,7 +619,7 @@ describe('CreateTicketPage', () => {
       render(<CreateTicketPage />);
       await screen.findByTestId('create-ticket-form');
 
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       // Requester options load for the org.
       await screen.findByRole('option', { name: 'Jane Doe (jane@example.com)' });
       fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'pu-1' } });
@@ -633,7 +640,7 @@ describe('CreateTicketPage', () => {
       render(<CreateTicketPage />);
       await screen.findByTestId('create-ticket-form');
 
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       await screen.findByRole('option', { name: 'Jane Doe (jane@example.com)' });
       fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
       fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'Walk-in User' } });
@@ -656,7 +663,7 @@ describe('CreateTicketPage', () => {
       render(<CreateTicketPage />);
       await screen.findByTestId('create-ticket-form');
 
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       await screen.findByRole('option', { name: 'Jane Doe (jane@example.com)' });
       fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'pu-1' } });
       expect(screen.getByTestId('create-ticket-requester-input')).toHaveValue('pu-1');
@@ -673,7 +680,7 @@ describe('CreateTicketPage', () => {
   it('sends nothing more once the ticket was created, while the way to it still loads', async () => {
     mockOptionsApi();
     render(<CreateTicketPage />);
-    fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     await screen.findByTestId('create-ticket-form-picker');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
     const posts = () => fetchMock.mock.calls.filter(([u, i]) => String(u) === '/tickets' && (i as RequestInit)?.method === 'POST');
@@ -695,7 +702,7 @@ describe('CreateTicketPage', () => {
     let refuse = true;
     fetchMock.mockImplementation(async (input, init) => (refuse && init?.method === 'POST' ? makeJsonResponse({ error: 'no' }, false, 400) : base(input, init)));
     render(<CreateTicketPage />);
-    fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await pickOrg('org-a');
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
@@ -724,7 +731,7 @@ describe('CreateTicketPage', () => {
     it('takes back the category and the priority of the form when another organization clears it', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       await pickForm();
       expect([category(), priority()].map((el) => (el as HTMLSelectElement).value)).toEqual(['cat-1', 'high']);
       const body = await sentAfterOrgChange();
@@ -736,7 +743,7 @@ describe('CreateTicketPage', () => {
     it('keeps the category and the priority that the person chose, before or after the form', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       await screen.findByRole('option', { name: 'Hardware' });
       fireEvent.change(category(), { target: { value: 'cat-1' } });
       await pickForm();
@@ -747,7 +754,7 @@ describe('CreateTicketPage', () => {
     it('selecting a form renders its fields and prefills category + priority', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       const picker = await screen.findByTestId('create-ticket-form-picker');
       fireEvent.change(picker, { target: { value: 'form-1' } });
       expect(await screen.findByTestId('ticket-form-field-affected_user')).toBeTruthy();
@@ -777,7 +784,7 @@ describe('CreateTicketPage', () => {
         return makeJsonResponse({ error: 'unexpected' }, false, 404);
       });
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
       await screen.findByTestId('ticket-form-field-affected_user');
       expect((screen.getByTestId('create-ticket-category-input') as HTMLSelectElement).value).toBe('');
@@ -786,7 +793,7 @@ describe('CreateTicketPage', () => {
     it('blocks submit with inline error when a required form field is empty', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
       fireEvent.click(screen.getByTestId('create-ticket-submit'));
       expect(await screen.findByTestId('ticket-form-field-error-affected_user')).toBeTruthy();
@@ -796,7 +803,7 @@ describe('CreateTicketPage', () => {
     it('submits formId + coerced formResponses and allows an empty subject', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
-      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
       fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
       fireEvent.change(screen.getByTestId('ticket-form-field-affected_user'), { target: { value: 'jdoe@client.example' } });
       fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -969,7 +976,7 @@ describe('CreateTicketPage', () => {
     async function openForOrgA() {
       render(<CreateTicketPage />);
       await screen.findByRole('option', { name: 'Org A' });
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickOrg('org-a');
     }
     async function submitStillWorks() {
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
@@ -1048,7 +1055,7 @@ describe('CreateTicketPage', () => {
       const formOf = (name: string) => makeJsonResponse({ data: [{ id: name, name, description: null, categoryId: null, fields: [], defaultPriority: null, defaultTags: [], titleTemplate: null }] });
       await openForOrgA();
       await waitFor(() => expect(waiting.has('org-a')).toBe(true));
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+      await pickOrg('org-b');
       await waitFor(() => expect(waiting.has('org-b')).toBe(true));
       await act(async () => waiting.get('org-b')!(formOf('Form of B')));
       await act(async () => waiting.get('org-a')!(formOf('Form of A')));

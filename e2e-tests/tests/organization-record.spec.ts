@@ -89,7 +89,7 @@ test.describe('organization record', () => {
       await waitForAppReady(page, 'org-board');
       await page.getByTestId('org-board-search').fill(orgA.name);
       // The name, not the middle of the row: the numbers and integrations there are links of their own.
-      await page.getByTestId(`org-board-name-${orgA.id}`).click();
+      await page.getByTestId(`org-board-table-row-${orgA.id}`).getByTestId(`org-board-name-${orgA.id}`).click();
       await page.waitForURL(`**/organizations/${orgA.id}`);
       await waitForAppReady(page, 'org-record-header');
       await expect(record.header()).toContainText(orgA.name);

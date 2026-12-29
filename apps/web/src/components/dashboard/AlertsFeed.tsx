@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { AlertTriangle, AlertCircle, Info, XCircle, CheckCircle2, ChevronRight, HardDriveDownload } from 'lucide-react';
 import { resolveAlertTitle } from '@breeze/shared';
 import { cn } from '@/lib/utils';
@@ -7,6 +8,11 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
+import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { usePermissions } from '../../lib/permissions';
+import AlertActionDialogs from '../alerts/AlertActionDialogs';
+import { useAlertActions, type ActionableAlert } from '../alerts/useAlertActions';
+import { severityConfig, severityOrder, type AlertSeverity } from '../alerts/alertConfig';
 import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
@@ -14,12 +20,18 @@ import { metricHref } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
-const severityConfig: Record<string, { icon: typeof Info; chipClass: string; iconClass: string }> = {
-  critical: { icon: XCircle, chipClass: 'bg-destructive/10', iconClass: 'text-destructive' },
-  high: { icon: AlertCircle, chipClass: 'bg-destructive/10', iconClass: 'text-destructive' },
-  medium: { icon: AlertTriangle, chipClass: 'bg-warning/15', iconClass: 'text-warning-strong' },
-  low: { icon: Info, chipClass: 'bg-muted', iconClass: 'text-muted-foreground' },
-  info: { icon: Info, chipClass: 'bg-muted', iconClass: 'text-muted-foreground' },
+/** Colours come from the Alerts page (`severityConfig`); the icon is this panel's own. */
+const severityIcon: Record<AlertSeverity, typeof Info> = {
+  critical: XCircle,
+  high: AlertCircle,
+  medium: AlertTriangle,
+  low: Info,
+  info: Info,
+};
+
+const toSeverity = (value: string | null | undefined): AlertSeverity => {
+  const key = value?.toLowerCase();
+  return severityOrder.find((severity) => severity === key) ?? 'low';
 };
 
 /**
@@ -44,16 +56,47 @@ export default function AlertsFeed({
   showOrg: boolean;
   onRetry: () => void;
 }) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'alerts']);
+  const { can } = usePermissions();
+  // What an action made of an alert, until the feed is read again.
+  const [changed, setChanged] = useState<{ of: AlertsFeedData | null; status: Record<string, string> }>({ of: null, status: {} });
+  const actions = useAlertActions<ActionableAlert>({
+    refresh: onRetry,
+    patchAlert: (id, { status }) => {
+      if (typeof status !== 'string') return;
+      setChanged((prev) => ({ of: alerts.data, status: { ...(prev.of === alerts.data ? prev.status : {}), [id]: status } }));
+    },
+  });
+  // Another organization was chosen: a question about an alert of the one before is over.
+  const { cancelQuestions } = actions;
+  useEffect(() => { if (alerts.staleScope) cancelQuestions(); }, [alerts.staleScope, cancelQuestions]);
+
+  const menuItems = (alert: ActionableAlert): ActionMenuItem[] => {
+    const active = alert.status === 'active';
+    if (!active && alert.status !== 'acknowledged') return [];
+    const disabled = actions.submittingIds.has(alert.id);
+    return [
+      ...(active && can('alerts', 'acknowledge')
+        ? [{ id: 'acknowledge', label: t('alerts:alertList.acknowledge'), disabled, onSelect: () => void actions.acknowledge(alert) }]
+        : []),
+      ...(can('alerts', 'write')
+        ? [
+            { id: 'resolve', label: t('alerts:alertList.resolve'), hint: t('alerts:alertList.closeThisAlertMarksTheIssueAs'), disabled, onSelect: () => actions.requestResolve(alert) },
+            { id: 'suppress', label: t('alerts:alertList.suppress'), hint: t('alerts:alertList.silenceThisAlertStopsNotificationsWithoutResolving'), disabled, onSelect: () => actions.requestSuppress(alert) },
+            { id: 'dismiss', label: t('alerts:alertList.dismiss'), hint: t('alerts:alertList.dismissHint'), tone: 'destructive' as const, separatorBefore: true, disabled, onSelect: () => actions.requestDismiss(alert) },
+          ]
+        : []),
+    ];
+  };
 
   if (alerts.unavailable) return null;
 
   const open = summary.data?.openBySeverity;
   const counts = open
     ? ([
-        { key: 'critical', metric: 'alerts.criticalCount', count: open.critical, label: t('dashboard.stats.critical'), dot: 'bg-destructive' },
-        { key: 'high', metric: 'alerts.highCount', count: open.high, label: t('dashboard.stats.high'), dot: 'bg-warning-strong' },
-        { key: 'medium', metric: 'alerts.mediumCount', count: open.medium, label: t('dashboard.stats.medium'), dot: 'bg-warning' },
+        { key: 'critical', metric: 'alerts.criticalCount', count: open.critical, label: t('dashboard.stats.critical') },
+        { key: 'high', metric: 'alerts.highCount', count: open.high, label: t('dashboard.stats.high') },
+        { key: 'medium', metric: 'alerts.mediumCount', count: open.medium, label: t('dashboard.stats.medium') },
       ] as const).filter((entry) => entry.count > 0)
     : [];
   const rows = alerts.data?.rows ?? [];
@@ -66,12 +109,11 @@ export default function AlertsFeed({
           {t('dashboard.attention.title')}
         </h3>
         {counts.length > 0 && (
-          <span className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
             {counts.map((entry) => (
-              <span key={entry.key} className="inline-flex items-center gap-1.5" title={entry.label}>
-                <span className={cn('h-2 w-2 rounded-full', entry.dot)} aria-hidden="true" />
-                <span className="sr-only">{entry.label}</span>
-                <DashboardMetric metric={entry.metric}>{entry.count}</DashboardMetric>
+              <span key={entry.key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className={cn('h-2 w-2 rounded-full', severityConfig[entry.key].dotColor)} aria-hidden="true" />
+                <DashboardMetric metric={entry.metric} label={entry.label}>{entry.count}</DashboardMetric>
               </span>
             ))}
           </span>
@@ -196,18 +238,21 @@ export default function AlertsFeed({
       ) : (
         <div className="-mx-2 divide-y divide-border/60">
           {rows.map((alert) => {
-            const config = severityConfig[alert.severity?.toLowerCase()] ?? severityConfig.low;
-            const Icon = config.icon;
+            const severity = toSeverity(alert.severity);
+            const config = severityConfig[severity];
+            const Icon = severityIcon[severity];
             const title = resolveAlertTitle(
               alert.title || alert.message,
               alert.subjectName || alert.deviceHostname,
               t('dashboard.alerts.fallbackTitle'),
             );
             const timestamp = alert.triggeredAt || alert.createdAt;
+            const status = (changed.of === alerts.data && changed.status[alert.id]) || alert.status;
+            const items = menuItems({ id: alert.id, title, status });
             const inner = (
               <>
-                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', config.chipClass)}>
-                  <Icon className={cn('h-4 w-4', config.iconClass)} aria-hidden="true" />
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', config.bg)}>
+                  <Icon className={cn('h-4 w-4', config.color)} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">
@@ -230,6 +275,9 @@ export default function AlertsFeed({
                         <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" />
                       </>
                     )}
+                    {status !== 'active' && (
+                      <>{' · '}<span>{t(/* i18n-dynamic */ `alerts:alertDetails.status.${status}`, { defaultValue: status })}</span></>
+                    )}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -249,12 +297,24 @@ export default function AlertsFeed({
                 onClick={() => void navigateTo(entityHref('alert', alert.id))}
               >
                 {inner}
+                {items.length > 0 && (
+                  // The menu belongs to the alert: a click there never opens the row.
+                  <span role="presentation" className="shrink-0" onClick={(event) => event.stopPropagation()}>
+                    <ActionMenu
+                      label={t('common:list.row.menuLabel', { name: title })}
+                      items={items}
+                      testId={`dashboard-alert-menu-${alert.id}`}
+                      triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    />
+                  </span>
+                )}
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground" aria-hidden="true" />
               </div>
             );
           })}
         </div>
       )}
+      <AlertActionDialogs actions={actions} />
     </div>
   );
 }

@@ -48,16 +48,10 @@ const DOT_CLASS: Record<IntegrationBadge['state'], string> = {
 export default function IntegrationBadges({
   row,
   psaProvider,
-  testIdPrefix = 'org-board-badge',
-  tabIndex,
 }: {
   row: BoardRow;
   /** Provider of the partner-level PSA connection, for the PSA badge's label. */
   psaProvider?: string;
-  /** `org-board-badge` on the table, `org-board-card-badge` on the phone cards. */
-  testIdPrefix?: string;
-  /** -1 in every row but the active one (the table's roving tabindex). */
-  tabIndex?: number;
 }) {
   const { t } = useTranslation('organizations');
   const { can } = usePermissions();
@@ -89,15 +83,8 @@ export default function IntegrationBadges({
   const badges = row.badges;
   if (badges === null) return <span className="text-muted-foreground">—</span>;
   if (badges.length === 0) {
-    // The desktop table cell and the phone card render the same row's IntegrationBadges
-    // simultaneously (ResponsiveTable renders both, CSS hides one) — the testid must vary
-    // with testIdPrefix like every other testid in this component, or Playwright's
-    // getByTestId resolves to two elements. Derived from testIdPrefix so the default
-    // ('org-board-badge' → 'org-board-nothing-linked') stays exactly what every existing
-    // test and the E2E page object already expect.
-    const nothingLinkedTestId = `${testIdPrefix.replace(/-?badge$/, '')}-nothing-linked-${orgId}`.replace(/^-/, '');
     return (
-      <span className="text-xs text-muted-foreground" data-testid={nothingLinkedTestId}>
+      <span className="text-xs text-muted-foreground" data-testid={`org-board-nothing-linked-${orgId}`}>
         {t('orgBoard.integrations.nothingLinked')}
       </span>
     );
@@ -116,8 +103,8 @@ export default function IntegrationBadges({
         // badge with no reason still shows something on hover.
         const title = badge.muted ? t('orgBoard.integrations.connectorMuted', { system }) : (reasonText ?? ariaLabel);
         const testId = badge.system === 'external'
-          ? `${testIdPrefix}-${orgId}-external-${badge.label ?? ''}`
-          : `${testIdPrefix}-${orgId}-${badge.system}`;
+          ? `org-board-badge-${orgId}-external-${badge.label ?? ''}`
+          : `org-board-badge-${orgId}-${badge.system}`;
         const text = badge.state === 'not_linked' ? t('orgBoard.integrations.notLinked', { system }) : system;
         const page = INTEGRATION_PAGES[badge.system];
         const opens = page && can(page.permission.resource, page.permission.action) && (!page.partnerWide || canManagePartnerWide) ? page : undefined;
@@ -151,7 +138,7 @@ export default function IntegrationBadges({
         );
         return opens ? (
           <li key={testId} className="inline-flex">
-            <a {...pill} href={opens.href} tabIndex={tabIndex} onClick={(event) => openPage(event, opens)}>
+            <a {...pill} href={opens.href} onClick={(event) => openPage(event, opens)}>
               {content}
             </a>
           </li>

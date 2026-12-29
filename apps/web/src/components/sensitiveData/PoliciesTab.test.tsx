@@ -183,7 +183,8 @@ describe('sensitive-data PoliciesTab delete confirmation (#3531)', () => {
     fireEvent.click(await openDeleteDialog());
 
     await waitFor(() => expect(screen.queryByText('Delete Scan Policy')).toBeNull());
-    expect(listFetches()).toBe(2);
+    // The reload starts in an effect, after the render that closes the dialog.
+    await waitFor(() => expect(listFetches()).toBe(2));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });

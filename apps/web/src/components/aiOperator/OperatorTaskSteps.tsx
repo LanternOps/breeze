@@ -18,7 +18,7 @@ export interface OperatorTaskStepsProps {
   task: Pick<AiOperatorTaskDto, 'steps' | 'targets' | 'currentStepKey' | 'waitReason' | 'state'> & { workflowKey?: string };
 }
 
-function stepKeyLabel(t: T, key: string, workflowKey: string | undefined): string {
+export function stepKeyLabel(t: T, key: string, workflowKey: string | undefined): string {
   // identity_onboarding (W07 R2b): `manual_work` is the HANDOVER checklist (Amendment B1).
   if (key === 'manual_work' && workflowKey === 'identity_onboarding') return t('taskPanels.steps.stepKey.handoverWork');
   switch (key) {
@@ -37,6 +37,11 @@ function stepKeyLabel(t: T, key: string, workflowKey: string | undefined): strin
     case 'resolve_accounts': return t('taskPanels.steps.stepKey.resolveAccounts');
     case 'provision_effects': return t('taskPanels.steps.stepKey.provisionEffects');
     case 'wait_start': return t('taskPanels.steps.stepKey.waitStart');
+    // service_recovery: named as the phases of the task are.
+    case 'investigate': return t('operatorTaskDetail.phase.investigate');
+    case 'execute': return t('operatorTaskDetail.phase.execute');
+    case 'observe': return t('taskPanels.steps.stepKey.observe');
+    case 'verify': return t('operatorTaskDetail.phase.verify');
     default: return key;
   }
 }

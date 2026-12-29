@@ -68,7 +68,7 @@ describe('DeployMonitorDialog (#5289)', () => {
   it('says in words why a policy refuses the monitor', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ error: 'MONITOR_NOT_ATTACHABLE' }, false, 400);
-      return json({ data: input.startsWith('/configuration-policies') ? [{ id: 'cp3', name: 'Servers', orgId: null, partnerId: 'p-1' }] : [] });
+      return json({ data: input.startsWith('/configuration-policies') ? [{ id: 'cp3', name: 'Servers', orgId: 'org-a', partnerId: null }] : [] });
     });
     render(<DeployMonitorDialog monitorId="m1" orgId="org-a" open onClose={vi.fn()} onDeployed={vi.fn()} />);
     await screen.findByRole('option', { name: /Servers/ });
@@ -77,6 +77,44 @@ describe('DeployMonitorDialog (#5289)', () => {
     const dialog = screen.getByTestId('deploy-monitor-dialog');
     await waitFor(() => expect(dialog).toHaveTextContent('This monitor cannot be attached to that configuration policy.'));
     expect(dialog).not.toHaveTextContent('MONITOR_NOT_ATTACHABLE');
+    expect(screen.getByRole('alert')).toHaveTextContent('This monitor cannot be attached');
+  });
+
+  it('leaves out the policies that cannot take the monitor, and says so when there is no other', async () => {
+    const policies = [
+      { id: 'cp1', name: 'Own', orgId: 'org-a' }, { id: 'cp2', name: 'Foreign', orgId: 'org-b' }, { id: 'cp3', name: 'Everywhere', orgId: null },
+    ];
+    const serve = (list: typeof policies) => fetchMock.mockImplementation(async (input: string) => json({ data: input.startsWith('/configuration-policies') ? list : [] }));
+    serve(policies);
+    const { unmount } = render(<DeployMonitorDialog monitorId="m1" orgId="org-a" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Own (Acme)' });
+    expect(screen.queryByRole('option', { name: /Foreign|Everywhere/ })).toBeNull();
+    expect(screen.queryByTestId('deploy-monitor-no-policy-fits')).toBeNull();
+    unmount();
+    serve(policies.slice(1));
+    render(<DeployMonitorDialog monitorId="m1" orgId="org-a" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    expect(await screen.findByTestId('deploy-monitor-no-policy-fits')).toHaveTextContent('No configuration policy can take this');
+  });
+
+  it('has the header, body and footer of a dialog, and the title that the menu says', async () => {
+    render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    const title = screen.getByRole('heading', { name: 'Attach to configuration policy' });
+    // jsdom has no layout: the spacing is in the classes.
+    expect(title.parentElement).toHaveClass('border-b', 'px-6', 'py-4');
+    expect(screen.getByTestId('deploy-monitor-mode-new').closest('fieldset')).toHaveClass('px-6', 'py-4', 'overflow-y-auto');
+    expect(screen.getByTestId('deploy-monitor-submit').parentElement).toHaveClass('border-t', 'px-6', 'py-4');
+  });
+
+  it('does not create a policy for all organizations for a person who may not', async () => {
+    authState.user.canManagePartnerWide = false;
+    fetchMock.mockImplementation(async (input: string) => json({ data: input.startsWith('/monitor-definitions') ? [{ id: 'm-all', name: 'CPU load', orgId: null }]
+      : input.startsWith('/groups') ? [{ id: 'group-1', name: 'Workstations' }] : [] }));
+    render(<DeployMonitorDialog preselectedGroupId="group-1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await screen.findByRole('option', { name: 'CPU load' });
+    fireEvent.change(screen.getByTestId('deploy-monitor-monitor-select'), { target: { value: 'm-all' } });
+    // Everything is chosen; only the owner of the new policy stands against it.
+    expect(screen.getByTestId('deploy-monitor-target-select')).toHaveValue('group-1');
+    expect(screen.getByTestId('deploy-monitor-submit')).toBeDisabled();
   });
 
   it('posts { createPolicyFor } for the create-new-policy path', async () => {

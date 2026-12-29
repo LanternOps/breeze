@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
+      "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
       "title": "Analytik",
       "trend": {
         "operationalHealth": "Betriebszustand",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Derzeit offene Alarme. Der Zeitraum ändert diese Zahlen nicht.",
           "count": "Anzahl",
           "severity": "Schweregrad",
           "title": "Warnungsstatistiken"
@@ -110,6 +112,9 @@
         "sum": "Summe"
       },
       "coverageNote": "Abfragen umfassen nur die ersten {{count}} Online-Geräte. Offline-Geräte und der Rest einer größeren Flotte sind nicht enthalten.",
+      "coverageNone": "Derzeit ist kein Gerät online, es gibt also nichts abzufragen. Offline-Geräte sind nicht enthalten.",
+      "coverageOnline_one": "Die Abfrage umfasst das {{count}} Gerät, das jetzt online ist. Offline-Geräte sind nicht enthalten.",
+      "coverageOnline_other": "Die Abfrage umfasst die {{count}} Geräte, die jetzt online sind. Offline-Geräte sind nicht enthalten.",
       "customRangeIncomplete": "Wählen Sie ein Start- und ein Enddatum (Start zuerst), um die Abfrage auszuführen.",
       "description": "Wählen Sie eine Metrik und Aggregation für die Abfrage Ihrer Online-Geräte",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Auslastung",
         "diskUsage": "Festplattennutzung",
         "memoryUtilization": "Arbeitsspeicherauslastung",
-        "networkThroughput": "Netzwerkdurchsatz"
+        "networkThroughput": "Netzwerkdurchsatz, nur eingehend"
       },
       "metricTypes": {
         "performance": "Leistung"

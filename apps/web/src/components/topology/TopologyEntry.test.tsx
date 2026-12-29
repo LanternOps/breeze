@@ -155,10 +155,10 @@ it('keeps keyboard focus on the site select when the site changes (the select ne
   // ArrowDown on a closed select fires `change` straight away.
   fireEvent.change(select, { target: { value: OTHER } });
   await waitFor(() => expect(topologyApi.settings).toHaveBeenCalledWith(OTHER, expect.anything()));
-  expect(document.activeElement).toBe(screen.getByTestId('topology-site'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('topology-site')));
   expect(screen.getByTestId('topology-site')).toBe(select);
   await screen.findByTestId('topology-explorer');
-  expect(document.activeElement).toBe(select);
+  await waitFor(() => expect(document.activeElement).toBe(select));
   expect(screen.getAllByTestId('topology-site')).toHaveLength(1);
 });
 

@@ -118,7 +118,7 @@ async function openRunOverDrawer() {
   fireEvent.click(remediate);
   fireEvent.click(await screen.findByTestId('fix-picker-start'));
   await waitFor(() => expect(runPanel()).not.toBeNull());
-  expect(document.activeElement).toBe(runPanel());
+  await waitFor(() => expect(document.activeElement).toBe(runPanel()));
   return remediate;
 }
 

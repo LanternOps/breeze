@@ -9,6 +9,7 @@ import { useOrgStore } from '../../stores/orgStore';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -415,5 +416,47 @@ describe('ComplianceStatusTab', () => {
     await act(async () => waiting.non_compliant!(list(302, 'non_compliant')));
     expect(screen.getByText('HOST-301')).toBeInTheDocument();
     expect(screen.queryByText('HOST-302')).toBeNull();
+  });
+
+  it('each result has the menu of its device, which another result of the same device has too', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: ['Firewall', 'Disk space'].map((configItemName, i) => ({
+        id: `c${i}`, configItemName, deviceId: 'dev-1', status: 'non_compliant', lastCheckedAt: null, updatedAt: null, deviceHostname: 'DESKTOP-1',
+      })),
+      totals: { total: 2, compliant: 0, nonCompliant: 2, pending: 0, error: 0 },
+      hasRules: true,
+      pagination: { page: 1, limit: 50, total: 2 },
+    }));
+    render(<ComplianceStatusTab policyId="pol-1" />);
+    expect(await screen.findAllByRole('button', { name: 'Actions for DESKTOP-1' })).toHaveLength(2);
+  });
+
+  it('its menu names the organization in a question where several are in view, and a renamed device is read again', async () => {
+    let hostname = 'DESKTOP-1';
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      if (String(input) === '/devices/dev-1') {
+        return makeJsonResponse({ id: 'dev-1', hostname, osType: 'windows', status: 'online', orgId: 'org-b', orgName: 'Contoso', siteId: 's1', siteName: 'HQ' });
+      }
+      return makeJsonResponse({
+        data: [{ id: 'c0', configItemName: 'Firewall', deviceId: 'dev-1', status: 'non_compliant', lastCheckedAt: null, updatedAt: null, deviceHostname: hostname, orgId: 'org-b', orgName: 'Contoso' }],
+        totals: { total: 1, compliant: 0, nonCompliant: 1, pending: 0, error: 0 },
+        hasRules: true,
+        coverage: { organizations: 'partner', rulesFrom: 'policy' },
+        pagination: { page: 1, limit: 50, total: 1 },
+      });
+    });
+    const listReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).includes('compliance')).length;
+    render(<ComplianceStatusTab policyId="pol-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for DESKTOP-1' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Remove|Decommission/ }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Contoso');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(listReads()).toBe(1);
+
+    hostname = 'FRONT-DESK';
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for DESKTOP-1' }));
+    expect(await screen.findByRole('link', { name: 'FRONT-DESK' })).toBeInTheDocument();
+    expect(listReads()).toBe(2);
   });
 });

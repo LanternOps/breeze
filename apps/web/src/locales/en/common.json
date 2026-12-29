@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Just now",
+      "oldest": "The oldest figures on this page are from then.",
       "secondsAgo": "{{count}}s ago",
       "secondsAgo_one": "{{count}}s ago",
       "secondsAgo_other": "{{count}}s ago",
@@ -343,11 +344,14 @@
       "allOnline": "All devices online",
       "healthy": "Your fleet is healthy",
       "viewOffline": "View all {{count}} offline",
+      "lastSeenAt": "Last seen {{time}}",
+      "neverSeen": "Never seen",
       "other": "Other"
     },
     "activity": {
       "title": "Recent Activity",
       "viewAuditLog": "View audit log",
+      "leftOut": "Routine entries, such as agent reports and connection checks, are left out here. The audit log has all of them.",
       "empty": "No activity yet",
       "emptyDescription": "Actions like device enrollment, script runs, and config changes will appear here.",
       "action": "Action",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "View devices with pending patches",
       "viewFailedDevices": "View devices with failed patches",
       "viewCriticalDevices": "View devices with critical patches",
+      "viewUnratedPatches": "View the patches without a rating",
       "noneScanned": "No device was scanned for patches yet",
       "devicesNotScanned_one": "{{count}} device not scanned",
       "devicesNotScanned_other": "{{count}} devices not scanned"
@@ -920,6 +925,12 @@
       "numberHint": "{{mod}}1–9 to open",
       "thisCustomerOnly": "This customer only",
       "partnerWide": "Partner-wide",
+      "openThen": {
+        "device": "Open a device, then {{tab}}",
+        "policy": "Open a policy, then {{tab}}",
+        "baseline": "Open a baseline, then {{tab}}",
+        "organization": "Open the settings of an organization, then {{tab}}"
+      },
       "siteTabs": {
         "policies": "Configuration Policies",
         "details": "Details"
@@ -1340,7 +1351,7 @@
           "username": "Username or email"
         },
         "help": {
-          "defaultQueue": "Optional. Used when creating tickets from Breeze alerts.",
+          "defaultQueue": "Optional, for your own reference. Breeze stores it but does not use it when it creates tickets.",
           "providerFixed": "The provider of a saved connection cannot be changed. Add a new connection for another provider."
         },
         "keepExisting": "(leave blank to keep existing)",
@@ -1478,6 +1489,7 @@
       "PsaTicketList": {
         "empty": {
           "noMatches": "No tickets match your search or filters.",
+          "noMatchesOnPage": "No ticket on this page matches your search. Tickets on other pages are not searched.",
           "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
           "title": "No PSA tickets"
         },
@@ -1491,7 +1503,11 @@
           "updated": "Updated"
         },
         "searchPlaceholder": "Search tickets",
+        "searchPagePlaceholder": "Search this page",
         "ticketCount": "{{filtered}} of {{total}} tickets",
+        "ticketCountOnPage": "{{filtered}} of {{shown}} tickets on this page",
+        "ticketTotal_one": "{{count}} ticket",
+        "ticketTotal_other": "{{count}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
         "notCreated": "Not created",
@@ -1788,7 +1804,6 @@
           "deleteWebhook": "Failed to delete webhook",
           "disableWebhook": "Failed to disable webhook",
           "enableWebhook": "Failed to enable webhook",
-          "fetchDeliveries": "Failed to fetch delivery history",
           "fetchWebhooks": "Failed to fetch webhooks",
           "generic": "An error occurred",
           "invalidPayloadTemplate": "Payload template is not valid JSON.",
@@ -1822,6 +1837,7 @@
           "active": "active",
           "completed": "completed",
           "failed": "failed",
+          "cancelled": "cancelled",
           "error": "error",
           "revoked": "revoked",
           "running": "running",
@@ -1840,6 +1856,12 @@
           "configs": "Configs",
           "jobs": "Jobs",
           "items": "Items"
+        },
+        "objects": {
+          "connections": "connections",
+          "configs": "configurations",
+          "jobs": "jobs",
+          "items": "items"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1884,11 +1906,13 @@
           "restoreNotImplemented": "Restore is not available yet, so nothing was restored."
         },
         "syncNotImplemented": "Sync jobs are not yet implemented",
+        "inOrganization": "In {{organization}}: {{message}}",
+        "inAnotherOrganization": "Another organization: {{message}}",
         "connectionActions": {
           "sync": "Sync",
-          "syncName": "Sync {{name}}",
           "test": "Test",
           "testName": "Test {{name}}",
+          "testRunning": "The test is running.",
           "testFailed": "The connection \"{{name}}\" could not be tested",
           "testUnknown": "No answer came for the test of \"{{name}}\". The result is not known.",
           "testNoMessage": "The server gave no message.",
@@ -1896,7 +1920,6 @@
           "triedToken": "Breeze checked whether it has a valid access token from Microsoft or can get a new one. It read no mailbox and no file.",
           "triedStatus": "Breeze looked only at the stored status. It did not contact the provider and did not try the credentials.",
           "checkedAt": "Checked: {{time}}",
-          "removeName": "Remove {{name}}",
           "removeTitle": "Remove the connection \"{{name}}\"?",
           "removeMessage": "Breeze marks the connection as revoked. It stays in this list. Breeze does not withdraw the access at the provider. A removal cannot be undone: to use it again, you have to add the connection again.",
           "uses": "These configurations use it. They are not changed and not deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\":",
@@ -1911,12 +1934,13 @@
         "targetUsersUnreadable": "Cannot be shown",
         "configActions": {
           "new": "New configuration",
+          "editName": "Edit {{name}}",
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
           "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
+          "linkMissing": "The configuration that this link names is not in this list.",
+          "linkReadOnly": "You do not have the permission to edit the configuration \"{{name}}\".",
           "connectionRemoved": "Its connection \"{{name}}\" was removed.",
           "switchOffRemoved": "Switch the configuration off or delete it.",
-          "editName": "Edit {{name}}",
-          "deleteName": "Delete {{name}}",
           "deleteTitle": "Delete the configuration \"{{name}}\"?",
           "deleteMessage": "The configuration is deleted and cannot be brought back. If it already has jobs or backed-up items, the server refuses and nothing is deleted.",
           "deleted": "The configuration \"{{name}}\" was deleted",
@@ -1925,14 +1949,15 @@
         },
         "searchItemsPlaceholder": "Search items...",
         "filters": {
-          "allTypes": "All types"
+          "allTypes": "All types",
+          "unknownType": "{{type}} (unknown type)"
         },
         "itemTypes": {
           "email": "Email",
           "file": "File",
-          "calendar": "Calendar",
+          "calendar_event": "Calendar",
           "contact": "Contact",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Whole email address of the user",
         "browseItems": "Browse items",
@@ -2021,6 +2046,7 @@
         },
         "title": "Add Cloud Connection",
         "selectProvider": "Select the cloud provider to back up.",
+        "changeProvider": "What you entered is for {{provider}}. Choosing another provider discards it.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",
@@ -2065,7 +2091,8 @@
         "redirectingToMicrosoft": "Redirecting to Microsoft...",
         "grantAccessWithMicrosoft": "Grant Access with Microsoft",
         "validationUnavailable": "Connection validation is not yet available. Save the connection to finish setup.",
-        "saveConnection": "Save Connection"
+        "saveConnection": "Save Connection",
+        "saved": "The connection \"{{name}}\" was saved"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2075,25 +2102,10 @@
         "description": "Restore is not available yet. You can search and look at the backed-up items.",
         "searchItems": "Search items",
         "searchPlaceholder": "Search subject or file name",
-        "allTypes": "All types",
-        "itemTypes": {
-          "email": "Email",
-          "file": "File",
-          "calendar_event": "Calendar",
-          "contact": "Contact",
-          "chat_message": "Chat"
-        },
         "reset": "Reset",
         "selectItems": "Select items",
         "shownOfTotal": "{{shown}} of {{total}} items shown, {{selected}} selected",
         "shownTotalUnknown": "{{shown}} items shown, {{selected}} selected. There can be more.",
-        "table": {
-          "item": "Item",
-          "path": "Path",
-          "size": "Size",
-          "date": "Date"
-        },
-        "emptySearch": "No backup items matched the current search.",
         "untitledItem": "Untitled item",
         "selectedItems": "Selected items",
         "noUser": "No user"
@@ -2830,7 +2842,6 @@
           "savedQueriesFailed": "Could not load saved queries.",
           "noRowsExport": "No rows to export."
         },
-        "savePrompt": "Name this saved query:",
         "title": "Event Logs",
         "description": "Search and analyze logs from your fleet.",
         "searchPlaceholder": "error code, source, stack trace...",
@@ -2845,11 +2856,63 @@
           "error": "Error",
           "critical": "Critical"
         },
+        "categories": {
+          "security": "Security",
+          "hardware": "Hardware",
+          "application": "Application",
+          "system": "System"
+        },
+        "securityNotIncluded": "Security logs are not in these results: your role does not include them.",
+        "scope": {
+          "device": "Device: {{value}}",
+          "site": "Site: {{value}}",
+          "all": "all",
+          "noneAvailable": "none of the saved ones is available",
+          "chosen_one": "{{formattedCount}} chosen",
+          "chosen_other": "{{formattedCount}} chosen",
+          "clearDevices": "Search all devices",
+          "clearSites": "Search all sites",
+          "searchSites": "Search sites",
+          "noSites": "No sites found.",
+          "sitesFailed": "Could not load the sites.",
+          "missing": {
+            "devices": {
+              "org": "Chosen devices that are not in this organization or were removed: {{formattedCount}}",
+              "all": "Chosen devices that are not available to you or were removed: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Chosen sites that are not in this organization or were removed: {{formattedCount}}",
+              "all": "Chosen sites that are not available to you or were removed: {{formattedCount}}"
+            }
+          }
+        },
+        "order": "Order: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "oldest first"
+          },
+          "level": {
+            "asc": "by level, ascending",
+            "desc": "by level, descending"
+          },
+          "device": {
+            "asc": "by device, ascending",
+            "desc": "by device, descending"
+          }
+        },
+        "newestFirst": "Show newest first",
         "searchFleetLogs": "Search Fleet Logs",
         "saveQuery": "Save Query",
+        "saveNeedsOrganization": "Choose one organization at the top to save a search.",
+        "saveDialog": {
+          "title": "Save this search",
+          "description": "Its filters can then be chosen under “Saved queries”.",
+          "saved": "The search “{{name}}” was saved."
+        },
         "savedQueries": "Saved queries",
+        "savedQuery": "Saved query",
         "customSearch": "Custom search",
-        "usingSavedFilters": "This search uses the stored filters.",
+        "usingSavedFilters": "The filters of this saved query cannot be shown.",
         "exportCsv": "Export CSV",
         "resultsTitle": "Search Results",
         "loading": "Loading...",
@@ -2863,9 +2926,6 @@
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
-        "pageCount": "Page {{page}} of {{totalPages}}",
-        "currentPage": "Page {{page}}",
-        "previous": "Previous",
         "timeRange": "Time range",
         "endIsNow": "Now, until you set an end",
         "ranges": {
@@ -2873,10 +2933,11 @@
           "last24Hours": "Last 24 hours",
           "last7Days": "Last 7 days",
           "last30Days": "Last 30 days",
+          "lastHours_one": "Last {{formattedCount}} hour",
+          "lastHours_other": "Last {{formattedCount}} hours",
           "custom": "Custom"
         },
         "resultsCountEstimate": "{{shown}} shown of about {{total}} (estimate)",
-        "pageCountEstimate": "Page {{page}} of about {{totalPages}}",
         "exportShown_one": "Export the {{formattedCount}} line shown (CSV)",
         "exportShown_other": "Export the {{formattedCount}} lines shown (CSV)"
       }
@@ -3375,6 +3436,13 @@
       "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
+    "sort": {
+      "reading": "Reading all fixes to sort them…",
+      "off": "Show without sorting",
+      "partial": "Only {{shown}} of {{total}} fixes were read and sorted. Filter the list to sort the rest.",
+      "failed": "The fixes could not all be read, so they are not sorted.",
+      "changed": "The list changed while it was read, so a fix can be missing."
+    },
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",
@@ -3540,6 +3608,7 @@
     },
     "objects": {
       "sites": "sites",
+      "organizations": "organizations",
       "catalogItems": "catalog items",
       "configurationPolicies": "configuration policies",
       "peripheralPolicies": "peripheral policies",
@@ -3547,9 +3616,11 @@
       "checks": "check results",
       "sessions": "sessions",
       "tickets": "tickets",
+      "tasks": "tasks",
       "deployments": "deployments",
       "packages": "packages",
       "threats": "threats",
+      "ruleSets": "rule sets",
       "incidents": "incidents",
       "devices": "devices",
       "networkAssets": "network assets",
@@ -3561,10 +3632,12 @@
       "remediations": "remediations",
       "elevationRequests": "elevation requests",
       "findings": "findings",
+      "documents": "documents",
       "scripts": "scripts",
       "backupJobs": "backup jobs",
       "monitors": "monitors",
       "flows": "flows",
+      "fixes": "fixes",
       "applications": "applications",
       "alerts": "alerts",
       "deviceGroups": "device groups"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, type PolicyListPageSize, type StatusFilter } from "./policyListQuery";
+import { DEFAULT_LIST_STATE, LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, serializeListHash, type PolicyListPageSize, type StatusFilter } from "./policyListQuery";
 import {
   Layers,
   Search,
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { FilterSelect } from "../shared/FilterSelect";
 import { EmptyState } from "../shared/EmptyState";
 import { EntityLink } from "../shared/EntityLink";
+import HashLink from "../shared/HashLink";
 import { ListPager } from "../shared/list";
 import { formatDate } from "@/lib/dateTimeFormat";
 import PolicyRowStateMenu from "./page/PolicyRowStateMenu";
@@ -26,6 +27,7 @@ import {
   notAppliedTone,
   parseAppliesTo,
 } from "./appliesToSummary";
+import { TargetLink } from "./TargetLink";
 import ReachCount from "./appliesTo/ReachCount";
 import { fetchReach, type ConfigPolicyReach } from "./appliesTo/appliesToApi";
 export type ConfigPolicyStatus = "active" | "inactive" | "archived";
@@ -137,7 +139,8 @@ type AppliesTo = ReturnType<typeof parseAppliesTo>;
 // or malformed summary is unknown: an em dash, never "Not applied". The device
 // count follows when the page's reach read answered (#12467), and says that it is
 // unknown when that read failed.
-function AppliesToCell({ summary, reach, reachFailed }: { summary: AppliesTo; reach?: ConfigPolicyReach; reachFailed: boolean }) {
+// `policyOrgId`: an organization's policy applies to groups of that organization only.
+function AppliesToCell({ policyOrgId, summary, reach, reachFailed }: { policyOrgId: string | null; summary: AppliesTo; reach?: ConfigPolicyReach; reachFailed: boolean }) {
   const unknownCount = !reach && reachFailed && (
     <span className="text-xs" data-testid="config-policy-applies-to-reach-unknown">
       <MissingValue reason="unknown" hint={i18n.t("policies:configurationPolicies.configPolicyList.deviceCountsFailed")} />
@@ -166,7 +169,7 @@ function AppliesToCell({ summary, reach, reachFailed }: { summary: AppliesTo; re
             key={target.key}
             className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
           >
-            {target.link ? <EntityLink {...target.link} name={target.text} /> : target.text}
+            <TargetLink level={target.level} id={target.targetId} name={target.text} orgId={policyOrgId ?? undefined} />
           </span>
         ))}
         {more > 0 && (
@@ -265,6 +268,10 @@ export default function ConfigPolicyList({
   // does not claim the tenant is new: it only says the list is empty with the
   // filters at rest.
   const hasNoPoliciesAtAll = total === 0 && (filtersAtRest ?? !hasActiveFilters);
+  // With one organization the list holds only what applies to it. Whether other
+  // policies exist is not known here, so the empty list speaks for the organization.
+  const emptyOrg = hasNoPoliciesAtAll && filters.org !== "all";
+  const emptyOrgName = orgOptions.find((org) => org.id === filters.org)?.name;
   const firstShown = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const lastShown = Math.min(total, (safePage - 1) * pageSize + policies.length);
 
@@ -453,10 +460,13 @@ export default function ConfigPolicyList({
       ) : paginatedPolicies.length === 0 ? (
         hasNoPoliciesAtAll ? (
           // Nothing to adjust: the list is empty and the filters are at rest.
-          // This does NOT establish that the tenant has no policies, since the
-          // list can be org-scoped, so the copy stays a suggestion.
           <EmptyState
-            title={i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")}
+            title={!emptyOrg
+              ? i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")
+              : emptyOrgName
+                ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToOrg", { organization: emptyOrgName })
+                : i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToThisOrg")}
+            description={emptyOrg ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesHint") : undefined}
             action={canCreate &&
               <a
                 href="/configuration-policies/new"
@@ -464,6 +474,15 @@ export default function ConfigPolicyList({
               >
                 {i18n.t("policies:configurationPolicies.configurationPoliciesPage.newPolicy")}
               </a>
+            }
+            secondary={emptyOrg &&
+              <HashLink
+                hash={serializeListHash({ ...DEFAULT_LIST_STATE, org: "all", pageSize })}
+                className="text-primary hover:underline"
+                data-testid="config-policies-empty-show-all"
+              >
+                {i18n.t("policies:configurationPolicies.configPolicyList.showAllPolicies")}
+              </HashLink>
             }
             testId="config-policies-empty"
           />
@@ -527,7 +546,7 @@ export default function ConfigPolicyList({
                     </a>
                   </td>
                   <td className="px-4 py-3" data-testid="config-policy-applies-to-cell">
-                    <AppliesToCell summary={appliesTo} reach={reachById[policy.id]} reachFailed={reachError !== null} />
+                    <AppliesToCell policyOrgId={policy.orgId} summary={appliesTo} reach={reachById[policy.id]} reachFailed={reachError !== null} />
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">

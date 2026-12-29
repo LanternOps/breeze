@@ -153,6 +153,15 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
+// #13532 — the stale predicate needs the real schema; alertStaleness.test.ts
+// compiles it and staleAlerts.integration.test.ts runs it. Here only the wiring counts.
+vi.mock('../../services/alertStaleness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/alertStaleness')>()),
+  staleAlertCondition: () => ({ op: 'stale' }),
+  staleAlertFilter: (stale: boolean) => ({ op: stale ? 'stale' : 'notStale' }),
+  staleAlertColumn: () => ({ op: 'staleColumn' }),
+  isAlertStale: vi.fn(async () => false),
+}));
 vi.mock('../../db/schema', () => ({
   alertCorrelationGroups: {}, alertCorrelationMembers: {},
   alertRules: tables.alertRules, alertTemplates: {}, alerts: tables.alerts,

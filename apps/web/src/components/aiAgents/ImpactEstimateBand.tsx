@@ -23,7 +23,9 @@ import {
   YAxis,
 } from 'recharts';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import {
   AI_AGENT_IMPACT_BY_ORG_LIMIT,
   AI_AGENT_IMPACT_WINDOWS,
@@ -34,6 +36,9 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // Type-only import: erased at compile time, so this is NOT a runtime cycle with
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
+
+/** The day under a bar; the buckets are UTC days. */
+const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 const AI_IMPACT_CHART_FILL_CSS = `
   .ai-impact-chart-fills {
@@ -297,13 +302,14 @@ export default function ImpactEstimateBand({
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
                 dataKey="day"
+                tickFormatter={chartDay}
                 tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
               />
               <YAxis
                 tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                 allowDecimals={false}
               />
-              <Tooltip wrapperClassName="chart-tooltip" />
+              <Tooltip wrapperClassName="chart-tooltip" labelFormatter={(day) => chartDay(String(day))} />
               <Legend wrapperStyle={{ color: 'hsl(var(--muted-foreground))' }} />
               {/* Categorical hues chosen to be distinct from status semantics
                   (danger/warning/success/info) — "noise flagged" in particular
@@ -415,7 +421,7 @@ export default function ImpactEstimateBand({
                 data-testid={`ai-impact-by-org-row-${row.orgId}`}
                 className="text-sm"
               >
-                <td className="px-4 py-3 font-medium">{row.orgName}</td>
+                <td className="min-w-32 max-w-64 px-4 py-3 font-medium" title={row.orgName}><EntityLink kind="org" id={row.orgId} name={row.orgName} /></td>
                 <td className="px-4 py-3 tabular-nums">{formatNumber(row.alertsJudged)}</td>
                 <td className="px-4 py-3 tabular-nums">
                   {formatNumber(row.ticketsTriaged)}

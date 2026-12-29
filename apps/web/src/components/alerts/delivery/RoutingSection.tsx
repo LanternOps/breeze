@@ -4,8 +4,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { ENTITY_LINK_CLASS, EntityLink } from '../../shared/EntityLink';
 import { ScopeBadge } from '../../shared/ScopeBadge';
+import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { deliveryRecordLink, useRecordForm } from './useDeliveryHash';
 import type { ChannelChoice } from './useDeliveryResource';
@@ -39,7 +41,9 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const editing = form.record;
   const drawer: DrawerState = localDrawer.kind === 'closed' && editing ? { kind: 'rule', rule: editing } : localDrawer;
   const [dirty, setDirty] = useState(false);
-  const closeDrawer = () => { setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const closeDrawer = () => { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeDrawer(); };
   // Only the form that the address opened can lose its record to the address.
   const inAddress = localDrawer.kind === 'closed';
   const { setUnsaved } = form;
@@ -61,6 +65,10 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
     {isLive(id) ? <RecordName hashKey="channel" id={id} name={channelName(id)} opens={!channels.find((c) => c.id === id)?.inherited} /> : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
   const noLiveChannels = <span data-testid="routing-no-live-channels" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">{t('deliveryPage.routing.noLiveChannels')}</span>;
   const policyName = (id: string | null) => (id ? policies.find((p) => p.id === id)?.name ?? id.slice(0, 8) : null);
+  const search = useDeliverySearch('ruleq', ordered, (rule) => [
+    rule.name, ...matchTexts(rule, t), ...(rule.conditions.siteIds ?? []).map((id) => siteNames.sites?.get(id)),
+    ...rule.channelIds.map(channelName), policyName(rule.escalationPolicyId),
+  ]);
   const policyLink = (id: string) => {
     const policy = policies.find((p) => p.id === id);
     return <RecordName hashKey="escalation" id={id} name={policyName(id) ?? ''} opens={!!policy && canEditEscalationPolicy(policy, { currentOrgId, isPartnerScope })} />;
@@ -122,8 +130,12 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
       {form.missing && inAddress && <LinkFailed testId="routing-link-failed" message={t('deliveryPage.routing.linkFailed')} />}
+      <DeliverySearch state={search} scope={t('deliveryPage.search.rules')} testId="routing-search" />
       <ol className="space-y-2">
-        {ordered.map((rule) => (
+        {search.searching && search.shown.length === 0 && ordered.length > 0 && (
+          <li><NoMatchState size="sm" object={t('deliveryPage.search.ruleObjects')} onClearFilters={() => search.setSearch('')} testId="routing-no-match" /></li>
+        )}
+        {search.shown.map((rule) => (
           <li key={rule.id} data-testid={`routing-row-${rule.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
@@ -198,12 +210,13 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
           showOwnerScope={isPartnerScope}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
-          onSave={saveFromDrawer} onCancel={closeDrawer} onDirtyChange={handleDirtyChange}
+          onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
         />
       )}
       <DiscardQuestion
         title={t('deliveryPage.routing.discardTitle')} testId="routing-discard" unsaved={drawer.kind !== 'closed' && dirty}
-        open={form.left} onStay={form.stay} onDiscard={closeDrawer}
+        open={askingDiscard || form.left} onDiscard={closeDrawer}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
@@ -248,11 +261,17 @@ function RecordName({ hashKey, id, name, opens }: { hashKey: 'channel' | 'escala
   return opens ? <a {...deliveryRecordLink(hashKey, id)} className={ENTITY_LINK_CLASS}>{name}</a> : <>{name}</>;
 }
 
+/** What a rule matches by, one text per kind of condition. Its sites are not among them: they are drawn as links. */
+function matchTexts({ conditions: { severities, monitorKinds, siteIds } }: RoutingRule, t: (k: string, o?: Record<string, unknown>) => string): string[] {
+  const texts: string[] = [];
+  if (severities?.length) texts.push(`${t('deliveryPage.routing.severities')}: ${severities.map((s) => t(/* i18n-dynamic */ `notificationChannelsPage.severity.${s}`)).join(', ')}`);
+  if (monitorKinds?.length) texts.push(`${t('deliveryPage.routing.monitorKinds')}: ${monitorKinds.map((k) => t(/* i18n-dynamic */ `monitoring:kinds.${k}`)).join(', ')}`);
+  return texts.length > 0 || siteIds?.length ? texts : [t('deliveryPage.routing.matchAll')];
+}
+
 function describeMatch(rule: RoutingRule, t: (k: string, o?: Record<string, unknown>) => string, { sites, failed }: SiteNames): ReactNode {
-  const parts: ReactNode[] = [];
-  const { severities, monitorKinds, siteIds } = rule.conditions;
-  if (severities?.length) parts.push(`${t('deliveryPage.routing.severities')}: ${severities.map((s) => t(/* i18n-dynamic */ `notificationChannelsPage.severity.${s}`)).join(', ')}`);
-  if (monitorKinds?.length) parts.push(`${t('deliveryPage.routing.monitorKinds')}: ${monitorKinds.map((k) => t(/* i18n-dynamic */ `monitoring:kinds.${k}`)).join(', ')}`);
+  const parts: ReactNode[] = matchTexts(rule, t);
+  const { siteIds } = rule.conditions;
   if (siteIds?.length) {
     const named = siteIds.filter((id) => sites?.has(id));
     const unknown = siteIds.length - named.length;
@@ -263,6 +282,5 @@ function describeMatch(rule: RoutingRule, t: (k: string, o?: Record<string, unkn
       </>
       : failed ? t('deliveryPage.routing.siteNamesFailed', { total: siteIds.length }) : siteIds.length}</>);
   }
-  if (!parts.length) return t('deliveryPage.routing.matchAll');
   return parts.map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>);
 }

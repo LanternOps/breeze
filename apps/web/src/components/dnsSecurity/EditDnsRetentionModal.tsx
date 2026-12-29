@@ -5,6 +5,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { Dialog } from '../shared/Dialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 // Mirrors the API bound (routes/dnsSecurity.ts integrationConfigSchema).
 const MIN_DAYS = 1;
@@ -58,6 +60,11 @@ export default function EditDnsRetentionModal({
   const [dnsfPolicyId, setDnsfPolicyId] = useState(integration.dnsfilter?.policyId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const entered = JSON.stringify([value, storeAllowedTraffic, piholeVersion, dnsfOrganizationId, dnsfPolicyId]);
+  const [opened] = useState(entered);
+  useUnsavedForm(entered !== opened);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered !== opened, busy: submitting, onClose });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,7 +131,7 @@ export default function EditDnsRetentionModal({
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('dnsSecurityEditDnsRetentionModal.title')}
       maxWidth="md"
       className="p-6"
@@ -241,7 +248,7 @@ export default function EditDnsRetentionModal({
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             {t('dnsSecurityEditDnsRetentionModal.actions.dismiss')}
@@ -257,6 +264,7 @@ export default function EditDnsRetentionModal({
           </button>
         </div>
       </form>
+      {discardDialog}
     </Dialog>
   );
 }

@@ -246,6 +246,28 @@ describe('OrgDefaultsEditor — enrollment defaults (#2776)', () => {
     expect((screen.getByTestId('org-default-enrollment-device-count') as HTMLInputElement).value).toBe('7');
   });
 
+  it('says which lifetime and number of devices are inherited, and from where', () => {
+    const { rerender } = render(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 10080, ttlConfigured: true, deviceCount: 25, deviceCountConfigured: true, maxTtlMinutes: 525600,
+    }} />);
+    const inherit = () => (screen.getByTestId('org-default-enrollment-ttl') as HTMLSelectElement).options[0]!.textContent;
+    const count = () => screen.getByTestId('org-default-enrollment-device-count');
+    expect(inherit()).toBe('Inherit from partner: 7 days');
+    expect(count()).toHaveAttribute('placeholder', 'Inherit from partner: 25');
+    rerender(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 43200, ttlConfigured: false, deviceCount: 50, deviceCountConfigured: false, maxTtlMinutes: 525600,
+    }} />);
+    expect(inherit()).toBe('Breeze default: 30 days');
+    expect(count()).toHaveAttribute('placeholder', 'Breeze default: 50');
+    // Only the partner's maximum makes it 7 days; the Breeze default is 30.
+    rerender(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 10080, ttlConfigured: false, deviceCount: 50, deviceCountConfigured: false, maxTtlMinutes: 10080,
+    }} />);
+    expect(inherit()).toBe('Limited by partner: 7 days');
+    rerender(<OrgDefaultsEditor organizationName="Acme" />);
+    expect(inherit()).toBe('Inherit from partner');
+  });
+
   it('omits an unset enrollment default from the payload so the partner value is inherited', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
