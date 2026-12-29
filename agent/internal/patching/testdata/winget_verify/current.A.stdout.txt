@@ -1,3 +1,0 @@
-Name            Id                  Version
--------------------------------------------
-Notepad++ (x64) Notepad++.Notepad++ 8.9.9.1

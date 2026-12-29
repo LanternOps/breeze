@@ -1,9 +1,0 @@
----
-import DashboardLayout from '../../layouts/DashboardLayout.astro';
-import ConfigPolicyDetailPage from '../../components/configurationPolicies/ConfigPolicyDetailPage';
----
-
-<DashboardLayout titleKey="titles.configurationPoliciesNew">
-  {/* One page for create and edit (#12471): no policy id = create mode. */}
-  <ConfigPolicyDetailPage client:load />
-</DashboardLayout>

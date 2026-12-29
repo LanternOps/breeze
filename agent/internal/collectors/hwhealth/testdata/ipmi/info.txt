@@ -1,3 +1,0 @@
-Device ID : 32
-Firmware Revision : 2.80
-Manufacturer Name : Dell Inc.

@@ -3,6 +3,21 @@
 **PR:** #15793, https://github.com/LanternOps/breeze/pull/15793 (ready, base `main`, `Closes #15672`, `Refs #15666`).
 It comes after #15735 (wave 4) and #15767 (wave 5). Both were merged into the branch without conflicts, and so was `main`.
 
+## Round 2
+
+- **Class All.** `useListDeviceActions.tsx` handed every ticked row to the run dialog. It now hands on only the rows that `appliesTo` of the list's own Run script action accepts (`deviceActionFor('run-script')`), for running and scheduling. No second rule was written.
+- **Removed devices** stay in until their existing question has left them out, so people still see it. That question now counts agents only ("1 of 2"), as on the Devices page, while the bar counts all ticked rows.
+- **`DevicesPage.tsx`: no gap, not changed.** `handleBulkAction` already drops every row that is no agent and says so.
+- **Application drawer: not changed.** Its list is filtered by an application's installation. By the comment in `deviceListQuery/classes.ts`, a class without that field matches nothing, so no asset row should appear. Read in the code, not run.
+- **`DeviceListView.tsx`: not touched.**
+- **Tests:** `components/partner/PartnerDevices.runScript.test.tsx`, three cases through the real list, all red before the fix. In `ApplicationDevicesDrawer.runScript.test.tsx`, the drawer is closed while the organization is read; it passed at once and fails when the hook's unmount guard is removed.
+- **Merged:** wave 5 as it is now, with `main`. No conflicts.
+- **Checks after the merge:** 23 files, 545 passed; 87 files, 1,866 passed; `src/lib/__tests__ src/lib/i18n` 78 files, 1,243 passed, 1 todo; `pnpm pre-pr` 62 passed, **1 failed**: the API typecheck was killed for lack of memory, also when run alone. CI decides; its result was not waited for. No API file is changed by this wave.
+- **Not done:** the change was not looked at in a browser, no new reviewer was run on it, and the 291-file run of round 1 was not repeated.
+- The two wave 4 points below are being fixed in #15781. The real API walk of the maintainer covers what "Not verified" says about a real API and saving.
+
+Everything below is round 1.
+
 ## For the other waves, read first
 
 No name, type or text of the contract was changed.
