@@ -24,6 +24,7 @@ import type { TFunction } from 'i18next';
 import {
   DEVICE_FACT_FAMILIES,
   DEVICE_FACTS,
+  deviceFactField,
   type DeviceFactFamily,
   type DeviceFactsAnswer,
   type FilterConditionGroup,
@@ -40,7 +41,7 @@ import { useDeviceFacts } from '../devices/facts/useDeviceFacts';
 function ruleFields(family: DeviceFactFamily, t: TFunction): FilterFieldDefinition[] {
   const answer: DeviceFactsAnswer = { families: { [family]: { list: true, group: true } }, searchAlso: [], limits: DEFAULT_FACT_LIMITS };
   return factFilterFields(family, { answer }, DEVICE_FACT_COLUMNS[family].filterLabels(t), factFamilyLabel(family, t))
-    .map(({ inRules: _inRules, ruleOperators, ...field }) => ({ ...field, operators: [...(ruleOperators ?? field.operators)] }));
+    .map(({ inRules: _inRules, ...field }) => ({ ...field, operators: [...(deviceFactField(field.key)?.groupOperators ?? field.operators)] }));
 }
 
 export function useDeviceFilterFields(
