@@ -76,6 +76,8 @@ import {
   createVersionSchema,
   defaultSilentArgsForCatalogItem,
   deleteCatalogAndUploadedObjects,
+  deleteCatalogVersionAndUploadedObject,
+  deploymentNamesOfVersion,
   integrationInstallArgsError,
   isImmutableBuiltin,
   nullOrgCatalogBranches,
@@ -1022,6 +1024,72 @@ softwareRoutes.patch(
     });
 
     return c.json({ data: updated });
+  }
+);
+
+// DELETE /catalog/:id/versions/:versionId - Delete a version that nothing uses (#13702)
+softwareRoutes.delete(
+  '/catalog/:id/versions/:versionId',
+  requireScope('organization', 'partner', 'system'),
+  requireSoftwareWrite,
+  requireMfa(),
+  zValidator('param', versionIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+
+    const { id, versionId } = c.req.valid('param');
+    // Dual-axis fetch + write authorization (#2135) — see version create above.
+    const [catalogItem] = await db.select().from(softwareCatalog)
+      .where(and(eq(softwareCatalog.id, id), activeCatalog));
+    if (!catalogItem) return c.json({ error: 'Catalog item not found' }, 404);
+    const denied = authorizeCatalogItemWrite(auth, catalogItem, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    if (isImmutableBuiltin(catalogItem, auth)) {
+      return c.json({ error: BUILTIN_PACKAGE_IMMUTABLE }, 403);
+    }
+    // Takes an installer away from every site of the package's owner.
+    const installerDenied = await denyInstallerChange(c, auth);
+    if (installerDenied) return installerDenied;
+
+    const deletion = await deleteCatalogVersionAndUploadedObject({
+      id: catalogItem.id,
+      orgId: catalogItem.orgId,
+      partnerId: catalogItem.partnerId,
+      integrationProvider: catalogItem.integrationProvider,
+    }, versionId);
+    if (deletion.kind === 'not_found') return c.json({ error: 'Version not found' }, 404);
+    if (deletion.kind === 'latest') {
+      return c.json({
+        error: 'This is the latest version. Set another version as latest first.',
+        code: 'VERSION_IS_LATEST',
+      }, 409);
+    }
+    if (deletion.kind === 'referenced') {
+      const { deploymentCount } = deletion;
+      const deployments = await deploymentNamesOfVersion(versionId);
+      const more = deploymentCount - deployments.length;
+      // The rest may belong to organizations the caller cannot see: a number only.
+      const named = deployments.length > 0
+        ? `: ${deployments.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+        : '';
+      return c.json({
+        error: `This version is kept for the history of ${deploymentCount} deployment${deploymentCount === 1 ? '' : 's'}${named}`,
+        code: 'VERSION_HAS_DEPLOYMENTS',
+        deploymentCount,
+        deployments,
+      }, 409);
+    }
+
+    writeRouteAudit(c, {
+      orgId: catalogItem.orgId,
+      action: 'software.catalog.version.delete',
+      resourceType: 'software_version',
+      resourceId: versionId,
+      resourceName: catalogItem.name,
+      details: { version: deletion.version },
+    });
+
+    return c.json({ success: true, id: versionId });
   }
 );
 
