@@ -36,11 +36,11 @@ import {
   useThreatRequests,
 } from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
+import { offeredThreatActions, type BreezeThreatAction } from "./threatActions";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
-type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
@@ -67,17 +67,6 @@ type TimelineEvent = {
   icon: ComponentType<{
     className?: string;
   }>;
-};
-/**
- * What the device can still do. Quarantining moves the file away and removing
- * deletes it: after either, the file is no longer at its path. A restored file
- * is back there because somebody decided so: nothing more is offered.
- */
-const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
-  active: ["quarantine", "remove"],
-  quarantined: ["restore"],
-  removed: [],
-  restored: [],
 };
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
@@ -399,7 +388,7 @@ export default function ThreatDetail({
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              {(OFFERED[threat.status] ?? []).map((action) => {
+              {offeredThreatActions(threat.status).map((action) => {
                 const Icon = ACTION_ICON[action];
                 return (
                   <button
@@ -422,7 +411,7 @@ export default function ThreatDetail({
               })}
             </div>
             {/* Only while the action can be tried again: after that it is history. */}
-            {failure && OFFERED[threat.status]?.includes(failure.action) && (
+            {failure && offeredThreatActions(threat.status).includes(failure.action) && (
               <div
                 data-testid="security-threat-action-failure"
                 className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"

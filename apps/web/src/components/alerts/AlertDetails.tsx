@@ -25,6 +25,7 @@ import { Drawer } from '../shared/Drawer';
 import AlertNotificationHistory, { type NotificationHistory } from './AlertNotificationHistory';
 import AlertPlace from './AlertPlace';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
@@ -157,6 +158,7 @@ export default function AlertDetails({
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
             <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1.5" />
+            <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-1.5" />
             {alert.aiVerdict && (
               <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
             )}

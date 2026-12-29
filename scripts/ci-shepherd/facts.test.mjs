@@ -178,7 +178,7 @@ function reportRun({ artifactSize, zipBytes }) {
         jobs: [
           {
             id: 91,
-            name: 'Test Web (shard 3/4)',
+            name: 'Test Web (shard 3/6)',
             status: 'completed',
             conclusion: 'failure',
             started_at: '2026-11-08T05:01:00Z',
@@ -378,7 +378,7 @@ const timeoutOf = (jobId) => {
 test('jobIdentity maps a display name to its job, timeout and retry-shard label', () => {
   const rows = [
     ['Integration Tests (shard 11/16)', 'integration-test', 'integration-11', 'vitest'],
-    ['Test Web (shard 3/4)', 'test-web', 'web-3', 'vitest'],
+    ['Test Web (shard 3/6)', 'test-web', 'web-3', 'vitest'],
     ['Test API (shard 8/8)', 'test-api', 'api-8', 'vitest'],
     ['Test Agent (race, shard 2/2)', 'test-agent-race', 'agent-race-2', 'go'],
     ['Test Agent', 'test-agent', 'agent', 'go'],
@@ -386,7 +386,10 @@ test('jobIdentity maps a display name to its job, timeout and retry-shard label'
   for (const [name, jobId, label, runner] of rows) {
     assert.deepEqual(jobIdentity(ciYml, name), { jobId, timeoutMinutes: timeoutOf(jobId), label, runner }, name);
   }
-  assert.deepEqual(jobIdentity(ciYml, 'Lint'), { jobId: 'lint', timeoutMinutes: null, label: null, runner: null });
+  assert.deepEqual(jobIdentity(ciYml, 'Lint'), { jobId: 'lint', timeoutMinutes: timeoutOf('lint'), label: null, runner: null });
+  const unlimited = ciYml.replace(/^( {2}lint:\n(?: {4}.*\n)*?) {4}timeout-minutes: \d+\n/m, '$1');
+  assert.notEqual(unlimited, ciYml);
+  assert.deepEqual(jobIdentity(unlimited, 'Lint'), { jobId: 'lint', timeoutMinutes: null, label: null, runner: null });
   assert.deepEqual(jobIdentity(ciYml, 'No Such Job'), { jobId: null, timeoutMinutes: null, label: null, runner: null });
 });
 
