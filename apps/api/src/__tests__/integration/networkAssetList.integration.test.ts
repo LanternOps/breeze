@@ -173,6 +173,33 @@ describe('GET /network/assets', () => {
     });
   });
 
+  describe('collection and reachability mean the same rows', () => {
+    it('two equal enrollments and a retired check: the higher id, and not the check', async () => {
+      const id = await seedAsset(orgId, siteId);
+      const createdAt = new Date('2026-12-01T00:00:00Z');
+      const polled = new Date();
+      // The lower id comes first in the table, so nothing but the rule picks the higher one.
+      await seedSnmp(orgId, id, { id: '10000000-0000-4000-8000-000000000001', createdAt, lastStatus: 'offline', lastPolled: null });
+      await seedSnmp(orgId, id, { id: 'f0000000-0000-4000-8000-000000000001', createdAt, lastStatus: 'online', lastPolled: polled });
+      await seedCheck(orgId, siteId, id, { isActive: true, lastStatus: 'offline', lastChecked: polled, retiredAt: polled });
+      const [row] = await one(id);
+      expect(row!.facts).toMatchObject({
+        collection: 'collecting',
+        reachability: { state: 'responding', source: 'snmp', observedAt: polled.toISOString() },
+        checks: { total: 0, active: 0 },
+      });
+    });
+
+    it('an enrollment of another organization counts for neither', async () => {
+      const id = await seedAsset(orgId, siteId);
+      await seedSnmp(f.b.id, id, { lastStatus: 'online', lastPolled: new Date() });
+      const [row] = await one(id);
+      expect(row!.facts).toMatchObject({
+        snmp: null, collection: 'not_configured', reachability: { state: 'unverified', source: null },
+      });
+    });
+  });
+
   it('monitored=true: the active and the paused ones, in rows and total', async () => {
     const label = async (name: string) => seedAsset(orgId, siteId, { label: name });
     await seedSnmp(orgId, await label('snmp active'), { isActive: true });
