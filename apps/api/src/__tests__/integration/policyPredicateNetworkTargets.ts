@@ -14,6 +14,7 @@ const AB: Tenant[] = ['A', 'B'];
 const NO = {
   sites: 20, profiles: 21, jobs: 22, assets: 23, snmp: 24, monitors: 25,
   thresholds: 26, rules: 27, nodes: 28, bindings: 29, networks: 30, policies: 31, assignments: 32,
+  results: 33, monitoring: 34, monitorBindings: 35,
 } as const;
 
 // Rows with a part in one step only, one per tenant.
@@ -212,6 +213,9 @@ const assetUpsert = (t: Tenants, n: number, k: Tenant, ip: string, set = 'hostna
   + `ON CONFLICT (org_id, ip_address) WHERE ip_address IS NOT NULL DO UPDATE SET ${set} RETURNING ${ASSET_COLS}`;
 const keepIp = (k: Tenant) => ipOf(rowId(NO.assets, k, 'keep'));
 const nodeId = (asset: string) => fixedId(NO.nodes, Number(asset.slice(-8)));
+/** The topology monitoring policy whose monitor checks this asset. */
+export const MONITORING_POLICY = (asset: string) => fixedId(NO.monitoring, Number(asset.slice(-8)));
+const monitorOf = (k: Tenant, asset: string) => (asset === MOVED_ASSET(k) ? MOVED_ASSET_MONITOR(k) : DROPPED_ASSET_MONITOR(k));
 const boundAssets = AB.flatMap((k) => [[k, MOVED_ASSET(k)], [k, DROPPED_ASSET(k)]] as const);
 export const DISCOVERED_ASSETS: Target = {
   table: 'public.discovered_assets',
@@ -306,7 +310,7 @@ export const SNMP_DEVICES: Target = {
   inPlaceSet: `name = 'updated'`,
   extra: (t) => [
     // A poll: a stale result matches nothing, the pending one is consumed,
-    // then the outcome is stamped; the next poll fails.
+    // then the outcome is stamped; the next poll is sent and fails.
     ...AB.flatMap((k): Step[] => [
       {
         name: `multi-row poll result on the ${k} device`, kind: 'update',
@@ -317,9 +321,14 @@ export const SNMP_DEVICES: Target = {
         ],
       },
       {
+        name: `send the ${k} device its next poll`, kind: 'update',
+        sql: `UPDATE public.snmp_devices SET pending_poll_id = 'next', consecutive_failures = consecutive_failures + 1, poll_seq = poll_seq + 1, `
+          + `last_status = CASE WHEN consecutive_failures + 1 >= 3 THEN 'offline' ELSE last_status END WHERE id = ${u(POLLED_SNMP(k))} RETURNING ${SNMP_COLS}`,
+      },
+      {
         name: `failed poll on the ${k} device`, kind: 'update',
-        sql: `UPDATE public.snmp_devices SET consecutive_failures = consecutive_failures + 1, last_status = 'warning', last_error = 'timeout', last_error_at = now() `
-          + `WHERE id = ${u(POLLED_SNMP(k))} RETURNING ${SNMP_COLS}`,
+        sql: `UPDATE public.snmp_devices SET last_error = 'timeout', last_error_at = now(), last_status = 'warning', pending_poll_id = NULL `
+          + `WHERE id = ${u(POLLED_SNMP(k))} AND pending_poll_id = 'next' RETURNING ${SNMP_COLS}`,
       },
     ]),
     { name: 'read alert thresholds', kind: 'read', sql: `SELECT ${THRESHOLD_COLS} FROM public.snmp_alert_thresholds ORDER BY id` },
@@ -343,6 +352,7 @@ export const SNMP_DEVICES: Target = {
 // A row belongs to an organization or, partner-wide, to a partner.
 // ---------------------------------------------------------------------------
 
+const SEEDED_TIME = `'2020-01-01'::timestamp`;
 export type Partner = 1 | 2;
 const partnerId = (t: Tenants, p: Partner) => (p === 1 ? t.partner1 : t.partner2);
 const PARTNERS: Partner[] = [1, 2];
@@ -382,6 +392,20 @@ export const NETWORK_MONITORS: Target = {
     ...([...AB.flatMap((k) => [[MOVED_ASSET_MONITOR(k), MOVED_ASSET(k)], [DROPPED_ASSET_MONITOR(k), DROPPED_ASSET(k)]]),
       [MERGED['public.network_monitors'], MERGED['public.discovered_assets']]] as Array<[string, string]>)
       .map(([monitor, asset]) => `UPDATE public.network_monitors m SET asset_id = a.id, site_id = a.site_id FROM public.discovered_assets a WHERE m.id = ${u(monitor)} AND a.id = ${u(asset)}`),
+    // An armed topology monitoring policy bound to the monitor of each asset
+    // that is moved or deleted.
+    'INSERT INTO public.topology_monitoring_policies (id, org_id, site_id, key, definition, enabled, requester_id, authority_digest, '
+    + 'authority_actor, authority_permission_version, armed_at, routing_contexts) VALUES '
+    + boundAssets.map(([k, a]) => `(${u(MONITORING_POLICY(a))}, ${u(t.org[k])}, ${u(t.site[k])}, 'ppd-${a}', '{}', true, `
+      + `${u(MONITORING_POLICY(a))}, 'digest', '{}', 'version', now(), '["default"]')`).join(', '),
+    'INSERT INTO public.topology_monitor_bindings (id, org_id, site_id, node_id, monitor_id, policy_id, context_key, family, metric_role) VALUES '
+    + boundAssets.map(([k, a]) => `(${u(fixedId(NO.monitorBindings, Number(a.slice(-8))))}, ${u(t.org[k])}, ${u(t.site[k])}, ${u(nodeId(a))}, `
+      + `${u(monitorOf(k, a))}, ${u(MONITORING_POLICY(a))}, 'default', 'ipv4', 'availability')`).join(', '),
+    // A fixed export time on every site, so that the witness shows which
+    // sites the triggers stamped. The table's guard refuses it otherwise.
+    'SET LOCAL session_replication_role = replica',
+    `UPDATE public.partner_export_site_material_state SET inventory_updated_at = ${SEEDED_TIME}, relationships_updated_at = ${SEEDED_TIME}`,
+    'SET LOCAL session_replication_role = origin',
     `INSERT INTO public.network_monitor_alert_rules (${RULE_COLS}) VALUES `
     + AB.flatMap((k) => [1, 2].map((n) => ruleRow(rule(k, n), CHECKED_MONITOR(k)))).join(', '),
   ],
@@ -397,6 +421,11 @@ export const NETWORK_MONITORS: Target = {
       everyRow('read every row'),
       ...AB.flatMap((k): Step[] => [
         { name: `lock the ${k} monitor for a check result`, kind: 'read', sql: `SELECT target, config FROM public.network_monitors WHERE id = ${u(CHECKED_MONITOR(k))} FOR UPDATE` },
+        {
+          name: `record a check of the ${k} monitor`, kind: 'insert',
+          sql: `INSERT INTO public.network_monitor_results (id, monitor_id, status, error, org_id) VALUES `
+            + `(${u(special(NO.results, 101, k))}, ${u(CHECKED_MONITOR(k))}, 'offline', 'refused', ${u(t.org[k])}) RETURNING id`,
+        },
         { name: `check result on the ${k} monitor`, kind: 'update', sql: checkResult(CHECKED_MONITOR(k)) },
         // The table's trigger reads the asset with the caller's own access.
         {
@@ -427,14 +456,17 @@ export const NETWORK_MONITORS: Target = {
       multiUpdate('public.network_monitors', 'name', MONITOR_COLS),
       // An organization merge moves each table's rows of the merged
       // organization in its own statement, constraints checked at the end.
+      // Moving the site moves its assets with it (their foreign key cascades),
+      // so the assets' own statement finds none left.
       {
         name: 'multi-row organization merge of A rows into B', kind: 'update',
         sql: [
           'SET CONSTRAINTS ALL DEFERRED',
-          ...['topology_site_state', 'topology_change_outbox'].map((x) =>
-            `UPDATE public.${x} SET org_id = ${u(t.org.B)} WHERE org_id = ${u(t.org.A)} AND site_id = ${u(MERGED['public.sites'])}`),
           ...Object.entries(MERGED).map(([table, id]) =>
             `UPDATE ${table} SET org_id = ${u(t.org.B)} WHERE org_id = ${u(t.org.A)} AND id = ${u(id)}`),
+          // What the triggers keep for the site.
+          ...['topology_site_state', 'topology_change_outbox'].map((x) =>
+            `UPDATE public.${x} SET org_id = ${u(t.org.B)} WHERE org_id = ${u(t.org.A)} AND site_id = ${u(MERGED['public.sites'])}`),
           'SET CONSTRAINTS ALL IMMEDIATE',
         ],
       },
@@ -466,8 +498,11 @@ export const NETWORK_WITNESS = `
     UNION ALL SELECT 'topology_change_outbox', jsonb_build_array(org_id, site_id, event_kind, aggregate_id, source_revision, payload - 'idempotencyKey')::text FROM public.topology_change_outbox
     UNION ALL SELECT 'topology_node_bindings', jsonb_build_array(id, org_id, site_id, discovered_asset_id)::text FROM public.topology_node_bindings
     UNION ALL SELECT 'topology_org_presence_state', jsonb_build_array(org_id, dirty_seq)::text FROM public.topology_org_presence_state
-    UNION ALL SELECT 'partner_export_site_material_state', jsonb_build_array(org_id, site_id)::text FROM public.partner_export_site_material_state
+    UNION ALL SELECT 'partner_export_site_material_state', jsonb_build_array(org_id, site_id, inventory_updated_at = ${SEEDED_TIME}, relationships_updated_at = ${SEEDED_TIME})::text FROM public.partner_export_site_material_state
     UNION ALL SELECT 'audit_logs', jsonb_build_array(org_id, action, resource_id, details)::text FROM public.audit_logs WHERE action = 'topology.binding_detached'
+    UNION ALL SELECT 'topology_monitoring_policies', jsonb_build_array(id, org_id, site_id, enabled, authority_generation, blocked_reason)::text FROM public.topology_monitoring_policies
+    UNION ALL SELECT 'topology_monitor_bindings', jsonb_build_array(id, org_id, site_id, monitor_id, policy_id)::text FROM public.topology_monitor_bindings
+    UNION ALL SELECT 'network_monitor_results', jsonb_build_array(id, org_id, monitor_id, status, error)::text FROM public.network_monitor_results
     UNION ALL SELECT 'snmp_alert_thresholds', to_jsonb(x)::text FROM public.snmp_alert_thresholds x
     UNION ALL SELECT 'network_monitor_alert_rules', to_jsonb(x)::text FROM public.network_monitor_alert_rules x
     UNION ALL SELECT 'learned_networks', jsonb_build_array(id, org_id, site_id)::text FROM public.learned_networks
@@ -477,19 +512,26 @@ export const NETWORK_WITNESS = `
 
 // ---------------------------------------------------------------------------
 // Controls: one policy clause replaced by one that ignores the caller, and
-// the step that must then differ.
+// the step that must then differ, with its outcome for organization A's caller:
+// - 'others too': the read also returns rows of another tenant;
+// - 'inserted': the other tenant's row goes in;
+// - 'every row': the statement reaches every row of the table;
+// - 'own rows': it reaches the caller's rows and moves them out;
+// - 'refused': it reaches another tenant's rows, and the row check that is
+//   still right refuses them (42501).
 // ---------------------------------------------------------------------------
 
-export interface ClauseControl { clause: string; install: string; step: string }
+export type WrongOutcome = 'others too' | 'inserted' | 'every row' | 'own rows' | 'refused';
+export interface ClauseControl { clause: string; install: string; step: string; outcome: WrongOutcome }
 
-export const orgClauseControls = (table: string, wrong: string): ClauseControl[] => [
-  ['select USING', 'select', `USING (${wrong})`, 'read before'],
-  ['insert WITH CHECK', 'insert', `WITH CHECK (${wrong})`, 'insert B reading no column'],
-  ['update USING', 'update', `USING (${wrong})`, 'multi-row update reading no column'],
-  ['update WITH CHECK', 'update', `WITH CHECK (${wrong})`, 'multi-row move to B reading no column'],
-  ['delete USING', 'delete', `USING (${wrong})`, 'multi-row delete reading no column'],
-].map(([clause, policy, expr, step]) => ({
-  clause: clause!, step: step!, install: `ALTER POLICY breeze_org_isolation_${policy} ON ${table} ${expr}`,
+export const orgClauseControls = (table: string, wrong: string): ClauseControl[] => ([
+  ['select USING', 'select', `USING (${wrong})`, 'read before', 'others too'],
+  ['insert WITH CHECK', 'insert', `WITH CHECK (${wrong})`, 'insert B reading no column', 'inserted'],
+  ['update USING', 'update', `USING (${wrong})`, 'multi-row update reading no column', 'refused'],
+  ['update WITH CHECK', 'update', `WITH CHECK (${wrong})`, 'multi-row move to B reading no column', 'own rows'],
+  ['delete USING', 'delete', `USING (${wrong})`, 'multi-row delete reading no column', 'every row'],
+] as const).map(([clause, policy, expr, step, outcome]) => ({
+  clause, step, outcome, install: `ALTER POLICY breeze_org_isolation_${policy} ON ${table} ${expr}`,
 }));
 
 export function monitorClauseControls(wrong: string): ClauseControl[] {
@@ -501,12 +543,12 @@ export function monitorClauseControls(wrong: string): ClauseControl[] {
   const partnerRight = 'public.breeze_has_partner_access(partner_id)';
   const alter = (slot: string, expr: string) => `ALTER POLICY network_monitors_isolation ON public.network_monitors ${slot} (${expr})`;
   return [
-    { clause: 'isolation USING, organization part', install: alter('USING', isolation(wrong, partnerRight)), step: 'read before' },
-    { clause: 'isolation USING, partner part', install: alter('USING', isolation(orgRight, 'true')), step: 'multi-row update reading no column' },
-    { clause: 'isolation WITH CHECK, organization part', install: alter('WITH CHECK', isolation(wrong, partnerRight)), step: 'insert B reading no column' },
-    { clause: 'isolation WITH CHECK, partner part', install: alter('WITH CHECK', isolation(orgRight, 'true')), step: 'insert partner 2 reading no column' },
+    { clause: 'isolation USING, organization part', install: alter('USING', isolation(wrong, partnerRight)), step: 'read before', outcome: 'others too' },
+    { clause: 'isolation USING, partner part', install: alter('USING', isolation(orgRight, 'true')), step: 'multi-row update reading no column', outcome: 'refused' },
+    { clause: 'isolation WITH CHECK, organization part', install: alter('WITH CHECK', isolation(wrong, partnerRight)), step: 'insert B reading no column', outcome: 'inserted' },
+    { clause: 'isolation WITH CHECK, partner part', install: alter('WITH CHECK', isolation(orgRight, 'true')), step: 'insert partner 2 reading no column', outcome: 'inserted' },
     {
-      clause: 'partner-wide select USING', step: 'read every row',
+      clause: 'partner-wide select USING', step: 'read every row', outcome: 'others too',
       install: 'ALTER POLICY network_monitors_partner_wide_select ON public.network_monitors USING (org_id IS NULL)',
     },
   ];

@@ -22,11 +22,13 @@ import {
 } from './policyPredicateDifferentialModel';
 import {
   DISCOVERED_ASSETS, DISCOVERY_PROFILES, DROPPED_ASSET, DROPPED_ASSET_MONITOR, MERGED, monitorClauseControls, MOVED_ASSET,
-  MOVED_ASSET_MONITOR, NETWORK_MONITORS, NETWORK_ORG_TARGETS, NETWORK_TARGETS, NETWORK_WITNESS, orgClauseControls, SITES,
+  MONITORING_POLICY, MOVED_ASSET_MONITOR, NETWORK_MONITORS, NETWORK_ORG_TARGETS, NETWORK_TARGETS, NETWORK_WITNESS, orgClauseControls, SITES,
 } from './policyPredicateNetworkTargets';
 
 const DATABASE_URL = process.env.DATABASE_URL!;
 const APP_ROLE = 'breeze_app';
+
+interface Present { orgId: string | null; partnerId: string | null; n: number }
 
 interface StepOutcome {
   target: string;
@@ -34,12 +36,20 @@ interface StepOutcome {
   kind: Kind;
   rows: Row[];
   rowCount: number | null;
+  // The count of each statement of the step that reports one.
+  counts: number[];
+  // For a policy-only step, the table's rows per tenant just before it, as the
+  // owner counts them.
+  present: Present[] | null;
   sqlstate: string | null;
   message: string | null;
 }
 
 interface RunResult {
   caller: { role: string; scope: string; orgIds: string[] | null };
+  // With definersUnderRls: how many organizations' sites a SECURITY DEFINER
+  // function sees when the caller calls it.
+  definerSees: number | null;
   steps: StepOutcome[];
   // Every target as seeded, before the caller's script runs.
   initial: Record<string, Row[]>;
@@ -568,31 +578,36 @@ const UNDONE = new Error('undone');
 
 async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<StepOutcome> {
   const base = { target: target.table, step: step.name, kind: step.kind };
+  let present: Present[] | null = null;
   try {
     const rows: Row[] = [];
-    let rowCount: number | null = null;
+    const counts: number[] = [];
     let ran = false;
     await tx.savepoint(async (sp) => {
       if (step.policyOnly) {
         // Undone with the savepoint, whether the statement succeeds or fails.
         await sp`RESET ROLE`;
         await sp`SET LOCAL session_replication_role = replica`;
+        present = plain(await sp.unsafe(`
+          SELECT to_jsonb(x)->>'org_id' AS "orgId", to_jsonb(x)->>'partner_id' AS "partnerId", count(*)::int AS n
+            FROM ${target.table} x GROUP BY 1, 2 ORDER BY 1, 2`)) as unknown as Present[];
         await sp.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
       }
       for (const sql of [step.sql].flat()) {
         const r = await sp.unsafe(sql);
         rows.push(...plain(r as unknown as Row[]));
         // SET CONSTRAINTS reports no count.
-        if (r.count !== null) rowCount = (rowCount ?? 0) + r.count;
+        if (r.count !== null) counts.push(r.count);
       }
       ran = true;
       if (step.undo || step.policyOnly) throw UNDONE;
     }).catch((err: unknown) => { if (err !== UNDONE) throw err; });
     if (!ran) throw new Error(`no result for ${step.name}`);
-    return { ...base, rows, rowCount, sqlstate: null, message: null };
+    const rowCount = counts.length === 0 ? null : counts.reduce((a, b) => a + b, 0);
+    return { ...base, rows, rowCount, counts, present, sqlstate: null, message: null };
   } catch (err) {
     if (!(err instanceof postgres.PostgresError)) throw err;
-    return { ...base, rows: [], rowCount: null, sqlstate: err.code, message: err.message };
+    return { ...base, rows: [], rowCount: null, counts: [], present, sqlstate: err.code, message: err.message };
   }
 }
 
@@ -635,6 +650,8 @@ interface RunOptions {
 const DEFINER_ROLE = 'ppd_definer';
 // The role and the new owners are rolled back with the run.
 const DEFINERS_UNDER_RLS = `
+  CREATE FUNCTION public.ppd_definer_probe() RETURNS int LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+    AS 'SELECT count(DISTINCT org_id)::int FROM public.sites';
   CREATE ROLE ${DEFINER_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
   GRANT USAGE, CREATE ON SCHEMA public TO ${DEFINER_ROLE};
   GRANT ALL ON ALL TABLES IN SCHEMA public TO ${DEFINER_ROLE};
@@ -700,6 +717,8 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
                public.breeze_accessible_org_ids()::text[] AS org_ids
       `;
       expect(caller!.role).toBe(APP_ROLE);
+      const definerSees = opts.definersUnderRls
+        ? (await tx<{ n: number }[]>`SELECT public.ppd_definer_probe() AS n`)[0]!.n : null;
 
       const steps: StepOutcome[] = [];
       for (const target of TARGETS) {
@@ -717,7 +736,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       await tx`RESET ROLE`;
       const state = await readState(tx);
 
-      result = { caller: { role: caller!.role, scope: caller!.scope, orgIds: caller!.org_ids }, steps, initial, state };
+      result = { caller: { role: caller!.role, scope: caller!.scope, orgIds: caller!.org_ids }, definerSees, steps, initial, state };
       throw ROLLED_BACK;
     });
   } catch (err) {
@@ -1004,9 +1023,9 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each(REFUSE_ALL)('%s sees nothing and every write is refused', async (ctx) => {
     const run = await runScript(ctx, { convert: false });
-    const described = new Map(TARGETS.flatMap((x) => script(x, tenants).map((s) => [`${x.table} ${s.name}`, s] as const)));
-    // An organization list that does not parse leaves the caller its partner,
-    // whose partner-wide monitors have a test of their own below.
+    const described = new Map<string, Step>(TARGETS.flatMap((x) => script(x, tenants).map((s) => [`${x.table} ${s.name}`, s] as const)));
+    // Partner-wide monitors are governed by the partner list and are asserted
+    // in their own test below.
     const partnerRemains = ctx === 'malformed list';
     for (const s of run.steps) {
       const label = `${s.target} ${s.step}`;
@@ -1015,7 +1034,7 @@ describe('org-access policy forms on two tenants', () => {
       if (s.kind === 'read') {
         expect({ sqlstate: s.sqlstate, rows: s.rows }, label).toEqual({ sqlstate: null, rows: [] });
       } else if (s.kind === 'insert' || s.kind === 'upsert') {
-        expect(['42501', ...(step.allowed ?? [])], label).toContain(s.sqlstate);
+        expect(s.sqlstate, label).toBe(step.allowed?.[0] ?? '42501');
       } else {
         // Row security refuses an update or delete by matching no row.
         expect({ sqlstate: s.sqlstate, rowCount: s.rowCount }, label).toEqual({ sqlstate: null, rowCount: 0 });
@@ -1106,11 +1125,33 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each(NETWORK_CONTROLS)('the comparison detects each wrong clause of $name on its own', async ({ target, controls }) => {
     const oldRun = await runScript('org A', { convert: false });
-    for (const { clause, install, step } of controls) {
+    for (const { clause, install, step, outcome } of controls) {
       const wrongRun = await runScript('org A', { convert: true, wrongClause: install });
-      expect(stepOf(wrongRun, target, step), clause).not.toEqual(stepOf(oldRun, target, step));
+      const right = stepOf(oldRun, target, step);
+      const wrong = stepOf(wrongRun, target, step);
+      if (outcome === 'others too') {
+        const own = new Set(right.rows.map((r) => r.id));
+        const others = wrong.rows.filter((r) => !own.has(r.id));
+        expect(own.size, clause).toBeGreaterThan(0);
+        expect(others.length, clause).toBeGreaterThan(0);
+        expect(others.every((r) => ['B', 'C'].includes(target.tenantOf(r, tenants))
+          || r.partner_id === tenants.partner2), clause).toBe(true);
+        continue;
+      }
+      const reached = (rows: Present[]) => rows.reduce((n, p) => n + p.n, 0);
+      const ownRows = right.present!.filter((p) => p.orgId === tenants.org.A);
+      const refusedBefore = step.startsWith('insert') || outcome === 'own rows';
+      expect(right.sqlstate ?? right.rowCount, clause).toBe(refusedBefore ? '42501' : reached(ownRows));
+      expect(wrong.sqlstate ?? wrong.rowCount, clause).toBe({
+        inserted: 1,
+        refused: '42501',
+        'own rows': reached(wrong.present!.filter((p) => p.orgId === tenants.org.A)),
+        'every row': reached(wrong.present!),
+      }[outcome]);
+      expect(reached(wrong.present!), clause).toBeGreaterThan(reached(ownRows));
+      if (outcome === 'refused') expect(wrong.message, clause).toMatch(/row-level security policy/);
     }
-  });
+  }, 120_000);
 
   it('network asset tables: statements that read no column reach exactly the caller\'s own rows', async () => {
     const at = (run: RunResult, target: Target, name: string) => {
@@ -1119,19 +1160,18 @@ describe('org-access policy forms on two tenants', () => {
     };
     for (const [ctx, orgs, partners] of [
       ['org A', ['A'], []], ['org B', ['B'], []], ['partner list {A}', ['A'], ['partner1']],
-      ['two partners {A,B}', ['A', 'B'], ['partner1', 'partner2']], ['scope none', [], []],
+      ['two partners {A,B}', ['A', 'B'], ['partner1', 'partner2']], ['scope none', [], []], ['malformed list', [], ['partner1']],
       ['system', ['A', 'B', 'C'], ['partner1', 'partner2']],
     ] as Array<[ContextName, Tenant[], Array<'partner1' | 'partner2'>]>) {
       const run = await runScript(ctx, { convert: false });
       for (const target of NETWORK_TARGETS) {
         const label = `${ctx} ${target.table}`;
-        const seen = stepOf(run, target, 'read after').rows;
-        expect(seen.every((r) => (orgs as string[]).includes(target.tenantOf(r, tenants))), label).toBe(true);
-        // The caller's partner-wide monitors, from the owner's read.
-        const wide = target === NETWORK_MONITORS
-          ? run.state[target.table]!.filter((r) => partners.some((p) => r.partner_id === tenants[p])).length : 0;
-        const own = seen.length + wide;
-        if (orgs.length > 0) expect(own, label).toBeGreaterThan(1);
+        // The caller's rows, as the owner counts them just before the step.
+        const ids = [...orgs.map((k) => tenants.org[k]), ...partners.map((p) => tenants[p])];
+        const { present } = stepOf(run, target, 'multi-row update reading no column');
+        const own = present!.filter((p) => ids.includes((p.orgId ?? p.partnerId)!)).reduce((n, p) => n + p.n, 0);
+        if (orgs.length > 0 || (partners.length > 0 && target === NETWORK_MONITORS)) expect(own, label).toBeGreaterThan(1);
+        else expect(own, label).toBe(0);
         expect({
           insertA: at(run, target, 'insert A'), insertB: at(run, target, 'insert B'), update: at(run, target, 'multi-row update'),
           move: at(run, target, 'multi-row move to B'), remove: at(run, target, 'multi-row delete'),
@@ -1141,7 +1181,7 @@ describe('org-access policy forms on two tenants', () => {
         });
       }
     }
-  });
+  }, 120_000);
 
   it('network_monitors: each caller reads and writes the partner-wide rows of its own partner', async () => {
     const outcomes = async (ctx: ContextName) => {
@@ -1177,19 +1217,24 @@ describe('org-access policy forms on two tenants', () => {
     const actual: Partial<Record<ContextName, unknown>> = {};
     for (const ctx of CONTEXTS) actual[ctx] = await outcomes(ctx);
     expect(actual).toEqual(expected);
-  });
+  }, 120_000);
 
   it('an organization merge moves one row of all six network asset tables, a refused one moves none', async () => {
     const after = async (ctx: ContextName) => {
       const run = await runScript(ctx, { convert: true });
       const s = stepOf(run, NETWORK_MONITORS, 'multi-row organization merge of A rows into B');
-      return { sqlstate: s.sqlstate, owners: NETWORK_TARGETS.map((x) => stateTenant(run, x, MERGED[x.table as keyof typeof MERGED])) };
+      // The statements of the six tables, in the order of MERGED.
+      return { sqlstate: s.sqlstate, message: s.message, moved: s.counts.slice(0, NETWORK_TARGETS.length), owners: NETWORK_TARGETS.map((x) => stateTenant(run, x, MERGED[x.table as keyof typeof MERGED])) };
     };
     const all = (k: Tenant) => NETWORK_TARGETS.map(() => k);
-    expect(await after('system')).toEqual({ sqlstate: null, owners: all('B') });
-    expect(await after('partner list {A,B}')).toEqual({ sqlstate: null, owners: all('B') });
-    expect(await after('org A')).toEqual({ sqlstate: '42501', owners: all('A') });
-    expect(await after('org B')).toEqual({ sqlstate: null, owners: all('A') });
+    // Sites, profiles, jobs, assets (moved by the site's foreign key), SNMP devices, monitors.
+    const merged = { sqlstate: null, message: null, moved: [1, 1, 1, 0, 1, 1], owners: all('B') };
+    expect(await after('system')).toEqual(merged);
+    expect(await after('partner list {A,B}')).toEqual(merged);
+    expect(await after('org A')).toEqual({
+      sqlstate: '42501', message: 'new row violates row-level security policy for table "sites"', moved: [], owners: all('A'),
+    });
+    expect(await after('org B')).toEqual({ sqlstate: null, message: null, moved: [0, 0, 0, 0, 0, 0], owners: all('A') });
   });
 
   it('discovered_assets: the triggers of a site move and a delete write the monitor, the topology and the audit log', async () => {
@@ -1197,6 +1242,11 @@ describe('org-access policy forms on two tenants', () => {
     const monitor = (id: string) => run.state[NETWORK_MONITORS.table]!.find((r) => r.id === id)!;
     const witness = (state: Record<string, Row[]>, kind: string, ...ids: string[]) =>
       state[WITNESS]!.filter((r) => r.kind === kind && ids.every((id) => String(r.row).includes(id))).length;
+    const armed = (state: Record<string, Row[]>, asset: string) => {
+      const row = state[WITNESS]!.find((r) => r.kind === 'topology_monitoring_policies' && String(r.row).includes(MONITORING_POLICY(asset)))!;
+      const [, , , enabled, , reason] = JSON.parse(String(row.row)) as unknown[];
+      return { enabled, blocked: reason !== null };
+    };
     // Own asset: moved, detached from its topology node, monitor attached again.
     expect(run.state[DISCOVERED_ASSETS.table]!.find((r) => r.id === MOVED_ASSET('A'))!.site_id).toBe(SITES.id('A', 'keep'));
     expect(monitor(MOVED_ASSET_MONITOR('A'))).toMatchObject({ asset_id: MOVED_ASSET('A'), site_id: SITES.id('A', 'keep'), is_active: true });
@@ -1206,12 +1256,19 @@ describe('org-access policy forms on two tenants', () => {
       expect(witness(run.initial, 'topology_node_bindings', asset), asset).toBe(1);
       expect(witness(run.state, 'topology_node_bindings', asset), asset).toBe(0);
       expect(witness(run.state, 'audit_logs', asset), asset).toBe(1);
+      // The monitoring policy of the asset's monitor is disarmed and unbound.
+      expect(armed(run.initial, asset), asset).toEqual({ enabled: true, blocked: false });
+      expect(armed(run.state, asset), asset).toEqual({ enabled: false, blocked: true });
+      expect(witness(run.initial, 'topology_monitor_bindings', MONITORING_POLICY(asset)), asset).toBe(1);
+      expect(witness(run.state, 'topology_monitor_bindings', MONITORING_POLICY(asset)), asset).toBe(0);
       expect(witness(run.state, 'topology_change_outbox', asset), asset).toBeGreaterThan(witness(run.initial, 'topology_change_outbox', asset));
     }
     // The other organization's assets, monitors and bindings are as seeded.
     for (const asset of [MOVED_ASSET('B'), DROPPED_ASSET('B')]) {
       expect(witness(run.state, 'topology_node_bindings', asset), asset).toBe(1);
       expect(witness(run.state, 'audit_logs', asset), asset).toBe(0);
+      expect(armed(run.state, asset), asset).toEqual({ enabled: true, blocked: false });
+      expect(witness(run.state, 'topology_monitor_bindings', MONITORING_POLICY(asset)), asset).toBe(1);
     }
     expect(monitor(MOVED_ASSET_MONITOR('B'))).toMatchObject({ asset_id: MOVED_ASSET('B'), site_id: tenants.site.B, is_active: true });
     expect(monitor(DROPPED_ASSET_MONITOR('B'))).toMatchObject({ asset_id: DROPPED_ASSET('B'), is_active: true });
@@ -1233,13 +1290,15 @@ describe('org-access policy forms on two tenants', () => {
   });
 
   it('SECURITY DEFINER functions subject to row security give the same outcome in both forms', async () => {
-    for (const ctx of ['org A', 'partner list {A,B}', 'system'] as ContextName[]) {
+    for (const [ctx, sees] of [['org A', 1], ['partner list {A,B}', 2], ['system', 3]] as Array<[ContextName, number]>) {
       const oldRun = await runScript(ctx, { convert: false, definersUnderRls: true });
       const newRun = await runScript(ctx, { convert: true, definersUnderRls: true });
       expect(newRun, ctx).toEqual(oldRun);
+      // Row security applies to the functions: they see the caller's sites only.
+      expect(newRun.definerSees, ctx).toBe(sees);
       // Under system scope row security hides nothing from them, so the run
       // is the ordinary one: the role change itself breaks no function.
-      if (ctx === 'system') expect(newRun).toEqual(await runScript(ctx, { convert: true }));
+      if (ctx === 'system') expect({ ...newRun, definerSees: null }).toEqual(await runScript(ctx, { convert: true }));
     }
-  });
+  }, 120_000);
 });
