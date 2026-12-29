@@ -281,22 +281,25 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
     setBusy(true);
     setStatus('');
     try {
+      const body: Record<string, unknown> = {
+        syncIntervalMinutes,
+        importContacts,
+        isActive,
+        userImportFilter:
+          userImportFilter === 'custom'
+            ? { mode: 'custom', ...customFilterFlags }
+            : { preset: userImportFilter },
+      };
+      // Only send non-empty credentials; empty strings fail min(1) on the
+      // server, and the server falls back to the stored row when omitted.
+      if (baseUrl.trim()) body.baseUrl = baseUrl;
+      if (clientId.trim()) body.clientId = clientId;
+      if (clientSecret) body.clientSecret = clientSecret;
+      if (tenantId.trim()) body.tenantId = tenantId;
       const res = await fetchWithAuth('/api/v1/cipp/connection', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          baseUrl,
-          clientId,
-          clientSecret,
-          tenantId,
-          syncIntervalMinutes,
-          importContacts,
-          isActive,
-          userImportFilter:
-            userImportFilter === 'custom'
-              ? { mode: 'custom', ...customFilterFlags }
-              : { preset: userImportFilter },
-        }),
+        body: JSON.stringify(body),
       });
       setStatus(res.ok ? 'Connection saved.' : 'Save failed.');
       if (res.ok) {
