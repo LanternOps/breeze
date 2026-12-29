@@ -57,7 +57,9 @@ export interface ListSelectionApi<Row, Q> {
    * Takes the place of the selection with a stored snapshot. False, and nothing
    * changes, for a value of another shape or version, or one made under another
    * `resetKey`. A row of `now` (the page just read) comes back as it is there,
-   * and "all matching" counts what matches now.
+   * and "all matching" counts what matches now. One without some rows is refused
+   * when another number matches than then: whether those rows are among the ones
+   * that came or went cannot be told, so neither can its count.
    */
   restore(stored: unknown, now?: { rows: readonly Row[]; total: number | null }): boolean;
   /** Text for the list's polite live region. */
@@ -287,7 +289,9 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
       const { query, excluded, total } = stored;
       if (!isRecord(query) || typeof total !== 'number') return false;
       if (!Array.isArray(excluded) || !excluded.every((id): id is string => typeof id === 'string')) return false;
-      next = { mode: 'matching', query: query as Q, excluded: new Set(excluded), total: now?.total ?? total };
+      const matches = now?.total ?? total;
+      if (excluded.length > 0 && matches !== total) return false;
+      next = { mode: 'matching', query: query as Q, excluded: new Set(excluded), total: matches };
     } else {
       return false;
     }

@@ -56,19 +56,23 @@ export function useTicksForReturn(enabled: boolean): {
   } : undefined), [enabled, userId]);
 
   const leaving = useMemo(() => {
-    if (!enabled) return undefined;
+    if (!enabled || !userId) return undefined;
     let given = false;
     return {
       selection: () => {
         // Not an earlier press's, should this one fail.
         given = false;
-        const selection = storableSelection(ref.current?.());
+        const selection = storableSelection(ref.current?.(), userId);
         given = selection !== undefined;
         return selection;
       },
-      keepKey: (key: string) => writeKey(given ? key : null),
+      keepKey: (key: string) => {
+        // For the next visit: should this page stay after all, a refresh ticks nothing.
+        done.current = true;
+        writeKey(given ? key : null);
+      },
     };
-  }, [enabled]);
+  }, [enabled, userId]);
 
   return { store, leaving };
 }

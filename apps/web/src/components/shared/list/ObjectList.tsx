@@ -79,7 +79,7 @@ export interface ListSelectionStore<Row, Q = unknown> {
   ref: MutableRefObject<(() => unknown) | null>;
   /** The stored selection is ticked again: this is it, its rows as the page just read has them. */
   onRestored?(snapshot: SelectionSnapshot<Row, Q>): void;
-  /** The selection is no longer the stored one, which does not come back any more. */
+  /** The selection is no longer the stored one, or the one last taken from `ref`: that one does not come back any more. */
   onChanged?(): void;
 }
 
@@ -433,27 +433,32 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   }, [leftOutKey, untickRows]);
 
   // The way back (#15675).
+  // `waiting`: read, and not yet under the filter it was made in (a review list
+  // knows its group only after its first rows). `stored`: `as` is the selection
+  // that came back or was handed out; null until the render that has it.
+  const comeback = useRef<{ step: 'unread' } | { step: 'waiting'; stored: unknown } | { step: 'stored'; as: unknown } | { step: 'over' }>({ step: 'unread' });
+  const chosen = selection.selection;
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
   const { snapshot } = selection;
   const snapshotRef = selectionStore?.ref;
   useIsomorphicLayoutEffect(() => {
     if (!snapshotRef) return undefined;
     const give = () => {
       const now = snapshot();
-      return now.mode === 'ids' && now.rows.length === 0 ? null : now;
+      if (now.mode === 'ids' && now.rows.length === 0) return null;
+      comeback.current = { step: 'stored', as: chosenRef.current };
+      return now;
     };
     snapshotRef.current = give;
     return () => {
       if (snapshotRef.current === give) snapshotRef.current = null;
     };
   }, [snapshotRef, snapshot]);
-  // `waiting`: read, and not yet under the filter it was made in (a review list
-  // knows its group only after its first rows). `restored`: `as` is what came back.
-  const comeback = useRef<{ step: 'unread' } | { step: 'waiting'; stored: unknown } | { step: 'restored'; as: unknown } | { step: 'over' }>({ step: 'unread' });
-  const chosen = selection.selection;
   useIsomorphicLayoutEffect(() => {
     const now = comeback.current;
-    const changed = now.step === 'waiting' ? selection.selectedCount > 0 : now.step === 'restored' && now.as !== null && now.as !== chosen;
-    if (now.step === 'restored' && now.as === null) now.as = chosen;
+    const changed = now.step === 'waiting' ? selection.selectedCount > 0 : now.step === 'stored' && now.as !== null && now.as !== chosen;
+    if (now.step === 'stored' && now.as === null) now.as = chosen;
     if (!changed) return;
     comeback.current = { step: 'over' };
     selectionStore?.onChanged?.();
@@ -461,11 +466,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   useIsomorphicLayoutEffect(() => {
     if (!selectionStore || !rowSelection || !hashReady || !data.loaded || !rowsCurrent) return;
     if (comeback.current.step === 'unread') {
-      const stored = selection.selectedCount > 0 ? null : selectionStore.read();
+      const taken = selection.selectedCount > 0;
+      if (taken) selectionStore.onChanged?.();
+      const stored = taken ? null : selectionStore.read();
       comeback.current = stored === null || stored === undefined ? { step: 'over' } : { step: 'waiting', stored };
     }
     if (comeback.current.step !== 'waiting' || !selection.restore(comeback.current.stored, { rows: pageRows, total: data.total })) return;
-    comeback.current = { step: 'restored', as: null };
+    comeback.current = { step: 'stored', as: null };
     // As for every tick: a row of this page that is not drawn is not ticked.
     untickRows(leftOut);
     selectionStore.onRestored?.(snapshot());

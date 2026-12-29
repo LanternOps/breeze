@@ -4,7 +4,7 @@
  * (`flowPrefill.ts`, `listSelection`), and the address of the list names it with
  * `from=@<key>`, so the browser's Back finds both.
  */
-import { flowPrefillKeyOf } from './flowPrefill';
+import { dropFlowPrefill, flowPrefillKeyOf, putFlowPrefill } from './flowPrefill';
 
 /** The one list that ticks its rows again. */
 export const DEVICES_LIST_PATH = '/devices';
@@ -16,8 +16,7 @@ export const DEVICES_LIST_PATH = '/devices';
  */
 export const LIST_SELECTION_MAX_CHARS = 2_000_000;
 /** For the rest of the entry: the choice itself and what the editor adds. */
-const ENTRY_ROOM_CHARS = 200_000;
-const PROBE_SLOT = 'breeze.listReturn.probe';
+const ENTRY_ROOM = ' '.repeat(200_000);
 
 const isKeyPart = (part: string) => flowPrefillKeyOf(part) !== null;
 
@@ -36,21 +35,23 @@ export function returnAddress(from: string, key: string): string {
 }
 
 /**
- * The selection when the entry can take it, else undefined: the editor then
- * opens all the same, and only the ticks are lost. Asked before the choice is
- * stored, because a choice with a selection that does not fit is refused whole.
+ * The selection when an entry can take it, else undefined: the editor then opens
+ * all the same, and only the ticks are lost. Tried with an entry of its own
+ * before the choice is stored, because a choice with a selection that does not
+ * fit is refused whole. As there, older entries of this person make room.
  */
-export function storableSelection(selection: unknown): unknown {
+export function storableSelection(selection: unknown, userId: string): unknown {
   if (selection === undefined || selection === null) return undefined;
   try {
-    const text = JSON.stringify(selection);
-    if (text.length > LIST_SELECTION_MAX_CHARS) throw new RangeError(`The selection has ${text.length} characters.`);
-    const storage = window.sessionStorage;
-    try {
-      storage.setItem(PROBE_SLOT, text.padEnd(text.length + ENTRY_ROOM_CHARS));
-    } finally {
-      storage.removeItem(PROBE_SLOT);
-    }
+    const { length } = JSON.stringify(selection);
+    if (length > LIST_SELECTION_MAX_CHARS) throw new RangeError(`The selection has ${length} characters.`);
+    dropFlowPrefill(putFlowPrefill({
+      owner: { scope: 'partner' },
+      script: { id: 'trial', name: ENTRY_ROOM },
+      target: { type: 'devices', items: [] },
+      flowName: '',
+      from: DEVICES_LIST_PATH,
+    }, { userId, listSelection: selection }));
     return selection;
   } catch (err) {
     console.warn('[listReturn] the ticks do not fit into the storage; the way back is without them', err);

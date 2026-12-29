@@ -267,10 +267,25 @@ describe('useListSelection: snapshot and restore (#15675)', () => {
   it('"all matching" counts what matches now', () => {
     const first = setup();
     act(() => first.result.current.selectAllMatching({ filter: 'ripe' }, 10));
-    act(() => first.result.current.toggleRow(page1[1]!));
     const { result } = setup();
     act(() => { result.current.restore(stored(first.result.current.snapshot()), { rows: page1, total: 13 }); });
-    expect(result.current.selectedCount).toBe(12);
+    expect(result.current.selectedCount).toBe(13);
+  });
+
+  it('"all matching" without some rows does not come back when another number matches: the count would be a guess', () => {
+    const first = setup();
+    act(() => first.result.current.selectAllMatching({ filter: 'ripe' }, 10));
+    act(() => first.result.current.toggleRow(page1[1]!));
+    const snapshot = stored(first.result.current.snapshot());
+    const { result } = setup();
+    let ok = true;
+    // Whether the row taken out is among those that went cannot be told.
+    act(() => { ok = result.current.restore(snapshot, { rows: page1, total: 9 }); });
+    expect(ok).toBe(false);
+    expect(result.current.selectedCount).toBe(0);
+    act(() => { ok = result.current.restore(snapshot, { rows: page1, total: 10 }); });
+    expect(ok).toBe(true);
+    expect(result.current.selectedCount).toBe(9);
   });
 
   it('restores nothing under another filter, search or organization', () => {

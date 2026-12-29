@@ -1910,6 +1910,51 @@ describe('ObjectList: ticks that come back (#15675)', () => {
     expect(count()).toBe('2 selected');
   });
 
+  it('waits for what the list learns after its first rows (a review list its group)', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    const view = renderList({ source, selectionStore: store, selectionKey: 'group-1' });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    const value = JSON.parse(JSON.stringify(store.ref.current!()));
+    view.unmount();
+    const again = serverSource();
+    const next = makeStore(value);
+    const { rerender, props } = renderList({ source: again.source, selectionStore: next });
+    await settle(again.last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBeUndefined();
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(count()).toBe('1 selected');
+    expect(next.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change after the selection was handed out is told: the stored one is no longer this one', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    renderList({ source, selectionStore: store });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    fireEvent.click(box('f2')!);
+    expect(store.onChanged).not.toHaveBeenCalled();
+    store.ref.current!();
+    expect(store.onChanged).not.toHaveBeenCalled();
+    fireEvent.click(box('f2')!);
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing takes the place of ticks made before the store was there', async () => {
+    const value = await storedTicks();
+    const { source, last } = serverSource();
+    const { rerender, props } = renderList({ source });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f7')!);
+    const store = makeStore(value);
+    rerender(<ObjectList {...props} selectionStore={store} />);
+    expect(count()).toBe('1 selected');
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('a list without row selection reads nothing', async () => {
     const { source, last } = serverSource();
     const store = makeStore(await storedTicks());
