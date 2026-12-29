@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   /** Every statement, rendered, in order; `reachability` stands for the loader's reads. */
   statements: [] as Array<{ sql: string; params: unknown[] }>,
   reachabilityIds: [] as string[][],
+  reachability: new Map<string, unknown>(),
   answers: [] as Array<Array<Record<string, unknown>>>,
   timeoutAt: null as number | null,
   reads: 0,
@@ -17,7 +18,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../assetReachabilityLoader', () => ({
   loadReachability: vi.fn(async (ids: string[]) => {
     state.reachabilityIds.push(ids);
-    return new Map();
+    return state.reachability;
   }),
 }));
 
@@ -61,7 +62,7 @@ const row = (id: string) => ({
 
 describe('runNetworkAssetList', () => {
   beforeEach(() => {
-    Object.assign(state, { statements: [], reachabilityIds: [], answers: [], timeoutAt: null, reads: 0 });
+    Object.assign(state, { statements: [], reachabilityIds: [], reachability: new Map(), answers: [], timeoutAt: null, reads: 0 });
   });
 
   it('finds the page first and asks for the fields and the reachability of its ids only', async () => {
@@ -77,7 +78,7 @@ describe('runNetworkAssetList', () => {
     expect(state.reachabilityIds).toEqual([[FIRST, SECOND]]);
   });
 
-  it('puts the scope condition into every statement', async () => {
+  it('puts the scope condition into the page, the fields and the total', async () => {
     state.answers = [[{ id: FIRST }], [row(FIRST)], [{ total: 1 }]];
     await runNetworkAssetList({ scope: scope({ allowedSiteIds: [SECOND] }), query: query({ monitored: 'true' }) });
     expect(state.statements).toHaveLength(3);
@@ -93,6 +94,20 @@ describe('runNetworkAssetList', () => {
     expect(answer.data[0]!.model).toBeNull();
   });
 
+  it('gives the reachability of the contract, not what the loader knows beyond it', async () => {
+    const shown = { state: 'responding', source: 'scan', observedAt: '2026-12-02T08:00:00.000Z', lastKnown: null };
+    state.reachability.set(FIRST, { ...shown, detail: { scan: { state: 'seen', observedAt: null, source: 'scan' } } });
+    state.answers = [[{ id: FIRST }], [row(FIRST)], [{ total: 1 }]];
+    const answer = await runNetworkAssetList({ scope: scope(), query: query() });
+    expect(answer.data[0]!.facts!.reachability).toEqual(shown);
+  });
+
+  it('leaves out an asset that is gone when its fields are read', async () => {
+    state.answers = [[{ id: FIRST }, { id: SECOND }], [row(SECOND)], [{ total: 1 }]];
+    const answer = await runNetworkAssetList({ scope: scope(), query: query() });
+    expect(answer.data.map((r) => r.id)).toEqual([SECOND]);
+  });
+
   it('reads neither fields nor reachability for an empty page', async () => {
     state.answers = [[], [{ total: 3 }]];
     expect(await runNetworkAssetList({ scope: scope(), query: query({ page: '9' }) })).toEqual({ data: [], page: 9, limit: 50, total: 3 });
@@ -105,6 +120,27 @@ describe('runNetworkAssetList', () => {
     expect((await runNetworkAssetList({ scope: scope(), query: query({ includeTotal: 'false' }) })).total).toBeNull();
     expect(state.statements.some(({ sql }) => /count\(/i.test(sql) && !sql.includes('ORDER BY'))).toBe(false);
     expect(state.statements).toHaveLength(2);
+  });
+
+  it.each([
+    ['organization', '"organizations"'], ['site', '"sites"'], ['linkedDevice', '"devices"'], ['profile', '"discovery_profiles"'],
+    ['collection', '"snmp_devices"'], ['checks', '"network_monitors"'],
+  ])('counts without what only the order by %s reads', async (sortBy, table) => {
+    state.answers = [[], [{ total: 3 }]];
+    await runNetworkAssetList({ scope: scope(), query: query({ sortBy }) });
+    const [page, count] = state.statements;
+    expect(page!.sql).toContain(table);
+    expect(count!.sql).toContain('count(*) AS total FROM "discovered_assets"');
+    expect(count!.sql).not.toContain('JOIN');
+  });
+
+  it('counts with what monitored reads', async () => {
+    state.answers = [[], [{ total: 3 }]];
+    await runNetworkAssetList({ scope: scope(), query: query({ sortBy: 'organization', monitored: 'true' }) });
+    const count = state.statements[1]!.sql;
+    expect(count).toContain('"snmp_devices"');
+    expect(count).toContain('"network_monitors"');
+    expect(count).not.toContain('"organizations"');
   });
 
   it('reads nothing for a caller without a site', async () => {

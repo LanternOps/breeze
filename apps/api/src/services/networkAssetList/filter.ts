@@ -33,9 +33,9 @@ function compare(column: SQL, { operator, value }: FilterCondition): SQL {
 const address = (): SQL => sql`${assetAddressSql()}::inet`;
 
 /**
- * An address outside every scanned range of the asset's OWN organization. Null, so not outside, without an address and
- * without a range to hold it against. The ranges are read once, as one object of organization and ranges, and each
- * asset looks its organization up in it.
+ * An address outside every scanned range of the asset's OWN organization. Null, so not outside, without an address or
+ * without a range to hold it against. The ranges are read once for each `outside`, as one object of organization and
+ * ranges, and each asset looks its organization up in it.
  */
 function outsideScannedNetworks(ranges: ScannedRanges | null): SQL {
   if (!ranges) throw new Error('the filter "outside" needs the scanned ranges');

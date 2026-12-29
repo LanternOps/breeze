@@ -35,7 +35,7 @@ const refusal = (filter: FilterConditionGroup) => {
 };
 
 /** Field, operator, value; a part of the SQL, the parameters, the joins. */
-type Case = [string, FilterOperator, FilterValue, string, unknown[], string[]];
+type Case = [string, FilterOperator, FilterValue | null, string, unknown[], string[]];
 const oneOf = (field: string, one: string, two: string, column: string, joins: string[], keepsEmpty = false): Case[] => {
   const kept = keepsEmpty ? `${column} IS NULL OR ` : '';
   return [
