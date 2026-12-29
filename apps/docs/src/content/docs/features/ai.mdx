@@ -638,7 +638,7 @@ These tools change security settings or act on devices. They are available in AI
 | `manage_processes` (kill) | 3 | Terminate a process |
 | `manage_scheduled_tasks` (list) | 2 | List scheduled tasks |
 | `manage_scheduled_tasks` (run/disable/enable) | 3 | Run, disable or enable a scheduled task |
-| `registry_operations` (read_key/get_value) | 2 | Read Windows registry keys and values |
+| `registry_operations` (read_key/get_value) | 2 | Read Windows registry keys and values. `read_key` also returns when the key was last written (`lastModified`) |
 | `registry_operations` (set_value/create_key/delete_key) | 3 | Change the Windows registry |
 | `trigger_agent_restart` | 3 | Restart a silent agent through the watchdog (needs `devices.recover_agent`) |
 | `trigger_agent_upgrade` | 3 | Bring an agent to the version it is meant to run. It never overrides an agent version pin, never re-pushes a version the agent already has, and never downgrades |
