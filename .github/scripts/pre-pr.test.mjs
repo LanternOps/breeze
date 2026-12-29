@@ -8,7 +8,7 @@ import test from 'node:test';
 // Exact leaves. Package scripts, local actions and shell invocations are expanded first.
 const nonTestCommands = new Set([
   'pnpm install --frozen-lockfile',
-  'turbo run lint',
+  'oxlint apps/api/src apps/web/src apps/portal/src apps/m365-graph-read-executor/src apps/m365-graph-actions-executor/src apps/m365-communications-executor/src packages/shared/src ee/workspace/src',
   'node scripts/check-tauri-versions.mjs',
   'node .github/scripts/check-workflow-security.mjs',
   'echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"',
