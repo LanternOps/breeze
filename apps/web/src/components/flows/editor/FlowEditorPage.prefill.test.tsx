@@ -21,7 +21,7 @@ vi.mock('../FlowEnableDialog', () => ({ FlowEnableDialog: () => <div data-testid
 
 import FlowEditorPage from './FlowEditorPage';
 import { resetFlowLookups } from '../flowLookups';
-import { FLOW_PREFILL_STORAGE_PREFIX, putFlowPrefill, readFlowPrefill, type FlowPrefill } from '@/lib/flowPrefill';
+import { FLOW_PREFILL_STORAGE_PREFIX, FLOW_PREFILL_TTL_MS, putFlowPrefill, readFlowPrefill, type FlowPrefill } from '@/lib/flowPrefill';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore, type Organization } from '../../../stores/orgStore';
@@ -224,6 +224,23 @@ describe('the editor opened from a run dialog', () => {
     await waitFor(() => expect(screen.getByTestId('flow-form-trigger-0-cron')).toHaveFocus());
   });
 
+  it('the focus scrolls no further than the time needs, so that the notice stays in view', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      put();
+      await open();
+      const field = screen.getByTestId('flow-form-trigger-0-cron');
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(focus.mock.calls[focus.mock.contexts.indexOf(field)]).toEqual([{ preventScroll: true }]);
+      expect(scroll.mock.calls[scroll.mock.contexts.indexOf(field)]).toEqual([{ block: 'nearest' }]);
+    } finally {
+      focus.mockRestore();
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   it('the link at the top leads back to the page the person came from', async () => {
     const key = put();
     await open();
@@ -305,6 +322,76 @@ describe('unsaved work and reload', () => {
     expect(screen.getByTestId('flow-editor-save')).toBeDisabled();
     tab('form');
     expect(await screen.findByTestId('flow-editor-not-form-shaped')).toBeInTheDocument();
+  });
+
+  it('a document that is not whole does not break the page, also after a reload, and stays as typed', async () => {
+    const typed = '{"steps":[null, 3, {"id":"x"}, {"tool":"run_script"}, {"id":{},"tool":"notify","when":{},"forEach":{}}]}';
+    put();
+    await open();
+    tab('document');
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: typed } });
+    tab('form');
+    expect(await screen.findByTestId('flow-editor-not-form-shaped')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-steps').children).toHaveLength(2);
+    reload();
+    expect(await screen.findByTestId('flow-editor-not-form-shaped')).toBeInTheDocument();
+    tab('document');
+    expect(text()).toBe(typed);
+  });
+
+  it('a link to a step keeps the choice, and nothing is asked', async () => {
+    answer = (url) => (url.startsWith('/flows/validate')
+      ? json({ validation: { ...validation, valid: false, issues: [{ code: 'X', severity: 'error', message: 'bad', stepId: 'a0_run_script' }] } }) : undefined);
+    const key = put();
+    await open();
+    await rename('Mine');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const link = await screen.findByRole('link', { name: 'a0_run_script' });
+    expect(link).toHaveAttribute('href', `#step-a0_run_script&from=@${key}`);
+    await act(async () => { fireEvent.click(link); });
+    expect(window.location.hash).toBe(`#step-a0_run_script&from=@${key}`);
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await name()).toHaveValue('Mine');
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it('a step chosen in the list of steps keeps the choice too', async () => {
+    const key = put();
+    await open();
+    const doc = documentNow();
+    doc.steps[0].when = 'x'; // the form cannot show it, so the page lists the steps
+    tab('document');
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    tab('form');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const id = doc.steps[0].id as string;
+    await act(async () => { fireEvent.click(await screen.findByTestId(`flow-step-${id}-select`)); });
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(window.location.hash).toBe(`#step-${id}&from=@${key}`);
+    expect(screen.getByTestId(`flow-step-${id}`)).toHaveAttribute('aria-current', 'true');
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it('Back to the choice shows it with its changes, and says so when it has run out meanwhile', async () => {
+    const key = put();
+    await open();
+    await rename('Mine');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await goTo('');
+    await waitFor(async () => expect(await name()).toHaveValue(''));
+    await goTo(`#from=@${key}`);
+    await screen.findByTestId('flow-prefill-notice');
+    expect(await name()).toHaveValue('Mine');
+    expect(asks()).toBe(true);
+    await goTo('');
+    await waitFor(() => expect(screen.queryByTestId('flow-prefill-notice')).toBeNull());
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + FLOW_PREFILL_TTL_MS + 1000);
+    await goTo(`#from=@${key}`);
+    expect(await screen.findByTestId('flow-prefill-gone')).toBeInTheDocument();
+    later.mockRestore();
+    confirm.mockRestore();
   });
 
   it('an organization that was taken away is asked for again, not taken from the entry', async () => {
@@ -511,6 +598,45 @@ describe('a partner-wide choice', () => {
     expect(targetNow()).toEqual({ type: 'groups', groupIds: [GROUP] });
   });
 
+  it('a right that is lost while the page is open asks which organization the flow is for', async () => {
+    signIn({ id: ME, canManagePartnerWide: true });
+    const key = partnerWide();
+    await open();
+    await rename('Mine');
+    act(() => signIn({ id: ME, canManagePartnerWide: false }));
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue('');
+    expect(targetNow()).toBeUndefined();
+    expect(readFlowPrefill(key, ME)?.draft).toMatchObject({ owner: null, edited: true });
+    // It comes back: the partner is not taken again without the person.
+    act(() => signIn({ id: ME, canManagePartnerWide: true }));
+    expect(screen.getByTestId('flow-editor-owner-partner')).not.toBeChecked();
+    save();
+    expect(await screen.findByTestId('flow-editor-org-unset')).toBeInTheDocument();
+    expect(created()).toEqual([]);
+  });
+
+  it('opened by a person who is known not to have that right, the group is not kept, and leaving asks nothing', async () => {
+    signIn({ id: ME, canManagePartnerWide: false });
+    partnerWide();
+    await open();
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue('');
+    expect(targetNow()).toBeUndefined();
+    expect(asks()).toBe(false);
+  });
+
+  it('while the right is not known nothing is dropped, also from what a reload finds', async () => {
+    const key = partnerWide();
+    await open();
+    await rename('Mine');
+    expect(targetNow()).toEqual({ type: 'groups', groupIds: [GROUP] });
+    expect(readFlowPrefill(key, ME)?.draft?.owner).toEqual({ scope: 'partner' });
+    reload();
+    act(() => signIn({ id: ME, canManagePartnerWide: true }));
+    expect(await screen.findByTestId('flow-editor-owner-partner')).toBeChecked();
+    expect(targetNow()).toEqual({ type: 'groups', groupIds: [GROUP] });
+    expect(await name()).toHaveValue('Mine');
+  });
+
   it('a person of one organization does not get the group into theirs', async () => {
     claims('organization');
     partnerWide();
@@ -549,6 +675,48 @@ describe('saving', () => {
     expect(window.location.hash).toBe('#document');
     expect(JSON.parse(text()).name).toBe('Clean on 3 devices');
     expect(screen.queryByTestId('flow-prefill-gone')).toBeNull();
+  });
+
+  it('channels that may not be read do not hold a flow that notifies nobody', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    answer = (url) => (url.startsWith('/alerts/channels') ? json({ error: 'no' }, 403) : undefined);
+    await header(B);
+    put();
+    await open();
+    await screen.findByTestId('flow-form-onfailure-channels-denied');
+    expect(screen.queryByTestId('new-record-lists-failed')).toBeNull();
+    expect(screen.queryByTestId('flow-form-lists-failed')).toBeNull(); // it would push the focused time out of view
+    save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+  });
+
+  it('they hold one that does, also when it says so only in the document', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = (url) => (url.startsWith('/alerts/channels') ? json({ error: 'no' }, 403) : undefined);
+    await header(B);
+    put();
+    await open();
+    await screen.findByTestId('flow-form-onfailure-channels-denied');
+    const doc = documentNow();
+    await screen.findByTestId('flow-form-onfailure-channels-denied');
+    doc.steps.push({ id: 'tell', tool: 'notify', input: { channelId: GROUP, message: 'hi' } });
+    tab('document');
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    expect(await screen.findByTestId('new-record-lists-failed')).toBeInTheDocument();
+    save();
+    expect(created()).toEqual([]);
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it('scripts that cannot be read hold a flow that runs one', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    answer = (url) => (url.startsWith('/scripts') ? json({ error: 'no' }, 500) : undefined);
+    await header(B);
+    put();
+    await open();
+    expect(await screen.findByTestId('new-record-lists-failed')).toBeInTheDocument();
+    save();
+    expect(created()).toEqual([]);
   });
 
   it('goes to the stored flow when only the enable step could not be opened', async () => {
@@ -595,6 +763,56 @@ describe('saving', () => {
     expect(screen.queryByTestId('flow-prefill-notice')).toBeNull();
     expect(await name()).toHaveValue('Theirs');
     expect(nav.navigateTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is read', () => json({ flow: saved(created()[0].document), validation })],
+    ['cannot be read', () => json({ error: 'boom' }, 500)],
+  ])('another person signs in while the stored flow is read: the page is theirs, whether it %s', async (_what, reply) => {
+    let finish = () => {};
+    answer = (url) => (url === `/flows/${FLOW}` ? new Promise((resolve) => { finish = () => resolve(reply()); }) : undefined);
+    const key = put();
+    await open();
+    await rename('Mine');
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
+    await waitFor(() => expect(calls(`/flows/${FLOW}`)).toHaveLength(1));
+    act(() => signIn({ id: 'user-2' }));
+    expect(await screen.findByTestId('flow-prefill-gone')).toBeInTheDocument();
+    expect(await name()).toHaveValue('');
+    await act(async () => finish());
+    expect(screen.queryByTestId('mock-enable')).toBeNull();
+    expect(window.location.pathname + window.location.hash).toBe(`/flows/new#from=@${key}`);
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(await name()).toHaveValue('');
+  });
+
+  it('another person signs in while the create runs: the flow is not read for them', async () => {
+    let finish = () => {};
+    answer = (url, init) => (url === '/flows' && init?.method === 'POST'
+      ? new Promise((resolve) => { finish = () => resolve(json({ flow: saved(created()[0].document), validation }, 201)); }) : undefined);
+    put();
+    await open();
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
+    await waitFor(() => expect(created()).toHaveLength(1));
+    act(() => signIn({ id: 'user-2' }));
+    await act(async () => finish());
+    expect(calls(`/flows/${FLOW}`)).toEqual([]);
+    expect(screen.queryByTestId('mock-enable')).toBeNull();
+  });
+
+  it('another person at the address of the stored flow gets that flow read for them, not a new one', async () => {
+    put();
+    await open();
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
+    await screen.findByTestId('mock-enable');
+    await rename('Typed by the first');
+    const before = calls(`/flows/${FLOW}`).length;
+    act(() => signIn({ id: 'user-2' }));
+    await waitFor(() => expect(calls(`/flows/${FLOW}`).length).toBeGreaterThan(before));
+    expect(await name()).toHaveValue('Clean on 3 devices');
+    expect(screen.queryByTestId('mock-enable')).toBeNull();
+    expect(screen.queryByTestId('flow-prefill-gone')).toBeNull();
+    expect(window.location.pathname).toBe(`/flows/${FLOW}/edit`);
   });
 
   it('a failed save keeps the entry', async () => {
