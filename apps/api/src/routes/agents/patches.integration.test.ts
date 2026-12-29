@@ -12,9 +12,10 @@
  * routes open for themselves (#13958).
  */
 import '../../__tests__/integration/setup';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
+import { PostgresJsSession } from 'drizzle-orm/postgres-js/session';
 import { db, withSystemDbAccessContext } from '../../db';
 import { devices, patches, devicePatches } from '../../db/schema';
 import { setupTestEnvironment } from '../../__tests__/integration/db-utils';
@@ -865,5 +866,80 @@ describe('patch ingest — a complete installed report sweeps what it no longer 
     expect((await getDevicePatchRow(dev.id, shared))?.status).toBe('missing');
     expect((await getDevicePatchRow(sibling.id, shared))?.status).toBe('installed');
     expect((await getDevicePatchRow(foreign.id, shared))?.status).toBe('installed');
+  });
+});
+
+describe('patch ingest — a report is stored with few statements (real Postgres)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const uniq = (tag: string) => `itest.batch.${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  async function setup() {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const put = async (kind: 'pending' | 'installed', items: unknown[]) => {
+      const res = await putJson(app, `/agents/${dev.agentId}/patches/${kind}`, { [kind === 'pending' ? 'patches' : 'installed']: items });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await res.json()).toMatchObject({ [kind]: items.length });
+    };
+    return { dev, put };
+  }
+
+  runDb.each(['pending', 'installed'] as const)('%s: a repeated report of 501 items costs a few statements more than one of 3', async (kind) => {
+    const { dev, put } = await setup();
+    const tag = uniq(kind);
+    const items = Array.from({ length: 501 }, (_, i) => ({ name: `App ${i}`, source: 'third_party', externalId: `${tag}-${i}`, version: '1.0' }));
+    await put(kind, items);
+
+    const prepare = vi.spyOn(PostgresJsSession.prototype, 'prepareQuery');
+    await put(kind, items.slice(0, 3));
+    const small = prepare.mock.calls.length;
+    prepare.mockClear();
+    await put(kind, items);
+    expect(small).toBeGreaterThan(0);
+    // 501 rows are two statements' worth: one more pre-read, one more write.
+    expect(prepare.mock.calls.length - small).toBeLessThanOrEqual(6);
+
+    const stored = await withSystemDbAccessContext(() =>
+      db.select({ status: devicePatches.status }).from(devicePatches).where(eq(devicePatches.deviceId, dev.id)));
+    expect(stored).toHaveLength(501);
+    expect(stored.every((row) => row.status === kind)).toBe(true);
+  });
+
+  const typeOf = async (deviceId: string) => withSystemDbAccessContext(() => db
+    .select({ type: devicePatches.reportedUpdateType, owner: devicePatches.reportedUpdateOwner, version: devicePatches.availableVersion, description: devicePatches.reportedDescription })
+    .from(devicePatches).where(eq(devicePatches.deviceId, deviceId)));
+
+  runDb('an update listed more than once in a pending report ends as if each entry were its own scan', async () => {
+    const { dev, put } = await setup();
+    const update = { name: 'Display', source: 'microsoft', externalId: uniq('dup') };
+    await put('pending', [
+      { ...update, version: '1.0', description: 'first', reportedUpdateType: 'driver', reportedUpdateOwner: 'dell' },
+      { ...update, version: '2.0' },
+    ]);
+    // The second entry says nothing about the type or description, so it keeps the first one's.
+    expect(await typeOf(dev.id)).toEqual([{ type: 'driver', owner: 'dell', version: '2.0', description: 'first' }]);
+
+    // An unknown type clears the pair, only for the entry's own row.
+    const other = { name: 'Other', source: 'microsoft', externalId: uniq('dup-other') };
+    await put('pending', [{ ...other, reportedUpdateType: 'firmware' }]);
+    await put('pending', [other, update, { ...update, reportedUpdateType: 'not-a-type', reportedUpdateOwner: 'dell' }]);
+    expect((await typeOf(dev.id)).map(({ type, owner }) => [type, owner])).toEqual(expect.arrayContaining([['firmware', null], [null, null]]));
+  });
+
+  runDb('an app listed more than once in an installed report is judged entry by entry', async () => {
+    const { dev, put } = await setup();
+    const [reached, waiting] = [uniq('reached'), uniq('waiting')].map((externalId) => ({ name: 'App', source: 'third_party', externalId }));
+    await put('pending', [{ ...reached, version: '3.0' }, { ...waiting, version: '3.0' }]);
+    await put('installed', [
+      { ...waiting, version: '1.0' },
+      { ...reached, version: '3.0' },
+      { ...reached, version: '2.0' },
+      { ...waiting, version: '2.0' },
+    ]);
+    // The first entry reached the target; the second finds an installed row.
+    expect(await getDevicePatchRow(dev.id, reached!.externalId)).toMatchObject({ status: 'installed', installedVersion: '2.0' });
+    expect(await getDevicePatchRow(dev.id, waiting!.externalId)).toMatchObject({ status: 'pending', installedVersion: '2.0' });
   });
 });
