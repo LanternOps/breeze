@@ -1,0 +1,263 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ListPreferences } from '@breeze/shared';
+import { hydrateFromServer } from '@/__tests__/hydrateFromServer';
+
+// A full page load: the server draws the list and knows no user, and React
+// hydrates it before the stored user is known. The saved settings were read in
+// that first render, so the list stayed at the defaults, wrote them into the
+// address, and the next change replaced what the person had saved.
+
+const { saveListPreferences } = vi.hoisted(() => ({ saveListPreferences: vi.fn() }));
+vi.mock('../../../lib/listPreferences', () => ({ saveListPreferences }));
+vi.mock('../Toast', () => ({ showToast: vi.fn() }));
+
+import { useAuthStore, type User } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
+import { ObjectList, type ObjectListProps } from './ObjectList';
+import type { ListColumn, ListQueryState, Page } from './types';
+
+interface Fruit { id: string; name: string; kind: string; weight: number }
+const ROWS: Fruit[] = Array.from({ length: 120 }, (_, i) => ({ id: `f${i}`, name: `Fruit ${i}`, kind: i % 2 ? 'apple' : 'pear', weight: 120 - i }));
+const COLUMNS: ListColumn<Fruit>[] = [
+  { id: 'name', label: 'Name', cell: (r) => r.name, sortKey: 'name', exportValue: (r) => r.name, locked: true, card: 'title' },
+  { id: 'kind', label: 'Kind', cell: (r) => r.kind, sortKey: 'kind', exportValue: (r) => r.kind },
+  { id: 'weight', label: 'Weight', cell: (r) => r.weight, sortKey: 'weight', exportValue: (r) => r.weight },
+];
+
+const SAVED: ListPreferences = {
+  v: 1,
+  columns: [{ id: 'weight', visible: true }, { id: 'name', visible: true }, { id: 'kind', visible: false }],
+  pageSize: 100,
+  sort: { key: 'weight', dir: 'asc' },
+} as ListPreferences;
+const OTHERS: ListPreferences = {
+  v: 1,
+  columns: [{ id: 'kind', visible: true }, { id: 'name', visible: true }, { id: 'weight', visible: false }],
+  pageSize: 25,
+  sort: { key: 'kind', dir: 'desc' },
+} as ListPreferences;
+
+const key = (user: string) => `breeze.list.${user}.fruit`;
+const inBrowser = (user: string, prefs: ListPreferences) => window.localStorage.setItem(key(user), JSON.stringify(prefs));
+const stored = (user: string) => JSON.parse(window.localStorage.getItem(key(user)) ?? 'null') as ListPreferences | null;
+/** `preferences` undefined: the account has not been read since sign-in. */
+const signIn = (id: string, preferences?: unknown) =>
+  useAuthStore.setState({ user: { id, email: 'u@example.test', name: 'U', permissions: [], preferences } as unknown as User });
+
+const load = vi.fn((_query: ListQueryState, _signal: AbortSignal): Promise<Page<Fruit>> => Promise.resolve({ rows: ROWS.slice(0, 3), total: 300 }));
+const server = { kind: 'server' as const, supports: () => ({ ok: true as const }), toServerQuery: (s: ListQueryState) => s, load };
+const props: ObjectListProps<Fruit, ListQueryState> = {
+  listId: 'fruit', label: 'Fruit', object: 'fruits', columns: COLUMNS, defaultColumns: ['name', 'kind'],
+  source: server, getRowId: (r) => r.id, getRowLabel: (r) => r.name, rowSelection: false, testId: 'fruit-list',
+};
+const inStore = { ...props, source: { kind: 'static' as const, rows: ROWS } };
+
+const headers = () => within(screen.getByRole('table', { name: 'Fruit' })).getAllByRole('columnheader').map((h) => h.textContent?.trim());
+const address = () => new URLSearchParams(window.location.hash.slice(1));
+/** One change: hides or shows a column through the list's own chooser. */
+const toggle = (id: string) => {
+  if (!screen.queryByTestId(`fruit-list-columns-option-${id}`)) fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+  fireEvent.click(within(screen.getByTestId(`fruit-list-columns-option-${id}`)).getByRole('checkbox'));
+};
+const sent = () => saveListPreferences.mock.calls.map(([, prefs]) => prefs as ListPreferences);
+const visible = (prefs: ListPreferences | null | undefined) => prefs?.columns.filter((c) => c.visible).map((c) => c.id);
+/** The account's answer to GET /users/me, given when the test says so. */
+const account = () => {
+  let answer!: (response: Response) => void;
+  const fetched = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
+  vi.stubGlobal('fetch', fetched);
+  useAuthStore.setState({ tokens: { accessToken: 'x', expiresInSeconds: 3600 }, isAuthenticated: true });
+  return { fetched, answer: (body: unknown, status = 200) => act(async () => { answer(new Response(JSON.stringify(body), { status })); }) };
+};
+
+let page: Awaited<ReturnType<typeof hydrateFromServer>> | undefined;
+const originalMatchMedia = window.matchMedia;
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/fruit');
+  window.localStorage.clear();
+  useAuthStore.setState({ user: null, tokens: null, isAuthenticated: false });
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+  load.mockClear();
+  saveListPreferences.mockReset();
+  saveListPreferences.mockImplementation(async (_id: string, prefs: unknown) => prefs);
+});
+afterEach(() => {
+  page?.unmount();
+  page = undefined;
+  cleanup();
+  window.matchMedia = originalMatchMedia;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('a full page load of a list the server draws', () => {
+  const SOURCES = [['the browser', () => { inBrowser('u1', SAVED); signIn('u1', {}); }], ['the account', () => signIn('u1', { lists: { fruit: SAVED } })]] as const;
+
+  it.each(SOURCES)('shows the settings saved in %s, with one request', async (_name, setUp) => {
+    page = await hydrateFromServer(<ObjectList {...props} />, 1440, setUp);
+    expect(headers()).toEqual(['Weight', 'Name']);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort, q.columns])).toEqual([[100, SAVED.sort, ['weight', 'name']]]);
+    expect(address().get('size')).toBe('100');
+    expect(address().get('sort')).toBe('weight.asc');
+    expect(page.mismatches).toEqual([]);
+    expect(page.onRecoverableError).not.toHaveBeenCalled();
+  });
+
+  it('the same for a list whose rows the page holds', async () => {
+    page = await hydrateFromServer(<ObjectList {...inStore} />, 390, () => { inBrowser('u1', SAVED); signIn('u1', {}); });
+    expect(headers()).toEqual(['Weight', 'Name']);
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(101);
+    expect(page.mismatches).toEqual([]);
+  });
+
+  it('one change keeps everything else that was saved, in the browser and on the server', async () => {
+    page = await hydrateFromServer(<ObjectList {...props} />, 1440, () => { inBrowser('u1', SAVED); signIn('u1', {}); });
+    toggle('kind');
+    page.unmount(); // sends what waits
+    page = undefined;
+    const expected = { pageSize: 100, sort: SAVED.sort };
+    expect(stored('u1')).toMatchObject(expected);
+    expect(visible(stored('u1'))).toEqual(['weight', 'name', 'kind']);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject(expected);
+    expect(visible(sent()[0])).toEqual(['weight', 'name', 'kind']);
+  });
+
+  it('an address that names a sort, a page and a size wins, and what it leaves out is the saved one', async () => {
+    window.history.replaceState(null, '', '/fruit#size=25&page=2');
+    page = await hydrateFromServer(<ObjectList {...props} />, 1440, () => { inBrowser('u1', SAVED); signIn('u1', {}); });
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.page, q.sort])).toEqual([[25, 2, SAVED.sort]]);
+    page.unmount();
+    load.mockClear();
+    window.history.replaceState(null, '', '/fruit#sort=name.desc');
+    page = await hydrateFromServer(<ObjectList {...props} />, 1440);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[100, { key: 'name', dir: 'desc' }]]);
+    expect(stored('u1')).toEqual(SAVED);
+    expect(sent()).toEqual([]);
+  });
+
+  it('a person without saved settings gets the defaults, and stores a change', async () => {
+    page = await hydrateFromServer(<StrictMode><ObjectList {...props} /></StrictMode>, 1440, () => signIn('u1', {}));
+    expect(headers()).toEqual(['Name', 'Kind']);
+    expect(address().get('size')).toBe('50');
+    toggle('weight');
+    expect(visible(stored('u1'))).toEqual(['name', 'kind', 'weight']);
+  });
+});
+
+describe('settings that are not known yet', () => {
+  it('waits for the account, then asks for its rows once', async () => {
+    const { fetched, answer } = account();
+    signIn('u1');
+    render(<ObjectList {...props} />);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
+    await answer({ id: 'u1', preferences: { lists: { fruit: SAVED } } });
+    await waitFor(() => expect(headers()).toEqual(['Weight', 'Name']));
+    expect(load.mock.calls.map(([q]) => q.pageSize)).toEqual([100]);
+    expect(address().get('size')).toBe('100');
+  });
+
+  it('a change made meanwhile is applied on top of what was saved, and nothing is stored before', async () => {
+    const { answer } = account();
+    signIn('u1');
+    render(<ObjectList {...props} />);
+    toggle('kind'); // shown by default: the person hides it. It is hidden in the saved ones too, and stays so.
+    toggle('weight'); // hidden by default: shown, as in the saved ones
+    expect(stored('u1')).toBeNull();
+    await answer({ id: 'u1', preferences: { lists: { fruit: { ...SAVED, columns: SAVED.columns.map((c) => ({ ...c, visible: true })) } } } });
+    await waitFor(() => expect(visible(stored('u1'))).toEqual(['weight', 'name']));
+    expect(stored('u1')).toMatchObject({ pageSize: 100, sort: SAVED.sort });
+    cleanup();
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toEqual(stored('u1'));
+  });
+
+  it('an account without any preferences is an answer too', async () => {
+    const { answer } = account();
+    signIn('u1');
+    render(<ObjectList {...props} />);
+    await answer({ id: 'u1', preferences: null });
+    await waitFor(() => expect(headers()).toEqual(['Name', 'Kind']));
+    toggle('weight');
+    expect(visible(stored('u1'))).toEqual(['name', 'kind', 'weight']);
+  });
+
+  it('when the account cannot be read: the defaults, and a change is stored only once it can', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { fetched, answer } = account();
+    signIn('u1');
+    render(<ObjectList {...props} />);
+    await answer({ error: 'x' }, 404);
+    await waitFor(() => expect(headers()).toEqual(['Name', 'Kind']));
+    // The defaults are no one's choice: a link does not carry them, and they do not win later.
+    expect(window.location.hash).toBe('');
+    toggle('kind');
+    expect(headers()).toEqual(['Name']);
+    expect(stored('u1')).toBeNull();
+    expect(sent()).toEqual([]);
+    expect(fetched).toHaveBeenCalledTimes(2); // asked again for the change
+    await answer({ id: 'u1', preferences: { lists: { fruit: SAVED } } });
+    await waitFor(() => expect(headers()).toEqual(['Weight', 'Name']));
+    expect(stored('u1')).toMatchObject({ pageSize: 100, sort: SAVED.sort });
+  });
+});
+
+describe('another person in the same tab', () => {
+  it('sees and stores their own settings only', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    inBrowser('u1', SAVED);
+    inBrowser('u2', OTHERS);
+    signIn('u1', {});
+    render(<ObjectList {...props} />);
+    await waitFor(() => expect(headers()).toEqual(['Weight', 'Name']));
+    toggle('kind'); // waits to be sent
+    load.mockClear();
+    await act(async () => signIn('u2', {}));
+    expect(headers()).toEqual(['Kind', 'Name']);
+    expect(address().get('size')).toBe('25');
+    expect(address().get('sort')).toBe('kind.desc');
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[25, OTHERS.sort]]);
+    // The request would go out with the other person's session.
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(sent()).toEqual([]);
+    expect(visible(stored('u1'))).toEqual(['weight', 'name', 'kind']);
+    toggle('weight');
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ pageSize: 25, sort: OTHERS.sort });
+    expect(visible(stored('u1'))).toEqual(['weight', 'name', 'kind']);
+  });
+
+  it('does not get the first one\'s answer into their account', async () => {
+    let done!: (prefs: unknown) => void;
+    saveListPreferences.mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+    signIn('u1', {});
+    const { unmount } = render(<ObjectList {...props} />);
+    toggle('weight');
+    unmount();
+    signIn('u2', {});
+    await act(async () => done(SAVED));
+    expect(useAuthStore.getState().user?.preferences).toEqual({});
+  });
+
+  it('a renewed session of the same person changes nothing', async () => {
+    inBrowser('u1', SAVED);
+    signIn('u1', {});
+    render(<ObjectList {...props} />);
+    await waitFor(() => expect(headers()).toEqual(['Weight', 'Name']));
+    toggle('kind');
+    load.mockClear();
+    await act(async () => {
+      useAuthStore.getState().setTokens({ accessToken: 'y', expiresInSeconds: 3600 });
+      signIn('u1', { lists: { fruit: OTHERS } });
+    });
+    expect(headers()).toEqual(['Weight', 'Name', 'Kind']);
+    expect(load).not.toHaveBeenCalled();
+    expect(stored('u1')).toMatchObject({ pageSize: 100 });
+  });
+});

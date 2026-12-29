@@ -2476,7 +2476,38 @@ export function ensureSessionPermissions(): Promise<void> {
   return fetchAndApplyPreferences();
 }
 
-export async function fetchAndApplyPreferences(): Promise<void> {
+let accountRead: { generation: number; done: Promise<void> } | null = null;
+
+/** Reads GET /users/me into the signed-in user. Never rejects. */
+export function fetchAndApplyPreferences(): Promise<void> {
+  const read = { generation: useAuthStore.getState().sessionGeneration, done: readAccount() };
+  accountRead = read;
+  return read.done.finally(() => {
+    if (accountRead === read) accountRead = null;
+  });
+}
+
+/**
+ * Whether this person's preferences were read from the account. The sign-in
+ * answer carries none, so `undefined` means "not read yet"; an account that
+ * has none says so with `null`, kept as an empty record.
+ */
+export function preferencesRead(user: User | null | undefined): boolean {
+  return user != null && user.preferences !== undefined;
+}
+
+/** Reads the preferences unless they were, joining a read that runs already. False: they are still not known. */
+export async function ensurePreferencesRead(): Promise<boolean> {
+  const { user, sessionGeneration } = useAuthStore.getState();
+  if (!user) return false;
+  if (!preferencesRead(user)) {
+    await (accountRead?.generation === sessionGeneration ? accountRead.done : fetchAndApplyPreferences());
+  }
+  const now = useAuthStore.getState().user;
+  return now?.id === user.id && preferencesRead(now);
+}
+
+async function readAccount(): Promise<void> {
   // Fence on the session: a same-document sign-out followed by another
   // account's sign-in must never receive the previous account's /users/me
   // (permissions, platform-admin flag, preferences, locale).
@@ -2537,6 +2568,8 @@ export async function fetchAndApplyPreferences(): Promise<void> {
     if (data.preferences) {
       useAuthStore.getState().updateUser({ preferences: data.preferences });
       applyAppearancePreferences(data.preferences);
+    } else if (!useAuthStore.getState().user?.preferences) {
+      useAuthStore.getState().updateUser({ preferences: {} });
     }
     applyResolvedLocalePreferences(data.preferences?.locale, data.partnerDefaultLocale);
   } catch (err) {

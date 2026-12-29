@@ -357,6 +357,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function seedLegacyPreferences(userId: string | undefined, listId: string): void {
   if (!userId || !LEGACY_LIST_IDS.has(listId) || typeof window === 'undefined') return;
+  // The account may hold newer ones: not before it was read (`seedWhenRead`).
+  if (useAuthStore.getState().user?.preferences === undefined) return;
   const lists = (useAuthStore.getState().user?.preferences as { lists?: unknown } | undefined)?.lists;
   if (isRecord(lists) && lists[listId] !== undefined) return;
   const key = listPreferencesStorageKey(userId, listId);
@@ -452,11 +454,18 @@ export function DeviceListView(props: DeviceListViewProps) {
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     if (!legacyList) return undefined;
+    // An account read later: the store tells this before it renders the list with the answer.
+    const seedWhenRead = useAuthStore.subscribe((s, before) => {
+      if (s.user?.preferences !== undefined && before.user?.preferences === undefined) seedLegacyPreferences(s.user.id, listId);
+    });
     // An old link can also be followed while the list is open. In the capture
     // phase, so the keys are the new ones when the list's own listener reads them.
     const adopt = () => adoptLegacyDeviceHash({ prefix: hashPrefix });
     window.addEventListener('hashchange', adopt, true);
-    return () => window.removeEventListener('hashchange', adopt, true);
+    return () => {
+      seedWhenRead();
+      window.removeEventListener('hashchange', adopt, true);
+    };
   }, [legacyList, listId, hashPrefix]);
 
   // The class the list shows, read from the URL the list writes.

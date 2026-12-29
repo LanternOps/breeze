@@ -304,30 +304,50 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
   // also after something took them out of the address (a reset, a link opened on the page).
   const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
+  // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, prefs.owner, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
   // leaves it out, so this sends no request of its own; preferences are kept.
   useIsomorphicLayoutEffect(() => {
-    if (hashSortUsable) return;
+    if (hashSortUsable || prefs.owner === null) return;
     if (ownSort && keptSort && !keptSortUsable) standIn.current = ownSort;
     update({ sort: ownSort });
-  }, [hashSortUsable, ownSort?.key, ownSort?.dir, update]);
+  }, [hashSortUsable, prefs.owner, ownSort?.key, ownSort?.dir, update]);
   useIsomorphicLayoutEffect(() => {
     if (!keptSortUsable || standIn.current === null) return;
     const stoodIn = sameSort(hash.sort, standIn.current);
     standIn.current = null;
     if (stoodIn) update({ sort: keptSort });
   }, [keptSortUsable, update]);
+
+  // Another person signed in on this page: what the address says because it was
+  // the first one's setting gives way to theirs, and an order the first one chose
+  // is not saved for them. The render that brings them loads nothing.
+  const settings = useRef<{ owner: string; pageSize: ListPageSize; sort: ListSort | null } | null>(null);
+  const otherOwner = prefs.owner !== null && settings.current !== null && settings.current.owner !== prefs.owner;
+  useIsomorphicLayoutEffect(() => {
+    if (prefs.owner === null) return;
+    const before = settings.current;
+    settings.current = { owner: prefs.owner, pageSize: prefs.preferences.pageSize, sort: ownSort };
+    if (before === null || before.owner === prefs.owner) return;
+    sortToSave.current = undefined;
+    standIn.current = null;
+    update({
+      page: 1,
+      ...(hash.pageSize === before.pageSize ? { pageSize: prefs.preferences.pageSize } : {}),
+      ...(sameSort(hash.sort, before.sort) ? { sort: ownSort } : {}),
+    });
+  }, [prefs.owner, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
 
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
@@ -369,9 +389,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired && !held, refreshToken });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && prefs.ready && !otherOwner && !orgRequired && !held, refreshToken });
   // Rows loaded before the hold (and a static source's) are of another filter.
-  const data: ListData<Row, Q> = held ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
+  // Nor is a row drawn in columns that are not known to be this person's.
+  const data: ListData<Row, Q> = held || !prefs.ready ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
   const getRowIdRef = useRef(getRowId);
   getRowIdRef.current = getRowId;
