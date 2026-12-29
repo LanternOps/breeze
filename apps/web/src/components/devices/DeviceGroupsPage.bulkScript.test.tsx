@@ -741,6 +741,11 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
     useFeaturesStore.setState((s) => ({ features: { ...s.features, flows: enabled }, loaded, load: async () => {} }));
   const withoutScheduling = () => person({ permissions: RIGHTS.filter((right) => right.resource !== 'automations') });
 
+  const withoutReadingScripts = () =>
+    person({ permissions: RIGHTS.filter((right) => !(right.resource === 'scripts' && right.action === 'read')) });
+  const OTHER_SITES = '2 devices in these groups are at sites you have no access to. They are left out.';
+  const LIMIT = 'The limit of 500 counts for each organization when it runs.';
+
   type Owner = { orgId?: string | null; ownerScope?: 'partner' | 'organization' };
   const ofOrg = (orgId: string): Owner => ({ orgId, ownerScope: 'organization' });
   const partnerWide: Owner = { orgId: null, ownerScope: 'partner' };
@@ -915,12 +920,32 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
     expect(screen.queryByTestId('script-picker-schedule-script-1')).not.toBeInTheDocument();
   });
 
-  it('a click on the script still asks and runs as before', async () => {
+  const stayFirst = async () => {
+    vi.mocked(navigateTo).mockResolvedValueOnce('stayed');
+    fireEvent.click(await scheduleButton());
+    await waitFor(() => expect(entries()).toEqual([]));
+    await waitFor(() => expect(screen.getByTestId('script-picker-row-script-1')).toBeEnabled());
+    vi.mocked(navigateTo).mockClear();
+  };
+  it.each<[string, () => void, (() => Promise<void>)?]>([
+    ['beside Schedule…', () => {}],
+    ['without flows', () => flows(false)],
+    ['without the right to schedule', withoutScheduling],
+    ['after a press on Schedule… that did not leave the page', () => {}, stayFirst],
+  ])('a click on the script asks, and the confirmed run sends the same one request: %s', async (_when, arrange, first) => {
+    arrange();
     const lists = override;
     override = (url, init) => admitAll(url, init) ?? lists(url, init);
-    await chooseScript();
+    await pressRunScript();
+    await first?.();
+    fireEvent.click(await screen.findByTestId('script-picker-row-script-1'));
+    await screen.findByTestId('group-script-confirm');
+    expect(executeCalls()).toHaveLength(0);
     confirm();
-    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(executeCalls()).toHaveLength(1);
+    expect(executeCalls()[0].url).toBe('/scripts/script-1/execute');
+    expect(executeCalls()[0].init?.method).toBe('POST');
     expect(bodyOf(executeCalls()[0])).toEqual({
       target: { type: 'groups', groupIds: ['group-1', 'group-2'] }, confirmedCount: 3, previewDigest: DIGEST, runAs: 'user',
     });
@@ -983,7 +1008,40 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
     }
   });
 
+  it('an identity the person may no longer choose is not stored: the dialog says so', async () => {
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton('script-2'));
+    await screen.findByDisplayValue('lab');
+    fireEvent.change(screen.getByTestId('script-param-run-as'), { target: { value: 'user' } });
+    act(() => person({ permissions: RIGHTS.filter((right) => !(right.resource === 'scripts' && right.action === 'write')) }));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(await screen.findByText("You can no longer choose the identity. Take the script's own.")).toBeInTheDocument();
+    nothingHappened();
+  });
+
+  it.each([
+    ['up to the limit', 3, OTHER_SITES],
+    ['above it, with the line about the limit', 1200, `${LIMIT} ${OTHER_SITES}`],
+  ])('says in both steps that devices at other sites are left out: %s', async (_what, count, text) => {
+    present = previewOf({ count, outsideSites: 2 });
+    await pressRunScript('Servers');
+    const button = await scheduleButton('script-2');
+    expect(within(screen.getByTestId('script-picker-notices')).getByText(text)).toBeVisible();
+    fireEvent.click(button);
+    await screen.findByDisplayValue('lab');
+    expect(within(screen.getByTestId('script-picker-notices')).getByText(text)).toBeVisible();
+  });
+
   describe('more devices than one run takes', () => {
+    it('the right to read scripts counts as it is when the number arrives', async () => {
+      const release = hold(/group-target\/preview$/);
+      await pressRunScript();
+      act(() => withoutReadingScripts());
+      await release();
+      expect(errorToasts()).toHaveLength(1);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     beforeEach(() => { present = tooMany(); });
 
     it('1,200 devices: the picker opens, running is disabled with the number, Schedule… says that the limit counts per organization', async () => {
@@ -1021,6 +1079,7 @@ describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
       ['without flows', () => flows(false)],
       ['while it is not known whether flows are on', () => flows(true, false)],
       ['without the right to schedule', withoutScheduling],
+      ['without the right to read scripts', withoutReadingScripts],
       ['for a group whose organization is not known', () => owners({}, ofOrg('org-1'))],
       ['for groups of two owners', () => owners(partnerWide, ofOrg('org-1'))],
       ['for a partner-wide group without that right', () => { person({ canManagePartnerWide: false }); owners(partnerWide); }],

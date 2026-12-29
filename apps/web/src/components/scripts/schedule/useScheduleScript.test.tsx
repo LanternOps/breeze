@@ -156,6 +156,17 @@ describe('useScheduleScript: the hand-off', () => {
     expect(stored().from).toBe('/devices#q=x&page=2');
   });
 
+  it('an identity that the person may no longer choose: says so, stores nothing; the own one goes on', async () => {
+    const { result } = renderHook(() => useScheduleScript());
+    act(() => person({ permissions: [READ, WRITE] }));
+    await act(async () => expect(await result.current.schedule(request({ runAs: 'user' }), open)).toBe(false));
+    expect(result.current.message).toBe("You can no longer choose the identity. Take the script's own.");
+    expect(slots()).toEqual([]);
+    expect(navigateMock).not.toHaveBeenCalled();
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(true));
+    expect(stored()).not.toHaveProperty('runAs');
+  });
+
   it('counts several devices in the name', async () => {
     const { result } = renderHook(() => useScheduleScript());
     const devices = ['d1', 'd2'].map((id) => ({ id, name: id, orgId: 'org-b' }));
@@ -263,12 +274,12 @@ describe('useScheduleScript: an organization that no page showed', () => {
   });
 
   /** A press whose read waits until `arrive`. */
-  const waiting = async (opts: ScheduleOptions = open) => {
+  const waiting = async (opts: ScheduleOptions = open, change: Partial<ScheduleRequest> = {}) => {
     let arrive!: (response: Response) => void;
     fetchMock.mockImplementation(serve).mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
     const hook = renderHook(() => useScheduleScript());
     let left!: Promise<boolean>;
-    act(() => { left = hook.result.current.schedule(request({ target: unknownDevice }), opts); });
+    act(() => { left = hook.result.current.schedule(request({ target: unknownDevice, ...change }), opts); });
     await waitFor(() => expect(hook.result.current.busy).toBe(true));
     return { ...hook, finish: async () => { arrive(answer({ orgId: 'org-c' })); await act(async () => { await left; }); return left; } };
   };
@@ -325,6 +336,14 @@ describe('useScheduleScript: an organization that no page showed', () => {
     const { finish } = await waiting();
     act(() => useOrgStore.setState({ currentOrgId: 'org-z' }));
     expect(await finish()).toBe(false);
+    expect(slots()).toEqual([]);
+  });
+
+  it('opens nothing when the person may no longer choose the identity by then', async () => {
+    const { result, finish } = await waiting(open, { runAs: 'user' });
+    act(() => person({ permissions: [READ, WRITE] }));
+    expect(await finish()).toBe(false);
+    expect(result.current.message).toBe("You can no longer choose the identity. Take the script's own.");
     expect(slots()).toEqual([]);
   });
 

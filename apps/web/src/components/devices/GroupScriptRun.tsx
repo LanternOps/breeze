@@ -112,8 +112,8 @@ export function useGroupScriptRun({
   const token = useRef(0);
   const scheduling = useScheduleScript();
   // For the time after a read, and for a press in a dialog that may be gone by then.
-  const latest = useRef({ run, scheduling });
-  latest.current = { run, scheduling };
+  const latest = useRef({ run, scheduling, can });
+  latest.current = { run, scheduling, can };
 
   const close = useCallback(() => {
     token.current += 1;
@@ -182,10 +182,11 @@ export function useGroupScriptRun({
       setError(undefined);
       setRefused(false);
       const { available, blockFor } = latest.current.scheduling;
-      // No picker in which nothing can be done: `blockFor` leaves an owner that is not known to the press.
+      // No picker in which nothing can be done: it reads the scripts, and
+      // `blockFor` leaves an owner that is not known to the press.
       const target = scheduleTarget(groups);
       const onlySchedule = preview.count > preview.maxTargets
-        && available && ownerOf(target) !== "unknown" && blockFor(ANY_SCRIPT, target) === null;
+        && available && latest.current.can("scripts", "read") && ownerOf(target) !== "unknown" && blockFor(ANY_SCRIPT, target) === null;
       if (canRunPreview(preview) || onlySchedule) {
         setRun({ stage: "pick", groups, scopeKey, preview });
         return;
@@ -345,6 +346,12 @@ export function useGroupScriptRun({
     if (left && isCurrent()) close();
   };
 
+  // Said in the script dialog as well: Schedule… leaves before the question.
+  const note = run && [
+    ...(runnable ? [] : [t("scriptSchedule:limitPerOrganization")]),
+    ...(run.preview.outsideSites > 0 ? [t("deviceGroupsPage.scriptRun.outsideSites", { count: run.preview.outsideSites })] : []),
+  ].join(" ");
+
   const dialogs = run && (
     <>
       <ScriptPickerModal
@@ -366,7 +373,7 @@ export function useGroupScriptRun({
                 onSchedule: (script, runAs, parameters) => void schedule(run, script, runAs, parameters),
                 busy: scheduling.busy,
                 message: scheduling.message,
-                note: runnable ? undefined : t("scriptSchedule:limitPerOrganization"),
+                note: note || undefined,
               }
             : undefined
         }

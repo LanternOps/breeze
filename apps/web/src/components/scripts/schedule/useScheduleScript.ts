@@ -33,6 +33,7 @@ export interface ScheduleOptions {
 export interface UseScheduleScript {
   /** False: draw no button. Flows are off, or that or the permissions are not known yet. */
   available: boolean;
+  /** Why the button is off. The identity of the dialog is judged on the press, and said in `message`. */
   blockFor(script: ScheduleScript, target: ScheduleTarget): ScheduleBlock | null;
   /** Stores the choice and opens the flow editor. False when the page was not left. */
   schedule(request: ScheduleRequest, opts: ScheduleOptions): Promise<boolean>;
@@ -78,8 +79,8 @@ export function useScheduleScript(): UseScheduleScript {
   const press = useRef<{ isCurrent: () => boolean } | null>(null);
   useEffect(() => () => { press.current = null; }, []);
 
-  const blockFor = (script: ScheduleScript, target: ScheduleTarget) =>
-    scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity });
+  const blockFor = (script: ScheduleScript, target: ScheduleTarget, runAs?: ScheduleRequest['runAs']) =>
+    scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity }, runAs);
   // For the time after the read: the person and their rights can be others by then.
   const latest = useRef({ available, blockFor, userId });
   latest.current = { available, blockFor, userId };
@@ -108,12 +109,12 @@ export function useScheduleScript(): UseScheduleScript {
   };
 
   const handOff = async (asked: ScheduleRequest, opts: ScheduleOptions, mine: { isCurrent: () => boolean }): Promise<boolean> => {
-    const before = blockFor(asked.script, asked.target);
+    const before = blockFor(asked.script, asked.target, asked.runAs);
     if (before) return stay(t(/* i18n-dynamic */ `block.${before}`));
 
     const request = await withOwner(asked, mine);
     if (!request) return false;
-    const block = latest.current.blockFor(request.script, request.target);
+    const block = latest.current.blockFor(request.script, request.target, request.runAs);
     if (block) return stay(t(/* i18n-dynamic */ `block.${block}`));
     const owner = ownerOf(request.target);
     // Never the organization of the header in its place.
