@@ -463,6 +463,7 @@
     },
     "run": {
       "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "noDevices": "„{{name}}“ lief auf keinem Gerät: Das Ziel enthält derzeit keines.",
       "starting": "Wird gestartet…",
       "view": "Lauf anzeigen",
       "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",

@@ -463,6 +463,7 @@
     },
     "run": {
       "started": "Run of “{{name}}” started.",
+      "noDevices": "“{{name}}” ran on no device: its target has none right now.",
       "starting": "Starting…",
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",

@@ -463,6 +463,7 @@
     },
     "run": {
       "started": "L’exécution de « {{name}} » a démarré.",
+      "noDevices": "« {{name}} » ne s’est exécutée sur aucun appareil : sa cible n’en contient aucun pour le moment.",
       "starting": "Démarrage…",
       "view": "Voir l’exécution",
       "noAnswer": "Aucune réponse n’a été reçue pour l’exécution de « {{name}} ». Elle a peut-être démarré : consultez son historique d’exécution avant de la relancer.",

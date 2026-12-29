@@ -463,6 +463,7 @@
     },
     "run": {
       "started": "Se inició la ejecución de “{{name}}”.",
+      "noDevices": "“{{name}}” no se ejecutó en ningún dispositivo: su destino no tiene ninguno en este momento.",
       "starting": "Iniciando…",
       "view": "Ver ejecución",
       "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",

@@ -463,6 +463,7 @@
     },
     "run": {
       "started": "“{{name}}” çalıştırması başlatıldı.",
+      "noDevices": "“{{name}}” hiçbir cihazda çalışmadı: hedefinde şu anda cihaz yok.",
       "starting": "Başlatılıyor…",
       "view": "Çalıştırmayı görüntüle",
       "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
