@@ -2,6 +2,37 @@
 
 PR: #15803, https://github.com/LanternOps/breeze/pull/15803 (ready, base `main`, after #15767, #15735, #15793)
 
+## Round 2
+
+Head: `c3e0aac82a`, one push. The four points, each with tests that were red first (12 in all):
+
+1. **No trial write.** `storableSelection` only measures the size now. `putFlowPrefill` tries the choice with the ticks once, without making room, and then the choice alone, which makes room as in wave 1. No other choice is deleted for ticks.
+2. **The ticks never stop the editor.** The same second try covers a long parameter, and ticks that are no JSON.
+3. **A waiting restore is over with its address.** Before a deferred restore `ObjectList` asks the new optional `stillStored()`. The Devices page reads the key, the person and the entry again there.
+4. **Changed ticks leave the entry.** New `dropListSelection` in `flowPrefill.ts`; the choice and the draft stay. A refresh of the list, which unticks, counts as a change.
+
+Beyond the four points, one addition in `flowPrefill.ts`: without the trial no room is reserved for the editor's draft any more. So when `updateFlowPrefill` is refused, it writes the draft without the ticks. Work typed in the editor is worth more than the ticks.
+
+Not changed: "all matching", and the rule for exclusions with another total. `useScheduleScript.ts` is not changed, so `wave-15673` (#15781) was not merged; `git merge-tree` with it shows no conflict.
+
+Checks of this round, in `apps/web` with `npx vitest run`:
+
+| Suites | Result |
+|---|---|
+| `src/components/shared/list src/components/devices/list src/lib/listReturn` | 52 files, 1294 passed |
+| `src/components/devices/DevicesPage src/components/flows` | 55 files, 1334 passed |
+| `src/lib/__tests__` | 54 files, 869 passed, 1 todo |
+| `src/lib/i18n src/lib/flowPrefill src/components/scripts/schedule useScriptRun useListDeviceActions DeviceDetailPage ApplicationDevicesDrawer PartnerDevices` | 64 files, 1089 passed |
+
+- `pnpm pre-pr`: 62 passed, 1 failed: the typecheck of `@breeze/api` ran out of memory again, without a type error. Left to CI; no API file changes in this wave.
+- Browser walk with mocked answers, 1360 px and 390 px: all steps of round 1, and schedule, Back, clear, Forward, link: none ticked, no key in the address. A nearly full store, the long parameter and the change of person are covered by tests only.
+- No reviewer subagent was run in this round.
+- `main` got three commits just before the push. They touch no file of this PR and merge without a conflict; they are not merged in, to keep it at one push.
+
+**Decision for the owner.** Ticks make no room, so in a tab whose store is nearly full of large selections the next **Schedule…** opens the editor, but Back shows no ticks. Entries go after a save, at sign-out and after 24 hours. Alternative: let ticks take the place of the ticks, not the choices, of older entries.
+
+The sections below are from round 1; where they differ, this one counts.
+
 ## Deviations from the plan
 
 - Two new helper files that the plan does not name: `apps/web/src/lib/listReturn.ts` (address and size rules) and `apps/web/src/components/devices/useTicksForReturn.ts` (the "already restored" note of the Devices page).
@@ -18,7 +49,7 @@ PR: #15803, https://github.com/LanternOps/breeze/pull/15803 (ready, base `main`,
 - Restore once, after the address was read and the first current rows are there: done.
 - `leaving` goes to `useScriptRun`, which is unchanged: done.
 - Entry of another person, too old, gone after a save, or too large: no ticks, `from` removed, no message: done.
-- The store refuses the selection: the editor opens without ticks to bring back: done.
+- The store refuses the selection: the editor opens, and the ticks are left out: done.
 - 500 ticked rows with facts: under half of the size limit of 2,000,000 characters, so they come back (tested).
 - The one change in the flow editor (`FlowEditorPage.tsx`): the link at the top carries the key, for the Devices list only: done.
 - Hash format of lists: unchanged.
