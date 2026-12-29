@@ -99,11 +99,12 @@ func normalizeOSType(os string) string {
 // normalizeOSVersionBuild derives a clean, separated OS version and build
 // string from gopsutil's host.Info fields.
 //
-// On Linux/macOS gopsutil already separates these cleanly: PlatformVersion is
-// the distro/OS version (e.g. "12.12", "15.7.7") and KernelVersion is the
-// build (e.g. "6.8.12-1-pve"). On Windows, however, gopsutil packs the full
-// build into BOTH PlatformVersion and KernelVersion (e.g.
-// "10.0.26200.8457 Build 26200.8457"), so the naive
+// On Linux gopsutil already separates these cleanly: PlatformVersion is the
+// distro version (e.g. "12.12") and KernelVersion is the build (e.g.
+// "6.8.12-1-pve"). On macOS KernelVersion is the Darwin version, so the
+// build is left empty here and read from sw_vers by enrichOSInfo. On
+// Windows, however, gopsutil packs the full build into BOTH PlatformVersion
+// and KernelVersion (e.g. "10.0.26200.8457 Build 26200.8457"), so the naive
 // "Platform + ' ' + PlatformVersion" duplicated the build into the version
 // column and left both fields verbose (issue #1302). Platform on Windows is
 // already the clean product name including the correct major release
@@ -131,6 +132,10 @@ func normalizeOSVersionBuild(osType, platform, platformVersion, kernelVersion st
 
 	// Non-Windows: preserve gopsutil's already-clean separation.
 	osVersion = strings.TrimSpace(platform + " " + platformVersion)
+	if osType == "macos" {
+		// The kernel version is not the macOS build; enrichOSInfo reads that.
+		return osVersion, ""
+	}
 	return osVersion, kernelVersion
 }
 

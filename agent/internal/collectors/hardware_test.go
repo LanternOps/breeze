@@ -78,13 +78,13 @@ func TestNormalizeOSVersionBuild(t *testing.T) {
 			wantBuild:       "6.17.13-2-pve",
 		},
 		{
-			name:            "macos keeps clean version + kernel build untouched",
+			name:            "macos never reports the kernel version as the build",
 			osType:          "macos",
 			platform:        "darwin",
 			platformVersion: "15.7.7",
 			kernelVersion:   "24.6.0",
 			wantVersion:     "darwin 15.7.7",
-			wantBuild:       "24.6.0",
+			wantBuild:       "",
 		},
 		{
 			name:            "non-windows with empty platformVersion does not leave trailing space",
