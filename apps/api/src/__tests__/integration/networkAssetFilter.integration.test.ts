@@ -6,8 +6,11 @@
 import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { FilterCondition, FilterConditionGroup, FilterOperator, FilterValue } from '@breeze/shared';
+import { networkAssetListQuerySchema, type FilterCondition, type FilterConditionGroup, type FilterOperator, type FilterValue } from '@breeze/shared';
+import { withSystemDbAccessContext } from '../../db';
 import { discoveredAssets, discoveryJobs, discoveryProfiles, networkMonitors, partnerUsers, snmpDevices } from '../../db/schema';
+import { runNetworkAssetList } from '../../services/networkAssetList/run';
+import type { NetworkAssetScope } from '../../services/networkAssetScope';
 import { clearPermissionCache } from '../../services/permissions';
 import { createDevice, createSite, type IntegrationTestClient } from './db-utils';
 import {
@@ -289,6 +292,8 @@ describe('GET /network/assets: filter', () => {
       await seed(orgId, f.a2.id, 'other in', { ipAddress: '10.71.0.6', lastJobId: other.job });
       expect(await found(client, { orgId, ...asked(outside, is('manufacturer', 'isEmpty')) })).toEqual([]);
       expect(await inLab(outside)).toEqual(['lab in the other']);
+      // The site of the request narrows the ranges; a condition on the site narrows the assets only.
+      expect(await found(client, { orgId, ...asked(outside, is('site', 'equals', siteId)) })).toEqual([]);
     });
   });
 
@@ -312,6 +317,41 @@ describe('GET /network/assets: filter', () => {
       .where(eq(partnerUsers.userId, client.env.user.id));
     await clearPermissionCache(client.env.user.id);
     expect(await found(client, asked(is('organization', 'in', [f.a.id, f.b.id])))).toEqual(['A1-1', 'A1-2', 'A2-1', 'A2-2']);
+  });
+});
+
+describe('GET /network/assets: filter, an organization user', () => {
+  it('R1: names another organization, its site and its profile, and finds nothing', async () => {
+    const f = await callersFixture({ scope: 'organization' });
+    const theirs = await scan(f.b.id, f.b1.id, ['10.0.0.0/8']);
+    await seed(f.b.id, f.b1.id, 'B', { lastJobId: theirs.job });
+    for (const condition of [is('organization', 'equals', f.b.id), is('site', 'equals', f.b1.id), is('profile', 'equals', theirs.id)]) {
+      expect(await found(f.client, asked(condition))).toEqual([]);
+    }
+    expect(await found(f.client, asked(is('organization', 'in', [f.a.id, f.b.id])))).toEqual(['A1-1', 'A1-2', 'A2-1', 'A2-2']);
+  });
+
+  it('the statements carry the scope themselves, in rows, total and ranges', async () => {
+    const f = await callersFixture({ scope: 'organization' });
+    const mine = await scan(f.a.id, f.a1.id, ['10.70.0.0/24']);
+    const other = await scan(f.a.id, f.a2.id, ['10.71.0.0/24']);
+    const theirs = await scan(f.b.id, f.b1.id, ['10.70.0.0/24']);
+    await seed(f.a.id, f.a1.id, 'mine in', { ipAddress: '10.70.0.5', lastJobId: mine.job });
+    await seed(f.a.id, f.a1.id, 'mine out', { ipAddress: '10.71.0.5' });
+    await seed(f.a.id, f.a2.id, 'other site', { ipAddress: '10.71.0.6', lastJobId: other.job });
+    await seed(f.b.id, f.b1.id, 'other organization', { ipAddress: '10.72.0.5', lastJobId: theirs.job });
+    const scope = {
+      orgCondition: (column: Parameters<typeof eq>[0]) => eq(column, f.a.id), orgId: f.a.id, siteId: null, allowedSiteIds: [f.a1.id],
+    } as NetworkAssetScope;
+    const list = async (...conditions: FilterConditionGroup['conditions']) => {
+      const { data, total } = await withSystemDbAccessContext(() => runNetworkAssetList({
+        scope, query: networkAssetListQuerySchema.parse({ sortBy: 'name', sortDir: 'asc', ...asked(...conditions) }),
+      }));
+      expect(total).toBe(data.length);
+      return data.map((row) => row.name);
+    };
+    expect(await list(is('organization', 'in', [f.a.id, f.b.id]))).toEqual(['A1-1', 'A1-2', 'mine in', 'mine out']);
+    expect(await list(is('network', 'equals', 'outside'), is('manufacturer', 'isEmpty'))).toEqual(['mine out']);
   });
 });
 

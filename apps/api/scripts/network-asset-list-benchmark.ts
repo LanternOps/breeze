@@ -12,13 +12,15 @@
  *
  * NETWORK_ASSET_BENCHMARK_CONFIRM=1 DATABASE_URL=… DATABASE_URL_APP=… pnpm --filter @breeze/api network-asset-list:benchmark
  * The database is migrated first (`pnpm db:migrate`).
- * Options: --keep-data (the next run measures it again and writes nothing), --cleanup (removes only what this script marked).
+ * Options: --keep-data (the next run measures it again and writes nothing), --cleanup (removes only what this script marked;
+ * to throw the database away is quicker).
  *
  * It prints two tables: one with times, for the person who runs it, and one without, for a pull request.
  */
 import { randomUUID } from 'node:crypto';
 import { inArray, sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import postgres from 'postgres';
 import { networkAssetListQuerySchema, SNMP_ATTENTION_STATES, type FilterCondition } from '@breeze/shared';
 import { closeDb, db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../src/db';
 import { startPolicyPredicatePass } from '../src/db/policyPredicatePass';
@@ -46,6 +48,8 @@ const PAGE = 50;
 /** Assets written or removed in one transaction. The triggers of `discovered_assets` update one row for each site every time, so a long one gets slower with each asset. */
 const BATCH = 1_000;
 const WRITERS = 4;
+/** The changes the triggers queue for the network map. Nobody takes them here, and each asset looks for its own among those of its site. */
+const emptyQueue = (orgId: string): Promise<unknown> => query(sql`DELETE FROM topology_change_outbox WHERE org_id = ${orgId}`);
 
 type Fleet = { partnerId: string; orgIds: string[]; largeOrgId: string; largeOrgSiteId: string; largeOrgProfileId: string };
 type Caller = { name: AssetBenchmarkCaller; scope: NetworkAssetScope; context: DbAccessContext };
@@ -103,6 +107,7 @@ async function seedOrganization(orgId: string, assets: number): Promise<void> {
              CASE WHEN n % 6 = 0 THEN ARRAY['core'] ELSE '{}' END, '[{"port": 443, "service": "https"}]'::jsonb,
              now() - interval '1 year', CASE WHEN n % 25 <> 0 THEN now() - (n * 7919 % 2592000) * interval '1 second' END, place.job_id
         FROM generate_series(${from}::int, ${Math.min(from + BATCH - 1, assets)}::int) n JOIN place ON place.s = 1 + n % ${SITES_PER_ORG}::int`);
+    await emptyQueue(orgId);
   }
   await withSystemDbAccessContext(async () => {
     await db.execute(sql`
@@ -133,8 +138,21 @@ async function seed(partnerId: string): Promise<void> {
   if (orgs.length !== counts.length) throw new Error(`expected ${counts.length} organizations, got ${orgs.length}`);
   // The large one is the first, so it does not end alone.
   await each([...orgs.entries()], ([ordinal, { id }]) => seedOrganization(id, counts[ordinal]!));
-  for (const table of ['organizations', 'sites', 'discovery_profiles', 'discovery_jobs', 'discovered_assets', 'snmp_devices', 'network_monitors']) {
-    await query(sql`ANALYZE ${sql.raw(table)}`);
+  await analyze();
+  await query(sql`UPDATE partners SET settings = settings || '{"complete": true}' WHERE id = ${partnerId}`);
+}
+
+/** Only the owner of a table can analyze it; for the request role the server warns and skips it. */
+async function analyze(): Promise<void> {
+  const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+  try {
+    for (const table of ['organizations', 'sites', 'discovery_profiles', 'discovery_jobs', 'discovered_assets', 'snmp_devices', 'network_monitors']) {
+      await owner`ANALYZE ${owner(table)}`;
+      const [statistics] = await owner`SELECT 1 FROM pg_stats WHERE schemaname = 'public' AND tablename = ${table} LIMIT 1`;
+      if (!statistics) throw new Error(`${table} has no planner statistics`);
+    }
+  } finally {
+    await owner.end();
   }
 }
 
@@ -142,11 +160,13 @@ async function seed(partnerId: string): Promise<void> {
 async function fleetOf(partnerId: string): Promise<Fleet> {
   const orgs = await query<{ id: string }>(sql`
     SELECT id FROM organizations WHERE partner_id = ${partnerId} ORDER BY (settings->>'ordinal')::int`);
-  const written = first(await query<{ count: string }>(sql`
-    SELECT count(*) AS count FROM discovered_assets a JOIN organizations o ON o.id = a.org_id WHERE o.partner_id = ${partnerId}`), 'the count');
+  const written = first(await query<{ count: string; complete: boolean }>(sql`
+    SELECT (SELECT count(*) FROM discovered_assets a JOIN organizations o ON o.id = a.org_id WHERE o.partner_id = p.id) AS count,
+           p.settings ? 'complete' AS complete
+      FROM partners p WHERE p.id = ${partnerId}`), 'the count');
   console.log(`[${TAG}] ${written.count} assets in ${orgs.length} organizations`);
-  if (Number(written.count) !== assetFixtureDistribution().reduce((a, b) => a + b, 0)) {
-    throw new Error('the data of an earlier run is not complete; use --cleanup first');
+  if (!written.complete || Number(written.count) !== assetFixtureDistribution().reduce((a, b) => a + b, 0)) {
+    throw new Error('the data is not complete: remove it with --cleanup and run again');
   }
   const largeOrgId = first(orgs, 'the large organization').id;
   const profile = first(await query<{ id: string; site_id: string }>(sql`
@@ -251,15 +271,23 @@ async function ranTooLong(work: () => Promise<unknown>): Promise<boolean> {
 }
 
 async function measure(name: AssetBenchmarkCase, caller: Caller, work: () => Promise<unknown>): Promise<AssetBenchmarkResult> {
+  // A run that ran too long has not come to its last statements, so the run with the most of them counts. A case that is
+  // met has a run that ended.
+  let statements: Statement[] = [];
+  const run = async (): Promise<boolean> => {
+    let refused = false;
+    const heard = await statementsOf(async () => { refused = await ranTooLong(work); });
+    if (heard.length > statements.length) statements = heard;
+    return refused;
+  };
   // The first runs fill the caches, also when they run too long.
-  const statements = await statementsOf(() => ranTooLong(work));
   let tooLong = 0;
-  for (let i = 1; i < WARMUPS; i++) if (await ranTooLong(work)) tooLong = 1;
+  for (let i = 0; i < WARMUPS; i++) tooLong = (await run()) ? 1 : 0;
   const times: number[] = [];
   // One of 20 is beyond the p95, two are not: then the case has missed. A last warm-up that ran too long is one of them.
   while (times.length < RUNS && tooLong < 2) {
     const started = performance.now();
-    if (await ranTooLong(work)) {
+    if (await run()) {
       tooLong++;
       times.push(DEVICE_LIST_REQUEST_DEADLINE_MS);
     } else {
@@ -306,9 +334,11 @@ async function cleanup(partnerId?: string): Promise<void> {
   await each(orgs, async ({ id }) => {
     await query(sql`DELETE FROM network_monitors WHERE org_id = ${id}`);
     await query(sql`DELETE FROM snmp_devices WHERE org_id = ${id}`);
-    const removeSome = () => query(sql`
-      DELETE FROM discovered_assets WHERE id IN (SELECT id FROM discovered_assets WHERE org_id = ${id} LIMIT ${BATCH}) RETURNING id`);
-    while ((await removeSome()).length > 0);
+    for (let removed = BATCH; removed === BATCH;) {
+      removed = (await query(sql`
+        DELETE FROM discovered_assets WHERE id IN (SELECT id FROM discovered_assets WHERE org_id = ${id} LIMIT ${BATCH}) RETURNING id`)).length;
+      await emptyQueue(id);
+    }
   });
   // The cascade opens its own contexts: never wrap it in one.
   for (const { id } of partners) await cascadeDeletePartner(id, '00000000-0000-0000-0000-000000000000');
