@@ -173,6 +173,9 @@
     "empty": "Ainda não há tarefas de IA.",
     "emptyHint": "As tarefas que você inicia pela Biblioteca, por um chamado, um contato ou um alerta aparecem aqui.",
     "allStates": "Todos os estados",
+    "waitingAny": "Aguardando ou não",
+    "waitingPerson": "Aguardando uma pessoa",
+    "search": "Pesquisar tarefas por objetivo ou alvo",
     "loadMore": "Carregar mais",
     "loadMoreFailed": "Falha ao carregar mais tarefas.",
     "refreshFailed": "Não foi possível atualizar as tarefas. A lista as mostra como estavam em {{time}}."
