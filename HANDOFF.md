@@ -133,7 +133,8 @@ twice: 4 reads where 3 are right.
 
 ## Refused calls
 
-None.
+None. But the platform added its footer to the comment `@strix-security review`, so the command is its first line and
+not its whole body. If no Strix review starts, a person has to post the command again.
 
 ## Release note
 
