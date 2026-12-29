@@ -39,7 +39,16 @@ No name, type or text of the contract changed.
 
 - #15728: already contained in this branch. No conflict.
 - #15798 (`fix/filter-number-starts-empty`): `git merge-tree` finds no conflict.
-- `fix/list-settings-first-load`: not pushed, so not checked.
+- `fix/list-settings-first-load` (at `4363edc143`): **one conflict**, in `components/shared/list/ObjectList.tsx`, on the two lines of `useListData` and `data`. It comes from the shared list part (`filterReady`), not from this part's own commits. Take both sides:
+
+  ```ts
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && filterReady && !givesWay && !orgRequired && !held, refreshToken });
+  // Rows loaded before the hold (and a static source's) are of another filter.
+  // Nor is a row drawn before it is known in which columns.
+  const data: ListData<Row, Q> = held || !settingsReady || !filterReady ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
+  ```
+
+  `reportsRows` further down merges without a conflict but waits only for `hashReady && filterReady`. Use `settingsReady && filterReady` there too, so that Printers does not get rows for its export before the list has its settings. This solution is read from the code, not run. After it, run `src/components/shared/list`, `src/components/networkAssets` and `src/components/monitoring/printers`.
 
 ## Review
 
