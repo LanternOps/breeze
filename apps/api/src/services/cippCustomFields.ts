@@ -20,7 +20,7 @@ export async function ensureCippCustomFields(orgId: string): Promise<void> {
     await db.execute(sql`INSERT INTO custom_field_definitions
         (org_id, scope, field_key, name, type, created_at, updated_at)
       VALUES (${orgId}, 'contact', ${field.key}, ${field.label}, ${field.type}, now(), now())
-      ON CONFLICT (org_id, field_key) DO NOTHING`);
+      ON CONFLICT (org_id, field_key) WHERE org_id IS NOT NULL DO NOTHING`);
   }
 }
 
@@ -61,7 +61,7 @@ export async function ensureCippOrgCustomFields(orgId: string): Promise<void> {
     await db.execute(sql`INSERT INTO custom_field_definitions
         (org_id, scope, field_key, name, type, created_at, updated_at)
       VALUES (${orgId}, 'org', ${field.key}, ${field.label}, ${field.type}, now(), now())
-      ON CONFLICT (org_id, field_key) DO NOTHING`);
+      ON CONFLICT (org_id, field_key) WHERE org_id IS NOT NULL DO NOTHING`);
   }
 }
 
