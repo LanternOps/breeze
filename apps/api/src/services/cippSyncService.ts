@@ -38,7 +38,7 @@ async function loadIntegration(integrationId: string) {
   );
   const row = rowsOf(rows)[0];
   if (!row) throw new Error(`CIPP integration not found: ${integrationId}`);
-  return row as unknown as CippConnection & { id: string; partner_id: string; user_import_filter: unknown };
+  return row as unknown as CippConnection & { id: string; partner_id: string; user_import_filter: unknown; import_contacts: boolean };
 }
 
 async function loadMappings(integrationId: string, partnerId: string) {

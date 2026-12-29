@@ -29,8 +29,6 @@ export const cippIntegrations = pgTable(
     apiScope: varchar('api_scope', { length: 500 }),
     syncIntervalMinutes: integer('sync_interval_minutes').notNull().default(60),
     importContacts: boolean('import_contacts').notNull().default(false),
-    importContacts: boolean('import_contacts').notNull().default(false),
-    importContacts: boolean('import_contacts').notNull().default(false),
     // User-import filter: preset name ('all-users-guests', 'all-users-no-guests',
     // 'active-enabled-licensed', 'enabled', 'licensed') or
     // { mode: 'custom', includeGuests, enabledOnly, licensedOnly, privilegedOnly, licensedOrPrivileged }
