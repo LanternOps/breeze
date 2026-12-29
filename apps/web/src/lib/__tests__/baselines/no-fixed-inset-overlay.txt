@@ -30,9 +30,6 @@ components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/settings/ApproverDevicesSection.tsx
-components/settings/CatalogDistributorDrawer.tsx
-components/settings/InstallerDownloadDialog.tsx
-components/settings/Pax8CatalogDrawer.tsx
 components/settings/SsoProvidersPage.tsx
 components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
