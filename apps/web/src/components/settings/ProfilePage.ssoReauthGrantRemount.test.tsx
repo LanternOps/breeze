@@ -179,6 +179,14 @@ describe('ProfilePage — SSO re-auth grant survives a remount (#8862)', () => {
     expect(JSON.parse(String(callTo('/auth/passkeys/register/verify')[0][1]?.body)).ssoReauthGrantId).toBe(GRANT);
   });
 
+  it('leaves a grant of the MFA enrollment page alone', async () => {
+    stashSsoReauthGrant(GRANT, 'mfa_enrollment', 'user-1');
+    routeFetch();
+    await mountPage();
+    expect(callTo('/auth/mfa/setup')).toHaveLength(0);
+    expect(screen.queryByTestId('passkey-add')).toBeNull();
+  });
+
   it('clears the stash once register/verify spends the grant, so a later mount cannot reuse it', async () => {
     landFromIdp('passkey');
     routeFetch();

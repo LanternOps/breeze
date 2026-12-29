@@ -403,6 +403,18 @@ describe('revocation lease against live Postgres', () => {
       expect(result.status).toBe('renewed');
     });
 
+    it('flag unset (default on): a factorless Partner Admin inside the open enrolment grace window keeps renewing', async () => {
+      delete process.env.MFA_FORCE_FOR_PARTNER_ADMIN;
+      const f = await buildPartnerAdminFixture();
+
+      const first = await renewRevocationLease(f.session.id);
+      const second = await renewRevocationLease(f.session.id);
+
+      expect(first.status).toBe('renewed');
+      expect(second.status).toBe('renewed');
+      expect(teardownDisconnectedSessions).not.toHaveBeenCalled();
+    });
+
     it('revokes a factorless Partner Admin when PARTNER settings require MFA', async () => {
       process.env.MFA_FORCE_FOR_PARTNER_ADMIN = 'false';
       const f = await buildPartnerAdminFixture();

@@ -27,13 +27,14 @@ const DEV_ENV: Record<string, string> = {
   // #5266 — the seeded system Partner Admin role stores `force_mfa = true`
   // (#4491), and this stack's only login is the bootstrap `admin@breeze.local`,
   // which holds that role. If enforcement is left to the API's shipping default
-  // that admin is minted `mfa: false`, gets `428 mfa_enrollment_required` on its
-  // first protected request, and Playwright's globalSetup lands on
+  // then, once that admin's enrolment grace window ends, it is minted
+  // `mfa: false`, gets `428 mfa_enrollment_required` on its first protected
+  // request, and Playwright's globalSetup lands on
   // /auth/mfa/setup instead of the dashboard — every spec then dies before it
   // runs. Pin the relief valve OFF here so the dev stack is deterministic
-  // regardless of the shipping default (off this release, back ON once #5306's
-  // grace-window feature lands) and regardless of what the developer's root
-  // .env says — .env.stack is passed LAST, so it wins. This mirrors what the
+  // regardless of the shipping default (ON: enforced after #5306's enrolment
+  // grace window) and regardless of what the developer's root .env says —
+  // .env.stack is passed LAST, so it wins. This mirrors what the
   // portal-dev-e2e CI job already writes into its own .env. It suppresses only
   // the role-force component; settings-driven `security.requireMfa` still
   // applies, so MFA-policy specs are unaffected.

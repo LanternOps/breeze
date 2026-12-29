@@ -2983,8 +2983,10 @@ describe('sso routes', () => {
 
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/login?error=session_expired');
-      // The atomic claim was attempted (and lost the race).
-      expect(db.delete).toHaveBeenCalledTimes(1);
+      // The atomic claim was attempted (and lost the race); the second delete
+      // only asks whether the state belonged to a re-authentication, and that
+      // one found no row either.
+      expect(db.delete).toHaveBeenCalledTimes(2);
       // No tokens were minted for the replay.
       expect(exchangeCodeForTokens).not.toHaveBeenCalled();
     });

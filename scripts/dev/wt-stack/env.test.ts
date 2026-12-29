@@ -42,8 +42,9 @@ describe('writeEnvStack', () => {
   // #5266 — the seeded system Partner Admin role stores force_mfa=true, so a
   // stack that lets the API's own default decide bounces the seeded
   // admin@breeze.local login to /auth/mfa/setup and every Playwright spec dies
-  // in globalSetup. The stack pins the relief valve OFF so the dev stack does
-  // not follow the shipping default (which flips back ON once #5306 lands).
+  // in globalSetup once the enrolment grace window ends. The stack pins the
+  // relief valve OFF so the dev stack does not follow the shipping default
+  // (ON since #5306's grace window shipped).
   it('pins the partner-admin forced-MFA relief valve off for the dev stack', () => {
     const env = readFileSync(writeEnvStack(dir), 'utf8');
     expect(env).toContain('MFA_FORCE_FOR_PARTNER_ADMIN=false');

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { beginSessionReconnect, bootstrapFromCfAccessRedirect, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
-import { useFeaturesStore, usePartnerPreviewsForSession } from '../../stores/featuresStore';
+import { usePartnerPreviewsForSession } from '../../stores/featuresStore';
 import { Loader2 } from 'lucide-react';
 import { navigateTo } from '../../lib/navigation';
+import { signOutOfServer, type SignOutResult } from '../../lib/signOut';
 import * as Sentry from '@sentry/astro';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -118,29 +119,6 @@ async function redirectToSsoExchangeFailed(): Promise<void> {
   }
 }
 
-type MaskSignOutResult = { kind: 'complete' } | { kind: 'navigating' } | { kind: 'partial'; message: string };
-
-/**
- * "Sign out" on a waiting mask: the same server sign-out the header menu uses
- * (CF Access terminal logout when it is on, apiLogout otherwise), bounded by
- * their own timeouts. The mask shows only when the page has no access token,
- * so one refresh is tried for a bearer first. Local state is cleared either
- * way; `partial` means the server sign-out could not be confirmed.
- */
-async function signOutFromMask(): Promise<MaskSignOutResult> {
-  const bearer = await mintBearerForSignOut();
-  if (useFeaturesStore.getState().cfAccessLogin?.enabled) {
-    const outcome = await apiPrepareCfTerminalLogout(bearer);
-    if (outcome.kind === 'ready') {
-      window.location.assign(outcome.navigationUrl);
-      return { kind: 'navigating' };
-    }
-    return { kind: 'partial', message: outcome.message };
-  }
-  const outcome = await apiLogout(bearer);
-  return outcome.kind === 'complete' ? { kind: 'complete' } : { kind: 'partial', message: outcome.message };
-}
-
 export default function AuthOverlay() {
   const { t } = useTranslation('auth');
   const { isAuthenticated, isLoading, tokens, sessionExpiredReason, authThrottledUntil, authReconnectAt } = useAuthStore();
@@ -162,8 +140,8 @@ export default function AuthOverlay() {
     if (maskSignOutRef.current && maskSignOut?.phase === 'pending') return;
     maskSignOutRef.current = true;
     setMaskSignOut({ phase: 'pending' });
-    void signOutFromMask()
-      .catch((): MaskSignOutResult => ({
+    void signOutOfServer()
+      .catch((): SignOutResult => ({
         kind: 'partial',
         message: 'Your local session was cleared, but server sign-out could not be confirmed.',
       }))

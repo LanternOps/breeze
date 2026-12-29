@@ -197,6 +197,12 @@ export class Admin {
     }
     // Nor the request budgets: a file that spends the admin's minute must not refuse the next one's requests.
     await resetRequestBudgets();
+    // The stack boots as a production install, so its first partner requires
+    // MFA, and the bootstrap admin holds no factor. Enrollment is not what
+    // these suites test; `partners` is under forced RLS (system scope first).
+    sql(`SELECT set_config('breeze.scope', 'system', true);
+      UPDATE partners SET settings = jsonb_set(settings, '{security,requireMfa}', 'false'::jsonb)
+       WHERE slug = 'default-partner' AND settings #>> '{security,requireMfa}' = 'true'`);
     const body = JSON.stringify({
       email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
     });

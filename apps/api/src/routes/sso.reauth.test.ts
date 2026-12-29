@@ -279,20 +279,17 @@ describe('POST /sso/reauth/start', () => {
     } as any);
   };
 
-  const mockSsoIdentityRows = (rows: Array<{ providerId: string }>) => {
+  // The caller's linked identities, in the order the query returns them. The
+  // order itself and the user filter are pinned on a real database
+  // (mfaEnrollmentSsoReauth.integration.test.ts).
+  const mockLinkedProviders = (providers: Array<Record<string, unknown> | null>) => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) })
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue(providers.map((provider) => ({ provider }))),
+          })
         })
-      })
-    } as any);
-  };
-
-  const mockProviderRow = (row: Record<string, unknown> | null) => {
-    vi.mocked(db.select).mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(row ? [row] : []) })
       })
     } as any);
   };
@@ -353,7 +350,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('404s when the user has no linked SSO identity', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([]);
+    mockLinkedProviders([]);
 
     const res = await app.request('/sso/reauth/start', {
       method: 'POST',
@@ -363,10 +360,35 @@ describe('POST /sso/reauth/start', () => {
     expect(res.status).toBe(404);
   });
 
+  it.each([
+    ['inactive', { status: 'inactive' }],
+    ['not OIDC', { type: 'saml' }],
+    ['gone', null],
+  ])('passes over a linked provider that is %s', async (_label, unusable) => {
+    mockUserRow({ id: USER_ID, passwordHash: null });
+    mockLinkedProviders([
+      unusable && { ...ACTIVE_OIDC_PROVIDER, id: '00000000-0000-4000-8000-000000000002', ...unusable },
+      ACTIVE_OIDC_PROVIDER,
+    ]);
+    captureInsert();
+
+    const res = await app.request('/sso/reauth/start', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ providerId: PROVIDER_ID }));
+  });
+
+  it('answers 400 when the only linked provider is not OIDC', async () => {
+    mockUserRow({ id: USER_ID, passwordHash: null });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, type: 'saml' }]);
+    const res = await app.request('/sso/reauth/start', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Only OIDC re-authentication is currently supported' });
+  });
+
   it('inserts a reauth-mode session bound to the caller and returns an authUrl with prompt=login and max_age=0', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     captureInsert();
     vi.mocked(getUserEpochs).mockResolvedValueOnce({ authEpoch: 3, mfaEpoch: 1 } as any);
 
@@ -406,8 +428,7 @@ describe('POST /sso/reauth/start', () => {
     ['shared', /\/api\/v1\/sso\/callback$/],
   ] as const)('sends the redirect URI for a provider in %s mode', async (mode, expected) => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow({ ...ACTIVE_OIDC_PROVIDER, redirectUriMode: mode });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, redirectUriMode: mode }]);
     captureInsert();
 
     const res = await app.request('/sso/reauth/start', {
@@ -422,10 +443,62 @@ describe('POST /sso/reauth/start', () => {
 
   // #9377: symmetric with the callback rows below — the started row names the
   // provider's partner explicitly instead of relying on the caller's scope.
+  describe('returnTo — where the round trip comes back to', () => {
+    const start = (body?: string) => app.request('/sso/reauth/start', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body }),
+    });
+    const primeStart = () => {
+      mockUserRow({ id: USER_ID, passwordHash: null });
+      mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
+      captureInsert();
+    };
+
+    it.each([
+      ['no body', undefined],
+      ['an empty object', '{}'],
+      ['returnTo=profile', JSON.stringify({ returnTo: 'profile' })],
+    ])('returns to the profile page for %s', async (_label, body) => {
+      primeStart();
+      expect((await start(body)).status).toBe(200);
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ redirectUrl: '/settings/profile' }));
+    });
+
+    it('binds the browser for longer than the transaction lives, so an expired trip still returns', async () => {
+      primeStart();
+      const cookie = (await start()).headers.get('set-cookie') ?? '';
+      expect(cookie).toContain('breeze_sso_state=');
+      const maxAge = Number(/Max-Age=(\d+)/.exec(cookie)?.[1]);
+      const { expiresAt } = insertValues.mock.calls[0]![0] as { expiresAt: Date };
+      expect(maxAge * 1000).toBeGreaterThan(expiresAt.getTime() - Date.now() + 30 * 60_000);
+      expect(expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    });
+
+    it('returns to the enrollment page for returnTo=mfa_enrollment', async () => {
+      primeStart();
+      expect((await start(JSON.stringify({ returnTo: 'mfa_enrollment' }))).status).toBe(200);
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({
+        redirectUrl: '/auth/mfa/setup',
+        reauthUserId: USER_ID,
+      }));
+    });
+
+    it.each([
+      ['a URL', JSON.stringify({ returnTo: 'https://evil.example/' })],
+      ['a path', JSON.stringify({ returnTo: '/devices' })],
+      ['malformed JSON', '{'],
+    ])('refuses %s and starts nothing', async (_label, body) => {
+      vi.mocked(db.insert).mockClear();
+      const res = await start(body);
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
+
   it('attributes sso.reauth.started to the partner for a partner-level provider', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(PARTNER_OIDC_PROVIDER);
+    mockLinkedProviders([PARTNER_OIDC_PROVIDER]);
     captureInsert();
 
     const res = await app.request('/sso/reauth/start', {
@@ -451,8 +524,7 @@ describe('POST /sso/reauth/start', () => {
   // middleware chain, this would 403 instead and the test would fail.
   it('never invokes requireMfa() — a happy-path request succeeds even though the requireMfa mock unconditionally rejects', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     captureInsert();
     vi.mocked(getUserEpochs).mockResolvedValueOnce({ authEpoch: 3, mfaEpoch: 1 } as any);
 
@@ -468,8 +540,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('503s when the caller has no sid or epochs are unavailable', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     vi.mocked(getUserEpochs).mockResolvedValueOnce(null);
 
     const res = await app.request('/sso/reauth/start', {
@@ -483,8 +554,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('refuses a provider whose status is inactive', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow({ ...ACTIVE_OIDC_PROVIDER, status: 'inactive' });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, status: 'inactive' }]);
 
     const res = await app.request('/sso/reauth/start', {
       method: 'POST',
@@ -1166,6 +1236,97 @@ describe('GET /sso/callback — reauth mode (#4018)', () => {
   // scope. For a partner provider orgId is NULL, so unless partnerId is passed
   // top-level the row persists partner_id NULL and the partner audit view
   // (org_id IS NULL AND partner_id = caller) never shows it.
+  describe('return to the enrollment page', () => {
+    const ENROLLMENT = { redirectUrl: '/auth/mfa/setup' };
+    const primeBurn = (rows: unknown[]) => {
+      vi.mocked(db.delete).mockReturnValueOnce({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(rows) })
+      } as any);
+    };
+
+    it('hands the grant to the enrollment page the trip started from', async () => {
+      primeReauthCallback({ sessionOverrides: ENROLLMENT });
+      const res = await doCallback();
+      expect(res.headers.get('location')).toBe('/auth/mfa/setup#ssoReauthGrant=grant-abc');
+      expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+        userId: USER_ID, operation: 'enroll_first_factor', sid: SID,
+      }));
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the profile page for a stored address that is not a known return page', async () => {
+      primeReauthCallback({ sessionOverrides: { redirectUrl: 'https://evil.example/' } });
+      expect((await doCallback()).headers.get('location')).toBe('/settings/profile#ssoReauthGrant=grant-abc');
+    });
+
+    it.each([
+      ['another user', { identityRows: [{ userId: OTHER_USER_ID }] }, 'identity_mismatch'],
+      ['a cached IdP session', { idClaims: { sub: EXTERNAL_ID, email: 'tech@acme.example', auth_time: secondsAgo(9999) } }, 'reauth_not_fresh'],
+      ['a password set meanwhile', { reauthUser: { ...ACTIVE_REAUTH_USER, passwordHash: 'h' } }, 'password_set'],
+      ['an inactive provider', { provider: { ...ACTIVE_OIDC_PROVIDER, status: 'inactive' } }, 'provider_inactive'],
+      ['a changed provider', { provider: { ...ACTIVE_OIDC_PROVIDER, configVersion: 8 } }, 'config_changed'],
+      ['an unverified address', { idClaims: { sub: EXTERNAL_ID, email: 'tech@acme.example', email_verified: false, auth_time: secondsAgo(5) } }, 'email_unverified'],
+      ['a domain that is not allowed', { provider: { ...ACTIVE_OIDC_PROVIDER, allowedDomains: 'other.example' } }, 'domain_not_allowed'],
+    ])('reports %s on the enrollment page, with no grant', async (_label, opts, code) => {
+      primeReauthCallback({ sessionOverrides: ENROLLMENT, ...(opts as object) });
+      expect((await doCallback()).headers.get('location')).toBe(`/auth/mfa/setup?ssoReauthError=${code}`);
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed mint on the enrollment page', async () => {
+      primeReauthCallback({ sessionOverrides: ENROLLMENT });
+      vi.mocked(mintStepUpGrant).mockResolvedValueOnce(null);
+      expect((await doCallback()).headers.get('location')).toBe('/auth/mfa/setup?ssoReauthError=reauth_unavailable');
+    });
+
+    it('reports an unverifiable id_token on the enrollment page', async () => {
+      primeReauthCallback({ sessionOverrides: ENROLLMENT });
+      vi.mocked(verifyIdTokenSignature).mockRejectedValueOnce(new Error('bad signature'));
+      expect((await doCallback()).headers.get('location')).toBe('/auth/mfa/setup?ssoReauthError=idp_verify_failed');
+    });
+
+    it('reports an unreachable IdP on the page the trip started from, never the error text', async () => {
+      primeReauthCallback({ sessionOverrides: ENROLLMENT });
+      vi.mocked(exchangeCodeForTokens).mockRejectedValueOnce(new Error('connect ECONNREFUSED secret-host'));
+      expect((await doCallback()).headers.get('location')).toBe('/auth/mfa/setup?ssoReauthError=reauth_failed');
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    const refuse = (cookieState = 'state') => app.request(
+      '/sso/callback?error=access_denied&error_description=nope&state=state',
+      { headers: { cookie: ssoStateCookieHeader(cookieState) } },
+    );
+
+    it.each([
+      ['/auth/mfa/setup'],
+      ['/settings/profile'],
+    ])('returns to %s when the IdP refuses, and burns the transaction', async (path) => {
+      primeBurn([{ redirectUrl: path }]);
+      const res = await refuse();
+      expect(res.headers.get('location')).toBe(`${path}?ssoReauthError=provider_refused`);
+      expect(db.delete).toHaveBeenCalledTimes(1);
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    it('keeps the login page for a refused sign-in', async () => {
+      primeBurn([]);
+      expect((await refuse()).headers.get('location')).toBe('/login?error=sso_error&message=nope');
+    });
+
+    it('does not look the transaction up without the signed state cookie', async () => {
+      expect((await refuse('other-state')).headers.get('location')).toContain('/login?error=sso_error');
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('returns an expired trip to the enrollment page', async () => {
+      primeBurn([]); // the claim matches only live rows
+      primeBurn([{ redirectUrl: '/auth/mfa/setup' }]);
+      const res = await doCallback();
+      expect(res.headers.get('location')).toBe('/auth/mfa/setup?ssoReauthError=reauth_expired');
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+  });
+
   describe('partner-level provider audit attribution (#9377)', () => {
     it('sso.reauth.completed', async () => {
       primeReauthCallback({ provider: PARTNER_OIDC_PROVIDER });

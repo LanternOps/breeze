@@ -11,12 +11,17 @@ import { eq, and, isNull } from 'drizzle-orm';
 import { hashPassword } from '../services/password';
 
 /**
- * Settings for the seeded dev/e2e "Default Partner". New partners default to
- * `security.requireMfa = true` (spec
+ * Settings for the "Default Partner" seeded in DEVELOPMENT and TEST only.
+ * New partners default to `security.requireMfa = true` (spec
  * docs/superpowers/specs/2026-09-18-mfa-required-default-new-partners-design.md
- * D2), but seeded admins sign in without a factor and e2e pins
- * MFA_FORCE_FOR_PARTNER_ADMIN=false, so the seeded partner opts OUT explicitly.
- * Pinned by db/seed.test.ts — do not "simplify" this back to the bare helper.
+ * D2), but the dev/test bootstrap admin signs in without a factor and dev/e2e
+ * stacks pin MFA_FORCE_FOR_PARTNER_ADMIN=false, so this partner opts OUT
+ * explicitly.
+ *
+ * A production first boot does NOT use this constant: there the first partner
+ * gets the plain new-partner defaults (Require MFA on), like every other new
+ * partner — see `resolveDefaultPartnerSeedSettings`.
+ * Pinned by db/seed.test.ts — do not "simplify" either branch.
  */
 export const DEV_SEED_DEFAULT_PARTNER_SETTINGS: Record<string, unknown> =
   applyNewPartnerDefaultSettings({ security: { requireMfa: false } });
@@ -38,6 +43,13 @@ export interface BootstrapAdminConfig {
   name: string;
   password: string;
   logPassword: boolean;
+  /**
+   * The environment this bootstrap resolved for (`NODE_ENV === 'production'`).
+   * Exposed so the rest of the first-boot seed (the Default Partner's
+   * settings) follows the same production determination instead of
+   * re-reading the environment.
+   */
+  isProduction: boolean;
 }
 
 function requireValidBootstrapEmail(email: string): void {
@@ -74,6 +86,7 @@ export function resolveBootstrapAdminConfig(
       name,
       password: password || DEV_BOOTSTRAP_ADMIN_PASSWORD,
       logPassword: !password,
+      isProduction: false,
     };
   }
 
@@ -106,7 +119,26 @@ export function resolveBootstrapAdminConfig(
     name,
     password,
     logPassword: false,
+    isProduction: true,
   };
+}
+
+/**
+ * Settings for the "Default Partner" created on first boot.
+ *
+ * Production: the standard new-partner defaults (`security.requireMfa = true`),
+ * so the first partner requires MFA like every other new partner.
+ * Development/test: `DEV_SEED_DEFAULT_PARTNER_SETTINGS` (Require MFA off), so
+ * local and e2e stacks keep signing in without a factor.
+ *
+ * Returns a fresh object on every call.
+ */
+export function resolveDefaultPartnerSeedSettings(
+  admin: Pick<BootstrapAdminConfig, 'isProduction'>,
+): Record<string, unknown> {
+  return admin.isProduction
+    ? applyNewPartnerDefaultSettings({})
+    : structuredClone(DEV_SEED_DEFAULT_PARTNER_SETTINGS);
 }
 
 // Default permissions
@@ -1336,11 +1368,11 @@ export async function seedDefaultAdmin() {
           slug: 'default-partner',
           type: 'msp',
           plan: 'enterprise',
-          // #4520: keep the seeded dev partner on the same inbound opt-out
-          // default real partners get, so local behaviour matches production.
-          // Spec 2026-09-18 D2: but NOT the requireMfa default — see the
-          // constant's doc comment.
-          settings: DEV_SEED_DEFAULT_PARTNER_SETTINGS
+          // #4520: the seeded partner gets the same inbound opt-out default
+          // real partners get. Spec 2026-09-18 D2: in production it also gets
+          // the Require MFA default; development/test opt out of that one —
+          // see resolveDefaultPartnerSeedSettings.
+          settings: resolveDefaultPartnerSeedSettings(admin)
         })
         .returning();
       await ensureDefaultProfile(newPartner!.id, newPartner!.currencyCode, tx);

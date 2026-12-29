@@ -45,7 +45,7 @@ import {
   type SsoReauthManageIntent,
 } from '@/lib/ssoReauthIntent';
 import { clearSsoReauthGrant, readSsoReauthGrant, stashSsoReauthGrant } from '@/lib/ssoReauthGrant';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { ssoReauthErrorKey, takeSsoReauthErrorFromQuery, takeSsoReauthGrantFromHash } from '../../lib/ssoReauthReturn';
 import { useScrollToHash } from '../../lib/useScrollToHash';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
@@ -154,33 +154,6 @@ const profileUpdateResponseSchema = z.object({
   mfaMethod: z.enum(['totp', 'sms', 'passkey']).nullable().optional(),
 }).passthrough();
 
-// Typed reason codes the SSO re-auth callback redirects back with
-// (`/settings/profile?ssoReauthError=<code>`). Anything not listed falls back
-// to the generic copy — the server is free to add codes without this going
-// silent.
-//
-// NAMESPACED, matching ConnectSsoCard's `ssoLinkError`. A bare `error` param is
-// a name every other feature on this page could reasonably claim, and this
-// handler would toast SSO copy for any of them.
-const SSO_REAUTH_ERROR_PARAM = 'ssoReauthError';
-const SSO_REAUTH_ERROR_KEYS: Record<string, string> = {
-  // The IdP answered without honouring prompt=login / max_age=0, so nothing was
-  // actually re-verified. This is the one an admin can fix, so it says so.
-  reauth_not_fresh: 'profilePage.ssoReauthNotFresh',
-  identity_mismatch: 'profilePage.ssoReauthIdentityMismatch',
-  session_invalid: 'profilePage.ssoReauthSessionInvalid',
-  password_set: 'profilePage.ssoReauthPasswordSet',
-  reauth_unavailable: 'profilePage.ssoReauthUnavailable',
-  // Reached when the provider is disabled, or its config_version is bumped by
-  // an admin edit mid-flight — both now land here instead of on /login.
-  provider_inactive: 'profilePage.ssoReauthProviderInactive',
-  config_changed: 'profilePage.ssoReauthConfigChanged',
-  email_unverified: 'profilePage.ssoReauthEmailUnverified',
-  // #8862: the IdP's id_token failed verification (signature/issuer/expiry).
-  // The API logs the token's timing claims, so the copy points there.
-  idp_verify_failed: 'profilePage.ssoReauthIdpVerifyFailed',
-};
-
 /**
  * #4050: `enroll_first_factor` SSO re-auth grants live 300s, which a
  * scan-QR-then-type-the-code flow can outlive. The API answers that one
@@ -197,50 +170,6 @@ const SSO_REAUTH_ERROR_KEYS: Record<string, string> = {
  * detail the client cannot reconstruct (#4746).
  */
 const ENROLLMENT_GRANT_EXPIRED_CODE = 'enrollment_grant_expired';
-
-/** Reads and CONSUMES `?ssoReauthError=<code>` from the query string.
- *
- *  Stripping is not cosmetic: `showToast` has no dedupe by design, so a handler
- *  that leaves the param in place re-toasts on every reload and on every shared
- *  link — and, because react-i18next swaps `t`'s identity once its resources
- *  finish loading, fires TWICE on a single page load. Consuming the param makes
- *  the effect idempotent regardless of how often it runs. Same pattern as
- *  M365MailboxCard's `ticketMailbox`. The fragment and every other query param
- *  are preserved — only ours is removed. */
-function takeSsoReauthErrorFromQuery(): string | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get(SSO_REAUTH_ERROR_PARAM);
-  if (!code) return null;
-  params.delete(SSO_REAUTH_ERROR_PARAM);
-  const qs = params.toString();
-  replaceUrl(`${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
-  return code;
-}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Reads and CONSUMES the `#ssoReauthGrant=<id>` fragment the SSO callback
- *  redirects back with. The grant is single-use, so the fragment is stripped in
- *  the same tick it is read: leaving it in the address bar invites a confusing
- *  second attempt against a proof that has already been spent (a reload would
- *  replay it and fail). The query string is preserved — only the fragment is
- *  ours to clear. */
-function takeSsoReauthGrantFromHash(): string | null {
-  if (typeof window === 'undefined') return null;
-  const match = /^#ssoReauthGrant=(.+)$/.exec(window.location.hash);
-  if (!match) return null;
-  let grantId: string | null;
-  try {
-    grantId = decodeURIComponent(match[1]);
-  } catch {
-    grantId = null;
-  }
-  replaceUrl(`${window.location.pathname}${window.location.search}`);
-  // A hand-edited or mangled fragment is not a grant: the server would 400 it
-  // ("Invalid UUID") and the user would see that raw. Ignore it.
-  return grantId && UUID_RE.test(grantId) ? grantId : null;
-}
 
 type PasskeySummary = {
   id: string;
@@ -748,7 +677,8 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
       stashSsoReauthGrant(grantId, intent, viewerId);
     } else {
       const restored = readSsoReauthGrant(viewerId);
-      if (!restored) return;
+      // The enrollment page's own proof: nothing on this page started it.
+      if (!restored || restored.intent === 'mfa_enrollment') return;
       // Replaying the routing is what a remount needs: the passkey card is
       // landed on again, a management view reopened, and the TOTP road
       // re-issues /mfa/setup (non-consuming) because the QR the first mount
@@ -840,12 +770,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   useEffect(() => {
     const code = takeSsoReauthErrorFromQuery();
     if (!code) return;
-    const key = SSO_REAUTH_ERROR_KEYS[code];
     // An unrecognized code must still say SOMETHING — a silent no-op here would
     // leave the user staring at an unchanged page after a failed IdP trip.
     showToast({
       type: 'error',
-      message: key ? t(/* i18n-dynamic */ key) : t('profilePage.ssoReauthFailed'),
+      message: t(/* i18n-dynamic */ ssoReauthErrorKey(code)),
     });
     // Empty deps ON PURPOSE — see above. `t` is read at first render, which is
     // the correct language for a toast fired at mount. No eslint-disable here:

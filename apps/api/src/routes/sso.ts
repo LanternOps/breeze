@@ -132,6 +132,8 @@ import {
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
+import { chooseReauthProvider } from './ssoReauthProvider';
+import { createReauthReturn, parseReauthStartBody, REAUTH_STATE_COOKIE_MAX_AGE_SECONDS } from './ssoReauthReturn';
 export const ssoRoutes = new Hono();
 const deviceMoveStepUp = createDeviceMoveSsoStepUp({
   getOIDCConfig,
@@ -189,10 +191,10 @@ function buildSsoStateCookieValue(state: string, label = 'sso-login-state'): str
   return createHmac('sha256', secret).update(`${label}:${state}`).digest('hex');
 }
 
-function buildSsoStateCookie(state: string): string | null {
+function buildSsoStateCookie(state: string, maxAgeSeconds = SSO_STATE_COOKIE_MAX_AGE_SECONDS): string | null {
   const value = buildSsoStateCookieValue(state);
   if (!value) return null;
-  return `${SSO_STATE_COOKIE_NAME}=${encodeURIComponent(value)}; Path=${SSO_STATE_COOKIE_PATH}; HttpOnly${buildSsoCookieSecuritySuffix()}; Max-Age=${SSO_STATE_COOKIE_MAX_AGE_SECONDS}`;
+  return `${SSO_STATE_COOKIE_NAME}=${encodeURIComponent(value)}; Path=${SSO_STATE_COOKIE_PATH}; HttpOnly${buildSsoCookieSecuritySuffix()}; Max-Age=${maxAgeSeconds}`;
 }
 
 function buildClearSsoStateCookie(): string {
@@ -2588,6 +2590,8 @@ ssoRoutes.post(
 // user already has a binding with.
 ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   const auth = c.get('auth') as AuthContext;
+  const returnPath = parseReauthStartBody(await c.req.text());
+  if (!returnPath) return c.json({ error: 'Invalid request body' }, 400);
 
   const redis = getRedis();
   const rateCheck = await rateLimiter(redis, `sso:reauth:${auth.user.id}`, 5, 15 * 60);
@@ -2615,7 +2619,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   // BY CONSTRUCTION, not an oversight. /link/start takes `providerId` from the
   // request path, so it must prove the client-supplied provider is plausible
   // for the caller's axis before starting a round-trip. Here the provider is
-  // derived exclusively from the caller's OWN `user_sso_identities` row below,
+  // derived exclusively from the caller's OWN `user_sso_identities` rows below,
   // i.e. from a binding /link/start (or the login path) already axis-checked
   // when it was created — there is no attacker-controlled parameter for an
   // axis check to defend against, and re-deriving the caller's own axis could
@@ -2623,27 +2627,9 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   //
   // INVARIANT: if this route ever grows a `providerId` (or org/partner) input,
   // it MUST regain /link/start's `inPool` check in the same change.
-  const [identity] = await db
-    .select({ providerId: userSsoIdentities.providerId })
-    .from(userSsoIdentities)
-    .where(eq(userSsoIdentities.userId, auth.user.id))
-    .orderBy(userSsoIdentities.createdAt, userSsoIdentities.id)
-    .limit(1);
-  if (!identity) {
-    return c.json({ error: 'No linked SSO identity' }, 404);
-  }
-
-  const [provider] = await db
-    .select()
-    .from(ssoProviders)
-    .where(eq(ssoProviders.id, identity.providerId))
-    .limit(1);
-  if (!provider || provider.status === 'inactive') {
-    return c.json({ error: 'Provider not found' }, 404);
-  }
-  if (provider.type !== 'oidc') {
-    return c.json({ error: 'Only OIDC re-authentication is currently supported' }, 400);
-  }
+  const choice = await chooseReauthProvider(auth.user.id);
+  if (!choice.ok) return c.json({ error: choice.error }, choice.status);
+  const { provider } = choice;
 
   let config: OIDCConfig;
   try {
@@ -2673,7 +2659,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
         state,
         nonce,
         codeVerifier: pkce.codeVerifier,
-        redirectUrl: '/settings/profile',
+        redirectUrl: returnPath,
         reauthUserId: auth.user.id,
         providerVersion: provider.configVersion,
         initiatingAuthEpoch: initiatorEpochs.authEpoch,
@@ -2696,7 +2682,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
     maxAge: 0,
   });
 
-  const stateCookie = buildSsoStateCookie(state);
+  const stateCookie = buildSsoStateCookie(state, REAUTH_STATE_COOKIE_MAX_AGE_SECONDS);
   if (!stateCookie) {
     return c.json({ error: 'SSO login binding secret is not configured on this instance' }, 500);
   }
@@ -2972,6 +2958,8 @@ ssoRoutes.get('/login/:orgId', zValidator('param', orgIdParamSchema), async (c) 
 // (services/ssoCallbackAddress.ts).
 const callbackProviderIdSchema = z.string().guid();
 
+// A re-authentication returns to the page it started from (./ssoReauthReturn).
+ssoRoutes.use('/callback/*', createReauthReturn({ isValidStateCookie: isValidSsoStateCookie }));
 ssoRoutes.get('/callback', (c) => handleSsoCallback(c, null));
 
 ssoRoutes.get('/callback/:providerId', (c) => {
@@ -3098,6 +3086,7 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     return c.redirect('/login?error=session_expired');
   }
   const session = callbackClaim.session;
+  if (session.reauthUserId) c.set('ssoReauthReturnUrl', session.redirectUrl ?? '');
   let loginCapability = callbackClaim.kind === 'login'
     ? callbackClaim.capability
     : undefined;

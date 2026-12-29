@@ -865,6 +865,11 @@ describe('authMiddleware', () => {
     expect(isMfaEnrollmentExemptPath('/api/v1/sso/link/start/abc')).toBe(false);
   });
 
+  it('keeps an enrollment-only session away from the other exchange of an enrollment grant', () => {
+    expect(isMfaEnrollmentExemptPath('/api/v1/authenticator/register-grant', 'POST')).toBe(false);
+    expect(isMfaEnrollmentExemptPath('/api/v1/authenticator/devices/webauthn/options', 'POST')).toBe(false);
+  });
+
   it('exempts /auth/cf-access-logout/prepare (a logout action) from forced MFA enrollment (RMM-QA-164)', () => {
     // The route durably revokes refresh authority and mints a one-time
     // navigation ticket to the Cloudflare Access logout hops — pure

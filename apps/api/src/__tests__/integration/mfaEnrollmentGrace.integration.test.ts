@@ -22,6 +22,8 @@
  *   I-8 the migration is idempotent (replay is a no-op).
  *   I-9 two CONCURRENT first evaluations grant exactly one window (the loser of
  *       the conditional UPDATE defers to the winner instead of re-granting).
+ *   I-10 with MFA_FORCE_FOR_PARTNER_ADMIN unset (the default is on) the role
+ *       force applies and the first evaluation opens the window.
  *
  * Run:
  *   pnpm test-stack up   # worktree root
@@ -45,8 +47,9 @@ const DAY_MS = 86_400_000;
 const originalKillSwitch = process.env.MFA_FORCE_FOR_PARTNER_ADMIN;
 
 beforeEach(() => {
-  // The role force is what the window postpones, so every case here needs the
-  // kill switch ON (I-7 turns it off deliberately).
+  // The role force is what the window postpones, so every case here pins the
+  // kill switch ON explicitly rather than relying on the default (I-7 turns it
+  // off deliberately; I-10 unsets it to pin the default).
   process.env.MFA_FORCE_FOR_PARTNER_ADMIN = 'true';
 });
 
@@ -222,6 +225,19 @@ describe('MFA enrolment grace window (#5306)', () => {
     expect(policy.pendingEnrollment).toBeNull();
     expect(policy.source.graceWindow).toBe('none');
     expect((await readGraceColumns(user.id)).deadline).toBeNull();
+  });
+
+  it('I-10: with the flag unset (the default) the role force applies and the window is opened', async () => {
+    delete process.env.MFA_FORCE_FOR_PARTNER_ADMIN;
+    const { partner, user } = await seedForcedPartnerAdmin();
+
+    const policy = await evaluate(user.id, partner.id);
+
+    expect(policy.required).toBe(false);
+    expect(policy.source.killSwitchOff).toBe(false);
+    expect(policy.source.graceWindow).toBe('active');
+    expect(policy.pendingEnrollment).not.toBeNull();
+    expect((await readGraceColumns(user.id)).deadline).toBeInstanceOf(Date);
   });
 
   it('I-9: two concurrent first evaluations grant exactly one window', async () => {
