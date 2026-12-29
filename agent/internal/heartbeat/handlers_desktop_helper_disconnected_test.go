@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,12 +39,7 @@ func captureHelper(winSession string, canCapture bool) *sessionbroker.Session {
 
 func disconnectedSet(ids ...string) func(string) bool {
 	return func(w string) bool {
-		for _, id := range ids {
-			if id == w {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(ids, w)
 	}
 }
 
@@ -99,7 +95,7 @@ func TestDesktopSessionChoiceByConnectState(t *testing.T) {
 // time: the pick iterates a map, so a wrong read shows up only sometimes.
 func TestDesktopStartPrefersConnectedOverDisconnected(t *testing.T) {
 	asWindowsDesktopHost(t)
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		dead, live := captureHelper("2", true), captureHelper("3", true)
 		dead.LastSeen = live.LastSeen.Add(time.Minute) // the one a wrong read picks
 		broker := newTestBrokerWithSessions(t, dead, live)
@@ -248,7 +244,7 @@ func TestDisconnectedFallbackIsNotWaitedForTwice(t *testing.T) {
 	broker.SetSessionDisconnectedFunc(disconnectedSet("2"))
 	spawns := 0
 	h := &Heartbeat{sessionBroker: broker, spawnHelper: func(string) error { spawns++; return nil }}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if got := h.findOrSpawnHelper(""); got != rdp {
 			t.Fatalf("lookup %d did not return the disconnected session", i+1)
 		}

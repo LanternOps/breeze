@@ -145,7 +145,7 @@ func TestFindCapableSessionAnyState(t *testing.T) {
 	}
 	want := addTestSession(b, GetConsoleSessionID(), ipc.HelperRoleSystem, []string{"desktop"}, capture)
 	rdp.LastSeen = want.LastSeen.Add(time.Minute)
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if got := b.FindCapableSessionAnyState(); got != want {
 			t.Fatalf("got %q, want the console session", got.SessionID)
 		}
