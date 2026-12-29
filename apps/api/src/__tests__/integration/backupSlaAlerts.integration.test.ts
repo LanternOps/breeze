@@ -8,23 +8,26 @@ import './setup';
 import { describe, expect, it, vi } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 
-const maintenance = vi.hoisted(() => ({ suppress: false }));
+const maintenance = vi.hoisted(() => ({ suppress: false, only: null as string | null }));
 vi.mock('../../services/featureConfigResolver', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/featureConfigResolver')>()),
   // A device with a scheduled backup, so a late backup breaks the RPO and the schedule at once.
   resolveAllBackupAssignedDevices: vi.fn(async (orgId: string) => (await getTestDb()
     .select({ deviceId: devices.id }).from(devices).where(eq(devices.orgId, orgId)))
     .map(({ deviceId }) => ({ deviceId, configId: 'c', settings: { schedule: { frequency: 'daily', time: '02:00' } } }))),
-  checkDeviceMaintenanceWindow: vi.fn(async () => ({
-    active: maintenance.suppress, suppressAlerts: maintenance.suppress, suppressPatching: false,
-    suppressAutomations: false, suppressScripts: false, rebootIfPending: false, windowEndsAt: null,
-  })),
+  checkDeviceMaintenanceWindow: vi.fn(async (deviceId: string) => {
+    const suppress = maintenance.suppress || maintenance.only === deviceId;
+    return {
+      active: suppress, suppressAlerts: suppress, suppressPatching: false,
+      suppressAutomations: false, suppressScripts: false, rebootIfPending: false, windowEndsAt: null,
+    };
+  }),
 }));
 
 import { getTestDb } from './setup';
 import { withSystemDbAccessContext } from '../../db';
 import { alertRules, alerts, backupConfigs, backupJobs, backupSlaConfigs, backupSlaEvents, devices } from '../../db/schema';
-import { checkCompliance, resolveEvents } from '../../jobs/backupSlaWorker';
+import { checkCompliance, resolveEvents, resolveUntargetedEvents } from '../../jobs/backupSlaWorker';
 import { BACKUP_SLA_RULE_NAME, raisePendingSlaAlerts, resolveClearedSlaAlerts } from '../../services/backupSlaAlerts';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 
@@ -32,6 +35,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 async function seed(options: { alertOnBreach?: boolean; name?: string } = {}) {
   maintenance.suppress = false;
+  maintenance.only = null;
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const site = await createSite({ orgId: org.id });
@@ -57,7 +61,7 @@ async function backUp(orgId: string, deviceId: string) {
 }
 
 const check = async () => { await withSystemDbAccessContext(checkCompliance); return raisePendingSlaAlerts(); };
-const resolve = async () => { await withSystemDbAccessContext(resolveEvents); return resolveClearedSlaAlerts(); };
+const resolve = async () => { await withSystemDbAccessContext(resolveUntargetedEvents); await withSystemDbAccessContext(resolveEvents); return resolveClearedSlaAlerts(); };
 const alertsOf = (orgId: string) => getTestDb().select().from(alerts).where(eq(alerts.orgId, orgId));
 const waiting = async (orgId: string) => (await getTestDb().select().from(backupSlaEvents)
   .where(and(eq(backupSlaEvents.orgId, orgId), isNull(backupSlaEvents.resolvedAt))))
@@ -151,5 +155,61 @@ describe('backup SLA breach alerts (#13895)', () => {
     await addSla(orgId, second);
     await check();
     expect(await alertsOf(orgId)).toHaveLength(1);
+  });
+
+  runDb('held breaches do not keep the ones behind them from being looked at', async () => {
+    const { orgId, siteId, deviceId } = await seed();
+    const { id: second } = await createDevice({ orgId, siteId });
+    await addSla(orgId, second);
+    const [first, last] = [deviceId, second].sort();
+    maintenance.only = first!;
+    await withSystemDbAccessContext(checkCompliance);
+
+    expect(await raisePendingSlaAlerts(1)).toBe(1);
+    expect((await alertsOf(orgId)).map((alert) => alert.deviceId)).toEqual([last]);
+    expect(await waiting(orgId)).toBe(2);
+  });
+
+  runDb('a pass raises no more alerts than its batch; the next one goes on', async () => {
+    const { orgId, siteId } = await seed();
+    const { id: second } = await createDevice({ orgId, siteId });
+    await addSla(orgId, second);
+    await withSystemDbAccessContext(checkCompliance);
+    expect(await raisePendingSlaAlerts(1)).toBe(1);
+    expect(await raisePendingSlaAlerts(1)).toBe(1);
+    expect(await alertsOf(orgId)).toHaveLength(2);
+  });
+
+  runDb('a decommissioned device raises nothing, also for a breach that was already marked', async () => {
+    const { orgId, deviceId } = await seed();
+    await withSystemDbAccessContext(checkCompliance);
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, deviceId));
+    await raisePendingSlaAlerts();
+    expect(await alertsOf(orgId)).toHaveLength(0);
+
+    await getTestDb().delete(backupSlaEvents).where(eq(backupSlaEvents.orgId, orgId));
+    await check();
+    expect(await waiting(orgId)).toBe(0);
+  });
+
+  runDb.each([
+    ['the device is decommissioned', (deviceId: string) =>
+      getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, deviceId))],
+    ['the device is taken out of the policy', (_: string, slaId: string) =>
+      getTestDb().update(backupSlaConfigs).set({ targetDevices: [] }).where(eq(backupSlaConfigs.id, slaId))],
+    ['the policy is switched off', (_: string, slaId: string) =>
+      getTestDb().update(backupSlaConfigs).set({ isActive: false }).where(eq(backupSlaConfigs.id, slaId))],
+  ] as const)('the breach and its alert end when %s; another device keeps its own', async (_name, change) => {
+    const { orgId, siteId, deviceId, slaId } = await seed();
+    const { id: other } = await createDevice({ orgId, siteId });
+    await addSla(orgId, other);
+    await check();
+    await change(deviceId, slaId);
+    await resolve();
+    const status = new Map((await alertsOf(orgId)).map((alert) => [alert.deviceId, alert.status]));
+    expect(status).toEqual(new Map([[deviceId, 'resolved'], [other, 'active']]));
+    const open = await getTestDb().select().from(backupSlaEvents)
+      .where(and(eq(backupSlaEvents.orgId, orgId), isNull(backupSlaEvents.resolvedAt)));
+    expect(new Set(open.map((event) => event.deviceId))).toEqual(new Set([other]));
   });
 });

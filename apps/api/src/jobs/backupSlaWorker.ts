@@ -19,12 +19,12 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, sql, isNull, inArray, type Column } from 'drizzle-orm';
+import { eq, and, sql, isNotNull, isNull, inArray, notInArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { captureException } from '../services/sentry';
 import { getEventBus } from '../services/eventBus';
-import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
+import { backupTargetableDeviceCondition, resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import type { BackupHealthRow } from '@breeze/shared';
 import { openSeedSql } from '../services/backupHealthReadModel';
 import { raisePendingSlaAlerts, resolveClearedSlaAlerts } from '../services/backupSlaAlerts';
@@ -66,8 +66,9 @@ function createSlaWorker(): Worker<SlaJobData> {
           return { ...result, alerts: await raisePendingSlaAlerts() };
         }
         case 'resolve-events': {
+          const untargeted = await runWithSystemDbAccess(resolveUntargetedEvents);
           const result = await runWithSystemDbAccess(resolveEvents);
-          return { ...result, alertsResolved: await resolveClearedSlaAlerts() };
+          return { resolved: untargeted + result.resolved, alertsResolved: await resolveClearedSlaAlerts() };
         }
         default:
           throw new Error(`Unknown SLA job type: ${(job.data as { type: string }).type}`);
@@ -102,6 +103,9 @@ function createSlaWorker(): Worker<SlaJobData> {
  *  - `targetDevices` — written straight through by POST/PATCH
  *    /backup/sla without an ownership check, so the ids are whatever the
  *    request body said.
+ *
+ * Only devices that the backup scheduler backs up: a decommissioned one gets no
+ * backup any more, so its breach would never end (#13895).
  */
 export async function resolveTargetDeviceIds(config: typeof backupSlaConfigs.$inferSelect): Promise<string[]> {
   const directDeviceIds = Array.isArray(config.targetDevices)
@@ -116,7 +120,7 @@ export async function resolveTargetDeviceIds(config: typeof backupSlaConfigs.$in
     : (await db
         .select({ id: devices.id })
         .from(devices)
-        .where(and(inArray(devices.id, directDeviceIds), eq(devices.orgId, config.orgId)))
+        .where(and(inArray(devices.id, directDeviceIds), eq(devices.orgId, config.orgId), backupTargetableDeviceCondition()))
       ).map((row) => row.id);
 
   if (groupIds.length === 0) {
@@ -134,6 +138,7 @@ export async function resolveTargetDeviceIds(config: typeof backupSlaConfigs.$in
         eq(deviceGroupMemberships.orgId, config.orgId),
         eq(deviceGroups.orgId, config.orgId),
         eq(devices.orgId, config.orgId),
+        backupTargetableDeviceCondition(),
       ),
     );
 
@@ -494,6 +499,48 @@ export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, c
 }
 
 // ── resolve-events ───────────────────────────────────────────────────────────
+
+/**
+ * Ends the open breaches that no backup can end any more: the policy is switched
+ * off, or the device is no longer one of its targets.
+ */
+export async function resolveUntargetedEvents(): Promise<number> {
+  const configs = await db
+    .select()
+    .from(backupSlaConfigs)
+    .where(sql`EXISTS (
+      SELECT 1 FROM ${backupSlaEvents}
+      WHERE ${backupSlaEvents.slaConfigId} = ${backupSlaConfigs.id}
+        AND ${backupSlaEvents.deviceId} IS NOT NULL
+        AND ${backupSlaEvents.resolvedAt} IS NULL
+    )`);
+
+  let resolved = 0;
+  for (const config of configs) {
+    try {
+      resolved += await inSavepoint(async () => {
+        const targets = config.isActive ? await resolveTargetDeviceIds(config) : [];
+        const rows = await db
+          .update(backupSlaEvents)
+          .set({ resolvedAt: new Date() })
+          .where(and(
+            eq(backupSlaEvents.slaConfigId, config.id),
+            isNotNull(backupSlaEvents.deviceId),
+            isNull(backupSlaEvents.resolvedAt),
+            targets.length > 0 ? notInArray(backupSlaEvents.deviceId, targets) : undefined,
+          ))
+          .returning({ id: backupSlaEvents.id });
+        return rows.length;
+      });
+    } catch (err) {
+      console.error(
+        `[SlaWorker] Error resolving breaches of devices outside SLA ${config.id}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return resolved;
+}
 
 export async function resolveEvents(): Promise<{ resolved: number }> {
   const openEvents = await db

@@ -85,6 +85,7 @@ vi.mock('../services/eventBus', () => ({
 
 vi.mock('../services/featureConfigResolver', () => ({
   resolveAllBackupAssignedDevices: vi.fn(),
+  backupTargetableDeviceCondition: () => undefined,
 }));
 
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
