@@ -138,7 +138,7 @@ cd agent && go test -race ./...
 # Specific Go package
 cd agent && go test -race ./internal/discovery/...
 
-# internal/heartbeat: 7 minutes that way, 1.5 with its tests spread over processes
+# internal/heartbeat: 7 minutes that way, about 2 with its tests spread over processes
 scripts/dev/heavy --slots 4 -- scripts/dev/go-race ./internal/heartbeat
 
 # E2E
