@@ -1437,6 +1437,45 @@ describe('device patch routes', () => {
     expect(queueCommandForExecution).toHaveBeenCalled();
   });
 
+  describe('a patch nobody approved by hand (#15180)', () => {
+    const ringSays = (state: string, reason: string) => vi.mocked(loadDevicePatchApprovalView).mockResolvedValueOnce({
+      evaluation: { available: true, ring: { id: 'ring-1', name: 'Ring' } },
+      byPatchId: new Map([[PATCH_ID, { state, reason, holdUntil: null }]]),
+    } as any);
+
+    it('installs when the ring of the device approves it now, and the audit entry says so', async () => {
+      ringSays('auto_approved', 'ring_auto_approve');
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(200);
+      expect(loadDevicePatchApprovalView).toHaveBeenCalledWith(DEVICE_ID, '11111111-1111-1111-1111-111111111111');
+      expect(queueCommandForExecution).toHaveBeenCalled();
+      expect(routeAuditMock.mock.calls.at(-1)![1]).toMatchObject({
+        action: 'device.patch.install.queue', details: { ringApprovedPatchIds: [PATCH_ID] },
+      });
+    });
+
+    it.each([
+      ['deferred', 'held_by_deferral'],
+      ['deferred', 'deferred_by_decision'],
+      ['excluded', 'explicitly_declined'],
+      ['excluded', 'held_version'],
+      ['needs_approval', 'awaiting_manual_approval'],
+    ])('stays blocked when the ring says %s (%s)', async (state, reason) => {
+      ringSays(state, reason);
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(409);
+      expect((await res.json()).unapprovedPatchIds).toEqual([PATCH_ID]);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('installs nothing when the ring cannot be evaluated', async () => {
+      vi.mocked(loadDevicePatchApprovalView).mockRejectedValueOnce(new Error('boom'));
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(503);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns 409 and does not queue when resolvePartnerIdForOrg returns null (orphaned org fail-safe)', async () => {
     vi.mocked(resolvePartnerIdForOrg).mockResolvedValueOnce(null);
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);

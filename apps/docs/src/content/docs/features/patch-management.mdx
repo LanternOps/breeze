@@ -96,7 +96,7 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 
 Hover over a badge to see which ring made the decision. The line under **Patch Controls** names the ring for the whole device, or says that none is linked.
 
-The **Install** button on a row still needs a manual approval. A patch that the ring auto-approves is installed by the next scheduled run, not by **Install**. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
+The **Install** button on a row installs a patch that is **Approved** or **Auto-approved**, without waiting for the next scheduled run. A patch that is deferred, excluded or pending approval stays blocked. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
 
 ---
 
@@ -356,7 +356,7 @@ To act on the devices behind one patch, click its number of devices on the **Pat
 
 When the selection is over the limit, the action is disabled and says why: narrow the filter or select fewer devices. Both actions need `devices:execute` and an MFA-verified session. **Install patches** is unavailable on a row with no approved patches to install.
 
-**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. Approved patches that are deferred for a device are named in the same way, and the job records them as **skipped** with the reason `deferred_by_decision`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
+**Install patches** takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. Approved patches that are deferred for a device are named in the same way, and the job records them as **skipped** with the reason `deferred_by_decision`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
 
 Skipped devices join no job:
 
