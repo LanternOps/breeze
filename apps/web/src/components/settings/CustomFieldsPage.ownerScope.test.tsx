@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mutable state the mocked hooks/store read from, so each test can vary the
@@ -11,14 +11,16 @@ const state = vi.hoisted(() => ({
   organizations: [] as Array<{ id: string; name: string }>,
   allOrgs: false,
   partnerId: 'partner-1',
+  permissions: [] as { resource: string; action: string }[],
 }));
+
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-      selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+    (selector: (s: { user: { canManagePartnerWide?: boolean; permissions: typeof state.permissions } }) => unknown) =>
+      selector({ user: { canManagePartnerWide: state.canManagePartnerWide, permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -73,8 +75,14 @@ const PARTNER_WIDE_FIELD = {
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 };
 
+const tableRow = (id: string) => screen.findByTestId(`custom-fields-table-row-${id}`);
+const openMenu = async (id: string) => fireEvent.click(within(await tableRow(id)).getByTestId(`custom-fields-menu-${id}`));
+
 beforeEach(() => {
   vi.clearAllMocks();
+  window.location.hash = '';
+  window.localStorage.clear();
+  state.permissions = [{ resource: 'devices', action: 'write' }];
   state.canManagePartnerWide = undefined;
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';
@@ -93,10 +101,7 @@ beforeEach(() => {
 describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('shows All organizations exactly once on a partner-wide row (column only, no name badge)', async () => {
     render(<CustomFieldsPage />);
-    const orgCell = await screen.findByTestId('custom-field-org');
-    expect(orgCell).toHaveTextContent('All organizations');
-    expect(screen.queryByTestId('custom-field-all-orgs-badge')).toBeNull();
-    const row = orgCell.closest('tr')!;
+    const row = await tableRow(PARTNER_WIDE_FIELD.id);
     expect(row.textContent!.match(/All organizations/g)).toHaveLength(1);
   });
 
@@ -116,7 +121,8 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('toasts success when a delete succeeds', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTestId('custom-field-delete'));
+    await openMenu(PARTNER_WIDE_FIELD.id);
+    fireEvent.click(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`));
     fireEvent.click(await screen.findByRole('button', { name: /delete field/i }));
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
@@ -126,17 +132,15 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('hides Edit and Delete on a partner-wide row from a user who cannot manage partner-wide state', async () => {
     state.canManagePartnerWide = false;
     render(<CustomFieldsPage />);
-    await screen.findByTestId('custom-field-org');
-    expect(screen.queryByTestId('custom-field-edit')).toBeNull();
-    expect(screen.queryByTestId('custom-field-delete')).toBeNull();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).queryAllByRole('button')).toEqual([]);
   });
 
   it('shows Edit and Delete on a partner-wide row to a user who can manage partner-wide state', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    await screen.findByTestId('custom-field-org');
-    expect(screen.getByTestId('custom-field-edit')).toBeInTheDocument();
-    expect(screen.getByTestId('custom-field-delete')).toBeInTheDocument();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    await openMenu(PARTNER_WIDE_FIELD.id);
+    expect(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`)).toBeInTheDocument();
   });
 
   it('does not offer the partner-wide owner option to a user who cannot manage it', async () => {
@@ -331,7 +335,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('populates choice label/value from legacy string entries when editing', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
 
     const labelInputs = await screen.findAllByPlaceholderText('Label');
     const valueInputs = screen.getAllByPlaceholderText('Value');
@@ -341,7 +345,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('does not wipe legacy choices on save when they are untouched', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
     await screen.findAllByPlaceholderText('Label');
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
@@ -366,8 +370,17 @@ describe('CustomFieldsPage organization column (#7122)', () => {
     state.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
     fetchMock.mockImplementation(async () => jsonResponse({ data: [PARTNER_WIDE_FIELD, ORG_FIELD], total: 2 }));
     render(<CustomFieldsPage />);
-    const cells = await screen.findAllByTestId('custom-field-org');
-    expect(cells.map((c) => c.textContent)).toEqual(['All organizations', 'Globex']);
+    expect(await tableRow(PARTNER_WIDE_FIELD.id)).toHaveTextContent('All organizations');
+    expect(within(await tableRow(ORG_FIELD.id)).getByText('Globex')).toBeInTheDocument();
+    expect(within(await tableRow(ORG_FIELD.id)).queryByRole('link')).toBeNull();
+  });
+
+  it('leads from the name to the organization for someone who may open it', async () => {
+    state.permissions = [{ resource: 'organizations', action: 'read' }];
+    state.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [ORG_FIELD], total: 1 }));
+    render(<CustomFieldsPage />);
+    expect(within(await tableRow(ORG_FIELD.id)).getByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/org-2');
   });
 });
 

@@ -22,6 +22,9 @@ export const DEFAULT_DASHBOARD_EXCLUDE_ACTIONS: readonly string[] = [
   'api.get.events.ws-ticket',
   // Written on every device-filter chip edit; reads ids, changes nothing (#9856).
   'filter.preview',
+  // The device list and its counts: every load reads them, nothing changes (#15634).
+  'api.post.devices.query',
+  'api.post.devices.query.counts',
 ];
 
 // Map raw audit action codes (dotted, machine-shaped) to human-readable

@@ -112,6 +112,12 @@ for (const [id, { artifact, target, ignore }] of Object.entries(REPORTS)) {
   });
 }
 
+// With one shared group, a merge to main during the daily run cancelled it, and
+// that day had no report (3 of 30 days up to 2026-12-28).
+test('security.yml: the daily run has its own concurrency group', () => {
+  assert.match(workflow, /^concurrency:\n  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\$\{\{ github\.event_name == 'schedule' && '-daily' \|\| '' \}\}\n  cancel-in-progress: true$/m);
+});
+
 test('security.yml: the issue job runs on the daily run only and expects one report per image plus the lock files', () => {
   assert.match(job('trivy-image-scan'), /outputs:\n      images: \$\{\{ strategy\.job-total \}\}/);
   const text = job('fixable-findings-issue');

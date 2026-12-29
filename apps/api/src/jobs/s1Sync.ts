@@ -1401,17 +1401,21 @@ export async function scheduleS1ActionPoll(): Promise<string> {
   );
 }
 
+/**
+ * SentinelOne refused the customer's API token. Not 403: a token that may read
+ * only agents or only threats fails one sync, and the other sync then clears
+ * the error from the integration, so it is not recorded for the customer.
+ */
+function isS1CredentialFailure(error: unknown): boolean {
+  return error instanceof SentinelOneHttpError && error.status === 401;
+}
+
 export async function initializeS1SyncJob(): Promise<void> {
   s1SyncWorker = createS1SyncWorker();
-  attachWorkerObservability(s1SyncWorker, 's1SyncWorker');
+  attachWorkerObservability(s1SyncWorker, 's1SyncWorker', { isRecordedElsewhere: isS1CredentialFailure });
 
   s1SyncWorker.on('error', (error) => {
     console.error('[S1SyncJob] Worker error:', error);
-    captureException(error);
-  });
-
-  s1SyncWorker.on('failed', (job, error) => {
-    console.error(`[S1SyncJob] Job ${job?.id} failed:`, error);
     captureException(error);
   });
 

@@ -115,7 +115,7 @@ function whereOrUndefined(conditions: SQL[]): SQL | undefined {
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read DNS
 // events (or device hostnames) for devices in other sites within the same org.
-// Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined

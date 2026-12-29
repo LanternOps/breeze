@@ -1038,14 +1038,6 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   // approver to substitute; the paired handler branch checks
   // approverReleaseMismatch(auth, context) before its write.
   //
-  // browser_policies.created_by (db/schema/browserPolicies.ts) — tier 3
-  // supervised (manage_browser_policy is a whole-tool TIER3_SUPERVISED_TOOLS
-  // member).
-  'manage_browser_policy:create',
-  // Same table/guard shape as `:create` above — `apply` stamps
-  // `userId: auth.user.id` into the queued device command
-  // (aiToolsBrowser.ts's `aiDispatchDeviceCommand` call).
-  'manage_browser_policy:apply',
   // cis_remediation_actions.approved_by / .requested_by
   // (db/schema/cisBenchmark.ts) — apply_cis_remediation is a whole-tool
   // TIER3_SUPERVISED_TOOLS member. It has no dispatch multiplexing, but its

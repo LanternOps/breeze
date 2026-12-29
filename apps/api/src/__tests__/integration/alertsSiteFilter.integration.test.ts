@@ -139,6 +139,7 @@ describe('alerts filtered by owning site (#14520)', () => {
       bySeverity: { critical: 1, high: 0, medium: 0, low: 0, info: 0 },
       openBySeverity: { critical: 1, high: 1, medium: 0, low: 0, info: 0 },
       byStatus: { active: 1, acknowledged: 1, resolved: 1, suppressed: 0, dismissed: 0 },
+      stale: 0,
     });
   });
 
