@@ -201,7 +201,7 @@ describe('buildInstallPatchesPayload: version holds (#14133)', () => {
       ok: false,
       refused: [{
         patchId: 'p-winget', reason: 'held_version', packageId: 'Zoom.Zoom', version: '6.4.1.1234',
-        reasonCode: 'removes_app', expiresAt: EXPIRES.toISOString(),
+        reasonCode: 'removes_app', origin: 'auto', expiresAt: EXPIRES.toISOString(),
       }],
     });
     expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: true });

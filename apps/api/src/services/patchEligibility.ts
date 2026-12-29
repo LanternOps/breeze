@@ -36,7 +36,7 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { PatchIneligibleReason } from '@breeze/shared';
+import type { DevicePatchEffectiveApproval, PatchIneligibleReason } from '@breeze/shared';
 import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateGate } from '@breeze/shared/validators';
 import { db } from '../db';
 import {
@@ -48,7 +48,7 @@ import { resolvePatchConfigPolicyForDevice } from './featureConfigResolver';
 import { getVendorLaneDelivery, type VendorLaneDelivery, type VendorManagedClass } from './oemUpdates/laneDelivery';
 import { captureException } from './sentry';
 import { loadHeldVersions } from './patchHolds/resolver';
-import type { HeldVersionIndex } from './patchHolds/match';
+import { holdOriginOf, type HeldVersionIndex } from './patchHolds/match';
 import { leftOutReasonOf } from './patchDecisionLeftOut';
 import { patchProviderKey, type ProviderKey } from './patchOutcomes/providerKey';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from './patchManualDecisions';
@@ -101,6 +101,8 @@ export interface PatchIneligibleEntry {
    * released (#14133).
    */
   holdUntil?: string | null;
+  /** For `held_version`: why the version is held, and who holds it (#14627). */
+  hold?: DevicePatchEffectiveApproval['hold'];
 }
 
 export interface PatchInstallEligibility {
@@ -199,7 +201,7 @@ export interface OutstandingPatchRow {
 export interface OutstandingPatchVerdict<R> {
   eligible: Array<{ row: R; approvalReason: ApprovalReason }>;
   /** `holdUntil` as on {@link PatchIneligibleEntry}. */
-  ineligible: Array<{ row: R; reason: PatchIneligibleReason; holdUntil?: string | null }>;
+  ineligible: Array<{ row: R; reason: PatchIneligibleReason; holdUntil?: string | null; hold?: PatchIneligibleEntry['hold'] }>;
 }
 
 /**
@@ -366,7 +368,12 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
       warn(
         `patch ${p.patchId} (${p.externalId} v${p.offeredVersion ?? '?'}) excluded by a version hold (${hold.origin}, ${hold.reasonCode})`
       );
-      ineligible.push({ row: p, reason: 'held_version', holdUntil: hold.expiresAt ? hold.expiresAt.toISOString() : null });
+      ineligible.push({
+        row: p,
+        reason: 'held_version',
+        holdUntil: hold.expiresAt ? hold.expiresAt.toISOString() : null,
+        hold: { reasonCode: hold.reasonCode, origin: holdOriginOf(hold) },
+      });
       return false;
     })
     : appRuleFiltered;

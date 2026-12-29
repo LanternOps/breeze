@@ -937,7 +937,8 @@
       "version": "Version",
       "why": "Why",
       "until": "Until",
-      "actions": "Actions"
+      "actions": "Actions",
+      "type": "Type"
     },
     "why": {
       "removesApp_one": "Removed the app on {{count}} of your devices",
@@ -953,7 +954,7 @@
     },
     "releaseConfirm": {
       "title": "Release this version?",
-      "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
+      "message": "{{packageId}} {{version}} can be installed again on all of your devices, in every organization."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} is now held for all organizations until you release it.",
@@ -978,7 +979,12 @@
       "notePlaceholder": "Why this version is held",
       "submit": "Hold version"
     },
-    "releaseRow": "Release {{packageId}} {{version}}"
+    "releaseRow": "Release {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatic",
+      "manual": "Manual",
+      "advisory": "Breeze advisory"
+    }
   },
   "missingPatch": {
     "heading": "Devices missing {{patch}}",

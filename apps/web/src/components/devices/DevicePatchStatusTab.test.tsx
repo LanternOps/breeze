@@ -1625,6 +1625,58 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     expect(screen.getByTestId('device-patch-b-approval').textContent).toMatch(/^Held until /);
   });
 
+  // #14627: the badge said "Held" and nothing about why, or who holds it.
+  it.each([
+    ['auto', 'removes_app', 'Held', 'Removed the app on devices'],
+    ['auto', 'fails_to_install', 'Held', 'Failed to install on devices'],
+    ['manual', 'manual', 'Held', 'Held manually'],
+    ['advisory', 'removes_app', 'Breeze advisory', 'Reported to remove the app'],
+    ['advisory', 'fails_to_install', 'Breeze advisory', 'Reported to fail to install'],
+  ])('says why a version is held (%s, %s)', async (origin, reasonCode, label, detail) => {
+    const row = (id: string, holdUntil: string | null) => ({
+      ...heldPatch, id, title: id, effectiveApproval: { state: 'excluded', reason: 'held_version', holdUntil, hold: { origin, reasonCode } },
+    });
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({
+      data: {
+        approvalEvaluation: { available: true, ring: { id: 'r1', name: 'Pilot' } },
+        pending: [row('a', null), row('b', '2026-12-31T12:00:00.000Z')],
+        installed: [],
+      },
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    expect((await screen.findByTestId('device-patch-a-approval')).textContent).toBe(label);
+    expect(screen.getByTestId('device-patch-b-approval').textContent).toMatch(new RegExp(`^${label} until `));
+    expect(screen.getByTestId('device-patch-a-approval-detail').textContent).toBe(detail);
+  });
+
+  it('names a Breeze advisory in the dialog instead of claiming it happened on devices', async () => {
+    mockInstall([makeJsonResponse(heldBody({ reason: 'held_version', origin: 'advisory' }), false, 409)]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    expect(await screen.findByTestId('held-install-dialog')).toHaveTextContent('is held: a Breeze advisory reports that it removes the app.');
+  });
+
+  it('a mixed refusal asks about the held version only, and leaves out what the agent is too old for', async () => {
+    const other = { ...heldPatch, id: 'vlc-1', title: 'VLC' };
+    const body = heldBody({ reason: 'held_version', origin: 'auto' });
+    const mixed = { ...body, held: [...body.held, { patchId: 'vlc-1', reason: 'agent_too_old_for_held_package', packageId: 'VideoLAN.VLC', version: '3.0.21', reasonCode: 'manual', origin: 'manual', expiresAt: null }] };
+    const answers = [makeJsonResponse(mixed, false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })];
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      String(url).includes('/patches/install') ? answers.shift()! : makeJsonResponse({ data: { compliancePercent: 10, pending: [heldPatch, other], installed: [] } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Install.*Third.?Party/i }));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+
+    const dialog = await screen.findByTestId('held-install-dialog');
+    expect(dialog).not.toHaveTextContent('VLC 3.0.21 is held');
+    expect(dialog).toHaveTextContent('Install it on this device anyway?');
+    expect(screen.getByTestId('held-install-left-out')).toHaveTextContent('VLC');
+    fireEvent.click(screen.getByTestId('held-install-confirm'));
+    await waitFor(() => expect(installBodies()).toHaveLength(2));
+    expect(installBodies()[1]).toEqual({ patchIds: ['zoom-1'], confirmHeld: [{ patchId: 'zoom-1', version: '6.4.1.1234' }] });
+  });
+
   it('asks before it installs one patch, and says which patch and what may happen', async () => {
     mockInstall([makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" offline />);

@@ -1,4 +1,4 @@
-import type { HoldReasonCode, PatchProvider } from '@breeze/shared';
+import type { HoldOrigin, HoldReasonCode, PatchProvider } from '@breeze/shared';
 import { providerKeyString, type ProviderKey } from '../patchOutcomes/providerKey';
 
 /**
@@ -19,6 +19,12 @@ export type HeldVersion = {
   reasonCode: HoldReasonCode;
   expiresAt: Date | null;
 };
+
+/** The origin as the API names it, the words `GET /patches/held-versions` uses. */
+export function holdOriginOf(hold: Pick<HeldVersion, 'origin'>): HoldOrigin {
+  if (hold.origin === 'partner_auto') return 'auto';
+  return hold.origin === 'partner_manual' ? 'manual' : 'advisory';
+}
 
 /** Key = `providerKeyString(key)`. A package with no held version has no entry. */
 export type HeldVersionIndex = Map<string, HeldVersion[]>;

@@ -809,9 +809,12 @@ patchesRoutes.post(
         code,
         held: decision.refused.map((r) => ({
           patchId: r.patchId,
+          // #14627: only a `held_version` item can be confirmed.
+          reason: r.reason,
           packageId: r.packageId,
           version: r.version,
           reasonCode: r.reasonCode,
+          origin: r.origin,
           expiresAt: r.expiresAt,
         })),
       }, 409);

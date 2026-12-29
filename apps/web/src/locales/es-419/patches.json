@@ -937,7 +937,8 @@
       "version": "Versión",
       "why": "Motivo",
       "until": "Hasta",
-      "actions": "Acciones"
+      "actions": "Acciones",
+      "type": "Tipo"
     },
     "why": {
       "removesApp_one": "Eliminó la aplicación en {{count}} de sus dispositivos",
@@ -953,7 +954,7 @@
     },
     "releaseConfirm": {
       "title": "¿Liberar esta versión?",
-      "message": "{{packageId}} {{version}} se podrá volver a instalar en todos los dispositivos de su cuenta de partner."
+      "message": "{{packageId}} {{version}} se podrá volver a instalar en todos sus dispositivos, en todas las organizaciones."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} ahora está retenida para todas las organizaciones hasta que la libere.",
@@ -978,7 +979,12 @@
       "notePlaceholder": "Por qué se retiene esta versión",
       "submit": "Retener versión"
     },
-    "releaseRow": "Liberar {{packageId}} {{version}}"
+    "releaseRow": "Liberar {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automática",
+      "manual": "Manual",
+      "advisory": "Aviso de Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Dispositivos a los que les falta {{patch}}",
