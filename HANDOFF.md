@@ -1,5 +1,34 @@
 # HANDOFF: #15835, network asset table policies
 
+## Round 2
+
+Tests only, one commit (`10d653802c`), one push. The migration, the docs and the product code are unchanged. `main` had not moved.
+
+| Point | Result | Test |
+|---|---|---|
+| 1. Roles, command and kind after the conversion | Compared for every policy of every listed table, before and right after the forward conversion, on a fresh and on an upgraded database: unchanged. | `policyPredicateFreshDatabase`: "fresh / upgraded: the conversion keeps each policy's roles, command and kind, and per_row restores every policy byte for byte" |
+| 2. Empty list of organizations | New caller "partner empty list": partner scope, a valid partner, an explicitly empty organization list. It reads and writes no organization row on any target. It reads and writes its own partner-wide `network_monitors` rows, the same in both forms. | `policyPredicateDifferential`: "reads and writes are identical in both policy forms for partner empty list", "partner empty list sees no organization row and every write of one is refused", "statements that read no column …", "each caller reads and writes the partner-wide rows of its own partner" |
+| 3. The queued write has a limit | The write has a statement timeout of 5 s. The test names the pass's lock limit (`PASS_LOCK_TIMEOUT`, 250 ms) and compares it with every limit the procedure sets. | `policyPredicatePass`: "a write that queues behind the pass on … completes while the table is still held" (three tables) |
+
+**Seen red.** Each mutation was temporary, inside the test's own database or rolled-back transaction, and is not committed:
+
+- One DELETE policy (`sites`) converted `TO breeze_app` and put back `TO PUBLIC` by `per_row`: red at the new comparison.
+- The pass's lock limit raised to 10 s: red at the named limit on all three tables. With that comparison taken out as well, the queued write is cancelled by its own timeout, red on all three.
+- The three-argument helper letting an empty list through: the new caller's comparison is red.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| All 10 `policyPredicate*` files, PG16 | 258 passed |
+| The three changed files, PG18 | 79 passed |
+| `tsc` and `eslint` on the changed files | passed |
+| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck ran out of memory again and is left to CI |
+
+No second review round, as asked. Refused calls: none. `@strix-security review` was asked for again after the push. CI was neither started by hand nor waited for.
+
+Everything below is from round 1.
+
 > **`network_monitors`: part of its policies stays in the old form after the conversion.**
 > The pass changes only the organization part of `network_monitors_isolation`, in USING and in WITH CHECK.
 > These parts keep their old form:
@@ -14,7 +43,7 @@
 Finished and waiting for merge. CI on the pull request and the Strix review had not reported when this was written.
 
 - Pull request: #15840, https://github.com/LanternOps/breeze/pull/15840 (ready, base `main`)
-- Work branch: `feature/15691-one-network-asset-list/wave-15835`, head `e3614b7b93`. `main` had not moved at the last push.
+- Work branch: `feature/15691-one-network-asset-list/wave-15835`, head `10d653802c` after round 2.
 - Migration: `apps/api/migrations/2027-03-05-100000-policy-predicate-canary-tables-4.sql`
 
 ## Release note
