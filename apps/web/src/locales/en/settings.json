@@ -1714,6 +1714,8 @@
     "genericError": "An error occurred",
     "createFailed": "Failed to create enrollment key",
     "expiresAtPast": "Expiry must be in the future.",
+    "expiresAtTooLate": "Expiry can be at most {{duration}} from now.",
+    "expiresAtLimit": "At most {{duration}} from now.",
     "deleteFailed": "Failed to delete enrollment key",
     "deleted": "Enrollment key \"{{name}}\" deleted",
     "rotateFailed": "Failed to rotate enrollment key",
