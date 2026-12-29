@@ -235,7 +235,44 @@ describe('an account that is read late', () => {
     await answer({}, 404);
     toggle('weight');
     await answer({}, 404);
-    expect(showToast.mock.calls.map(([toast]) => toast.type)).toEqual(['error']);
+    expect(showToast.mock.calls.map(([toast]) => toast)).toEqual([{ type: 'error', message: expect.stringMatching(/until you leave/) }]);
+    // Once the account was read, a save that fails is told in its own words.
+    await answer(late);
+  });
+
+  it('waits a limited time for a read that never ends, then shows the defaults and stores nothing', async () => {
+    vi.useFakeTimers();
+    account();
+    render(<ObjectList {...props} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    toggle('weight'); // does not make the wait longer
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(headers()).toEqual(['Name', 'Kind', 'Weight']);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[50, null]]);
+    expect(window.location.hash).toBe('');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(stored('u1')).toBeNull();
+    expect(sent()).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the saved settings over when the answer comes after the limit', async () => {
+    vi.useFakeTimers();
+    const { answer } = account();
+    render(<ObjectList {...props} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(headers()).toEqual(['Name', 'Kind']);
+    load.mockClear();
+    await answer(late);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(headers()).toEqual(['Weight', 'Name']);
+    expect(load.mock.calls.map(([q]) => [q.pageSize, q.sort])).toEqual([[100, SAVED.sort]]);
+    expect(address().get('size')).toBe('100');
+    expect(stored('u1')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('asks again when a session is there again, and on Retry', async () => {

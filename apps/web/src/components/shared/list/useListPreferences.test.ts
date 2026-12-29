@@ -89,6 +89,75 @@ describe('useListPreferences', () => {
     expect(JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices'))!).pageSize).toBe(25);
   });
 
+  describe('another tab changed the same list', () => {
+    const local = () => JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices'))!) as ListPreferences;
+    const shown = (prefs: ListPreferences) => prefs.columns.filter((c) => c.visible).map((c) => c.id);
+    const SORT = { key: 'os', dir: 'desc' } as const;
+    /** This tab is open; the other one stores its own. */
+    const open = (theirs: ListPreferences | string) => {
+      stored('u1', entry([['name', true], ['status', true], ['os', true], ['site', false]]));
+      const hook = renderHook(() => useListPreferences(ARGS));
+      if (typeof theirs === 'string') localStorage.setItem(listPreferencesStorageKey('u1', 'devices'), theirs);
+      else stored('u1', theirs);
+      return hook.result;
+    };
+
+    it('each kind of change keeps what the other tab stored', async () => {
+      const theirs = { ...entry([['name', true], ['status', false], ['os', true], ['site', false]], 25), sort: SORT } as ListPreferences;
+      const result = open(theirs);
+      act(() => result.current.setPageSize(100));
+      expect(shown(local())).toEqual(['name', 'os']);
+      expect(local()).toMatchObject({ pageSize: 100, sort: SORT });
+      expect(result.current.visibleColumnIds).toEqual(['name', 'os']);
+      stored('u1', theirs);
+      act(() => result.current.toggleColumn('site'));
+      expect(shown(local())).toEqual(['name', 'os', 'site']);
+      expect(local()).toMatchObject({ pageSize: 25, sort: SORT });
+      stored('u1', theirs);
+      act(() => result.current.setSort(null));
+      expect(local().sort).toBeUndefined();
+      expect(shown(local())).toEqual(['name', 'os']);
+      stored('u1', theirs);
+      act(() => result.current.resetColumns());
+      expect(local().pageSize).toBe(25);
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(saveListPreferences.mock.calls.map(([, prefs]) => prefs)).toEqual([local()]);
+    });
+
+    it('a column hidden here is hidden, also when the other tab hid it already', () => {
+      const result = open(entry([['name', true], ['status', false], ['os', true], ['site', false]], 25));
+      act(() => result.current.toggleColumn('status'));
+      expect(shown(local())).toEqual(['name', 'os']);
+    });
+
+    it('a column moves past the one it was moved past here', () => {
+      // Seen here: name, status, os. In the other tab status is last.
+      const result = open(entry([['name', true], ['os', true], ['site', true], ['status', true]], 25));
+      act(() => result.current.moveColumn('os', -1)); // past status: it is there already
+      expect(shown(local())).toEqual(['name', 'os', 'site', 'status']);
+    });
+
+    it.each(['{nope', ''])('a damaged or missing copy (%s) leaves what this tab shows', (copy) => {
+      const result = open(copy);
+      if (!copy) localStorage.removeItem(listPreferencesStorageKey('u1', 'devices'));
+      act(() => result.current.toggleColumn('site'));
+      act(() => result.current.setPageSize(25));
+      expect(shown(local())).toEqual(['name', 'status', 'os', 'site']);
+      expect(local().pageSize).toBe(25);
+    });
+
+    it('a browser that refuses to store does not take back the change before', () => {
+      stored('u1', entry([['name', true], ['status', true], ['os', true], ['site', false]]));
+      const { result } = renderHook(() => useListPreferences(ARGS));
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      act(() => result.current.toggleColumn('site'));
+      act(() => result.current.setPageSize(25));
+      refuse.mockRestore();
+      expect(result.current.visibleColumnIds).toEqual(['name', 'status', 'os', 'site']);
+      expect(result.current.preferences.pageSize).toBe(25);
+    });
+  });
+
   it('a hook given another list reads and stores that list, and sends what waited for the first', async () => {
     setUser('u1', { lists: { devices: entry([['name', true]], 25), other: entry([['name', true]], 200) } });
     const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
