@@ -19,7 +19,7 @@ const answer = (status: number) =>
   vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status, json: async () => ({ error: 'x' }) } as unknown as Response);
 
 const VIEWS = [
-  ['assets', 'discovery-assets-denied', () => <DiscoveredAssetList />],
+  ['assets', 'network-assets-state-forbidden', () => <DiscoveredAssetList onViewDetails={() => undefined} />],
   ['jobs', 'discovery-jobs-denied', () => <DiscoveryJobList />],
   ['map', 'topology-map-denied', () => <NetworkTopologyMap />],
 ] as const;
@@ -31,19 +31,19 @@ describe('discovery without the permission', () => {
     answer(403);
     render(view());
     expect(await screen.findByTestId(testId)).toHaveTextContent('Access denied');
-    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(try again|retry)$/i })).not.toBeInTheDocument();
   });
 
   it.each(VIEWS)('%s: any other failure still offers the retry', async (_name, testId, view) => {
     answer(500);
     render(view());
-    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^(try again|retry)$/i })).toBeInTheDocument();
     expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
   });
 
   it('profiles: draws what the page was told', () => {
     render(<DiscoveryProfileList profiles={[]} denied onRetry={() => undefined} />);
     expect(screen.getByTestId('discovery-profiles-denied')).toHaveTextContent('Access denied');
-    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(try again|retry)$/i })).not.toBeInTheDocument();
   });
 });

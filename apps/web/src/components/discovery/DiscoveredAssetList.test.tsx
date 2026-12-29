@@ -1,387 +1,332 @@
-import '@/lib/i18n';
-
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { NetworkAssetListRow } from '@breeze/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { decodeListFilter, encodeListFilter } from '../shared/list/useListHashState';
+import { showToast } from '../shared/Toast';
+import DiscoveredAssetList from './DiscoveredAssetList';
+import { assetPage, assetRow, assetSummary, ORG, OTHER_PROFILE, PROFILE, reply, SITE } from './discoveryAssetFixtures';
 
-import DiscoveredAssetList, { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
-import { fetchWithAuth } from '../../stores/auth';
-
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchMock,
+}));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../../lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-const fetchMock = vi.mocked(fetchWithAuth);
-
-const jsonResponse = (payload: unknown, ok = true): Response =>
-  ({
-    ok,
-    status: ok ? 200 : 500,
-    json: vi.fn().mockResolvedValue(payload),
-  }) as unknown as Response;
-
-// These guard the load-bearing transform seam for #1731: the API now projects
-// snmpData, but the modal is fed through mapAsset → toDetail. If either transform
-// drops snmpData/discoveryMethods, the SNMP card silently regresses to empty with
-// no type error — exactly the bug class this PR fixes. The API test proves the
-// server emits the fields and the modal test proves it renders an AssetDetail that
-// has them; these tests prove the middle carries them through.
-
-const apiAsset: ApiDiscoveryAsset = {
-  id: 'asset-1',
-  assetType: 'switch',
-  approvalStatus: 'pending',
-  isOnline: true,
-  hostname: 'core-sw-01',
-  ipAddress: '10.0.2.1',
-  macAddress: 'aa:bb:cc:dd:ee:ff',
-  manufacturer: 'Cisco',
-  openPorts: [],
-  snmpData: { sysName: 'core-sw-01', sysDescr: 'Cisco IOS', sysObjectId: '1.3.6.1.4.1.9.1.1' },
-  discoveryMethods: ['ping', 'snmp'],
-  lastSeenAt: '2026-06-22T00:00:00.000Z',
+const onViewDetails = vi.fn();
+let rows: NetworkAssetListRow[];
+let answers: { list?: () => Response; summary?: () => Response; write?: (ids: string[]) => Response | Promise<Response> };
+const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
+const isSummary = (url: string) => url.startsWith('/network/assets/summary');
+const listReads = () => urls().filter((url) => url.startsWith('/network/assets') && !isSummary(url));
+const summaryReads = () => urls().filter(isSummary);
+const writes = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method !== undefined);
+const paramsOf = (url: string | undefined) => new URLSearchParams(url?.split('?')[1] ?? '');
+const filterOf = (url: string | undefined) => JSON.parse(paramsOf(url).get('filter') ?? 'null');
+const hashFilter = () => {
+  const raw = /assets\.filters=([^&]*)/.exec(window.location.hash)?.[1];
+  return raw ? decodeListFilter(decodeURIComponent(raw)) : null;
 };
+const permit = (...grants: string[]) =>
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } } as never);
 
-describe('DiscoveredAssetList transforms — snmpData seam (#1731)', () => {
-  it('mapAsset carries snmpData and discoveryMethods through from the API DTO', () => {
-    const mapped = mapAsset(apiAsset);
-    expect(mapped.snmpData).toEqual(apiAsset.snmpData);
-    expect(mapped.discoveryMethods).toEqual(['ping', 'snmp']);
-  });
+const show = (hash = '#assets', props: Partial<Parameters<typeof DiscoveredAssetList>[0]> = {}) => {
+  window.history.replaceState(null, '', `/discovery${hash}`);
+  return render(<DiscoveredAssetList onViewDetails={onViewDetails} {...props} />);
+};
+const table = () => screen.findByTestId('network-assets-table');
+const tile = (id: string) => screen.getByTestId(`network-assets-tile-${id}`);
+const tick = (id: string) => fireEvent.click(screen.getByTestId(`network-assets-table-select-${id}`));
+const and = (...conditions: Array<[string, string, unknown]>) =>
+  ({ operator: 'AND', conditions: conditions.map(([field, operator, value]) => ({ field, operator, value })) });
 
-  it('toDetail preserves snmpData for the detail modal', () => {
-    const detail = toDetail(mapAsset(apiAsset));
-    expect(detail.snmpData).toEqual(apiAsset.snmpData);
-    expect(detail.discoveryMethods).toEqual(['ping', 'snmp']);
-  });
-
-  it('toDetail coerces missing snmpData to an empty object (no undefined leak)', () => {
-    const detail = toDetail(mapAsset({ ...apiAsset, snmpData: null }));
-    expect(detail.snmpData).toEqual({});
-  });
-});
-
-it('mapAsset carries typeSource and detectedType through', () => {
-  const mapped = mapAsset({
-    id: 'a1', assetType: 'router', typeSource: 'manual', detectedAssetType: 'workstation'
-  } as any);
-  expect(mapped.typeSource).toBe('manual');
-  expect(mapped.detectedType).toBe('workstation');
-});
-
-it('mapAsset defaults typeSource to auto and detectedType to null when absent', () => {
-  const mapped = mapAsset({ id: 'a2', assetType: 'server' } as any);
-  expect(mapped.typeSource).toBe('auto');
-  expect(mapped.detectedType).toBe(null);
-});
-
-it('mapAsset falls back to unknown for an unrecognized detectedAssetType', () => {
-  const mapped = mapAsset({ id: 'a3', assetType: 'server', detectedAssetType: 'martian-device' } as any);
-  expect(mapped.detectedType).toBe('unknown');
-});
-
-it('mapAsset defends an invalid typeSource string to auto', () => {
-  const mapped = mapAsset({ id: 'a4', assetType: 'server', typeSource: 'garbage' } as any);
-  expect(mapped.typeSource).toBe('auto');
-});
-
-it('mapAsset preserves a manual typeSource', () => {
-  const mapped = mapAsset({ id: 'a5', assetType: 'server', typeSource: 'manual' } as any);
-  expect(mapped.typeSource).toBe('manual');
-});
-
-// #3261: replaces the old bare check + name with a labeled "Same device as"
-// badge, and the modal no longer needs a devices prop (its picker is gone).
-describe('DiscoveredAssetList — "Same device as" badge (#3261)', () => {
-  beforeEach(() => {
-    fetchMock.mockReset();
-  });
-
-  it('renders a labeled badge linking to the linked device', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        data: [
-          {
-            id: 'asset-1',
-            assetType: 'workstation',
-            approvalStatus: 'approved',
-            isOnline: true,
-            hostname: 'ws-01',
-            ipAddress: '10.0.0.5',
-            linkedDeviceId: 'dev-1',
-            linkedDeviceName: 'WS-FRONTDESK',
-            linkSource: 'auto',
-          },
-        ],
-      }),
-    );
-
-    render(<DiscoveredAssetList />);
-
-    // ResponsiveTable renders both a desktop table and a mobile card view of
-    // the same row (one hidden via CSS, not the DOM) — assert on the first.
-    const badges = await screen.findAllByTestId('discovered-asset-same-device-badge');
-    expect(badges.length).toBeGreaterThan(0);
-    expect(badges[0]).toHaveTextContent(/^Agent$/);
-    expect(badges[0]).not.toHaveTextContent('Same device as');
-    expect(badges[0]!.getAttribute('title')).toBe('WS-FRONTDESK');
-    expect(badges[0]!.getAttribute('href')).toBe('/devices/dev-1');
-  });
-
-  it('renders no badge for an unlinked asset', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        data: [
-          {
-            id: 'asset-2',
-            assetType: 'workstation',
-            approvalStatus: 'pending',
-            isOnline: true,
-            hostname: 'ws-02',
-            ipAddress: '10.0.0.6',
-            linkedDeviceId: null,
-          },
-        ],
-      }),
-    );
-
-    render(<DiscoveredAssetList />);
-
-    await waitFor(() => expect(screen.getAllByText('ws-02').length).toBeGreaterThan(0));
-    expect(screen.queryByTestId('discovered-asset-same-device-badge')).not.toBeInTheDocument();
-  });
-
-  it('never fetches /devices now that the modal has no device picker to feed', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
-
-    render(<DiscoveredAssetList />);
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls.some(([url]) => url === '/devices')).toBe(false);
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.clearAllMocks();
+  permit('*:*');
+  useOrgStore.setState({ currentOrgId: ORG, allOrgs: false, error: null, organizationsLoaded: true, organizations: [{ id: ORG, name: 'Contoso' }] } as never);
+  rows = Array.from({ length: 30 }, (_, i) => assetRow(i + 1));
+  answers = {};
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method) {
+      const ids = JSON.parse(String(init.body ?? '{}')).assetIds ?? [];
+      return answers.write?.(ids) ?? reply({ approvedCount: ids.length, dismissedCount: ids.length });
+    }
+    if (isSummary(url)) return answers.summary?.() ?? reply({ data: assetSummary() });
+    if (url.startsWith('/network/assets')) return answers.list?.() ?? assetPage(url, rows);
+    return reply({ data: [] });
   });
 });
 
-
-
-describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)', () => {
-  const listAsset: ApiDiscoveryAsset = {
-    ...apiAsset,
-    id: 'asset-7',
-    approvalStatus: 'pending',
-    openPorts: [{ port: 443, service: 'https' }],
-  };
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue(jsonResponse({ data: [listAsset] }));
+describe('the list', () => {
+  it('reads the assets of the organization and the site, newest first, and the numbers once', async () => {
+    show(`#assets/site/${SITE}`, { siteId: SITE });
+    await table();
+    expect(listReads()).toEqual([`/network/assets?orgId=${ORG}&siteId=${SITE}`]);
+    expect(summaryReads()).toEqual([`/network/assets/summary?orgId=${ORG}&siteId=${SITE}`]);
+    expect(urls().some((url) => url.startsWith('/discovery/assets'))).toBe(false);
+    // The order and the size join the address; the tab and the site stay in front.
+    expect(window.location.hash).toMatch(new RegExp(`^#assets/site/${SITE}&.*assets\\.sort=lastSeen\\.desc`));
   });
 
-  const openMenu = async () => fireEvent.click((await screen.findAllByTestId('network-row-menu-asset-7'))[0]!);
-
-  it('has the standard row menu and the web page of the asset on the row', async () => {
-    render(<DiscoveredAssetList />);
-    expect((await screen.findAllByTestId('network-row-open-web-ui-asset-7')).length).toBeGreaterThan(0);
-    await openMenu();
-
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('data-testid'))).toEqual(
-      ['open', 'web-ui', 'details', 'settings', 'approve', 'dismiss'].map((id) => `network-row-${id}-asset-7`),
-    );
-    expect(screen.getByTestId('network-row-open-asset-7')).toHaveAttribute('href', '/devices/network/asset-7');
-    expect(screen.getByTestId('network-row-settings-asset-7')).toHaveAttribute('href', '/devices/network/asset-7#overview/settings/monitoring');
-    // Neither the press on the menu nor its items open the peek of the row.
-    expect(screen.queryByTestId('asset-modal-open-device-page')).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/discovery/assets']);
+  it('starts another site at page 1, with nothing ticked', async () => {
+    const view = show(`#assets/site/${SITE}&assets.size=25&assets.page=2`, { siteId: SITE });
+    await screen.findByTestId('network-assets-table-row-a30');
+    tick('a30');
+    view.rerender(<DiscoveredAssetList onViewDetails={onViewDetails} />);
+    await waitFor(() => expect(listReads()).toHaveLength(2));
+    expect(listReads()[1]).toBe(`/network/assets?orgId=${ORG}&limit=25`);
+    await screen.findByTestId('network-assets-table-row-a1');
+    expect(screen.queryByTestId('network-assets-bulk')).toBeNull();
   });
 
-  it('opens the peek from the menu', async () => {
-    render(<DiscoveredAssetList />);
-    await openMenu();
-    fireEvent.click(screen.getByTestId('network-row-details-asset-7'));
-    expect(await screen.findByTestId('asset-modal-open-device-page')).toBeInTheDocument();
+  it('without a single asset says so and leads to the profiles, on the same site', async () => {
+    rows = [];
+    show(`#assets/site/${SITE}`, { siteId: SITE });
+    expect(await screen.findByText('No network assets yet')).toBeInTheDocument();
+    expect(screen.getByTestId('discovery-assets-empty-profiles')).toHaveAttribute('href', `#profiles/site/${SITE}`);
   });
 
-  it.each([
-    ['no web server answered', [{ port: 443, service: 'https', web: null }]],
-    ['no port is open', []],
-    ['the ports were not scanned', null],
-  ])('offers no web page when %s', async (_why, openPorts) => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, openPorts }] }));
-    render(<DiscoveredAssetList />);
-    await openMenu();
-    expect(screen.queryByTestId('network-row-web-ui-asset-7')).toBeNull();
-    expect(screen.queryByTestId('network-row-open-web-ui-asset-7')).toBeNull();
+  it('a filter that finds nothing is not "no assets yet"', async () => {
+    rows = [];
+    show('#assets&assets.q=nothing');
+    expect(await screen.findByTestId('network-assets-state-no-match')).toBeInTheDocument();
+    expect(screen.queryByText('No network assets yet')).toBeNull();
   });
 
-  it.each([
-    ['a string', 'junk', []],
-    ['an object', { port: 80 }, []],
-    ['a number', 80, []],
-    ['a list with bad entries', [null, 'x', {}, [], { port: '80' }, { port: 0 }, { port: 443, service: 5 }, 22], [{ port: 443, service: '' }, { port: 22, service: '' }]],
-  ])('reads open ports that are %s without a failure', (_what, openPorts, expected) => {
-    expect(mapAsset({ ...listAsset, openPorts } as unknown as Parameters<typeof mapAsset>[0]).openPorts).toEqual(expected);
-  });
-
-  it('still lists the other assets when the ports of one are unreadable', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, id: 'asset-8', openPorts: [null] }, { ...listAsset, id: 'asset-9', openPorts: 'junk' }, listAsset] }));
-    render(<DiscoveredAssetList />);
-    for (const id of ['asset-7', 'asset-8', 'asset-9']) expect((await screen.findAllByTestId(`network-row-menu-${id}`)).length).toBeGreaterThan(0);
-  });
-
-  it('offers no web page for an asset without an address', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, ipAddress: null }] }));
-    render(<DiscoveredAssetList />);
-    await openMenu();
-    expect(screen.queryByTestId('network-row-web-ui-asset-7')).toBeNull();
-    expect(screen.queryByTestId('network-row-open-web-ui-asset-7')).toBeNull();
-  });
-
-  it('approves through the mutation hook and refetches the list', async () => {
-    render(<DiscoveredAssetList />);
-    await openMenu();
-    fireEvent.click(screen.getByTestId('network-row-approve-asset-7'));
-
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([url, init]) =>
-        url === '/discovery/assets/asset-7/approve' && (init as RequestInit)?.method === 'PATCH')).toBe(true),
-    );
-    // One list load on mount, the PATCH, then the reload.
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.filter(([url]) => url === '/discovery/assets').length).toBe(2),
-    );
-  });
-
-  it('dismisses through the mutation hook', async () => {
-    render(<DiscoveredAssetList />);
-    await openMenu();
-    fireEvent.click(screen.getByTestId('network-row-dismiss-asset-7'));
-
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([url, init]) =>
-        url === '/discovery/assets/asset-7/dismiss' && (init as RequestInit)?.method === 'PATCH')).toBe(true),
-    );
-  });
-
-  it('still bulk-approves through the list-level endpoint (deliberately not the hook)', async () => {
-    render(<DiscoveredAssetList />);
-    fireEvent.click(await screen.findByLabelText('Select all visible assets'));
-    fireEvent.click(screen.getByRole('button', { name: /Approve selected/ }));
-
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([url]) => url === '/discovery/assets/bulk-approve')).toBe(true),
-    );
+  it('hands the row to the quick view', async () => {
+    show('#assets&assets.size=25&assets.page=2');
+    await screen.findByTestId('network-assets-table-row-a30');
+    fireEvent.click(within(screen.getByTestId('network-assets-table-row-a30')).getByTestId('network-row-menu-a30'));
+    fireEvent.click(screen.getByTestId('network-row-details-a30'));
+    expect(onViewDetails).toHaveBeenCalledWith('a30');
   });
 });
 
-it('preserves API reachability through the list-to-peek transform', () => {
-  const reachability = { state: 'responding', source: 'snmp', observedAt: '2026-09-15T10:00:00Z', lastKnown: null } as const;
-  expect(toDetail(mapAsset({ ...apiAsset, reachability })).reachability).toEqual(reachability);
-});
-
-it('preserves agent-reported BMC provenance through both asset transforms', () => {
-  const mapped = mapAsset({ id: 'bmc-1', ipAddress: '192.0.2.10', linkedDeviceId: 'dev-9', linkSource: 'agent_report' });
-  expect(mapped.linkSource).toBe('agent_report');
-  expect(toDetail(mapped).linkSource).toBe('agent_report');
-});
-
-describe('DiscoveredAssetList — site filter (#14519)', () => {
-  const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-  beforeEach(() => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+describe('old links', () => {
+  it('status, type, profile, subnet, search and sort are in the first request, and there is one', async () => {
+    show(`#assets/site/${SITE}&assets.status=pending&assets.type=printer&assets.profile=${PROFILE}&assets.subnet=10.0.0.0%2F24&assets.q=lobby&assets.sort=-host`, { siteId: SITE });
+    await table();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(listReads()).toHaveLength(1);
+    const asked = paramsOf(listReads()[0]);
+    expect(Object.fromEntries(['orgId', 'siteId', 'search', 'sortBy', 'sortDir'].map((key) => [key, asked.get(key)])))
+      .toEqual({ orgId: ORG, siteId: SITE, search: 'lobby', sortBy: 'name', sortDir: null });
+    expect(filterOf(listReads()[0])).toEqual(and(['approval', 'equals', 'pending'], ['type', 'equals', 'printer'], ['profile', 'equals', PROFILE], ['network', 'equals', '10.0.0.0/24']));
+    // The networks to choose from are those of the profile; that is known before the first read too.
+    expect(summaryReads()).toEqual([`/network/assets/summary?orgId=${ORG}&siteId=${SITE}&profileId=${PROFILE}`]);
+    expect(window.location.hash).not.toMatch(/assets\.(status|type|profile|subnet)=/);
+    expect(window.location.hash.startsWith(`#assets/site/${SITE}&`)).toBe(true);
   });
 
-  it('with siteId it requests /discovery/assets?siteId=', async () => {
-    render(<DiscoveredAssetList siteId={SITE} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/discovery/assets?siteId=${SITE}`]);
+  it.each(['status', 'type', 'profile', 'subnet'])('an unknown %s reads no list and offers nothing to tick until it is cleared', async (key) => {
+    show(`#assets&assets.${key}=toString`);
+    const clear = await screen.findByTestId('network-assets-state-clear-filters');
+    expect(listReads()).toEqual([]);
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    fireEvent.click(clear);
+    await table();
+    expect(listReads()).toEqual([`/network/assets?orgId=${ORG}`]);
+  });
+});
+
+describe('the tiles', () => {
+  const tiles = () => within(screen.getByTestId('network-assets-tiles')).getAllByTestId(/^network-assets-tile-/).map((el) => el.dataset.testid!.replace('network-assets-tile-', ''));
+
+  it('are Pending, each pending type, Approved and Dismissed, with their numbers', async () => {
+    show();
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
+    expect(tiles()).toEqual(['pending', 'pending-printer', 'pending-switch', 'approved', 'dismissed']);
+    expect(tile('pending-printer')).toHaveTextContent('Pending: Printer');
+    expect(tile('pending-printer')).toHaveTextContent('5');
+    expect(tile('approved')).toHaveTextContent('20');
+    expect(tile('dismissed')).toHaveTextContent('3');
   });
 
-  it('a change that ends under another site reads that site, and a late answer for the first one is dropped', async () => {
-    const OTHER = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  it('say that they are being read, not that they failed', async () => {
     let finish!: (r: Response) => void;
-    let late!: (r: Response) => void;
-    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method) return new Promise((resolve) => { finish = resolve; });
-      return Promise.resolve(jsonResponse({ data: [{ ...apiAsset, id: url.includes(OTHER) ? 'b' : 'a', hostname: url.includes(OTHER) ? 'host-b' : 'host-a', approvalStatus: 'pending' }] }));
-    });
-    const { rerender } = render(<DiscoveredAssetList siteId={SITE} />);
-    fireEvent.click((await screen.findAllByTestId('network-row-menu-a'))[0]!);
-    fireEvent.click(screen.getByTestId('network-row-approve-a'));
-    rerender(<DiscoveredAssetList siteId={OTHER} />);
-    await screen.findAllByText('host-b');
-    const before = fetchMock.mock.calls.length;
-    finish(jsonResponse({ success: true }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1));
-    expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${OTHER}`);
-
-    fetchMock.mockImplementation((url: string) => (url.includes(SITE)
-      ? new Promise((resolve) => { late = resolve; })
-      : Promise.resolve(jsonResponse({ data: [{ ...apiAsset, id: 'b', hostname: 'host-b' }] }))));
-    rerender(<DiscoveredAssetList siteId={SITE} />);
-    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${SITE}`));
-    rerender(<DiscoveredAssetList siteId={OTHER} />);
-    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${OTHER}`));
-    late(jsonResponse({ data: [{ ...apiAsset, id: 'a', hostname: 'host-a' }] }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryAllByText('host-a')).toHaveLength(0);
-    expect(screen.getAllByText('host-b').length).toBeGreaterThan(0);
+    answers.summary = () => new Promise<Response>((resolve) => { finish = resolve; }) as unknown as Response;
+    show();
+    await table();
+    expect(tile('pending')).toHaveTextContent('Loading');
+    finish(reply({ data: assetSummary() }));
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
   });
 
-  it('without siteId it requests the whole list', async () => {
-    render(<DiscoveredAssetList />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/discovery/assets']);
+  it.each([
+    ['pending', and(['approval', 'equals', 'pending'])],
+    ['pending-printer', and(['approval', 'equals', 'pending'], ['type', 'equals', 'printer'])],
+    ['approved', and(['approval', 'equals', 'approved'])],
+    ['dismissed', and(['approval', 'equals', 'dismissed'])],
+  ])('%s replaces filter and search with its own', async (id, expected) => {
+    show('#assets&assets.type=nas&assets.q=lobby');
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
+    await table();
+    fireEvent.click(tile(id));
+    await waitFor(() => expect(listReads()).toHaveLength(2));
+    expect(filterOf(listReads()[1])).toEqual(expected);
+    expect(paramsOf(listReads()[1]).get('search')).toBeNull();
+    expect(hashFilter()).toEqual(expected);
+    expect(tile(id)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keep their numbers while a profile is chosen, and ask for its networks', async () => {
+    show();
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
+    answers.summary = () => new Promise<Response>(() => {}) as unknown as Response;
+    fireEvent.click(tile('pending'));
+    const raw = encodeListFilter(and(['profile', 'equals', PROFILE]) as never)!;
+    window.location.hash = `#assets&assets.filters=${encodeURIComponent(raw)}`;
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(summaryReads().at(-1)).toContain(`profileId=${PROFILE}`));
+    expect(tile('pending')).toHaveTextContent('7');
+  });
+
+  it('when the numbers fail, the list works and the tiles filter without them', async () => {
+    answers.summary = () => reply({ error: 'x' }, 500);
+    show();
+    await table();
+    await waitFor(() => expect(within(tile('pending')).getByText('Unknown')).toBeInTheDocument());
+    expect(tiles()).toEqual(['pending', 'approved', 'dismissed']);
+    fireEvent.click(tile('pending'));
+    await waitFor(() => expect(filterOf(listReads().at(-1))).toEqual(and(['approval', 'equals', 'pending'])));
+  });
+
+  it('show no old number when it could not be read again after a change', async () => {
+    show();
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
+    await table();
+    answers.summary = () => reply({ error: 'x' }, 500);
+    tick('a1');
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
+    await waitFor(() => expect(within(tile('pending')).getByText('Unknown')).toBeInTheDocument());
+    expect(tile('pending')).not.toHaveTextContent('7');
+    // What there is to choose from is still known.
+    expect(tiles()).toContain('pending-printer');
   });
 });
 
-describe('subnet chips go by the address of the asset', () => {
-  const subnets = ['10.0.1.0/24', '10.0.2.0/24'];
-  const at = (id: string, ipAddress: string | null, over: Partial<ApiDiscoveryAsset> = {}): ApiDiscoveryAsset => ({
-    ...apiAsset, id, hostname: id, ipAddress, profileId: 'p1', profileName: 'HQ sweep', profileSubnets: subnets, ...over,
-  });
-  const chip = (name: RegExp) => screen.getByRole('button', { name });
-  const shown = (id: string) => screen.queryAllByText(id).length > 0;
-
-  const show = async (assets: ApiDiscoveryAsset[]) => {
-    window.history.replaceState(null, '', '/discovery');
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue(jsonResponse({ data: assets }));
-    render(<DiscoveredAssetList />);
-    await screen.findAllByText(assets[0]!.id);
-  };
-
-  it('counts and shows the assets in the subnet, not all assets of a profile that scans it', async () => {
-    await show([at('host-a', '10.0.1.5'), at('host-b', '10.0.2.5'), at('host-c', '10.0.2.6')]);
-    expect(chip(/^10\.0\.1\.0\/24/)).toHaveTextContent('10.0.1.0/241');
-    expect(chip(/^10\.0\.2\.0\/24/)).toHaveTextContent('10.0.2.0/242');
-    fireEvent.click(chip(/^10\.0\.1\.0\/24/));
-    expect(shown('host-a')).toBe(true);
-    expect(shown('host-b')).toBe(false);
+describe('the filter', () => {
+  it.each([
+    ['a profile with assets', PROFILE, {}, 'HQ sweep'],
+    ['a profile without assets, named by the page', OTHER_PROFILE, { profileNames: { [OTHER_PROFILE]: 'Lab sweep' } }, 'Lab sweep'],
+    ['a profile that is gone', OTHER_PROFILE, {}, 'Unknown profile'],
+    ['a profile whose name could not be read', OTHER_PROFILE, { profileNamesState: 'failed' as const }, 'Profile name not available'],
+  ])('names %s', async (_what, id, props, name) => {
+    show(`#assets&assets.profile=${id}`, props);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('network-assets-filter')).toHaveTextContent(name));
   });
 
-  it('finds an asset by its address when another profile, or none, found it', async () => {
-    await show([at('host-a', '10.0.1.5'), at('host-m', '10.0.1.9', { profileId: null, profileName: null, profileSubnets: null })]);
-    expect(chip(/^10\.0\.1\.0\/24/)).toHaveTextContent('10.0.1.0/242');
-    fireEvent.click(chip(/^10\.0\.1\.0\/24/));
-    expect(shown('host-m')).toBe(true);
+  it('is searched by the words of the shared bar, and keeps the site in the address', async () => {
+    show(`#assets/site/${SITE}`, { siteId: SITE });
+    await table();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search name, host name, IP, MAC, manufacturer or model' }), { target: { value: 'aa:bb' } });
+    await waitFor(() => expect(paramsOf(listReads().at(-1)).get('search')).toBe('aa:bb'));
+    expect(window.location.hash).toMatch(new RegExp(`^#assets/site/${SITE}&.*assets\\.q=aa%3Abb`));
+  });
+});
+
+describe('approving and dismissing', () => {
+  const untilTicksGo = () => waitFor(() => expect(screen.queryByTestId('network-assets-bulk')).toBeNull());
+
+  it('ticks on two pages, one approve: one request with every id', async () => {
+    show('#assets&assets.size=25');
+    await screen.findByTestId('network-assets-table-row-a1');
+    tick('a1');
+    tick('a2');
+    fireEvent.click(screen.getByTestId('network-assets-pager-next'));
+    await screen.findByTestId('network-assets-table-row-a30');
+    tick('a30');
+    const [lists, summaries] = [listReads().length, summaryReads().length];
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
+    await untilTicksGo();
+    expect(writes().map(([url, init]) => [url, JSON.parse(String((init as RequestInit).body))])).toEqual([
+      [`/discovery/assets/bulk-approve?orgId=${ORG}`, { assetIds: ['a1', 'a2', 'a30'] }],
+    ]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '3 assets approved' }));
+    // List and numbers are read again, on the same page.
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([lists + 1, summaries + 1]));
+    expect(paramsOf(listReads().at(-1)).get('page')).toBe('2');
   });
 
-  it('gives assets without an address their own chip', async () => {
-    await show([at('host-a', '10.0.1.5'), at('host-n', null)]);
-    expect(chip(/^No address/)).toHaveTextContent('No address1');
-    fireEvent.click(chip(/^No address/));
-    expect(shown('host-n')).toBe(true);
-    expect(shown('host-a')).toBe(false);
+  it('dismisses with the organization of the rows', async () => {
+    show();
+    await table();
+    tick('a3');
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-dismiss'));
+    await untilTicksGo();
+    expect(writes()[0]![0]).toBe(`/discovery/assets/bulk-dismiss?orgId=${ORG}`);
   });
 
-  it('puts an address outside every scanned subnet under its own chip', async () => {
-    await show([at('host-a', '10.0.1.5'), at('host-x', '192.168.9.9'), at('host-6', '2001:db8::1')]);
-    expect(chip(/^Other subnets/)).toHaveTextContent('Other subnets2');
-    fireEvent.click(chip(/^Other subnets/));
-    expect(shown('host-x')).toBe(true);
-    expect(shown('host-6')).toBe(true);
-    expect(shown('host-a')).toBe(false);
+  it.each([
+    ['a refusal keeps the ticks and reads nothing', 403, 0],
+    ['no clear answer keeps the ticks and reads list and numbers', 504, 1],
+  ])('%s', async (_name, status, again) => {
+    answers.write = () => reply({ error: 'x' }, status);
+    show();
+    await table();
+    await waitFor(() => expect(tile('pending')).toHaveTextContent('7'));
+    tick('a1');
+    const [lists, summaries] = [listReads().length, summaryReads().length];
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([lists + again, summaries + again]));
+    expect(screen.getByTestId('network-assets-bulk-count')).toHaveTextContent('1 selected');
+  });
+
+  it('a change that ends under another site reads that site', async () => {
+    let answer = (_: Response) => {};
+    answers.write = () => new Promise<Response>((resolve) => { answer = resolve; });
+    const view = show('#assets', { siteId: SITE });
+    await table();
+    tick('a1');
+    fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    view.rerender(<DiscoveredAssetList onViewDetails={onViewDetails} />);
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([2, 2]));
+    answer(reply({ approvedCount: 1 }));
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([3, 3]));
+    expect([listReads().at(-1), summaryReads().at(-1)].some((url) => url!.includes('siteId'))).toBe(false);
+  });
+
+  it('a change from the menu of a row reads list and numbers again and keeps the ticks', async () => {
+    show();
+    await table();
+    await waitFor(() => expect(summaryReads()).toHaveLength(1));
+    tick('a1');
+    fireEvent.click(within(screen.getByTestId('network-assets-table-row-a2')).getByTestId('network-row-menu-a2'));
+    fireEvent.click(screen.getByTestId('network-row-dismiss-a2'));
+    await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([2, 2]));
+    expect(screen.getByTestId('network-assets-bulk-count')).toHaveTextContent('1 selected');
+  });
+
+  it('more than 200 ticked cannot be sent', async () => {
+    rows = Array.from({ length: 201 }, (_, i) => assetRow(i + 1));
+    show('#assets&assets.size=200');
+    await screen.findByTestId('network-assets-table-row-a200');
+    fireEvent.click(screen.getByTestId('network-assets-table-select-page'));
+    expect(screen.getByTestId('network-assets-bulk-action-approve')).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('network-assets-pager-next'));
+    await screen.findByTestId('network-assets-table-row-a201');
+    tick('a201');
+    expect(screen.getByTestId('network-assets-bulk-action-approve')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getAllByText('Choose at most 200 assets').length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('a person who may only read gets no checkboxes and no change in the menu', async () => {
+    permit('devices:read');
+    show();
+    await table();
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    fireEvent.click(within(screen.getByTestId('network-assets-table-row-a1')).getByTestId('network-row-menu-a1'));
+    expect(screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual(['network-row-open-a1', 'network-row-details-a1', 'network-row-settings-a1']);
   });
 });
