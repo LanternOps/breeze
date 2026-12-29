@@ -17,7 +17,9 @@ import { PRINTERS_TABS } from './printersHash';
 import { row, supply, usageRow } from './printerTestFixtures';
 
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
+// The order and the columns a person chose are saved; the page must not depend on the answer.
+vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
@@ -119,14 +121,21 @@ const filterLink = (...conditions: FilterCondition[]) => `filters=${encodeListFi
 /** The filter and the search that the address holds now. */
 const linked = () => parseListHash(window.location.hash, { knownTabs: PRINTERS_TABS });
 const openAt = (hash: string) => window.history.replaceState(window.history.state, '', `/monitoring/printers${hash}`);
-const shownIds = () => desktop().queryAllByTestId(/^printer-row-/).map((el) => el.dataset.testid!.replace('printer-row-', ''));
+const ROW = 'network-assets-table-row-';
+const shownIds = () => screen.queryAllByTestId(/^network-assets-table-row-/).map((el) => el.dataset.testid!.replace(ROW, ''));
+/** The supplies as the shared list draws them, once they are read. */
+const table = async () => within(await screen.findByTestId('network-assets-table'));
+const sortBy = async (column: string) => userEvent.click(await screen.findByTestId(`network-assets-table-sort-${column}`));
+const exported = async (n = 0) => (await (downloadMock.mock.calls[n]![0] as Blob).text()).split('\n').slice(1);
 
+/** The usage report, which has a table of its own. */
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 beforeEach(() => {
   fetchMock.mockReset();
   downloadMock.mockReset();
   toastMock.mockReset();
+  window.localStorage.clear();
   scopeState.scope = 'org';
   scopeState.orgId = 'org-1';
   window.history.replaceState(window.history.state, '', '/monitoring/printers');
@@ -151,32 +160,32 @@ describe('PrintersPage — supplies', () => {
   it('a card filters the table and writes the hash; clicking it again clears it', async () => {
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-card-notMonitored'));
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
+    expect(shownIds()).toHaveLength(1);
     expect(linked().filter).toEqual(all(where('printerState', 'equals', 'not_monitored')));
     expect(screen.getByTestId('printers-card-notMonitored')).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(screen.getByTestId('printers-card-notMonitored'));
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(FLEET.printers.length);
+    expect(shownIds()).toHaveLength(FLEET.printers.length);
   });
 
   it('a card takes the search off, so that it opens as many rows as it counts', async () => {
     window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&q=nothing-like-it');
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-card-low'));
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(2);
+    expect(shownIds()).toHaveLength(2);
     expect(screen.getByTestId('printers-search')).toHaveValue('');
   });
 
   it('the low supplies card shows low and critical rows, critical first', async () => {
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-card-low'));
-    expect(desktop().getAllByTestId(/^printer-row-/).map((el) => el.dataset.testid)).toEqual(['printer-row-p-crit', 'printer-row-p-low']);
+    expect(shownIds()).toEqual(['p-crit', 'p-low']);
   });
 
   it('reads the filters from the hash on load', async () => {
     window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&state=not_monitored');
     renderPage({ fleet: FLEET });
     await screen.findByTestId('printers-card-monitored');
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
+    expect(shownIds()).toHaveLength(1);
     expect(screen.getByTestId('printers-filter-active')).toHaveTextContent('Not monitored');
   });
 
@@ -200,17 +209,19 @@ describe('PrintersPage — supplies', () => {
 
   it('works with all orgs selected and shows the Organization column only then', async () => {
     renderPage({ fleet: FLEET, scope: 'all' });
-    expect(await desktop().findByText('Acme')).toBeInTheDocument();
+    expect((await table()).getByRole('columnheader', { name: /Organization/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId(`${ROW}p-ok`)).getAllByRole('cell')[1]).toHaveTextContent('Acme');
     expect(screen.queryByTestId('org-required-state')).not.toBeInTheDocument();
     cleanup();
     renderPage({ fleet: FLEET, scope: 'org' });
     await screen.findByTestId('printers-card-monitored');
-    expect(desktop().queryByText('Acme')).not.toBeInTheDocument();
+    expect((await table()).queryByText('Acme')).not.toBeInTheDocument();
+    expect((await table()).queryByRole('columnheader', { name: /Organization/ })).toBeNull();
   });
 
   it('a not_monitored row links to the device monitoring settings', async () => {
     renderPage({ fleet: FLEET });
-    expect(await desktop().findByTestId(`printer-setup-${NOT_MONITORED_ID}`))
+    expect((await table()).getByTestId(`printer-setup-${NOT_MONITORED_ID}`))
       .toHaveAttribute('href', expect.stringContaining(`/devices/network/${NOT_MONITORED_ID}#overview/settings/monitoring`));
   });
 
@@ -219,10 +230,10 @@ describe('PrintersPage — supplies', () => {
       row({ assetId: 'p-part', name: 'Partial One', pages30d: 1200, pages30dPartial: true }),
       row({ assetId: 'p-full', name: 'Full One', pages30d: 3214, pages30dPartial: false }),
     ] } });
-    const partial = await desktop().findByTestId('printer-row-p-part');
+    const partial = await screen.findByTestId('network-assets-table-row-p-part');
     const floor = within(partial).getByTitle('Readings do not cover the full 30 days');
     expect(floor).toHaveTextContent('≥ Readings do not cover the full 30 days: 1,200');
-    const full = desktop().getByTestId('printer-row-p-full');
+    const full = screen.getByTestId('network-assets-table-row-p-full');
     expect(within(full).getByText('3,214')).toBeInTheDocument();
     expect(within(full).queryByTitle('Readings do not cover the full 30 days')).toBeNull();
     expect(within(full).queryByText(/≥/)).toBeNull();
@@ -230,7 +241,7 @@ describe('PrintersPage — supplies', () => {
 
   it('a row links to the network device page', async () => {
     renderPage({ fleet: FLEET });
-    const r = await desktop().findByTestId('printer-row-p-ok');
+    const r = await screen.findByTestId('network-assets-table-row-p-ok');
     expect(within(r).getByRole('link', { name: 'Front Desk HP' })).toHaveAttribute('href', '/devices/network/p-ok');
   });
 
@@ -240,7 +251,7 @@ describe('PrintersPage — supplies', () => {
       supply({ instance: '2', label: 'Cyan Toner', colorant: 'cyan', percent: null, levelState: 'ok' }),
       supply({ instance: '3', label: 'Magenta Toner', colorant: 'magenta', percent: null, levelState: 'unknown' }),
     ] }) });
-    const r = await desktop().findByTestId('printer-row-p-only');
+    const r = await screen.findByTestId('network-assets-table-row-p-only');
     const bars = within(r).getAllByTestId('mini-supply-bar');
     expect(bars).toHaveLength(1);
     expect(bars[0]).toHaveAttribute('aria-label', expect.stringContaining('Black Toner'));
@@ -256,37 +267,37 @@ describe('PrintersPage — supplies', () => {
     renderPage({ fleet: withRow({ state: 'low', errors: ['lowToner'], supplies: [
       supply({ instance: '1', label: 'Black Toner', percent: null, levelState: 'ok' }),
     ] }) });
-    const r = await desktop().findByTestId('printer-row-p-only');
+    const r = await screen.findByTestId('network-assets-table-row-p-only');
     expect(within(r).getByText('Low toner')).toBeInTheDocument();
     cleanup();
     renderPage({ fleet: withRow({ supplies: [supply({ percent: 45 })] }) });
-    const fill = within(await desktop().findByTestId('printer-row-p-only')).getByTestId('mini-supply-fill');
+    const fill = within(await screen.findByTestId('network-assets-table-row-p-only')).getByTestId('mini-supply-fill');
     expect(fill.className).toContain('bg-primary');
   });
 
   it('shows the run-out estimate with its basis, and a dash while learning', async () => {
     renderPage({ fleet: FLEET });
-    const crit = await desktop().findByTestId('printer-row-p-crit');
+    const crit = await screen.findByTestId('network-assets-table-row-p-crit');
     const estimate = within(crit).getByText('~5 days');
     expect(estimate).toHaveAttribute('title', '30 % to 8 % over 20 days');
-    const ok = desktop().getByTestId('printer-row-p-ok');
-    expect(within(ok).getByTitle('Needs at least 7 days of readings')).toHaveTextContent('–');
+    const ok = screen.getByTestId('network-assets-table-row-p-ok');
+    expect(within(ok).getByTitle('Needs at least 7 days of readings')).toHaveTextContent('—');
   });
 
   it('names a known reason and the paused state', async () => {
     renderPage({ fleet: FLEET });
-    const r = await desktop().findByTestId('printer-row-p-notrep');
+    const r = await screen.findByTestId('network-assets-table-row-p-notrep');
     expect(within(r).getByText(/Not reporting since/)).toBeInTheDocument();
     expect(within(r).getByText('Polling is failing')).toBeInTheDocument();
     cleanup();
     renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'paused' }) });
-    expect(await desktop().findByText('Monitoring paused')).toBeInTheDocument();
+    expect((await table()).getByText('Monitoring paused')).toBeInTheDocument();
   });
 
   it('falls back to a generic label for an unknown reason', async () => {
     renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'quantum_flux' }) });
-    expect(await desktop().findByText(/Not reporting/)).toBeInTheDocument();
-    expect(desktop().queryByText(/quantum_flux|reason\./)).not.toBeInTheDocument();
+    expect((await table()).getByText(/Not reporting/)).toBeInTheDocument();
+    expect(screen.queryByText(/quantum_flux|reason\./)).not.toBeInTheDocument();
   });
 
   it('shows the discovery empty state when there are no printers', async () => {
@@ -301,7 +312,7 @@ describe('PrintersPage — supplies', () => {
     expect(await screen.findByTestId('printers-no-match')).toBeInTheDocument();
     expect(screen.getByTestId('printers-card-monitored')).toBeInTheDocument();
     await userEvent.click(within(screen.getByTestId('printers-no-match')).getByRole('button', { name: 'Clear filters' }));
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(FLEET.printers.length);
+    expect(shownIds()).toHaveLength(FLEET.printers.length);
   });
 
   it('shows an error with retry and no zero cards when the request fails', async () => {
@@ -334,8 +345,8 @@ describe('PrintersPage — supplies', () => {
     await act(async () => { resolvers[1]!(res(withRow({ assetId: 'p-new', name: 'Newer' }))); });
     await act(async () => { resolvers[0]!(res(withRow({ assetId: 'p-old', name: 'Older' }))); });
 
-    expect(desktop().getByTestId('printer-row-p-new')).toBeInTheDocument();
-    expect(desktop().queryByTestId('printer-row-p-old')).not.toBeInTheDocument();
+    expect(screen.getByTestId('network-assets-table-row-p-new')).toBeInTheDocument();
+    expect(screen.queryByTestId('network-assets-table-row-p-old')).not.toBeInTheDocument();
   });
 
   it('exports the filtered rows as CSV', async () => {
@@ -508,7 +519,7 @@ describe('PrintersPage — a printer that stopped reporting', () => {
 
   it('dates its lowest level and its run-out estimate', async () => {
     renderPage({ fleet: stopped });
-    const r = await desktop().findByTestId('printer-row-p-only');
+    const r = await screen.findByTestId('network-assets-table-row-p-only');
     expect(cell(r, 'Black Toner: 8 % left')).toHaveTextContent(/as of .*28/i);
     expect(cell(r, '~5 days')).toHaveTextContent(/as of .*28/i);
   });
@@ -516,7 +527,7 @@ describe('PrintersPage — a printer that stopped reporting', () => {
   it('names the year of a value that is not from this year', async () => {
     const lastYear = new Date().getFullYear() - 1;
     renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'failing', lastPolledAt: `${lastYear}-06-15T10:00:00Z`, supplies: [supply({ percent: 8, runsOutInDays: 5 })] }) });
-    const r = await desktop().findByTestId('printer-row-p-only');
+    const r = await screen.findByTestId('network-assets-table-row-p-only');
     expect(within(r).getByText(/Not reporting since/)).toHaveTextContent(String(lastYear));
     expect(cell(r, 'Black Toner: 8 % left')).toHaveTextContent(String(lastYear));
   });
@@ -524,23 +535,24 @@ describe('PrintersPage — a printer that stopped reporting', () => {
   it('leaves the year out for a value from this year', async () => {
     const year = new Date().getFullYear();
     renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'failing', lastPolledAt: new Date().toISOString() }) });
-    const r = await desktop().findByTestId('printer-row-p-only');
+    const r = await screen.findByTestId('network-assets-table-row-p-only');
     expect(within(r).getByText(/Not reporting since/)).not.toHaveTextContent(String(year));
   });
 
   it('leaves the values of a reporting printer undated', async () => {
     renderPage({ fleet: withRow({ supplies: [supply({ percent: 8, runsOutInDays: 5 })] }) });
-    await desktop().findByText('~5 days');
-    expect(desktop().queryByText(/as of/i)).toBeNull();
+    (await table()).getByText('~5 days');
+    expect(screen.queryByText(/as of/i)).toBeNull();
   });
 });
 
 describe('PrintersPage — records it names', () => {
   it('links the organization and the site of a printer', async () => {
     renderPage({ scope: 'all' });
-    const r = await desktop().findByTestId('printer-row-p-crit');
-    expect(within(r).getByRole('link', { name: 'Birch' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(r).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/settings/sites/${SITE_WH}`);
+    const r = await screen.findByTestId('network-assets-table-row-p-crit');
+    // The cell of the site names the organization too, for a card.
+    expect(within(within(r).getAllByRole('cell')[1]!).getByRole('link', { name: 'Birch' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(within(r).getAllByRole('cell')[2]!).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/settings/sites/${SITE_WH}`);
   });
 
   it('links the organization and the site in the usage report', async () => {
@@ -641,28 +653,32 @@ describe('PrintersPage — the cards', () => {
   });
 
   it('a press writes to the address once', async () => {
-    openAt('#supplies&q=front&sort=printer&page=3');
+    openAt('#supplies&q=front&sort=printer');
     renderPage();
     const card = await screen.findByTestId('printers-card-low');
+    await table();
     const write = vi.spyOn(window.history, 'replaceState');
     await userEvent.click(card);
     expect(write).toHaveBeenCalledTimes(1);
     write.mockRestore();
-    expect(window.location.hash).toBe(`#supplies&sort=printer&${filterLink(where('printerState', 'in', ['critical', 'low']))}`);
+    expect(window.location.hash).toMatch(/^#supplies&/);
+    expect(linked()).toMatchObject({ filter: all(where('printerState', 'in', ['critical', 'low'])), search: '', sort: { key: 'name', dir: 'asc' }, page: 1 });
   });
 });
 
 describe('PrintersPage — the filter in the address', () => {
   const ATTENTION = where('printerState', 'in', ['critical', 'low']);
 
-  it('an old link to Supplies means what it meant, and is rewritten once', async () => {
+  it('an old link to Supplies means what it meant, and is rewritten in place', async () => {
     openAt(`#supplies&state=attention&site=${SITE_HQ}&q=brother&sort=-pages`);
-    const write = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
     renderPage();
     await waitFor(() => expect(shownIds()).toEqual(['p-low']));
-    expect(write).toHaveBeenCalledTimes(1);
-    write.mockRestore();
-    expect(window.location.hash).toBe(`#supplies&site=${SITE_HQ}&q=brother&sort=-pages&${filterLink(ATTENTION)}`);
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+    expect(window.location.hash).toMatch(new RegExp(`^#supplies&site=${SITE_HQ}&`));
+    expect(window.location.hash).not.toMatch(/state=|sort=-/);
+    expect(linked()).toMatchObject({ filter: all(ATTENTION), search: 'brother', sort: { key: 'pages', dir: 'desc' }, page: 1 });
     expect(screen.getByTestId('printers-search')).toHaveValue('brother');
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/monitoring/printers?siteId=${SITE_HQ}`);
   });
@@ -690,9 +706,8 @@ describe('PrintersPage — the filter in the address', () => {
   ])('%s: no rows and no export on both tabs, until Clear', async (_name, key) => {
     openAt(`#supplies&${key}`);
     renderPage();
-    const held = await screen.findByTestId('printers-unreadable');
-    expect(held).toHaveTextContent('filter cannot be applied here');
-    expect(screen.queryByTestId('responsive-table-desktop')).toBeNull();
+    expect(await screen.findByTestId('network-assets-state-unreadable')).toHaveTextContent('filter cannot be applied here');
+    expect(shownIds()).toEqual([]);
     expect(screen.getByTestId('printers-export-csv')).toBeDisabled();
     // The numbers are not of the filter; none of them is the list's.
     expect(screen.getByTestId('printers-card-monitored')).toHaveTextContent('5');
@@ -711,8 +726,9 @@ describe('PrintersPage — the filter in the address', () => {
     expect(await desktop().findByText(/Readings begin/)).toBeInTheDocument();
     expect(screen.getByTestId('printers-export-csv')).toBeEnabled();
     await userEvent.click(screen.getByTestId('printers-tab-supplies'));
+    await table();
     expect(shownIds()).toHaveLength(PRINTERS.length);
-    expect(window.location.hash).toBe('#supplies');
+    expect(linked()).toMatchObject({ filter: null, search: '' });
   });
 
   it('a filter set on Supplies holds on Usage, and after leaving the page and coming back', async () => {
@@ -745,7 +761,8 @@ describe('PrintersPage — the filter in the address', () => {
     openAt(`#supplies&site=${SITE_HQ}&period=last90&sort=printer&q=zzzz`);
     renderPage();
     await userEvent.click(within(await screen.findByTestId('printers-no-match')).getByRole('button', { name: 'Clear filters' }));
-    expect(window.location.hash).toBe(`#supplies&site=${SITE_HQ}&period=last90&sort=printer`);
+    expect(window.location.hash).toMatch(new RegExp(`^#supplies&site=${SITE_HQ}&period=last90&`));
+    expect(linked()).toMatchObject({ filter: null, search: '', sort: { key: 'name', dir: 'asc' } });
   });
 });
 
@@ -804,7 +821,7 @@ describe('PrintersPage — a site to read again, when an answer was cut', () => 
     await userEvent.keyboard('{Escape}');
     await userEvent.selectOptions(site, SITE_WH);
     await readsSite(hash === '#usage' ? '/monitoring/printers/usage' : '/monitoring/printers');
-    expect(window.location.hash).toBe(`${hash}&site=${SITE_WH}`);
+    expect(window.location.hash.split('&')).toEqual(expect.arrayContaining([hash, `site=${SITE_WH}`]));
     expect(await screen.findByTestId('site-scope-chip')).toBeInTheDocument();
     expect(screen.queryByTestId('printers-filter-site')).toBeNull();
   });
@@ -986,7 +1003,8 @@ describe('PrintersPage — a site in the hash (#14522)', () => {
     renderSite(null);
     await screen.findByTestId('printers-card-monitored');
     await userEvent.click(screen.getByTestId('site-scope-chip-remove'));
-    await waitFor(() => expect(window.location.hash).toBe('#supplies'));
+    await waitFor(() => expect(window.location.hash).not.toContain('site='));
+    expect(window.location.hash).toMatch(/^#supplies/);
     await waitFor(() => expect(urls()).toContain('/monitoring/printers'));
   });
 });
@@ -1028,7 +1046,7 @@ describe('PrintersPage — supply history too long to read', () => {
 
   it('does not blame too few readings in the cell', async () => {
     renderPage({ fleet: NO_ESTIMATES });
-    const cell = await desktop().findByTestId('printer-row-p-ok');
+    const cell = await screen.findByTestId('network-assets-table-row-p-ok');
     expect(within(cell).queryByTitle('Needs at least 7 days of readings')).toBeNull();
     expect(cell).toHaveTextContent('Unknown');
   });
@@ -1070,7 +1088,7 @@ describe('PrintersPage — Open Web UI', () => {
       return page(url, init);
     });
   };
-  const openButton = async () => within(await desktop().findByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' });
+  const openButton = async () => within(await screen.findByTestId('network-assets-table-row-p-ok')).getByRole('button', { name: 'Open Web UI' });
 
   it('has the row menu of a network asset, with what the row knows of its polling', async () => {
     renderPage({ fleet: { ...FLEET, printers: [
@@ -1079,7 +1097,7 @@ describe('PrintersPage — Open Web UI', () => {
       row({ assetId: 'p-new', name: 'New', state: 'not_monitored', supplies: [] }),
     ] } });
     const items = async (id: string) => {
-      await userEvent.click(await desktop().findByTestId(`network-row-menu-${id}`));
+      await userEvent.click((await table()).getByTestId(`network-row-menu-${id}`));
       const ids = screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'));
       await userEvent.keyboard('{Escape}');
       return ids.map((i) => i!.replace('network-row-', '').replace(`-${id}`, ''));
@@ -1095,7 +1113,7 @@ describe('PrintersPage — Open Web UI', () => {
     const page = fetchMock.getMockImplementation()!;
     let reads = 0;
     let answer!: (r: Response) => void;
-    await userEvent.click(await desktop().findByTestId('network-row-menu-p-ok'));
+    await userEvent.click((await table()).getByTestId('network-row-menu-p-ok'));
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method) return Promise.resolve(res({ success: true }));
       if (url.startsWith('/monitoring/printers') && !url.includes('usage')) { reads += 1; return new Promise((resolve) => { answer = resolve; }); }
@@ -1103,24 +1121,24 @@ describe('PrintersPage — Open Web UI', () => {
     });
     await userEvent.click(screen.getByTestId('network-row-pause-p-ok'));
     await waitFor(() => expect(reads).toBe(1));
-    expect(desktop().getByTestId('printer-row-p-ok')).toBeInTheDocument();
+    expect(screen.getByTestId('network-assets-table-row-p-ok')).toBeInTheDocument();
     await act(async () => answer(res(withRow({ assetId: 'p-ok', name: 'Front Desk HP', state: 'not_reporting', stateReason: 'paused' }))));
-    await waitFor(() => expect(desktop().queryByTestId('printer-row-p-low')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('network-assets-table-row-p-low')).toBeNull());
   });
 
   it('keeps the rows and says so when the read after a change fails', async () => {
     renderPage();
-    await userEvent.click(await desktop().findByTestId('network-row-menu-p-ok'));
+    await userEvent.click((await table()).getByTestId('network-row-menu-p-ok'));
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => Promise.resolve(init?.method ? res({ success: true }) : res({ error: 'boom' }, 500)));
     await userEvent.click(screen.getByTestId('network-row-pause-p-ok'));
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-    expect(desktop().getByTestId('printer-row-p-ok')).toBeInTheDocument();
+    expect(screen.getByTestId('network-assets-table-row-p-ok')).toBeInTheDocument();
   });
 
   it('offers it on every row without reading any asset first', async () => {
     renderPage();
     await openButton();
-    expect(desktop().getAllByRole('button', { name: 'Open Web UI' })).toHaveLength(PRINTERS.length);
+    expect((await table()).getAllByRole('button', { name: 'Open Web UI' })).toHaveLength(PRINTERS.length);
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/discovery/assets/'))).toBe(false);
   });
 
@@ -1166,59 +1184,242 @@ describe('PrintersPage — Open Web UI', () => {
     await userEvent.click(await openButton());
     screen.getByTestId('printers-search').focus();
     await act(async () => answer(res({ data: ASSET })));
-    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
+    await waitFor(() => expect(within(screen.getByTestId('network-assets-table-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
     await waitFor(() => expect(screen.getByTestId('printers-search')).toHaveFocus());
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });
 });
 
-describe('PrintersPage — sorting the supplies', () => {
-  const names = () => desktop().getAllByTestId(/^printer-row-/).map((tr) => tr.dataset.testid!.replace('printer-row-', ''));
+describe('PrintersPage — the order of the supplies', () => {
+  const ATTENTION_FIRST = ['p-crit', 'p-low', 'p-notrep', 'p-nodata', 'p-ok', NOT_MONITORED_ID];
 
-  it('starts with what needs attention, turns the pressed column round, and goes back', async () => {
+  it('starts with what needs attention, turns the pressed column round, and Supplies brings the start back', async () => {
     renderPage();
-    await waitFor(() => expect(names()[0]).toBe('p-crit'));
-    const start = names();
-    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
-    expect(names().slice(0, 2)).toEqual(['p-crit', 'p-low']);
-    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
-    expect(names().slice(0, 2)).toEqual(['p-low', 'p-crit']);
-    expect(window.location.hash).toContain('sort=-runsOut');
-    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
-    expect(names()).toEqual(start);
-    expect(window.location.hash).not.toContain('sort=');
+    await table();
+    expect(shownIds()).toEqual(ATTENTION_FIRST);
+    expect(linked().sort).toEqual({ key: 'supplies', dir: 'asc' });
+    await sortBy('runsOut');
+    expect(shownIds().slice(0, 2)).toEqual(['p-crit', 'p-low']);
+    await sortBy('runsOut');
+    expect(shownIds().slice(0, 2)).toEqual(['p-low', 'p-crit']);
+    expect(linked().sort).toEqual({ key: 'runsOut', dir: 'desc' });
+    await sortBy('supplies');
+    expect(shownIds()).toEqual(ATTENTION_FIRST);
   });
 
   it('exports the rows in the order on the screen', async () => {
     renderPage();
-    await waitFor(() => expect(names()[0]).toBe('p-crit'));
-    await userEvent.click(desktop().getByTestId('printers-sort-printer'));
+    await sortBy('name');
     await userEvent.click(screen.getByTestId('printers-export-csv'));
-    const lines = (await (downloadMock.mock.calls[0]![0] as Blob).text()).trim().split('\n').slice(1);
     const order = ['Canon iR', 'Epson WF', 'Front Desk HP', 'Lab Xerox', 'Lexmark Office', 'Office Brother'];
-    expect(lines.map((line) => order.find((name) => line.includes(name)))).toEqual(order);
+    expect((await exported()).map((line) => order.find((name) => line.includes(name)))).toEqual(order);
   });
 
-  it('shows on the cards which order is on, and changes it there', async () => {
-    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=-lastReading');
-    renderPage();
-    const select = await screen.findByRole('combobox', { name: 'Sort by' });
-    expect(select).toHaveDisplayValue('Last reading, descending');
-    expect(select.parentElement).toHaveClass('sm:hidden');
-    await userEvent.selectOptions(select, 'Printer, ascending');
-    expect(window.location.hash).toContain('sort=printer');
-    expect(names()[0]).toBe('p-nodata');
+  // In no column the same order as in another, nor as by attention.
+  const ROWS = [
+    row({ assetId: 'a', name: 'a', orgName: 'Birch', siteName: 'West', supplies: [supply({ percent: 40, runsOutInDays: 9 })], pages30d: 900, lastPolledAt: '2026-12-03T00:00:00Z' }),
+    row({ assetId: 'b', name: 'b', orgName: 'Cedar', siteName: 'East', supplies: [supply({ percent: 9, runsOutInDays: 30 })], pages30d: 1000, lastPolledAt: '2026-12-01T00:00:00Z' }),
+    row({ assetId: 'c', name: 'c', orgName: 'Acme', siteName: 'North', supplies: [supply({ percent: 70, runsOutInDays: 20 })], pages30d: 80, lastPolledAt: '2026-12-02T00:00:00Z' }),
+  ];
+  it.each([
+    ['printer', 'name', 'abc'], ['org', 'organization', 'cab'], ['site', 'site', 'bca'], ['lowest', 'lowest', 'bac'],
+    ['runsOut', 'runsOut', 'acb'], ['pages', 'pages', 'cab'], ['lastReading', 'lastReading', 'bca'],
+  ])('an old link with sort=%s, both ways: the column %s', async (old, key, order) => {
+    for (const [sort, dir, ids] of [[old, 'asc', order], [`-${old}`, 'desc', [...order].reverse().join('')]] as const) {
+      openAt(`#supplies&sort=${sort}`);
+      renderPage({ scope: 'all', fleet: { ...FLEET, printers: ROWS } });
+      const list = await table();
+      expect(shownIds().join('')).toBe(ids);
+      expect(linked().sort).toEqual({ key, dir });
+      expect(list.getByTestId(`network-assets-table-sort-${key}`).closest('th')).toHaveAttribute('aria-sort', `${dir}ending`);
+      cleanup();
+    }
   });
 
-  it('writes every header of the row in capitals', async () => {
+  it('an order nobody knows: what needs attention first', async () => {
+    openAt('#supplies&sort=bogus');
     renderPage();
-    await waitFor(() => expect(names()[0]).toBe('p-crit'));
-    for (const button of desktop().getAllByTestId(/^printers-sort-/)) expect(button.closest('th')).toHaveClass('[&>button]:uppercase');
+    await table();
+    expect(shownIds()).toEqual(ATTENTION_FIRST);
+  });
+});
+
+describe('PrintersPage — pages of the supplies', () => {
+  // Every second one is low, so a filter leaves 60: more than one page of 50 as well.
+  const MANY: PrinterFleetResponse = { ...FLEET, printers: Array.from({ length: 120 }, (_, i) => {
+    const n = String(i + 1).padStart(3, '0');
+    return row({ assetId: `p-${n}`, name: `Printer ${n}`, state: i % 2 ? 'low' : 'ok', pages30d: 1000 - i });
+  }) };
+  const pageTwo = async () => userEvent.click(await screen.findByTestId('network-assets-pager-page-2'));
+
+  it('exports every printer that matches after a filter, a sort and a turn to page 2, in the order shown', async () => {
+    renderPage({ fleet: MANY });
+    await userEvent.click(await screen.findByTestId('printers-card-low'));
+    await sortBy('pages');
+    await pageTwo();
+    expect(shownIds()).toHaveLength(10);
+    expect(shownIds()[0]).toBe('p-020');
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const names = (await exported()).map((line) => /Printer (\d+)/.exec(line)![1]);
+    expect(names).toEqual(Array.from({ length: 60 }, (_, i) => String(120 - i * 2).padStart(3, '0')));
+    expect(downloadMock.mock.calls[0]![1]).toMatch(/^printers-supplies-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 
-  it('opens on the order that the address names', async () => {
-    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=printer');
+  it('a link opens on its page, and a visit to Usage keeps page and order', async () => {
+    openAt('#supplies&sort=pages.asc&page=2');
+    renderPage({ fleet: MANY });
+    await table();
+    expect(shownIds()[0]).toBe('p-070');
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    expect(screen.queryByTestId('network-assets')).toBeNull();
+    await userEvent.click(screen.getByTestId('printers-tab-supplies'));
+    await table();
+    expect(shownIds()[0]).toBe('p-070');
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect(await exported()).toHaveLength(120);
+  });
+
+  it('a filter, another organization and another site each start at page 1', async () => {
+    const view = renderPage({ fleet: MANY });
+    await pageTwo();
+    await userEvent.click(screen.getByTestId('printers-card-low'));
+    expect(linked().page).toBe(1);
+    await pageTwo();
+    scopeState.orgId = 'org-2';
+    view.rerender(<PrintersPage />);
+    await waitFor(() => expect(linked().page).toBe(1));
+    cleanup();
+    openAt('#usage&page=2');
+    renderPage({ fleet: { ...MANY, truncated: true, printers: [...MANY.printers, ...PRINTERS] } });
+    await userEvent.selectOptions(await screen.findByTestId('printers-filter-site'), SITE_WH);
+    expect(window.location.hash).toBe(`#usage&site=${SITE_WH}`);
+  });
+});
+
+describe('PrintersPage — Back from a chosen site', () => {
+  it('returns to the page of the list it left', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => row({ assetId: `p-${String(i + 1).padStart(3, '0')}`, name: `Printer ${String(i + 1).padStart(3, '0')}`, pages30d: i }));
+    fetchMock.mockImplementation((url: string) => Promise.resolve(res(
+      url.startsWith('/orgs/sites/') ? { id: SITE_WH, name: 'Site', orgId: 'org-1' }
+        : url.includes(`siteId=${SITE_WH}`) ? withRow({ assetId: 'p-site', siteId: SITE_WH })
+          : { ...FLEET, truncated: true, printers: [...many, ...PRINTERS.filter((p) => p.siteId === SITE_WH)] },
+    )));
+    openAt('#supplies&sort=pages.asc&page=2');
+    render(<PrintersPage />);
+    await table();
+    const first = shownIds()[0];
+    expect(linked().page).toBe(2);
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
+    await screen.findByTestId(`${ROW}p-site`);
+    expect(linked().page).toBe(1);
+    act(() => { window.history.back(); });
+    await waitFor(() => expect(shownIds()).toHaveLength(50));
+    expect(linked().page).toBe(2);
+    expect(shownIds()[0]).toBe(first);
+  });
+});
+
+describe('PrintersPage — rows of an earlier scope', () => {
+  /** The first answer at once, the next one never: what stays on screen is the earlier scope's. */
+  const answerOnce = () => {
+    let answered = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites/')) return Promise.resolve(res({ id: SITE_WH, name: 'Site', orgId: 'org-1' }));
+      if (answered) return new Promise<Response>(() => undefined);
+      answered = true;
+      return Promise.resolve(res({ ...FLEET, truncated: true }));
+    });
+  };
+  const nothingLeft = async (reads: number) => {
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/monitoring/printers'))).toHaveLength(reads));
+    expect(shownIds()).toEqual([]);
+    expect(screen.queryByTestId('printers-card-monitored')).toBeNull();
+    expect(screen.queryByTestId('printers-export-csv')).toBeNull();
+    expect(await screen.findByTestId('network-assets-state-loading')).toBeInTheDocument();
+  };
+
+  it('are gone while another organization is read', async () => {
+    answerOnce();
+    const view = render(<PrintersPage />);
+    await table();
+    scopeState.orgId = 'org-2';
+    view.rerender(<PrintersPage />);
+    await nothingLeft(2);
+  });
+
+  it('are gone while a site is read', async () => {
+    answerOnce();
+    render(<PrintersPage />);
+    await table();
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
+    await nothingLeft(2);
+  });
+
+  it('are gone while the list without the site is read', async () => {
+    answerOnce();
+    openAt(`#supplies&site=${SITE_WH}`);
+    render(<PrintersPage />);
+    await table();
+    openAt('#supplies');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await nothingLeft(2);
+  });
+});
+
+describe('PrintersPage — the list as the shared one', () => {
+  it('has the columns of today to start with, and the others to choose', async () => {
+    renderPage({ scope: 'all' });
+    const seen = (await table()).getAllByRole('columnheader').map((th) => th.textContent);
+    ['Name', 'Organization', 'Site', 'Supplies', 'Lowest supply', 'Runs out', 'Pages in 30 days', 'Last reading']
+      .forEach((label, i) => expect(seen[i]).toContain(label));
+    await userEvent.click(screen.getByTestId('network-assets-columns-trigger'));
+    expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toContain(false);
+  });
+
+  it('takes no ticks: nothing here acts on several printers', async () => {
     renderPage();
-    await waitFor(() => expect(names()).toEqual(['p-nodata', NOT_MONITORED_ID, 'p-ok', 'p-crit', 'p-notrep', 'p-low']));
+    expect((await table()).queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('says how the printers are read until they are here, with no table and no export', async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));
+    render(<PrintersPage />);
+    expect(await screen.findByTestId('network-assets-state-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('printers-no-match')).toBeNull();
+    expect(screen.queryByTestId('printers-export-csv')).toBeNull();
+  });
+
+  it('exports nothing of an earlier list: not of another organization, not of a filter that leaves none', async () => {
+    const view = renderPage();
+    await table();
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    fetchMock.mockImplementation((url: string) => Promise.resolve(res(url.includes('usage') ? USAGE : withRow({ assetId: 'p-other', name: 'Other' }))));
+    scopeState.orgId = 'org-2';
+    view.rerender(<PrintersPage />);
+    await userEvent.click(await screen.findByTestId('printers-tab-supplies'));
+    await screen.findByTestId(`${ROW}p-other`);
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect(await exported()).toEqual([expect.stringContaining('Other')]);
+    await userEvent.type(screen.getByTestId('printers-search'), 'zzzz');
+    expect(await screen.findByTestId('printers-no-match')).toBeInTheDocument();
+    expect(screen.getByTestId('printers-export-csv')).toBeDisabled();
+  });
+});
+
+describe('PrintersPage — only one answer cut', () => {
+  it.each([
+    ['the printers', { fleet: { ...FLEET, truncated: true } }, 'supplies'],
+    ['the usage report', { usage: { ...USAGE, truncated: true } }, 'usage'],
+  ] as const)('%s: its export alone is marked, with the notice', async (_name, options, marked) => {
+    openAt('#supplies');
+    renderPage(options);
+    await table();
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    await desktop().findByText(/Readings begin/);
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const names = downloadMock.mock.calls.map(([, name]) => String(name));
+    expect(names.map((name) => name.endsWith('-truncated.csv'))).toEqual([marked === 'supplies', marked === 'usage']);
+    expect(toastMock).toHaveBeenCalledTimes(1);
   });
 });
