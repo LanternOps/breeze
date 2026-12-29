@@ -2,6 +2,27 @@
 
 PR #15814, https://github.com/LanternOps/breeze/pull/15814 (ready, to `main`, `Refs #13119`). Branch `fix/list-settings-first-load`.
 
+## Round 3
+
+One push, only the three points. Where this section and the rest differ, this section is right.
+
+1. **A refused write of the session.** The tab remembers whose entry it last loaded or stored. A refused write removes the stored entry only when it is that person's and this tab replaces them or signs them out. Any other entry stays. Once this tab has replaced someone, a later entry of the same person counts as another tab's.
+2. **A change that waits after its list was left.** Built: the preferred version. Waiting changes belong to the person and the list. A list that opens again shows and takes over the change, later changes go on top, and everything is stored once. This lasts as long as the page does: a full reload still drops a change that waits.
+3. **An account that answers `preferences: null`.** The stored preferences are cleared and count as read. **A missing field changes nothing**, and I read that to include the mark: such an answer does not count as having read the preferences, so the list shows the defaults and stores nothing. The API always sends the field.
+   Clearing changes neither theme nor language on the screen. Something else does, and is as on `main`: when the account names no language, the screen goes to the partner's default. That stops one person's language from staying for the next, so it was left alone.
+
+| Check | Result |
+|---|---|
+| `src/stores`, `shared/list`, `DeviceListView` | 98 files, 2,065 tests; 3 failed in the first run (see below), then `shared/list` and `DeviceListView` again: 899 passed |
+| `src/lib/__tests__` | 54 files, 869 passed, 1 todo |
+| `pnpm pre-pr`, web typecheck included | 60 passed, 0 failed, 0 skipped |
+
+The 3 failures came from the tests, not the code: a change that one test left waiting was taken over by the list of the next one. The setup now clears it; no product code changed for that.
+
+**Seen red:** 9 tests on the code of round 2: 4 for point 1, 3 for point 2, 2 for point 3. The steps of point 2 were also run on the old hook to the end: 25 stored while the screen shows 100.
+
+**Not verified:** no browser run in this round; the three points are covered by tests only. CI is paused and was not started or waited for. No review round, as asked.
+
 ## Round 2
 
 One push, on top of round 1. Where this section and the rest differ, this section is right.
