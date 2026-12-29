@@ -1,6 +1,6 @@
 # Oxlint replaces ESLint
 
-Status: awaiting approval.
+Status: approved 2026-12-29.
 
 ## Why
 
@@ -54,12 +54,14 @@ About 115 other `eslint-disable` matches, in about 95 files, name rules that are
 ## Risks
 
 - **Oxlint's JS plugin API is alpha and outside semver.** The exact pin, separate upgrade PRs and planted-violation test contain this. The PR description says so plainly.
+  JS plugins were previewed on 2025-10-09 and have been [alpha since 2026-03-11](https://oxc.rs/blog/2026-03-11-oxlint-js-plugins-alpha.html), with no published date for a stable release. Oxlint reports passing all 33,006 of ESLint's built-in rule tests. In a trial on 1.100.0 our rule passed the current code and caught the planted violations.
+- **Windows contributors may run out of memory.** Oxlint [lists this as unfinished work](https://github.com/oxc-project/oxc/issues/19918) for JS plugins. CI lints on Linux, so it is not affected.
 - **Portal and shared may have violations.** A text search found no obvious ones. If more than a few appear, stop and ask before widening the PR.
 - **#15689 edits some of the same files** (`apps/api/package.json`, `ci.yml`, `CONTRIBUTING.md`, `pre-pr.py`, the lockfile). Neither PR needs the other; whichever lands second rebases.
 
 ## Proposal and rollout
 
-Open a new issue for this change, referencing #13668, and link it from there. Work starts without waiting for a maintainer's reply. Both PRs are undone by reverting them.
+Open a new issue for this change, referencing #13668, and link it from there. The issue and PR lead with the timings above, state how they were measured, and name the alpha risk. The user sees the text before it is posted. Work starts without waiting for a maintainer's reply. Both PRs are undone by reverting them.
 
 ## Verification
 
