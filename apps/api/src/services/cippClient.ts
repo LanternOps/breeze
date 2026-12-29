@@ -30,10 +30,39 @@ export function rowsOf(res: unknown): Array<Record<string, unknown>> {
   return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
 }
 
+/** Parse a `Retry-After` header into milliseconds (seconds or HTTP-date). */
+export function retryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  if (!Number.isNaN(date)) {
+    const wait = date - Date.now();
+    if (wait >= 0) return wait;
+  }
+  return null;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Max waits on a 429 before giving up: 3 tries, capped at 30s total backoff. */
+const MAX_429_RETRIES = 3;
+const MAX_429_WAIT_MS = 30_000;
+
 export async function fetchJson(url: string, token: string, signal?: AbortSignal): Promise<unknown> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal });
-  if (!res.ok) throw new Error(`CIPP ${url} -> ${res.status}`);
-  return res.json();
+  let waitMs = 1000;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal });
+    if (res.status === 429 && attempt < MAX_429_RETRIES) {
+      const hinted = retryAfterMs(res.headers.get('retry-after'));
+      const wait = Math.min(hinted ?? waitMs, MAX_429_WAIT_MS);
+      await sleep(wait);
+      waitMs = Math.min(waitMs * 2, MAX_429_WAIT_MS);
+      continue;
+    }
+    if (!res.ok) throw new Error(`CIPP ${url} -> ${res.status}`);
+    return res.json();
+  }
 }
 
 /** Fetch a CIPP list, tolerating 500 (CIPP returns 500 on empty result sets for some tenants). */

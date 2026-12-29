@@ -155,8 +155,25 @@ cippRoutes.post(
     try {
       const token = await getCippToken(conn as unknown as CippConnection);
       const tenants = await fetchCippList(conn as { base_url: string }, '/api/ListTenants', token);
+      // Record the attempt so the connection card shows the test result.
+      try {
+        await db.execute(
+          sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'ok', last_sync_error = null, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
+        );
+      } catch {
+        // best-effort: the 200 below is what the caller needs
+      }
       return c.json({ ok: true, tenants: tenants.length });
     } catch (err) {
+      // Record the attempt so the connection card stops showing a stale
+      // 'ok' (or 'never') after a failed test.
+      try {
+        await db.execute(
+          sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${err instanceof Error ? err.message : String(err)}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
+        );
+      } catch {
+        // best-effort: the 502 below is what the caller needs
+      }
       return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
     }
   },
