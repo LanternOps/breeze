@@ -50,6 +50,14 @@ const TAB_PREFIX = 'printers-tab-';
 const ATTENTION_FIRST = { key: 'supplies', dir: 'asc' } as const;
 const NO_ROWS: NetworkAssetListRow[] = [];
 
+/** With all the columns on a small screen: names wrap, a button's label does not, and two level bars stand side by side. */
+const ROOM_IN_CELLS = [
+  '[&_td_button]:whitespace-nowrap',
+  '[&_td_[data-testid^=printer-setup-]]:whitespace-nowrap',
+  '[&_td:has([data-testid=mini-supply-bar])]:min-w-41',
+  '[&_td_a>span]:whitespace-normal',
+].join(' ');
+
 const PERIOD_KEYS: Record<UsagePeriod, string> = {
   last30: 'printers.usage.period.last30',
   thisMonth: 'printers.usage.period.thisMonth',
@@ -544,7 +552,7 @@ export default function PrintersPage() {
         </div>
       )}
       {showMain && tabs}
-      {showMain && tab === 'supplies' && <div {...tabPanel(tab)}>{renderSupplies()}</div>}
+      {showMain && tab === 'supplies' && <div className={ROOM_IN_CELLS} {...tabPanel(tab)}>{renderSupplies()}</div>}
       {showMain && tab === 'usage' && (
         <div className="space-y-4" {...tabPanel(tab)}>
           {toolbar}
