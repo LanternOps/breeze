@@ -1,8 +1,8 @@
 import { formatNumber } from '@/lib/i18n/format';
 
-// Shared by DiscoveredAssetList (table/card rows) and NetworkDeviceDetailPage
-// (stat strip) so the two surfaces can never drift on ping formatting or the
-// color thresholds that make a slow response visually obvious at a glance.
+// Shared by the parts of a network asset's page, so that they can never drift on
+// ping formatting or the color thresholds that make a slow response visually
+// obvious at a glance.
 export function formatPing(ms?: number | null): string {
   if (ms == null) return '—';
   if (ms < 1) return '<1 ms';

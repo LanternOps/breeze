@@ -119,7 +119,7 @@ vi.mock('./DiscoveryJobList', () => ({
   default: () => <div data-testid="jobs-filter">{window.location.hash}</div>
 }));
 
-vi.mock('./DiscoveredAssetList', () => ({
+vi.mock('./DiscoveryAssetsTab', () => ({
   default: ({ siteId }: { siteId?: string }) => <div>{siteId ? `Assets tab site:${siteId}` : 'Assets tab'}</div>
 }));
 

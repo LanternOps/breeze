@@ -6,7 +6,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { decodeListFilter, encodeListFilter } from '../shared/list/useListHashState';
 import { showToast } from '../shared/Toast';
-import DiscoveredAssetList from './DiscoveredAssetList';
+import DiscoveryAssetsTab from './DiscoveryAssetsTab';
 import { assetPage, assetRow, assetSummary, ORG, OTHER_PROFILE, PROFILE, reply, SITE } from './discoveryAssetFixtures';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -36,9 +36,9 @@ const hashFilter = () => {
 const permit = (...grants: string[]) =>
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } } as never);
 
-const show = (hash = '#assets', props: Partial<Parameters<typeof DiscoveredAssetList>[0]> = {}) => {
+const show = (hash = '#assets', props: Partial<Parameters<typeof DiscoveryAssetsTab>[0]> = {}) => {
   window.history.replaceState(null, '', `/discovery${hash}`);
-  return render(<DiscoveredAssetList onViewDetails={onViewDetails} {...props} />);
+  return render(<DiscoveryAssetsTab onViewDetails={onViewDetails} {...props} />);
 };
 const table = () => screen.findByTestId('network-assets-table');
 const tile = (id: string) => screen.getByTestId(`network-assets-tile-${id}`);
@@ -80,7 +80,7 @@ describe('the list', () => {
     const view = show(`#assets/site/${SITE}&assets.size=25&assets.page=2`, { siteId: SITE });
     await screen.findByTestId('network-assets-table-row-a30');
     tick('a30');
-    view.rerender(<DiscoveredAssetList onViewDetails={onViewDetails} />);
+    view.rerender(<DiscoveryAssetsTab onViewDetails={onViewDetails} />);
     await waitFor(() => expect(listReads()).toHaveLength(2));
     expect(listReads()[1]).toBe(`/network/assets?orgId=${ORG}&limit=25`);
     await screen.findByTestId('network-assets-table-row-a1');
@@ -290,7 +290,7 @@ describe('approving and dismissing', () => {
     tick('a1');
     fireEvent.click(screen.getByTestId('network-assets-bulk-action-approve'));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    view.rerender(<DiscoveredAssetList onViewDetails={onViewDetails} />);
+    view.rerender(<DiscoveryAssetsTab onViewDetails={onViewDetails} />);
     await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([2, 2]));
     answer(reply({ approvedCount: 1 }));
     await waitFor(() => expect([listReads().length, summaryReads().length]).toEqual([3, 3]));

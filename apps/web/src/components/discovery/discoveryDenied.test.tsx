@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import DiscoveredAssetList from './DiscoveredAssetList';
+import DiscoveryAssetsTab from './DiscoveryAssetsTab';
 import DiscoveryJobList from './DiscoveryJobList';
 import DiscoveryProfileList from './DiscoveryProfileList';
 import NetworkTopologyMap from './NetworkTopologyMap';
@@ -19,7 +19,7 @@ const answer = (status: number) =>
   vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status, json: async () => ({ error: 'x' }) } as unknown as Response);
 
 const VIEWS = [
-  ['assets', 'network-assets-state-forbidden', () => <DiscoveredAssetList onViewDetails={() => undefined} />],
+  ['assets', 'network-assets-state-forbidden', () => <DiscoveryAssetsTab onViewDetails={() => undefined} />],
   ['jobs', 'discovery-jobs-denied', () => <DiscoveryJobList />],
   ['map', 'topology-map-denied', () => <NetworkTopologyMap />],
 ] as const;

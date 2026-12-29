@@ -2317,126 +2317,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "En ligne",
-          "warning": "Avertissement",
-          "offline": "Hors ligne",
-          "maintenance": "Maintenance",
-          "unknown": "Inconnu"
-        },
-        "errors": {
-          "fetchAssets": "Impossible de récupérer les ressources de surveillance",
-          "loadDetails": "Impossible de charger les détails de surveillance",
-          "update": "Impossible de mettre à jour",
-          "disableMonitoring": "Impossible de désactiver la surveillance",
-          "communityRequired": "La chaîne communautaire est requise pour SNMP v1/v2c",
-          "usernameRequired": "Le nom d’utilisateur est requis pour SNMP v3",
-          "saveSettings": "Impossible d’enregistrer les paramètres de surveillance"
-        },
-        "configuredPaused": "Configuré (Pause)",
-        "notConfigured": "Non configuré",
-        "paused": "En pause",
-        "everyInterval": "chaque {{interval}}",
-        "lastPolled": "Dernier sondage {{time}}",
-        "configureMonitoring": "Configurer la surveillance",
         "needsOrgSelection": "Les actifs de surveillance réseau sont limités à une seule organisation.",
         "loadingAssets": "Chargement des moyens de surveillance...",
-        "showingAllDiscoveredAssets": "Affichage de tous les actifs découverts",
-        "showingMonitoredAssets": "Affichage des actifs surveillés",
         "manageNetworkChecks": "Gérer les vérifications réseau",
-        "summary": {
-          "configured": "Configuré",
-          "snmpWarnings": "Avertissements SNMP",
-          "shown": "Sans filtres"
-        },
-        "assets": "Actifs",
-        "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",
-        "search": "Rechercher un nom ou une adresse IP",
-        "allTypes": "Tous les types",
-        "allStates": "Tous les états",
-        "table": {
-          "asset": "Actif",
-          "overall": "Globalisation",
-          "reachability": "Joignabilité",
-          "collection": "Collecte"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Contrôles réseau",
-        "emptyAssets": "Aucun actif trouvé.",
         "emptySite": {
           "allTitle": "Aucun actif réseau sur cet emplacement",
           "monitoredHint": "Les actifs découverts sur cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
           "monitoredTitle": "Aucun actif surveillé sur cet emplacement"
-        },
-        "lastSeen": "Dernière vue {{time}}",
-        "activeRatio": "{{active}}/{{total}} actif",
-        "loadingDetails": "Chargement des détails de surveillance...",
-        "statusLine": "Statut : {{status}}",
-        "createManageChecks": "Créez et gérez les contrôles de chaque actif.",
-        "addNetworkCheck": "Vérification de réseau ajoutée",
-        "openChecks": "Contrôles ouverts",
-        "snmpPolling": "Interrogation SNMP",
-        "snmpPollingDescription": "Configurez l’interrogation SNMP par actif. Les secrets ne sont pas affichés ; laissez les champs vides pour conserver les valeurs existantes.",
-        "snmpVersion": "Version SNMP",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Intervalle de sondage (secondes)",
-        "communityString": "Chaîne communautaire",
-        "leaveBlankToKeepCurrent": "(laisser vide pour rester à jour)",
-        "communityPlaceholder": "Public",
-        "username": "Nom d’utilisateur",
-        "authProtocol": "Protocole d’Auth",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Mot de passe Auth",
-        "leaveBlankToKeep": "Laisser vide pour garder",
-        "privacyProtocol": "Protocole de confidentialité",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Mot de passe de confidentialité",
-        "template": "Modèle",
-        "noTemplate": "Pas de modèle",
-        "recentSnmpMetrics": "Métriques SNMP récentes",
-        "oid": "OID",
-        "value": "Valeur",
-        "time": "Temps",
-        "disableActiveMonitoring": "Désactiver la surveillance active",
-        "areYouSure": "Confirmez-vous ?",
-        "disabling": "Désactivant...",
-        "yesDisable": "Oui, désactiver",
-        "monitoringNotActive": "La surveillance n’est pas active pour cet actif.",
-        "saving": "Enregistrement...",
-        "reachability": {
-          "responding": "Répond",
-          "notResponding": "Ne répond pas",
-          "unverified": "Non vérifié",
-          "sources": {
-            "networkCheck": "vérification réseau",
-            "probe": "vérifier maintenant",
-            "scan": "analyse",
-            "unifi": "contrôleur UniFi",
-            "snmp": "interrogation SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Collecte en cours",
-          "partial": "Partielle",
-          "no_template": "Aucun modèle",
-          "no_agent": "Aucun agent sur le site",
-          "failing": "En échec",
-          "paused": "En pause",
-          "never_polled": "Jamais interrogé",
-          "not_configured": "Non configuré"
         }
       },
       "MonitoringPage": {

@@ -2,7 +2,7 @@ import '@/lib/i18n';
 
 import { describe, expect, it } from 'vitest';
 
-import { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
+import { mapAsset, toDetail, type ApiDiscoveryAsset } from './assetTypes';
 
 // These guard the load-bearing transform seam for #1731: the API now projects
 // snmpData, but the modal is fed through mapAsset → toDetail. If either transform

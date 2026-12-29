@@ -9,7 +9,7 @@ import { normalizeOsFingerprint } from '../../discovery/osFingerprint';
 import { formatDiscoveryHash } from '../../discovery/discoveryHash';
 import { usePermissions } from '../../../lib/permissions';
 import { isManualLink } from '../../discovery/networkTypes';
-import { typeConfig, type DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import { typeConfig, type DiscoveredAsset } from '../../networkAssets/assetTypes';
 import { EntityLink } from '../../shared/EntityLink';
 import { Section, Field, UnknownValue } from './primitives';
 import { formatTimestamp } from './format';

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { IdentityCard } from './IdentityCard';
 import type { NetworkAssetExtras } from './types';
-import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '../../networkAssets/assetTypes';
 
 let mayRead = true;
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => mayRead && resource === 'devices' && action === 'read' }) }));

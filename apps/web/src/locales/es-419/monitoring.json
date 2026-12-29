@@ -874,21 +874,12 @@
     },
     "filters": {
       "allSites": "Todos los sitios",
-      "allStates": "Todas las impresoras",
-      "search": "Buscar impresoras",
       "clear": "Borrar filtros",
-      "site": "Filtrar por sitio",
-      "state": "Filtrar por estado"
+      "site": "Filtrar por sitio"
     },
     "columns": {
       "printer": "Impresora",
-      "organization": "Organización",
-      "site": "Sitio",
-      "supplies": "Consumibles",
-      "lowest": "Más bajo",
-      "runsOut": "Se agota",
-      "pages30d": "Páginas, 30 días",
-      "lastReading": "Última lectura"
+      "site": "Sitio"
     },
     "state": {
       "notMonitored": "Sin supervisar",

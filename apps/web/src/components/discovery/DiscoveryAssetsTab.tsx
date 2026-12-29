@@ -22,18 +22,6 @@ import type { ListSort } from '../shared/list/parts';
 import { formatDiscoveryHash } from './discoveryHash';
 import type { ProfileNamesState } from './profileNames';
 
-// Exported again for the files that import them from here; they live in
-// ../networkAssets/assetTypes and ./networkTypes.
-export { approvalStatusConfig, mapAsset, toDetail, typeConfig } from '../networkAssets/assetTypes';
-export type {
-  ApiDiscoveryAsset,
-  DiscoveredAsset,
-  DiscoveredAssetApprovalStatus,
-  DiscoveredAssetType,
-  OpenPortEntry,
-} from '../networkAssets/assetTypes';
-export type { DiscoveredAssetTypeSource } from './networkTypes';
-
 const HASH_PREFIX = 'assets';
 const NEWEST_FIRST: ListSort = { key: 'lastSeen', dir: 'desc' };
 const NO_NAMES: Record<string, string> = {};
@@ -54,7 +42,7 @@ function oneProfile(filter: FilterConditionGroup | null): string | undefined {
   return undefined;
 }
 
-interface DiscoveredAssetListProps {
+interface DiscoveryAssetsTabProps {
   /** One site's assets (the page's resolved `#assets/site/<id>`). */
   siteId?: string;
   /** Names of the organization's profiles, for a filter on a profile that none of the assets has. */
@@ -65,14 +53,14 @@ interface DiscoveredAssetListProps {
 }
 
 /** Reads nothing until the address is read: the first requests then carry its filter. */
-export default function DiscoveredAssetList(props: DiscoveredAssetListProps) {
+export default function DiscoveryAssetsTab(props: DiscoveryAssetsTabProps) {
   const filterState = useListFilterHash({ hashPrefix: HASH_PREFIX, supports: networkAssetSupports, legacyKeys: DISCOVERY_LEGACY_KEYS });
-  return filterState.ready ? <AssetsTab {...props} filterState={filterState} /> : null;
+  return filterState.ready ? <ReadyTab {...props} filterState={filterState} /> : null;
 }
 
-function AssetsTab({
+function ReadyTab({
   siteId, profileNames = NO_NAMES, profileNamesState = 'known', onViewDetails, filterState,
-}: DiscoveredAssetListProps & { filterState: ListFilterHashState }) {
+}: DiscoveryAssetsTabProps & { filterState: ListFilterHashState }) {
   const { t } = useTranslation(['networkAssets', 'discovery', 'common']);
   const { orgId, scope } = useOrgScope();
   const allOrgs = scope === 'all';

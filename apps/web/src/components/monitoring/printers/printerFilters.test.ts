@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PrinterState } from '@breeze/shared';
-import { STATE_ORDER, filterUsage, lowestSupply, matchesStateFilter, matchesUsageSearch, soonestRunOut, sortPrinters } from './printerFilters';
+import { matchesStateFilter, sortPrinters } from './oldPrinterRules';
+import { STATE_ORDER, filterUsage, lowestSupply, matchesUsageSearch, soonestRunOut } from './printerFilters';
 import { row, supply, usageRow } from './printerTestFixtures';
 
 describe('matchesStateFilter', () => {

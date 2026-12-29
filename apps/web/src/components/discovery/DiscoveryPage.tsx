@@ -19,7 +19,8 @@ import {
   type ApiDiscoverySchedule,
 } from './discoveryProfileEdit';
 import DiscoveryJobList from './DiscoveryJobList';
-import DiscoveredAssetList, { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
+import { mapAsset, toDetail, type ApiDiscoveryAsset } from '../networkAssets/assetTypes';
+import DiscoveryAssetsTab from './DiscoveryAssetsTab';
 import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { readBody, useRead } from '../shared/states/useRead';
@@ -700,7 +701,7 @@ export default function DiscoveryPage() {
       )}
 
       {activeTab === 'assets' && readsAllowed && (
-        <DiscoveredAssetList
+        <DiscoveryAssetsTab
           siteId={siteFromHash.siteId}
           profileNames={profileNames}
           profileNamesState={profileNamesState}

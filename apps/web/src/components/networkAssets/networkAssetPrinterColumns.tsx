@@ -159,7 +159,7 @@ export function networkAssetPrinterColumns(t: TFunction, o: { supplyHistoryMissi
   });
 
   return [
-    // What needs attention first, then the lowest level: the order of `sortPrinters`.
+    // What needs attention first, then the lowest level.
     column('supplies', t('networkAssets:columns.supplies'),
       (p) => STATE_ORDER[p.state] * 1000 + (lowestSupply(p)?.percent ?? NO_LEVEL),
       (p, id) => suppliesCell(t, id, p)),

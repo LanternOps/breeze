@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { sortPrinters } from '../monitoring/printers/printerFilters';
+import { sortPrinters } from '../monitoring/printers/oldPrinterRules';
 import { row as printerRow, supply } from '../monitoring/printers/printerTestFixtures';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ListContext } from '../shared/list/types';
