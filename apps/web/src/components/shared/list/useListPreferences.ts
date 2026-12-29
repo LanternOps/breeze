@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LIST_PAGE_SIZES, listPreferencesSchema, type ListPageSize } from '@breeze/shared';
+import { i18n } from '../../../lib/i18n';
 import { saveListPreferences } from '../../../lib/listPreferences';
 import { ensurePreferencesRead, useAuthStore, type UserPreferences } from '../../../stores/auth';
+import { showToast } from '../Toast';
 import type { ListPreferences } from './types';
 
 const WRITE_DEBOUNCE_MS = 500;
@@ -44,6 +46,8 @@ export interface ListPreferencesApi {
   resetColumns(): void;
   setPageSize(size: ListPageSize): void;
   setSort(sort: { key: string; dir: 'asc' | 'desc' } | null): void;
+  /** Reads the account again after a read that failed; nothing to do otherwise. */
+  readAgain(): void;
 }
 
 type Sort = NonNullable<ListPreferences['sort']>;
@@ -115,11 +119,12 @@ function normalize(raw: unknown, args: UseListPreferencesArgs): ListPreferences 
   return withoutSort.success ? withoutSort.data : defaults;
 }
 
-/** Undefined when there is none, or none that can be read. */
+/** Undefined when there is none, or what is there holds no settings. */
 function readLocal(userId: string, listId: string): unknown {
   try {
     const raw = window.localStorage.getItem(listPreferencesStorageKey(userId, listId));
-    return raw === null ? undefined : JSON.parse(raw);
+    const copy: unknown = raw === null ? undefined : JSON.parse(raw);
+    return isRecord(copy) && Array.isArray(copy.columns) ? copy : undefined;
   } catch {
     return undefined;
   }
@@ -144,12 +149,14 @@ interface Held {
   prefs: ListPreferences;
   /** Changes made before it was, applied to `prefs` already and applied again to what is read. */
   waiting: Change[];
+  /** Someone was signed in since the list opened: a change made after they left is no one's. */
+  hadPerson: boolean;
 }
 
 /** This browser's copy, or the account's one, or that neither is known yet. */
-function readHeld(userId: string | undefined, args: UseListPreferencesArgs, waiting: Change[]): Held {
+function readHeld(userId: string | undefined, args: UseListPreferencesArgs, waiting: Change[] = [], hadPerson = false): Held {
   const apply = (prefs: ListPreferences) => waiting.reduce((p, change) => normalize(change(p), args), prefs);
-  const held = { userId, listId: args.listId, waiting };
+  const held = { userId, listId: args.listId, waiting, hadPerson: hadPerson || userId !== undefined };
   if (userId) {
     const local = readLocal(userId, args.listId);
     if (local !== undefined) return { ...held, known: true, prefs: apply(normalize(local, args)) };
@@ -162,6 +169,18 @@ function readHeld(userId: string | undefined, args: UseListPreferencesArgs, wait
   return { ...held, known: false, prefs: apply(buildDefaults(args)) };
 }
 
+/** Changes whose list was left before the account was read: stored once it is, on top of what was saved. */
+async function storeWhenRead({ userId, waiting }: Held, args: UseListPreferencesArgs): Promise<void> {
+  const known = (await ensurePreferencesRead()) && useAuthStore.getState().user?.id === userId;
+  const read = known ? readHeld(userId, args, waiting) : null;
+  if (!userId || !read?.known) {
+    console.warn(`[list] a change of "${args.listId}" was not saved: the account could not be read`);
+    return;
+  }
+  writeLocal(userId, args.listId, read.prefs);
+  await saveListPreferences(args.listId, read.prefs);
+}
+
 export function useListPreferences(args: UseListPreferencesArgs): ListPreferencesApi {
   // While React hydrates the server's HTML there is no user, whoever is signed in:
   // the first render is the server's, and the next one, before the paint, has the person.
@@ -170,13 +189,13 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const argsRef = useRef(args);
   argsRef.current = args;
 
-  const [state, setHeld] = useState<Held>(() => readHeld(userId, args, []));
+  const [state, setHeld] = useState<Held>(() => readHeld(userId, args));
   let held = state;
   const moved = state.userId !== userId || state.listId !== args.listId;
   if (moved || (!state.known && !accountUnread)) {
     // A change waits for the person who made it, or for the first one known after it.
-    const carried = state.listId === args.listId && (!moved || state.userId === undefined);
-    const next = readHeld(userId, args, carried ? state.waiting : []);
+    const carried = state.listId === args.listId && (!moved || !state.hadPerson);
+    const next = readHeld(userId, args, carried ? state.waiting : [], state.hadPerson);
     if (moved || next.known) {
       held = next;
       setHeld(next);
@@ -234,14 +253,25 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   // The person whose account could not be read; a change asks again.
   const [unread, setUnread] = useState<string | null>(null);
   const readAccount = useCallback((forUser: string) => {
-    ensurePreferencesRead().then(
-      (read) => setUnread(read ? null : forUser),
-      () => setUnread(forUser),
-    );
+    const done = (read: boolean) => {
+      // The answer for someone who left says nothing about the person here now.
+      if (latest.current.userId !== forUser) return;
+      setUnread(read ? null : forUser);
+      if (read || latest.current.waiting.length === 0 || hasFailed.current) return;
+      hasFailed.current = true;
+      showToast({ type: 'error', message: i18n.t('common:list.preferences.saveFailed') });
+    };
+    ensurePreferencesRead().then(done, () => done(false));
   }, []);
+  // Asked again after a failure when the session is there again.
+  const hasSession = useAuthStore((s) => Boolean(s.tokens?.accessToken));
   useEffect(() => {
-    if (held.userId && !held.known) readAccount(held.userId);
-  }, [held.userId, held.known, readAccount]);
+    if (held.userId && !held.known && (hasSession || unread !== held.userId)) readAccount(held.userId);
+  }, [held.userId, held.known, hasSession, readAccount]);
+  const readAgain = useCallback(() => {
+    const { userId, known } = latest.current;
+    if (userId && !known) readAccount(userId);
+  }, [readAccount]);
 
   const commit = useCallback(
     (update: Change) => {
@@ -249,7 +279,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
       // Read against the columns known now, so a column registered since the
       // last write is there to change (a custom field that loaded after mount).
       const next = normalize(update(normalize(prefs, argsRef.current)), argsRef.current);
-      latest.current = { userId, listId, known, prefs: next, waiting: known ? waiting : [...waiting, update] };
+      latest.current = { ...latest.current, prefs: next, waiting: known ? waiting : [...waiting, update] };
       setHeld(latest.current);
       if (!userId) return;
       if (known) store(userId, listId, next);
@@ -267,7 +297,17 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     store(userId, listId, prefs);
   }, [held, store]);
 
-  useEffect(() => flush, [flush]);
+  useEffect(
+    () => () => {
+      flush();
+      const left = latest.current;
+      if (left.known || !left.userId || left.waiting.length === 0) return;
+      storeWhenRead(left, argsRef.current).catch((err: unknown) => {
+        console.warn(`[list] saving preferences for "${left.listId}" failed; kept in this browser`, err);
+      });
+    },
+    [flush],
+  );
 
   const toggleColumn = useCallback(
     (id: string) => {
@@ -281,6 +321,9 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   const moveColumn = useCallback(
     (id: string, direction: -1 | 1, movable?: ReadonlySet<string>) => {
+      // The column it passes, seen from what the person sees now: applied to other settings
+      // later, it goes past that one and no further.
+      let passed: string | null = null;
       commit((p) => {
         const columns = [...p.columns];
         const from = columns.findIndex((c) => c.id === id);
@@ -288,7 +331,13 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
         let to = from + direction;
         const skip = (i: number) => !columns[i]!.visible || (movable !== undefined && !movable.has(columns[i]!.id));
         while (to >= 0 && to < columns.length && skip(to)) to += direction;
-        if (to < 0 || to >= columns.length) return p;
+        if (passed === null) {
+          if (to < 0 || to >= columns.length) return p;
+          passed = columns[to]!.id;
+        } else {
+          to = columns.findIndex((c) => c.id === passed);
+          if (to < 0 || Math.sign(to - from) !== direction) return p;
+        }
         [columns[from], columns[to]] = [columns[to]!, columns[from]!];
         return { ...p, columns };
       });
@@ -334,5 +383,6 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     resetColumns,
     setPageSize,
     setSort,
+    readAgain,
   };
 }

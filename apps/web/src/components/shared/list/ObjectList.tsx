@@ -332,24 +332,42 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (stoodIn) update({ sort: keptSort });
   }, [keptSortUsable, update]);
 
-  // Another person signed in on this page: what the address says because it was
-  // the first one's setting gives way to theirs, and an order the first one chose
-  // is not saved for them. The render that brings them loads nothing.
-  const settings = useRef<{ owner: string; pageSize: ListPageSize; sort: ListSort | null } | null>(null);
-  const otherOwner = prefs.owner !== null && settings.current !== null && settings.current.owner !== prefs.owner;
+  // The settings in use may give way while the list is open. Another person's: what the
+  // address says because it was the first one's setting goes with them, and so does an
+  // order they chose that was not saved yet. The person's own, after defaults that stood
+  // in for them: a page of another size or order is another page. The render that brings
+  // the change loads nothing, so it sends one request.
+  const userId = useAuthStore((s) => s.user?.id);
+  const inUse = { userId, owner: prefs.owner, pageSize: prefs.preferences.pageSize, sort: ownSort };
+  const before = useRef<typeof inUse | null>(null);
+  const was = before.current;
+  const otherPerson =
+    was !== null &&
+    ((was.userId !== undefined && was.userId !== userId) || (was.owner !== null && inUse.owner !== null && was.owner !== inUse.owner));
+  const otherPages =
+    was !== null &&
+    was.owner === null &&
+    inUse.owner !== null &&
+    hash.page > 1 &&
+    ((hash.pageSize === null && was.pageSize !== inUse.pageSize) || (hash.sort === null && !sameSort(was.sort, inUse.sort)));
+  const givesWay = otherPerson || otherPages;
   useIsomorphicLayoutEffect(() => {
-    if (prefs.owner === null) return;
-    const before = settings.current;
-    settings.current = { owner: prefs.owner, pageSize: prefs.preferences.pageSize, sort: ownSort };
-    if (before === null || before.owner === prefs.owner) return;
+    if (givesWay || settingsReady) before.current = inUse;
+    if (!givesWay) return;
+    if (!otherPerson) {
+      update({ page: 1 });
+      return;
+    }
+    const chosen = sortToSave.current;
     sortToSave.current = undefined;
     standIn.current = null;
+    const known = inUse.owner !== null;
     update({
       page: 1,
-      ...(hash.pageSize === before.pageSize ? { pageSize: prefs.preferences.pageSize } : {}),
-      ...(sameSort(hash.sort, before.sort) ? { sort: ownSort } : {}),
+      ...(hash.pageSize === was.pageSize ? { pageSize: known ? inUse.pageSize : null } : {}),
+      ...(sameSort(hash.sort, was.sort) || (chosen !== undefined && sameSort(hash.sort, chosen)) ? { sort: known ? inUse.sort : null } : {}),
     });
-  }, [prefs.owner, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+  }, [userId, prefs.owner, settingsReady, inUse.pageSize, ownSort?.key, ownSort?.dir, update]);
 
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
@@ -391,7 +409,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && !otherOwner && !orgRequired && !held, refreshToken });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && !givesWay && !orgRequired && !held, refreshToken });
   // Rows loaded before the hold (and a static source's) are of another filter.
   // Nor is a row drawn before it is known in which columns.
   const data: ListData<Row, Q> = held || !settingsReady ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
@@ -730,7 +748,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             columnCount={shown.length + 1}
             object={object}
             overrides={states}
-            onRetry={data.retry}
+            onRetry={() => {
+              prefs.readAgain();
+              data.retry();
+            }}
             onClearFilters={userFiltered || held ? clearFilters : undefined}
             testId={`${testId}-state`}
           />

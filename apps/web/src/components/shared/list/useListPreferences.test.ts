@@ -80,8 +80,8 @@ describe('useListPreferences', () => {
     expect(result.current.visibleColumnIds).toEqual(['name', 'status', 'os']);
   });
 
-  it('a browser copy that cannot be read does not hide the account copy', () => {
-    localStorage.setItem(listPreferencesStorageKey('u1', 'devices'), '{nope');
+  it.each(['{nope', 'null', '{}', '[]', '{"columns":1}'])('a browser copy that holds no settings (%s) does not hide the account copy', (copy) => {
+    localStorage.setItem(listPreferencesStorageKey('u1', 'devices'), copy);
     setUser('u1', { lists: { devices: entry([['name', true], ['site', true], ['status', false], ['os', false]], 25) } });
     const { result } = renderHook(() => useListPreferences(ARGS));
     expect(result.current.visibleColumnIds).toEqual(['name', 'site']);

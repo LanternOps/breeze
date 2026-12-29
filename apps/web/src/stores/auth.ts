@@ -429,8 +429,9 @@ export const useAuthStore = create<AuthState>()(
             typeof nextState.isAuthenticated === 'boolean'
               ? nextState.isAuthenticated
               : nextState.user != null,
-          // Before version 3 nothing said whether the account was read.
-          preferencesUnread: nextState.preferencesUnread ?? lacksPreferences(nextState.user),
+          // Before version 3 nothing said whether the account was read, and the
+          // preferences could be one list's alone (a save after a failed read).
+          preferencesUnread: nextState.preferencesUnread ?? nextState.user != null,
         };
       },
       onRehydrateStorage: () => (state) => {

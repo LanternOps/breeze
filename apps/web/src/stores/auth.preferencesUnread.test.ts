@@ -54,9 +54,10 @@ describe('preferencesUnread', () => {
     expect(fetched).toHaveBeenCalledTimes(1);
   });
 
-  it.each([[undefined, true], [{ lists: {} }, false]])('a session stored before this was kept, with preferences %o: unread %s', async (preferences, unread) => {
+  // Preferences there can be those of one list alone, put there by a save after a read that failed.
+  it.each([[undefined], [{ lists: {} }]])('a session stored before this was kept, with preferences %o, is unread', async (preferences) => {
     localStorage.setItem('breeze-auth', JSON.stringify({ state: { user: person(preferences), isAuthenticated: true }, version: 2 }));
     await useAuthStore.persist.rehydrate();
-    expect(useAuthStore.getState()).toMatchObject({ preferencesUnread: unread, isAuthenticated: true, user: { id: 'u1' } });
+    expect(useAuthStore.getState()).toMatchObject({ preferencesUnread: true, isAuthenticated: true, user: { id: 'u1' } });
   });
 });
