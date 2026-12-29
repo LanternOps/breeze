@@ -1,14 +1,52 @@
 # Handoff: wave 8, scripts pages (#15674)
 
-**PR:** #15795, https://github.com/LanternOps/breeze/pull/15795 (branch `feature/15666-schedule-script-from-run-dialog/wave-15674`, ready, to `main`). It comes after #15767, #15735 and #15722. Do not merge before them.
+**PR:** #15795, https://github.com/LanternOps/breeze/pull/15795 (branch `feature/15666-schedule-script-from-run-dialog/wave-15674`, ready, to `main`). It comes after #15767, #15735, #15722 and, since round 2, #15781. Do not merge before them.
 
 No name, type or text of the contract was changed. No file of another wave was changed. The merges of waves 3, 4 and 5 had no conflicts.
+
+## Round 2
+
+Points 2 and 3 of "For the other waves" below, and the tables under "Checks", are of round 1; this section is newer.
+
+| Point | What was done |
+|---|---|
+| A select value the script no longer offers | `ScriptParametersForm.tsx`: it stands as an extra option, marked with the existing `scripts:automationForm.notInList` ("legacy (not in the list)"), until another is chosen. Checked in the run dialog and the script picker. `ActionsEditor` (automation form) uses the same form and gets it too. `0` and `false` as a select value are shown as well; before, they showed the placeholder. |
+| The address moves to another script during the read | The press ends at once: nothing is stored or opened, the dialog says "Try again". The list puts its own link back, as before. The address is asked once more when the answer comes. An ended press no longer touches the address under a later one. |
+| An old warning | The state of the filter is part of the choice, so the refusal goes with it. |
+| Late answer after Cancel | The test now lets the answer arrive. |
+| Mounted `ScriptsPage`, Back and Forward | New `ScriptsPage.schedule.test.tsx`, with the history of jsdom. The page change itself is played by the test, because the router does not run there. |
+| #15781 | Pushed in time, so it is merged in, without conflicts. This PR now also comes after #15781. |
+
+Left as it is, as asked: a group may be scheduled while its number is not known.
+
+**Seen red:** Seven of the new tests were red before the fixes: five for the select value (three in the form, one in the picker, one in the run dialog), one for the followed link, one for the filter. The tests for the late answer after Cancel and for Back and Forward on the mounted page passed at once, because that behaviour was already there; deliberate faults show that they can fail. Five faults were tried. Two were not caught at first, so two overlapping presses and an address that changes without an event got tests of their own; then all five were caught.
+
+**Checks on the pushed commit**, in `apps/web` (`pre-pr` in the root):
+
+| Command | Result |
+|---|---|
+| `npx vitest run src/components/scripts/ScriptExecutionModal src/components/scripts/ScriptEditPage src/components/scripts/schedule src/components/devices/ScriptPickerModal src/components/scripts/ScriptParametersForm src/components/automations` | 55 files, 1,044 passed |
+| `npx vitest run src/components/scripts/ScriptsPage src/components/scripts/ScriptExecutionsPage src/components/devices/DeviceScriptHistory src/hooks/useScriptRunGroupPreview src/components/scripts/GroupTargetPicker src/components/devices/DeviceGroupsPage src/components/flows` | 81 files, 1,536 passed |
+| `npx vitest run src/lib/__tests__` | 54 files, 869 passed, 1 todo |
+| `npx vitest run src/lib/i18n` | 24 files, 374 passed |
+| `eslint` on the files of this wave | passed |
+| `pnpm pre-pr` | 62 passed (the web typecheck among them), **1 failed** |
+
+The failure is the API typecheck, which ran out of memory. It has **not** passed and is left to CI. This wave changes no API file.
+
+**Existing tests changed:** one of this wave's own (closing during the read). None that was on `main`.
+
+**Not verified:** round 2 was not walked in a browser and not against a real API. There was no second review by a subagent.
+
+**Look at in a browser:** "Run again" after the options of a select changed; the run dialog open with a choice, **Schedule…**, then a link to `#run=<another script>` while the organization is read on a slow connection.
+
+**Refused calls:** none.
 
 ## For the other waves
 
 1. **`from` keeps the page's own dialog link.** `useScheduleScript` takes only `from=@…` out of the address. The Scripts list writes `#run=<script>` while its dialog is open, so Back and the editor's link would have opened an empty run dialog again (spec 4.2 says it does not). This wave takes the link out before `schedule()` and puts it back when the page is not left. A host in waves 6 and 7 whose dialog is in the address needs the same.
-2. **A press can end without a text.** When the header changes during the read, `schedule()` gives `false` with `message` null. This dialog then shows `checkFailed`. Other hosts show nothing.
-3. **Cancel does not stop a hand-off once the page change has begun.** `isCurrent` is asked only after the read. This dialog therefore cannot be closed from `keepKey` until the press is over. `ScriptPickerModal` can still be closed then, and the editor opens all the same.
+2. (Solved in the hook by #15781.) **A press can end without a text.** When the header changes during the read, `schedule()` gives `false` with `message` null. This dialog then shows `checkFailed`. Other hosts show nothing.
+3. (#15781 stops a second press then; the first still opens the editor.) **Cancel does not stop a hand-off once the page change has begun.** `isCurrent` is asked only after the read. This dialog therefore cannot be closed from `keepKey` until the press is over. `ScriptPickerModal` can still be closed then, and the editor opens all the same.
 4. `checkFailed` speaks of devices also for a group without a known organization.
 
 ## What the plan asked for
