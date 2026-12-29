@@ -32,7 +32,13 @@ export const bulkAlertActionSchema = z.object({
   // Absolute deadline the alerts stay muted until (ISO date string), mirroring
   // POST /alerts/:id/suppress. Optional even for `suppress`: omit for indefinite
   // ("Forever") suppression.
-  until: z.string().optional()
+  until: z.string().optional(),
+  // #13532 — resolve only: skip an alert that is no longer stale when the write
+  // runs (its device came back since the caller listed it).
+  onlyIfStale: z.boolean().optional()
+}).refine((v) => !v.onlyIfStale || v.action === 'resolve', {
+  message: 'onlyIfStale applies to the resolve action only',
+  path: ['onlyIfStale']
 });
 
 // Alerts schemas
@@ -67,6 +73,9 @@ export const listAlertsSchema = z.object({
   // site). Checked against the caller's site allowlist and read in the
   // request's DB context before it filters.
   siteId: z.string().guid().optional(),
+  // #13532 — `true`: only open alerts not re-evaluated because their device is
+  // offline; `false`: every other alert.
+  stale: z.enum(['true', 'false']).optional(),
   // #12324 — the Alerts page's advanced device filter, as URL-encoded JSON
   // (the same condition tree `POST /filters/preview` takes). Sent as
   // conditions, not resolved device ids: an id list for a large fleet does not

@@ -57,7 +57,8 @@ describe('the mark on a corrected entry', () => {
     const mark = await screen.findByTestId('audit-correction-mark');
     expect(within(mark).getByText(label).getAttribute('aria-hidden')).toBe('true');
     expect(within(mark).getByText(sentence).className).toContain('sr-only');
-    expect(mark.getAttribute('title')).toBe(sentence);
+    expect(mark).toBe(screen.getByRole('button', { name: label, description: sentence }));
+    expect(mark.hasAttribute('title')).toBe(false);
     // It stands beside the action, not instead of the result.
     expect(mark.closest('td')!.contains(screen.getByTestId('audit-action-badge'))).toBe(true);
     expect(screen.getByTestId('audit-result').dataset.result).toBe('success');

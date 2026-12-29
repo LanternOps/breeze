@@ -7,6 +7,7 @@ import { nameWithOrg, type OrgNamer } from '@/lib/nameWithOrg';
 import { useFlowLookup } from '../flowLookups';
 import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
+import type { TypedNames } from './scriptParameterNames';
 import { TargetSection } from './TargetSection';
 
 export interface FlowFormViewProps {
@@ -23,6 +24,11 @@ export interface FlowFormViewProps {
   orgName?: OrgNamer;
   /** Whether a list the form offers could not be read. Must be stable. */
   onListsFailedChange?: (failed: boolean) => void;
+  /** Parameter names as typed that the document does not hold yet, by the place of the action. */
+  typedNames?: readonly TypedNames[];
+  onTypedNamesChange?: (names: TypedNames[]) => void;
+  /** Whether a typed parameter name is refused: the document does not hold it. Must be stable. */
+  onNamesHeldChange?: (held: boolean) => void;
 }
 
 /**
@@ -49,7 +55,7 @@ const logPickerError = (reason: unknown) => console.error('[FlowFormView] could 
  * script / notification / alert actions and an on-failure rule. Every change
  * is handed up as values; the editor compiles them into the document.
  */
-export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
+export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange, typedNames, onTypedNamesChange, onNamesHeldChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
   const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
@@ -129,7 +135,9 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
           onChange={setTriggers}
         />
       </section>
+    </fieldset>
 
+      {/* Outside the fieldset: a flow that is only read still offers Retry for the names. The section disables its own controls. */}
       {hasDeviceAction && (
         <TargetSection
           triggers={values.triggers}
@@ -144,10 +152,10 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
         />
       )}
 
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
-
+    <fieldset className="min-w-0" disabled={readOnly}>
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} typedNames={typedNames} onTypedNamesChange={onTypedNamesChange} onNamesHeldChange={onNamesHeldChange} />
     </fieldset>
-      {/* Outside the fieldset: a flow that is only read still offers Retry. The section disables its own controls. */}
+      {/* Outside the fieldset as well: a flow that is only read still offers Retry. The section disables its own controls. */}
       {values.actions.some((a) => a.type === 'run_script') && (
         <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} channelsRead={channelsRead} readOnly={readOnly} />
       )}

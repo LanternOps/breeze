@@ -90,7 +90,6 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
   disk_cleanup: { ...CHANGE, byAction: { preview: 'none' } },
   system_cleanup: { ...CHANGE, byAction: { list: 'none', status: 'none' } },
   apply_cis_remediation: CHANGE_MAY_REBOOT,
-  manage_browser_policy: { ...CHANGE, byAction: { list: 'none' } },
   manage_audit_baselines: { ...CHANGE, byAction: { list: 'none', create: 'none', compliance: 'none', device_results: 'none' } },
   manage_groups: { ...CHANGE, byAction: { list: 'none', get: 'none', preview: 'none', membership_log: 'none', review_state: 'none' } },
   manage_maintenance_windows: { ...CHANGE, byAction: { list: 'none', get: 'none', active_now: 'none' } },
