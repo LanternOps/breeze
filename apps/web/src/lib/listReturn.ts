@@ -4,7 +4,7 @@
  * (`flowPrefill.ts`, `listSelection`), and the address of the list names it with
  * `from=@<key>`, so the browser's Back finds both.
  */
-import { dropFlowPrefill, flowPrefillKeyOf, putFlowPrefill } from './flowPrefill';
+import { flowPrefillKeyOf } from './flowPrefill';
 
 /** The one list that ticks its rows again. */
 export const DEVICES_LIST_PATH = '/devices';
@@ -15,8 +15,6 @@ export const DEVICES_LIST_PATH = '/devices';
  * again with each change. 500 ticked devices take less than half of this.
  */
 export const LIST_SELECTION_MAX_CHARS = 2_000_000;
-/** For the rest of the entry: the choice itself and what the editor adds. */
-const ENTRY_ROOM = ' '.repeat(200_000);
 
 const isKeyPart = (part: string) => flowPrefillKeyOf(part) !== null;
 
@@ -35,26 +33,14 @@ export function returnAddress(from: string, key: string): string {
 }
 
 /**
- * The selection when an entry can take it, else undefined: the editor then opens
- * all the same, and only the ticks are lost. Tried with an entry of its own
- * before the choice is stored, because a choice with a selection that does not
- * fit is refused whole. As there, older entries of this person make room.
+ * The selection to store with the choice, or undefined when it is too large.
+ * Whether the browser has room for it is known only when the choice is stored:
+ * `putFlowPrefill` leaves it out then.
  */
-export function storableSelection(selection: unknown, userId: string): unknown {
+export function storableSelection(selection: unknown): unknown {
   if (selection === undefined || selection === null) return undefined;
-  try {
-    const { length } = JSON.stringify(selection);
-    if (length > LIST_SELECTION_MAX_CHARS) throw new RangeError(`The selection has ${length} characters.`);
-    dropFlowPrefill(putFlowPrefill({
-      owner: { scope: 'partner' },
-      script: { id: 'trial', name: ENTRY_ROOM },
-      target: { type: 'devices', items: [] },
-      flowName: '',
-      from: DEVICES_LIST_PATH,
-    }, { userId, listSelection: selection }));
-    return selection;
-  } catch (err) {
-    console.warn('[listReturn] the ticks do not fit into the storage; the way back is without them', err);
-    return undefined;
-  }
+  const { length } = JSON.stringify(selection);
+  if (length <= LIST_SELECTION_MAX_CHARS) return selection;
+  console.warn(`[listReturn] the selection has ${length} characters; the way back is without the ticks`);
+  return undefined;
 }

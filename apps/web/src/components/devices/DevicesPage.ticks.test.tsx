@@ -2,8 +2,8 @@
 import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropFlowPrefill, flowPrefillKeyOf, readFlowPrefill, readListSelection } from '@/lib/flowPrefill';
-import { LIST_SELECTION_MAX_CHARS } from '@/lib/listReturn';
+import { dropFlowPrefill, flowPrefillKeyOf, putFlowPrefill, readFlowPrefill, readListSelection, updateFlowPrefill } from '@/lib/flowPrefill';
+import { LIST_SELECTION_MAX_CHARS, returnAddress } from '@/lib/listReturn';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
@@ -184,6 +184,91 @@ describe('Back from the flow editor', () => {
     expect(count()).toBe('1 selected');
   });
 
+  describe("the editor's link, after the ticks were changed on the list", () => {
+    /** Forward, and the link at the top of the editor. */
+    const link = (key: string) => back(returnAddress(readFlowPrefill(key, 'user-1')!.prefill.from, key).replace('&page=2', ''));
+
+    it.each([
+      ['cleared', () => fireEvent.click(screen.getByTestId(`${LIST}-bulk-clear`))],
+      ['one taken out', () => tick(1)],
+    ])('%s: none of the old ticks, and the choice and the draft stay', async (_what, change) => {
+      const key = await scheduleThree();
+      const draft = { text: '{"name":"Weekly"}', owner: null, edited: true };
+      updateFlowPrefill(key, 'user-1', { draft });
+      await back();
+      await waitFor(() => expect(count()).toBe('3 selected'));
+      await change();
+      expect(readListSelection(key, 'user-1')).toBeNull();
+      expect(readFlowPrefill(key, 'user-1')).toMatchObject({ draft, prefill: { script: { id: 's1' } } });
+      await link(key);
+      await waitFor(() => expect(address()).not.toContain('from='));
+      expect(count()).toBeNull();
+    });
+
+    it('not changed: the ticks are there again', async () => {
+      const key = await scheduleThree();
+      await back();
+      await waitFor(() => expect(count()).toBe('3 selected'));
+      await link(key);
+      await waitFor(() => expect(count()).toBe('3 selected'));
+    });
+
+    it('Forward alone changes nothing: the list that is still on screen drops no ticks', async () => {
+      const key = await scheduleThree();
+      await back();
+      await waitFor(() => expect(count()).toBe('3 selected'));
+      await act(async () => {
+        window.history.replaceState(null, '', `/flows/new#from=@${key}`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(readListSelection(key, 'user-1')).not.toBeNull();
+    });
+  });
+
+  describe('ticks that wait for their filter', () => {
+    const goTo = (to: string) => act(async () => {
+      window.history.replaceState(null, '', to);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    /** The rows under the first filter are there, and what waits for them had its turn. */
+    const rowsAgain = async (before: number) => {
+      const asked = () => vi.mocked(fetchWithAuth).mock.calls.slice(before).filter(([url, init]) => String(url).startsWith('/devices/query') && String(init?.body).includes('host'));
+      await waitFor(() => expect(asked().length).toBeGreaterThan(0));
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    };
+    const waitingUnderOther = async () => {
+      const key = await scheduleThree();
+      await back(address().replace('&page=2', '').replace('q=host', 'q=other'));
+      await act(async () => {});
+      expect(count()).toBeNull();
+      return key;
+    };
+
+    it('come back when the address has their filter again', async () => {
+      const key = await waitingUnderOther();
+      await goTo(`${START}&from=@${key}`);
+      await waitFor(() => expect(count()).toBe('3 selected'));
+    });
+
+    it('do not when the address has no key any more', async () => {
+      await waitingUnderOther();
+      const before = vi.mocked(fetchWithAuth).mock.calls.length;
+      await goTo(START);
+      await rowsAgain(before);
+      expect(count()).toBeNull();
+    });
+
+    it('do not when another person signed in', async () => {
+      const key = await waitingUnderOther();
+      await act(async () => signIn('user-2'));
+      expect(address()).not.toContain('from=');
+      const before = vi.mocked(fetchWithAuth).mock.calls.length;
+      await goTo(`${START}&from=@${key}`);
+      await rowsAgain(before);
+      expect(count()).toBeNull();
+    });
+  });
+
   it('the address of the next page is not touched while this list is still on screen', async () => {
     const key = await scheduleThree();
     await back();
@@ -209,6 +294,23 @@ describe('a selection that cannot be stored', () => {
     const key = await scheduleThree();
     expect(readFlowPrefill(key, 'user-1')!.prefill.target.items).toHaveLength(3);
     expect(readListSelection(key, 'user-1')).toBeNull();
+    expect(address()).not.toContain('from=');
+  });
+
+  it('costs no other choice its place', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const open = putFlowPrefill({
+      owner: { scope: 'partner' }, script: { id: 'x', name: 'X' }, parameters: { text: 'y'.repeat(3000) }, target: { type: 'devices', items: [] }, flowName: 'Open', from: '/devices',
+    }, { userId: 'user-1' });
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, slot: string, text: string) {
+      const others = Object.keys(this).filter((k) => k !== slot).reduce((sum, k) => sum + this.getItem(k)!.length, 0);
+      if (this === window.sessionStorage && others + text.length > 5000) throw new DOMException('full', 'QuotaExceededError');
+      real.call(this, slot, text);
+    });
+    const key = await scheduleThree();
+    expect(readFlowPrefill(open, 'user-1')!.prefill.flowName).toBe('Open');
+    expect(readFlowPrefill(key, 'user-1')!.prefill.target.items).toHaveLength(3);
     expect(address()).not.toContain('from=');
   });
 
