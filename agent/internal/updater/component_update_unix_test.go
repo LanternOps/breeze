@@ -21,6 +21,8 @@ func TestUpdateTo_OnlyAnAgentUpdateRestartsTheAgent(t *testing.T) {
 			updateMarkerPath = func() string { return markerPath }
 			restarts := 0
 			restartAgent = func() error { restarts++; return nil }
+			// The stand-in binary has no signature, and macOS would refuse it.
+			stubStagedSignatureCheck(t, func(string) error { return nil })
 
 			content := []byte("new binary")
 			srv := downloadServer(t, func(host string) downloadInfo {
