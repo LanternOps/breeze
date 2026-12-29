@@ -61,7 +61,8 @@ interface RunResult {
 // mirror applyAccessContextGucs in apps/api/src/db/index.ts: system scope
 // always writes '*', any other scope writes the ids joined by commas or ''.
 // 'scope none' is a connection with no tenant context; 'malformed list' is a
-// partner scope whose org list does not parse (it holds org A's id).
+// partner scope whose org list does not parse (it holds org A's id); 'partner
+// empty list' is a valid partner whose org list is explicitly empty.
 // ---------------------------------------------------------------------------
 
 interface Gucs {
@@ -84,10 +85,11 @@ const CONTEXTS = [
   'two partners {A,B}',
   'scope none',
   'malformed list',
+  'partner empty list',
 ] as const;
 type ContextName = (typeof CONTEXTS)[number];
 
-const REFUSE_ALL: ContextName[] = ['scope none', 'malformed list'];
+const REFUSE_ALL: ContextName[] = ['scope none', 'malformed list', 'partner empty list'];
 const PARTIAL: ContextName[] = [
   'org A', 'org B', 'partner list {A}', 'partner list {A,B}', 'partner 2 list {B}', 'two partners {A,B}',
 ];
@@ -113,6 +115,8 @@ function gucsFor(name: ContextName, t: Tenants): Gucs {
       return { scope: 'none', orgId: '', accessibleOrgIds: '', accessiblePartnerIds: '', currentPartnerId: '', ...none };
     case 'malformed list':
       return { scope: 'partner', orgId: '', accessibleOrgIds: `${t.org.A},not-a-uuid`, accessiblePartnerIds: t.partner1, currentPartnerId: t.partner1, ...none };
+    case 'partner empty list':
+      return { scope: 'partner', orgId: '', accessibleOrgIds: '', accessiblePartnerIds: t.partner1, currentPartnerId: t.partner1, ...none };
   }
 }
 
@@ -1021,12 +1025,13 @@ describe('org-access policy forms on two tenants', () => {
     }
   });
 
-  it.each(REFUSE_ALL)('%s sees nothing and every write is refused', async (ctx) => {
+  it.each(REFUSE_ALL)('%s sees no organization row and every write of one is refused', async (ctx) => {
     const run = await runScript(ctx, { convert: false });
     const described = new Map<string, Step>(TARGETS.flatMap((x) => script(x, tenants).map((s) => [`${x.table} ${s.name}`, s] as const)));
     // Partner-wide monitors are governed by the partner list and are asserted
     // in their own test below.
-    const partnerRemains = ctx === 'malformed list';
+    const partnerRemains = ctx !== 'scope none';
+    expect(run.caller).toEqual({ role: APP_ROLE, scope: partnerRemains ? 'partner' : 'none', orgIds: [] });
     for (const s of run.steps) {
       const label = `${s.target} ${s.step}`;
       const step = described.get(label)!;
@@ -1161,6 +1166,7 @@ describe('org-access policy forms on two tenants', () => {
     for (const [ctx, orgs, partners] of [
       ['org A', ['A'], []], ['org B', ['B'], []], ['partner list {A}', ['A'], ['partner1']],
       ['two partners {A,B}', ['A', 'B'], ['partner1', 'partner2']], ['scope none', [], []], ['malformed list', [], ['partner1']],
+      ['partner empty list', [], ['partner1']],
       ['system', ['A', 'B', 'C'], ['partner1', 'partner2']],
     ] as Array<[ContextName, Tenant[], Array<'partner1' | 'partner2'>]>) {
       const run = await runScript(ctx, { convert: false });
@@ -1213,6 +1219,7 @@ describe('org-access policy forms on two tenants', () => {
       'org B': { ...none, seen: [false, true] },
       'scope none': { ...none, seen: [false, false] },
       'malformed list': { ...partner1, toOrgA: '42501', fromOrgA: 0 },
+      'partner empty list': { ...partner1, toOrgA: '42501', fromOrgA: 0 },
     };
     const actual: Partial<Record<ContextName, unknown>> = {};
     for (const ctx of CONTEXTS) actual[ctx] = await outcomes(ctx);

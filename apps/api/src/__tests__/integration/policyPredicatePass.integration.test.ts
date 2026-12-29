@@ -13,6 +13,11 @@ import {
 
 const APP_NAME = 'breeze-policy-predicates';
 const LOCK_KEY = 'breeze-policy-predicates-pass';
+// The pass's own limit on each wait for a table lock. A statement queued
+// behind the pass waits for at most two such waits while the table is held.
+const PASS_LOCK_TIMEOUT = '250ms';
+// The queued write's limit: room for a slow machine, far below a hang.
+const QUEUED_WRITE_TIMEOUT_MS = 5_000;
 
 let scratch: ScratchDatabase;
 let listed: string[];
@@ -240,13 +245,26 @@ describe('start-up policy pass', () => {
     ['snmp_devices', 'ROW EXCLUSIVE', 'UPDATE public.snmp_devices SET poll_seq = poll_seq WHERE false'],
     ['sites', 'ACCESS SHARE', 'UPDATE public.sites SET name = name WHERE false'],
   ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
+    // Every limit the procedure sets; the last one puts the caller's back.
+    const [procedure] = await scratch.owner<{ src: string }[]>`
+      SELECT prosrc AS src FROM pg_catalog.pg_proc
+       WHERE oid = 'public.breeze_policy_predicates_converge(regclass[],text,interval,integer)'::regprocedure`;
+    const limits = [...procedure!.src.matchAll(/set_config\('lock_timeout',\s*([^,]+),/g)].map((m) => m[1]);
+    expect(limits.length).toBeGreaterThan(1);
+    expect(limits.pop()).toBe('prev_timeout');
+    expect([...new Set(limits)]).toEqual([`'${PASS_LOCK_TIMEOUT}'`]);
+
     await perRowCanary();
     const table = `public.${name}`;
     const hold = await holdLocks(scratch.url, [table], mode);
-    const writer = postgres(scratch.url, { max: 1, onnotice: () => {} });
+    const writer = postgres(scratch.url, {
+      max: 1, onnotice: () => {}, connection: { statement_timeout: QUEUED_WRITE_TIMEOUT_MS },
+    });
     let o: PolicyPredicatePassOutcome;
     try {
-      await writer`SELECT 1`;
+      const [limit] = await writer<{ ms: number }[]>`
+        SELECT setting::int AS ms FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'`;
+      expect(limit!.ms).toBe(QUEUED_WRITE_TIMEOUT_MS);
       const pass = run();
       const queued = await waitFor(async () => {
         const [row] = await scratch.owner<{ n: number }[]>`
@@ -255,7 +273,8 @@ describe('start-up policy pass', () => {
         return row!.n > 0;
       }, 30_000);
       expect(queued).toBe(true);
-      // The holder keeps its lock until after both have finished.
+      // The holder keeps its lock until after both have finished. A write that
+      // waits longer than its limit fails with 57014.
       await writer.unsafe(write);
       o = await pass;
     } finally {
