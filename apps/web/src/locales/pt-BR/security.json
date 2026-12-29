@@ -2455,8 +2455,7 @@
       "approveFailed": "Falha ao aprovar a correção",
       "rejectFailed": "Falha ao rejeitar a correção",
       "queueFailed": "A aprovação foi registrada, mas a correção não pôde ser colocada na fila. Ela voltou a aguardar aprovação; tente novamente.",
-      "mfaRequired": "Aprovar ou rejeitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA.",
-      "ownRequest": "Você solicitou esta correção, então outro usuário precisa aprová-la."
+      "mfaRequired": "Aprovar ou rejeitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA."
     },
     "detail": {
       "toggle": "Alternar detalhes",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Aprovação necessária",
-      "description": "Aplicar uma linha de base requer aprovação de outro usuário antes da execução."
+      "description": "A solicitação de aplicação precisa ser aprovada antes que a linha de base possa ser aplicada."
     },
     "emptyApprovals": {
       "title": "Nenhuma solicitação de aprovação",

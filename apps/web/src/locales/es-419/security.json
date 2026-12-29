@@ -2455,8 +2455,7 @@
       "approveFailed": "No se pudo aprobar la corrección",
       "rejectFailed": "No se pudo rechazar la corrección",
       "queueFailed": "La aprobación se registró, pero la corrección no se pudo poner en cola. Volvió a estar pendiente de aprobación; inténtalo de nuevo.",
-      "mfaRequired": "Aprobar o rechazar una corrección requiere una sesión iniciada con autenticación multifactor. Cierra sesión y vuelve a iniciarla con MFA.",
-      "ownRequest": "Tú solicitaste esta corrección, así que otro usuario debe aprobarla."
+      "mfaRequired": "Aprobar o rechazar una corrección requiere una sesión iniciada con autenticación multifactor. Cierra sesión y vuelve a iniciarla con MFA."
     },
     "detail": {
       "toggle": "Alternar detalles",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Aprobación requerida",
-      "description": "La aplicación de una línea base requiere la aprobación de otro usuario antes de la ejecución."
+      "description": "La solicitud de aplicación debe aprobarse antes de que se pueda aplicar la línea base."
     },
     "emptyApprovals": {
       "title": "Sin solicitudes de aprobación",

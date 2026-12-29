@@ -2455,8 +2455,7 @@
       "approveFailed": "Behebung konnte nicht genehmigt werden",
       "rejectFailed": "Behebung konnte nicht abgelehnt werden",
       "queueFailed": "Die Genehmigung wurde gespeichert, die Behebung konnte jedoch nicht eingereiht werden. Sie wartet wieder auf Genehmigung; versuchen Sie es erneut.",
-      "mfaRequired": "Zum Genehmigen oder Ablehnen einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
-      "ownRequest": "Sie haben diese Behebung angefordert, daher muss ein anderer Benutzer sie genehmigen."
+      "mfaRequired": "Zum Genehmigen oder Ablehnen einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an."
     },
     "detail": {
       "toggle": "Details umschalten",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Genehmigung erforderlich",
-      "description": "Das Anwenden einer Baseline erfordert vor der Ausführung die Genehmigung eines anderen Benutzers."
+      "description": "Eine Anwendungsanfrage muss genehmigt werden, bevor die Baseline angewendet werden kann."
     },
     "emptyApprovals": {
       "title": "Keine Genehmigungsanfragen",

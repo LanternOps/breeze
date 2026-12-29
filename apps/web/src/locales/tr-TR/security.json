@@ -2455,8 +2455,7 @@
       "approveFailed": "Düzeltme onaylanamadı",
       "rejectFailed": "Düzeltme reddedilemedi",
       "queueFailed": "Onay kaydedildi ancak düzeltme kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
-      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
-      "ownRequest": "Bu düzeltmeyi siz istediniz; başka bir kullanıcının onaylaması gerekir."
+      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Onay Gerekli",
-      "description": "Bir temelin uygulanması, yürütmeden önce başka bir kullanıcının onayını gerektirir."
+      "description": "Temel uygulanmadan önce uygulama isteğinin onaylanması gerekir."
     },
     "emptyApprovals": {
       "title": "Onay talebi yok",

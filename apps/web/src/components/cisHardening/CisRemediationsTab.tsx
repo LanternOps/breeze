@@ -5,7 +5,7 @@ import { Check, ChevronDown, ChevronRight, Loader2, X } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell } from '../shared/list';
-import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { fetchWithAuth } from '@/stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '@/lib/runAction';
 import { CisListSearch, CisListView } from './CisListView';
@@ -103,7 +103,6 @@ const isDecidable = (rem: Remediation) =>
 
 export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediationsTabProps) {
   const { t } = useTranslation('security');
-  const currentUserId = useAuthStore((s) => s.user?.id);
   // Mirrors the route's `requireCisExecute` (devices:execute). UX only — the
   // API re-checks it, plus MFA, site scope and maker/checker.
   const { can } = usePermissions();
@@ -166,8 +165,8 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
       // Keep the dialog (and its note) open only when a retry can succeed:
       // network failure, a server error, or MFA (after signing in again).
-      // Any other 4xx (already decided by someone else, gone, out of scope,
-      // own request) would fail the same way again, so close it.
+      // Any other 4xx (already decided by someone else, gone, out of scope)
+      // would fail the same way again, so close it.
       if (!isRetryableDecisionError(err)) setDecision(null);
       // The row may have been decided by someone else meanwhile: refetch either way.
     } finally {
@@ -308,42 +307,30 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
             {canDecide && (
               <td className="px-4 py-3 text-right">
                 {/* No decision from a row that is being read again: it may be decided already. */}
-              {isDecidable(rem) && (() => {
-                  // Maker/checker: the route refuses to let the requester
-                  // approve their own action (rejecting it is allowed).
-                  const ownRequest = !!currentUserId && rem.requestedBy === currentUserId;
-                  return (
-                    <div className="inline-flex gap-2">
-                      {/* The hint sits on a wrapper (the disabled button passes pointer events
-                          through to it): a disabled button fires none, so its own `title` is unreliable. */}
-                      <span title={ownRequest ? t('cisHardeningCisRemediationsTab.decision.ownRequest') : undefined}>
-                        <button
-                          type="button"
-                          onClick={() => openDecision(rem, true)}
-                          disabled={ownRequest || list.read.loading}
-                          aria-label={ownRequest
-                            ? `${t('cisHardeningCisRemediationsTab.decision.approve')}: ${t('cisHardeningCisRemediationsTab.decision.ownRequest')}`
-                            : undefined}
-                          data-testid={`cis-remediation-approve-${rem.id}`}
-                          className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t('cisHardeningCisRemediationsTab.decision.approve')}
-                        </button>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openDecision(rem, false)}
-                        disabled={list.read.loading}
-                        data-testid={`cis-remediation-reject-${rem.id}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('cisHardeningCisRemediationsTab.decision.reject')}
-                      </button>
-                    </div>
-                  );
-                })()}
+                {isDecidable(rem) && (
+                  <div className="inline-flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openDecision(rem, true)}
+                      disabled={list.read.loading}
+                      data-testid={`cis-remediation-approve-${rem.id}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('cisHardeningCisRemediationsTab.decision.approve')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDecision(rem, false)}
+                      disabled={list.read.loading}
+                      data-testid={`cis-remediation-reject-${rem.id}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('cisHardeningCisRemediationsTab.decision.reject')}
+                    </button>
+                  </div>
+                )}
               </td>
             )}
           </tr>

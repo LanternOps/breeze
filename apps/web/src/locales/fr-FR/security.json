@@ -2455,8 +2455,7 @@
       "approveFailed": "Échec de l'approbation de la correction",
       "rejectFailed": "Échec du refus de la correction",
       "queueFailed": "L'approbation a été enregistrée, mais la correction n'a pas pu être mise en file. Elle est de nouveau en attente d'approbation ; réessayez.",
-      "mfaRequired": "Approuver ou refuser une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA.",
-      "ownRequest": "Vous avez demandé cette correction : un autre utilisateur doit l'approuver."
+      "mfaRequired": "Approuver ou refuser une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA."
     },
     "detail": {
       "toggle": "Afficher/masquer les détails",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Approbation requise",
-      "description": "L’application d’une base de base nécessite l’approbation d’un autre utilisateur avant l’exécution."
+      "description": "Une demande d’application doit être approuvée avant que la configuration de référence puisse être appliquée."
     },
     "emptyApprovals": {
       "title": "Aucune demande d’approbation",

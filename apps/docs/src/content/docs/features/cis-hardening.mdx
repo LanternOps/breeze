@@ -426,6 +426,8 @@ Authorization: Bearer <token>
 | `approved` | boolean | Yes | `true` to approve (queue for execution), `false` to reject (cancel) |
 | `note` | string | No | Approval or rejection note (max 1,000 chars) |
 
+The person who requested a fix can approve it. Approving needs the `devices:execute` permission and MFA, and the audit log entry lists the actions a person approved for themselves in `ownRequestActionIds`.
+
 **When approved:**
 - Status changes from `pending_approval` to `queued`
 - Approval status changes from `pending` to `approved`

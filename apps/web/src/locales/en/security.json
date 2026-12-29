@@ -2455,8 +2455,7 @@
       "approveFailed": "Failed to approve remediation",
       "rejectFailed": "Failed to reject remediation",
       "queueFailed": "The approval was recorded but the remediation could not be queued. It is back to pending approval; try again.",
-      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
-      "ownRequest": "You requested this remediation, so another user must approve it."
+      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
     },
     "detail": {
       "toggle": "Toggle details",
@@ -2738,7 +2737,7 @@
     },
     "approvalRequired": {
       "title": "Approval Required",
-      "description": "Applying a baseline requires approval from another user before execution."
+      "description": "An apply request must be approved before the baseline can be applied."
     },
     "emptyApprovals": {
       "title": "No approval requests",
