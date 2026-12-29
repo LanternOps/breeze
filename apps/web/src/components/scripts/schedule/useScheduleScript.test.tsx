@@ -149,6 +149,45 @@ describe('useScheduleScript: the hand-off', () => {
     expect(result.current.busy).toBe(false);
   });
 
+  /** A press whose navigation waits until `settle`; its dialog is closed meanwhile. */
+  const leaving = async () => {
+    let settle!: (mode: 'soft' | 'stayed') => void;
+    navigateMock.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    let isOpen = true;
+    const hook = renderHook(() => useScheduleScript());
+    let left!: Promise<boolean>;
+    act(() => { left = hook.result.current.schedule(request(), { isCurrent: () => isOpen }); });
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1));
+    isOpen = false;
+    return { ...hook, settle: async (mode: 'soft' | 'stayed') => { await act(async () => { settle(mode); await left; }); return left; } };
+  };
+
+  it('while the page is being left no other press counts, from the same place or another one', async () => {
+    const { result, settle } = await leaving();
+    const other = renderHook(() => useScheduleScript());
+    for (const place of [result, other.result]) {
+      await act(async () => expect(await place.current.schedule(request(), open)).toBe(false));
+    }
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    expect(slots()).toHaveLength(1);
+    expect(await settle('soft')).toBe(true);
+  });
+
+  it('a navigation that the person cancels frees the button again', async () => {
+    const { result, settle } = await leaving();
+    expect(await settle('stayed')).toBe(false);
+    expect(slots()).toEqual([]);
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(true));
+    expect(slots()).toHaveLength(1);
+  });
+
+  it('a navigation that fails frees the button again', async () => {
+    navigateMock.mockRejectedValueOnce(new Error('no'));
+    const { result } = renderHook(() => useScheduleScript());
+    await act(async () => { await expect(result.current.schedule(request(), open)).rejects.toThrow('no'); });
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(true));
+  });
+
   it('the way back does not name an earlier choice', async () => {
     window.history.replaceState(null, '', `/devices#q=x&from=@${'a'.repeat(32)}&page=2`);
     const { result } = renderHook(() => useScheduleScript());
@@ -333,10 +372,36 @@ describe('useScheduleScript: an organization that no page showed', () => {
   });
 
   it('opens nothing after the header went to another organization', async () => {
-    const { finish } = await waiting();
+    const { result, finish } = await waiting();
     act(() => useOrgStore.setState({ currentOrgId: 'org-z' }));
     expect(await finish()).toBe(false);
     expect(slots()).toEqual([]);
+    // The dialog is still there, so it says what became of the press.
+    expect(result.current.message).toBe('The organization of the devices could not be read. Try again.');
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('stores nothing when another place has begun to leave the page while it read', async () => {
+    const { finish } = await waiting();
+    let settle!: () => void;
+    navigateMock.mockReturnValueOnce(new Promise((resolve) => { settle = () => resolve('soft'); }));
+    const other = renderHook(() => useScheduleScript());
+    let left!: Promise<boolean>;
+    act(() => { left = other.result.current.schedule(request(), open); });
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1));
+    expect(await finish()).toBe(false);
+    expect(slots()).toHaveLength(1);
+    await act(async () => { settle(); expect(await left).toBe(true); });
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about it once the dialog is closed', async () => {
+    let isOpen = true;
+    const { result, finish } = await waiting({ isCurrent: () => isOpen });
+    act(() => useOrgStore.setState({ currentOrgId: 'org-z' }));
+    isOpen = false;
+    expect(await finish()).toBe(false);
+    expect(result.current.message).toBeNull();
   });
 
   it('opens nothing when the person may no longer choose the identity by then', async () => {
