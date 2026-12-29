@@ -135,6 +135,15 @@ describe('resolveNetworkAssetScope: sites', () => {
       .toEqual({ ok: false, status: 403, error: 'Access to this site denied' });
   });
 
+  it('R3: every site of the list counts, not only the first', () => {
+    const { scope } = resolved(user, sitesOnly([SITE_A1, SITE_A2]), {});
+    expect(conditionOf(scope)).toMatchObject({
+      sql: `(${ORG_COLUMN} = $1 and ${SITE_COLUMN} in ($2, $3))`,
+      params: [ORG_A, SITE_A1, SITE_A2],
+    });
+    expect(resolveNetworkAssetScope(user, sitesOnly([SITE_A1, SITE_A2]), { siteId: SITE_A2 })).toMatchObject({ ok: true });
+  });
+
   it('a site limit holds for a partner user too, beside the organizations', () => {
     const { scope } = resolved(auth('partner', [ORG_A, ORG_B]), sitesOnly([SITE_A1]), {});
     expect(conditionOf(scope)).toMatchObject({
