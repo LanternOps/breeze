@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH,
   buildSafeBlockedRecord,
   canonicalJsonStringify,
   computePartnerExportRevision,
   inspectCredentialSyntax,
   inspectDefinitionForSecrets,
+  maskSecretLikeText,
+  PARTNER_EXPORT_MASK,
+  PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH,
   safelyExportDefinition,
+  safelyExportMaskedDefinition,
 } from './exportSafety';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -481,6 +484,15 @@ describe('segment-aware detector corpus', () => {
     'T7bK/9wQ2mZ+xR4nV8yL1cP6fH0jS5uE3gA',
   ];
 
+  it('masks every secret token of the corpus completely, alone, in a sentence and in a link', () => {
+    for (const secret of SECRETS) {
+      expect(maskSecretLikeText(secret)).toBe(PARTNER_EXPORT_MASK);
+      expect(maskSecretLikeText(`The key is ${secret} for now.`)).toBe(`The key is ${PARTNER_EXPORT_MASK} for now.`);
+      expect(maskSecretLikeText(`See https://example.com/a?x=${secret}&y=1 please`))
+        .toBe(`See https://example.com/${PARTNER_EXPORT_MASK} please`);
+    }
+  });
+
   it('exports every benign machine-observed string (0 false positives)', () => {
     const blocked = BENIGN.filter((device) =>
       !inspectDefinitionForSecrets({ disks: [{ device }] }, 'device-inventory').safe);
@@ -508,5 +520,91 @@ describe('segment-aware detector corpus', () => {
     // Candidate below 32 chars is never inspected structurally.
     expect(inspectDefinitionForSecrets({ value: 'kR8xQ2mVp7LnWc4TgYhB' }, 'scripts'))
       .toEqual({ safe: true });
+  });
+});
+
+describe('masked export (#15102)', () => {
+  const identity = {
+    resource: 'tickets' as const,
+    id: '00000000-0000-4000-8000-000000000001',
+    orgId: '00000000-0000-4000-8000-000000000002',
+  };
+  const REWRITTEN = 'https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Finvoice'
+    + '&data=05%7C02%7Cjane%40example.com%7C4f3aB9xQ2mVp7LnWc4TgYhBz6JdFs1AeNu9XvCiPo3RkR8&sdata=Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5aToPqXo0%3D&reserved=0';
+  const SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+  const run = (fields: Record<string, string>) => {
+    const content = { id: identity.id, ...fields };
+    return safelyExportMaskedDefinition(
+      identity,
+      { ...content, revision: computePartnerExportRevision(content) } as { revision: string; maskedFields?: string[]; description?: string; content?: string },
+      ['description', 'content'],
+    );
+  };
+
+  it('returns a record whose only match is a rewritten link, with the link masked and the field named', () => {
+    const result = run({ description: `Please check this invoice: ${REWRITTEN}\nThanks, Jane` });
+    expect(result.safe).toBe(true);
+    if (!result.safe) return;
+    expect(result.definition.description)
+      .toBe(`Please check this invoice: https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}\nThanks, Jane`);
+    expect(result.definition.maskedFields).toEqual(['description']);
+    const { revision, ...content } = result.definition;
+    expect(revision).toBe(computePartnerExportRevision(content));
+  });
+
+  it('leaves a clean record exactly as it was', () => {
+    const result = run({ description: 'The printer is offline. See https://example.com/help' });
+    expect(result.safe && result.definition).toMatchObject({ description: 'The printer is offline. See https://example.com/help' });
+    expect(result.safe && 'maskedFields' in result.definition).toBe(false);
+  });
+
+  it('masks a pasted key beside a rewritten link, also in a comment, where the check is stricter', () => {
+    for (const field of ['description', 'content']) {
+      const result = run({ [field]: `Link ${REWRITTEN} and ${SECRET}` });
+      expect(result.safe, field).toBe(true);
+      expect(JSON.stringify(result)).not.toContain('K7MDENG');
+      expect(JSON.stringify(result)).not.toContain('sdata');
+    }
+  });
+
+  it.each([
+    ['a known key format', 'AKIAIOSFODNN7EXAMPLE'],
+    ['a password', 'password: hunter2'],
+    ['a password that is itself masked', `password=${SECRET}x`.replace('=', ' = ')],
+    ['a private key', `-----BEGIN PRIVATE KEY-----\n${SECRET}\n-----END PRIVATE KEY-----`],
+    ['a link with a password in it', 'https://admin:hunter2@example.com/'],
+  ])('still withholds the whole record for %s, also beside a rewritten link', (_name, text) => {
+    const result = run({ description: `${text} ${REWRITTEN}` });
+    expect(result.safe).toBe(false);
+    if (!result.safe) expect(result.blocked.fieldPaths).toEqual(['description']);
+  });
+
+  it('withholds the record when a field that may not be masked matches', () => {
+    expect(run({ description: REWRITTEN, externalTicketUrl: `https://example.com/${SECRET}` }).safe).toBe(false);
+  });
+
+  it('leaves no piece of a secret behind', () => {
+    // Other characters inside the run, user info before the host, a host that is the secret, a wrapped block.
+    expect(maskSecretLikeText(`a!b$${SECRET}#tail9 end`)).toBe(`${PARTNER_EXPORT_MASK} end`);
+    expect(maskSecretLikeText(`https://bob:pw9@example.com/${SECRET}`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`https://${'Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5'}.example.com/x`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`${SECRET}\n${SECRET}\nq9Zk==\nRegards`)).toBe(`${PARTNER_EXPORT_MASK}\n${PARTNER_EXPORT_MASK}\nRegards`);
+  });
+
+  it('keeps the text around a link in HTML', () => {
+    expect(maskSecretLikeText(`<a href="${REWRITTEN}">Open invoice</a>`))
+      .toBe(`<a href="https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}">Open invoice</a>`);
+  });
+
+  it('does not mask a text over the size limit: such a record stays withheld', () => {
+    const long = `${REWRITTEN} `.repeat(80);
+    expect(maskSecretLikeText(long)).toBe(long);
+    expect(run({ description: long }).safe).toBe(false);
+  });
+
+  it('stays linear at the maximum size', () => {
+    const started = performance.now();
+    for (const text of ['a'.repeat(12_288), `${'x\n'.repeat(6_000)}`, `${SECRET}\n1`.repeat(280), 'http://a'.repeat(1_500)]) maskSecretLikeText(text);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

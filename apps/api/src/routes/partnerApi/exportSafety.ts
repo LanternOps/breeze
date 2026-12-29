@@ -430,3 +430,60 @@ export function safelyExportDefinition<T>(
   if (inspection.safe) return { safe: true, definition };
   return { safe: false, blocked: buildSafeBlockedRecord(identity, inspection) };
 }
+
+/** Stands where text was masked. It must pass this file's own checks, also in a field named `content`. */
+export const PARTNER_EXPORT_MASK = '[masked by Breeze]';
+
+const LINK_ORIGIN_PATTERN = /https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?=[/?#])/iu;
+// The short last line of a wrapped base64 block: alone on its line, and not a plain word.
+const MASKED_BLOCK_TAIL_PATTERN = /(?<!\/)(\[masked by Breeze\])(?:\r?\n(?=[^\r\n]*[0-9+/=])[A-Za-z0-9+/_=-]+(?=\r?\n|$))+/gu;
+
+/**
+ * Replace every run of text that the structural check flags (#15102). The
+ * whole run up to the next space, quote or angle bracket goes, not only the
+ * flagged characters, so no piece of a secret with other characters in it
+ * stays behind. Of a link, the scheme and host stay: they say where it led.
+ */
+export function maskSecretLikeText(value: string): string {
+  if (value.length > PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH) return value;
+  return value
+    .replace(/[^\s<>"`]+/gu, (run) => {
+      if (!windowContainsHighEntropyToken(run)) return run;
+      const origin = LINK_ORIGIN_PATTERN.exec(run)?.[0];
+      return origin && !windowContainsHighEntropyToken(origin) ? `${origin}/${PARTNER_EXPORT_MASK}` : PARTNER_EXPORT_MASK;
+    })
+    .replace(MASKED_BLOCK_TAIL_PATTERN, '$1');
+}
+
+/**
+ * Like {@link safelyExportDefinition}, but a record that is only stopped by
+ * text in `maskableFields` is returned with that text masked and the fields
+ * named in `maskedFields`. The masked record goes through every check again:
+ * a known key format, a credential assignment or a match in any other field
+ * still blocks the whole record. `revision` is computed over what is returned.
+ */
+export function safelyExportMaskedDefinition<T extends { revision: string; maskedFields?: string[] }>(
+  identity: PartnerExportBlockedIdentity,
+  definition: T,
+  maskableFields: ReadonlyArray<keyof T & string>,
+): ReturnType<typeof safelyExportDefinition<T>> {
+  const original = safelyExportDefinition(identity, definition);
+  if (original.safe) return original;
+
+  const { revision: _revision, ...content } = definition;
+  const masked: Record<string, unknown> = content;
+  const maskedFields: string[] = [];
+  for (const field of maskableFields) {
+    const value = masked[field];
+    if (typeof value !== 'string') continue;
+    const text = maskSecretLikeText(value);
+    if (text === value) continue;
+    masked[field] = text;
+    maskedFields.push(field);
+  }
+  if (maskedFields.length === 0) return original;
+
+  masked.maskedFields = maskedFields;
+  const result = safelyExportDefinition(identity, { ...masked, revision: computePartnerExportRevision(masked) } as unknown as T);
+  return result.safe ? result : original;
+}

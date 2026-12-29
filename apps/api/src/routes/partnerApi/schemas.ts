@@ -762,6 +762,13 @@ const partnerTicketRequesterSchema = z.object({
   email: z.string().max(510).nullable(),
 }).strict();
 
+// #15102: the free-text fields where text that looks like a secret was replaced
+// by a mask. Absent when nothing was. Do not write such a text back.
+export const PARTNER_TICKET_MASKABLE_FIELDS = [
+  'subject', 'description', 'pendingReason', 'resolutionNote', 'slaBreachReason',
+] as const;
+export const PARTNER_TICKET_COMMENT_MASKABLE_FIELDS = ['content', 'oldValue', 'newValue'] as const;
+
 export const partnerTicketExportRecordSchema = z.object({
   id: z.string().uuid(),
   orgId: z.string().uuid(),
@@ -814,6 +821,7 @@ export const partnerTicketExportRecordSchema = z.object({
   // Opaque, monotonic per row: changes whenever the row is written. Compare
   // for equality only; never parse.
   changeVersion: z.string().regex(/^[0-9]{1,20}$/u),
+  maskedFields: z.array(z.enum(PARTNER_TICKET_MASKABLE_FIELDS)).min(1).optional(),
   revision: z.string().regex(/^[a-f0-9]{64}$/u),
 }).strict();
 
@@ -917,6 +925,7 @@ export const partnerTicketCommentExportRecordSchema = z.object({
     email: z.string().max(640).nullable(),
     kind: z.enum(['staff', 'requester']),
   }).strict().nullable(),
+  maskedFields: z.array(z.enum(PARTNER_TICKET_COMMENT_MASKABLE_FIELDS)).min(1).optional(),
   revision: z.string().regex(/^[a-f0-9]{64}$/u),
 }).strict();
 

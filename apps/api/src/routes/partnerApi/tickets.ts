@@ -13,7 +13,7 @@ import {
   sha256Hex,
   type PartnerFeedBinding,
 } from './feedToken';
-import { canonicalJsonStringify, computePartnerExportRevision, safelyExportDefinition } from './exportSafety';
+import { canonicalJsonStringify, computePartnerExportRevision, safelyExportMaskedDefinition } from './exportSafety';
 import { normalizePartnerExportLimit, PartnerExportPaginationError } from './pagination';
 import {
   partnerExportCursorTokenSchema,
@@ -22,6 +22,8 @@ import {
   partnerTicketFeedEnvelopeSchema,
   partnerTicketIdListSchema,
   partnerTicketRecordResponseSchema,
+  PARTNER_TICKET_COMMENT_MASKABLE_FIELDS,
+  PARTNER_TICKET_MASKABLE_FIELDS,
   PARTNER_TICKET_PRIORITIES,
   PARTNER_TICKET_STATUSES,
   PARTNER_TICKET_TEXT_MAX,
@@ -318,6 +320,20 @@ function toPartnerTicketCommentTombstone(row: CommentRow, orgId: string): Partne
   };
 }
 
+/** The secret check of a ticket: a match in its free text is masked, any other withholds the record. */
+export function exportTicketRecord(record: PartnerTicketExportRecord) {
+  return safelyExportMaskedDefinition(
+    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_MASKABLE_FIELDS,
+  );
+}
+
+/** The same for a comment, checked under the parent resource: a blocked entry names the comment id. */
+export function exportTicketCommentRecord(record: PartnerTicketCommentExportRecord) {
+  return safelyExportMaskedDefinition(
+    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_COMMENT_MASKABLE_FIELDS,
+  );
+}
+
 /** Defence-in-depth scope predicate: this principal's partner AND org set. */
 function principalScope(principal: PartnerApiPrincipalContext, orgIds: readonly string[]): SQL {
   return and(
@@ -440,7 +456,7 @@ partnerTicketRoutes.get('/tickets', requirePartnerApiScope('tickets:read'), asyn
         continue;
       }
       const record = toPartnerTicketRecord(row, refs.get(row.id!) ?? null);
-      const inspected = safelyExportDefinition({ resource: 'tickets' as const, id: record.id, orgId: record.orgId }, record);
+      const inspected = exportTicketRecord(record);
       if (inspected.safe) data.push(inspected.definition);
       else blocked.push(inspected.blocked);
     }
@@ -515,7 +531,7 @@ partnerTicketRoutes.get('/tickets/:id', requirePartnerApiScope('tickets:read'), 
     if (!row) return notFound(c);
     const refs = await ticketExternalRefsFor(principal.partnerServicePrincipalId, [row.id!]);
     const record = toPartnerTicketRecord(row, refs.get(row.id!) ?? null);
-    const inspected = safelyExportDefinition({ resource: 'tickets' as const, id: record.id, orgId: record.orgId }, record);
+    const inspected = exportTicketRecord(record);
     if (!inspected.safe) {
       return c.json({
         error: 'Ticket withheld: a field looks like a credential.',
@@ -579,8 +595,7 @@ partnerTicketRoutes.get('/tickets/:id/comments', requirePartnerApiScope('tickets
         continue;
       }
       const record = toPartnerTicketCommentRecord(row, orgId);
-      // Inspected under the parent resource: a blocked entry names the comment id.
-      const inspected = safelyExportDefinition({ resource: 'tickets' as const, id: record.id, orgId }, record);
+      const inspected = exportTicketCommentRecord(record);
       if (inspected.safe) data.push(inspected.definition);
       else blocked.push(inspected.blocked);
     }

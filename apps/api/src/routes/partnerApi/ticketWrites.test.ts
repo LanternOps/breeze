@@ -589,6 +589,21 @@ describe('partner tickets write surface', () => {
     expect(JSON.stringify(body)).not.toContain('AKIAIOSFODNN7EXAMPLE');
   });
 
+  it('refuses to write a masked text back over the original (#15102)', async () => {
+    const masked = 'Look at https://example.com/[masked by Breeze] please';
+    for (const [path, method, body] of [
+      [`/tickets/${TICKET_ID}`, 'PATCH', { description: masked }],
+      [`/tickets/${TICKET_ID}`, 'PATCH', { subject: masked, priority: 'high' }],
+      [`/tickets/${TICKET_ID}/status`, 'POST', { status: 'resolved', resolutionNote: masked }],
+    ] as const) {
+      const res = await send(path, method, body);
+      expect(res.status, path).toBe(422);
+      expect(await res.json()).toMatchObject({ code: 'partner_tickets_masked_text' });
+    }
+    expect(mocks.updateTicketFields).not.toHaveBeenCalled();
+    expect(mocks.changeTicketStatus).not.toHaveBeenCalled();
+  });
+
   // #7900 / #8592 W01: ticketType is an additive field on the write surface.
   it('POST /tickets forwards an explicit ticketType, echoes it, and rejects an unknown one', async () => {
     mocks.createTicket.mockResolvedValueOnce(ticketRow({ ticketType: 'change' }));
