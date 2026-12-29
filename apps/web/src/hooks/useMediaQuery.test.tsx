@@ -54,6 +54,8 @@ describe('useMediaQuery', () => {
       // [0] is the server's own render.
       expect(rendered[1]).toBe(rendered[0]);
       expect(page.mismatches).toEqual([]);
+      // An effect sees the fallback once, then the real width.
+      expect(effects).toEqual([rendered[0], !rendered[0]]);
       expect(page.container.firstElementChild).toHaveClass(expected);
       page.unmount();
     });

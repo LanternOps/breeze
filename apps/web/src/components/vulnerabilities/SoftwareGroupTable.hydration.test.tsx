@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hydrateFromServer } from '@/__tests__/hydrateFromServer';
 import { densityTableClasses, writeDensity } from '../../lib/density';
@@ -25,7 +26,11 @@ describe('SoftwareGroupTable after a page load', () => {
       () => writeDensity(density),
     );
     expect(page.mismatches).toEqual([]);
-    expect(page.container.querySelector('table')).toHaveClass(...densityTableClasses(density).split(' '));
+    const table = page.container.querySelector('table');
+    expect(table).toHaveClass(...densityTableClasses(density).split(' '));
+    // And it still follows a change made in the display menu.
+    act(() => writeDensity('comfortable'));
+    expect(table).not.toHaveClass(...densityTableClasses(density).split(' '));
     page.unmount();
   });
 });

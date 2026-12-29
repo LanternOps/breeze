@@ -62,7 +62,7 @@ export function SoftwareGroupTable({
   // the top-bar theme/display menu — same mechanism as DeviceList.
   // The server draws this table (its skeleton) at the default density, and React
   // keeps the server's class while hydrating: start from it, and take the stored
-  // one before the first paint.
+  // one before the next paint.
   const [density, setDensity] = useState<Density>(DEFAULT_DENSITY);
   useLayoutEffect(() => {
     setDensity(readDensity());
