@@ -85,8 +85,6 @@ const CONVERTED: ReadonlyArray<[string, Record<string, unknown>, keyof typeof sc
   ['manage_policy_feature_link', { action: 'remove', configPolicyId: ID, featureLinkId: ID }, 'configurationPolicies'],
   ['manage_policy_feature_link', { action: 'add', configPolicyId: ID, featureType: 'maintenance' }, 'configurationPolicies'],
   ['manage_policy_feature_link', { action: 'update', configPolicyId: ID, featureLinkId: ID }, 'configurationPolicies'],
-  ['manage_browser_policy', { action: 'update', policyId: ID }, 'browserPolicies'],
-  ['manage_browser_policy', { action: 'apply', policyId: ID }, 'browserPolicies'],
   ['manage_deployments', { action: 'start', deploymentId: ID }, 'deployments'],
   ['manage_deployments', { action: 'cancel', deploymentId: ID }, 'deployments'],
   ['manage_delivery', { action: 'update_routing', id: ID }, 'notificationRoutingRules'],

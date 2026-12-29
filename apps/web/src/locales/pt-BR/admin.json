@@ -1488,9 +1488,7 @@
       "correctsAction": "Corrige a entrada: {{action}}",
       "showCorrecting": "Mostrar a entrada de correção",
       "showCorrected": "Mostrar a entrada corrigida",
-      "loadFailed": "Não foi possível carregar a outra entrada.",
-      "totalWithCorrected_one": "{{total}}, incluindo {{count}} corrigida",
-      "totalWithCorrected_other": "{{total}}, incluindo {{count}} corrigidas"
+      "loadFailed": "Não foi possível carregar a outra entrada."
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",
@@ -1535,39 +1533,6 @@
         "addDates": "Com um intervalo de datas, a busca é mais rápida.",
         "lastSevenDays": "Mostrar os últimos 7 dias",
         "shortenDates": "Escolha um intervalo de datas menor para que a busca seja mais rápida."
-      }
-    },
-    "userActivityReport": {
-      "title": "Relatório de atividade do usuário",
-      "description": "Revise tendências de atividade e exporte o histórico.",
-      "allUsers": "Todos os usuários",
-      "unknown": "Desconhecido",
-      "retry": "Tentar novamente",
-      "exportActivity": "Exportar atividade",
-      "selectedActivity": "Atividade de {{user}}",
-      "totalActions": "Total de ações",
-      "topAction": "Principal ação",
-      "notApplicable": "n/d",
-      "occurrences": "{{count}} ocorrências",
-      "occurrences_one": "{{count}} ocorrência",
-      "occurrences_other": "{{count}} ocorrências",
-      "distinctActions": "Ações distintas",
-      "activityTimeline": "Linha do tempo de atividades",
-      "noActivity": "Nenhuma atividade encontrada.",
-      "actionsByType": "Ações por tipo",
-      "noActionsRecorded": "Nenhuma ação registrada.",
-      "recentActions": "Ações recentes",
-      "noRecentActions": "Nenhuma ação recente encontrada.",
-      "errors": {
-        "fetchUsers": "Falha ao buscar usuários",
-        "fetchActivity": "Falha ao buscar atividade",
-        "loadData": "Falha ao carregar dados"
-      },
-      "table": {
-        "time": "Hora",
-        "action": "Ação",
-        "resource": "Recurso",
-        "ip": "IP"
       }
     }
   },
