@@ -35,6 +35,7 @@ import { authRoutes } from '../../routes/auth';
 import { db, withSystemDbAccessContext } from '../../db';
 import { users, refreshTokenFamilies } from '../../db/schema';
 import { advanceUserEpochs, revokeAllRefreshFamilies } from '../../services/authLifecycle';
+import { judgeRefreshTokenByFamilyRow, mintRefreshTokenFamily, rotateRefreshTokenFamilyCurrentJti } from '../../services/refreshTokenFamily';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -180,6 +181,33 @@ describe('POST /refresh — real-DB epoch + durable family gates (Task 13)', () 
     const res = await refreshWithCookies(app, cookiesA, binding);
     expect(res.status).toBe(401);
     expect(res.nextCookies).toBeNull();
+  });
+
+  it('the family row alone tells a token replaced before the grace window from every other one (#13513)', async () => {
+    const user = await createUser({ partnerId: testPartnerId, withMembership: true, email: 'familyrow@example.com' });
+    const familyId = await mintRefreshTokenFamily(user.id, 'first');
+    const judge = (presentedJti: string, userId = user.id) => judgeRefreshTokenByFamilyRow({ familyId, userId, presentedJti });
+    const setRow = (values: Partial<typeof refreshTokenFamilies.$inferInsert>) =>
+      getTestDb().update(refreshTokenFamilies).set(values).where(eq(refreshTokenFamilies.familyId, familyId));
+    const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);
+
+    await setRow({ lastUsedAt: ago(3600) });
+    expect(await judge('first')).toBe('undecided');
+
+    await withSystemDbAccessContext(() => db.transaction((tx) =>
+      rotateRefreshTokenFamilyCurrentJti(tx, { familyId, userId: user.id, presentedJti: 'first', successorJti: 'second' })));
+    // The rotation moved last_used_at, so the replaced token is within the grace window.
+    expect(await judge('first')).toBe('undecided');
+
+    await setRow({ lastUsedAt: ago(60) });
+    expect(await judge('first')).toBe('reused');
+    expect(await judge('second')).toBe('undecided');
+    expect(await judge('first', '00000000-0000-4000-8000-000000000000')).toBe('undecided');
+
+    await setRow({ revokedAt: new Date() });
+    expect(await judge('first')).toBe('revoked');
+    await setRow({ revokedAt: null, currentRefreshJtiDigest: null });
+    expect(await judge('first')).toBe('undecided');
   });
 
   it('a true concurrent /refresh race on the same cookie yields exactly one winner; a subsequent durable revoke then blocks BOTH the winner\'s new cookie and the loser\'s stale one', async () => {

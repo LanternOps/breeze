@@ -24,7 +24,7 @@ import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
 import { users } from '../db/schema/users';
 import type { Tx } from './authLifecycle';
 import { verifyToken } from './jwt';
-import { rememberJtiFamily } from './tokenRevocation';
+import { getRotationGraceSeconds, rememberJtiFamily } from './tokenRevocation';
 
 function absoluteTtlDays(): number {
   const raw = Number.parseInt(process.env.REFRESH_FAMILY_ABSOLUTE_TTL_DAYS ?? '', 10);
@@ -163,6 +163,45 @@ export async function rotateRefreshTokenFamilyCurrentJti(
     ))
     .returning({ familyId: refreshTokenFamilies.familyId });
   if (updated.length !== 1) throw new RefreshTokenCurrentnessError();
+}
+
+/**
+ * What the durable family row says about a presented refresh token, for when
+ * the marker store cannot answer (#13513):
+ *
+ * - `reused`: another token is the family's current one, and the last rotation
+ *   is older than the rotation grace. `last_used_at` moves only with a
+ *   successful rotation, so this token was replaced at least that long ago.
+ * - `revoked`: the same, on a family that is revoked already.
+ * - `undecided`: everything else, including the current token, a family from
+ *   before the digest existed, a missing row and a failed read.
+ */
+export async function judgeRefreshTokenByFamilyRow(
+  input: { familyId: string; userId: string; presentedJti: string },
+): Promise<'reused' | 'revoked' | 'undecided'> {
+  try {
+    const [family] = await dbModule.runOutsideDbContext(() => dbModule.withSystemDbAccessContext(async () =>
+      dbModule.db
+        .select({
+          revokedAt: refreshTokenFamilies.revokedAt,
+          currentRefreshJtiDigest: refreshTokenFamilies.currentRefreshJtiDigest,
+          // Both times are the database's, so a skewed API clock decides nothing.
+          pastGrace: sql<boolean>`${refreshTokenFamilies.lastUsedAt} < now() - make_interval(secs => ${getRotationGraceSeconds()}::int)`,
+        })
+        .from(refreshTokenFamilies)
+        .where(and(
+          eq(refreshTokenFamilies.familyId, input.familyId),
+          eq(refreshTokenFamilies.userId, input.userId),
+        ))
+        .limit(1),
+    ));
+    if (!family?.currentRefreshJtiDigest || family.pastGrace !== true) return 'undecided';
+    if (family.currentRefreshJtiDigest === digestRefreshTokenJti(input.presentedJti)) return 'undecided';
+    return family.revokedAt === null ? 'reused' : 'revoked';
+  } catch (error) {
+    console.error('[auth] Could not read the refresh family while the marker store is unavailable:', error);
+    return 'undecided';
+  }
 }
 
 export type RefreshAuthority =

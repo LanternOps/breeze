@@ -68,6 +68,7 @@ vi.mock('../services', () => {
   revokeAllUserTokens: vi.fn().mockResolvedValue(undefined),
   revokeAllRefreshTokenFamiliesForUser: vi.fn().mockResolvedValue(undefined),
   lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
+  judgeRefreshTokenByFamilyRow: vi.fn(async () => 'undecided' as const),
   revokeRefreshTokenJti: vi.fn().mockResolvedValue(true),
   // #1107: rotation-grace helpers. Default mock = "not recently rotated" so
   // existing reuse-detection tests keep exercising the family-kill path.
@@ -472,6 +473,7 @@ import {
   revokeAllUserTokens,
   revokeAllRefreshTokenFamiliesForUser,
   lookupRefreshTokenJti,
+  judgeRefreshTokenByFamilyRow,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
   wasRefreshTokenJtiRecentlyRotated,
@@ -2606,6 +2608,55 @@ describe('auth routes', () => {
         expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
         expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', ['refundable-member']);
         await expectStoreUnavailable(res);
+      });
+
+      // #13513: the family row still tells a token that was replaced long ago.
+      const outages: Array<[string, () => void]> = [
+        ['no store client', () => { vi.mocked(getRedis).mockReturnValueOnce(null); }],
+        ['a limiter that cannot answer', () => {
+          vi.mocked(getRedis).mockReturnValueOnce(redis);
+          vi.mocked(rateLimiter).mockImplementationOnce(async (_redis, _key, _limit, _window, _cost, options) => {
+            options!.onStoreUnavailable!(new Error('Command timed out'));
+            throw new Error('unreachable');
+          });
+        }],
+        ['a marker read that cannot answer', () => {
+          vi.mocked(getRedis).mockReturnValueOnce(redis);
+          vi.spyOn(redis, 'get').mockRejectedValue(new Error('Command timed out'));
+        }],
+      ];
+
+      it.each(outages)('%s: a token the family row shows as replaced is a reuse', async (_name, outage) => {
+        outage();
+        vi.mocked(judgeRefreshTokenByFamilyRow).mockResolvedValueOnce('reused');
+        const res = await requestRefresh();
+        expect(res.status).toBe(401);
+        expect(judgeRefreshTokenByFamilyRow).toHaveBeenCalledExactlyOnceWith({
+          familyId: 'family-id-mock', userId: 'user-123', presentedJti: 'refresh-jti-1',
+        });
+        expect(revokeFamily).toHaveBeenCalledExactlyOnceWith('family-id-mock', 'reuse-detected');
+        expect(createAuditLogAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          action: 'auth.refresh.reuse_detected',
+          resourceId: 'family-id-mock',
+          details: expect.objectContaining({ replayedJti: 'refresh-jti-1', detection: 'family_row' }),
+        }));
+        expect(res.headers.get('set-cookie')).toContain('breeze_refresh_token=;');
+        expect(issueUserSession).not.toHaveBeenCalled();
+      });
+
+      it('a replaced token of a family that is revoked already gets 401 without a second audit entry', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        vi.mocked(judgeRefreshTokenByFamilyRow).mockResolvedValueOnce('revoked');
+        expect((await requestRefresh()).status).toBe(401);
+        expect(revokeFamily).not.toHaveBeenCalled();
+        expect(createAuditLogAsync).not.toHaveBeenCalled();
+      });
+
+      it('does not ask the family row while the store answers', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.spyOn(redis, 'get').mockResolvedValue(null);
+        expect((await requestRefresh()).status).toBe(200);
+        expect(judgeRefreshTokenByFamilyRow).not.toHaveBeenCalled();
       });
 
       it('answers a pending JTI read at the two-second deadline', async ({ onTestFinished }) => {

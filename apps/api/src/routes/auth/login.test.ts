@@ -101,6 +101,7 @@ vi.mock('../../services', () => {
     setex: vi.fn(async () => 'OK'),
   })),
   lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
+  judgeRefreshTokenByFamilyRow: vi.fn(async () => 'undecided' as const),
   revokeAllUserTokens: vi.fn(async () => undefined),
   revokeRefreshTokenJti: vi.fn(async () => true),
   markRefreshTokenJtiRotated: vi.fn(async () => undefined),

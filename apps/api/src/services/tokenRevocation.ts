@@ -30,7 +30,7 @@ const REFRESH_JTI_FAMILY_TTL_SECONDS = REFRESH_TOKEN_REVOCATION_TTL_SECONDS + AC
 // reuse-detection. Read per call so the value is runtime-tunable + testable.
 const DEFAULT_REFRESH_ROTATION_GRACE_SECONDS = 15;
 
-function getRotationGraceSeconds(): number {
+export function getRotationGraceSeconds(): number {
   const raw = Number.parseInt(process.env.REFRESH_ROTATION_GRACE_SECONDS ?? '', 10);
   return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_REFRESH_ROTATION_GRACE_SECONDS;
 }

@@ -21,6 +21,7 @@ import {
   revokeFamily,
   isFamilyRevoked,
   touchFamilyLastUsed,
+  judgeRefreshTokenByFamilyRow,
   isTokenIssuedBeforePasswordChange,
   reserveAccountAttempt,
   releaseAccountAttempt,
@@ -41,6 +42,7 @@ import {
   bindIssuedUserSession,
   type AuthIssuanceCapability,
   type AuthorizedUserSession,
+  type TokenPayload,
   type UserSessionIdentity,
 } from '../../services';
 import { advanceUserEpochs } from '../../services/authLifecycle';
@@ -870,6 +872,60 @@ function refreshStoreUnavailable(c: Context) {
   return refreshRejected(c, 'store_unavailable', c.json({ error: 'Service temporarily unavailable' }, 503));
 }
 
+type FamilyRefreshPayload = TokenPayload & { jti: string; fam: string };
+
+/** A rotated refresh token came back outside the grace window: end the whole family. */
+async function refreshReused(
+  c: Context,
+  payload: FamilyRefreshPayload,
+  detection: 'revoked' | 'family_row',
+): Promise<Response> {
+  const familyRevocation = await revokeFamily(payload.fam, 'reuse-detected');
+  createAuditLogAsync({
+    actorType: 'user',
+    actorId: payload.sub,
+    actorEmail: payload.email,
+    action: 'auth.refresh.reuse_detected',
+    resourceType: 'refresh_token_family',
+    resourceId: payload.fam,
+    details: {
+      replayedJti: payload.jti,
+      detection,
+      familyRevocation,
+      reason: familyRevocation.database === 'confirmed'
+        ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
+        : 'Refresh token rejected outside rotation grace; durable family revocation unconfirmed',
+    },
+    ipAddress: getClientIP(c),
+    userAgent: c.req.header('user-agent'),
+    result: 'denied',
+  });
+  clearRefreshTokenCookie(c);
+  return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
+}
+
+/**
+ * The marker store cannot answer. The family row still proves one thing: a
+ * token that was replaced longer ago than the rotation grace is a reuse, with
+ * or without the store (#13513). Everything else stays retryable.
+ */
+async function refreshWithoutMarkerStore(c: Context, payload: FamilyRefreshPayload): Promise<Response> {
+  const verdict = await judgeRefreshTokenByFamilyRow({
+    familyId: payload.fam,
+    userId: payload.sub,
+    presentedJti: payload.jti,
+  });
+  if (verdict === 'reused') {
+    recordFailedLogin('refresh_store_unavailable');
+    return refreshReused(c, payload, 'family_row');
+  }
+  if (verdict === 'revoked') {
+    clearRefreshTokenCookie(c);
+    return refreshRejected(c, 'family_revoked', c.json({ error: 'Invalid refresh token' }, 401));
+  }
+  return refreshStoreUnavailable(c);
+}
+
 function refreshIssuanceRejected(c: Context, error: unknown): Response | null {
   const response = refreshIssuanceAdmissionError(c, error);
   if (!response) return null;
@@ -931,6 +987,7 @@ loginRoutes.post('/refresh', async (c) => {
     clearRefreshTokenCookie(c);
     return refreshRejected(c, 'legacy_token', c.json({ error: 'Invalid refresh token' }, 401));
   }
+  const familyPayload = { ...payload, jti: payload.jti, fam: payload.fam };
 
   // Refresh is pre-auth and therefore does not pass through authMiddleware.
   // Enforce the signed installation binding before rate limiting, replay
@@ -965,7 +1022,7 @@ loginRoutes.post('/refresh', async (c) => {
   const refreshRateKey = `refresh:fam:${payload.fam}`;
   let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    if (!redis) return refreshStoreUnavailable(c);
+    if (!redis) return refreshWithoutMarkerStore(c, familyPayload);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -984,7 +1041,7 @@ loginRoutes.post('/refresh', async (c) => {
       if (error instanceof RefreshRateLimitStoreUnavailable) return null;
       throw error;
     });
-    if (!refreshRateCheck) return refreshStoreUnavailable(c);
+    if (!refreshRateCheck) return refreshWithoutMarkerStore(c, familyPayload);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -1018,7 +1075,7 @@ loginRoutes.post('/refresh', async (c) => {
       // Start the refund before responding and keep the retry deadline independent of Redis.
       void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
     }
-    return refreshStoreUnavailable(c);
+    return refreshWithoutMarkerStore(c, familyPayload);
   }
   if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true
@@ -1034,28 +1091,7 @@ loginRoutes.post('/refresh', async (c) => {
     if (await wasRefreshTokenJtiRecentlyRotated(payload.jti)) {
       return refreshRejected(c, 'refresh_raced', c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401));
     }
-    const familyRevocation = await revokeFamily(familyId, 'reuse-detected');
-    createAuditLogAsync({
-      actorType: 'user',
-      actorId: payload.sub,
-      actorEmail: payload.email,
-      action: 'auth.refresh.reuse_detected',
-      resourceType: 'refresh_token_family',
-      resourceId: familyId,
-      details: {
-        replayedJti: payload.jti,
-        detection: jtiStatus,
-        familyRevocation,
-        reason: familyRevocation.database === 'confirmed'
-          ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
-          : 'Refresh token rejected outside rotation grace; durable family revocation unconfirmed',
-      },
-      ipAddress: getClientIP(c),
-      userAgent: c.req.header('user-agent'),
-      result: 'denied',
-    });
-    clearRefreshTokenCookie(c);
-    return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
+    return refreshReused(c, familyPayload, jtiStatus);
   }
 
   // Family-revoked sentinel check: covers the descendant case. If a sibling
