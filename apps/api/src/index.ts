@@ -2675,7 +2675,9 @@ async function bootstrap(): Promise<void> {
   // unconverted but never fails or delays the boot (its promise never
   // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
   // try/catch keeps a synchronous throw from ever rejecting bootstrap().
-  try {
+  // Not when a stop came during the start (#15349): installSignalHandlers() has
+  // then begun the shutdown, which found no pass to stop.
+  if (!shutdownInProgress) try {
     policyPredicatePass = startPolicyPredicatePass();
     void policyPredicatePass.done.catch(() => {});
   } catch (error) {

@@ -5,10 +5,12 @@
  * process 1 has no handler for. The orderly shutdown needs the finished boot,
  * so its handler comes last. Until then this one answers:
  *
- *   - `exit`: nothing is served yet, so the process ends at once. A migration
- *     under way is rolled back with its connection; the statement of a
- *     `-- @no-transaction` file runs to its end in Postgres, and the next start
- *     applies that file again. It is what the kill after the grace period did.
+ *   - `exit`: nothing is served yet, so the process ends at once. Postgres first
+ *     finishes the statement that is running, and only then notices the lost
+ *     connection and rolls the migration back. It keeps the locks until then, so
+ *     the next start can wait for the migration lock. A `-- @no-transaction`
+ *     file is not rolled back; the next start applies it again. It is what the
+ *     kill after the grace period did.
  *   - `finish-boot`: requests or jobs may be running. The orderly shutdown
  *     starts as soon as the boot has finished; a boot that does not finish in
  *     time is ended.
