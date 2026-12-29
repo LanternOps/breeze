@@ -834,6 +834,12 @@
     "activeScans": "Aktive Scans",
     "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Scan auf {{device}} abbrechen?",
+    "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",
+    "keepScan": "Scan beibehalten",
+    "scanAlreadyEnded": "Der Scan ist bereits beendet.",
+    "scanOfSweep": "Dieser Scan gehört zu einem Sweep. Brechen Sie stattdessen den Sweep ab.",
+    "partOfSweep": "Teil eines Sweeps",
     "customPath": "Benutzerdefinierter Pfad",
     "customScan": "Benutzerdefinierter Scan",
     "device": "Gerät",
@@ -1151,8 +1157,11 @@
     "device": "Gerät",
     "loadFailed": "Die Bedrohungen konnten nicht geladen werden",
     "malware": "Schadsoftware",
+    "matchingFilters": "Passend zu den Filtern",
     "next": "Als nächstes",
     "noThreatsFound": "Keine Bedrohungen gefunden.",
+    "notCountedForDevice": "Für ein einzelnes Gerät nicht gezählt",
+    "openThreat": "Bedrohung öffnen",
     "pageOfTotal": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
     "previous": "Zurück",
     "pup": "PUP",
@@ -1171,11 +1180,13 @@
     "vulnerabilities": "Bedrohungen",
     "quarantineSent": "Quarantäne angefordert, vom Gerät noch nicht bestätigt",
     "removalSent": "Entfernung angefordert, vom Gerät noch nicht bestätigt",
+    "restoreSent": "Wiederherstellung angefordert, vom Gerät noch nicht bestätigt",
     "quarantineSentCount_one": "Quarantäne für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "quarantineSentCount_other": "Quarantäne für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "removalSentCount_other": "Entfernung für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "requestFailed": "Die Anforderung konnte nicht gesendet werden",
+    "requestFailedFor": "Die Anforderung für „{{name}}“ ist fehlgeschlagen. Grund: {{reason}}",
     "requestsFailed_one": "{{count}} Anforderung ist fehlgeschlagen, die Bedrohung bleibt ausgewählt. Grund: {{reason}}",
     "requestsFailed_other": "{{count}} Anforderungen sind fehlgeschlagen, die Bedrohungen bleiben ausgewählt. Letzter Grund: {{reason}}"
   },
@@ -2034,6 +2045,11 @@
       "title": "Keine DNS Integrationen konfiguriert",
       "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
     },
+    "coverage": {
+      "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
+      "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
+      "without": "Organisationen ohne aktive DNS-Integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Anbieter",
@@ -2872,6 +2888,17 @@
       "busy_same_sweep": "Auf diesen Geräten ist noch ein identischer Sweep aktiv.",
       "rule_set_not_eligible": "Betriebssystem oder Organisation des Geräts liegen außerhalb der Reichweite des Regelsatzes."
     },
+    "cancelDialog": {
+      "title_one": "Diesen Sweep auf {{count}} Gerät abbrechen?",
+      "title_other": "Diesen Sweep auf {{count}} Geräten abbrechen?",
+      "titleMany_one": "{{count}} Sweep abbrechen?",
+      "titleMany_other": "{{count}} Sweeps abbrechen?",
+      "message": "Geräte, die ihren Scan noch nicht erhalten haben, etwa weil sie offline sind, werden nicht geprüft. Ein Gerät, das seinen Scan bereits erhalten hat, führt ihn zu Ende und meldet weiterhin, was es findet. Ein abgebrochener Sweep kann nicht fortgesetzt werden.",
+      "progress": "Wartend: {{queued}} · Zugeteilt oder in Arbeit: {{running}}",
+      "confirm": "Sweep abbrechen",
+      "confirmMany": "Alle Sweeps abbrechen",
+      "keep": "Weiterlaufen lassen"
+    },
     "dialog": {
       "title": "Geräte auf IOC-Treffer prüfen",
       "ruleSets": "Regelsätze: {{names}}",
@@ -2938,11 +2965,13 @@
     },
     "panel": {
       "empty": "Noch keine IOC-Sweeps. Starten Sie einen über einen Regelsatz für Erkennungsregeln.",
+      "loadFailed": "Die Sweeps konnten nicht geladen werden",
       "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet.",
       "allSweeps": "Alle Sweeps",
       "openGroup": "Gruppe öffnen",
       "cancel": "Abbrechen",
       "cancelAll": "Alle abbrechen",
+      "groupCancelRefused": "Es wurde nichts abgebrochen. Eine Gruppe wird nur als Ganzes abgebrochen, und Sie dürfen nicht jeden Sweep darin abbrechen. Die übrigen können Sie einzeln abbrechen.",
       "resweep": "Erneut mit den aktuellen Regeln prüfen",
       "rulesChanged": "Regeln seit dem Start dieses Sweeps geändert",
       "queued": "In der Warteschlange: {{queued}}",
@@ -2999,6 +3028,11 @@
       "builtin": "Breeze (integriert)",
       "allOrgs": "Alle Organisationen",
       "organization": "Organisation"
+    },
+    "filters": {
+      "searchScope": "Regelsätze nach Bezeichnung oder Beschreibung durchsuchen",
+      "notHere": "Die Regelsätze können hiernach nicht gefiltert werden",
+      "ownerNotKnown": "Organisation nicht bekannt"
     },
     "badges": {
       "builtin": "Integriert",
@@ -3079,10 +3113,12 @@
         "import": "IOCs importieren",
         "test": "Datei testen"
       },
-      "rename": "Regelsatz umbenennen",
+      "editDetails": "Bezeichnung und Beschreibung bearbeiten",
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
       "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
+      "autoQuarantineOn": "Die automatische Quarantäne ist eingeschaltet.",
+      "autoQuarantineOff": "Die automatische Quarantäne ist ausgeschaltet.",
       "deleteSet": "Löschen",
       "deleteSetTitle": "Diesen Regelsatz löschen?",
       "deleteSetMessage": "Seine Regeln werden ebenfalls gelöscht. Richtlinien, die ihn noch enthalten, melden ihn beim nächsten Scan als nicht gefunden.",
@@ -3103,6 +3139,9 @@
       "errorLine": "Zeile {{line}}:",
       "publishedVersion": "Veröffentlichte Version {{version}}",
       "readOnlyBuiltin": "Der integrierte Regelsatz ist schreibgeschützt. Seine Regeln werden mit Breeze-Versionen aktualisiert.",
+      "readOnlyPermission": "Sie haben keine Berechtigung, Regelsätze zu ändern.",
+      "readOnlyPartnerWide": "Dieser Regelsatz gilt für alle Organisationen. Sie haben keinen Zugriff, um ihn zu ändern.",
+      "rulesNeedExecute": "Für diesen Regelsatz ist die automatische Quarantäne aktiv. Zum Ändern seiner Regeln ist die Berechtigung devices:execute erforderlich.",
       "refreshFailed": "Die Änderung wurde gesendet, aber der Regelsatz konnte nicht neu geladen werden. Die Anzeige ist möglicherweise veraltet."
     },
     "dialog": {
