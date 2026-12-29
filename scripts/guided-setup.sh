@@ -3473,7 +3473,8 @@ env_changed_keys() {
     /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/ {
       key = $0
       sub(/^[[:space:]]+/, "", key)
-      sub(/=.*/, "", key)
+      split(key, parts, "=")
+      key = parts[1]
       if (FILENAME == ARGV[1]) {
         if (!(key in old)) order[++n] = key
         old[key] = old[key] $0 "\n"
