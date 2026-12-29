@@ -12,7 +12,7 @@ import cpedictJson from './__fixtures__/cpe-dictionary.json';
 
 // Raise this when a rule or a dictionary entry changes: cached matches from an older
 // version are resolved again.
-export const RESOLVER_VERSION = 3;
+export const RESOLVER_VERSION = 5;
 
 // Tokens stripped from a raw registry DisplayName. Architecture, then version-ish
 // trailers. Order matters: strip arch/locale before trailing-number cleanup.
@@ -80,6 +80,19 @@ const STOPWORDS = new Set([
 ]);
 const MIN_DISTINCTIVE_TOKENS = 1;
 
+/**
+ * Installed names that look like a catalog product but are a different program, by
+ * canonical vendor. They resolve to no product instead of a wrong one.
+ *
+ * "Photos" (#14492): the Windows agent reads the Uninstall registry keys, which do not
+ * list Store apps, so this entry is never the Store app that the catalog calls
+ * "Microsoft Photos". Its versions (26.x) also use another scheme than that product's
+ * (2022.x), so every old CVE matched.
+ */
+const NAMES_WITHOUT_PRODUCT: Record<string, ReadonlySet<string>> = {
+  microsoft: new Set(['photos']),
+};
+
 function canonicalVendor(vendor: string): string {
   const v = vendor.toLowerCase().trim();
   if (VENDOR_ALIASES[v]) return VENDOR_ALIASES[v];
@@ -133,7 +146,15 @@ export function tokenize(s: string): string[] {
     .filter((w) => w.length > 0);
 }
 
-export interface CuratedEntry { vendor: string; product: string; }
+export interface CuratedEntry {
+  vendor: string;
+  product: string;
+  /**
+   * The exact catalog product, for a vendor:product that several products share. MSRC
+   * uses microsoft:onedrive for OneDrive on Windows and on Android, for example.
+   */
+  catalogName?: string;
+}
 
 export function parseCpe(cpe: string): { vendor: string; product: string } | null {
   const parts = cpe.split(':');
@@ -150,10 +171,10 @@ export function isWellFormedCpe(cpe: string): boolean {
 }
 
 export function loadCuratedDictionary(): Map<string, CuratedEntry> {
-  const rows = curatedJson as Array<{ name: string; vendor: string; product: string }>;
+  const rows = curatedJson as Array<{ name: string } & CuratedEntry>;
   const map = new Map<string, CuratedEntry>();
-  for (const r of rows) {
-    map.set(normalizeDisplayName(r.name), { vendor: r.vendor, product: r.product });
+  for (const { name, ...entry } of rows) {
+    map.set(normalizeDisplayName(name), entry);
   }
   return map;
 }
@@ -265,11 +286,16 @@ export function resolve(
 ): Resolution {
   const normName = normalizeDisplayName(displayName);
 
+  if (vendor && NAMES_WITHOUT_PRODUCT[canonicalVendor(vendor)]?.has(normName)) return NONE;
+
   // Layer A.1 - curated translation dictionary.
   const curatedHit = curated.get(normName);
   if (curatedHit && (!vendor || vendorAgrees(vendor, curatedHit.vendor))) {
     const key = `${curatedHit.vendor}:${curatedHit.product}`;
-    const productId = index.byVendorProduct.get(key) ?? null;
+    const productId =
+      (curatedHit.catalogName
+        ? index.byExactName.get(normalizeDisplayName(curatedHit.catalogName))
+        : index.byVendorProduct.get(key)) ?? null;
     if (!productId) {
       return {
         productId: null,

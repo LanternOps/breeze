@@ -27,6 +27,9 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { SortableTh } from '../shared/SortableTh';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { formatTableSort, nextTableSort, parseTableSort, sortRows, sortSelectProps } from '@/lib/tableSort';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
 
 // Re-exported so existing consumers importing it from './DiscoveredAssetList'
@@ -285,6 +288,11 @@ const TYPE_COLUMN = 'hidden lg:table-cell';
 const APPROVAL_COLUMN = 'hidden min-[1200px]:table-cell';
 const LAST_SEEN_COLUMN = 'hidden min-[1400px]:table-cell';
 
+const SORT_KEYS = ['host', 'type', 'approval', 'lastSeen'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+/** What still waits for a decision comes first. */
+const APPROVAL_ORDER: readonly DiscoveredAssetApprovalStatus[] = ['pending', 'approved', 'dismissed'];
+
 const filterDivider = <div className="h-4 w-px bg-border" />;
 const primaryChipColor = 'border-primary/40 bg-primary/10 text-primary';
 
@@ -378,6 +386,23 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
     if (needle) result = result.filter(a => [a.label, a.hostname, a.ip, a.mac].some(value => value?.toLowerCase().includes(needle)));
     return result;
   }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets, search]);
+
+  const sort = parseTableSort(filters.sort, SORT_KEYS);
+  const sortHeader = (key: SortKey, className: string) => ({
+    sortKey: key,
+    activeSort: sort?.key,
+    direction: sort?.direction ?? 'asc',
+    onSort: () => setFilters({ sort: formatTableSort(nextTableSort(sort, key)) }),
+    namespace: 'common',
+    className: cn('px-4 font-semibold [&>button]:uppercase', className),
+    testId: `discovered-assets-sort-${key}`,
+  } as const);
+  const rows = sortRows(filteredAssets, sort, {
+    host: (a) => a.label || a.hostname || (a.ip === '—' ? null : a.ip),
+    type: (a) => (typeConfig[a.type] ? t(/* i18n-dynamic */ typeConfig[a.type].labelKey) : a.type),
+    approval: (a) => APPROVAL_ORDER.indexOf(a.approvalStatus),
+    lastSeen: (a) => (a.lastSeen ? Date.parse(a.lastSeen) : null),
+  });
 
   const approvalCounts = useMemo(() => {
     const counts: Record<string, number> = { pending: 0, approved: 0, dismissed: 0 };
@@ -734,6 +759,21 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         )}
       </div>}
 
+      {filteredAssets.length > 0 && (
+        <ListSortSelect
+          options={[
+            { key: 'host', label: t('discoveredAssetList.columns.host') },
+            { key: 'type', label: t('common:labels.type') },
+            { key: 'approval', label: t('discoveredAssetList.columns.approval') },
+            { key: 'lastSeen', label: t('discoveredAssetList.columns.lastSeen') },
+          ]}
+          {...sortSelectProps(sort, SORT_KEYS, (next) => setFilters({ sort: formatTableSort(next) }))}
+          testId="discovered-assets-sort"
+          // Until the last column that folds away (LAST_SEEN_COLUMN) is there.
+          className="mb-0 mt-4 sm:max-w-xs min-[1400px]:hidden"
+        />
+      )}
+
       <ResponsiveTable
         className="mt-4"
         table={
@@ -749,11 +789,11 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                     className="h-4 w-4 rounded border-muted-foreground/40"
                   />
                 </th>}
-                <th className="w-full min-w-[14rem] px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
-                <th className={cn('px-4 py-3', TYPE_COLUMN)}>{t('common:labels.type')}</th>
-                <th className={cn('px-4 py-3', APPROVAL_COLUMN)}>{t('discoveredAssetList.columns.approval')}</th>
-                <th className={cn('px-4 py-3 whitespace-nowrap', LAST_SEEN_COLUMN)}>{t('discoveredAssetList.columns.lastSeen')}</th>
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+                <SortableTh label={t('discoveredAssetList.columns.host')} {...sortHeader('host', 'w-full min-w-[14rem]')} />
+                <SortableTh label={t('common:labels.type')} {...sortHeader('type', TYPE_COLUMN)} />
+                <SortableTh label={t('discoveredAssetList.columns.approval')} {...sortHeader('approval', APPROVAL_COLUMN)} />
+                <SortableTh label={t('discoveredAssetList.columns.lastSeen')} {...sortHeader('lastSeen', cn('whitespace-nowrap', LAST_SEEN_COLUMN))} />
+                <th className="px-4 py-3 text-right font-semibold">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -764,7 +804,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                   </td>
                 </tr>
               ) : (
-                filteredAssets.map(asset => (
+                rows.map(asset => (
                   <tr
                     key={asset.id}
                     onClick={() => openRecord(asset.id)}
@@ -810,7 +850,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
               </p>
             </DataCard>
           ) : (
-            filteredAssets.map(asset => (
+            rows.map(asset => (
               <DataCard
                 key={asset.id}
                 onClick={() => openRecord(asset.id)}

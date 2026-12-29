@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { connectorRepairs, type BoardFilter, type ReadinessConnector } from '@/lib/orgReadiness';
+import { connectorRepairs, type ReadinessConnector } from '@/lib/orgReadiness';
+import type { CheckedField } from './boardFilterQuery';
 import { formatNumber } from '@/lib/i18n/format';
 import { integrationSystemName } from './IntegrationBadges';
 
 export interface RollupCell {
-  key: BoardFilter;
+  key: CheckedField | 'all';
   /** null → dash: the readiness batches have not all landed yet. */
   count: number | null;
   /** Some organizations could not be checked, so the count is a lower bound: "12+". */
@@ -19,7 +20,7 @@ export interface RollupCell {
 export type RollupStatus = 'idle' | 'loading' | 'partial' | 'ready';
 
 export interface RollupBandProps {
-  /** Same order as the filter chips (the page builds them from `visibleFilters`). */
+  /** Same order as the filter chips. */
   cells: RollupCell[];
   status: RollupStatus;
   onRetry: () => void;
@@ -30,8 +31,8 @@ export interface RollupBandProps {
 }
 
 /**
- * The roll-up band: one `aria-pressed` button per filter, counts over the LIVE
- * unfiltered list, dashes until every batch has landed, and a "partial" line
+ * The roll-up band: one `aria-pressed` button per figure, counts over the LIVE
+ * unfiltered list, which it opens, dashes until every batch has landed, and a "partial" line
  * with Try again when a batch failed. Two per row on a phone, the last cell
  * full width when the count is odd.
  */

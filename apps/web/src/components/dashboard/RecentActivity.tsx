@@ -4,6 +4,7 @@ import { formatTimeAgo } from '@/lib/formatTime';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { useTranslation } from 'react-i18next';
+import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from '../audit/AuditCorrectionMark';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AuditLogEntry } from './types';
 
@@ -33,6 +34,7 @@ export default function RecentActivity({
   const { t } = useTranslation('common');
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
+  const correctionText = useAuditCorrectionText();
 
   // Hidden without audit-read access — the genuine-empty copy ("activity
   // will appear here") would be misleading on a 403.
@@ -130,7 +132,19 @@ export default function RecentActivity({
                     className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
                   >
                     <td className="py-3 text-sm">{userName}</td>
-                    <td className="py-3 text-sm text-muted-foreground">{formatAuditAction(entry.action)}</td>
+                    <td className="py-3 text-sm text-muted-foreground">
+                      {formatAuditAction(entry.action)}
+                      {entry.correction && (
+                        <div className="mt-1 pr-3">
+                          <AuditCorrectionMark
+                            outcome={entry.correction.outcome}
+                            sentence={correctionText.sentence(entry.correction)}
+                            className="max-w-full whitespace-normal px-2 py-0.5"
+                          />
+                        </div>
+                      )}
+                      {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5 pr-3" />}
+                    </td>
                     <td className="py-3">
                       <div className="flex items-center gap-2 text-sm">
                         <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

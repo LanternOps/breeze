@@ -21,9 +21,10 @@ export function endOfLocalDayIso(date: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return null;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const end = new Date(year, month - 1, day, 23, 59, 59, 999);
-  if (end.getFullYear() !== year || end.getMonth() !== month - 1 || end.getDate() !== day) {
+  const start = new Date(year, month - 1, day);
+  if (start.getFullYear() !== year || start.getMonth() !== month - 1 || start.getDate() !== day) {
     return null;
   }
-  return end.toISOString();
+  // From the next midnight, not from 23:59: where the clocks go back at midnight, 23:59 comes twice.
+  return new Date(new Date(year, month - 1, day + 1).getTime() - 1).toISOString();
 }

@@ -58,6 +58,13 @@ beforeEach(() => {
   setHash('');
 });
 
+it('handles Back between its steps itself: an entry without a state gets the one the router needs', async () => {
+  route();
+  render(<TicketImportPage />);
+  await waitFor(() => expect(importReads()).not.toHaveLength(0));
+  expect(window.history.state).toMatchObject({ index: expect.any(Number) });
+});
+
 describe('TicketImportPage — access (#8313 W6)', () => {
   it('refuses a partner user without access to every org, and reads nothing', async () => {
     authState.canManagePartnerWide = false;

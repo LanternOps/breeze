@@ -166,6 +166,45 @@ it('passes "no domain" to the list and to both exports', async () => {
   for (const call of [m.list, m.current, m.history])
     expect(call.mock.calls[0]![0]).toMatchObject({ noDomain: true });
 });
+it('passes the search, the order and the choice about removed devices to the list and to both exports', async () => {
+  const query = 'search=%20front%20&sort=received&sortDir=desc&includeDecommissioned=false';
+  for (const path of [
+    `/time-status?${query}`,
+    `/time-status/export?${query}`,
+    `/time-status/history/export?${query}&from=2026-09-28&to=2026-09-28`,
+  ])
+    expect((await app.request(path)).status, path).toBe(200);
+  for (const call of [m.list, m.current, m.history])
+    expect(call.mock.calls[0]![0]).toMatchObject({
+      search: 'front',
+      sort: 'received',
+      sortDir: 'desc',
+      includeDecommissioned: false,
+    });
+});
+it('refuses an unknown order and a search that is too long', async () => {
+  for (const query of [
+    'sort=hostname',
+    'sort=findings',
+    'sort=toString',
+    'sort=device&sortDir=up',
+    `search=${'a'.repeat(256)}`,
+    'includeDecommissioned=maybe',
+  ])
+    for (const path of ['', '/export', '/domains'])
+      expect((await app.request(`/time-status${path}?${query}`)).status, `${path} ${query}`).toBe(400);
+  expect(m.list).not.toHaveBeenCalled();
+});
+it('searches the domains too, which have an order of their own', async () => {
+  const ok = await app.request('/time-status/domains?search=front&includeDecommissioned=false');
+  expect(ok.status).toBe(200);
+  expect(m.domains.mock.calls[0]![0]).toMatchObject({ search: 'front', includeDecommissioned: false });
+  expect((await app.request('/time-status/domains?sort=device')).status).toBe(400);
+});
+it('hands a caller without the new parameters on as before', async () => {
+  await app.request('/time-status?role=member');
+  expect(m.list.mock.calls[0]![0]).toEqual({ role: 'member', page: 1, limit: 50 });
+});
 it('denies foreign organization exports before creating the iterator', async () => {
   expect(
     (

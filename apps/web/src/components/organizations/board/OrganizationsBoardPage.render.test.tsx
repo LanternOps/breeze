@@ -1,17 +1,21 @@
 // apps/web/src/components/organizations/board/OrganizationsBoardPage.render.test.tsx
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import OrganizationsBoardPage, { ORG_BOARD_LENS_STORAGE_KEY, ORG_LIST_SORT_STORAGE_KEY, ROW_HIGHLIGHT_MS } from './OrganizationsBoardPage';
+import OrganizationsBoardPage, { ROW_HIGHLIGHT_MS } from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
-import { ALL_CAPS, ALPHA, BETA, GAMMA, NEW_ORG_ID, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
+import { ALL_CAPS, ALPHA, BETA, GAMMA, NEW_ORG_ID, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock, keepHashAcrossOrgSwitch: () => () => {} }));
 // The workspace (OrgSwitcher) selection and the partner's Service Management
 // mode, read through store selectors; mutate per test before rendering.
 const store = vi.hoisted(() => ({
@@ -46,7 +50,7 @@ vi.mock('@/lib/permissions', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
-const row = (id: string) => within(desktop().getByTestId(`org-board-row-${id}`));
+const row = (id: string) => within(desktop().getByTestId(`org-board-table-row-${id}`));
 
 /** ALPHA has no site; BETA (trial) lacks a contact email and has 2 open tickets (1 SLA breached); GAMMA is internal with no devices. */
 function standardReadiness() {
@@ -61,6 +65,7 @@ function standardReadiness() {
 }
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-13T12:00:00.000Z'));
   fetchMock.mockReset();
@@ -77,29 +82,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// jsdom lays nothing out: the classes are what a test can see.
-describe('board toolbar', () => {
-  it('gives the filter chips a line of their own until the window is wide', async () => {
-    mockBoardApi(fetchMock, {});
-    render(<OrganizationsBoardPage />);
-    await flush();
-    const chips = screen.getByTestId('org-board-filter-all').parentElement!;
-    expect(chips).toHaveClass('w-full', 'lg:order-last', '2xl:order-none', '2xl:w-auto');
-    expect(chips.parentElement).toHaveClass('lg:flex-wrap', '2xl:flex-nowrap');
-  });
-});
-
 describe('OrganizationsBoardPage — cold load', () => {
   it('renders the frame and skeleton rows, then rows from the list, then chips once the batch lands', async () => {
     let release: ((r: Response) => void) | undefined;
     mockBoardApi(fetchMock, { onReadiness: () => new Promise<Response>((resolve) => { release = resolve; }) });
+    const route = fetchMock.getMockImplementation()!;
+    let list: () => void = () => {};
+    const listed = new Promise<void>((resolve) => { list = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/orgs/organizations?')) await listed;
+      return route(input, init);
+    });
     render(<OrganizationsBoardPage />);
+    await flush(400);
     expect(screen.getByTestId('org-board-heading')).toHaveTextContent('Organizations');
     expect(screen.getByRole('button', { name: 'Add organization' })).toBeInTheDocument();
-    expect(screen.getByTestId('org-board-skeleton')).toBeInTheDocument();
+    expect(screen.getByTestId('org-board-state-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-empty')).not.toBeInTheDocument();
 
+    list();
     await flush();
-    expect(screen.queryByTestId('org-board-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-state-loading')).not.toBeInTheDocument();
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]);
     expect(row(ALPHA.id).getAllByTestId('org-board-chips-pending').length).toBeGreaterThan(0);
     expect(screen.getByTestId('org-board-band-setupIncomplete-count')).toHaveTextContent('—');
@@ -143,97 +146,15 @@ describe('OrganizationsBoardPage — cold load', () => {
   });
 });
 
-describe('OrganizationsBoardPage — lens, filters, sort', () => {
-  it('the Setup lens hides the Account column, writes the hash and remembers itself per browser', async () => {
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(desktop().getByRole('columnheader', { name: 'Account data' })).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('org-board-lens-setup'));
-    expect(screen.getByTestId('org-board-lens-setup')).toHaveAttribute('aria-pressed', 'true');
-    expect(desktop().queryByRole('columnheader', { name: 'Account data' })).not.toBeInTheDocument();
-    expect(desktop().getByRole('columnheader', { name: 'Setup' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#lens=setup&filter=all&sort=manual');
-    expect(window.localStorage.getItem(ORG_BOARD_LENS_STORAGE_KEY)).toBe('setup');
-  });
-
-  it('a filter whose evidence the lens hides switches the lens to Both for that view (without overwriting the stored lens)', async () => {
-    window.localStorage.setItem(ORG_BOARD_LENS_STORAGE_KEY, 'account');
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(desktop().queryByRole('columnheader', { name: 'Setup' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('org-board-filter-setupIncomplete'));
-    expect(screen.getByTestId('org-board-lens-both')).toHaveAttribute('aria-pressed', 'true');
-    expect(desktop().getByRole('columnheader', { name: 'Setup' })).toBeInTheDocument();
-    expect(renderedRowIds()).toEqual([ALPHA.id, GAMMA.id]);
-    expect(window.location.hash).toBe('#lens=both&filter=setupIncomplete&sort=manual');
-    expect(window.localStorage.getItem(ORG_BOARD_LENS_STORAGE_KEY)).toBe('account');
-  });
-
-  it('a band cell applies its filter and reads as pressed alongside the chip', async () => {
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    fireEvent.click(screen.getByTestId('org-board-band-openTickets'));
-    expect(renderedRowIds()).toEqual([BETA.id]);
-    expect(screen.getByTestId('org-board-band-openTickets')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('org-board-filter-openTickets')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('org-board-filter-openTickets-count')).toHaveTextContent('1');
-  });
-
+describe('OrganizationsBoardPage — search and filters', () => {
   it('Trial narrows by status and its count is known before any batch lands', async () => {
     mockBoardApi(fetchMock, { onReadiness: () => new Promise<Response>(() => undefined) });
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(screen.getByTestId('org-board-filter-trial-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('org-board-filter-trial')).toHaveTextContent('Trial (1)');
+    expect(screen.getByTestId('org-board-filter-setupIncomplete')).toHaveTextContent(/^Setup incomplete$/);
     fireEvent.click(screen.getByTestId('org-board-filter-trial'));
     expect(renderedRowIds()).toEqual([BETA.id]);
-  });
-
-  it('a hash deep link restores lens and filter on mount', async () => {
-    window.location.hash = 'lens=account&filter=accountMissing';
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(screen.getByTestId('org-board-lens-account')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('org-board-filter-accountMissing')).toHaveAttribute('aria-pressed', 'true');
-    expect(renderedRowIds()).toEqual([BETA.id]);
-  });
-
-  it('the search and the sorting are in the address, and an address opens with both', async () => {
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    const first = render(<OrganizationsBoardPage />);
-    await flush();
-    const entries = window.history.length;
-    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'a & b=c' } });
-    expect(window.location.hash).toBe('#lens=both&filter=all&sort=manual&q=a%20%26%20b%3Dc');
-    expect(window.history.length).toBe(entries); // typing adds nothing to Back
-    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'ltd' } });
-    fireEvent.change(screen.getByTestId('org-board-sort'), { target: { value: 'tickets' } });
-    fireEvent.click(screen.getByTestId('org-board-lens-setup'));
-    const link = window.location.hash;
-    expect(link).toBe('#lens=setup&filter=all&sort=tickets&q=ltd');
-    first.unmount();
-
-    // Another browser, which remembers another sorting.
-    window.localStorage.setItem(ORG_LIST_SORT_STORAGE_KEY, 'name');
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(screen.getByTestId('org-board-search')).toHaveValue('ltd');
-    expect(screen.getByTestId('org-board-sort')).toHaveValue('tickets');
-    expect(renderedRowIds()).toEqual([BETA.id, ALPHA.id]);
-  });
-
-  it('Clear filters takes the search out of the address and keeps the sorting', async () => {
-    window.location.hash = 'filter=trial&sort=name&q=zzz';
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    fireEvent.click(screen.getByTestId('org-board-clear-filters'));
-    expect(window.location.hash).toBe('#lens=both&filter=all&sort=name');
-    expect(screen.getByTestId('org-board-search')).toHaveValue('');
   });
 
   it('speaks of organizations, not of accounts', async () => {
@@ -242,50 +163,23 @@ describe('OrganizationsBoardPage — lens, filters, sort', () => {
     await flush();
     expect(screen.getByRole('region', { name: 'Organization readiness' })).toBeInTheDocument();
     expect(screen.getByTestId('org-board-band-all')).toHaveTextContent('Organizations');
-    expect(screen.getByTestId('org-board')).not.toHaveTextContent(/\baccounts\b/i);
+    expect(screen.getByTestId('org-board-page')).not.toHaveTextContent(/\baccounts\b/i);
   });
 
   it('search matches name, contact name and email; Clear filters resets search and filter', async () => {
     mockBoardApi(fetchMock, { readiness: standardReadiness() });
     render(<OrganizationsBoardPage />);
     await flush();
-    const search = screen.getByRole('searchbox', { name: 'Search organizations, contacts and emails' });
+    const search = screen.getByRole('textbox', { name: 'Search organizations, contacts and emails' });
     fireEvent.change(search, { target: { value: 'jane@' } });
     expect(renderedRowIds()).toEqual([ALPHA.id]);
     fireEvent.change(search, { target: { value: 'bob beta' } });
     expect(renderedRowIds()).toEqual([BETA.id]);
     fireEvent.change(search, { target: { value: 'zzz' } });
-    expect(screen.getByTestId('org-board-no-matches')).toHaveTextContent('No organizations match your search or filter.');
-    fireEvent.click(screen.getByTestId('org-board-clear-filters'));
+    expect(screen.getByTestId('org-board-state-no-match')).toHaveTextContent('organizations');
+    fireEvent.click(screen.getByTestId('org-board-state-clear-filters'));
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]);
     expect(search).toHaveValue('');
-  });
-
-  it('sorts by open tickets (desc, then name) and by name; only Manual order shows the handle; the choice is remembered', async () => {
-    mockBoardApi(fetchMock, { readiness: standardReadiness() });
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(desktop().getAllByTestId('org-board-drag-handle')).toHaveLength(3);
-    fireEvent.change(screen.getByTestId('org-board-sort'), { target: { value: 'tickets' } });
-    expect(renderedRowIds()).toEqual([BETA.id, ALPHA.id, GAMMA.id]);
-    expect(desktop().queryByTestId('org-board-drag-handle')).not.toBeInTheDocument();
-    expect(window.localStorage.getItem(ORG_LIST_SORT_STORAGE_KEY)).toBe('tickets');
-    fireEvent.click(desktop().getByTestId('org-board-sort-name'));
-    expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]);
-    expect(screen.getByTestId('org-board-sort')).toHaveValue('name');
-  });
-
-  it('adopts a remembered sort on mount and ignores the retired "devices" value', async () => {
-    window.localStorage.setItem(ORG_LIST_SORT_STORAGE_KEY, 'name');
-    mockBoardApi(fetchMock);
-    const { unmount } = render(<OrganizationsBoardPage />);
-    await flush();
-    expect(screen.getByTestId('org-board-sort')).toHaveValue('name');
-    unmount();
-    window.localStorage.setItem(ORG_LIST_SORT_STORAGE_KEY, 'devices');
-    render(<OrganizationsBoardPage />);
-    await flush();
-    expect(screen.getByTestId('org-board-sort')).toHaveValue('manual');
   });
 });
 
@@ -305,26 +199,24 @@ describe('OrganizationsBoardPage — readiness states', () => {
     expect(row(ALPHA.id).getByTestId('org-board-chip-noSite')).toBeInTheDocument();
   });
 
-  it('a section absent from capabilities hides its column, band cell, filter and sort option — never zeros', async () => {
+  it('a section absent from capabilities hides its column, band cell and filter — never zeros', async () => {
     mockBoardApi(fetchMock, { readiness: standardReadiness(), capabilities: { ...ALL_CAPS, tickets: false } });
     render(<OrganizationsBoardPage />);
     await flush();
     expect(desktop().queryByRole('columnheader', { name: 'Open tickets' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('org-board-band-openTickets')).not.toBeInTheDocument();
     expect(screen.queryByTestId('org-board-filter-openTickets')).not.toBeInTheDocument();
-    const options = Array.from(screen.getByTestId('org-board-sort').querySelectorAll('option')).map((o) => o.value);
-    expect(options).toEqual(['manual', 'name']);
     expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active organizations · 8 devices');
     expect(screen.getByTestId('org-board-footer')).not.toHaveTextContent('open tickets');
   });
 
-  it('phone cards carry a single "Still needed" list per org', async () => {
+  it('a phone card carries the name and what is still needed', async () => {
     mockBoardApi(fetchMock, { readiness: standardReadiness() });
     render(<OrganizationsBoardPage />);
     await flush();
-    const card = within(screen.getByTestId('responsive-table-cards')).getByTestId(`org-board-card-${ALPHA.id}`);
-    expect(within(card).getByText('Still needed')).toBeInTheDocument();
-    expect(within(card).getByTestId('org-board-card-chip-noSite')).toBeInTheDocument();
+    const card = within(screen.getByTestId(`org-board-cards-card-${ALPHA.id}`));
+    expect(card.getByRole('link', { name: ALPHA.name })).toHaveAttribute('href', `/organizations/${ALPHA.id}`);
+    expect(card.getByTestId('org-board-chip-noSite')).toBeInTheDocument();
   });
 
   it('a bare uuid hash scrolls to, focuses and briefly highlights that row', async () => {
@@ -332,17 +224,17 @@ describe('OrganizationsBoardPage — readiness states', () => {
     mockBoardApi(fetchMock, { readiness: standardReadiness() });
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(desktop().getByTestId(`org-board-row-${BETA.id}`)).toHaveAttribute('data-highlighted', 'true');
+    expect(desktop().getByTestId(`org-board-table-row-${BETA.id}`)).toHaveAttribute('data-highlighted', 'true');
     expect(row(BETA.id).getByTestId(`org-board-name-${BETA.id}`)).toHaveAttribute('tabindex', '0');
     await flush(ROW_HIGHLIGHT_MS);
-    expect(desktop().getByTestId(`org-board-row-${BETA.id}`)).not.toHaveAttribute('data-highlighted');
+    expect(desktop().getByTestId(`org-board-table-row-${BETA.id}`)).not.toHaveAttribute('data-highlighted');
   });
 
   it('row click opens the record', async () => {
     mockBoardApi(fetchMock, { readiness: standardReadiness() });
     render(<OrganizationsBoardPage />);
     await flush();
-    fireEvent.click(desktop().getByTestId(`org-board-row-${ALPHA.id}`));
+    fireEvent.click(desktop().getByTestId(`org-board-table-row-${ALPHA.id}`));
     expect(navigateTo).toHaveBeenCalledWith(`/organizations/${ALPHA.id}`);
   });
 });
@@ -368,11 +260,9 @@ describe('OrganizationsBoardPage — add organization', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // Success toast names the created org.
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('New Co') }));
-    // Hash points at the new org id, driving the highlight.
-    expect(window.location.hash).toBe(`#${NEW_ORG_ID}`);
 
     await flush();
     expect(renderedRowIds()).toContain(NEW_ORG_ID);
-    expect(desktop().getByTestId(`org-board-row-${NEW_ORG_ID}`)).toHaveAttribute('data-highlighted', 'true');
+    expect(desktop().getByTestId(`org-board-table-row-${NEW_ORG_ID}`)).toHaveAttribute('data-highlighted', 'true');
   });
 });

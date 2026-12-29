@@ -36,12 +36,14 @@ export interface TicketFilterBarProps {
   onSort(next: TicketSort): void;
   showMerged: boolean;
   onShowMerged(next: boolean): void;
+  /** The list is of this one organization, whatever the header shows: its devices are offered. */
+  orgId?: string;
 }
 
 type Named = { values: string[]; labels: Record<string, string> };
 const NAMED_FIELDS = ['category', 'assignee', 'device'];
 
-export default function TicketFilterBar({ state, supports, tab, categories, assignees, tickets, config, sort, onSort, showMerged, onShowMerged }: TicketFilterBarProps) {
+export default function TicketFilterBar({ state, supports, tab, categories, assignees, tickets, config, sort, onSort, showMerged, onShowMerged, orgId }: TicketFilterBarProps) {
   const { t } = useTranslation('tickets');
   const mayReadDevices = usePermissions().can('devices', 'read');
   // Devices are searched, not listed: a name is known once its device was chosen or stands on a ticket, else it is read.
@@ -52,7 +54,7 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
   );
   const heldDevice = state.filter?.conditions.find((entry): entry is FilterCondition => !isGroup(entry) && entry.field === 'device')?.value;
   const unnamedDevice = typeof heldDevice === 'string' && isUuid(heldDevice) && !Object.hasOwn(knownDevices, heldDevice) ? heldDevice : null;
-  const readDevice = useDeviceOptions({ includeIds: unnamedDevice ? [unnamedDevice] : [], limit: 1, enabled: mayReadDevices && unnamedDevice !== null });
+  const readDevice = useDeviceOptions({ orgId, includeIds: unnamedDevice ? [unnamedDevice] : [], limit: 1, enabled: mayReadDevices && unnamedDevice !== null });
   const names = useMemo<Record<string, Named>>(() => ({
     category: {
       values: categories.filter((c) => c.isActive !== false).map((c) => c.id),
@@ -100,6 +102,7 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
       if (field.key === 'device') {
         return (
           <TicketDeviceFilter
+            orgId={orgId}
             value={String(condition.value ?? '')}
             onChange={(id, name) => {
               setChosenDevices((known) => ({ ...known, [id]: name }));
@@ -128,7 +131,7 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
         </FilterSelect>
       );
     },
-    [names, t],
+    [names, t, orgId],
   );
 
   return (

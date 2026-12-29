@@ -4,10 +4,13 @@
 // small series invisible. Each chart owns its own request so one failure is one
 // chart's error, not the tab's.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import ChartWidget from '../../analytics/ChartWidget';
 import EmptyState from '../../shared/EmptyState';
+import { useHashState } from '@/lib/useHashState';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { DEFAULT_RANGE, METRIC_RANGES, parseChartOids, parseChartRange, writeChartHash } from './chartHash';
 import { Section } from './primitives';
 import {
   MAX_SELECTED_OIDS,
@@ -16,8 +19,6 @@ import {
   type MetricRange,
 } from './useAssetMetrics';
 import type { Collection, CollectionOid } from './types';
-
-const RANGES: MetricRange[] = ['24h', '7d', '30d'];
 
 const BUCKET_LABEL_KEYS: Record<string, string> = {
   '5m': 'networkDeviceDetailPage.charts.bucket.fiveMinutes',
@@ -135,18 +136,25 @@ export function MetricHistoryCharts({
 }) {
   const { t } = useTranslation('devices');
   const options = useMemo(() => chartableOids(collection), [collection]);
-  const [range, setRange] = useState<MetricRange>('24h');
-  const [selected, setSelected] = useState<string[]>([]);
-
-  // Seed the selection once the collection arrives; never clobber a choice the
-  // operator has already made.
-  useEffect(() => {
-    setSelected((current) => {
-      const stillValid = current.filter((oid) => options.some((entry) => entry.baseOid === oid));
-      if (stillValid.length > 0) return stillValid;
-      return options.slice(0, 1).map((entry) => entry.baseOid);
-    });
-  }, [options]);
+  // Kept in the address, so a reload, a copied link and the settings opened
+  // over the page all come back to the same charts.
+  // Null until the address was read: no chart asks for its values before.
+  const [addressRange, setRange] = useHashState<MetricRange | null>(null, (hash) => parseChartRange(hash) ?? DEFAULT_RANGE);
+  const range = addressRange ?? DEFAULT_RANGE;
+  const [chosen, setChosen] = useHashState<string | null>(null, parseChartOids);
+  const selected = useMemo(() => {
+    const oids = chosen ? chosen.split(',') : [];
+    const collected = oids.filter((oid) => options.some((entry) => entry.baseOid === oid));
+    // An empty choice stays empty; no choice, or one that is not collected
+    // (any more), shows the first value.
+    if (collected.length > 0 || chosen === '') return collected;
+    return options.slice(0, 1).map((entry) => entry.baseOid);
+  }, [chosen, options]);
+  const choose = (change: { range?: MetricRange; oids?: string[] }) => {
+    replaceUrl(`${window.location.pathname}${window.location.search}${writeChartHash(window.location.hash, change)}`);
+    if (change.range) setRange(change.range);
+    if (change.oids) setChosen(change.oids.join(','));
+  };
 
   if (options.length === 0) {
     return (
@@ -163,25 +171,21 @@ export function MetricHistoryCharts({
   }
 
   const atCap = selected.length >= MAX_SELECTED_OIDS;
-  const toggle = (baseOid: string) =>
-    setSelected((current) =>
-      current.includes(baseOid)
-        ? current.filter((oid) => oid !== baseOid)
-        : current.length >= MAX_SELECTED_OIDS
-          ? current
-          : [...current, baseOid],
-    );
+  const toggle = (baseOid: string) => {
+    if (selected.includes(baseOid)) choose({ oids: selected.filter((oid) => oid !== baseOid) });
+    else if (!atCap) choose({ oids: [...selected, baseOid] });
+  };
 
   return (
     <Section title={t('networkDeviceDetailPage.sections.history')} testId="network-detail-charts">
       <div className="flex flex-wrap items-center gap-2">
-        {RANGES.map((option) => (
+        {METRIC_RANGES.map((option) => (
           <button
             key={option}
             type="button"
             data-testid={`network-detail-chart-range-${option}`}
             aria-pressed={range === option}
-            onClick={() => setRange(option)}
+            onClick={() => choose({ range: option })}
             className={`rounded-md border px-3 py-1.5 text-sm font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
               range === option
                 ? 'border-primary bg-primary/10 text-primary'
@@ -221,7 +225,7 @@ export function MetricHistoryCharts({
       )}
 
       <div className="mt-3 grid gap-4 xl:grid-cols-2">
-        {options
+        {addressRange && options
           .filter((entry) => selected.includes(entry.baseOid))
           .map((entry) => (
             <OidChart key={entry.baseOid} assetId={assetId} entry={entry} range={range} />

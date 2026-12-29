@@ -19,7 +19,21 @@
       "policy_override": "Anulación de política"
     },
     "peripheralType": "tipo periférico",
+    "allTypes": "Todos los tipos",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
     "vendor": "Proveedor",
+    "vendorExact": "Proveedor (nombre completo)",
+    "from": "Desde",
+    "to": "Hasta",
+    "period": {
+      "lastDay": "Se muestran las últimas 24 horas. Elija fechas para ver otros días.",
+      "oneDay": "Se muestra solo ese día. Elija un primer día para ver más.",
+      "order": "El primer día es posterior al último. Elija un primer día anterior.",
+      "tooLong": "Se pueden mostrar como máximo {{days}} días a la vez. Elija un período más corto."
+    },
     "empty": "No se encontró actividad periférica.",
     "columns": {
       "occurredAt": "Ocurrió en",
@@ -51,8 +65,25 @@
       "read_only": "Solo lectura",
       "alert": "Alerta"
     },
+    "switch": {
+      "off": "Desactivar",
+      "on": "Activar",
+      "offNamed": "Desactivar {{name}}",
+      "onNamed": "Activar {{name}}",
+      "offTitle": "¿Desactivar «{{name}}»?",
+      "onTitle": "¿Activar «{{name}}»?",
+      "offMessage": "La regla «{{deviceClass}}: {{action}}» deja de aplicarse en los dispositivos que cubre esta política. La política y sus excepciones se conservan, y puede activarla de nuevo.",
+      "onMessage": "La regla «{{deviceClass}}: {{action}}» vuelve a aplicarse en los dispositivos que cubre esta política.",
+      "everyOrganization": "Esta política cubre dispositivos de todas las organizaciones.",
+      "offDone": "«{{name}}» está desactivada",
+      "onDone": "«{{name}}» está activada"
+    },
     "allStatus": "Todo el estado",
     "createPolicy": "Crear política",
+    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Use los filtros para encontrar las demás.",
+    "notListed": "La política que abrió no está en esta lista. Es posible que un filtro la oculte o que se haya eliminado.",
+    "partnerWideOnly": "«{{policy}}» se aplica a todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede cambiarla.",
+    "openFailed": "No se pudo abrir la política",
     "empty": "No se encontraron políticas periféricas. Cree uno para comenzar.",
     "columns": {
       "deviceClass": "Clase de dispositivo",
@@ -103,6 +134,8 @@
     "addException": "Agregar excepción",
     "noExceptions": "No hay excepciones configuradas.",
     "exceptionNumber": "Excepción {{number}}",
+    "removeException": "Quitar la excepción {{number}}",
+    "exceptionBlank": "La excepción {{number}} necesita un proveedor, un producto o un número de serie. Sin ellos no coincide con nada.",
     "vendor": "Proveedor",
     "product": "Producto",
     "serialNumber": "Número de serie",

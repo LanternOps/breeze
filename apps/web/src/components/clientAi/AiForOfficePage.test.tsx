@@ -90,6 +90,24 @@ describe('AiForOfficePage', () => {
     expect(window.location.hash).toBe('#orgs');
   });
 
+  it('a link to one session opens the sessions tab', () => {
+    window.location.hash = '#sessions/SESSION-1';
+    render(<AiForOfficePage />);
+    expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
+    expect(getStateFromHash('sessions/')).toEqual({ tab: 'sessions' });
+  });
+
+  it('a session link followed from an edited policy still leads to that session once the edits are dropped', async () => {
+    window.location.hash = '#policy/ORG-1';
+    render(<AiForOfficePage />);
+    fireEvent.click(await screen.findByTestId('stub-policy-edit'));
+    window.history.replaceState(null, '', '#sessions/SESSION-1');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    fireEvent.click(await screen.findByTestId('ai-office-policy-discard-confirm'));
+    expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#sessions/SESSION-1');
+  });
+
   it('getStateFromHash falls back to orgs for junk hashes', () => {
     // #2421: the parser is pure — it takes the already-#-stripped hash string.
     expect(getStateFromHash('nonsense')).toEqual({ tab: 'orgs' });

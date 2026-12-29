@@ -198,7 +198,22 @@ describe('useAssignmentPreview', () => {
     expect(byIdCalls(`/orgs/sites/${SITE}`)).toBe(1);
     expect(vi.mocked(fetchWithAuth).mock.calls.find(([u]) => u === `/orgs/sites/${SITE}`)?.[1]).toMatchObject({ skipOrgIdInjection: true });
     expect(countRequests()[0]!.query.scope).toEqual({ orgIds: [ORG_B] });
+    expect(result.current[row.key]?.targetOrgId).toBe(ORG_B);
     expect(parseHashGrammar(ready(result.current[row.key]).href.slice('/devices'.length), []).params.orgId).toEqual([ORG_B]);
+  });
+
+  it('says whose a group is, also when its devices cannot be counted, and nothing when the group cannot be read', async () => {
+    const OTHER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    byIdHandler = (url) => {
+      if (url === `/device-groups/${GROUP}`) return { status: 200, body: { data: { id: GROUP, orgId: ORG_B, evaluation: { state: 'current' } } } };
+      return url === `/device-groups/${OTHER}` ? { status: 404, body: {} } : undefined;
+    };
+    countsHandler = () => ({ status: 503 });
+    const [mine, unread] = [stored('device_group', GROUP), stored('device_group', OTHER)];
+    const { result } = renderHook(() => useAssignmentPreview([mine, unread], MSP, POLICY));
+    await waitFor(() => expect(result.current[mine.key]?.state).toBe('unavailable'));
+    expect(result.current[mine.key]?.targetOrgId).toBe(ORG_B);
+    expect(result.current[unread.key]).toEqual({ state: 'unavailable' });
   });
 
   it('a new partner-wide group with 0 members and a pending evaluation is evaluating', async () => {

@@ -376,7 +376,7 @@ describe('QuotesPage', () => {
       expect(orgSelect).toBeDisabled();
     });
 
-    it('skips hash-filter writes so the host page keeps its own hash-based tab routing', async () => {
+    it('keeps its filter beside the tab of the host page', async () => {
       fetchMock.mockImplementation(async (input: string) => {
         if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
         if (input.startsWith('/quotes')) return json({ data: QUOTES });
@@ -386,7 +386,7 @@ describe('QuotesPage', () => {
       render(<QuotesPage lockedOrgId="org-1" />);
       await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
       fireEvent.change(screen.getByTestId('quotes-filter-status'), { target: { value: 'draft' } });
-      expect(window.location.hash).toBe('#billing');
+      expect(window.location.hash).toBe('#billing&quotes.status=draft');
     });
 
     it('demotes the page title to an h2 instead of duplicating the host page\'s own h1', async () => {

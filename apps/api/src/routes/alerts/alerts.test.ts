@@ -125,6 +125,15 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
+// #13532 — the stale predicate needs the real schema; alertStaleness.test.ts
+// compiles it and staleAlerts.integration.test.ts runs it. Here only the wiring counts.
+vi.mock('../../services/alertStaleness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/alertStaleness')>()),
+  staleAlertCondition: () => ({ op: 'stale' }),
+  staleAlertFilter: (stale: boolean) => ({ op: stale ? 'stale' : 'notStale' }),
+  staleAlertColumn: () => ({ op: 'staleColumn' }),
+  isAlertStale: vi.fn(async () => false),
+}));
 vi.mock('../../db/schema', () => ({
   aiAlertVerdicts: {}, alertCorrelationGroups: {}, alertCorrelationMembers: {},
   alertRules: {}, alertTemplates: {}, alerts: {
@@ -660,14 +669,15 @@ describe('GET /alerts and /alerts/summary — siteId (#14520)', () => {
     dbState.selectQueue.push([{ status: 'active', count: 2 }, { status: 'acknowledged', count: 1 }]); // by status
     dbState.selectQueue.push([{ count: 3 }]); // total
     dbState.selectQueue.push([{ severity: 'critical', count: 2 }, { severity: 'high', count: 1 }]); // open by severity
+    dbState.selectQueue.push([{ count: 1 }]); // stale (#13532)
 
     const res = await makeApp().request(`/alerts/summary?siteId=${SITE_A}`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ total: 3, byStatus: { active: 2, acknowledged: 1 } });
+    expect(await res.json()).toMatchObject({ total: 3, stale: 1, byStatus: { active: 2, acknowledged: 1 } });
     const summaryWheres = dbState.whereCalls.slice(1);
-    expect(summaryWheres).toHaveLength(4);
+    expect(summaryWheres).toHaveLength(5);
     for (const where of summaryWheres) expect(containsOwnedBySite(where, site)).toBe(true);
-    expect(dbState.joinCalls).toEqual(Array(4).fill({ op: 'devicesJoinOn' }));
+    expect(dbState.joinCalls).toEqual(Array(5).fill({ op: 'devicesJoinOn' }));
   });
 
   it('without siteId the list and summary read no site and add no site predicate', async () => {

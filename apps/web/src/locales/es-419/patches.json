@@ -286,6 +286,10 @@
       "bulkInRing": "En el anillo {{ring}}: {{message}}",
       "bulkInAllRings": "Para todos los anillos: {{message}}",
       "loadFailed": "No se pudieron cargar los parches.",
+      "selectAllMatching": "No se pudieron seleccionar los parches coincidentes. Tu selección no cambió.",
+      "tooManyToSelect": "Hay demasiados parches coincidentes para seleccionarlos a la vez. Reduce la lista con una búsqueda o un filtro.",
+      "checkFailed": "No se pudieron comprobar los parches seleccionados, por lo que no se cambió nada. Inténtalo de nuevo.",
+      "tooManyToCheck": "La lista es demasiado larga para comprobar los parches seleccionados, por lo que no se cambió nada. Redúcela con una búsqueda o un filtro y vuelve a seleccionarlos.",
       "staleList": "{{message}} Se muestra la lista cargada anteriormente, que puede estar desactualizada."
     },
     "severity": {
@@ -341,10 +345,6 @@
       "actions": "Acciones"
     },
     "releaseUnknown": "Desconocida",
-    "pagination": {
-      "rowsPerPage": "Filas por página",
-      "pageStatus": "Página {{current}} de {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "La instalación falló en {{count}} dispositivo",
       "badgeDevices_other": "La instalación falló en {{count}} dispositivos",
@@ -369,6 +369,14 @@
       "id": "ID de catálogo {{id}}",
       "title": "Otra entrada del catálogo tiene el mismo título. Cada una se aprueba por separado."
     },
+    "bulkTitles": {
+      "more": "y {{count}} más"
+    },
+    "ticksLost": {
+      "line_one": "Mientras tanto se decidió o eliminó {{count}} parche, que ya no está seleccionado.",
+      "line_other": "Mientras tanto se decidieron o eliminaron {{count}} parches, que ya no están seleccionados.",
+      "nothingLeft": "Mientras tanto se decidieron o eliminaron todos los parches de esta acción. No se cambió nada."
+    },
     "bulkDecline": {
       "titleOne": "¿Rechazar {{count}} parche?",
       "titleMany": "¿Rechazar {{count}} parches?",
@@ -389,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Parche",
-    "search": "Buscar por nombre, ID de paquete, KB o CVE",
+    "search": "Buscar por nombre, proveedor, ID de paquete, KB o CVE",
     "fields": {
       "severity": "Gravedad",
       "status": "Estado de aprobación",
@@ -495,9 +503,7 @@
       "editTitle": "Editar anillo de actualización",
       "createTitle": "Crear anillo de actualización"
     },
-    "truncatedNotice": "Se muestran {{shown}} de {{total}} parches. Los filtros de aquí solo acotan lo ya cargado, así que el resto no se puede alcanzar desde esta vista: usa la API de parches para recorrer el catálogo completo.",
     "emptyRingSeverityNotice": "Este anillo aún no tiene dispositivos. La severidad informada por los dispositivos aparece cuando se asignan dispositivos, así que hasta entonces la mayoría de los parches figuran como Sin calificar.",
-    "shiftedNotice": "Se muestran {{shown}} de {{total}} parches: el catálogo cambió mientras se cargaba. Vuelve a cargar para ver el resto.",
     "ringDelete": {
       "messageNone": "Ninguna política usa este anillo. Sus reglas de aprobación y su configuración de programación se eliminarán y no se podrán restaurar.",
       "title": "¿Eliminar {{name}}?",
