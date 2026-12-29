@@ -79,6 +79,7 @@ async function hasDirectM365Connection(orgId: string): Promise<boolean> {
 
 async function importUsersForTenant(
   integrationId: string,
+  partnerId: string,
   orgId: string,
   tenantId: string,
   q: string,
@@ -91,7 +92,7 @@ async function importUsersForTenant(
   const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token)) as Array<Record<string, unknown>>;
   let usersSeen = 0;
   let usersImported = 0;
-  await ensureCippCustomFields(orgId);
+  await ensureCippCustomFields(partnerId);
   for (const u of users) {
     usersSeen += 1;
     const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
@@ -342,7 +343,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
         ),
       );
       // Org custom fields from the ListTenants record.
-      await ensureCippOrgCustomFields(orgId);
+      await ensureCippOrgCustomFields(integration.partner_id);
       await setCippOrgCustomFieldValue(orgId, 'cipp_customer_id', String(t.customerId ?? t.RowKey ?? '') || null);
       await setCippOrgCustomFieldValue(orgId, 'cipp_delegated_privilege_status', (toIso(t.delegatedPrivilegeStatus) ?? String(t.delegatedPrivilegeStatus ?? '').trim()) || null);
       await setCippOrgCustomFieldValue(orgId, 'cipp_excluded', String(t.Excluded ?? '').toLowerCase() === 'yes');
@@ -372,7 +373,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
     }
 
     if (integration.import_contacts && !(await hasDirectM365Connection(orgId))) {
-      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
+      const userResult = await importUsersForTenant(integrationId, integration.partner_id, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
       result.usersSeen += userResult.usersSeen;
       result.usersImported += userResult.usersImported;
     }

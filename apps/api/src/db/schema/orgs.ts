@@ -53,7 +53,6 @@ export const partners = pgTable('partners', {
   purchaseSelection: jsonb('purchase_selection').$type<PartnerPurchaseSelection | null>(),
   // Plain-text signature appended to outbound customer emails (quote sends).
   emailSignature: text('email_signature'),
-  domains: text('domains').array().notNull().default([]),
   // Auto-email the issued invoice (with its public pay link) when a quote is
   // accepted. Dedicated column, not settings JSONB — the settings cards replace
   // sub-objects wholesale (#3597), and a column keeps gate === read-back.

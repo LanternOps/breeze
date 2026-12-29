@@ -3,8 +3,8 @@ import { db } from '../db';
 
 /**
  * CIPP user fields that have no native Contacts column, stored as
- * contact custom fields. Field definitions are org-scoped, created
- * idempotently on first sync for an org.
+ * contact custom fields. Field definitions are partner-wide (one set per
+ * partner), created idempotently on first sync.
  */
 export const CIPP_USER_CUSTOM_FIELDS: { key: string; label: string; type: 'text' | 'boolean' }[] = [
   { key: 'cipp_user_id', label: 'CIPP User ID', type: 'text' },
@@ -15,12 +15,12 @@ export const CIPP_USER_CUSTOM_FIELDS: { key: string; label: string; type: 'text'
   { key: 'cipp_is_admin', label: 'CIPP Admin', type: 'boolean' },
 ];
 
-export async function ensureCippCustomFields(orgId: string): Promise<void> {
+export async function ensureCippCustomFields(partnerId: string): Promise<void> {
   for (const field of CIPP_USER_CUSTOM_FIELDS) {
     await db.execute(sql`INSERT INTO custom_field_definitions
-        (org_id, scope, field_key, name, type, created_at, updated_at)
-      VALUES (${orgId}, 'contact', ${field.key}, ${field.label}, ${field.type}, now(), now())
-      ON CONFLICT (org_id, field_key) WHERE org_id IS NOT NULL DO NOTHING`);
+        (partner_id, org_id, scope, field_key, name, type, created_at, updated_at)
+      VALUES (${partnerId}, NULL, 'contact', ${field.key}, ${field.label}, ${field.type}, now(), now())
+      ON CONFLICT (partner_id, field_key) WHERE partner_id IS NOT NULL DO NOTHING`);
   }
 }
 
@@ -42,7 +42,7 @@ export async function setCippCustomFieldValue(
 /**
  * CIPP tenant facts (from ListTenants) stored as org custom fields, populated
  * for the org mapped to each CIPP tenant on every sync. Field definitions are
- * org-scoped, created idempotently on first sync for an org.
+ * partner-wide (one set per partner), created idempotently on first sync.
  */
 export const CIPP_ORG_CUSTOM_FIELDS: { key: string; label: string; type: 'text' | 'boolean' }[] = [
   { key: 'cipp_customer_id', label: 'CIPP Customer ID', type: 'text' },
@@ -56,12 +56,12 @@ export const CIPP_ORG_CUSTOM_FIELDS: { key: string; label: string; type: 'text' 
   { key: 'cipp_last_refresh', label: 'Last Refresh', type: 'text' },
 ];
 
-export async function ensureCippOrgCustomFields(orgId: string): Promise<void> {
+export async function ensureCippOrgCustomFields(partnerId: string): Promise<void> {
   for (const field of CIPP_ORG_CUSTOM_FIELDS) {
     await db.execute(sql`INSERT INTO custom_field_definitions
-        (org_id, scope, field_key, name, type, created_at, updated_at)
-      VALUES (${orgId}, 'org', ${field.key}, ${field.label}, ${field.type}, now(), now())
-      ON CONFLICT (org_id, field_key) WHERE org_id IS NOT NULL DO NOTHING`);
+        (partner_id, org_id, scope, field_key, name, type, created_at, updated_at)
+      VALUES (${partnerId}, NULL, 'org', ${field.key}, ${field.label}, ${field.type}, now(), now())
+      ON CONFLICT (partner_id, field_key) WHERE partner_id IS NOT NULL DO NOTHING`);
   }
 }
 
