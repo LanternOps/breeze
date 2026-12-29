@@ -4341,7 +4341,6 @@
         "get_audit_retention": "Read audit-log retention",
         "get_backup_health": "Backup health",
         "get_backup_status": "Backup status",
-        "get_browser_security": "Browser security",
         "get_catalog_item": "Catalog item lookup",
         "get_cis_compliance": "CIS compliance report",
         "get_cis_device_report": "CIS device report",
@@ -4478,7 +4477,6 @@
         "manage_billing_catalog": "Manage the billing price book",
         "manage_billing_profiles": "Manage billing rate cards",
         "manage_billing_settings": "Manage billing settings",
-        "manage_browser_policy": "Manage browser policies",
         "manage_compliance_policies": "Manage compliance policies",
         "manage_configuration_policy": "Manage configuration policies",
         "manage_contract_documents": "Manage signed agreements",
@@ -4819,12 +4817,6 @@
           "reporting_totals": "Billing reporting totals",
           "update_org": "Update organization billing settings",
           "update_partner": "Update partner billing settings"
-        },
-        "manage_browser_policy": {
-          "apply": "Apply a browser policy",
-          "create": "Create a browser policy",
-          "list": "List browser policies",
-          "update": "Update a browser policy"
         },
         "manage_compliance_policies": {
           "deactivate": "Deactivate a compliance policy"
