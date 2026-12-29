@@ -333,7 +333,12 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
       }
       await runOutsideDbContext(() =>
         withSystemDbAccessContext(() =>
-          db.execute(sql`UPDATE organizations SET domains = ${[...domainSet].sort()}::text[] WHERE id = ${orgId}`),
+          db.execute(
+            sql`UPDATE organizations SET domains = ARRAY[${sql.join(
+              [...domainSet].sort().map((d) => sql`${d}`),
+              sql`, `,
+            )}]::text[] WHERE id = ${orgId}`,
+          ),
         ),
       );
       // Org custom fields from the ListTenants record.
