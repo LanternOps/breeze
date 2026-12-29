@@ -27,13 +27,12 @@ describe('printersHash', () => {
   });
 
   it('parses the documented grammar', () => {
-    expect(parsePrintersHash(`#supplies&site=${SITE}&sort=-pages`)).toEqual({
+    expect(parsePrintersHash(`#supplies&site=${SITE}&sort=-pages&page=2`)).toEqual({
       tab: 'supplies',
       filters: { siteId: SITE },
       period: 'last30',
       from: null,
       to: null,
-      sort: { key: 'pages', direction: 'desc' },
     });
   });
 
@@ -62,7 +61,14 @@ describe('printersHash', () => {
   });
 
   it('removes default values from the hash', () => {
-    expect(writePrintersHash(`#usage&period=last90&site=${SITE}&sort=pages`, { period: 'last30', filters: { siteId: null }, sort: null })).toBe('#usage');
+    expect(writePrintersHash(`#usage&period=last90&site=${SITE}`, { period: 'last30', filters: { siteId: null } })).toBe('#usage');
+  });
+
+  it('leaves the order and the page to the list, but another site is another page 1', () => {
+    const hash = '#supplies&sort=pages.desc&page=3&size=50';
+    expect(writePrintersHash(hash, { tab: 'usage', period: 'last90' })).toBe('#usage&sort=pages.desc&page=3&size=50&period=last90');
+    expect(writePrintersHash(hash, { filters: { siteId: SITE } })).toBe(`#supplies&sort=pages.desc&size=50&site=${SITE}`);
+    expect(printersWithoutSite(`${hash}&site=${SITE}`)).toBe('supplies&sort=pages.desc&size=50');
   });
 
   it('reads the site key as spelled, so a malformed key reaches the resolver', () => {

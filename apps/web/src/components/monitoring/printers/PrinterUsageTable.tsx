@@ -1,11 +1,11 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import type { PageBreak, PrinterUsageOrg, PrinterUsageRow } from '@breeze/shared';
 import { ResponsiveTable, DataCard, CardField } from '../../shared/ResponsiveTable';
-import { EntityLink } from '../../shared/EntityLink';
+import { EntityLink, entityHref } from '../../shared/EntityLink';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { LoadingLine, printerHref } from './PrinterSuppliesTable';
 
 const DASH = '–';
 const BREAK_KEYS: Record<PageBreak['kind'], string> = {
@@ -16,6 +16,17 @@ const BREAK_KEYS: Record<PageBreak['kind'], string> = {
 const shortDate = (date: string) => formatDate(`${date}T00:00:00Z`, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const rowKey = (row: PrinterUsageRow) => `${row.assetId}-${row.serialNumber ?? 'none'}`;
 const num = (value: number | null) => (value === null ? DASH : formatNumber(value));
+const printerHref = (assetId: string) => entityHref('networkDevice', assetId);
+
+function LoadingLine() {
+  const { t } = useTranslation('monitoring');
+  return (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {t('printers.loading')}
+    </div>
+  );
+}
 
 /**
  * Pages printed per printer over the period, grouped by organization. A

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FileText, Package, Printer } from 'lucide-react';
-import type { FilterConditionGroup, PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
+import type { FilterConditionGroup, NetworkAssetListRow, PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
-import type { TableSort } from '@/lib/tableSort';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../../shared/SiteScopeChip';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -22,14 +21,17 @@ import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState
 import { useListFilterHash } from '../../shared/filter/useListFilterHash';
 import { StateRegion, useStateRegion } from '../../shared/states/StateRegion';
 import { sameFilter } from '../../devices/deviceGroupMenuData';
-import { PRINTER_LEGACY_KEYS } from '../../networkAssets/legacyPrinterKeys';
+import type { ListSource } from '../../shared/list/types';
+import { LoadingState } from '../../shared/states/LoadingState';
+import { PRINTER_LEGACY_KEYS, PRINTER_LEGACY_SORTS } from '../../networkAssets/legacyPrinterKeys';
+import NetworkAssetListView from '../../networkAssets/NetworkAssetListView';
 import { withHeldChoices } from '../../networkAssets/networkAssetFilters';
+import type { NetworkAssetQuery } from '../../networkAssets/networkAssetSource';
 import { printerFields, printerSupports, type PrinterFilterChoices } from '../../networkAssets/printerFilters';
 import { matchesPrinterRow, toPrinterRows } from '../../networkAssets/printerRows';
 import { PrinterSummaryCards, RUNS_OUT_SOON } from './PrinterSummaryCards';
-import { PrinterSuppliesTable } from './PrinterSuppliesTable';
 import { PrinterUsageTable } from './PrinterUsageTable';
-import { DEFAULT_PRINTER_FILTERS, filterUsage, matchesUsageSearch, sortPrinters, type PrinterSortKey } from './printerFilters';
+import { DEFAULT_PRINTER_FILTERS, filterUsage, matchesUsageSearch } from './printerFilters';
 import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, PRINTERS_TABS, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
 import { resolveUsageRange } from './usagePeriods';
 import { suppliesCsv, usageCsv } from './printersCsv';
@@ -38,12 +40,15 @@ const DEFAULT_HASH_STATE: PrintersHashState = {
   tab: 'supplies',
   filters: DEFAULT_PRINTER_FILTERS,
   period: 'last30',
-  sort: null,
   from: null,
   to: null,
 };
 
 const TAB_PREFIX = 'printers-tab-';
+
+/** What needs attention first; the header of Supplies brings it back. */
+const ATTENTION_FIRST = { key: 'supplies', dir: 'asc' } as const;
+const NO_ROWS: NetworkAssetListRow[] = [];
 
 const PERIOD_KEYS: Record<UsagePeriod, string> = {
   last30: 'printers.usage.period.last30',
@@ -97,7 +102,7 @@ export default function PrintersPage() {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const scope = useOrgScope();
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
-  const { tab, period, sort } = hashState;
+  const { tab, period } = hashState;
   // One filter for both tabs. It is applied here, to the printers of the answer.
   const filterState = useListFilterHash({ knownTabs: PRINTERS_TABS, legacyKeys: PRINTER_LEGACY_KEYS, supports: printerSupports });
   const { filter, search, held } = filterState;
@@ -109,6 +114,8 @@ export default function PrintersPage() {
 
   const [fleet, setFleet] = useState<Load<PrinterFleetResponse>>({ status: 'idle' });
   const [usage, setUsage] = useState<Load<PrinterUsageResponse>>({ status: 'idle' });
+  // Every printer the list shows, over all its pages and in its order: what the supplies export holds.
+  const [listedRows, setListedRows] = useState(NO_ROWS);
   // Out-of-order guards: an org switch or a period change can overlap a slower
   // earlier request, which must never replace the newer answer.
   const fleetSeq = useRef(0);
@@ -119,8 +126,6 @@ export default function PrintersPage() {
     setHashState(parsePrintersHash(nextHash));
     replaceUrl(`${window.location.pathname}${window.location.search}${nextHash}`);
   }, [setHashState]);
-
-  const onSort = (next: TableSort<PrinterSortKey> | null) => update({ sort: next });
 
   const scopeKey = scope.ready ? `${scope.scope}:${scope.orgId ?? ''}` : null;
 
@@ -228,11 +233,19 @@ export default function PrintersPage() {
     ...(!siteInHash && !cut && choices.sites.length > 0 ? [] : ['site']),
     ...(estimatesMissing ? ['runsOutWithinDays'] : []),
   ];
-  const visibleRows = useMemo(() => {
-    if (!fleetData || held) return [];
-    const shown = new Set(printerRows.filter((row) => matchesPrinterRow(row, filter, search)).map((row) => row.id));
-    return sortPrinters(fleetData.printers.filter((printer) => shown.has(printer.assetId)), sort);
-  }, [fleetData, printerRows, held, filter, search, sort]);
+  const loadingFleet = fleetData === null;
+  const source = useMemo<ListSource<NetworkAssetListRow, NetworkAssetQuery>>(() => ({
+    kind: 'static',
+    rows: printerRows,
+    whole: true,
+    loading: loadingFleet,
+    supports: printerSupports,
+    matches: (row, state) => matchesPrinterRow(row, state.filter, state.search),
+  }), [printerRows, loadingFleet]);
+  // Without the list there is nobody to say what it shows: the next one reports its own rows.
+  useEffect(() => {
+    if (tab !== 'supplies') setListedRows(NO_ROWS);
+  }, [tab]);
   // With no resolvable range the page asks the user to pick one, so earlier data must not be exportable.
   const usageData = usage.status === 'ready' && range !== null ? usage.data : null;
   // The report says nothing of a printer's state or model, so the filter is asked of its row in the list.
@@ -251,8 +264,8 @@ export default function PrintersPage() {
   const withoutReadings = useMemo(() => {
     if (!usageData || usageData.truncated) return 0;
     const read = new Set(usageData.orgs.flatMap((org) => org.printers.map((p) => p.assetId)));
-    return visibleRows.filter((row) => !read.has(row.assetId)).length;
-  }, [usageData, visibleRows]);
+    return held ? 0 : printerRows.filter((row) => !read.has(row.id) && matchesPrinterRow(row, filter, search)).length;
+  }, [usageData, printerRows, held, filter, search]);
   const siteIds = useMemo(() => new Map((fleetData?.printers ?? []).map((p) => [p.assetId, p.siteId])), [fleetData]);
   // What is still open to narrow, so a notice never asks for a choice that is made already.
   const narrow = siteInHash ? null : showOrg ? t('printers.narrow.orgOrSite') : t('printers.narrow.site');
@@ -266,7 +279,7 @@ export default function PrintersPage() {
   const exportCsv = () => {
     if (tab === 'supplies') {
       if (!fleetData) return;
-      const csv = suppliesCsv(visibleRows, {
+      const csv = suppliesCsv(listedRows, {
         organization: t('printers.csv.organization'),
         site: t('printers.csv.site'),
         printer: t('printers.csv.printer'),
@@ -283,7 +296,7 @@ export default function PrintersPage() {
       });
       const listCut = fleetData.truncated === true;
       downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, listCut));
-      if (listCut) warnTruncatedExport(visibleRows.length);
+      if (listCut) warnTruncatedExport(listedRows.length);
       if (estimatesMissing) showToast({ type: 'warning', message: t('printers.export.noEstimates') });
       return;
     }
@@ -310,7 +323,7 @@ export default function PrintersPage() {
     );
     if (usageCut) warnTruncatedExport(usageOrgs.reduce((sum, org) => sum + org.printers.length, 0));
   };
-  const canExport = tab === 'supplies' ? visibleRows.length > 0 : usageOrgs.length > 0;
+  const canExport = tab === 'supplies' ? listedRows.length > 0 : usageOrgs.length > 0;
 
   const header = (
     <PageHeader
@@ -444,13 +457,29 @@ export default function PrintersPage() {
     </div>
   );
 
-  // Each table keeps one slot from its loading frame to its loaded rows, so it
-  // is updated in place rather than remounted when the data arrives.
-  const renderSupplies = () => {
-    if (!fleetData) return <PrinterSuppliesTable rows={[]} showOrg={showOrg} loading sort={sort} onSort={onSort} />;
-    if (visibleRows.length === 0) return noMatch('printers-no-match');
-    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} onChanged={() => reloadFleet.current()} sort={sort} onSort={onSort} />;
-  };
+  // The list is mounted from the first read on, and says itself that it loads. Not before the scope is
+  // known: another scope is another list at page 1, and a link names its own page.
+  const renderSupplies = () => (scopeKey === null ? (
+    <>
+      {toolbar}
+      <LoadingState layout="rows" testId="printers-loading" />
+    </>
+  ) : (
+    <NetworkAssetListView
+      page="printers"
+      listId="network-assets.printers"
+      source={source}
+      sourceKey={`${scopeKey}:${scopedSiteId ?? ''}`}
+      defaultSort={ATTENTION_FIRST}
+      legacySortKeys={PRINTER_LEGACY_SORTS}
+      filterState={filterState}
+      filterBar={toolbar}
+      onChanged={() => reloadFleet.current()}
+      onSortedRows={setListedRows}
+      supplyHistoryMissing={estimatesMissing}
+      states={{ empty: noPrinters, noMatch: noMatch('printers-no-match') }}
+    />
+  ));
 
   const renderUsageContent = () => {
     if (range === null) {
@@ -515,13 +544,12 @@ export default function PrintersPage() {
         </div>
       )}
       {showMain && tabs}
-      {showMain && toolbar}
-      {showMain && (
-        <div className="space-y-3" {...tabPanel(tab)}>
-          <StateRegion label={tab === 'supplies' ? t('printers.tabs.supplies') : t('printers.tabs.usage')} className="space-y-3">
-            {held && <UnreadableFilterState onClear={filterState.clearFilters} testId="printers-unreadable" />}
-            {!held && tab === 'supplies' && renderSupplies()}
-            {!held && tab === 'usage' && (
+      {showMain && tab === 'supplies' && <div {...tabPanel(tab)}>{renderSupplies()}</div>}
+      {showMain && tab === 'usage' && (
+        <div className="space-y-4" {...tabPanel(tab)}>
+          {toolbar}
+          <StateRegion label={t('printers.tabs.usage')} className="space-y-3">
+            {held ? <UnreadableFilterState onClear={filterState.clearFilters} testId="printers-unreadable" /> : (
               <>
                 {usageData?.truncated && (
                   <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-usage-truncated">

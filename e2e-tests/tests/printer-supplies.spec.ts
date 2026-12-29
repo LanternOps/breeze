@@ -86,6 +86,9 @@ test.describe('Printers page', () => {
     await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.card('low').click();
     await expect(printers.desktopRow(assetId)).toBeVisible();
+    await printers.sortBy('runsOut').click();
+    await expect(authedPage).toHaveURL(/sort=runsOut\.asc/);
+    await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.tab('usage').click();
     await expect(printers.usagePeriod()).toBeVisible();
   });
