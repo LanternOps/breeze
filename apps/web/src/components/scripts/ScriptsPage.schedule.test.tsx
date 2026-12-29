@@ -148,19 +148,39 @@ describe('Schedule… from the Scripts list', () => {
   });
 
   it('a new press after such a link hands over once, and its way back has no dialog in it', async () => {
-    let open!: () => void;
-    gate = new Promise((resolve) => { open = resolve; });
+    let first!: () => void;
+    let second!: () => void;
+    gate = new Promise((resolve) => { first = resolve; });
     await openDialog();
     fireEvent.click(button());
     await act(async () => { window.location.hash = '#run=two'; });
     await settle();
-    fireEvent.click(button()); // while the first read still waits
-    await act(async () => { open(); });
+    gate = new Promise((resolve) => { second = resolve; });
+    fireEvent.click(button());
+    await act(async () => { first(); });
+    await settle();
+    expect(run()).toBeNull(); // the end of the first press does not touch the address of the second
+    expect(navigateMock).not.toHaveBeenCalled();
+    await act(async () => { second(); });
     await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1));
     await settle();
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(slots()).toHaveLength(1);
     const key = flowPrefillKeyOf(navigateMock.mock.calls[0]![0].split('#')[1]!)!;
     expect(readFlowPrefill(key, 'u1')!.prefill.from).not.toContain('run=');
+  });
+
+  it('the address is asked again when the answer comes, also when it changed without an event', async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    await openDialog();
+    fireEvent.click(button());
+    window.history.replaceState(null, '', '/scripts#run=two');
+    await act(async () => { open(); });
+    await waitFor(() => expect(button().getAttribute('aria-disabled')).toBeNull());
+    await settle();
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(slots()).toEqual([]);
+    expect(run()).toBe('two');
   });
 });
