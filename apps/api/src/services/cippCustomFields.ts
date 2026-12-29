@@ -38,3 +38,43 @@ export async function setCippCustomFieldValue(
     ON CONFLICT (contact_id, field_key)
     DO UPDATE SET value = EXCLUDED.value, updated_at = now()`);
 }
+
+/**
+ * CIPP tenant facts (from ListTenants) stored as org custom fields, populated
+ * for the org mapped to each CIPP tenant on every sync. Field definitions are
+ * org-scoped, created idempotently on first sync for an org.
+ */
+export const CIPP_ORG_CUSTOM_FIELDS: { key: string; label: string; type: 'text' | 'boolean' }[] = [
+  { key: 'cipp_customer_id', label: 'CIPP Customer ID', type: 'text' },
+  { key: 'cipp_delegated_privilege_status', label: 'Delegated Privilege Status', type: 'text' },
+  { key: 'cipp_excluded', label: 'Tenant Excluded', type: 'boolean' },
+  { key: 'cipp_initial_domain', label: 'Initial Domain', type: 'text' },
+  { key: 'cipp_partner_assignment_mode', label: 'Partner Assignment Mode', type: 'text' },
+  { key: 'cipp_relationship_count', label: 'Partner Relationship Count', type: 'text' },
+  { key: 'cipp_relationship_end', label: 'Relationship End', type: 'text' },
+  { key: 'cipp_known_partners', label: 'Known Partners', type: 'text' },
+  { key: 'cipp_last_refresh', label: 'Last Refresh', type: 'text' },
+];
+
+export async function ensureCippOrgCustomFields(orgId: string): Promise<void> {
+  for (const field of CIPP_ORG_CUSTOM_FIELDS) {
+    await db.execute(sql`INSERT INTO custom_field_definitions
+        (org_id, scope, field_key, label, field_type, is_active, created_at, updated_at)
+      VALUES (${orgId}, 'org', ${field.key}, ${field.label}, ${field.type}, true, now(), now())
+      ON CONFLICT (org_id, scope, field_key) DO NOTHING`);
+  }
+}
+
+export async function setCippOrgCustomFieldValue(
+  orgId: string,
+  fieldKey: string,
+  value: string | boolean | null,
+): Promise<void> {
+  if (value === null || value === undefined) return;
+  const textValue = typeof value === 'boolean' ? String(value) : value;
+  await db.execute(sql`INSERT INTO org_custom_field_values
+      (org_id, field_key, value, updated_at)
+    VALUES (${orgId}, ${fieldKey}, ${textValue}, now())
+    ON CONFLICT (org_id, field_key)
+    DO UPDATE SET value = EXCLUDED.value, updated_at = now()`);
+}

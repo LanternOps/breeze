@@ -30,8 +30,8 @@ export function rowsOf(res: unknown): Array<Record<string, unknown>> {
   return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
 }
 
-export async function fetchJson(url: string, token: string): Promise<unknown> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+export async function fetchJson(url: string, token: string, signal?: AbortSignal): Promise<unknown> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal });
   if (!res.ok) throw new Error(`CIPP ${url} -> ${res.status}`);
   return res.json();
 }
@@ -41,9 +41,10 @@ export async function fetchCippList(
   conn: { base_url: string },
   path: string,
   token: string,
+  signal?: AbortSignal,
 ): Promise<Array<Record<string, unknown>>> {
   try {
-    return (await fetchJson(cippUrl(conn.base_url, path), token)) as Array<Record<string, unknown>>;
+    return (await fetchJson(cippUrl(conn.base_url, path), token, signal)) as Array<Record<string, unknown>>;
   } catch (err) {
     if (err instanceof Error && err.message.includes(' -> 500')) return [];
     throw err;
@@ -55,10 +56,20 @@ const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 export async function getCippToken(conn: CippConnection): Promise<string> {
   const cached = conn.tenant_id ? tokenCache.get(conn.tenant_id) : undefined;
   if (cached && Date.now() < cached.expiresAt - 60_000) return cached.token;
-  const secret = conn.client_secret_encrypted
-    ? decryptForColumn('cipp_integrations', 'client_secret_encrypted', conn.client_secret_encrypted)
-    : null;
-  if (!conn.client_id || !conn.tenant_id || !conn.api_scope || !secret) {
+  let secret: string | null = null;
+  if (conn.client_secret_encrypted) {
+    try {
+      secret = decryptForColumn('cipp_integrations', 'client_secret_encrypted', conn.client_secret_encrypted);
+    } catch {
+      // Rows written by the old ee/cipp extension were bound to the legacy
+      // table name cipp_connections.client_secret_encrypted (v3 AAD).
+      secret = decryptForColumn('cipp_connections', 'client_secret_encrypted', conn.client_secret_encrypted);
+    }
+  }
+  // api_scope is always api://<client_id>/.default — derive it when the
+  // stored row predates derivation (or was saved before this fix).
+  const apiScope = conn.api_scope || (conn.client_id ? `api://${conn.client_id}/.default` : null);
+  if (!conn.client_id || !conn.tenant_id || !apiScope || !secret) {
     throw new Error('cipp connection incomplete (client_id / tenant_id / api_scope / client_secret)');
   }
   const res = await fetch(`https://login.microsoftonline.com/${conn.tenant_id}/oauth2/v2.0/token`, {
@@ -68,7 +79,7 @@ export async function getCippToken(conn: CippConnection): Promise<string> {
       grant_type: 'client_credentials',
       client_id: conn.client_id,
       client_secret: secret,
-      scope: conn.api_scope,
+      scope: apiScope,
     }),
   });
   if (!res.ok) throw new Error(`cipp token request -> ${res.status}`);

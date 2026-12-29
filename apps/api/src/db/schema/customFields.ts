@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, uniqueIndex } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, uniqueIndex, index } from 'drizzle-orm/pg-core';
 import { organizations, partners } from './orgs';
 import { contacts } from './contacts';
 
@@ -11,7 +11,7 @@ export const customFieldTypeEnum = pgEnum('custom_field_type', [
 ]);
 
 /** Which entity a custom field belongs to: devices (default) or contacts. */
-export const customFieldScopeEnum = pgEnum('custom_field_scope', ['device', 'contact']);
+export const customFieldScopeEnum = pgEnum('custom_field_scope', ['device', 'contact', 'org']);
 
 /**
  * Three database-level rules on this table are invisible to Drizzle — it models
@@ -74,3 +74,22 @@ export const contactCustomFieldValues = pgTable(
   },
   (table) => [uniqueIndex('contact_custom_field_values_contact_def_uq').on(table.contactId, table.fieldKey)]
 );
+
+/**
+ * Values for custom_field_definitions with scope='org'. Created by
+ * migration 2027-03-03-120300-cipp-import-domains-org-fields.sql.
+ */
+export const orgCustomFieldValues = pgTable(
+  'org_custom_field_values',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => organizations.id),
+    fieldKey: varchar('field_key', { length: 64 }).notNull(),
+    value: text('value'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull()
+  },
+  (table) => [uniqueIndex('org_custom_field_values_org_def_uq').on(table.orgId, table.fieldKey)],
+);
+
+export type OrgCustomFieldValue = typeof orgCustomFieldValues.$inferSelect;

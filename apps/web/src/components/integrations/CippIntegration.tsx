@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { fetchWithAuth } from '../../stores/auth';
 
 type CippConnection = {
   connected?: boolean;
@@ -7,9 +9,10 @@ type CippConnection = {
   base_url?: string;
   client_id?: string;
   tenant_id?: string;
-  api_scope?: string;
   sync_interval_minutes?: number;
+  import_contacts?: boolean;
   is_active?: boolean;
+  hasClientId?: boolean;
   hasClientSecret?: boolean;
   user_import_filter?: unknown;
   last_sync_at?: string | null;
@@ -22,6 +25,8 @@ type CippTenantMapping = {
   cippTenantId: string;
   cippTenantDomain: string | null;
   cippTenantName: string | null;
+  cippDelegatedPrivilegeStatus?: string | null;
+  cippExcluded?: boolean;
   orgId: string | null;
   ignored: boolean;
 };
@@ -45,373 +50,119 @@ const USER_FILTER_PRESETS = [
 ] as const;
 
 
-type CippOrgData = {
-  groups?: Array<Record<string, unknown>>;
-  licenses?: Array<Record<string, unknown>>;
-  devices?: Array<Record<string, unknown>>;
-  mfa?: Array<Record<string, unknown>>;
-  users?: Array<Record<string, unknown>>;
-};
 
-type CippDomain = Record<string, unknown>;
-
-type CippMenuPage = { id: string; label: string; path: string; global?: boolean };
-type CippMenuEntry =
-  | { kind: 'group'; title: string; pages: CippMenuPage[] }
-  | { kind: 'page'; page: CippMenuPage };
-type CippMenuSection = { title: string; entries: CippMenuEntry[] };
-
-const page = (id: string, label: string, path: string, global = false): CippMenuPage => ({ id, label, path, global });
-const group = (title: string, pages: CippMenuPage[]): CippMenuEntry => ({ kind: 'group', title, pages });
 
 // Mirrored from CyberDrain/CIPP frontend/src/layouts/config.jsx (nativeMenuItems).
 // scope: 'global' in CIPP = partner-wide; everything else is tenant-scoped.
-const CIPP_MENU: CippMenuSection[] = [
-  {
-    title: 'Dashboard',
-    entries: [{ kind: 'page', page: page('dashboard', 'Dashboard', '/') }],
+/**
+ * Plain-text description of the Contact Import Filter, shown in the query box.
+ * Mirrors matchesUserImportFilter in apps/api/src/services/cippClient.ts.
+ */
+function describeUserImportFilter(
+  preset: string,
+  flags: {
+    includeGuests: boolean;
+    enabledOnly: boolean;
+    licensedOnly: boolean;
+    privilegedOnly: boolean;
+    licensedOrPrivileged: boolean;
   },
-  {
-    title: 'Identity Management',
-    entries: [
-      group('Administration', [
-        page('users', 'Users', '/identity/administration/users'),
-        page('guest-users', 'Guest Users', '/identity/administration/guest-users'),
-        page('risky-users', 'Risky Users', '/identity/administration/risky-users'),
-        page('groups', 'Groups', '/identity/administration/groups'),
-        page('group-templates', 'Group Templates', '/identity/administration/group-templates', true),
-        page('administrative-units', 'Administrative Units', '/identity/administration/administrative-units'),
-        page('devices', 'Devices', '/identity/administration/devices'),
-        page('deleted-items', 'Deleted Items', '/identity/administration/deleted-items'),
-        page('roles-pim', 'Roles & PIM', '/identity/administration/roles'),
-        page('jit-admin', 'JIT Admin', '/identity/administration/jit-admin'),
-        page('vacation-mode', 'Vacation Mode', '/identity/administration/vacation-mode'),
-        page('onboarding-wizard', 'Onboarding Wizard', '/identity/administration/onboarding-wizard'),
-        page('offboarding-wizard', 'Offboarding Wizard', '/identity/administration/offboarding-wizard'),
-        page('bec', 'Business Email Compromise', '/identity/administration/bec'),
-      ]),
-      group('Reports', [
-        page('mfa', 'MFA Report', '/identity/reports/mfa-report'),
-        page('inactive-users', 'Inactive Users', '/identity/reports/inactive-users-report'),
-        page('signin-report', 'Sign-in Report', '/identity/reports/signin-report'),
-        page('entra-connect-report', 'Microsoft Entra Connect Report', '/identity/reports/azure-ad-connect-report'),
-        page('risk-detections', 'Risk Detections', '/identity/reports/risk-detections'),
-        page('group-usage', 'Group Usage Report', '/identity/reports/group-usage'),
-        page('privileged-access', 'Privileged Access Report', '/identity/reports/privileged-access'),
-        page('privilege-escalation-paths', 'Privilege Escalation Paths', '/identity/reports/privilege-escalation-paths'),
-      ]),
-    ],
-  },
-  {
-    title: 'Tenant Administration',
-    entries: [
-      group('Administration', [
-        page('tenants', 'Tenants', '/tenant/administration/tenants', true),
-        page('alert-configuration', 'Alert Configuration', '/tenant/administration/alert-configuration', true),
-        page('audit-logs', 'Audit Logs', '/tenant/administration/audit-logs'),
-        page('applications', 'Applications', '/tenant/administration/applications/enterprise-apps'),
-        page('secure-score', 'Secure Score', '/tenant/administration/securescore'),
-        page('app-consent-requests', 'App Consent Requests', '/tenant/administration/app-consent-requests'),
-        page('nhi', 'NHI Compromise', '/tenant/administration/nhi'),
-        page('authentication-methods', 'Authentication Methods', '/tenant/administration/authentication-methods'),
-        page('cross-tenant-access', 'Cross-Tenant Access', '/tenant/administration/cross-tenant-access'),
-        page('partner-relationships', 'Partner Relationships', '/tenant/administration/partner-relationships'),
-        page('domains', 'Domains', '/tenant/administration/domains'),
-        page('csp-license-management', 'CSP License Management', '/tenant/administration/csp-license-management'),
-        page('service-health', 'Service Health', '/tenant/administration/service-health'),
-      ]),
-      { kind: 'page', page: page('integrated-apps', 'Integrated Apps', '/tenant/administration/integrated-apps') },
-      { kind: 'page', page: page('gdap-management', 'GDAP Management', '/tenant/gdap-management', true) },
-      { kind: 'page', page: page('baselines', 'Baselines', '/tenant/baselines', true) },
-      { kind: 'page', page: page('security-simulations', 'Security Simulations', '/tenant/security-simulator') },
-      { kind: 'page', page: page('domains-analyser', 'Domains Analyser', '/tenant/standards/domains-analyser', true) },
-      { kind: 'page', page: page('standards-drift', 'Standards & Drift', '/tenant/standards/alignment', true) },
-      group('Conditional Access', [
-        page('ca-policies', 'CA Policies', '/tenant/conditional/list-policies'),
-        page('ca-templates', 'CA Templates', '/tenant/conditional/list-template', true),
-        page('named-locations', 'Named Locations', '/tenant/conditional/list-named-locations'),
-      ]),
-      group('Global Secure Access', [
-        page('gsa-filtering-policies', 'Filtering Policies', '/tenant/gsa/filtering-policies'),
-        page('gsa-security-profiles', 'Security Profiles', '/tenant/gsa/security-profiles'),
-        page('gsa-traffic-forwarding', 'Traffic Forwarding', '/tenant/gsa/traffic-forwarding'),
-      ]),
-      group('Reports', [
-        page('licenses', 'Licence Report', '/tenant/reports/list-licenses'),
-        page('consented-applications', 'Consented Applications', '/tenant/reports/application-consent'),
-        page('graph-office-reports', 'Graph / Office Reports', '/tenant/reports/graph-office-reports'),
-        page('custom-test-report', 'Custom Test Report', '/tenant/reports/custom-test-report'),
-        page('cyber-insurance', 'Cyber Insurance Report', '/tenant/reports/cyber-insurance'),
-      ]),
-      { kind: 'page', page: page('manage-tenant', 'Manage Tenant', '/tenant/manage/edit') },
-    ],
-  },
-  {
-    title: 'Security & Compliance',
-    entries: [
-      group('Incidents & Alerts', [
-        page('incidents', 'Incidents', '/security/incidents/list-incidents'),
-        page('alerts', 'Alerts', '/security/incidents/list-alerts'),
-        page('defender-alerts', 'Defender Alerts', '/security/incidents/list-mdo-alerts'),
-        page('check-alerts', 'Check Alerts', '/security/incidents/list-check-alerts'),
-      ]),
-      group('Defender', [
-        page('defender-status', 'Defender Status', '/security/defender/list-defender'),
-        page('defender-devices', 'Defender Devices', '/security/defender/devices'),
-        page('defender-indicators', 'Defender Indicators', '/security/defender/indicators'),
-        page('defender-deployment', 'Defender Deployment', '/security/defender/deployment'),
-        page('vulnerabilities', 'Vulnerabilities', '/security/defender/list-defender-tvm'),
-        page('cve-management', 'CVE Management', '/security/defender/defender-cve-exceptions'),
-      ]),
-      group('Reports', [
-        page('device-compliance', 'Device Compliance', '/security/reports/list-device-compliance'),
-        page('mde-onboarding', 'MDE Onboarding', '/security/reports/mde-onboarding'),
-        page('vulnerability-report', 'Vulnerability Report', '/security/reports/cve-report'),
-      ]),
-      group('Safe Links', [
-        page('safelinks-policies', 'Safe Links Policies', '/security/safelinks/safelinks'),
-        page('safelinks-templates', 'Safe Links Templates', '/security/safelinks/safelinks-template', true),
-      ]),
-      group('Purview Compliance', [
-        page('dlp-policies', 'DLP Policies', '/security/compliance/dlp'),
-        page('dlp-templates', 'DLP Policy Templates', '/security/compliance/dlp-templates', true),
-        page('retention-policies', 'Retention Policies', '/security/compliance/retention'),
-        page('retention-templates', 'Retention Policy Templates', '/security/compliance/retention-templates', true),
-        page('sensitivity-labels', 'Sensitivity Labels', '/security/compliance/labels'),
-        page('sensitivity-label-policies', 'Sensitivity Label Policies', '/security/compliance/label-policies'),
-        page('sensitivity-label-templates', 'Sensitivity Label Policy Templates', '/security/compliance/label-policy-templates', true),
-        page('sensitivity-label-templates-2', 'Sensitivity Label Templates', '/security/compliance/labels-templates', true),
-        page('sensitive-information-types', 'Sensitive Information Types', '/security/compliance/sit'),
-        page('sit-templates', 'Sensitive Info Type Templates', '/security/compliance/sit-templates', true),
-      ]),
-    ],
-  },
-  {
-    title: 'Copilot & AI',
-    entries: [
-      { kind: 'page', page: page('shadow-ai', 'Shadow AI Discovery', '/copilot/shadow-ai') },
-      { kind: 'page', page: page('copilot-settings', 'Copilot Settings', '/copilot/settings') },
-      { kind: 'page', page: page('cost-management', 'Cost Management', '/copilot/cost-management') },
-      { kind: 'page', page: page('agent365', 'Agent365', '/copilot/agent365/packages') },
-      group('Reports', [
-        page('copilot-adoption', 'Copilot Adoption', '/copilot/reports/copilot-adoption'),
-        page('copilot-usage-trend', 'Copilot Usage Trend', '/copilot/reports/copilot-trend'),
-        page('copilot-user-activity', 'Copilot User Activity', '/copilot/reports/copilot-usage'),
-      ]),
-    ],
-  },
-  {
-    title: 'Intune',
-    entries: [
-      group('Applications', [
-        page('intune-applications', 'Applications', '/endpoint/applications/list'),
-        page('app-install-failures', 'App Install Failures', '/endpoint/applications/install-failures'),
-        page('application-queue', 'Application Queue', '/endpoint/applications/queue', true),
-        page('application-templates', 'Application Templates', '/endpoint/applications/templates', true),
-      ]),
-      group('Autopilot & Enrollment', [
-        page('autopilot-devices', 'Autopilot Devices', '/endpoint/autopilot/list-devices'),
-        page('add-autopilot-device', 'Add Autopilot Device', '/endpoint/autopilot/add-device'),
-        page('enrollment-profiles', 'Enrollment Profiles', '/endpoint/autopilot/enrollment-profiles'),
-        page('enrollment-restrictions', 'Enrollment Restrictions', '/endpoint/autopilot/enrollment-restrictions'),
-        page('enrollment-restriction-templates', 'Enrollment Restriction Templates', '/endpoint/autopilot/enrollment-restriction-templates', true),
-        page('status-pages', 'Status Pages', '/endpoint/autopilot/list-status-pages'),
-      ]),
-      group('Device Management', [
-        page('mem-devices', 'Devices', '/endpoint/MEM/devices'),
-        page('non-compliant-devices', 'Non-Compliant Devices', '/endpoint/MEM/non-compliant-devices'),
-        page('bitlocker-search', 'BitLocker Key Search', '/endpoint/MEM/bitlocker-search'),
-        page('configuration-policies', 'Configuration Policies', '/endpoint/MEM/list-policies'),
-        page('compliance-policies', 'Compliance Policies', '/endpoint/MEM/list-compliance-policies'),
-        page('policy-failures', 'Policy Failures', '/endpoint/MEM/policy-failures'),
-        page('app-policies', 'App Policies', '/endpoint/MEM/list-appprotection-policies'),
-        page('policy-templates', 'Policy Templates', '/endpoint/MEM/list-templates', true),
-        page('reusable-settings', 'Reusable Settings', '/endpoint/MEM/reusable-settings'),
-        page('reusable-settings-templates', 'Reusable Settings Templates', '/endpoint/MEM/reusable-settings-templates', true),
-        page('assignment-filters', 'Assignment Filters', '/endpoint/MEM/assignment-filters'),
-        page('assignment-filter-templates', 'Assignment Filter Templates', '/endpoint/MEM/assignment-filter-templates', true),
-        page('scripts', 'Scripts', '/endpoint/MEM/list-scripts'),
-        page('maa-requests', 'MAA Requests', '/endpoint/MEM/approval-requests'),
-      ]),
-      group('Reports', [
-        page('analytics-device-score', 'Analytics Device Score', '/endpoint/reports/analyticsdevicescore'),
-        page('work-from-anywhere', 'Work from Anywhere', '/endpoint/reports/workfromanywhere'),
-        page('autopilot-deployments', 'Autopilot Deployments', '/endpoint/reports/autopilot-deployment'),
-        page('discovered-apps', 'Discovered Apps', '/endpoint/reports/detected-apps'),
-      ]),
-    ],
-  },
-  {
-    title: 'Teams & SharePoint',
-    entries: [
-      { kind: 'page', page: page('onedrive', 'OneDrive', '/teams-share/onedrive') },
-      { kind: 'page', page: page('onedrive-copies', 'OneDrive Copies', '/teams-share/onedrive-copies') },
-      { kind: 'page', page: page('sharepoint', 'SharePoint', '/teams-share/sharepoint') },
-      { kind: 'page', page: page('sharepoint-templates', 'SharePoint Templates', '/teams-share/sharepoint-templates', true) },
-      { kind: 'page', page: page('deleted-sites', 'Deleted Sites', '/teams-share/deleted-sites') },
-      { kind: 'page', page: page('external-users', 'External Users', '/teams-share/external-users') },
-      group('Teams', [
-        page('teams', 'Teams', '/teams-share/teams/list-team'),
-        page('business-voice', 'Business Voice', '/teams-share/teams/business-voice'),
-      ]),
-      group('Reports', [
-        page('sharing-report', 'Sharing Report', '/teams-share/reports/sharing-report'),
-        page('storage-report', 'Storage Report', '/teams-share/reports/storage-report'),
-        page('permissions-report', 'Permissions Report', '/teams-share/reports/permissions-report'),
-        page('access-reports', 'Access Reports', '/teams-share/reports/access-reports'),
-        page('teams-activity', 'Teams Activity', '/teams-share/reports/teams-activity'),
-      ]),
-    ],
-  },
-  {
-    title: 'Email & Exchange',
-    entries: [
-      group('Administration', [
-        page('mailboxes', 'Mailboxes', '/email/administration/mailboxes'),
-        page('hve-accounts', 'HVE Accounts', '/email/administration/hve-accounts'),
-        page('deleted-mailboxes', 'Deleted Mailboxes', '/email/administration/deleted-mailboxes'),
-        page('mailbox-rules', 'Mailbox Rules', '/email/administration/mailbox-rules'),
-        page('contacts', 'Contacts', '/email/administration/contacts'),
-        page('quarantine', 'Quarantine', '/email/administration/quarantine'),
-        page('restricted-users', 'Restricted Users', '/email/administration/restricted-users'),
-        page('tenant-allow-block-lists', 'Tenant Allow/Block Lists', '/email/administration/tenant-allow-block-lists'),
-        page('allow-block-list-templates', 'Allow/Block List Templates', '/email/administration/tenant-allow-block-list-templates', true),
-        page('exchange-retention', 'Retention Policies & Tags', '/email/administration/exchange-retention/policies'),
-        page('app-mailbox-access', 'App Mailbox Access', '/email/administration/app-mailbox-access/roles'),
-      ]),
-      group('Transport', [
-        page('transport-rules', 'Transport Rules', '/email/transport/list-rules'),
-        page('connectors', 'Connectors', '/email/transport/list-connectors'),
-        page('remote-domains', 'Remote Domains', '/email/transport/list-remote-domains'),
-      ]),
-      group('Spamfilter', [
-        page('spamfilter', 'Spamfilter', '/email/spamfilter/list-spamfilter'),
-        page('spamfilter-templates', 'Spamfilter Templates', '/email/spamfilter/list-templates', true),
-        page('connection-filter', 'Connection Filter', '/email/spamfilter/list-connectionfilter'),
-        page('connection-filter-templates', 'Connection Filter Templates', '/email/spamfilter/list-connectionfilter-templates', true),
-        page('quarantine-policies', 'Quarantine Policies', '/email/spamfilter/list-quarantine-policies'),
-      ]),
-      group('Resource Management', [
-        page('equipment', 'Equipment', '/email/resources/management/equipment'),
-        page('rooms', 'Rooms', '/email/resources/management/list-rooms'),
-        page('room-lists', 'Room Lists', '/email/resources/management/room-lists'),
-      ]),
-      group('Reports', [
-        page('mail-flow-statistics', 'Mail Flow Statistics', '/email/reports/mail-flow-statistics'),
-        page('mailbox-statistics', 'Mailbox Statistics', '/email/reports/mailbox-statistics'),
-        page('mailbox-activity', 'Mailbox Activity', '/email/reports/mailbox-activity'),
-        page('mailbox-cas-settings', 'Mailbox Client Access Settings', '/email/reports/mailbox-cas-settings'),
-        page('mailbox-permissions', 'Mailbox Permissions', '/email/reports/mailbox-permissions'),
-        page('calendar-permissions', 'Calendar Permissions', '/email/reports/calendar-permissions'),
-        page('mailbox-forwarding', 'Mailbox Forwarding', '/email/reports/mailbox-forwarding'),
-        page('antiphishing-filters', 'Anti-Phishing Filters', '/email/reports/antiphishing-filters'),
-        page('malware-filters', 'Malware Filters', '/email/reports/malware-filters'),
-        page('safeattachments-filters', 'Safe Attachments Filters', '/email/reports/safeattachments-filters'),
-        page('shared-mailbox-enabled-account', 'Shared Mailbox with Enabled Account', '/email/reports/SharedMailboxEnabledAccount'),
-        page('activesync-devices', 'ActiveSync Devices', '/email/reports/activesync-devices'),
-        page('global-address-list', 'Global Address List', '/email/reports/global-address-list'),
-      ]),
-    ],
-  },
-  {
-    title: 'Tools',
-    entries: [
-      group('Tenant Tools', [
-        page('graph-explorer', 'Graph Explorer', '/tenant/tools/graph-explorer'),
-        page('tenant-lookup', 'Tenant Lookup', '/tenant/tools/tenantlookup', true),
-        page('app-approval', 'Application Approval', '/tenant/tools/appapproval'),
-        page('individual-domains', 'Individual Domain Check', '/tenant/tools/individual-domains', true),
-        page('ip-database', 'IP Database', '/tenant/tools/geoiplookup', true),
-        page('compare-ca-policies', 'Compare CA Policies', '/tenant/tools/compare-ca-policies', true),
-        page('domain-migration', 'Domain Migration', '/tenant/tools/domain-migration'),
-      ]),
-      group('Email Tools', [
-        page('message-trace', 'Message Trace', '/email/tools/message-trace'),
-        page('message-viewer', 'Message Viewer', '/email/tools/message-viewer'),
-        page('test-message', 'Test Mail Flow Rules', '/email/tools/test-message'),
-        page('mailbox-restores', 'Mailbox Restores', '/email/tools/mailbox-restores'),
-        page('message-encryption', 'Message Encryption', '/email/tools/message-encryption'),
-      ]),
-      group('Intune Tools', [
-        page('compare-policies', 'Compare Policies', '/endpoint/MEM/compare-policies', true),
-        page('policy-conflict-check', 'Policy Conflict Check', '/endpoint/MEM/conflict-check'),
-        page('setting-search', 'Setting Search', '/endpoint/MEM/setting-search'),
-      ]),
-      group('Dark Web Tools', [
-        page('tenant-breach-lookup', 'Tenant Breach Lookup', '/tools/tenantbreachlookup'),
-        page('breach-lookup', 'Breach Lookup', '/tools/breachlookup', true),
-      ]),
-      { kind: 'page', page: page('report-builder', 'Report Builder', '/tools/report-builder/generated', true) },
-      { kind: 'page', page: page('custom-tests', 'Custom Tests', '/tools/custom-tests', true) },
-      { kind: 'page', page: page('template-library', 'Template Library', '/tools/templatelib', true) },
-      { kind: 'page', page: page('catalog', 'Catalog', '/tools/community-repos', true) },
-      { kind: 'page', page: page('template-package-manager', 'Template Package Manager', '/tools/template-packages', true) },
-      { kind: 'page', page: page('scheduler', 'Scheduler', '/cipp/scheduler') },
-    ],
-  },
-  {
-    title: 'CIPP',
-    entries: [
-      { kind: 'page', page: page('application-settings', 'Application Settings', '/cipp/settings', true) },
-      { kind: 'page', page: page('logbook', 'Logbook', '/cipp/logs', true) },
-      { kind: 'page', page: page('setup-wizard', 'Setup Wizard', '/onboardingv2', true) },
-      { kind: 'page', page: page('integrations', 'Integrations', '/cipp/integrations', true) },
-      { kind: 'page', page: page('custom-data', 'Custom Data', '/cipp/custom-data/directory-extensions', true) },
-      group('Advanced', [
-        page('super-admin', 'Super Admin', '/cipp/advanced/super-admin/tenant-mode', true),
-        page('container-management', 'Container Management', '/cipp/advanced/container-management/status', true),
-        page('authentication', 'Authentication', '/cipp/advanced/authentication/cipp-roles', true),
-        page('exchange-cmdlets', 'Exchange Cmdlets', '/cipp/advanced/exchange-cmdlets', true),
-        page('timers', 'Timers', '/cipp/advanced/timers', true),
-        page('table-maintenance', 'Table Maintenance', '/cipp/advanced/table-maintenance', true),
-        page('cippdb-cache', 'CIPPDB Cache', '/cipp/advanced/cippdb-cache', true),
-        page('diagnostics', 'Diagnostics', '/cipp/advanced/diagnostics', true),
-      ]),
-    ],
-  },
-];
-
-const DATA_VIEWS = ['users', 'groups', 'licenses', 'devices', 'mfa', 'domains', 'tenants'];
-
-function findMenuPage(id: string): CippMenuPage | null {
-  for (const section of CIPP_MENU) {
-    for (const entry of section.entries) {
-      if (entry.kind === 'page' && entry.page.id === id) return entry.page;
-      if (entry.kind === 'group') {
-        const hit = entry.pages.find((p) => p.id === id);
-        if (hit) return hit;
+): string {
+  const parts: string[] = [];
+  switch (preset) {
+    case 'all':
+      return 'Import every user, including guests.';
+    case 'all-no-guests':
+      return 'Import every user except guests (userType is not Guest).';
+    case 'enabled':
+      return 'Import users where accountEnabled is true.';
+    case 'licensed':
+      return 'Import users with at least one assigned license.';
+    case 'active-enabled-licensed':
+      return 'Import users where accountEnabled is true and at least one assigned license.';
+    case 'custom': {
+      if (flags.licensedOrPrivileged) {
+        parts.push('licensed or privileged');
       }
+      if (flags.enabledOnly) parts.push('accountEnabled is true');
+      if (flags.licensedOnly) parts.push('at least one assigned license');
+      if (flags.privilegedOnly) parts.push('privileged');
+      if (!flags.includeGuests) parts.push('not a guest');
+      if (parts.length === 0) return 'Custom filter: no restrictions (imports every user).';
+      return `Custom filter: import users where ${parts.join(' and ')}.`;
     }
+    default:
+      return `Import users matching preset: ${preset}.`;
   }
-  return null;
 }
 
-export function CippIntegration() {
+/**
+ * Human-readable CIPP tenant status from ListTenants data
+ * (delegatedPrivilegeStatus / Excluded), stored on the mapping row by sync.
+ * Returns null when the sync has not captured status yet.
+ */
+function cippTenantStatusLabel(mapping: CippTenantMapping): string | null {
+  if (mapping.ignored) return 'Ignored';
+  if (mapping.cippExcluded) return 'Excluded';
+  const status = mapping.cippDelegatedPrivilegeStatus?.trim();
+  if (!status || status === 'No data') return null;
+  switch (status) {
+    case 'GDAP Tenant':
+      return 'Partner Tenant';
+    case 'granularDelegatedAdminPrivileges':
+      return 'Granular GDAP';
+    case 'delegatedAdminPrivileges':
+      return 'GDAP';
+    default:
+      return status;
+  }
+}
+
+export function CippIntegration({ initialView }: { initialView?: string } = {}) {
   const { t } = useTranslation();
   const [connection, setConnection] = useState<CippConnection | null>(null);
   const [mappings, setMappings] = useState<CippTenantMapping[]>([]);
   const [suggestions, setSuggestions] = useState<CippTenantSuggestion[]>([]);
+  const [orgOptions, setOrgOptions] = useState<Array<{ id: string; name: string; slug: string }>>([]);
+  const [busyMapping, setBusyMapping] = useState<string | null>(null);
   const [baseUrl, setBaseUrl] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [tenantId, setTenantId] = useState('');
-  const [apiScope, setApiScope] = useState('');
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState(60);
   const [isActive, setIsActive] = useState(true);
+  const [importContacts, setImportContacts] = useState(false);
   const [userImportFilter, setUserImportFilter] = useState('active-enabled-licensed');
+  const [customFilterFlags, setCustomFilterFlags] = useState({
+    includeGuests: true,
+    enabledOnly: false,
+    licensedOnly: false,
+    privilegedOnly: false,
+    licensedOrPrivileged: false,
+  });
+  const [tenantCounts, setTenantCounts] = useState<
+    Record<string, { totalUsers: number | null; importCount: number | null; deviceCount: number | null }>
+  >({});
+  const [importPreview, setImportPreview] = useState<{
+    cippTenantId: string;
+    tenantLabel: string;
+    users: Array<{
+      id: string | null;
+      displayName: string | null;
+      userPrincipalName: string | null;
+      accountEnabled: boolean;
+      licensed: boolean;
+      privileged: boolean;
+      userType: string | null;
+    }>;
+  } | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [selectedTenantKey, setSelectedTenantState] = useState('AllTenants');
-  const [selectedPage, setSelectedPage] = useState('users');
-  const [openSections, setOpenSections] = useState<string[]>(CIPP_MENU.map((section) => section.title));
-  const [orgData, setOrgData] = useState<CippOrgData | null>(null);
-  const [domains, setDomains] = useState<CippDomain[]>([]);
-  const [controlCommand, setControlCommand] = useState('AddUser');
-  const [controlParams, setControlParams] = useState('');
+
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/cipp/connection');
+      const res = await fetchWithAuth('/api/v1/cipp/connection');
       if (res.ok) {
         const data = (await res.json()) as CippConnection;
         setConnection(data);
@@ -419,21 +170,34 @@ export function CippIntegration() {
           setBaseUrl(data.base_url ?? '');
           setClientId(data.client_id ?? '');
           setTenantId(data.tenant_id ?? '');
-          setApiScope(data.api_scope ?? '');
           setSyncIntervalMinutes(data.sync_interval_minutes ?? 60);
+          setImportContacts(data.import_contacts ?? false);
           setIsActive(data.is_active ?? true);
-          const filter = data.user_import_filter as { preset?: string } | undefined;
+          const filter = data.user_import_filter as
+            | { preset?: string; mode?: string; includeGuests?: boolean; enabledOnly?: boolean; licensedOnly?: boolean; privilegedOnly?: boolean; licensedOrPrivileged?: boolean }
+            | undefined;
           if (filter?.preset) setUserImportFilter(filter.preset);
+          if (filter?.mode === 'custom') {
+            setUserImportFilter('custom');
+            setCustomFilterFlags({
+              includeGuests: filter.includeGuests ?? true,
+              enabledOnly: filter.enabledOnly ?? false,
+              licensedOnly: filter.licensedOnly ?? false,
+              privilegedOnly: filter.privilegedOnly ?? false,
+              licensedOrPrivileged: filter.licensedOrPrivileged ?? false,
+            });
+          }
         }
-        const mappingsRes = await fetch('/api/v1/cipp/tenants');
+        const mappingsRes = await fetchWithAuth('/api/v1/cipp/tenants');
         if (mappingsRes.ok) {
           const payload = await mappingsRes.json();
           setMappings(payload.mappings ?? []);
         }
-        const suggestionsRes = await fetch('/api/v1/cipp/tenants/mappings/suggestions', { method: 'POST' });
+        const suggestionsRes = await fetchWithAuth('/api/v1/cipp/tenants/mappings/suggestions', { method: 'POST' });
         if (suggestionsRes.ok) {
           const payload = await suggestionsRes.json();
           setSuggestions(payload.suggestions ?? []);
+          setOrgOptions(payload.orgs ?? []);
         }
       }
     } catch {
@@ -445,11 +209,79 @@ export function CippIntegration() {
     void load();
   }, [load]);
 
+  // Keep the table's counts in step with the filter as it changes, without
+  // needing a save: preview the current selection (preset or custom flags)
+  // against every tenant, then re-fetch on load (saved filter).
+  const fetchCounts = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams();
+      if (userImportFilter === 'custom') {
+        qs.set('mode', 'custom');
+        qs.set('includeGuests', String(customFilterFlags.includeGuests));
+        qs.set('enabledOnly', String(customFilterFlags.enabledOnly));
+        qs.set('licensedOnly', String(customFilterFlags.licensedOnly));
+        qs.set('privilegedOnly', String(customFilterFlags.privilegedOnly));
+        qs.set('licensedOrPrivileged', String(customFilterFlags.licensedOrPrivileged));
+      } else {
+        qs.set('preset', userImportFilter);
+      }
+      const res = await fetchWithAuth(`/api/v1/cipp/tenants/counts?${qs.toString()}`);
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          counts?: Array<{ cippTenantId: string; totalUsers: number | null; importCount: number | null; deviceCount: number | null }>;
+        };
+        const next: Record<string, { totalUsers: number | null; importCount: number | null; deviceCount: number | null }> = {};
+        for (const c of payload.counts ?? []) {
+          next[c.cippTenantId] = { totalUsers: c.totalUsers, importCount: c.importCount, deviceCount: c.deviceCount };
+        }
+        setTenantCounts(next);
+      }
+    } catch {
+      // counts are best-effort; the table still renders
+    }
+  }, [userImportFilter, customFilterFlags]);
+
+  useEffect(() => {
+    void fetchCounts();
+  }, [fetchCounts]);
+
+  const openImportPreview = async (mapping: CippTenantMapping) => {
+    try {
+      const res = await fetchWithAuth(`/api/v1/cipp/tenants/${encodeURIComponent(mapping.cippTenantId)}/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userImportFilter: userImportFilter === 'custom' ? { mode: 'custom', ...customFilterFlags } : { preset: userImportFilter },
+        }),
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          users?: Array<{
+            id: string | null;
+            displayName: string | null;
+            userPrincipalName: string | null;
+            accountEnabled: boolean;
+            licensed: boolean;
+            privileged: boolean;
+            userType: string | null;
+          }>;
+        };
+        setImportPreview({
+          cippTenantId: mapping.cippTenantId,
+          tenantLabel: mapping.cippTenantName ?? mapping.cippTenantDomain ?? mapping.cippTenantId,
+          users: payload.users ?? [],
+        });
+      }
+    } catch {
+      // surfaced via the Import column staying a count
+    }
+  };
+
   const save = async () => {
     setBusy(true);
     setStatus('');
     try {
-      const res = await fetch('/api/v1/cipp/connection', {
+      const res = await fetchWithAuth('/api/v1/cipp/connection', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -457,10 +289,13 @@ export function CippIntegration() {
           clientId,
           clientSecret,
           tenantId,
-          apiScope,
           syncIntervalMinutes,
+          importContacts,
           isActive,
-          userImportFilter: { preset: userImportFilter },
+          userImportFilter:
+            userImportFilter === 'custom'
+              ? { mode: 'custom', ...customFilterFlags }
+              : { preset: userImportFilter },
         }),
       });
       setStatus(res.ok ? 'Connection saved.' : 'Save failed.');
@@ -477,7 +312,7 @@ export function CippIntegration() {
     setBusy(true);
     setStatus('');
     try {
-      const res = await fetch('/api/v1/cipp/connection/test', { method: 'POST' });
+      const res = await fetchWithAuth('/api/v1/cipp/connection/test', { method: 'POST' });
       const data = await res.json();
       setStatus(res.ok ? `Connected: ${data.tenants ?? '?'} tenants.` : `Test failed: ${data.error ?? 'unknown'}`);
     } finally {
@@ -489,7 +324,7 @@ export function CippIntegration() {
     setBusy(true);
     setStatus('');
     try {
-      const res = await fetch('/api/v1/cipp/sync', { method: 'POST' });
+      const res = await fetchWithAuth('/api/v1/cipp/sync', { method: 'POST' });
       const data = await res.json();
       setStatus(
         res.ok
@@ -503,131 +338,41 @@ export function CippIntegration() {
   };
 
   const mapTenant = async (mapping: CippTenantMapping, orgId: string | null, ignored = false) => {
-    await fetch('/api/v1/cipp/tenants/mappings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cippTenantId: mapping.cippTenantId, orgId, ignored }),
-    });
-    await load();
+    setBusyMapping(mapping.cippTenantId);
+    try {
+      await fetchWithAuth('/api/v1/cipp/tenants/mappings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cippTenantId: mapping.cippTenantId, orgId, ignored }),
+      });
+      await load();
+    } finally {
+      setBusyMapping(null);
+    }
   };
+
+  const suggestionFor = (mapping: CippTenantMapping) =>
+    suggestions.find((x) => x.cippTenantId === mapping.cippTenantId) ?? null;
 
 
   const mappedOptions = mappings.filter((m) => m.orgId);
-  const selectedMapping = selectedTenantKey === 'AllTenants' ? null : (mappings.find((m) => m.orgId === selectedTenantKey) ?? null);
-  const selectedPageInfo = findMenuPage(selectedPage);
-
-  const toggleSection = (title: string) => {
-    setOpenSections((prev) => (prev.includes(title) ? prev.filter((item) => item !== title) : [...prev, title]));
-  };
-
-  useEffect(() => {
-    if (!connection?.connected || !DATA_VIEWS.includes(selectedPage)) return;
-    let cancelled = false;
-    const load = async () => {
-      if (selectedPage === 'domains' && selectedTenantKey !== 'AllTenants') {
-        const res = await fetch(`/api/v1/cipp/orgs/${selectedTenantKey}/domains`);
-        if (res.ok && !cancelled) setDomains(((await res.json()) as { domains?: CippDomain[] }).domains ?? []);
-        return;
-      }
-      if (selectedTenantKey === 'AllTenants') {
-        const results = await Promise.all(
-          mappedOptions.map(async (m) => {
-            const res = await fetch(`/api/v1/cipp/orgs/${m.orgId}/data`);
-            return res.ok ? ((await res.json()) as CippOrgData) : null;
-          }),
-        );
-        if (cancelled) return;
-        const combined: CippOrgData = { groups: [], licenses: [], devices: [], mfa: [], users: [] };
-        for (const result of results) {
-          if (!result) continue;
-          for (const key of ['groups', 'licenses', 'devices', 'mfa', 'users'] as const) {
-            combined[key] = [...(combined[key] ?? []), ...((result[key] as unknown[]) ?? [])];
-          }
-        }
-        setOrgData(combined);
-        return;
-      }
-      const res = await fetch(`/api/v1/cipp/orgs/${selectedTenantKey}/data`);
-      if (res.ok && !cancelled) setOrgData(await res.json());
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection?.connected, selectedPage, selectedTenantKey, mappings]);
-
-  const executeControl = async () => {
-    if (!selectedMapping) {
-      setStatus('Select a mapped client first. CIPP write actions need one tenant.');
-      return;
-    }
-    setBusy(true);
-    setStatus('');
-    try {
-      let params: Record<string, unknown> = {};
-      if (controlParams.trim()) {
-        try {
-          params = JSON.parse(controlParams) as Record<string, unknown>;
-        } catch {
-          setStatus('Params must be JSON.');
-          return;
-        }
-      }
-      const res = await fetch('/api/v1/cipp/controls/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: controlCommand, orgId: selectedTenantKey, params }),
-      });
-      const data = await res.json();
-      setStatus(
-        res.ok
-          ? `CIPP ${controlCommand} ran for ${selectedMapping.cippTenantName ?? selectedMapping.cippTenantDomain ?? selectedMapping.cippTenantId}.`
-          : `CIPP ${controlCommand} failed: ${data.error ?? 'unknown'}`,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const renderValue = (row: Record<string, unknown>, key: string) => {
-    const value = row[key];
-    if (value === undefined || value === null || value === '') return '—';
-    if (typeof value === 'object') return Array.isArray(value) ? `${value.length} item(s)` : JSON.stringify(value).slice(0, 80);
-    return String(value);
-  };
-
-  const renderTable = (rows: Array<Record<string, unknown>> | undefined, columns: { key: string; label: string }[]) => {
-    if (!rows || rows.length === 0) return <p className="text-sm text-white/60">No synced rows yet. Run a sync for the selected client.</p>;
-    return (
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-white/10 text-white/60">
-              {columns.map((col) => (
-                <th key={col.key} className="px-3 py-2 font-medium">{col.label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, 50).map((row, index) => (
-              <tr key={String(row.id ?? row.group_id ?? row.sku_id ?? row.device_id ?? row.upn ?? index)} className="border-b border-white/5">
-                {columns.map((col) => (
-                  <td key={col.key} className="px-3 py-2">{renderValue(row, col.key)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length > 50 && <p className="mt-2 text-xs text-white/50">Showing first 50 of {rows.length} rows.</p>}
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="mb-2 text-sm font-semibold">CIPP</h3>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">CIPP</h3>
+          {connection?.connected && (
+            <span
+              className={
+                connection.is_active
+                  ? 'rounded-full border border-green-500/30 bg-green-500/10 px-2.5 py-0.5 text-xs font-medium text-green-600'
+                  : 'rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-white/60'
+              }
+            >
+              {connection.is_active ? 'Active' : 'Inactive'}
+            </span>
+          )}
+        </div>
         <p className="mb-4 text-sm text-white/70">
           One CIPP-API connection for this partner. Map each Breeze client to a CIPP tenant below, then sync to
           import that tenant&apos;s users into the mapped client.
@@ -639,12 +384,15 @@ export function CippIntegration() {
               type="url"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://m365manager.dove.services"
+              placeholder="https://your-cipp-instance.example.com"
               className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2"
             />
           </label>
           <label className="text-sm">
             CIPP-API app client ID
+            {connection?.hasClientId && (
+              <CheckCircle2 className="ml-1 inline h-4 w-4 text-green-600" aria-label="Client ID configured" />
+            )}
             <input
               type="text"
               value={clientId}
@@ -654,6 +402,9 @@ export function CippIntegration() {
           </label>
           <label className="text-sm">
             CIPP-API app client secret
+            {connection?.hasClientSecret && (
+              <CheckCircle2 className="ml-1 inline h-4 w-4 text-green-600" aria-label="Client secret configured" />
+            )}
             <input
               type="password"
               value={clientSecret}
@@ -668,16 +419,6 @@ export function CippIntegration() {
               type="text"
               value={tenantId}
               onChange={(e) => setTenantId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2"
-            />
-          </label>
-          <label className="text-sm">
-            API scope
-            <input
-              type="text"
-              value={apiScope}
-              onChange={(e) => setApiScope(e.target.value)}
-              placeholder="https://cipp-api/..."
               className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2"
             />
           </label>
@@ -701,8 +442,17 @@ export function CippIntegration() {
             />
             Enabled (only enabled connections run the hourly sync)
           </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={importContacts}
+              onChange={(e) => setImportContacts(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Import contacts from CIPP (hourly sync adds matched M365 users as contacts in the mapped client)
+          </label>
           <label className="text-sm sm:col-span-2">
-            User import filter
+            Contact Import Filter
             <select
               value={userImportFilter}
               onChange={(e) => setUserImportFilter(e.target.value)}
@@ -713,9 +463,40 @@ export function CippIntegration() {
                   {preset.label}
                 </option>
               ))}
-              <option value="custom">Custom (licensed or privileged)</option>
+              <option value="custom">Custom</option>
             </select>
           </label>
+          <div className="sm:col-span-2">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-white/50">Contact Import Filter — query</p>
+            <pre className="whitespace-pre-wrap rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-white/80">
+              {describeUserImportFilter(userImportFilter, customFilterFlags)}
+            </pre>
+            {userImportFilter === 'custom' && (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ['includeGuests', 'Include guests'],
+                    ['enabledOnly', 'Enabled only'],
+                    ['licensedOnly', 'Licensed only'],
+                    ['privilegedOnly', 'Privileged only'],
+                    ['licensedOrPrivileged', 'Licensed or privileged'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={customFilterFlags[key]}
+                      onChange={(e) =>
+                        setCustomFilterFlags((prev) => ({ ...prev, [key]: e.target.checked }))
+                      }
+                      className="h-4 w-4"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium disabled:opacity-50">
@@ -737,236 +518,154 @@ export function CippIntegration() {
       </div>
 
       <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="mb-2 text-sm font-semibold">Client mapper — Breeze clients to CIPP tenants</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Client mapper — Breeze clients to CIPP tenants</h3>
+          {mappings.length > 0 && (
+            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-white/60">
+              {mappings.filter((m) => !m.orgId && !m.ignored).length} unmapped · {suggestions.length} suggested
+            </span>
+          )}
+        </div>
         <p className="mb-4 text-sm text-white/70">
-          Unmapped tenants are listed. Use a suggestion, or pin a client directly. Unmapped tenants are skipped
-          during user sync.
+          Map each CIPP tenant to a Breeze organization. Unmapped tenants are skipped during contact sync.
         </p>
-        {suggestions.length > 0 && (
-          <div className="mb-4 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-white/60">Suggested mappings</p>
-            {suggestions.map((s) => (
-              <div key={`${s.cippTenantId}-${s.orgId}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm">
-                <span>
-                  {s.cippTenantName ?? s.cippTenantDomain ?? s.cippTenantId} → {s.orgName}
-                  <span className="text-white/50"> ({s.reason})</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void mapTenant({ id: '', cippTenantId: s.cippTenantId, cippTenantDomain: s.cippTenantDomain, cippTenantName: s.cippTenantName, orgId: null, ignored: false }, s.orgId)}
-                  className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium"
-                >
-                  Apply
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
         {mappings.length === 0 ? (
           <p className="text-sm text-white/60">No tenants yet. Save a connection, then run a sync to discover tenants.</p>
         ) : (
-          <ul className="space-y-2">
-            {mappings.map((mapping) => (
-              <li key={mapping.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm">
-                <span>
-                  {mapping.cippTenantName ?? mapping.cippTenantDomain ?? mapping.cippTenantId}
-                  {mapping.orgId ? ' (mapped)' : ' (unmapped)'}
-                </span>
-                <span className="flex gap-2">
-                  {mapping.orgId && (
-                    <button type="button" onClick={() => void mapTenant(mapping, null)} className="rounded-md border border-white/20 px-3 py-1 text-xs">
-                      Unmap
-                    </button>
-                  )}
-                  <button type="button" onClick={() => void mapTenant(mapping, null, true)} className="rounded-md border border-white/20 px-3 py-1 text-xs">
-                    {mapping.ignored ? 'Un-ignore' : 'Ignore'}
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <table className="min-w-full divide-y text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="px-3 py-2 font-medium">CIPP tenant</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 font-medium">Contacts</th>
+                <th className="px-3 py-2 font-medium">Contacts to import</th>
+                <th className="px-3 py-2 font-medium">Devices</th>
+                <th className="px-3 py-2 font-medium">Breeze organization</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {[...mappings].sort((a, b) => Number(a.ignored ?? false) - Number(b.ignored ?? false)).map((mapping) => {
+                const suggestion = mapping.orgId || mapping.ignored ? null : suggestionFor(mapping);
+                return (
+                  <tr key={mapping.id} className={mapping.ignored ? "opacity-50" : ""}>
+                    <td className="px-3 py-2">
+                      <div className="font-medium">{mapping.cippTenantName ?? mapping.cippTenantDomain ?? mapping.cippTenantId}</div>
+                      {mapping.cippTenantDomain && <div className="text-xs text-white/50">{mapping.cippTenantDomain}</div>}
+                    </td>
+                    <td className="px-3 py-2 text-white/60">
+                      {cippTenantStatusLabel(mapping) ??
+                        (mapping.ignored ? 'Ignored' : mapping.orgId ? 'Mapped' : 'Unmapped')}
+                    </td>
+                    <td className="px-3 py-2 text-white/80">
+                      {tenantCounts[mapping.cippTenantId]?.totalUsers ?? '—'}
+                    </td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => void openImportPreview(mapping)}
+                        title="See the M365 users this filter will import as contacts"
+                        className="rounded-md border border-white/10 px-2.5 py-1 text-sm font-medium text-blue-400 hover:bg-white/5"
+                      >
+                        {tenantCounts[mapping.cippTenantId]?.importCount ?? '—'}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2 text-white/80">
+                      {tenantCounts[mapping.cippTenantId]?.deviceCount ?? '—'}
+                    </td>
+                    <td className="px-3 py-2">
+                      {suggestion && (
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm">
+                          <span>
+                            Suggested: {suggestion.orgName}
+                            <span className="text-white/50"> ({suggestion.reason})</span>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busyMapping === mapping.cippTenantId}
+                            onClick={() => void mapTenant(mapping, suggestion.orgId)}
+                            className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium disabled:opacity-50"
+                          >
+                            Accept
+                          </button>
+                        </div>
+                      )}
+                      <select
+                        value={mapping.ignored ? 'ignored' : mapping.orgId ?? ''}
+                        disabled={busyMapping === mapping.cippTenantId}
+                        onChange={(e) => {
+                          if (e.target.value === 'ignored') {
+                            void mapTenant(mapping, null, true);
+                          } else {
+                            void mapTenant(mapping, e.target.value || null, false);
+                          }
+                        }}
+                        aria-label={`Map ${mapping.cippTenantName ?? mapping.cippTenantDomain ?? mapping.cippTenantId} to a Breeze organization`}
+                        className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+                      >
+                        <option value="">Unmapped</option>
+                        <option value="ignored">Ignored</option>
+                        {orgOptions
+                          .filter((org) => org.id === mapping.orgId || !mappings.some((m) => m.cippTenantId !== mapping.cippTenantId && m.orgId === org.id))
+                          .map((org) => (
+                          <option key={org.id} value={org.id}>
+                            {org.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="mb-2 text-sm font-semibold">CIPP workspace — menu mirrored from CIPP</h3>
-        <p className="mb-4 text-sm text-white/70">
-          Select <strong>All Tenants</strong> for the partner-wide view, or pick a mapped client to work in one tenant.
-          Pages marked global in CIPP stay partner-wide; write actions such as Add User need a single client selected.
-        </p>
-        <div className="mb-4 max-w-md">
-          <label className="text-sm">
-            Client / tenant
-            <select
-              value={selectedTenantKey}
-              onChange={(e) => setSelectedState(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2"
-            >
-              <option value="AllTenants">All Tenants</option>
-              {mappedOptions.map((m) => (
-                <option key={m.id} value={m.orgId}>
-                  {m.cippTenantName ?? m.cippTenantDomain ?? m.cippTenantId}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-          <div className="space-y-3">
-            {CIPP_MENU.map((section) => (
-              <div key={section.title} className="rounded-lg border border-white/10 bg-black/20">
-                <button
-                  type="button"
-                  onClick={() => toggleSection(section.title)}
-                  className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-semibold"
-                >
-                  <span>{section.title}</span>
-                  <span className="text-white/50">{openSections.includes(section.title) ? '−' : '+'}</span>
-                </button>
-                {openSections.includes(section.title) && (
-                  <div className="space-y-3 px-3 pb-3">
-                    {section.entries.map((entry) =>
-                      entry.kind === 'page' ? (
-                        <button
-                          key={entry.page.id}
-                          type="button"
-                          onClick={() => setSelectedPage(entry.page.id)}
-                          className={`block w-full rounded-md px-3 py-1.5 text-left text-sm ${selectedPage === entry.page.id ? 'bg-blue-600 text-white' : 'text-white/80 hover:bg-white/10'}`}
-                        >
-                          {entry.page.label}
-                          {entry.page.global && <span className="ml-2 text-xs text-white/50">global</span>}
-                        </button>
-                      ) : (
-                        <div key={entry.title}>
-                          <p className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-white/50">{entry.title}</p>
-                          <div className="space-y-1 pl-3">
-                            {entry.pages.map((p) => (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => setSelectedPage(p.id)}
-                                className={`block w-full rounded-md px-3 py-1.5 text-left text-sm ${selectedPage === p.id ? 'bg-blue-600 text-white' : 'text-white/80 hover:bg-white/10'}`}
-                              >
-                                {p.label}
-                                {p.global && <span className="ml-2 text-xs text-white/50">global</span>}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="rounded-lg border border-white/10 bg-black/20 p-4">
-            <h4 className="mb-3 text-sm font-semibold">
-              {selectedPageInfo?.label ?? 'CIPP'} {selectedMapping ? `— ${selectedMapping.cippTenantName ?? selectedMapping.cippTenantDomain ?? selectedMapping.cippTenantId}` : '— All Tenants'}
-            </h4>
-            {selectedPage === 'dashboard' && (
-              <p className="text-sm text-white/70">
-                Synced snapshot counts for {selectedTenantKey === 'AllTenants' ? 'all mapped clients' : 'the selected client'}:
-                {' '}{orgData?.users?.length ?? 0} users, {orgData?.groups?.length ?? 0} groups, {orgData?.licenses?.length ?? 0} license rows, {orgData?.devices?.length ?? 0} devices, {orgData?.mfa?.length ?? 0} MFA rows.
-              </p>
-            )}
-            {selectedPage === 'users' && renderTable(orgData?.users, [
-              { key: 'name', label: 'Name' },
-              { key: 'email', label: 'Email' },
-              { key: 'department', label: 'Department' },
-              { key: 'title', label: 'Title' },
-              { key: 'office_location', label: 'Office' },
-              { key: 'active', label: 'Enabled' },
-              { key: 'licensed', label: 'Licensed' },
-              { key: 'privileged', label: 'Privileged' },
-            ])}
-            {selectedPage === 'groups' && renderTable(orgData?.groups, [
-              { key: 'display_name', label: 'Group' },
-              { key: 'group_types', label: 'Types' },
-              { key: 'visibility', label: 'Visibility' },
-              { key: 'membership_rule', label: 'Membership rule' },
-            ])}
-            {selectedPage === 'licenses' && renderTable(orgData?.licenses, [
-              { key: 'sku_id', label: 'SKU ID' },
-              { key: 'sku_part_number', label: 'SKU part number' },
-              { key: 'consumed', label: 'Consumed' },
-              { key: 'available', label: 'Available' },
-            ])}
-            {selectedPage === 'devices' && renderTable(orgData?.devices, [
-              { key: 'display_name', label: 'Device' },
-              { key: 'compliance_state', label: 'Compliance' },
-              { key: 'operating_system', label: 'OS' },
-              { key: 'model', label: 'Model' },
-              { key: 'manufacturer', label: 'Manufacturer' },
-            ])}
-            {selectedPage === 'mfa' && renderTable(orgData?.mfa, [
-              { key: 'display_name', label: 'User' },
-              { key: 'upn', label: 'UPN' },
-              { key: 'mfa_enabled', label: 'MFA enabled' },
-              { key: 'is_admin', label: 'Admin' },
-            ])}
-            {selectedPage === 'domains' && (
-              selectedTenantKey === 'AllTenants' ? (
-                <p className="text-sm text-white/70">Select one mapped client to list its domains.</p>
-              ) : renderTable(domains, [
-                { key: 'Domain', label: 'Domain' },
-                { key: 'IsVerified', label: 'Verified' },
-                { key: 'IsDefault', label: 'Default' },
-                { key: 'IsInitial', label: 'Initial' },
-                { key: 'IsSupported', label: 'Supported' },
-              ])
-            )}
-            {selectedPage === 'tenants' && (
-              <ul className="space-y-2 text-sm">
-                {mappedOptions.map((m) => (
-                  <li key={m.id} className="rounded-lg border border-white/10 px-3 py-2">
-                    {m.cippTenantName ?? m.cippTenantDomain ?? m.cippTenantId} — {m.orgId ? 'mapped' : 'unmapped'}
+            <p className="sr-only">{t('integrationsPage.cipp')}</p>
+      {importPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setImportPreview(null)}>
+          <div
+            className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl border border-white/10 bg-neutral-900 p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                Users to import — {importPreview.tenantLabel} ({importPreview.users.length})
+              </h3>
+              <button type="button" onClick={() => setImportPreview(null)} className="rounded-md border border-white/10 px-2 py-1 text-sm">
+                Close
+              </button>
+            </div>
+            {importPreview.users.length === 0 ? (
+              <p className="text-sm text-white/60">No users match this filter.</p>
+            ) : (
+              <ul className="divide-y divide-white/5 text-sm">
+                {importPreview.users.map((u, i) => (
+                  <li key={u.id ?? `${u.userPrincipalName}-${i}`} className="flex flex-wrap items-center justify-between gap-2 px-1 py-2">
+                    <span>
+                      {u.displayName ?? u.userPrincipalName ?? 'Unknown user'}
+                      {u.userPrincipalName && <span className="text-white/50"> ({u.userPrincipalName})</span>}
+                    </span>
+                    <span className="flex gap-1">
+                      {u.accountEnabled && (
+                        <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-xs text-green-600">Enabled</span>
+                      )}
+                      {u.licensed && (
+                        <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-xs text-green-600">Licensed</span>
+                      )}
+                      {u.privileged && (
+                        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-500">Privileged</span>
+                      )}
+                      {u.userType === 'Guest' && (
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-white/60">Guest</span>
+                      )}
+                    </span>
                   </li>
                 ))}
-                {mappedOptions.length === 0 && <li className="text-white/60">No mapped clients yet.</li>}
               </ul>
             )}
-            {!['dashboard', 'users', 'groups', 'licenses', 'devices', 'mfa', 'domains', 'tenants'].includes(selectedPage) && (
-              <p className="text-sm text-white/70">
-                This page is mirrored from the CIPP menu. It is wired to the CIPP-API command runner below; deeper page-specific panels are added as we move through the common areas.
-              </p>
-            )}
-            <div className="mt-6 border-t border-white/10 pt-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/60">CIPP command runner</p>
-              <div className="grid gap-3 sm:grid-cols-[220px_1fr_auto]">
-                <label className="text-sm">
-                  Command
-                  <select value={controlCommand} onChange={(e) => setControlCommand(e.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
-                    <option>AddUser</option>
-                    <option>EditUser</option>
-                    <option>ListUsers</option>
-                    <option>ListGroups</option>
-                    <option>AddGroup</option>
-                    <option>ListLicenses</option>
-                    <option>ListDevices</option>
-                    <option>ListDomains</option>
-                    <option>ListMFAUsers</option>
-                  </select>
-                </label>
-                <label className="text-sm">
-                  Params (JSON)
-                  <textarea
-                    value={controlParams}
-                    onChange={(e) => setControlParams(e.target.value)}
-                    placeholder='{"tenantFilter": "contoso.onmicrosoft.com"}'
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm"
-                    rows={3}
-                  />
-                </label>
-                <button type="button" disabled={busy || !selectedMapping} onClick={() => void executeControl()} className="self-end rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium disabled:opacity-50">
-                  Run command
-                </button>
-              </div>
-              {selectedPageInfo?.path && <p className="mt-2 text-xs text-white/50">CIPP path: {selectedPageInfo.path}</p>}
-            </div>
           </div>
         </div>
-      </div>
-      <p className="sr-only">{t('integrationsPage.cipp')}</p>
+      )}
     </div>
   );
 }

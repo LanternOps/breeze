@@ -28,7 +28,11 @@ export async function loadMappableOrgs(partnerId: string) {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
       db.execute(sql`SELECT id, name, slug FROM organizations
-        WHERE partner_id = ${partnerId} AND type = 'customer' AND status = 'active' AND deleted_at IS NULL`),
+        WHERE partner_id = ${partnerId}
+          AND deleted_at IS NULL AND archived_at IS NULL
+          AND status NOT IN ('archived', 'purging', 'merging')
+          AND type NOT IN ('quick_support', 'unassigned_pool')
+        ORDER BY LOWER(name)`),
     ),
   );
   return rows as unknown as Array<{ id: string; name: string; slug: string }>;
@@ -39,6 +43,7 @@ export async function buildCippTenantSuggestions(
   partnerId: string,
 ): Promise<{ suggestions: CippTenantSuggestion[]; tenants: Array<Record<string, unknown>>; orgs: Array<{ id: string; name: string; slug: string }> }> {
   const mappings = await listCippTenantMappings(integrationId, partnerId);
+  const mappedOrgIds = new Set(mappings.filter((m) => m.orgId).map((m) => m.orgId as string));
   const orgs = await loadMappableOrgs(partnerId);
   const suggestions: CippTenantSuggestion[] = [];
   for (const mapping of mappings) {
@@ -47,6 +52,7 @@ export async function buildCippTenantSuggestions(
     const name = mapping.cippTenantName ?? null;
     const root = domainRoot(domain);
     for (const org of orgs) {
+      if (mappedOrgIds.has(org.id)) continue;
       let score = 0;
       let reason = '';
       const orgName = normalize(org.name);

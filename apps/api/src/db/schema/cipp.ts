@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  uniqueIndex,
   integer,
   jsonb,
   pgTable,
@@ -27,6 +28,9 @@ export const cippIntegrations = pgTable(
     tenantId: varchar('tenant_id', { length: 255 }),
     apiScope: varchar('api_scope', { length: 500 }),
     syncIntervalMinutes: integer('sync_interval_minutes').notNull().default(60),
+    importContacts: boolean('import_contacts').notNull().default(false),
+    importContacts: boolean('import_contacts').notNull().default(false),
+    importContacts: boolean('import_contacts').notNull().default(false),
     // User-import filter: preset name ('all-users-guests', 'all-users-no-guests',
     // 'active-enabled-licensed', 'enabled', 'licensed') or
     // { mode: 'custom', includeGuests, enabledOnly, licensedOnly, privilegedOnly, licensedOrPrivileged }
@@ -40,7 +44,7 @@ export const cippIntegrations = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_cipp_integrations_partner_id').on(t.partnerId)],
+  (t) => [uniqueIndex('idx_cipp_integrations_partner_id').on(t.partnerId)],
 );
 
 export const cippTenantMappings = pgTable(
@@ -52,6 +56,8 @@ export const cippTenantMappings = pgTable(
     cippTenantId: varchar('cipp_tenant_id', { length: 255 }).notNull(),
     cippTenantDomain: varchar('cipp_tenant_domain', { length: 255 }),
     cippTenantName: varchar('cipp_tenant_name', { length: 255 }),
+    cippDelegatedPrivilegeStatus: text('cipp_delegated_privilege_status'),
+    cippExcluded: boolean('cipp_excluded').notNull().default(false),
     orgId: uuid('org_id').references(() => organizations.id),
     ignored: boolean('ignored').notNull().default(false),
     source: varchar('source', { length: 50 }).notNull().default('manual'),

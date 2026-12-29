@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { asc, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   cippIntegrations,
@@ -15,7 +15,7 @@ import {
   toIso,
   type CippConnection,
 } from './cippClient';
-import { ensureCippCustomFields, setCippCustomFieldValue } from './cippCustomFields';
+import { ensureCippCustomFields, setCippCustomFieldValue, ensureCippOrgCustomFields, setCippOrgCustomFieldValue } from './cippCustomFields';
 
 export type CippSyncResult = {
   ok: boolean;
@@ -31,7 +31,7 @@ export type CippSyncResult = {
 async function loadIntegration(integrationId: string) {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
-      db.execute(sql`SELECT id, partner_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, user_import_filter, is_active
+      db.execute(sql`SELECT id, partner_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, user_import_filter, is_active, import_contacts
         FROM cipp_integrations WHERE id = ${integrationId}`),
     ),
   );
@@ -89,6 +89,9 @@ async function importUsersForTenant(
       privileged,
     };
     const hireDate = toIso(u.employeeHireDate ?? u.employeeHireDateTime);
+    // CIPP ListUsers returns `photo` as a URL or base64 bytes; only a URL
+    // fits the object-storage `photo_url` column (never inline bytes).
+    const photoUrl = typeof u.photo === 'string' && /^https?:\/\//.test(u.photo) ? u.photo : null;
     const linkRows = rowsOf(
       await db.execute(sql`SELECT contact_id FROM contact_external_links WHERE org_id = ${orgId} AND system = 'cipp' AND external_id = ${upn || String(u.id ?? '')}`),
     );
@@ -98,13 +101,13 @@ async function importUsersForTenant(
       await db.execute(sql`UPDATE contacts SET name = ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, email = ${email}, department = ${values.department}, company = ${values.company},
             office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, title = ${values.title},
             employee_type = ${values.employee_type}, employee_id = ${values.employee_id}, hire_date = ${hireDate}, active = ${values.active}, licensed = ${values.licensed},
-            privileged = ${values.privileged}, updated_at = now() WHERE id = ${contactId}`);
+            privileged = ${values.privileged}, updated_at = now()${photoUrl ? `, photo_url = ${photoUrl}` : ''} WHERE id = ${contactId}`);
     } else {
       const inserted = rowsOf(
         await db.execute(sql`INSERT INTO contacts (org_id, name, email, department, company, office_location,
-              preferred_language, about, title, employee_type, employee_id, hire_date, active, licensed, privileged)
+              preferred_language, about, title, employee_type, employee_id, hire_date, active, licensed, privileged, photo_url)
             VALUES (${orgId}, ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, ${email}, ${values.department}, ${values.company},
-              ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.title}, ${values.employee_type}, ${values.employee_id}, ${hireDate}, ${values.active}, ${values.licensed}, ${values.privileged})
+              ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.title}, ${values.employee_type}, ${values.employee_id}, ${hireDate}, ${values.active}, ${values.licensed}, ${values.privileged}, ${photoUrl})
             RETURNING id`),
       );
       contactId = (inserted[0]?.id as string) ?? null;
@@ -125,14 +128,123 @@ async function importUsersForTenant(
   return { usersSeen, usersImported };
 }
 
-export async function syncCippIntegration(integrationId: string): Promise<CippSyncResult> {
+/**
+ * Count a CIPP tenant's users/devices without writing anything.
+ * totalUsers = every ListUsers row; importCount = rows the given filter
+ * would import (same predicate the sync uses); deviceCount = ListDevices rows.
+ * Used by the Company Mapping table (Users / Import / Devices columns).
+ */
+export async function computeTenantCounts(
+  conn: CippConnection,
+  token: string,
+  q: string,
+  filter: unknown,
+): Promise<{ totalUsers: number; importCount: number; deviceCount: number }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const [users, mfaRows, devices] = await Promise.all([
+      fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token, controller.signal) as Promise<Array<Record<string, unknown>>>,
+      fetchCippList(conn, `/api/ListMFAUsers?${q}`, token, controller.signal),
+      fetchCippList(conn, `/api/ListDevices?${q}`, token, controller.signal),
+    ]);
+    return countsFromRows(users, mfaRows, devices, filter);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/**
+ * Shared count computation: totalUsers = every ListUsers row; importCount =
+ * rows the filter imports (same predicate the sync uses); deviceCount =
+ * ListDevices rows.
+ */
+function countsFromRows(
+  users: Array<Record<string, unknown>>,
+  mfaRows: Array<Record<string, unknown>>,
+  devices: Array<Record<string, unknown>>,
+  filter: unknown,
+): { totalUsers: number; importCount: number; deviceCount: number } {
+  const adminUpns = new Set(
+    mfaRows.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
+  );
+  let importCount = 0;
+  for (const u of users) {
+    const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
+    const privileged = adminUpns.has(String(u.userPrincipalName ?? '').toLowerCase());
+    if (matchesUserImportFilter(filter, u, privileged, licensed)) importCount += 1;
+  }
+  return { totalUsers: users.length, importCount, deviceCount: devices.length };
+}
+
+/**
+ * The users the given filter would import for a CIPP tenant, for the
+ * Import-count popup. Read-only: nothing is written.
+ */
+export async function fetchFilteredUsers(
+  conn: CippConnection,
+  token: string,
+  q: string,
+  filter: unknown,
+): Promise<
+  Array<{
+    id: string | null;
+    displayName: string | null;
+    userPrincipalName: string | null;
+    accountEnabled: boolean;
+    licensed: boolean;
+    privileged: boolean;
+    userType: string | null;
+  }>
+> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  let users: Array<Record<string, unknown>>;
+  let mfaRows: Array<Record<string, unknown>>;
+  try {
+    [users, mfaRows] = await Promise.all([
+      fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token, controller.signal) as Promise<Array<Record<string, unknown>>>,
+      fetchCippList(conn, `/api/ListMFAUsers?${q}`, token, controller.signal),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  const adminUpns = new Set(
+    mfaRows.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
+  );
+  const out: Array<{
+    id: string | null;
+    displayName: string | null;
+    userPrincipalName: string | null;
+    accountEnabled: boolean;
+    licensed: boolean;
+    privileged: boolean;
+    userType: string | null;
+  }> = [];
+  for (const u of users) {
+    const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
+    const privileged = adminUpns.has(String(u.userPrincipalName ?? '').toLowerCase());
+    if (!matchesUserImportFilter(filter, u, privileged, licensed)) continue;
+    out.push({
+      id: u.id != null ? String(u.id) : null,
+      displayName: u.displayName != null ? String(u.displayName) : null,
+      userPrincipalName: u.userPrincipalName != null ? String(u.userPrincipalName) : null,
+      accountEnabled: u.accountEnabled === true,
+      licensed,
+      privileged,
+      userType: u.userType != null ? String(u.userType) : null,
+    });
+  }
+  return out;
+}
+
+export async function syncCippIntegration(integrationId: string, onlyTenantId?: string): Promise<CippSyncResult> {
   const integration = await loadIntegration(integrationId);
   const conn: CippConnection = {
     base_url: integration.base_url,
     client_id: integration.client_id,
     client_secret_encrypted: integration.client_secret_encrypted,
     tenant_id: integration.tenant_id,
-    api_scope: integration.api_scope,
+    api_scope: integration.api_scope || (integration.client_id ? `api://${integration.client_id}/.default` : null),
     import_filter: integration.user_import_filter,
   };
   if (!conn.base_url || !conn.client_id || !conn.tenant_id || !conn.api_scope || !conn.client_secret_encrypted) {
@@ -150,6 +262,7 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
 
   for (const t of tenants) {
     const { domain, tenantId } = tenantFilterOf(t);
+    if (onlyTenantId && tenantId !== onlyTenantId) continue;
     if (!domain && !tenantId) continue;
     const filterParam = domain || tenantId;
     const q = `tenantFilter=${encodeURIComponent(filterParam)}`;
@@ -157,10 +270,46 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
 
     // Refresh the tenant mapping (unmapped until a human pins an org).
     await db.execute(sql`INSERT INTO cipp_tenant_mappings
-        (integration_id, partner_id, cipp_tenant_id, cipp_tenant_domain, cipp_tenant_name, org_id, last_seen_at)
-      VALUES (${integrationId}, ${integration.partner_id}, ${tenantId}, ${domain || null}, ${String(t.displayName ?? t.tenantName ?? '') || null}, ${orgId ?? null}, now())
+        (integration_id, partner_id, cipp_tenant_id, cipp_tenant_domain, cipp_tenant_name, org_id, last_seen_at, cipp_delegated_privilege_status, cipp_excluded)
+      VALUES (${integrationId}, ${integration.partner_id}, ${tenantId}, ${domain || null}, ${String(t.displayName ?? t.tenantName ?? '') || null}, ${orgId ?? null}, now(), ${String(t.delegatedPrivilegeStatus ?? '') || null}, ${String(t.Excluded ?? '').toLowerCase() === 'yes'})
       ON CONFLICT (integration_id, cipp_tenant_id)
-      DO UPDATE SET cipp_tenant_domain = EXCLUDED.cipp_tenant_domain, cipp_tenant_name = EXCLUDED.cipp_tenant_name, last_seen_at = now()`);
+      DO UPDATE SET cipp_tenant_domain = EXCLUDED.cipp_tenant_domain, cipp_tenant_name = EXCLUDED.cipp_tenant_name, last_seen_at = now(),
+        cipp_delegated_privilege_status = EXCLUDED.cipp_delegated_privilege_status, cipp_excluded = EXCLUDED.cipp_excluded`);
+    if (orgId) {
+      // Org domains from ListTenants: default + initial domain + any listed domains.
+      const domainSet = new Set<string>();
+      if (domain) domainSet.add(domain.toLowerCase());
+      const initial = String(t.initialDomainName ?? '').trim().toLowerCase();
+      if (initial) domainSet.add(initial);
+      const extra = t.domains;
+      if (Array.isArray(extra)) {
+        for (const d of extra) {
+          const v = String(d ?? '').trim().toLowerCase();
+          if (v && v !== 'partnertenan') domainSet.add(v);
+        }
+      } else if (typeof extra === 'string' && extra.trim()) {
+        for (const part of extra.split(/[\s,]+/)) {
+          const v = part.trim().toLowerCase();
+          if (v && v !== 'partnertenan') domainSet.add(v);
+        }
+      }
+      await runOutsideDbContext(() =>
+        withSystemDbAccessContext(() =>
+          db.execute(sql`UPDATE organizations SET domains = ${[...domainSet].sort()}::text[] WHERE id = ${orgId}`),
+        ),
+      );
+      // Org custom fields from the ListTenants record.
+      await ensureCippOrgCustomFields(orgId);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_customer_id', String(t.customerId ?? t.RowKey ?? '') || null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_delegated_privilege_status', (toIso(t.delegatedPrivilegeStatus) ?? String(t.delegatedPrivilegeStatus ?? '').trim()) || null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_excluded', String(t.Excluded ?? '').toLowerCase() === 'yes');
+      await setCippOrgCustomFieldValue(orgId, 'cipp_initial_domain', initial || null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_partner_assignment_mode', String(t.partnerAssignmentMode ?? '').trim() || null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_relationship_count', t.relationshipCount != null ? String(t.relationshipCount) : null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_relationship_end', toIso(t.relationshipEnd));
+      await setCippOrgCustomFieldValue(orgId, 'cipp_known_partners', Array.isArray(t.knownPartners) ? t.knownPartners.join(', ') || null : String(t.knownPartners ?? '').trim() || null);
+      await setCippOrgCustomFieldValue(orgId, 'cipp_last_refresh', toIso(t.LastRefresh));
+    }
     if (!orgId) continue;
 
     const mfaRows = await fetchCippList(conn, `/api/ListMFAUsers?${q}`, token);
@@ -179,9 +328,11 @@ export async function syncCippIntegration(integrationId: string): Promise<CippSy
           is_admin = EXCLUDED.is_admin, methods = EXCLUDED.methods, synced_at = now()`);
     }
 
-    const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
-    result.usersSeen += userResult.usersSeen;
-    result.usersImported += userResult.usersImported;
+    if (integration.import_contacts) {
+      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
+      result.usersSeen += userResult.usersSeen;
+      result.usersImported += userResult.usersImported;
+    }
 
     const gs = await fetchCippList(conn, `/api/ListGroups?${q}`, token);
     for (const g of gs) {
@@ -262,13 +413,16 @@ export async function listCippTenantMappings(integrationId: string, partnerId: s
           cippTenantId: cippTenantMappings.cippTenantId,
           cippTenantDomain: cippTenantMappings.cippTenantDomain,
           cippTenantName: cippTenantMappings.cippTenantName,
+          cippDelegatedPrivilegeStatus: cippTenantMappings.cippDelegatedPrivilegeStatus,
+          cippExcluded: cippTenantMappings.cippExcluded,
           orgId: cippTenantMappings.orgId,
           ignored: cippTenantMappings.ignored,
           source: cippTenantMappings.source,
           lastSeenAt: cippTenantMappings.lastSeenAt,
         })
         .from(cippTenantMappings)
-        .where(sql`${cippTenantMappings.integrationId} = ${integrationId} AND ${cippTenantMappings.partnerId} = ${partnerId}`),
+        .where(sql`${cippTenantMappings.integrationId} = ${integrationId} AND ${cippTenantMappings.partnerId} = ${partnerId}`)
+        .orderBy(asc(sql`LOWER(COALESCE(${cippTenantMappings.cippTenantName}, ${cippTenantMappings.cippTenantDomain}, ${cippTenantMappings.cippTenantId}))`), asc(cippTenantMappings.cippTenantId)),
     ),
   );
 }

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
-import { organizations } from '../db/schema';
+import { organizations, contactExternalLinks } from '../db/schema';
 import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { PG_UUID_REGEX } from '../utils/uuid';
@@ -333,7 +333,19 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       };
       const total = await countContacts(db, org.id, filters);
       const data = await listContacts(db, org.id, filters, { limit, offset });
-      return c.json({ data, pagination: { page, limit, total } });
+      const contactIds = (data as { id: string }[]).map((row) => row.id);
+      const cippLinks = contactIds.length
+        ? await db
+            .select({ contactId: contactExternalLinks.contactId, externalId: contactExternalLinks.externalId })
+            .from(contactExternalLinks)
+            .where(and(eq(contactExternalLinks.system, 'cipp'), eq(contactExternalLinks.orgId, org.id)))
+        : [];
+      const cippByContact = new Map(cippLinks.map((row) => [row.contactId, row.externalId]));
+      const enriched = (data as Record<string, unknown>[]).map((row) => ({
+        ...row,
+        cipp: cippByContact.has(row.id as string) ? { externalId: cippByContact.get(row.id as string) } : undefined,
+      }));
+      return c.json({ data: enriched, pagination: { page, limit, total } });
     },
   );
 

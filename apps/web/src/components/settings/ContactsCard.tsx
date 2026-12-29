@@ -68,6 +68,8 @@ type Contact = {
   createdVia?: string | null;
   requesterConfirmedBy?: string | null;
   requesterConfirmedAt?: string | null;
+  /** CIPP external id (UPN) when this contact is CIPP-synced, from the enriched list response. */
+  cippExternalId?: string | null;
 };
 
 type SiteOption = { id: string; name: string };
@@ -200,6 +202,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [deleting, setDeleting] = useState<{ id: string; label: string } | null>(null);
   const deletingRef = useRef(false);
   const [showImport, setShowImport] = useState(false);
+  /** CIPP connection base_url, fetched once for the per-contact CIPP button. */
+  const [cippBaseUrl, setCippBaseUrl] = useState<string | null>(null);
+  const [cippMenuContactId, setCippMenuContactId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -228,6 +233,20 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     setFormOpen(false);
     setEditing(null);
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchWithAuth('/cipp/connection')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled || !body || body.connected !== true) return;
+        if (typeof body.base_url === 'string' && body.base_url) setCippBaseUrl(body.base_url);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const unauthorized = useCallback(() => { void navigateTo('/login', { replace: true }); }, []);
 
@@ -972,6 +991,58 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       )}
                       {/* An action, not a setting; renders nothing unless the Operator flag is on and the org can run offboarding. */}
                       <OffboardPersonLauncher orgId={orgId} source="contact" contactId={c.id} label={c.name ?? c.email ?? c.id} testId={`offboard-launcher-contact-${c.id}`} />
+                      {c.cippExternalId && cippBaseUrl && (
+                        <span className="relative">
+                          <button
+                            type="button"
+                            data-testid={`org-contacts-cipp-${c.id}`}
+                            onClick={() => setCippMenuContactId(cippMenuContactId === c.id ? null : c.id)}
+                            className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
+                          >
+                            CIPP
+                          </button>
+                          {cippMenuContactId === c.id && (
+                            <span className="absolute right-0 z-20 mt-1 w-44 rounded-md border bg-card p-1 shadow-md">
+                              <a
+                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/users/${encodeURIComponent(c.cippExternalId)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                data-testid={`org-contacts-cipp-user-${c.id}`}
+                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
+                              >
+                                View user in CIPP
+                              </a>
+                              <a
+                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/groups`}
+                                target="_blank"
+                                rel="noreferrer"
+                                data-testid={`org-contacts-cipp-groups-${c.id}`}
+                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
+                              >
+                                View groups
+                              </a>
+                              <a
+                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/licenses`}
+                                target="_blank"
+                                rel="noreferrer"
+                                data-testid={`org-contacts-cipp-licenses-${c.id}`}
+                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
+                              >
+                                View licenses
+                              </a>
+                              <a
+                                href={`${cippBaseUrl.replace(/\/$/, '')}/`}
+                                target="_blank"
+                                rel="noreferrer"
+                                data-testid={`org-contacts-cipp-open-${c.id}`}
+                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
+                              >
+                                Open in CIPP
+                              </a>
+                            </span>
+                          )}
+                        </span>
+                      )}
                       <button
                         type="button"
                         data-testid={`org-contacts-edit-${c.id}`}
