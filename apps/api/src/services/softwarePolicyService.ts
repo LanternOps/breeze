@@ -4,6 +4,7 @@ import { captureException } from './sentry';
 import { matchesRuleName } from './softwareRuleNameMatch';
 import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
+import { isSqlServerInstance } from './sqlServerServicing';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
   devices,
@@ -524,8 +525,11 @@ export function evaluateSoftwareInventory(
 export function evaluateSoftwareInventoryDetailed(
   mode: typeof softwarePolicies.$inferSelect.mode,
   rules: SoftwarePolicyRulesDefinition,
-  inventory: SoftwareInventoryRow[]
+  reported: SoftwareInventoryRow[]
 ): { violations: SoftwarePolicyViolation[]; matchedRuleNames: Set<string> } {
+  // The agent's row of a SQL Server instance only carries its patch level (#15625). The
+  // program is listed under its own name, so a policy judges that one, and only once.
+  const inventory = reported.filter((row) => !isSqlServerInstance(row.name));
   const violations: SoftwarePolicyViolation[] = [];
   const matchedRuleNames = new Set<string>();
   const detectedAt = new Date().toISOString();

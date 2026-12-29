@@ -182,6 +182,16 @@ describe('softwarePolicyService', () => {
     });
   });
 
+  it.each(['allowlist', 'blocklist'] as const)('%s: judges SQL Server by its program, not by the row of its instance (#15625)', (mode) => {
+    const row = (name: string, version: string | null) => ({ name, version, vendor: 'Microsoft Corporation', catalogId: null });
+    const program = row('Microsoft SQL Server 2019 (64-bit)', null);
+    const instance = row('Microsoft SQL Server 2019 instance SQLEXPRESS', '15.0.2170.1');
+    const allowed = { software: [{ name: 'Microsoft SQL Server 2019 (64-bit)' }] };
+    const every = { software: [{ name: 'Microsoft SQL Server*' }] };
+    const violations = evaluateSoftwareInventory(mode, mode === 'allowlist' ? allowed : every, [program, instance]);
+    expect(violations.map((violation) => violation.software?.name)).toEqual(mode === 'allowlist' ? [] : [program.name]);
+  });
+
   it('evaluates allowlist policies with missing and unauthorized violations', () => {
     const rules = normalizeSoftwarePolicyRules({
       software: [
