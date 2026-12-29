@@ -3,11 +3,12 @@
  * the callers R1 to R7 of the plan, asked for rows and total. Each suite runs the callers with its own part of the
  * request (a search, a sort, a filter), because every part of the read has to keep to what a caller sees.
  */
+import { createHash, randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import type { NetworkAssetListAnswer } from '@breeze/shared';
-import { discoveredAssets, organizationUsers, partnerUsers, users } from '../../db/schema';
+import { apiKeys, discoveredAssets, organizationUsers, partnerUsers, users } from '../../db/schema';
 import { networkAssetsRoutes } from '../../routes/networkAssets';
 import { clearPermissionCache } from '../../services/permissions';
 import {
@@ -147,9 +148,14 @@ export function describeNetworkAssetCallers(title: string, extra: AssetQuery) {
         await sees(f.client, {}, []);
       });
 
-      it('R6: only an API key is no session', async () => {
+      it('R6: an API key that may read devices is no session', async () => {
+        const key = `brz_${randomUUID()}`;
+        await getTestDb().insert(apiKeys).values({
+          orgId: f.a.id, createdBy: f.client.env.user.id, name: 'list', keyHash: createHash('sha256').update(key).digest('hex'),
+          keyPrefix: key.slice(0, 12), scopes: ['devices:read'], status: 'active',
+        });
         const params = new URLSearchParams(Object.entries(extra).map(([key, value]) => [key, String(value)]));
-        const res = await networkAssetsApp.request(`/network/assets?${params}`, { headers: { 'X-API-Key': 'brz_no_session' } });
+        const res = await networkAssetsApp.request(`/network/assets?${params}`, { headers: { 'X-API-Key': key } });
         expect(res.status).toBe(401);
       });
     });

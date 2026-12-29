@@ -2,10 +2,10 @@
  * `GET /network/assets` (#15699, spec §8.3): one page of the network assets a caller sees, and the total.
  *
  * Page first, the rest after. The reads run one after another under one deadline, with the time limits of the device
- * list (`boundedRead`), and every statement carries `networkAssetScopeCondition`:
+ * list (`boundedRead`). The statements of 1, 2 and 4 carry `networkAssetScopeCondition`; 3 takes only ids that 1 found:
  *   1. the ids of the page, from narrow rows that join only what filter, search and order read;
  *   2. the other fields, for those ids;
- *   3. their reachability, in the transaction of that read;
+ *   3. their reachability, by a read bounded in the same way;
  *   4. the total, unless `includeTotal` is false.
  * A read that runs too long is LIST_QUERY_TIMEOUT, never part of a page.
  */
