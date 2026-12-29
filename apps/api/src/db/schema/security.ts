@@ -74,6 +74,8 @@ export const securityStatus = pgTable('security_status', {
   definitionsVersion: varchar('definitions_version', { length: 100 }),
   definitionsDate: timestamp('definitions_date'),
   realTimeProtection: boolean('real_time_protection'),
+  /** The first report of "off" with none since that said otherwise (#14505). NULL while on or unknown. */
+  realTimeProtectionOffSince: timestamp('real_time_protection_off_since', { withTimezone: true }),
   lastScan: timestamp('last_scan'),
   lastScanType: varchar('last_scan_type', { length: 50 }),
   threatCount: integer('threat_count').notNull().default(0),

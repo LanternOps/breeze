@@ -22,9 +22,22 @@ export interface AntivirusCondition {
   check: 'not_protected' | 'definitions_stale' | 'realtime_disabled' | 'threats_present';
   staleAfterDays?: number;
   minThreatCount?: number;
+  /** For `not_protected` and `realtime_disabled`: how long every report must have said "off". */
+  durationMinutes?: number;
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MS_PER_MINUTE = 60 * 1000;
+
+/**
+ * Whether the reports said "off" for `minutes` (#14505): from the first one to
+ * the last one, not to now. After a single wrong reading a device that goes
+ * offline would otherwise look unprotected for longer and longer.
+ */
+function offLongEnough(status: { offSince: Date | null; updatedAt: Date }, minutes: number | undefined): boolean {
+  if (!minutes) return true;
+  return status.offSince !== null && status.updatedAt.getTime() - status.offSince.getTime() >= minutes * MS_PER_MINUTE;
+}
 
 export const antivirusHandler: ConditionHandler = {
   type: 'antivirus',
@@ -37,6 +50,8 @@ export const antivirusHandler: ConditionHandler = {
         realTimeProtection: securityStatus.realTimeProtection,
         definitionsDate: securityStatus.definitionsDate,
         threatCount: securityStatus.threatCount,
+        offSince: securityStatus.realTimeProtectionOffSince,
+        updatedAt: securityStatus.updatedAt,
       })
       .from(securityStatus)
       .where(eq(securityStatus.deviceId, deviceId))
@@ -51,7 +66,14 @@ export const antivirusHandler: ConditionHandler = {
         if (status.realTimeProtection === null) {
           return { passed: false, description: 'Real-time protection status unknown (no data reported)' };
         }
-        const passed = status.realTimeProtection === false;
+        const off = status.realTimeProtection === false;
+        const passed = off && offLongEnough(status, cond.durationMinutes);
+        if (off && !passed) {
+          return { passed, description: `Real-time protection is disabled, not yet for ${cond.durationMinutes}min` };
+        }
+        if (passed && cond.durationMinutes) {
+          return { passed, description: `Real-time protection is disabled for ${cond.durationMinutes}min` };
+        }
         return {
           passed,
           description: passed ? 'Real-time protection is disabled' : 'Real-time protection is enabled',
@@ -62,7 +84,14 @@ export const antivirusHandler: ConditionHandler = {
         if (status.realTimeProtection === null) {
           return { passed: false, description: 'Protection status unknown (no data reported)' };
         }
-        const passed = status.realTimeProtection === false;
+        const off = status.realTimeProtection === false;
+        const passed = off && offLongEnough(status, cond.durationMinutes);
+        if (off && !passed) {
+          return { passed, description: `Device is not protected, not yet for ${cond.durationMinutes}min` };
+        }
+        if (passed && cond.durationMinutes) {
+          return { passed, description: `Device is not protected for ${cond.durationMinutes}min` };
+        }
         return {
           passed,
           description: passed ? 'Device is not protected' : 'Device is protected',
@@ -112,6 +141,9 @@ export const antivirusHandler: ConditionHandler = {
     }
     if (c.check === 'definitions_stale' && (typeof c.staleAfterDays !== 'number' || c.staleAfterDays <= 0)) {
       errors.push(`${path}.staleAfterDays: Must be a positive number`);
+    }
+    if (c.durationMinutes !== undefined && typeof c.durationMinutes !== 'number') {
+      errors.push(`${path}.durationMinutes: Must be a number`);
     }
 
     return errors;

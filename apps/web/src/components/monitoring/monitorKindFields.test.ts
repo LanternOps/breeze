@@ -71,6 +71,8 @@ describe('monitorKindFields (#5289, #5291)', () => {
       const minThreatCount = fields.find((f) => f.key === 'minThreatCount');
       expect(staleAfterDays?.showWhen).toEqual({ key: 'check', equals: 'definitions_stale' });
       expect(minThreatCount?.showWhen).toEqual({ key: 'check', equals: 'threats_present' });
+      expect(fields.find((f) => f.key === 'durationMinutes')?.showWhen)
+        .toEqual({ key: 'check', equals: ['not_protected', 'realtime_disabled'] });
     });
 
     it('network_check conditional fields carry the expected showWhen', () => {

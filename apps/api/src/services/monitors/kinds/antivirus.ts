@@ -5,6 +5,7 @@ type C = {
   check: 'not_protected' | 'definitions_stale' | 'realtime_disabled' | 'threats_present';
   staleAfterDays?: number;
   minThreatCount?: number;
+  durationMinutes?: number;
 };
 
 // Authoring and handler shapes are identical here — only the discriminant
@@ -12,7 +13,7 @@ type C = {
 export const antivirusKind: MonitorKindSpec<C> = {
   kind: 'antivirus',
   conditionSchema: monitorConditionSchemas.antivirus,
-  overridableKeys: ['staleAfterDays', 'minThreatCount'],
+  overridableKeys: ['staleAfterDays', 'minThreatCount', 'durationMinutes'],
   defaultSeverity: 'high',
   agentDelivered: false,
   titleTemplate: 'Antivirus Issue on {{deviceName}}',
@@ -25,5 +26,6 @@ export const antivirusKind: MonitorKindSpec<C> = {
     check: c.check,
     ...(c.staleAfterDays != null ? { staleAfterDays: c.staleAfterDays } : {}),
     ...(c.minThreatCount != null ? { minThreatCount: c.minThreatCount } : {}),
+    ...(c.durationMinutes != null ? { durationMinutes: c.durationMinutes } : {}),
   }),
 };

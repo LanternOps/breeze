@@ -456,6 +456,7 @@ export async function upsertSecurityStatusForDevice(
       ? 'unknown'
       : normalizedProvider;
   const threatCount = payload.threatCount ?? 0;
+  const receivedAt = new Date();
 
   await db
     .insert(securityStatus)
@@ -467,6 +468,7 @@ export async function upsertSecurityStatusForDevice(
       definitionsVersion: asString(payload.definitionsVersion) ?? null,
       definitionsDate: parseDate(payload.definitionsDate),
       realTimeProtection,
+      realTimeProtectionOffSince: realTimeProtection === false ? receivedAt : null,
       lastScan: parseDate(payload.lastScan),
       lastScanType: asString(payload.lastScanType) ?? null,
       threatCount,
@@ -477,7 +479,7 @@ export async function upsertSecurityStatusForDevice(
       passwordPolicySummary: payload.passwordPolicySummary ?? null,
       avProducts: avProductsValue,
       gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
-      updatedAt: new Date()
+      updatedAt: receivedAt
     })
     .onConflictDoUpdate({
       target: securityStatus.deviceId,
@@ -487,6 +489,10 @@ export async function upsertSecurityStatusForDevice(
         definitionsVersion: asString(payload.definitionsVersion) ?? null,
         definitionsDate: parseDate(payload.definitionsDate),
         realTimeProtection,
+        // Only a report of "off" goes on counting; "on" and "not known" start over.
+        realTimeProtectionOffSince: realTimeProtection === false
+          ? sql`coalesce(${securityStatus.realTimeProtectionOffSince}, ${receivedAt.toISOString()}::timestamptz)`
+          : null,
         lastScan: parseDate(payload.lastScan),
         lastScanType: asString(payload.lastScanType) ?? null,
         threatCount,
@@ -497,7 +503,7 @@ export async function upsertSecurityStatusForDevice(
         passwordPolicySummary: payload.passwordPolicySummary ?? null,
         avProducts: avProductsValue,
         gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
-        updatedAt: new Date()
+        updatedAt: receivedAt
       }
     });
 

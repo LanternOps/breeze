@@ -94,7 +94,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
   // The editor knows built-ins only; the save response also checks providers in scoped policies.
   const collectionGap = kind === 'event_log' ? eventLogCollectionGap(conditionValues) : null;
   const isVisible = (field: KindField): boolean =>
-    !field.showWhen || String(conditionValues[field.showWhen.key] ?? '') === field.showWhen.equals;
+    !field.showWhen || [field.showWhen.equals].flat().includes(String(conditionValues[field.showWhen.key] ?? ''));
 
   // network_check only (#MSA-1): switching checkType (e.g. ping → HTTP check)
   // must not silently carry over the PREVIOUS type's default target — a
