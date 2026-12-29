@@ -69,6 +69,7 @@ func TestHandleCapturePprofDefaultCapturesBoth(t *testing.T) {
 	result := decodeDiagResult(t, res.Stdout)
 	assertValidPprofBlob(t, result, "heapProfileBase64")
 	assertValidPprofBlob(t, result, "goroutineProfileBase64")
+	assertValidPprofBlob(t, result, "goroutineleakProfileBase64")
 	if _, present := result["cpuProfileBase64"]; present {
 		t.Error("cpuProfileBase64 should not be present for profile=all")
 	}
@@ -123,7 +124,7 @@ func TestHandleCapturePprofRejectsUnknownProfile(t *testing.T) {
 	if res.Status != "failed" {
 		t.Fatalf("status = %q, want failed for unknown profile", res.Status)
 	}
-	if !strings.Contains(res.Error, "must be heap, goroutine, cpu, or all") {
+	if !strings.Contains(res.Error, "must be heap, goroutine, goroutineleak, cpu, or all") {
 		t.Errorf("error = %q, want the accepted-profile list", res.Error)
 	}
 }
@@ -359,7 +360,7 @@ func TestHandleCapturePprofCPUOnly(t *testing.T) {
 	if n, _ := result["cpuProfileBytes"].(float64); n <= 0 {
 		t.Errorf("cpuProfileBytes = %v, want > 0", result["cpuProfileBytes"])
 	}
-	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64"} {
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "goroutineleakProfileBase64"} {
 		if _, present := result[k]; present {
 			t.Errorf("%s should not be present for profile=cpu", k)
 		}
@@ -444,6 +445,26 @@ func TestHandleCapturePprofCPUSizeCap(t *testing.T) {
 	}
 	if !strings.Contains(res.Error, "exceeds the 1 byte result cap") {
 		t.Errorf("error = %q, want size-cap message", res.Error)
+	}
+}
+
+func TestHandleCapturePprofGoroutineLeakOnly(t *testing.T) {
+	if pprof.Lookup("goroutineleak") == nil {
+		t.Fatal("goroutineleak profile not available in this Go toolchain")
+	}
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
+		ID: "gl1", Type: "capture_pprof",
+		Payload: map[string]any{"profile": "goroutineleak"},
+	})
+	if res.Status != "completed" {
+		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
+	}
+	result := decodeDiagResult(t, res.Stdout)
+	assertValidPprofBlob(t, result, "goroutineleakProfileBase64")
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "cpuProfileBase64"} {
+		if _, present := result[k]; present {
+			t.Errorf("%s should not be present for profile=goroutineleak", k)
+		}
 	}
 }
 

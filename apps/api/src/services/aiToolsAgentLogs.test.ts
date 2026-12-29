@@ -542,12 +542,12 @@ describe('aiToolsAgentLogs', () => {
       mockDeviceSelect('dev-1');
       vi.mocked(aiExecuteCommand).mockResolvedValue({
         status: 'completed',
-        stdout: JSON.stringify({ cpuProfileBytes: 10 }),
+        stdout: JSON.stringify({ cpuProfileBytes: 10, goroutineleakProfileBytes: 20 }),
         commandId: 'cmd-pprof-cpu',
       } as any);
       const tool = tools.get('capture_agent_pprof')!;
       const parsed = JSON.parse(await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1')));
-      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 } });
+      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 }, goroutineleak: { sizeBytes: 20 } });
       expect(aiExecuteCommand).toHaveBeenCalledWith(
         expect.anything(),
         'capture_agent_pprof',

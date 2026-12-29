@@ -102,7 +102,7 @@ Hygiene changes are exempt from the win rule. Only two exist: `-trimpath` (a `bu
   - It returns an error when another CPU profile is already running.
   - `all` keeps returning heap and goroutine only, so existing callers stay fast.
   - The API accepts `cpu` in `aiToolsAgentLogs.ts`, `aiAgentSdkTools.ts` and `aiToolSchemas.ts`, and waits at least 60 seconds for it.
-- Add a `goroutineleak` profile type (Go 1.27), which reports goroutines blocked forever. `all` includes it. It ships in a follow-up after #11943; the `cpu` type does not wait for it.
+- Add a `goroutineleak` profile type (Go 1.27), which reports goroutines blocked forever. `all` includes it.
 - Collect heap, goroutine and CPU profiles from fleet agents once an agent release includes the `cpu` type.
 - Run controlled tests on lab VMs Win10-22H2-01, Win11-26H2-01 and Win2025-01, using their existing specs.
 - Drive the VMs with `virsh` and OpenSSH, and enroll them against a local `worktree-stack`.
