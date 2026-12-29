@@ -2,6 +2,61 @@
 
 PR #15814, https://github.com/LanternOps/breeze/pull/15814 (ready, to `main`, `Refs #13119`). Branch `fix/list-settings-first-load`.
 
+## Round 2
+
+One push, on top of round 1. Where this section and the rest differ, this section is right.
+
+**The four points**
+
+1. **No new version of the stored session.** Back to version 2, with `preferencesRead` (missing = not read). An old entry loads without a write. **Going back to version 2 was not enough:** `main` writes the entry on every page load too, and hangs on "Loading" in the same way when the browser refuses the write (seen with the new tests on `main`'s store). What a page load sets is now set in the middleware's `merge`, which writes nothing. After that the page still hung on "Reconnecting", because every renewal of the session writes the entry as well. A refused write of this entry therefore no longer throws; it is noted once in the console. An entry that cannot be parsed no longer hangs the page either.
+2. **The list waits five seconds** for the whole account read, then shows the defaults (nothing stored, `owner` null). A later answer is taken over. A change does not make the wait longer. A read older than five seconds is no longer joined, so the next change or Retry asks anew.
+3. **Two tabs.** Each change is applied to the newest browser copy, read at that moment. A damaged or missing copy: what the tab shows. The same when the browser refused the last write, because its copy is then older than the tab; without that, the change before would be taken back.
+4. **The message** has its own text in all 8 locales, `list.preferences.accountUnread`: "Your saved list settings could not be read. This change only applies until you leave the page." The seven translations were not read by a native speaker.
+
+**Conflict with #15728** (still the only one in the list files). Keep every condition:
+
+```ts
+const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && filterReady && !givesWay && !orgRequired && !held, refreshToken });
+const data: ListData<Row, Q> = held || !filterReady || !settingsReady ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
+```
+
+Git does not mark the second place: `reportsRows`, further down in `ObjectList.tsx`, must wait for both too. Otherwise the list reports "no rows" to the page while the settings are being read.
+
+```ts
+const reportsRows = onSortedRows !== undefined && source.kind === 'static' && settingsReady && filterReady;
+```
+
+#15727: no conflict. #15803: none in the list files; its conflicts in `components/flows` are with `main`, not with this branch.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Suites of round 1, part 1, and the locale tests | 514 files, 9,121 passed |
+| Part 2 | 650 files, 11,661 passed, 1 todo |
+| `pnpm pre-pr` | 60 passed, 0 failed, 0 skipped (before the last merge of `main`) |
+| After the last merge of `main`: lists, session store, locales, Monitors | 2,315 passed; web typecheck passed |
+| Browser, production build, mocked answers, 390 and 1440 px: the cases of round 1 | 18 of 18 |
+| The same: hanging read, late answer, two tabs, storage that refuses every write; on Monitors, Sites, Devices | 24 of 24 |
+
+The browser runs were on the code before the last merge of `main`. That merge touched `ListPager` but no other file of this change. CI is paused and was not started by hand or waited for.
+
+**Seen red:** 13 tests before the four points, 1 for the renewed session, 6 for the review findings.
+
+**Review:** one in-session reviewer subagent, nothing blocking. Six findings fixed (in the PR comment). Not changed:
+
+- Two tabs send their settings to the server on their own. If the first request arrives last, the account's copy lacks the second tab's change until the next change. This browser has both.
+- After a refused write and a reload, the older browser copy wins over the newer account copy.
+- A column moved here while another tab changed the order swaps places with the one it passes, so that one can move further than expected.
+- A browser copy with an empty column list counts as settings: the default columns with its page size.
+- When another tab's settings were taken over and then another person signs in on the open list, the first person's page size can stay in the address.
+
+**Not verified:** a real sign-in and a real API, Safari, Firefox, a real phone. A storage that is really full (it was made to refuse every write).
+
+**Correction to round 1:** "10 more tests after the review" were 9; the tenth failed for a wrong test id.
+
+**Decision for the owner:** none new. The one below, about browsers that already hold the overwritten defaults, is still open.
+
 ## What changed for whom
 
 - **Everyone who saved list settings:** Monitors and Sites open with them on a full page load, and the next change no longer replaces them with the defaults.
