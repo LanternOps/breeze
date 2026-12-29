@@ -50,6 +50,13 @@ describe('partner service principal scope presets', () => {
     }
   });
 
+  it('keeps the email review scopes out of every preset', () => {
+    for (const scope of ['email-review:read', 'email-review:write'] as const) {
+      expect(PARTNER_SERVICE_PRINCIPAL_SCOPES).toContain(scope);
+      for (const preset of PARTNER_SERVICE_PRINCIPAL_SCOPE_PRESETS) expect(preset.scopes).not.toContain(scope);
+    }
+  });
+
   it('partitions the registry with no duplicates across groups', () => {
     const groups = [
       ...PARTNER_SERVICE_PRINCIPAL_READ_SCOPES,

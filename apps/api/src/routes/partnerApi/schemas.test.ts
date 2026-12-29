@@ -51,6 +51,8 @@ describe('partner export schemas', () => {
       'alerts',
       'tickets',
       'device-status',
+      'email-review',
+      'customer-email-domains',
     ]);
     for (const resource of PARTNER_EXPORT_RESOURCES) {
       expect(partnerExportResourceSchema.parse(resource)).toBe(resource);

@@ -20,6 +20,8 @@ export const PARTNER_EXPORT_RESOURCES = [
   'alerts',
   'tickets',
   'device-status',
+  'email-review',
+  'customer-email-domains',
 ] as const;
 
 export const partnerExportResourceSchema = z.enum(PARTNER_EXPORT_RESOURCES);
@@ -986,6 +988,52 @@ export const partnerDeviceStatusEnvelopeSchema = z.object({
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['nextCursor'], message: 'nextCursor must be present exactly when hasMore is true' });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Inbound email review queue and customer email domains (#15065).
+// ---------------------------------------------------------------------------
+export const partnerEmailReviewRecordSchema = z.object({
+  id: z.string().uuid(),
+  fromAddress: z.string().nullable(),
+  toAddress: z.string().nullable(),
+  subject: z.string().nullable(),
+  status: z.enum(['quarantined', 'failed']),
+  reason: z.string().nullable(),
+  receivedAt: partnerExportTimestampSchema,
+  // Text that the secret scanner stopped: the field is null and named here. The
+  // email itself stays listed, so that it can still be converted or dismissed.
+  withheldFields: z.array(z.enum(['fromAddress', 'toAddress', 'subject', 'reason'])).min(1).optional(),
+}).strict();
+export type PartnerEmailReviewRecord = z.infer<typeof partnerEmailReviewRecordSchema>;
+
+export const partnerEmailReviewEnvelopeSchema = z.object({
+  schemaVersion: z.literal('1'),
+  data: z.array(partnerEmailReviewRecordSchema).max(500),
+  nextCursor: partnerExportCursorTokenSchema.nullable(),
+  hasMore: z.boolean(),
+}).strict();
+
+export const partnerEmailReviewWriteResponseSchema = z.object({
+  schemaVersion: z.literal('1'),
+  data: z.object({
+    id: z.string().uuid(),
+    status: z.enum(['created', 'ignored']),
+    ticketId: z.string().uuid().nullable(),
+    orgId: z.string().uuid().nullable(),
+  }).strict(),
+}).strict();
+
+export const partnerCustomerEmailDomainsResponseSchema = z.object({
+  schemaVersion: z.literal('1'),
+  data: z.array(z.object({
+    id: z.string().uuid(),
+    orgId: z.string().uuid(),
+    domain: z.string(),
+    isActive: z.boolean(),
+    autoCreateContact: z.boolean(),
+    verifiedAt: partnerExportTimestampSchema.nullable(),
+  }).strict()),
+}).strict();
 
 /**
  * Write responses (tickets:write). `data` is the full record when the secret

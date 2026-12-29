@@ -888,7 +888,11 @@ export async function convertEmailInbound(partnerId: string, id: string, orgId: 
       inArray(ticketEmailInbound.parseStatus, REVIEW_STATUSES as unknown as string[]),
     ))
     .returning(returnQueueCols());
-  if (!claimed) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
+  if (!claimed) {
+    // Lost the race: say whether the email was handled meanwhile or is gone.
+    await readQueueRow(partnerId, id);
+    throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
+  }
 
   // Only now create the ticket. If createTicket throws, the error propagates
   // (non-service error → handleServiceError rethrows → the request transaction
@@ -927,8 +931,15 @@ export async function dismissEmailInbound(partnerId: string, id: string): Promis
   const [updated] = await db
     .update(ticketEmailInbound)
     .set({ parseStatus: 'ignored' })
-    .where(and(eq(ticketEmailInbound.id, id), eq(ticketEmailInbound.partnerId, partnerId)))
+    // The status again, as in convert: an email that became a ticket after the
+    // read above must not be marked as ignored.
+    .where(and(
+      eq(ticketEmailInbound.id, id),
+      eq(ticketEmailInbound.partnerId, partnerId),
+      inArray(ticketEmailInbound.parseStatus, REVIEW_STATUSES as unknown as string[]),
+    ))
     .returning(returnQueueCols());
+  if (!updated) await readQueueRow(partnerId, id);
   if (!updated) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
   return updated;
 }

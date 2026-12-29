@@ -67,6 +67,9 @@ const PARTNER_API_NON_GET_ROUTE_ALLOWLIST: readonly string[] = [
   'POST /alerts/:id/resolve',
   'PUT /alerts/:id/external-ticket',
   'DELETE /alerts/:id/external-ticket',
+  // Opt-in email-review:write (#15065); the service of the staff queue. No domain writes.
+  'POST /email-review/:id/convert',
+  'POST /email-review/:id/dismiss',
 ];
 
 describe('partner API write surface', () => {

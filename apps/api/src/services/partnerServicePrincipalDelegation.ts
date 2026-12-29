@@ -40,6 +40,8 @@ export const PARTNER_SERVICE_PRINCIPAL_SCOPE_PERMISSIONS = {
   'alerts:read': [PERMISSION_GRANTS.ALERTS_READ],
   'tickets:read': [PERMISSION_GRANTS.TICKETS_READ],
   'device-status:read': [PERMISSION_GRANTS.DEVICES_READ],
+  // The staff queue is gated on tickets.email_review; its domain list on tickets.read.
+  'email-review:read': [PERMISSION_GRANTS.TICKETS_EMAIL_REVIEW, PERMISSION_GRANTS.TICKETS_READ],
   'organizations:write': [PERMISSION_GRANTS.ORGS_WRITE],
   'sites:write': [PERMISSION_GRANTS.SITES_WRITE],
   // Staff enrollment-key management is gated on organizations:write.
@@ -49,6 +51,7 @@ export const PARTNER_SERVICE_PRINCIPAL_SCOPE_PERMISSIONS = {
   // Resolve requires alerts.write; acknowledge also accepts alerts.acknowledge,
   // but this combined scope delegates both actions.
   'alerts:write': [PERMISSION_GRANTS.ALERTS_WRITE],
+  'email-review:write': [PERMISSION_GRANTS.TICKETS_EMAIL_REVIEW],
   'ai:read': API_KEY_SCOPE_POLICIES['ai:read'],
   'ai:write': API_KEY_SCOPE_POLICIES['ai:write'],
   'ai:execute': API_KEY_SCOPE_POLICIES['ai:execute'],
