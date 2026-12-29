@@ -180,6 +180,10 @@
         "label": "La correction de l’heure a été refusée",
         "hint": "Le décalage de l’horloge est trop important pour que Windows le corrige automatiquement ; resynchronisez-la ou corrigez-la manuellement."
       },
+      "clock_offset": {
+        "label": "L’horloge de l’appareil est inexacte",
+        "hint": "L’horloge diffère du serveur Breeze de {offset} (+ en avance, - en retard). Vérifiez la date et l’heure sur {device}, puis resynchronisez."
+      },
       "timezone_mismatch": {
         "label": "Le fuseau horaire diffère de celui attendu",
         "hint": "Le fuseau horaire est {actual}, mais {expected} est attendu (selon {site or policy})."

@@ -827,6 +827,7 @@
           "sync_disabled": "Time synchronization is disabled",
           "sync_stale": "No recent successful synchronization",
           "correction_refused": "Time correction was refused",
+          "clock_offset": "Device clock is wrong",
           "timezone_mismatch": "Timezone differs from expected",
           "policy_not_applied": "Time policy was not applied",
           "policy_conflict_gpo": "Group Policy controls time settings"

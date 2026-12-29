@@ -180,6 +180,10 @@
         "label": "Saat düzeltmesi reddedildi",
         "hint": "Saat sapması Windows’un kendiliğinden düzeltemeyeceği kadar büyük; yeniden eşitleyin veya el ile düzeltin."
       },
+      "clock_offset": {
+        "label": "Cihazın saati yanlış",
+        "hint": "Saat, Breeze sunucusundan {offset} farklı (+ ileri, - geri). {device} üzerindeki tarih ve saati kontrol edin, sonra yeniden eşitleyin."
+      },
       "timezone_mismatch": {
         "label": "Saat dilimi beklenenden farklı",
         "hint": "Saat dilimi {actual}, beklenen {expected} ({site or policy} kaynağından)."

@@ -827,6 +827,7 @@
           "sync_disabled": "Saat eşitleme devre dışı",
           "sync_stale": "Yakın zamanda başarılı eşitleme yok",
           "correction_refused": "Saat düzeltmesi reddedildi",
+          "clock_offset": "Cihazın saati yanlış",
           "timezone_mismatch": "Saat dilimi beklenenden farklı",
           "policy_not_applied": "Saat ilkesi uygulanmadı",
           "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"

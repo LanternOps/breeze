@@ -35,6 +35,7 @@ Critical findings take precedence over warnings. Information findings, including
 | `sync_disabled` | Synchronization type is NoSync or the Windows Time service is disabled. Enable Windows Time and select a suitable source. |
 | `sync_stale` | The last successful synchronization exceeds the greater of three poll intervals or 24 hours, or Windows reports stale synchronization. Check the source and synchronize again. If no interval is reported, the fallback poll interval is seven days. |
 | `correction_refused` | Windows refused a time correction. Correct the large clock difference manually or resynchronize using the appropriate Windows administration tools. |
+| `clock_offset` | The device's clock is more than two minutes away from the Breeze server's. The finding shows the difference as hours, minutes and seconds: `+00:12:34` is ahead, `-00:12:34` is behind. A report can be up to a minute old when it arrives, so a clock that is behind is reported from three minutes on. Correct the date and time, then synchronize again. |
 | `timezone_mismatch` | The device's Windows timezone differs from its expected timezone and automatic timezone is not on. Review the site timezone and the device timezone. This is information, not a synchronization-health warning. |
 
 A disabled service suppresses the separate stale-sync finding. Group Policy management suppresses the domain-hierarchy recommendation; this page does not change Group Policy or device configuration.
@@ -57,6 +58,8 @@ Attach a monitor to a configuration policy to enable its evaluation for that pol
 | Time source problem | `time_source_problem` | High | Missing external PDC source, local clock, DC host-time synchronization, unresolvable or unreachable peers, unavailable domain source, member bypassing hierarchy, refused correction |
 | Time sync stale or disabled | `time_sync_stale` | Medium | Stale synchronization or synchronization disabled |
 | Timezone mismatch | `timezone_mismatch` | Low | Reported timezone differs from the expected timezone while automatic timezone is not on |
+
+The `clock_offset` finding is not part of a built-in monitor. To be alerted, create a time sync monitor and select **Device clock is wrong**.
 
 Each default requires two consecutive accepted snapshots. Alert sweeps do not count as
 new observations. A rejected duplicate does not advance the counters. You can override

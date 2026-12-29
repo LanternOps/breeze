@@ -827,6 +827,7 @@
           "sync_disabled": "Zeitsynchronisierung ist deaktiviert",
           "sync_stale": "Keine aktuelle erfolgreiche Synchronisierung",
           "correction_refused": "Zeitkorrektur wurde abgelehnt",
+          "clock_offset": "Die Geräteuhr geht falsch",
           "timezone_mismatch": "Zeitzone weicht von der erwarteten Zeitzone ab",
           "policy_not_applied": "Zeitrichtlinie wurde nicht angewendet",
           "policy_conflict_gpo": "Gruppenrichtlinie steuert die Zeiteinstellungen"

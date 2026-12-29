@@ -180,6 +180,10 @@
         "label": "Time correction was refused",
         "hint": "The clock is too far off for Windows to correct itself; resync or fix manually."
       },
+      "clock_offset": {
+        "label": "Device clock is wrong",
+        "hint": "The clock differs from the Breeze server by {offset} (+ is ahead, - is behind). Check the date and time on {device}, then resync."
+      },
       "timezone_mismatch": {
         "label": "Timezone differs from expected",
         "hint": "Timezone is {actual}, expected {expected} (from {site or policy})."
