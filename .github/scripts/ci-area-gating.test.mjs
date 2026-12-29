@@ -66,7 +66,7 @@ const classifyEach = async (paths, ...args) => {
   const size = Math.max(1, Math.ceil(paths.length / availableParallelism()));
   const chunks = Array.from({ length: Math.ceil(paths.length / size) }, (_, i) => paths.slice(i * size, (i + 1) * size));
   const outputs = await Promise.all(chunks.map((chunk) =>
-    promisify(execFile)('bash', ['-c', each, '_', script, String(args.length), ...args, ...chunk], { ...SPAWN, timeout: 240000, maxBuffer: 64 * 1024 * 1024 })));
+    promisify(execFile)('bash', ['-c', each, '_', script, String(args.length), ...args, ...chunk], { ...SPAWN, timeout: 180000, maxBuffer: 64 * 1024 * 1024 })));
   const verdicts = outputs.flatMap(({ stdout }) => stdout.trim().split('\n\n'))
     .map((block) => Object.fromEntries(block.split('\n').map((l) => l.split('='))));
   assert.equal(verdicts.length, paths.length, 'one verdict per path');
