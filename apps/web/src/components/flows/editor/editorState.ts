@@ -12,19 +12,21 @@
 import {
   compileFlowForm,
   recognizeFlowForm,
+  type FlowDocumentV1,
   type FlowFormRecognition,
   type FlowFormValues,
   type FlowStatus,
   QUIET_PERIOD_MINUTES,
 } from '@breeze/shared';
 import type { FlowPrefill } from '@/lib/flowPrefill';
+import { hashLedBy } from '../stepHash';
 
 export type EditorTab = 'form' | 'document';
 export const EDITOR_TABS: readonly EditorTab[] = ['form', 'document'];
 
 /** The hash with this tab in front, and its other keys (`from=@…`) as they are. */
 export function hashWithTab(hash: string, tab: EditorTab): string {
-  return `#${[tab, ...hash.replace(/^#/, '').split('&').filter((part) => part.includes('='))].join('&')}`;
+  return hashLedBy(hash, tab);
 }
 
 export type FormLockReason = Extract<FlowFormRecognition, { formShaped: false }>['reason'];
@@ -134,6 +136,23 @@ export function withSavedDocument(state: EditorState, sentText: string, savedDef
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The steps of a typed document that a list can show: objects with a `tool`.
+ * A field of another type than the list prints is left out here; the text and
+ * what is saved stay as typed.
+ */
+export function stepsToShow(doc: unknown): FlowDocumentV1['steps'] {
+  const steps = isRecord(doc) && Array.isArray(doc.steps) ? doc.steps : [];
+  return steps.filter((step) => isRecord(step) && typeof step.tool === 'string').map((step, index) => ({
+    ...step,
+    id: typeof step.id === 'string' ? step.id : `${index + 1}`,
+    input: isRecord(step.input) ? step.input : {},
+    when: typeof step.when === 'string' ? step.when : undefined,
+    forEach: isRecord(step.forEach) && typeof step.forEach.items === 'string' ? step.forEach : undefined,
+    timeoutSec: typeof step.timeoutSec === 'number' ? step.timeoutSec : undefined,
+  })) as unknown as FlowDocumentV1['steps'];
+}
 
 export type FirstSaveAddition = 'eventLimit' | 'eventLimitAndRunNow' | 'runNow';
 
