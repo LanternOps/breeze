@@ -785,6 +785,7 @@
     "title": "Wirksame Monitore",
     "empty": "Für dieses Gerät gelten keine Monitore.",
     "error": "Wirksame Monitore konnten nicht geladen werden.",
+    "resetConfirm": "Eskalation des Monitors „{{monitor}}“ auf {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und der Alarm nicht aufgelöst.",
     "monitor": "Monitorname",
     "kind": "Art",
     "policy": "Quellrichtlinie",

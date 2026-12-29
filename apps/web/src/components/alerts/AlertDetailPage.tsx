@@ -28,6 +28,7 @@ import AlertPlace from './AlertPlace';
 import AlertRelated from './AlertRelated';
 import { alertsListAddress } from '@/lib/alertsListAddress';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -56,7 +57,7 @@ import { alertLifecycleLine } from './alertLifecycleLine';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
-type Alert = AlertSubjectFields & {
+type Alert = AlertSubjectFields & AlertStaleFields & {
   id: string;
   title: string;
   message: string;
@@ -386,6 +387,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
               </div>
               <AlertPlace orgId={alert.orgId} orgName={alert.orgName} siteId={alert.siteId} siteName={alert.siteName} />
               <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-2 text-sm" />
+              <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-2 text-sm" />
               {lifecycleLine && (
                 <p data-testid="alert-lifecycle-line" className="mt-2 text-sm text-muted-foreground">{lifecycleLine}</p>
               )}
