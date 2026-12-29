@@ -141,6 +141,7 @@
       "completed": "Terminé",
       "failed": "Échoué",
       "rejected": "Refusé",
+      "refused": "Arrêté",
       "expired": "Expirée",
       "cancelled": "Annulée"
     },
@@ -182,6 +183,8 @@
     "error": "Erreur",
     "failed": "Échec",
     "noRejectionsOrDenialsFound": "Aucune action refusée, bloquée ou en échec parmi les appels et les demandes que vous pouvez voir.",
+    "noMatch": "Aucune entrée ne correspond à votre recherche.",
+    "titlesIncomplete": "Tous les titres de conversation ne sont pas connus, il peut donc manquer une entrée.",
     "rejected": "Refusé",
     "rejectionsAndDenials": "Refusés et bloqués",
     "stopped": "Arrêté",
