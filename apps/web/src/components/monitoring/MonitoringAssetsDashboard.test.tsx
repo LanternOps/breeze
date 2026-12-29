@@ -105,8 +105,9 @@ describe('the list', () => {
     expect(tile('configured')).toHaveTextContent('1');
   });
 
-  it('asks for an organization with All organizations, and reads nothing', () => {
-    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+  // All organizations: MonitoringPage.allOrgs.test.tsx.
+  it('asks a person without any organization for one, and reads nothing', () => {
+    useOrgStore.setState({ currentOrgId: null, organizations: [] } as never);
     show();
     expect(screen.getByText('Network monitoring assets are scoped to a single organization.')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();

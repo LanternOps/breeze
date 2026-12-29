@@ -1,5 +1,5 @@
 // The Assets tab of Monitoring: the shared list of network assets, starting
-// with the monitored ones of the chosen organization.
+// with the monitored ones of the chosen organization, or of all of them.
 import '@/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { SNMP_ATTENTION_STATES, type FilterCondition, type FilterConditionGroup } from '@breeze/shared';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { navigateTo } from '@/lib/navigation';
+import { useOrgStore } from '@/stores/orgStore';
 import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash';
 import { MONITORING_LEGACY_KEYS, MONITORING_LEGACY_SORTS } from '../networkAssets/legacyAssetKeys';
 import NetworkAssetFilterBar from '../networkAssets/NetworkAssetFilterBar';
@@ -53,7 +54,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, ...props }: 
   }, [initialAssetId]);
 
   if (scope.status === 'error') return <OrgLoadFailedState error={scope.error} />;
-  if (scope.scope === 'all' || scope.status === 'empty') {
+  if (scope.status === 'empty') {
     return <OrgRequiredState description={t('longTail.monitoring.MonitoringAssetsDashboard.needsOrgSelection')} />;
   }
   if (scope.status === 'loading') {
@@ -62,10 +63,15 @@ export default function MonitoringAssetsDashboard({ initialAssetId, ...props }: 
   return <MonitoringAssetList orgId={scope.orgId} {...props} />;
 }
 
-function MonitoringAssetList({ orgId, siteId, onOpenChecks, onClearSite }: Omit<Props, 'initialAssetId'> & { orgId: string }) {
+function MonitoringAssetList({ orgId, siteId, onOpenChecks, onClearSite }: Omit<Props, 'initialAssetId'> & {
+  /** Null for All organizations. */
+  orgId: string | null;
+}) {
   const { t } = useTranslation(['networkAssets', 'common']);
   const [{ all }, setView] = useMonitoringFilters();
   const showAll = all === '1';
+  const allOrgs = orgId === null;
+  const organizations = useOrgStore((s) => s.organizations);
   const filterState = useListFilterHash({ legacyKeys: MONITORING_LEGACY_KEYS, supports: networkAssetSupports });
 
   // `refreshToken` reads rows and numbers again in place; another `attempt` draws the list anew, so that a failure shows.
@@ -103,11 +109,11 @@ function MonitoringAssetList({ orgId, siteId, onOpenChecks, onClearSite }: Omit<
   });
 
   const choices = useMemo<NetworkAssetFilterChoices>(() => ({
-    organizations: null,
-    sites: summary.data?.sites.map(({ id, name }) => ({ id, name })) ?? [],
-    profiles: summary.data?.profiles.map(({ id, name, count }) => ({ id, name, count })) ?? [],
-    networks: summary.data?.networks.map(({ cidr }) => ({ cidr })) ?? [],
-  }), [summary.data]);
+    organizations: allOrgs ? organizations.map(({ id, name }) => ({ id, name })) : null,
+    sites: summary.data?.sites.map(({ id, name, orgName }) => ({ id, name, ...(allOrgs ? { orgName } : {}) })) ?? [],
+    profiles: allOrgs ? null : (summary.data?.profiles.map(({ id, name, count }) => ({ id, name, count })) ?? []),
+    networks: summary.data?.networks.map(({ cidr, orgName }) => ({ cidr, ...(allOrgs ? { orgName } : {}) })) ?? [],
+  }), [summary.data, allOrgs, organizations]);
 
   const empty = siteId ? (
     <EmptyState

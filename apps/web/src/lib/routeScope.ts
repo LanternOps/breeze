@@ -75,10 +75,6 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/alert-templates(\/.*)?$/, kind: 'catalog' },
 
   // --- org-required ---
-  // Printer supplies and usage (#13018) aggregate across orgs, so this one
-  // monitoring page is fleet-state; it must sit above the /monitoring catch-all.
-  { pattern: /^\/monitoring\/printers$/, kind: 'org-or-all' },
-  { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-required' },
   // Their APIs 400 without an org (backup dashboard, C2C connections/jobs,
   // DR plans) — the pages render OrgRequiredState in fleet view.
   { pattern: /^\/backup(\/.*)?$/, kind: 'org-required' },
@@ -112,7 +108,7 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // The page carries its own org picker (independent of the global switcher,
   // since starting a design run always needs one concrete orgId even in
   // All-organizations view) — org-required is the closest existing kind to
-  // "meaningless without one org", same posture as discovery/monitoring.
+  // "meaningless without one org", same posture as backup/dr.
   { pattern: /^\/ai-agents\/fleet-design$/, kind: 'org-required' },
   // AI operator task list + recipe library (#6171 R1b): the tasks of every org,
   // or of the selected one. The Library tab needs one org and says so itself.
@@ -127,6 +123,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // The Assets tab lists the network assets of every organization; each other
   // tab asks for one organization in its place (#15691).
   { pattern: /^\/discovery(\/.*)?$/, kind: 'org-or-all' },
+  // Assets and Templates work across organizations and Results asks for one in
+  // its place (#15691); Printers (#13018) aggregates across organizations.
+  { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/alerts(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/patches(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/automations(\/.*)?$/, kind: 'org-or-all' },

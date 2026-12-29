@@ -27,9 +27,11 @@
 
 | Tab | Where it differs |
 |---|---|
-| Assets | Opens first. Since #15711 the shared list of network assets (`components/networkAssets/NetworkAssetListView.tsx`) with four tiles, the shared filter bar, columns, pages and a row menu. One organization at a time (SF5). SF1 to SF4 no longer apply to this tab. |
+| Assets | Opens first. Since #15711 the shared list of network assets (`components/networkAssets/NetworkAssetListView.tsx`) with four tiles, the shared filter bar, columns, pages and a row menu. Since #15715 it lists the assets of every organization with All organizations. SF1 to SF5 no longer apply to this tab. |
 | Results | A list of network checks. Type and status filters; the empty text ignores them (F4). The check opens in a dialog, its monitor on the Alerts pages. |
 | SNMP Templates | A list with an editor below it, so partly an Editor. The findings on saving are here (F1, F2, F3, F9, F10, F11). Not filtered by site; the page hides the site chip there. |
+
+With All organizations (#15715): Results asks for an organization inside its tab, except for the checks of one asset (`?assetId=`); SNMP Templates lists the templates, with their use unknown; Add network asset is disabled and says why.
 
 Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), SF2 (rule 3), SF3 (rule 2), SF4 (rule 1, 7), SF5 (rule 10), SF6 (rule 13), SF8 (rule 4), SF9 (rule 11).
 
