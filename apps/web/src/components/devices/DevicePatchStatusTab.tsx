@@ -34,6 +34,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal } from '@/lib/api/heldVersions';
 import type { PatchInstallFailure } from '../patches/PatchList';
+import { useDevicePatchApproval } from './useDevicePatchApproval';
 import { readInstallFailure } from '../patches/patchHelpers';
 import {
   INSTALL_POLL_INTERVAL_MS,
@@ -1089,6 +1090,12 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     return data;
   }, [fetchPatchStatus, fetchRecentLinuxInstalls]);
 
+  const { approveAction, approvalDialog } = useDevicePatchApproval({
+    evaluation: payload?.approvalEvaluation ?? null,
+    canRun: permissions === undefined || can('devices', 'execute'),
+    onDecided: () => refreshPatchView(true),
+  });
+
   // Clean up polling on unmount
   useEffect(() => {
     return () => {
@@ -1852,6 +1859,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                           </td>
                           <td className="px-4 py-3">
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
+                            {approveAction(patch, patchName)}
                           </td>
                           <td className="px-2 py-3">
                             {patchId && canRunPatches && (
@@ -2025,6 +2033,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                           </td>
                           <td className="px-4 py-3">
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
+                            {approveAction(patch, patchName)}
                           </td>
                           <td className="px-2 py-3">
                             {patchId && canRunPatches && (
@@ -2219,6 +2228,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           ) : ''
         }
       />
+      {approvalDialog}
       {/* #14134: the server refused an install because a version is held. Confirming repeats it with
           `confirmHeld`, which names exactly the versions the refusal listed. */}
       <ConfirmDialog

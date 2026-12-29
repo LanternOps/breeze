@@ -2433,6 +2433,7 @@
       "pending": "Aprobación pendiente",
       "needsApprovalRingTitle": "El anillo de actualización {{ring}} no aprueba este parche automáticamente. Apruébelo manualmente para instalarlo.",
       "needsApprovalNoRingTitle": "La directiva de parches de este dispositivo no tiene un anillo de actualización vinculado, así que este parche solo se instala tras una aprobación manual.",
+      "approveNamed": "Aprobar {{patch}}",
       "needsApprovalDeviceReportTitle": "Esperando a que este dispositivo vuelva a informar esta actualización: su categoría aún no se conoce, así que las reglas de categoría y la aprobación automática no se aplican. Tras una aprobación manual, Instalar en este dispositivo la instala ahora. Las instalaciones programadas la omiten si el anillo de actualizaciones del dispositivo tiene listas de categorías, o si las actualizaciones de características están bloqueadas o fijadas (bloqueadas es el valor predeterminado, también para un dispositivo sin anillo) y es una actualización de Windows cuyo título este dispositivo no ha informado o que nombra una versión de Windows. La primera ejecución programada después del siguiente escaneo del dispositivo la incluye si la categoría informada está permitida.",
       "unnamedRing": "el anillo de actualización vinculado",
       "ringLine": "Las aprobaciones siguen el anillo de actualización: {{ring}}",

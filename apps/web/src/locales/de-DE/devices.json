@@ -2433,6 +2433,7 @@
       "pending": "Genehmigung ausstehend",
       "needsApprovalRingTitle": "Der Update-Ring {{ring}} genehmigt diesen Patch nicht automatisch. Genehmigen Sie ihn manuell, um ihn zu installieren.",
       "needsApprovalNoRingTitle": "Mit der Patch-Richtlinie dieses Geräts ist kein Update-Ring verknüpft, daher wird dieser Patch nur nach manueller Genehmigung installiert.",
+      "approveNamed": "{{patch}} freigeben",
       "needsApprovalDeviceReportTitle": "Wartet darauf, dass dieses Gerät das Update erneut meldet: Seine Kategorie ist noch nicht bekannt, daher gelten Kategorieregeln und die automatische Genehmigung nicht. Nach einer manuellen Genehmigung installiert „Installieren“ auf diesem Gerät es sofort. Geplante Installationen lassen es aus, wenn der Update-Ring des Geräts Kategorielisten hat oder Funktionsupdates blockiert oder fixiert sind (blockiert ist der Standard, auch für ein Gerät ohne Ring) und es sich um ein Windows-Update handelt, dessen Titel dieses Gerät nicht gemeldet hat oder das eine Windows-Version nennt. Die erste geplante Ausführung nach dem nächsten Scan des Geräts schließt es ein, wenn die gemeldete Kategorie zugelassen ist.",
       "unnamedRing": "der verknüpfte Update-Ring",
       "ringLine": "Genehmigungen folgen dem Update-Ring: {{ring}}",
