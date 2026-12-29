@@ -435,7 +435,7 @@ export function registerAgentLogTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'capture_agent_pprof',
       description:
-        "Capture agent heap/goroutine/goroutineleak/cpu pprof profiles to diagnose memory growth or leaks; return sizes, capture time and runtime gauges. Raw profiles stay in the command result. On Windows, cpu samples are mostly syscall wait, not CPU use. Requires approval.",
+        "Capture agent heap/goroutine/cpu pprof profiles to diagnose memory growth or leaks; return sizes, capture time and runtime gauges. Raw profiles stay in the command result. On Windows, cpu samples are mostly syscall wait, not CPU use. Requires approval.",
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -512,9 +512,6 @@ export function registerAgentLogTools(aiTools: Map<string, AiTool>): void {
         if (typeof captured.goroutineProfileBytes === 'number') {
           profiles.goroutine = { sizeBytes: captured.goroutineProfileBytes };
         }
-        if (typeof captured.goroutineleakProfileBytes === 'number') {
-          profiles.goroutineleak = { sizeBytes: captured.goroutineleakProfileBytes };
-        }
         if (typeof captured.cpuProfileBytes === 'number') {
           profiles.cpu = { sizeBytes: captured.cpuProfileBytes };
         }
@@ -541,7 +538,7 @@ export function registerAgentLogTools(aiTools: Map<string, AiTool>): void {
           runtime: captured.runtime ?? null,
           profiles,
           retrieval: result.commandId
-            ? `Raw profiles are base64-encoded gzip protobuf (the format \`go tool pprof\` consumes), stored on the command result. Fetch GET /devices/${deviceId}/commands/${result.commandId} and decode the heapProfileBase64 / goroutineProfileBase64 / goroutineleakProfileBase64 / cpuProfileBase64 fields from the result stdout JSON. Do NOT re-fetch them into this conversation.`
+            ? `Raw profiles are base64-encoded gzip protobuf (the format \`go tool pprof\` consumes), stored on the command result. Fetch GET /devices/${deviceId}/commands/${result.commandId} and decode the heapProfileBase64 / goroutineProfileBase64 / cpuProfileBase64 fields from the result stdout JSON. Do NOT re-fetch them into this conversation.`
             : 'Profiles captured but the command id was unavailable; look up the latest capture_pprof command for this device in the command history.',
         });
       } catch (err) {

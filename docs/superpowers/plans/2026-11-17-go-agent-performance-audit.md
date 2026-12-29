@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> `goroutineleak` ships in a follow-up after #11943. Wave 1's `cpu` part does not wait for it.
+
 **Goal:** Land Go 1.27.4, add CPU and goroutine-leak profiling to `capture_pprof`, measure the agent on three Windows lab VMs, then ship only build, runtime and code changes the measurements prove.
 
 **Architecture:** Wave 0 finishes the toolchain bump PR (#11943). Wave 1 adds the profile types (agent plus API), a lab harness and a fleet baseline, and writes the ranked audit. Waves 2 to 4 are experiments driven by that audit; their tasks are fixed here only as far as the spec allows.
@@ -68,7 +70,7 @@ git push
 
 ## Wave 1: Measure
 
-Starts after #11943 merges. Branch `feature/<parent#>-go-agent-perf/wave-<sub#>` from `origin/main`.
+Branch `feature/<parent#>-go-agent-perf/wave-<sub#>` from `origin/main`.
 
 ### Task 2: Agent `cpu` and `goroutineleak` profile types
 

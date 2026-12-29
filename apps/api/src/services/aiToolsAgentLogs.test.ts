@@ -576,16 +576,16 @@ describe('aiToolsAgentLogs', () => {
       );
     });
 
-    it('should report cpu and goroutineleak profile sizes', async () => {
+    it('should report the cpu profile size', async () => {
       mockDeviceSelect('dev-1');
       vi.mocked(aiExecuteCommand).mockResolvedValue({
         status: 'completed',
-        stdout: JSON.stringify({ cpuProfileBytes: 10, goroutineleakProfileBytes: 20 }),
+        stdout: JSON.stringify({ cpuProfileBytes: 10 }),
         commandId: 'cmd-pprof-new',
       } as any);
       const tool = tools.get('capture_agent_pprof')!;
       const parsed = JSON.parse(await tool.handler({ deviceId: 'dev-1', profile: 'cpu' }, makeAuth('org-1')));
-      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 }, goroutineleak: { sizeBytes: 20 } });
+      expect(parsed.profiles).toEqual({ cpu: { sizeBytes: 10 } });
     });
 
     it('should pass through an old agent rejecting cpu', async () => {

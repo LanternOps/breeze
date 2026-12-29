@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"runtime"
 	"runtime/pprof"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/wire"
 )
 
@@ -114,7 +116,7 @@ func TestHandleCapturePprofRejectsUnknownProfile(t *testing.T) {
 	if res.Status != "failed" {
 		t.Fatalf("status = %q, want failed for unknown profile", res.Status)
 	}
-	if !strings.Contains(res.Error, "must be heap, goroutine, goroutineleak, cpu, or all") {
+	if !strings.Contains(res.Error, "must be heap, goroutine, cpu, or all") {
 		t.Errorf("error = %q, want the accepted-profile list", res.Error)
 	}
 }
@@ -350,7 +352,7 @@ func TestHandleCapturePprofCPUOnly(t *testing.T) {
 	if n, _ := result["cpuProfileBytes"].(float64); n <= 0 {
 		t.Errorf("cpuProfileBytes = %v, want > 0", result["cpuProfileBytes"])
 	}
-	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "goroutineleakProfileBase64"} {
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64"} {
 		if _, present := result[k]; present {
 			t.Errorf("%s should not be present for profile=cpu", k)
 		}
@@ -396,6 +398,48 @@ func TestHandleCapturePprofCPUCancelled(t *testing.T) {
 	pprof.StopCPUProfile()
 }
 
+func TestHandleCapturePprofCPUCancelledMidCapture(t *testing.T) {
+	setCapturePprofCPUDuration(t, time.Hour)
+	h := newTestHeartbeatForDiag(t)
+	h.stopChan = make(chan struct{})
+
+	done := make(chan tools.CommandResult, 1)
+	go func() {
+		done <- handleCapturePprof(h, Command{ID: "cpu5", Type: "capture_pprof", Payload: map[string]any{"profile": "cpu"}})
+	}()
+
+	// Wait until the capture is blocked in its sampling window.
+	buf := make([]byte, 1<<20)
+	sampling := func() bool {
+		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+			if strings.Contains(g, "[select") && strings.Contains(g, "heartbeat.captureCPUProfile(") {
+				return true
+			}
+		}
+		return false
+	}
+	for deadline := time.Now().Add(5 * time.Second); !sampling(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(h.stopChan)
+			t.Fatal("capture never started sampling")
+		}
+	}
+	close(h.stopChan)
+
+	select {
+	case res := <-done:
+		if res.Status != "failed" || !strings.Contains(res.Error, "cancelled") {
+			t.Fatalf("status = %q, error = %q, want a failed cancelled capture", res.Status, res.Error)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("capture did not stop when the agent stopped")
+	}
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("StartCPUProfile after cancel: %v", err)
+	}
+	pprof.StopCPUProfile()
+}
+
 func TestHandleCapturePprofCPUSizeCap(t *testing.T) {
 	setCapturePprofCPUDuration(t, 50*time.Millisecond)
 	orig := maxProfileBytes
@@ -414,33 +458,13 @@ func TestHandleCapturePprofCPUSizeCap(t *testing.T) {
 	}
 }
 
-func TestHandleCapturePprofGoroutineLeakOnly(t *testing.T) {
-	if pprof.Lookup("goroutineleak") == nil {
-		t.Fatal("goroutineleak profile not available in this Go toolchain")
-	}
-	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
-		ID: "gl1", Type: "capture_pprof",
-		Payload: map[string]any{"profile": "goroutineleak"},
-	})
-	if res.Status != "completed" {
-		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
-	}
-	result := decodeDiagResult(t, res.Stdout)
-	assertValidPprofBlob(t, result, "goroutineleakProfileBase64")
-	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "cpuProfileBase64"} {
-		if _, present := result[k]; present {
-			t.Errorf("%s should not be present for profile=goroutineleak", k)
-		}
-	}
-}
-
 func TestHandleCapturePprofAllExcludesCPU(t *testing.T) {
 	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{ID: "all1", Type: "capture_pprof"})
 	if res.Status != "completed" {
 		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
 	}
 	result := decodeDiagResult(t, res.Stdout)
-	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "goroutineleakProfileBase64"} {
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64"} {
 		assertValidPprofBlob(t, result, k)
 	}
 	if _, present := result["cpuProfileBase64"]; present {

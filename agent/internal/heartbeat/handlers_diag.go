@@ -1,7 +1,7 @@
 package heartbeat
 
 // On-demand runtime diagnostics (#2389). capture_pprof captures heap, goroutine,
-// goroutineleak and/or CPU profiles in-process and returns them base64-encoded in the command
+// and/or CPU profiles in-process and returns them base64-encoded in the command
 // result. There is deliberately NO pprof HTTP listener: the agent is a root
 // daemon and must expose nothing reachable off-box, so the signed/queued
 // command path is the only trigger.
@@ -22,7 +22,7 @@ import (
 
 // maxProfileBytes caps a single captured profile's raw size. Profiles are
 // sampled/compact — typically well under 1 MB even for large processes. The
-// worst case is "all": three 1 MiB profiles are ~4.19 MB base64, inside the
+// worst case is "all": two 1 MiB profiles are ~2.8 MB base64, inside the
 // wire.CommandResultBudget for stdout (TestHandleCapturePprofAllFitsResultBudget
 // guards it). Var (not const) so tests can exercise the cap without allocating
 // a gigantic heap.
@@ -100,22 +100,20 @@ func handleCapturePprof(h *Heartbeat, cmd Command) tools.CommandResult {
 		profile = s
 	}
 
-	var wantHeap, wantGoroutine, wantLeak, wantCPU bool
+	var wantHeap, wantGoroutine, wantCPU bool
 	switch profile {
 	case "all": // cpu is excluded: it blocks for the sampling window
-		wantHeap, wantGoroutine, wantLeak = true, true, true
+		wantHeap, wantGoroutine = true, true
 	case "heap":
 		wantHeap = true
 	case "goroutine":
 		wantGoroutine = true
-	case "goroutineleak":
-		wantLeak = true
 	case "cpu":
 		wantCPU = true
 	default:
 		return tools.CommandResult{
 			Status: "failed",
-			Error:  fmt.Sprintf("invalid profile %q: must be heap, goroutine, goroutineleak, cpu, or all", profile),
+			Error:  fmt.Sprintf("invalid profile %q: must be heap, goroutine, cpu, or all", profile),
 		}
 	}
 
@@ -126,7 +124,7 @@ func handleCapturePprof(h *Heartbeat, cmd Command) tools.CommandResult {
 		return tools.CommandResult{
 			Status: "failed",
 			Error: fmt.Sprintf(
-				"capture_pprof rate-limited: a capture is running, or the previous one finished less than %s ago (heap and goroutineleak captures force a stop-the-world GC); retry later",
+				"capture_pprof rate-limited: a capture is running, or the previous one finished less than %s ago (heap captures force a stop-the-world GC); retry later",
 				interval),
 		}
 	}
@@ -167,17 +165,6 @@ func handleCapturePprof(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 		result["goroutineProfileBase64"] = b64
 		result["goroutineProfileBytes"] = size
-	}
-
-	if wantLeak {
-		// The leak detector runs a GC cycle to find unreachable blocked
-		// goroutines.
-		b64, size, err := capturePprofProfile("goroutineleak")
-		if err != nil {
-			return tools.CommandResult{Status: "failed", Error: err.Error()}
-		}
-		result["goroutineleakProfileBase64"] = b64
-		result["goroutineleakProfileBytes"] = size
 	}
 
 	if wantCPU {
