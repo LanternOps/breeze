@@ -172,11 +172,25 @@ function readHeld(userId: string | undefined, args: UseListPreferencesArgs, wait
   return { ...held, known: false, prefs: apply(buildDefaults(args)) };
 }
 
-/** Changes whose list was left before the account was read: stored once it is, on top of what was saved. */
-async function storeWhenRead({ userId, waiting }: Held, args: UseListPreferencesArgs): Promise<void> {
+/**
+ * Changes whose list was left before the account was read, per person and list
+ * (`listPreferencesStorageKey`). A list that opens again takes them over.
+ */
+const leftWaiting = new Map<string, Change[]>();
+
+function waitingFor(userId: string | undefined, listId: string): Change[] {
+  return (userId && leftWaiting.get(listPreferencesStorageKey(userId, listId))) || [];
+}
+
+/** Stores them once the account is read, on top of what was saved, unless a list took them over. */
+async function storeWhenRead(userId: string, waiting: Change[], args: UseListPreferencesArgs): Promise<void> {
+  const key = listPreferencesStorageKey(userId, args.listId);
+  leftWaiting.set(key, waiting);
   const known = (await ensurePreferencesRead()) && useAuthStore.getState().user?.id === userId;
+  if (leftWaiting.get(key) !== waiting) return;
+  leftWaiting.delete(key);
   const read = known ? readHeld(userId, args, waiting) : null;
-  if (!userId || !read?.known) {
+  if (!read?.known) {
     console.warn(`[list] a change of "${args.listId}" was not saved: the account could not be read`);
     return;
   }
@@ -192,13 +206,14 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const argsRef = useRef(args);
   argsRef.current = args;
 
-  const [state, setHeld] = useState<Held>(() => readHeld(userId, args));
+  const [state, setHeld] = useState<Held>(() => readHeld(userId, args, waitingFor(userId, args.listId)));
   let held = state;
   const moved = state.userId !== userId || state.listId !== args.listId;
   if (moved || (!state.known && !accountUnread)) {
     // A change waits for the person who made it, or for the first one known after it.
     const carried = state.listId === args.listId && (!moved || !state.hadPerson);
-    const next = readHeld(userId, args, carried ? state.waiting : [], state.hadPerson);
+    const left = moved ? waitingFor(userId, args.listId) : [];
+    const next = readHeld(userId, args, carried ? [...left, ...state.waiting] : left, state.hadPerson);
     if (moved || next.known) {
       held = next;
       setHeld(next);
@@ -322,6 +337,11 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     [store, readAccount],
   );
 
+  // The changes this list took over when it opened are its own now.
+  useIsomorphicLayoutEffect(() => {
+    if (held.userId) leftWaiting.delete(listPreferencesStorageKey(held.userId, held.listId));
+  }, [held.userId, held.listId]);
+
   // What waited is on top of what was saved: stored now, once.
   useIsomorphicLayoutEffect(() => {
     const { userId, listId, known, prefs, waiting } = latest.current;
@@ -336,7 +356,7 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
       flush();
       const left = latest.current;
       if (left.known || !left.userId || left.waiting.length === 0) return;
-      storeWhenRead(left, argsRef.current).catch((err: unknown) => {
+      storeWhenRead(left.userId, left.waiting, argsRef.current).catch((err: unknown) => {
         console.warn(`[list] saving preferences for "${left.listId}" failed; kept in this browser`, err);
       });
     },

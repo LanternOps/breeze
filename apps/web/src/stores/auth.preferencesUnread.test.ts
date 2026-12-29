@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyAppearancePreferences, applyResolvedLocalePreferences, readResolvedLocalePreference, readThemePreference } from '../lib/appearance';
 import { ensurePreferencesRead, fetchAndApplyPreferences, useAuthStore, type User } from './auth';
 
 // A list stores nothing until it is known what the person saved. The sign-in
@@ -95,6 +96,37 @@ it('an older read that answers after a newer one changes nothing', async () => {
   expect(useAuthStore.getState().user?.preferences).toEqual({ theme: 'dark' });
 });
 
+describe('what the account answers about preferences', () => {
+  const before = { theme: 'dark', locale: 'de-DE', lists: { fruit: { pageSize: 25 } } };
+  const read = async (body: object) => {
+    useAuthStore.setState({ user: person(before), tokens, isAuthenticated: true, preferencesUnread: true });
+    vi.stubGlobal('fetch', answer({ id: 'u1', ...body }));
+    await fetchAndApplyPreferences();
+    return useAuthStore.getState();
+  };
+
+  it('none: the stored ones go, and the screen keeps its theme and language', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    applyAppearancePreferences({ theme: 'dark', density: 'compact' });
+    applyResolvedLocalePreferences(undefined, 'de-DE');
+    const screenNow = () => [readThemePreference(), readResolvedLocalePreference(), document.documentElement.className];
+    const shown = screenNow();
+    expect(shown.slice(0, 2)).toEqual(['dark', 'de-DE']);
+    const state = await read({ preferences: null, partnerDefaultLocale: 'de-DE' });
+    expect(state.user?.preferences ?? null).toBeNull();
+    expect(state.preferencesUnread).toBe(false);
+    expect(persisted().user.preferences ?? null).toBeNull();
+    expect(screenNow()).toEqual(shown);
+  });
+
+  it('nothing: the stored ones stay, and are not known to be the account\'s', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const state = await read({});
+    expect(state.user?.preferences).toEqual(before);
+    expect(state.preferencesUnread).toBe(true);
+  });
+});
+
 // The store is created while the module loads: what fails then cannot use `useAuthStore`.
 describe('a page load', () => {
   const entry = (state: object, version = 2) => JSON.stringify({ state, version });
@@ -153,5 +185,42 @@ describe('a page load', () => {
     refuse();
     (await open()).setTokens(tokens);
     expect(localStorage.getItem('breeze-auth')).toBe(old);
+  });
+
+  describe('a refused write when another tab signed someone else in since', () => {
+    const theirs = entry({ user: { ...person(), id: 'u2' }, isAuthenticated: true });
+    const mine = { ...person(), id: 'u3' };
+    /** This tab opened with u1; then the other tab stored u2, and the storage is full. */
+    const openThenTheirs = async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      localStorage.setItem('breeze-auth', old);
+      const state = await open();
+      localStorage.setItem('breeze-auth', theirs);
+      refuse();
+      return state;
+    };
+
+    it.each([
+      ['a renewal', (state: Awaited<ReturnType<typeof open>>) => state.setTokens(tokens)],
+      ['a sign-out', (state: Awaited<ReturnType<typeof open>>) => state.logout()],
+      ['a sign-in', (state: Awaited<ReturnType<typeof open>>) => state.login(mine, tokens)],
+    ])('%s keeps their entry', async (_name, act) => {
+      act(await openThenTheirs());
+      expect(localStorage.getItem('breeze-auth')).toBe(theirs);
+    });
+
+    it('also when they are the one this tab replaced before', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      localStorage.setItem('breeze-auth', old);
+      const state = await open();
+      const full = refuse();
+      state.login(mine, tokens);
+      expect(localStorage.getItem('breeze-auth')).toBeNull(); // u1, replaced here
+      full.mockRestore();
+      localStorage.setItem('breeze-auth', old); // u1 signs in again in the other tab
+      refuse();
+      state.setTokens(tokens);
+      expect(localStorage.getItem('breeze-auth')).toBe(old);
+    });
   });
 });

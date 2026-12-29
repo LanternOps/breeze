@@ -215,17 +215,27 @@ function storedUserId(entry: string | null): string | null {
 function forgivingStorage() {
   const { localStorage } = window;
   let told = false;
+  // Whose entry this tab last loaded or stored. Any other one is another tab's.
+  let own: string | null = null;
   return {
-    getItem: (name: string) => localStorage.getItem(name),
+    getItem: (name: string) => {
+      const entry = localStorage.getItem(name);
+      own = storedUserId(entry);
+      return entry;
+    },
     removeItem: (name: string) => localStorage.removeItem(name),
     setItem: (name: string, value: string) => {
       try {
         localStorage.setItem(name, value);
+        own = storedUserId(value);
       } catch (err) {
         if (!told) console.warn('[auth] this browser refuses to store the session', err);
         told = true;
-        // What it still holds opens the next page, so it must not be another person's.
-        if (storedUserId(localStorage.getItem(name)) !== storedUserId(value)) localStorage.removeItem(name);
+        if (own === storedUserId(value)) return;
+        // The next page opens with what is stored, so the person this tab replaces or
+        // signs out must go. What another tab stored since stays.
+        if (own !== null && storedUserId(localStorage.getItem(name)) === own) localStorage.removeItem(name);
+        own = null;
       }
     },
   };
@@ -2626,9 +2636,12 @@ async function readAccount(read: number): Promise<void> {
     if (data.preferences) {
       useAuthStore.getState().updateUser({ preferences: data.preferences });
       applyAppearancePreferences(data.preferences);
+    } else if (data.preferences === null) {
+      useAuthStore.getState().updateUser({ preferences: undefined });
     }
-    // After the preferences, so whoever waits for this finds them.
-    useAuthStore.setState({ preferencesUnread: false });
+    // After the preferences, so whoever waits for this finds them. An answer
+    // without the field says nothing about them.
+    if (data.preferences !== undefined) useAuthStore.setState({ preferencesUnread: false });
     applyResolvedLocalePreferences(data.preferences?.locale, data.partnerDefaultLocale);
   } catch (err) {
     // Non-critical for theme — localStorage still has the cached theme — but this

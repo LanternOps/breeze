@@ -172,6 +172,75 @@ describe('useListPreferences', () => {
     });
   });
 
+  describe('a change that waits after its list was left', () => {
+    const account = { id: 'u1', preferences: { lists: { devices: entry([['name', true], ['site', true], ['status', false], ['os', false]], 200) } } };
+    const local = () => JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices')) ?? 'null') as ListPreferences | null;
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    /** The first read hangs past the limit; 25 rows are chosen, which asks again; the list is left. */
+    const chooseAndLeave = async () => {
+      const reads: Array<() => Promise<void>> = [];
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+        reads.push(() => act(async () => { resolve(new Response(JSON.stringify(account))); }));
+      })));
+      useAuthStore.getState().login({ id: 'u1' } as never, { accessToken: 'x', expiresInSeconds: 3600 });
+      const first = renderHook(() => useListPreferences(ARGS));
+      await pass(5100);
+      act(() => first.result.current.setPageSize(25));
+      first.unmount();
+      expect(reads).toHaveLength(2);
+      return reads;
+    };
+    beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      useAuthStore.setState({ tokens: null, isAuthenticated: false, preferencesUnread: false });
+    });
+
+    it.each([[false], [true]])('is taken over by the list that opens again, and a newer one stays on top (StrictMode %s)', async (reactStrictMode) => {
+      const reads = await chooseAndLeave();
+      const { result } = renderHook(() => useListPreferences(ARGS), { reactStrictMode });
+      expect(result.current.preferences.pageSize).toBe(25);
+      expect(local()).toBeNull();
+      await reads[0]!();
+      expect(result.current.visibleColumnIds).toEqual(['name', 'site']);
+      expect(local()?.pageSize).toBe(25);
+      act(() => result.current.setPageSize(100));
+      await pass(500);
+      await reads[1]!();
+      await pass(500);
+      expect(result.current.preferences.pageSize).toBe(100);
+      expect(local()?.pageSize).toBe(100);
+      expect(saveListPreferences.mock.calls.map(([, prefs]) => prefs.pageSize)).toEqual([100]);
+    });
+
+    it('is stored once with a later one when the list is left twice', async () => {
+      const reads = await chooseAndLeave();
+      const second = renderHook(() => useListPreferences(ARGS));
+      act(() => second.result.current.toggleColumn('os'));
+      second.unmount();
+      await reads[0]!();
+      await reads[1]!();
+      await pass(500);
+      expect(saveListPreferences).toHaveBeenCalledTimes(1);
+      expect(local()).toMatchObject({ pageSize: 25 });
+      expect(local()?.columns.filter((c) => c.visible).map((c) => c.id)).toEqual(['name', 'site']);
+    });
+
+    it('is not taken over by another person or list', async () => {
+      const reads = await chooseAndLeave();
+      const other = renderHook(() => useListPreferences({ ...ARGS, listId: 'other' }));
+      expect(other.result.current.preferences.pageSize).toBe(50);
+      other.unmount();
+      setUser('u2');
+      const { result } = renderHook(() => useListPreferences(ARGS));
+      expect(result.current.preferences.pageSize).toBe(50);
+      await reads[1]!();
+      await pass(500);
+      expect(saveListPreferences).not.toHaveBeenCalled();
+      expect(localStorage.getItem(listPreferencesStorageKey('u2', 'devices'))).toBeNull();
+    });
+  });
+
   it('a hook given another list reads and stores that list, and sends what waited for the first', async () => {
     setUser('u1', { lists: { devices: entry([['name', true]], 25), other: entry([['name', true]], 200) } });
     const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
