@@ -112,7 +112,8 @@ describe('start-up policy pass', () => {
   it('the scratch database starts with the listed tables in the one-argument form', async () => {
     expect(listed).toEqual(expect.arrayContaining([
       'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
-      'public.device_patches',
+      'public.device_patches', 'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors',
+      'public.discovery_jobs', 'public.discovery_profiles', 'public.sites',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -192,6 +193,9 @@ describe('start-up policy pass', () => {
     ['organizations', 'reader', 'ACCESS SHARE'],
     // A patch scan's upserts hold this mode until they commit.
     ['device_patches', 'writer', 'ROW EXCLUSIVE'],
+    // So does each poll result.
+    ['snmp_devices', 'writer', 'ROW EXCLUSIVE'],
+    ['sites', 'reader', 'ACCESS SHARE'],
   ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
     const table = `public.${name}`;
     await perRowCanary();
@@ -231,10 +235,14 @@ describe('start-up policy pass', () => {
     expect(after).toEqual(Array(4).fill({ state: 'per_statement', last_sqlstate: null, hashed: true }));
   }, 120_000);
 
-  it('a write that queues behind the pass on device_patches completes while the table is still held', async () => {
+  it.each([
+    ['device_patches', 'ROW EXCLUSIVE', 'UPDATE public.device_patches SET status = status WHERE false'],
+    ['snmp_devices', 'ROW EXCLUSIVE', 'UPDATE public.snmp_devices SET poll_seq = poll_seq WHERE false'],
+    ['sites', 'ACCESS SHARE', 'UPDATE public.sites SET name = name WHERE false'],
+  ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
     await perRowCanary();
-    const table = 'public.device_patches';
-    const hold = await holdLocks(scratch.url, [table], 'ROW EXCLUSIVE');
+    const table = `public.${name}`;
+    const hold = await holdLocks(scratch.url, [table], mode);
     const writer = postgres(scratch.url, { max: 1, onnotice: () => {} });
     let o: PolicyPredicatePassOutcome;
     try {
@@ -248,7 +256,7 @@ describe('start-up policy pass', () => {
       }, 30_000);
       expect(queued).toBe(true);
       // The holder keeps its lock until after both have finished.
-      await writer.unsafe(`UPDATE ${table} SET status = status WHERE false`);
+      await writer.unsafe(write);
       o = await pass;
     } finally {
       await hold.release();
