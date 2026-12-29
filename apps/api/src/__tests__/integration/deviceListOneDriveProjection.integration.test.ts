@@ -354,6 +354,76 @@ describe('POST /devices/query: onedrive projection', () => {
     }
   });
 
+  runDb('the share of moved folders orders the devices a caller may see, by name where it is equal, on every page', async () => {
+    const f = await seedTwoPartners();
+    const folders = (redirected: number, total: number) =>
+      Object.fromEntries(Array.from({ length: total }, (_, i) => [`F${i}`, i < redirected ? 'redirected' : 'notRedirected']));
+    // Inserted in no order of name or share.
+    const rows = [
+      { name: 'zulu', kfm: folders(1, 3) },
+      { name: 'all', kfm: folders(3, 3) },
+      { name: 'Alpha', kfm: folders(2, 6) },
+      { name: 'four-of-ten', kfm: folders(4, 10) },
+      { name: 'twin', kfm: folders(3, 9) },
+      { name: 'twin', kfm: folders(1, 3) },
+      { name: 'zero', kfm: folders(0, 2) },
+      { name: 'no-folders', kfm: {} },
+      { name: 'unknown', kfm: folders(2, 2) },
+      { name: 'no-state', kfm: null },
+      // Enough of one share that the first page ends among them.
+      ...Array.from({ length: 20 }, (_, i) => ({ name: `half ${20 - i}`, kfm: folders(1, 2) })),
+    ];
+    // The name shown decides, not the hostname.
+    const ids = await insertDevices(rows.map((row, i) => ({
+      orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: `share-${rows.length - i}`, displayName: row.name,
+    })));
+    for (const [i, row] of rows.entries()) if (row.kfm) await report(ids[i]!, f.p1.orgA, { kfm: row.kfm });
+    await getTestDb().execute(sql`UPDATE onedrive_device_state SET kfm_folder_states = 'null'::jsonb WHERE device_id = ${ids[8]!}::uuid`);
+    // Each would stand in the middle if the caller could see it or the search took it.
+    const [otherSite, otherOrg, otherName] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'share-site' },
+      { orgId: f.p1.orgB, siteId: f.p1.siteB1, hostname: 'share-org' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'another' },
+    ]);
+    await report(otherSite!, f.p1.orgA, { kfm: folders(1, 2) });
+    await report(otherOrg!, f.p1.orgB, { kfm: folders(1, 2) });
+    await report(otherName!, f.p1.orgA, { kfm: folders(1, 2) });
+
+    const [zulu, all, alpha, fourOfTen, twinA, twinB, zero] = ids as [string, string, string, string, string, string, string];
+    const blanks = ids.slice(7, 10);
+    const halves = ids.slice(10).reverse();
+    const twins = [twinA, twinB].sort();
+    const ascending = [zero, alpha, ...twins, zulu, fourOfTen, ...halves, all];
+    const caller = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const key = 'onedrive.kfmShare';
+    for (const [dir, expected] of [['asc', ascending], ['desc', [...ascending].reverse()]] as const) {
+      const walked: string[] = [];
+      for (let page = 1; page <= 2; page += 1) {
+        const result = await ok(caller, { include, search: 'share-', sort: { key, dir }, page, pageSize: 25, includeTotal: true });
+        expect(result.total, dir).toBe(rows.length);
+        expect(result.ids, dir).toHaveLength(page === 1 ? 25 : rows.length - 25);
+        walked.push(...result.ids);
+      }
+      expect(walked.slice(0, expected.length), dir).toEqual(expected);
+      expect(new Set(walked.slice(expected.length)), `${dir} blanks`).toEqual(new Set(blanks));
+      expect(walked).toHaveLength(rows.length);
+    }
+
+    // Beside other classes the devices keep the order, and what has no share stays last.
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'share-net' }]);
+    for (const [dir, expected] of [['asc', ascending], ['desc', [...ascending].reverse()]] as const) {
+      const mixed = await query(caller, { include, class: 'all', search: 'share-', sort: { key, dir } });
+      expect(mixed.status, dir).toBe(200);
+      const rowIds = (mixed.body as { data: Array<{ rowId: string }> }).data.map((row) => row.rowId);
+      expect(rowIds.slice(0, expected.length), dir).toEqual(expected.map((id) => `agent:${id}`));
+      expect(new Set(rowIds.slice(expected.length)), dir).toEqual(new Set([...blanks.map((id) => `agent:${id}`), `network:${net}`]));
+    }
+
+    // The key of before still orders by the number of folders.
+    const old = await ok(caller, { include, search: 'share-', sort: { key: 'onedrive.kfmRedirected', dir: 'desc' } });
+    expect(old.ids[0]).toBe(fourOfTen);
+  });
+
   runDb('scope applies: sites, an empty allowlist, another partner, and the list\'s exclusions', async () => {
     const f = await seedTwoPartners();
     const [a1, a2, b1, foreign, ephemeral, decommissioned] = await insertDevices([

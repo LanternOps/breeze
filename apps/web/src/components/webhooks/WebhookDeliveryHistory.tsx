@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Clock, RotateCcw } from 'lucide-react';
 import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
+import { webhookEventLabel } from './webhookEventLabel';
 
 export type WebhookDeliveryStatus = 'success' | 'failed' | 'pending' | 'waiting';
 
@@ -58,8 +59,17 @@ export function normalizeDelivery(raw: Record<string, unknown>): WebhookDelivery
 }
 
 type WebhookDeliveryHistoryProps = {
+  /** One page of them. */
   deliveries: WebhookDelivery[];
+  /** How many there are on all pages; without it, `deliveries` is all there is. */
+  total?: number;
+  /** The way to the other pages, drawn under the table. */
+  pager?: ReactNode;
+  /** Another page is being read: these rows are the former ones. */
+  busy?: boolean;
   onRetry?: (delivery: WebhookDelivery) => void | Promise<void>;
+  /** A retry was sent and its delivery is not read yet; turns every Retry off. */
+  retryLocked?: boolean;
   timezone?: string;
   showOrganization?: boolean;
   /** Why no delivery can be retried now; turns every Retry off. */
@@ -124,7 +134,11 @@ function formatTimestamp(value: string, timezone?: string) {
 
 export default function WebhookDeliveryHistory({
   deliveries,
+  total = deliveries.length,
+  pager,
+  busy = false,
   onRetry,
+  retryLocked = false,
   timezone,
   showOrganization = false,
   retryDisabledReason,
@@ -148,11 +162,12 @@ export default function WebhookDeliveryHistory({
       <div>
         <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookDeliveryHistory.title')}</h2>
         <p className="text-sm text-muted-foreground">
-          {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: deliveries.length })}
+          {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: total })}
         </p>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
+      <div className="mt-6 rounded-md border">
+      <div className={cn('overflow-x-auto', busy && 'opacity-60')} aria-busy={busy}>
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -185,7 +200,7 @@ export default function WebhookDeliveryHistory({
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatTimestamp(delivery.timestamp, timezone)}
                     </td>
-                    <td className="px-4 py-3 text-sm font-medium">{delivery.event}</td>
+                    <td className="px-4 py-3 text-sm font-medium" title={delivery.event}>{webhookEventLabel(delivery.event, t)}</td>
                     {showOrganization && (
                       <td className="px-4 py-3 text-sm text-muted-foreground">
                         {delivery.orgId ? <DeliveryOrganization orgId={delivery.orgId} /> : t('longTail.webhooks.ownership.test')}
@@ -225,7 +240,7 @@ export default function WebhookDeliveryHistory({
                       <button
                         type="button"
                         onClick={() => handleRetry(delivery)}
-                        disabled={delivery.status !== 'failed' || isRetrying || Boolean(retryDisabledReason)}
+                        disabled={delivery.status !== 'failed' || isRetrying || busy || retryLocked || Boolean(retryDisabledReason)}
                         className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -240,6 +255,8 @@ export default function WebhookDeliveryHistory({
             )}
           </tbody>
         </table>
+      </div>
+      {pager}
       </div>
     </div>
   );

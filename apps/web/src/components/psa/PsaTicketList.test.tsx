@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import PsaTicketList, { type PsaTicket } from './PsaTicketList';
 
 // The row exactly as GET /api/v1/psa/tickets returns it (mapTicketRow in
@@ -174,17 +174,16 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
     expect(screen.queryByText('Not created')).toBeNull();
   });
 
-  it('filters on create state', () => {
+  it('hands the chosen status up: the server filters, over all pages', () => {
+    const onStateFilterChange = vi.fn();
     render(
       <PsaTicketList
-        tickets={[
-          row({ id: 'a', externalTicketNumber: 'CW-1', createState: 'created' }),
-          row({ id: 'b', externalTicketNumber: 'CW-2', createState: 'failed' }),
-        ]}
+        tickets={[row({ createState: 'created' })]}
+        states={['failed', 'created']}
+        onStateFilterChange={onStateFilterChange}
       />
     );
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
-    expect(screen.getByRole('link', { name: 'CW-2' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'CW-1' })).toBeNull();
+    expect(onStateFilterChange).toHaveBeenCalledWith('failed');
   });
 });
