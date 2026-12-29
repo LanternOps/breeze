@@ -28,6 +28,10 @@ import AccountingProviderCards from "./AccountingProviderCards";
 import StripePaymentsIntegration from "./StripePaymentsIntegration";
 import UnifiIntegration from "./UnifiIntegration";
 import BackupProvidersIntegration from "./BackupProvidersIntegration";
+import DocumentationIntegration, {
+  DOCUMENTATION_SECTIONS as documentationSubTabs,
+  type DocumentationSectionId as DocumentationSubTab,
+} from "./DocumentationIntegration";
 import EdrProvidersIntegration from "./EdrProvidersIntegration";
 import AccessDenied from "../shared/AccessDenied";
 import ConnectionHealthPanel from "./ConnectionHealthPanel";
@@ -59,7 +63,8 @@ type TabId =
   | "distributors"
   | "accounting"
   | "unifi"
-  | "backup";
+  | "backup"
+  | "documentation";
 type SecuritySubTab = "sentinelone" | "huntress" | "edr" | "cipp";
 type CloudTenantsSubTab = "google" | "m365";
 type DistributorSubTab = "pax8" | "tdsynnex" | "tdsynnex-ec" | "tdsynnex-sftp";
@@ -73,6 +78,7 @@ const tabs: { id: TabId; labelKey: string }[] = [
   { id: "security", labelKey: "integrationsPage.security" },
   { id: "cloud-tenants", labelKey: "integrationsPage.cloudTenants" },
   { id: "backup", labelKey: "integrationsPage.backup" },
+  { id: "documentation", labelKey: "integrationsPage.documentation" },
   { id: "unifi", labelKey: "integrationsPage.unifi" },
   { id: "distributors", labelKey: "integrationsPage.distributors" },
   { id: "accounting", labelKey: "integrationsPage.accounting" },
@@ -91,6 +97,7 @@ const tabScope: Record<TabId, "org" | "partner" | null> = {
   accounting: "partner",
   unifi: "partner",
   backup: "partner",
+  documentation: "partner",
 };
 
 const securitySubTabs: { id: SecuritySubTab; labelKey: string }[] = [
@@ -138,6 +145,8 @@ const tabDocsPaths: Record<TabId, string> = {
   accounting: "/features/accounting-integrations/",
   unifi: "/features/unifi-integration/",
   backup: "/features/backup-provider-integrations/",
+  // No dedicated docs page yet; the hub carries the Weavestream overview.
+  documentation: "/features/integrations/",
 };
 
 // Parse the URL hash into the tab — and, for a sub-tab hash like #huntress, its
@@ -149,6 +158,7 @@ type ParsedHash = {
   securitySub?: SecuritySubTab;
   cloudTenantsSub?: CloudTenantsSubTab;
   distributorSub?: DistributorSubTab;
+  documentationSub?: DocumentationSubTab;
   accountingSub?: AccountingSubTab;
   customerGraphReadResult?: M365CustomerGraphReadCallbackResult;
   consumeCustomerGraphReadResult?: boolean;
@@ -204,6 +214,9 @@ function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
     return { tab: "cloud-tenants", cloudTenantsSub: hash as CloudTenantsSubTab };
   if (distributorSubTabs.some((s) => s.id === hash))
     return { tab: "distributors", distributorSub: hash as DistributorSubTab };
+  // Documentation browse sections: #documentation-files, #documentation-kbs, ...
+  const documentationSub = documentationSubTabs.find((s) => hash === `documentation-${s.id}`);
+  if (documentationSub) return { tab: "documentation", documentationSub: documentationSub.id };
   if (accountingSubTabs.some((s) => s === hash))
     return { tab: "accounting", accountingSub: hash as AccountingSubTab };
   // Panels nested INSIDE an accounting sub-tab own their own hash segment,
@@ -249,6 +262,14 @@ function navItemsFor(tab: TabId, isOrgScoped: boolean): NavItem[] {
       return isOrgScoped
         ? [{ hash: tab, labelKey: "integrationsPage.distributors", tab }]
         : distributorSubTabs.map((s) => ({ hash: s.id, labelKey: s.labelKey, tab }));
+    case "documentation":
+      return isOrgScoped
+        ? [{ hash: tab, labelKey: "integrationsPage.documentation", tab }]
+        : documentationSubTabs.map((s) => ({
+            hash: `documentation-${s.id}`,
+            labelKey: s.labelKey,
+            tab,
+          }));
     case "accounting":
       return isOrgScoped
         ? [{ hash: tab, labelKey: "integrationsPage.accounting", tab }]
@@ -277,6 +298,8 @@ function navHashForFixHref(fixHref: string): string | null {
       return parsed.cloudTenantsSub ?? cloudTenantsSubTabs[0].id;
     case "distributors":
       return parsed.distributorSub ?? distributorSubTabs[0].id;
+    case "documentation":
+      return parsed.documentationSub ? `documentation-${parsed.documentationSub}` : `documentation-${documentationSubTabs[0].id}`;
     case "accounting":
       return parsed.accountingSub === "stripe" ? "stripe" : "accounting";
     case "overview":
@@ -327,6 +350,7 @@ export default function IntegrationsPage({
   const [securitySubTab, setSecuritySubTab] = useState<SecuritySubTab>("sentinelone");
   const [cloudTenantsSubTab, setCloudTenantsSubTab] = useState<CloudTenantsSubTab>("google");
   const [distributorSubTab, setDistributorSubTab] = useState<DistributorSubTab>("pax8");
+  const [documentationSubTab, setDocumentationSubTab] = useState<DocumentationSubTab>("files");
   const [accountingSubTab, setAccountingSubTab] = useState<AccountingSubTab>("quickbooks");
   // GET /accounting/providers as loaded by AccountingProviderCards: undefined
   // while loading, null when it could not be loaded.
@@ -414,6 +438,7 @@ export default function IntegrationsPage({
       if (parsed.securitySub) setSecuritySubTab(parsed.securitySub);
       if (parsed.cloudTenantsSub) setCloudTenantsSubTab(parsed.cloudTenantsSub);
       if (parsed.distributorSub) setDistributorSubTab(parsed.distributorSub);
+      if (parsed.documentationSub) setDocumentationSubTab(parsed.documentationSub);
       if (parsed.accountingSub) {
         setAccountingSubTab(parsed.accountingSub);
         accountingSubTabExplicitRef.current = true;
@@ -523,6 +548,9 @@ export default function IntegrationsPage({
     if (item.tab === "distributors" && item.hash !== "distributors") {
       setDistributorSubTab(item.hash as DistributorSubTab);
     }
+    if (item.tab === "documentation" && item.hash !== "documentation") {
+      setDocumentationSubTab(item.hash.replace("documentation-", "") as DocumentationSubTab);
+    }
     if (item.hash === "stripe") {
       accountingSubTabExplicitRef.current = true;
       setAccountingSubTab("stripe");
@@ -539,6 +567,7 @@ export default function IntegrationsPage({
     security: securitySubTab,
     "cloud-tenants": cloudTenantsSubTab,
     distributors: isOrgScoped ? "distributors" : distributorSubTab,
+    documentation: isOrgScoped ? "documentation" : `documentation-${documentationSubTab}`,
     accounting: isOrgScoped ? "accounting" : accountingSubTab === "stripe" ? "stripe" : "accounting",
   };
   const activeNavHash = activeSubTab[activeTab] ?? activeTab;
@@ -943,6 +972,7 @@ export default function IntegrationsPage({
           {/* The panel owns its own partner-scope gate, so no isOrgScoped branch is
               needed here — see BackupProvidersIntegration. */}
           {activeTab === "backup" && <BackupProvidersIntegration />}
+          {activeTab === "documentation" && <DocumentationIntegration activeSection={documentationSubTab} />}
         </div>
       </div>
     </div>

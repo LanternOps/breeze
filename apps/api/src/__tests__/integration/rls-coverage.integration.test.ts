@@ -200,6 +200,10 @@ const ORG_AXIS_POLICY_EXCLUDED_TABLES: ReadonlySet<string> = new Set<string>([
   'pax8_company_mappings',
   'pax8_subscription_snapshots',
   'pax8_contract_line_links',
+  // Documentation (Weavestream) client mappings: partner-axis (Shape 3). The
+  // nullable org_id is the Breeze client a Weavestream company maps to, not
+  // the tenancy axis — RLS is partner_id.
+  'documentation_company_mappings',
   // pax8_orders / pax8_order_lines (2026-07-13, ordering): same shape — org_id
   // is the customer the order is FOR, not the tenancy axis. Ordering is an
   // MSP-side act; an org-scoped token must never see one.
@@ -334,6 +338,10 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   ['huntress_org_mappings', 'partner_id'],
   ['pax8_integrations', 'partner_id'],
   ['pax8_company_mappings', 'partner_id'],
+  // Documentation (Weavestream): one connection per partner, partner-axis
+  // (Shape 3, flat breeze_has_partner_access(partner_id)).
+  ['documentation_integrations', 'partner_id'],
+  ['documentation_company_mappings', 'partner_id'],
   ['pax8_subscription_snapshots', 'partner_id'],
   ['pax8_product_mappings', 'partner_id'],
   ['pax8_contract_line_links', 'partner_id'],

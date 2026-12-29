@@ -1136,6 +1136,10 @@ const REPOINT_TABLES: readonly string[] = [
   "dns_filter_integrations",
   "dns_policies",
   "dns_security_events",
+  // Documentation (Weavestream) client mappings: plain repoint. The unique
+  // keys lead with integration_id + weavestream_company_id, so a merge cannot
+  // collide two mappings under one org.
+  "documentation_company_mappings",
   "dr_executions",
   "dr_plan_groups",
   "dr_plans",

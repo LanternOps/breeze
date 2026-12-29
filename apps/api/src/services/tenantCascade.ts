@@ -709,6 +709,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'dns_filter_integrations',
   'dns_policies',
   'dns_security_events',
+  // Documentation (Weavestream) client mappings: partner-axis rows carrying a
+  // nullable org_id (the mapped Breeze client). Deleted with the org.
+  'documentation_company_mappings',
   'dr_executions',
   'dr_plan_groups',
   'dr_plans',

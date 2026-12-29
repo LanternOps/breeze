@@ -201,6 +201,7 @@ export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   { table: 'pax8_integrations', column: 'client_secret_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 OAuth client secret' },
   { table: 'pax8_integrations', column: 'access_token_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 OAuth access token cache' },
   { table: 'pax8_integrations', column: 'webhook_secret_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 webhook secret' },
+  { table: 'documentation_integrations', column: 'api_key_encrypted', kind: 'text', readersPassBinding: true, description: 'Weavestream (documentation) API key' },
   { table: 'accounting_connections', column: 'realm_id_encrypted', kind: 'text', readersPassBinding: false, description: 'QBO realmId / Xero tenantId' },
   { table: 'accounting_connections', column: 'access_token_encrypted', kind: 'text', readersPassBinding: false, description: 'Accounting provider OAuth access token' },
   { table: 'accounting_connections', column: 'refresh_token_encrypted', kind: 'text', readersPassBinding: false, description: 'Accounting provider OAuth refresh token (rotates)' },
