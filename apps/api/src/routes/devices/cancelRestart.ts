@@ -17,7 +17,9 @@ cancelRestartRoutes.use('*', authMiddleware);
  * device (#12848). Same permission and MFA as sending a reboot.
  *
  * Only a device that is online now: a cancel that waited for an offline device
- * could stop another restart, booked later. The stored `reboot_scheduled_at` is
+ * could stop another restart, booked later. That can still happen when the
+ * connection drops right after the check: the command then stays queued, and the
+ * device can take it when it is back. The stored `reboot_scheduled_at` is
  * not checked, because it is as old as the last heartbeat; the agent answers a
  * cancel with nothing to cancel as a success (`cancelled: false`). The badge
  * goes when the device next reports that nothing is booked.

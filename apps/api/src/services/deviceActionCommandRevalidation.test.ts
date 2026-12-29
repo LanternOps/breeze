@@ -55,7 +55,7 @@ describe('claim-time authority for device actions and software installs', () => 
   it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
     expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
       [
-        'apply_cis_remediation', 'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
+        'apply_cis_remediation', 'cancel_reboot', 'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
         'shutdown', 'software_install', 'software_uninstall', 'software_update', 'verify_packages',
       ],
     );
@@ -76,6 +76,8 @@ describe('claim-time authority for device actions and software installs', () => 
 
   it.each([
     'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install', 'restart_service',
+    // #12848: the cancel-restart route queues it on devices:execute.
+    'cancel_reboot',
     'software_uninstall', 'software_update',
     // #14129: the broken-install Repair and Re-check routes queue these on devices:execute.
     'repair_package', 'verify_packages',
@@ -89,7 +91,7 @@ describe('claim-time authority for device actions and software installs', () => 
     },
   );
 
-  it.each(['repair_package', 'verify_packages'])('delivers %s whose requester still holds devices:execute (#14129)', async (type) => {
+  it.each(['repair_package', 'verify_packages', 'cancel_reboot'])('delivers %s whose requester still holds devices:execute (#14129, #12848)', async (type) => {
     const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
     await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBeNull();
   });

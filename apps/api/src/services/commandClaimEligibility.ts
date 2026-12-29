@@ -530,6 +530,7 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
   // rather than delivering on stale authority.
   'reboot',
+  'cancel_reboot',
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
