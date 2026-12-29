@@ -10,6 +10,7 @@ import {
   hashWithTab,
   isEditableStatus,
   newFlowValues,
+  stepsToShow,
   parseDocumentText,
   withFormValues,
   withSavedDocument,
@@ -196,5 +197,18 @@ describe('the choice of a run dialog (#15671)', () => {
     expect(hashWithTab('#form', 'document')).toBe('#document');
     expect(hashWithTab('#from=@ab', 'document')).toBe('#document&from=@ab');
     expect(hashWithTab('#document&from=@ab', 'form')).toBe('#form&from=@ab');
+  });
+});
+
+describe('stepsToShow', () => {
+  it('takes only objects with a tool, and leaves out what a list cannot print', () => {
+    expect(stepsToShow({ steps: [null, 3, 'x', [], { id: 'a' }, { tool: 1 }, { id: {}, tool: 'notify', input: null, when: {}, forEach: {}, timeoutSec: 'x' }] }))
+      .toEqual([{ id: '1', tool: 'notify', input: {} }]);
+    for (const doc of [null, 3, [], {}, { steps: null }, { steps: {} }]) expect(stepsToShow(doc)).toEqual([]);
+  });
+
+  it('keeps a whole step as it is', () => {
+    const step = { id: 'a', tool: 'run_script', input: { scriptId: 's' }, when: 'x', forEach: { items: 'y' }, timeoutSec: 5, approval: 'default' };
+    expect(stepsToShow({ steps: [step] })).toEqual([step]);
   });
 });
