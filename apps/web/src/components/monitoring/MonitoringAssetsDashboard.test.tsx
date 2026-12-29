@@ -42,6 +42,8 @@ const shows = (...ids: string[]) => waitFor(() => expect(rowIds().sort()).toEqua
 const MONITORED = ['ok', 'cut', 'tpl', 'agent', 'off'];
 const tile = (id: string) => screen.getByTestId(`network-assets-tile-${id}`);
 const press = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+/** Past the wait of the filter bar and the search box, so that a second read would have been sent. */
+const settled = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 400); }));
 const hashFilter = () => parseListHash(window.location.hash).filter?.conditions ?? null;
 
 beforeEach(() => {
@@ -83,7 +85,19 @@ describe('the list', () => {
     expect(list.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('sends the site it is given to both reads, and offers every site of the organization to filter by', async () => {
+  it.each([
+    ['site', ['HQ', 'Branch']],
+    ['profile', ['Office scan']],
+    ['network', ['192.0.2.0/24']],
+  ])('offers what the summary names to filter by: %s', async (field, names) => {
+    show();
+    await waitFor(() => expect(tile('configured')).toHaveTextContent('5'));
+    press('network-assets-filter-add');
+    press(`network-assets-filter-field-${field}`);
+    for (const name of names) expect(await screen.findByRole('checkbox', { name: new RegExp(name) })).toBeInTheDocument();
+  });
+
+  it('sends the site it is given to both reads', async () => {
     show('#assets', { siteId: BRANCH });
     await shows('agent');
     expect(listReads()[0]!.get('siteId')).toBe(BRANCH);
@@ -175,6 +189,23 @@ describe('the four tiles', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(tile('active')).not.toHaveTextContent('4'));
   });
+
+  it('are asked for once by a Refresh after a failure, also when the list answers first', async () => {
+    show();
+    await waitFor(() => expect(tile('active')).toHaveTextContent('4'));
+    broken['/network/assets/summary'] = async () => res({}, 500);
+    press('monitoring-assets-refresh');
+    await waitFor(() => expect(tile('active')).toHaveTextContent('Unknown'));
+    await shows(...MONITORED);
+    await settled();
+    const before = summaryReads().length;
+    broken['/network/assets/summary'] = () => new Promise(() => undefined);
+    press('monitoring-assets-refresh');
+    await waitFor(() => expect(listReads()).toHaveLength(3));
+    await shows(...MONITORED);
+    await settled();
+    expect(summaryReads()).toHaveLength(before + 1);
+  });
 });
 
 describe('old addresses', () => {
@@ -188,6 +219,7 @@ describe('old addresses', () => {
   ])('%s: the first read carries it, and the tile that means it is pressed', async (old, conditions, pressed) => {
     show(`#assets&${old}`);
     await table();
+    await settled();
     expect(listReads()).toHaveLength(1);
     expect(sent(listReads()[0])).toEqual(conditions);
     expect(hashFilter()).toEqual(conditions);
@@ -203,6 +235,7 @@ describe('old addresses', () => {
       rows = [asset('edge-1', { type: 'router' })];
       show(`#assets&type=router&q=edge&sort=${old}`);
       await shows('edge-1');
+      await settled();
       expect(listReads()).toHaveLength(1);
       expect(listReads()[0]!.get('sortBy')).toBe(key);
       expect(listReads()[0]!.get('sortDir') ?? 'desc').toBe(dir);

@@ -76,7 +76,7 @@ function MonitoringAssetList({ orgId, siteId, onOpenChecks, onClearSite }: Omit<
   const summary = useNetworkAssetSummary({ orgId, siteId: siteId ?? null, refreshToken });
   const retryNumbers = useRef<() => void>(() => undefined);
   retryNumbers.current = () => {
-    if (summary.error) summary.reload();
+    if (summary.error && !summary.loading) summary.reload();
   };
 
   const source = useMemo(() => {

@@ -16,6 +16,9 @@ export const ORG = '11111111-1111-4111-8111-111111111111';
 export const HQ = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 export const BRANCH = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
+const PROFILES: NetworkAssetSummary['profiles'] = [{ id: 'cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee', orgId: ORG, name: 'Office scan', count: 2 }];
+const NETWORKS: NetworkAssetSummary['networks'] = [{ cidr: '192.0.2.0/24', orgId: ORG, orgName: 'Contoso' }];
+
 const SNMP = { version: 'v2c', intervalSeconds: 300, lastPolledAt: '2026-12-28T09:00:00Z', isActive: true };
 
 export const facts = (over: Partial<NetworkAssetFacts> = {}): NetworkAssetFacts => ({
@@ -80,8 +83,8 @@ export function answerNetworkAssets(rows: NetworkAssetListRow[], url: string): {
         attention: count((f) => SNMP_ATTENTION_STATES.includes(f.collection)),
       },
       sites: [...new Map(rows.map((row) => [row.siteId, { id: row.siteId, orgId: row.orgId, name: row.siteName!, orgName: row.orgName }])).values()],
-      profiles: [],
-      networks: [],
+      profiles: PROFILES,
+      networks: NETWORKS,
     };
     return { status: 200, body: { data } };
   }
