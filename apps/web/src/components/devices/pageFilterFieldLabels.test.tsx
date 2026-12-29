@@ -19,7 +19,6 @@ import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
-import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
@@ -69,7 +68,6 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
   securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
-  passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
@@ -268,31 +266,25 @@ describe('the filter controls show a page field by its own label', () => {
         {bar({ value: { operator: 'AND', conditions: [{ field: method.key, operator: 'equals', value: 'bitlocker' }] } })}
       </PageFilterFieldsContext.Provider>,
     );
-    expect(screen.getByTestId(`filter-chip-${method.key}`)).toHaveTextContent('Method is BitLocker');
+    expect(screen.getByTestId(`filter-chip-${method.key}`)).toHaveTextContent('Encryption method is BitLocker');
     fireEvent.click(screen.getByTestId(`filter-chip-${method.key}`));
-    expect(screen.getByRole('dialog')).toHaveTextContent(/^Method/);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/^Encryption method/);
     expect(missingKeyWarnings()).toEqual([]);
   });
 
   it('a list of values reads as their labels', () => {
     expect(summarizeCondition(method, { field: method.key, operator: 'in', value: ['bitlocker', 'filevault'] }))
-      .toBe('Method is any of BitLocker, FileVault');
+      .toBe('Encryption method is any of BitLocker, FileVault');
   });
 });
 
 // #13852: every security page offers "Not reported", a quick filter on the
 // projection's `reported` field; the chip and the field read as labels.
 describe('the Not reported filter reads as labels on every security page', () => {
-  const SECURITY = ['encryptionFilterFields', 'passwordPolicyFilterFields'];
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());
   const missingKeyWarnings = () => warn.mock.calls.filter(([msg]: unknown[]) => String(msg).startsWith('[i18n] missing key'));
-
-  it.each(SECURITY)('%s ends with the reported field, by its label', (name) => {
-    const field = build(FACTORIES[name]!).fields.at(-1)!;
-    expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
-  });
 
   it('the security facts have the reported field, by its label', () => {
     const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;

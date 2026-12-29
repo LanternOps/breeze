@@ -9,8 +9,6 @@ import { DEVICE_LIST_COLUMN_IDS } from '@breeze/shared';
 import type { ListColumn } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import { onedriveColumns } from '../../onedrive/onedriveDeviceList';
-import { encryptionColumns } from '../../security/EncryptionPage';
-import { passwordPolicyColumns } from '../../security/PasswordPolicyPage';
 import { patchComplianceColumns } from '../../patches/patchDeviceList';
 import { vendorUpdatesColumns } from '../../patches/vendorUpdatesList';
 import { missingAppsColumns } from '../../patches/missingAppsList';
@@ -25,10 +23,8 @@ const standard = new Set<string>(DEVICE_LIST_COLUMN_IDS);
 
 const PAGES: Record<string, () => ListColumn<DeviceRow>[]> = {
   onedrive: () => onedriveColumns(t),
-  // Antivirus and Firewall, and every device list that shows the facts (#15690).
+  // The four security pages, and every device list that shows the facts (#15690).
   securityFacts: () => SECURITY_FACT_COLUMNS.columns(t),
-  encryption: () => encryptionColumns(t),
-  passwordPolicy: () => passwordPolicyColumns(t),
   patchCompliance: () => patchComplianceColumns(t),
   vendorUpdates: () => vendorUpdatesColumns(t),
   missingApps: () => missingAppsColumns(t),

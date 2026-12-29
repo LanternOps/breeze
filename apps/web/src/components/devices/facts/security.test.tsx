@@ -108,9 +108,7 @@ describe('the security columns', () => {
       const source = readFileSync(path, 'utf8');
       return /ListColumn<DeviceRow>/.test(source) && ids.some((id) => new RegExp(`\\bid: ['"]${id}['"]`).test(source));
     }).map((path) => relative(root, path).replaceAll('\\', '/'));
-    // Until they use the family's columns, the two pages below bring their own (and theirs win there).
-    const own = ['security/EncryptionPage.tsx', 'security/PasswordPolicyPage.tsx'];
-    expect(taken.filter((file) => !own.includes(file))).toEqual([]);
+    expect(taken).toEqual([]);
     // The search does find the columns of a list.
     expect(files.some((path) => /ListColumn<DeviceRow>/.test(readFileSync(path, 'utf8')) && /\bid: 'postureStatus'/.test(readFileSync(path, 'utf8')))).toBe(true);
   });
