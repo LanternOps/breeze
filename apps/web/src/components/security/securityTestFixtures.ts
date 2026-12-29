@@ -1,4 +1,5 @@
-import type { DeviceListCountsRequest, DeviceListSecurityStatusProjection, FilterCondition } from '@breeze/shared';
+import type { DeviceFactsAnswer, DeviceListCountsRequest, DeviceListSecurityStatusProjection, FilterCondition } from '@breeze/shared';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { json } from '../devices/list/deviceListTestKit';
 
 /** A `securityStatus` projection value for tests: a protected, encrypted, compliant Windows device. */
@@ -66,3 +67,21 @@ export function countsAnswer(byKey: Record<string, number>) {
 /** The counts requests the page sent. */
 export const countsCalls = (server: { calls: Array<{ url: string; body: unknown }> }): CountsCall[] =>
   server.calls.filter((call) => call.url === COUNTS_URL).map((call) => call.body as CountsCall);
+
+/** `GET /devices/query/fields`: which device facts the server names (#15690). An older server answers 404. */
+export const FACTS_URL = '/devices/query/fields';
+const SECURITY_NAMED: DeviceFactsAnswer = {
+  families: { security: { list: true, group: false } },
+  searchAlso: [],
+  limits: { projections: 3, exportProjectionColumns: 24, classAllSort: false },
+};
+export const factsNamed = (url: string): Response | undefined => (url === FACTS_URL ? json(SECURITY_NAMED) : undefined);
+export const factsNotFound = (url: string): Response | undefined => (url === FACTS_URL ? json({ error: 'not found' }, 404) : undefined);
+
+/** The hash of a list link that somebody kept. */
+export const filterHash = (...conditions: FilterCondition[]): string => `#filters=${encodeListFilter({ operator: 'AND', conditions })}`;
+
+/** The whole request of a security page's list for a kept link, as it was before the pages shared their columns. */
+export const listRequest = (over: Record<string, unknown> = {}) => ({
+  scope: {}, class: 'agent', page: 1, pageSize: 50, include: [{ name: 'securityStatus', args: {} }], ...over,
+});

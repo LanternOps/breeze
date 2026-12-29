@@ -19,9 +19,7 @@ import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
-import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
-import { antivirusFilterFields } from '../security/antivirusDeviceList';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
@@ -29,6 +27,9 @@ import { organizationFilterFields } from '../organizations/board/organizationFil
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
+import { factFamilyLabel } from './facts';
+import { factFilterFields } from './facts/factRequest';
+import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
@@ -50,6 +51,10 @@ const bar = (props: Partial<DeviceFilterToolbarProps>) => (
 
 type Factory = (t: never) => FilterFieldDefinition[];
 
+/** The security facts as the security pages offer them, whatever the server says about facts (#15690). */
+const securityFactFilterFields: Factory = (t) =>
+  factFilterFields('security', { answer: null, own: 'security' }, SECURITY_FACT_COLUMNS.filterLabels(t), factFamilyLabel('security', t));
+
 /**
  * Every page's filter fields, with the namespace the page translates them in.
  * A new page's factory is added here (the scan below fails until it is).
@@ -63,9 +68,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
-  firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
+  securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
-  antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
@@ -238,7 +242,7 @@ describe('useDeviceFilterFields', () => {
 });
 
 describe('the filter controls show a page field by its own label', () => {
-  const [firewall] = build(FACTORIES.firewallFilterFields!).fields;
+  const firewall = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === 'securityStatus.firewallEnabled');
   const method = build(FACTORIES.encryptionFilterFields!).fields.find((f) => f.key === 'securityStatus.encryptionMethod')!;
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
@@ -279,7 +283,7 @@ describe('the filter controls show a page field by its own label', () => {
 // #13852: every security page offers "Not reported", a quick filter on the
 // projection's `reported` field; the chip and the field read as labels.
 describe('the Not reported filter reads as labels on every security page', () => {
-  const SECURITY = ['encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
+  const SECURITY = ['encryptionFilterFields', 'passwordPolicyFilterFields'];
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());
@@ -290,15 +294,20 @@ describe('the Not reported filter reads as labels on every security page', () =>
     expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
   });
 
+  it('the security facts have the reported field, by its label', () => {
+    const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
+    expect(field).toMatchObject({ type: 'boolean', label: 'Security report' });
+  });
+
   it('the Not reported chip reads as the field\'s label and a yes/no value', () => {
-    const field = build(FACTORIES.firewallFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
+    const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
     render(
       <PageFilterFieldsContext.Provider value={[field]}>
         {bar({ value: { operator: 'AND', conditions: [NOT_REPORTED_CONDITION] } })}
       </PageFilterFieldsContext.Provider>,
     );
-    expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report received is No');
-    expect(summarizeCondition(field, { ...NOT_REPORTED_CONDITION, value: true })).toBe('Security report received is Yes');
+    expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report is No');
+    expect(summarizeCondition(field, { ...NOT_REPORTED_CONDITION, value: true })).toBe('Security report is Yes');
     expect(missingKeyWarnings()).toEqual([]);
   });
 

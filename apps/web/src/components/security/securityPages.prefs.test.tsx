@@ -53,7 +53,7 @@ const PAGES: Array<[string, () => ReactElement, string, string, string, string]>
   ['Encryption', () => <EncryptionPage />, '/security/encryption', 'encryption-list', 'Status', 'securityStatus.encryptionStatus'],
   ['Firewall', () => <FirewallPage />, '/security/firewall', 'firewall-list', 'Firewall', 'securityStatus.firewallEnabled'],
   ['Password policy', () => <PasswordPolicyPage />, '/security/password-policy', 'password-policy-list', 'Status', 'securityStatus.passwordPolicyCompliant'],
-  ['Antivirus', () => <AntivirusPage />, '/security/antivirus', 'antivirus-list', 'Provider', 'securityStatus.provider'],
+  ['Antivirus', () => <AntivirusPage />, '/security/antivirus', 'antivirus-list', 'Antivirus(?! status)', 'securityStatus.provider'],
 ];
 
 describe('security pages save list preferences under their list id', () => {

@@ -1,30 +1,22 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useCallback, useMemo, useState } from "react";
-import type { TFunction } from "i18next";
-import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import type { FilterCondition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, Shield, ShieldOff } from "lucide-react";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
-import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
-import type { ListColumn } from "../shared/list/types";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import {
-  Blank,
-  Pill,
   SecurityDeviceList,
   SummaryTiles,
   osQuickFilters,
   quickFilter,
-  securityFilterField,
-  securityReportFilterField,
-  securityStatusOf,
   useListAccessDenied,
 } from "./securityDeviceList";
+import { securityListHref } from "./securityListHref";
 import { NOT_REPORTED_CONDITION, percentOf, reportingDevices, useSecurityTiles, type TileConditions } from "./securityTiles";
-
-type T = TFunction<"security">;
 
 /** Preference key of the list. */
 export const FIREWALL_LIST_ID = "security.firewall";
@@ -52,47 +44,8 @@ export const FIREWALL_TILES = {
 
 export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "firewallEnabled"];
 
-/** The projection's firewall field; "is empty" is the Unknown reading. */
-export function firewallFilterFields(t: T): FilterFieldDefinition[] {
-  return [
-    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "nullableBoolean"),
-    securityReportFilterField(t),
-  ];
-}
-
-/**
- * Whether the firewall is on, sorted on the server by the projection's key. A
- * report without a reading is Unknown (#14388); a device with no report stays
- * blank. The old table's profiles and rule count are not carried by the
- * projection and are not shown.
- */
-export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
-  return [
-    {
-      id: "firewallEnabled",
-      label: t("security:securityFirewallPage.firewall"),
-      sortKey: "securityStatus.firewallEnabled",
-      card: "subtitle",
-      testId: "device-col-firewallEnabled",
-      exportProjection: { projection: 'securityStatus', field: 'firewallEnabled' },
-      exportValue: (row) => {
-        const enabled = securityStatusOf(row)?.firewallEnabled;
-        return enabled === undefined || enabled === null ? null : String(enabled);
-      },
-      cell: (row) => {
-        const status = securityStatusOf(row);
-        const enabled = status?.firewallEnabled;
-        const testId = `firewall-enabled-${row.id}`;
-        if (enabled === true) return <Pill tone="green" testId={testId}>{t("security:securityFirewallPage.enabled")}</Pill>;
-        if (enabled === false) return <Pill tone="red" testId={testId}>{t("security:securityFirewallPage.disabled")}</Pill>;
-        if (status?.reported) return <Pill tone="slate" testId={testId}>{t("security:securityFirewallPage.unknown")}</Pill>;
-        return <Blank testId={testId} />;
-      },
-    },
-  ];
-}
-
 export default function FirewallPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
   const tiles = useSecurityTiles(FIREWALL_TILES, "FirewallPage");
   const { summary, errorKind, loading, reload } = tiles;
@@ -103,8 +56,6 @@ export default function FirewallPage() {
     setListKey((key) => key + 1);
   }, [reload]);
 
-  const columns = useMemo(() => firewallColumns(t), [t]);
-  const filterFields = useMemo(() => firewallFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("firewall-enabled", t("securityFirewallPage.enabled"), {
@@ -150,6 +101,8 @@ export default function FirewallPage() {
     );
   }
 
+  // A number that was read leads to its devices in the list below.
+  const listHref = (key: keyof typeof FIREWALL_TILES) => (summary ? securityListHref("/security/firewall", FIREWALL_TILES[key]) : undefined);
   // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
@@ -165,12 +118,14 @@ export default function FirewallPage() {
           icon={Shield}
           label={t("securityFirewallPage.totalDevices")}
           testId="firewall-stat-total"
+          href={listHref("total")}
           value={stat(summary?.total)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.enabled")}
           testId="firewall-stat-enabled"
+          href={listHref("enabled")}
           value={stat(summary?.enabled)}
           variant={summary ? "success" : "default"}
         />
@@ -178,6 +133,7 @@ export default function FirewallPage() {
           icon={ShieldOff}
           label={t("securityFirewallPage.disabled")}
           testId="firewall-stat-disabled"
+          href={listHref("disabled")}
           value={stat(summary?.disabled)}
           variant={summary ? "danger" : "default"}
         />
@@ -185,12 +141,14 @@ export default function FirewallPage() {
           icon={CircleHelp}
           label={t("securityFirewallPage.unknown")}
           testId="firewall-stat-unknown"
+          href={listHref("unknown")}
           value={stat(summary?.unknown)}
         />
         <SecurityStatCard
           icon={CircleDashed}
           label={t("security:securityDeviceList.notReported")}
           testId="firewall-stat-not-reported"
+          href={listHref("notReported")}
           value={stat(summary?.notReported)}
         />
         <SecurityStatCard
@@ -213,9 +171,7 @@ export default function FirewallPage() {
       <SecurityDeviceList
         listId={FIREWALL_LIST_ID}
         label={t("securityFirewallPage.firewallStatus")}
-        columns={columns}
         defaultColumns={FIREWALL_DEFAULT_COLUMNS}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         refreshKey={listKey}
         onDevicesChanged={reload}

@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
+import { DEVICE_FACTS, type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { forgetDeviceFacts } from '../devices/facts/useDeviceFacts';
+import { decodeListFilter } from '../shared/list/listFilterCodec';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
@@ -17,8 +19,10 @@ vi.mock('@/lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
-import FirewallPage from './FirewallPage';
-import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
+import FirewallPage, { FIREWALL_TILES } from './FirewallPage';
+import {
+  COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
+} from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'firewall-list';
@@ -76,8 +80,8 @@ describe('FirewallPage on the shared device list', () => {
     expect(headers).toContain('Firewall');
     // The profiles and rule count are not on the list.
     expect(headers).not.toContain('Rules');
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(1)}`)).toHaveTextContent('Enabled');
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(2)}`)).toHaveTextContent('Disabled');
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(1)}`)).toHaveTextContent(/^On$/);
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(2)}`)).toHaveTextContent(/^Off$/);
     expect(within(t).getByTestId(`firewall-enabled-${uuid(3)}`)).toHaveTextContent(/^Unknown$/);
 
     const header = within(t).getByRole('columnheader', { name: /^Firewall/ });
@@ -167,11 +171,11 @@ describe('FirewallPage on the shared device list', () => {
     }
   });
 
-  it('a device with no security report is blank, not Disabled (#13852)', async () => {
+  it('a device with no security report says so, and is not Off (#13852)', async () => {
     serve({ rows: [summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } })] });
     render(<FirewallPage />);
     const t = await table();
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(7)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
   });
 
   it('failed tiles show dashes and no coverage bar; the list stays up', async () => {
@@ -218,5 +222,95 @@ describe('FirewallPage on the shared device list', () => {
     expect(countsCalls(server).at(-1)!.query.scope).toEqual({ orgIds: ['org-b'] });
     await act(async () => answer(countsAnswer({ ...TILES, total: 4 })(COUNTS_URL, countsCalls(server).at(-1))!));
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('4'));
+  });
+});
+
+describe('FirewallPage: links, "Open in Devices" and older servers (#15690)', () => {
+  beforeEach(() => forgetDeviceFacts());
+  const open = async (hash: string, facts = factsNotFound) => {
+    window.history.replaceState(null, '', `/security/firewall${hash}`);
+    const server = serve({ other: facts });
+    render(<FirewallPage />);
+    await table();
+    return server;
+  };
+  const only = (...conditions: FilterCondition[]) => ({ filter: { operator: 'AND', conditions } });
+  const LINKS: Array<[string, Record<string, unknown>]> = [
+    ['', {}],
+    ['#class=agent', {}],
+    ...Object.values(FIREWALL_TILES).flatMap((tile): Array<[string, Record<string, unknown>]> => (tile ? [[filterHash(tile), only(tile)]] : [])),
+    ...([
+      { field: 'securityStatus.firewallEnabled', operator: 'notEquals', value: true },
+      { field: 'securityStatus.firewallEnabled', operator: 'isNotNull', value: '' },
+      { field: 'osType', operator: 'equals', value: 'macos' },
+    ] as FilterCondition[]).map((condition): [string, Record<string, unknown>] => [filterHash(condition), only(condition)]),
+    ['#q=host&sort=securityStatus.firewallEnabled.desc', { search: 'host', sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' } }],
+  ];
+
+  it.each([['an older server', factsNotFound], ['a server that names the facts', factsNamed]])('an old link gives the same request: %s', async (_name, facts) => {
+    for (const [hash, request] of LINKS) {
+      const server = await open(hash, facts);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      // One request, and exactly this one: no other devices, order or data.
+      expect(server.queries, hash).toEqual([listRequest(request)]);
+      cleanup();
+      forgetDeviceFacts();
+    }
+  });
+
+  it('saved columns, order and sort survive', async () => {
+    window.localStorage.setItem('breeze.list.u1.security.firewall', JSON.stringify({
+      v: 1, pageSize: 100, sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' },
+      columns: ['firewallEnabled', 'hostname'].map((id) => ({ id, visible: true })).concat({ id: 'os', visible: false }),
+    }));
+    const server = await open('');
+    expect(server.queries).toEqual([listRequest({ pageSize: 100, sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' } })]);
+    const headers = within(await table()).getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
+    expect(headers.slice(0, -1)).toEqual(['Firewall', 'Device']);
+  });
+
+  it('Open in Devices carries filters and show=security', async () => {
+    const condition: FilterCondition = { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' };
+    await open(`${filterHash(condition)}&q=web`, factsNamed);
+    const link = await screen.findByTestId(`${LIST}-open-in-devices`);
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    const params = new URLSearchParams(hash);
+    expect(path).toBe('/devices');
+    expect([params.get('class'), params.get('show'), params.get('q')]).toEqual(['agent', 'security', 'web']);
+    expect(decodeListFilter(params.get('filters')!)).toEqual({ operator: 'AND', conditions: [condition] });
+  });
+
+  it('without the answer the page still works: its columns, filters and tiles, and no link to a list that does not know them', async () => {
+    const server = await open('');
+    await waitFor(() => expect(server.calls.some((c) => c.url === FACTS_URL)).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(within(await table()).getAllByTestId(/^firewall-enabled-/)).toHaveLength(3);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    for (const fact of DEVICE_FACTS.security.fields) expect(screen.getByTestId(`filter-add-field-${fact.key}`)).toBeInTheDocument();
+  });
+
+  it('each Firewall tile opens the list it counts', async () => {
+    const server = await open('');
+    await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
+    const counted = countsCalls(server)[0]!.counts;
+    for (const [testId, key] of [
+      ['firewall-stat-enabled', 'enabled'], ['firewall-stat-disabled', 'disabled'], ['firewall-stat-unknown', 'unknown'],
+      ['firewall-stat-not-reported', 'notReported'], ['firewall-stat-total', 'total'],
+    ] as const) {
+      fireEvent.click(screen.getByTestId(testId).closest('a')!);
+      const filter = counted.find((count) => count.key === key)!.filter;
+      await waitFor(() => expect(lastQuery(server)).toEqual(listRequest(filter ? { filter } : {})));
+    }
+    // A share is no set of devices.
+    expect(screen.getByTestId('firewall-stat-coverage').closest('a')).toBeNull();
+  });
+
+  it('a tile without its number leads nowhere', async () => {
+    serve({ other: (url) => (url === COUNTS_URL ? json({ error: 'x' }, 500) : undefined) });
+    render(<FirewallPage />);
+    await table();
+    await screen.findByTestId('firewall-summary-error');
+    for (const key of ['total', 'enabled', 'disabled', 'unknown', 'not-reported']) expect(screen.getByTestId(`firewall-stat-${key}`).closest('a')).toBeNull();
   });
 });
