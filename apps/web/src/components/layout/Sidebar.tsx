@@ -68,8 +68,6 @@ import {
   FlaskConical,
   Pin,
   PinOff,
-  Users,
-  Globe,
   CircleAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -242,8 +240,6 @@ type NavItem = {
   requiresPartnerWideAdmin?: boolean;
   // The holding area: full partner admins, or technicians while technician triage is on (see navGates.ts).
   requiresHoldingArea?: boolean;
-  // Shown only when a CIPP connection is configured and active (see Sidebar).
-  requiresCipp?: boolean;
   // Additional permissions the user must all hold (see navGates.ts).
   alsoRequiredPermissions?: readonly PermissionGrant[];
   // #10135: the in-section heading this item sits under (declared once in the
@@ -260,7 +256,7 @@ type NavItem = {
 };
 
 // In-section group headings. A heading is a label, never a link or a page.
-type NavHeadingId = 'workers' | 'manage' | 'run' | 'respond' | 'protect' | 'comply' | 'records' | 'cipp';
+type NavHeadingId = 'workers' | 'manage' | 'run' | 'respond' | 'protect' | 'comply' | 'records';
 type NavHeading = { label: string; labelKey: string };
 
 // ---------------------------------------------------------------------------
@@ -335,7 +331,6 @@ export const navSections: NavSection[] = [
     headings: {
       manage: { label: 'Manage', labelKey: 'nav.headingManage' },
       run: { label: 'Run', labelKey: 'nav.headingRun' },
-      cipp: { label: 'CIPP', labelKey: 'nav.headingCipp' },
     },
     items: [
       { name: 'Device Groups', labelKey: 'nav.deviceGroups', href: '/devices/groups', icon: LayoutGrid, requiredPermission: { resource: 'devices', action: 'read' } },
@@ -365,17 +360,6 @@ export const navSections: NavSection[] = [
       { name: 'Remote Access', labelKey: 'nav.remoteAccess', href: '/remote', heading: 'run', icon: Terminal, requiredPermission: { resource: 'remote', action: 'access' } },
       // Messages sent to people at their devices and their delivery history (#8742).
       { name: 'Messages', labelKey: 'nav.endpointMessages', href: '/endpoint-messages', heading: 'run', icon: MessageSquare, requiredPermission: { resource: 'endpoint_messages', action: 'read' }, feature: 'endpoint_messages' },
-      // CIPP workspace: main-menu entries, shown only when the CIPP
-      // connection is configured and active (requiresCipp). The full
-      // mirrored CIPP menu lives inside /cipp; these are the data views.
-      { name: 'CIPP Dashboard', labelKey: 'nav.cippDashboard', href: '/cipp', heading: 'cipp', icon: LayoutDashboard, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Users', labelKey: 'nav.cippUsers', href: '/cipp/users', heading: 'cipp', icon: Users, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Groups', labelKey: 'nav.cippGroups', href: '/cipp/groups', heading: 'cipp', icon: LayoutGrid, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Licenses', labelKey: 'nav.cippLicenses', href: '/cipp/licenses', heading: 'cipp', icon: CreditCard, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Devices', labelKey: 'nav.cippDevices', href: '/cipp/devices', heading: 'cipp', icon: Monitor, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP MFA', labelKey: 'nav.cippMfa', href: '/cipp/mfa', heading: 'cipp', icon: KeyRound, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Domains', labelKey: 'nav.cippDomains', href: '/cipp/domains', heading: 'cipp', icon: Globe, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
-      { name: 'CIPP Tenants', labelKey: 'nav.cippTenants', href: '/cipp/tenants', heading: 'cipp', icon: Building2, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
     ],
   },
   {
@@ -849,20 +833,6 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // a hosted page never flashes "not available" while the read is in flight.
   const [wispServer, setWispServer] = useState<'unknown' | 'on' | 'off'>('unknown');
   const wispEnabled = wispServer === 'on';
-  // CIPP: Fleet > CIPP shows only when a CIPP connection is configured and
-  // active. Unknown (not yet answered) counts as hidden, like holdingArea.
-  const [cippEnabled, setCippEnabled] = useState<boolean | undefined>(undefined);
-  useEffect(() => {
-    let cancelled = false;
-    fetchWithAuth('/api/v1/cipp/connection')
-      .then(async (r) => {
-        if (!r.ok) { if (!cancelled) setCippEnabled(false); return; }
-        const data = (await r.json()) as { connected?: boolean; is_active?: boolean };
-        if (!cancelled) setCippEnabled(data.connected === true && data.is_active === true);
-      })
-      .catch(() => { if (!cancelled) setCippEnabled(false); });
-    return () => { cancelled = true; };
-  }, []);
   // #5216 W01 — the server kill switch, read from /config through the shared
   // features store (the same one registration/aiOperatorTasks use).
   const autopayEnabled = useAutopayEnabled();
@@ -1257,7 +1227,6 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     previewFeatures,
   };
   const isNavItemVisible = (item: NavItem): boolean => {
-    if (item.requiresCipp && cippEnabled !== true) return false;
     if (item.requiresAiOperatorTasks && !aiOperatorTasksEnabled) return false;
     if (!isNavGateVisible(item, navGateContext)) return false;
     return true;

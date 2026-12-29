@@ -108,15 +108,6 @@ describe('navSections structure (#1321, #1324)', () => {
       '/jobs',
       '/remote',
       '/endpoint-messages',
-      // CIPP workspace, shown only when the connection is enabled.
-      '/cipp',
-      '/cipp/users',
-      '/cipp/groups',
-      '/cipp/licenses',
-      '/cipp/devices',
-      '/cipp/mfa',
-      '/cipp/domains',
-      '/cipp/tenants',
     ]);
   });
 
