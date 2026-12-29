@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DeviceFactsAnswer, DeviceListQuery, FilterConditionGroup } from '@breeze/shared';
-import { factFilterFields, factInRules, pageInclude, supportsFacts, withFactInclude, type FactOffer } from './factRequest';
+import { DEVICE_FACT_FAMILIES, DEVICE_FACTS, type DeviceFactsAnswer, type DeviceListQuery, type FilterConditionGroup } from '@breeze/shared';
+import { factFamilyOfSort, factFilterFields, factInRules, pageInclude, supportsFacts, withFactInclude, type FactOffer } from './factRequest';
 
 const and = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
 const is = (field: string, value: unknown = true) => ({ field, operator: 'equals', value }) as FilterConditionGroup['conditions'][number];
@@ -46,6 +46,17 @@ describe('withFactInclude', () => {
     expect(names(ask({ include }, { page, columns: ['onedrive', 'security'], offer: wide }))).toEqual([...page, 'onedrive', 'securityStatus']);
   });
 
+  it("a family's sort key that is no fact keeps its place: after the filter, before the columns", () => {
+    const sort = { key: 'onedrive.kfmShare', dir: 'desc' } as const;
+    expect(ask({ sort })).toEqual({ ...QUERY, sort, include: [{ name: 'onedrive', args: {} }] });
+    const page = ['patch', 'software'];
+    const include = page.map((name) => ({ name, args: {} }));
+    const sorted = ask({ include, sort }, { page, columns: ['security'] });
+    expect([names(sorted), sorted.sort]).toEqual([[...page, 'onedrive'], sort]);
+    const filtered = ask({ include, sort, filter: and(is('securityStatus.reported')) }, { page, columns: ['onedrive'] });
+    expect([names(filtered), filtered.sort]).toEqual([[...page, 'securityStatus'], undefined]);
+  });
+
   it("the page's own include is never duplicated or dropped", () => {
     const own = { name: 'securityStatus', args: {} };
     const ring = { name: 'patch', args: { ringId: 'r1' } };
@@ -63,6 +74,15 @@ describe('withFactInclude', () => {
     expect(ask({ sort: { key: 'onedrive.driftCount', dir: 'desc' } }, { offer: only })).toEqual(QUERY);
     expect(ask({}, { columns: ['security'], offer: NONE })).toEqual(QUERY);
     expect(names(ask({}, { columns: ['security'], offer: { ...NONE, own: 'security' } }))).toEqual(['securityStatus']);
+  });
+});
+
+describe('factFamilyOfSort', () => {
+  it("finds every key of each family's list, and no other", () => {
+    for (const family of DEVICE_FACT_FAMILIES) {
+      for (const key of DEVICE_FACTS[family].sortKeys) expect(factFamilyOfSort(key), key).toBe(family);
+    }
+    for (const key of [undefined, 'hostname', 'patch.pending', 'custom.cost_center', 'onedrive.reported']) expect(factFamilyOfSort(key), key).toBeUndefined();
   });
 });
 

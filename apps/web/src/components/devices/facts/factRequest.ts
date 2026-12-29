@@ -8,6 +8,7 @@
 import {
   DEVICE_FACTS,
   deviceFactFamilyOf,
+  deviceFactFamilyOfSort,
   deviceFactField,
   type DeviceFactFamily,
   type DeviceFactsAnswer,
@@ -52,9 +53,9 @@ export function filterNeedsUnnamedFact(group: FilterConditionGroup | null | unde
   });
 }
 
-/** The family a sort key belongs to; undefined for a key that is no fact's. */
+/** The family a sort key belongs to; undefined for a key of no family. */
 export const factFamilyOfSort = (key: string | undefined): DeviceFactFamily | undefined =>
-  key !== undefined && deviceFactField(key)?.sortKey === key ? deviceFactFamilyOf(key) : undefined;
+  key === undefined ? undefined : deviceFactFamilyOfSort(key);
 
 /** The families a list uses, those it cannot do without first: its filter's, its sort's, its columns'. */
 export function usedFactFamilies(use: {
