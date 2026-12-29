@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos os status, exceto dispensados",
+    "anySeverity": "Todas as gravidades",
+    "severityNotAllowed": "O link pede uma única gravidade. Sua função não pode filtrar por gravidade, por isso todas são exibidas.",
     "failedToFetchAlertHistory": "Falha ao buscar o histórico de alertas",
     "from": "De",
     "loadingAlertHistory": "Carregando histórico de alertas...",
@@ -791,21 +793,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Falha ao carregar os detalhes do dispositivo",
-    "loadingDevices": "Carregando dispositivos...",
     "deviceComparison": "Comparação de dispositivos",
     "exportPdf": "Exportar PDF",
     "pdfWindowBlocked": "O navegador bloqueou a janela com o PDF. Permita pop-ups para este site e exporte novamente.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Link copiado",
     "shareLink": "Compartilhar link",
-    "failedToLoadDevices2": "Falha ao carregar dispositivos.",
     "retry": "Tentar novamente",
     "selectDevices24": "Selecione dispositivos (2-4)",
     "chooseTheDevicesYouWantTo": "Escolha os dispositivos que deseja comparar. Os links compartilháveis são atualizados automaticamente.",
-    "searchByHostname": "Pesquisar por hostname",
-    "noDevicesMatchYourSearch": "Nenhum dispositivo corresponde à sua pesquisa.",
     "limitReached": "Limite atingido",
-    "add": "Adicionar",
     "selectedDevices": "Dispositivos selecionados",
     "clearAll": "Limpar tudo",
     "selectAtLeastTwoDevicesTo": "Selecione pelo menos dois dispositivos para iniciar a comparação.",
@@ -2478,6 +2475,7 @@
       "writeOps": "Operações de gravação"
     },
     "loading": "Carregando gráficos de desempenho...",
+    "loadError": "Não foi possível carregar os dados de desempenho.",
     "metrics": {
       "cpu": "Processador",
       "disk": "Disco",
@@ -2489,12 +2487,26 @@
     },
     "networkBandwidth": "Largura de banda da rede",
     "title": "Gráficos de desempenho",
-    "noSamples": "Nenhuma amostra nas últimas {{range}}",
+    "noSamples": {
+      "24h": "Nenhuma amostra nas últimas 24 horas",
+      "7d": "Nenhuma amostra nos últimos 7 dias",
+      "30d": "Nenhuma amostra nos últimos 30 dias"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 dias",
+      "30d": "30 dias"
+    },
     "offlineSince": "Dispositivo offline · visto pela última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Armazenamento",
     "rangeAll": "Tudo",
+    "range": {
+      "30d": "30 dias",
+      "90d": "90 dias",
+      "1y": "1 ano"
+    },
     "rangeAria": "Intervalo do histórico de armazenamento",
     "usedFree": "{{used}} usados · {{free}} livres",
     "usedFreeAsOf": "{{used}} usados · {{free}} livres · em {{date}}",
@@ -4532,11 +4544,14 @@
     "refresh": "Atualizar",
     "batchGone_one": "{{count}} dos dispositivos escolhidos não aguarda mais atribuição.",
     "batchGone_other": "{{count}} dos dispositivos escolhidos não aguardam mais atribuição.",
+    "onlyOfKey": "Mostrando apenas os dispositivos registrados com a chave “{{name}}”.",
+    "showAll": "Mostrar todos os dispositivos",
     "bulkAssign": "Atribuir selecionados ({{count}})",
     "reportedCaption": "Nome do host, sistema operacional, número de série, endereço MAC e modelo são informados por cada dispositivo e não são verificados.",
     "loading": "Carregando dispositivos…",
     "loadFailed": "Não foi possível carregar os dispositivos não atribuídos.",
     "empty": "Nenhum dispositivo aguardando atribuição.",
+    "noneOfKey": "Nenhum dispositivo registrado com a chave “{{name}}” aguarda atribuição.",
     "emptyNext": "Um dispositivo aparece aqui quando se registra com uma chave de implantação. Crie uma chave, coloque-a em uma imagem de máquina e depois atribua os dispositivos que chegarem.",
     "emptyNextTechnician": "Um dispositivo aparece aqui quando se registra com uma das chaves de implantação do seu parceiro. Um administrador completo do parceiro gerencia as chaves.",
     "openDeployKeys": "Abrir chaves de implantação",
@@ -4573,6 +4588,8 @@
     "loadFailed": "Não foi possível carregar as chaves de implantação.",
     "onlyNamed": "Mostrando apenas as chaves com o nome “{{name}}”.",
     "showAll": "Mostrar todas as chaves",
+    "showParked_one": "Mostrar {{count}} dispositivo em espera registrado com “{{name}}”",
+    "showParked_other": "Mostrar os {{count}} dispositivos em espera registrados com “{{name}}”",
     "rotatedSuccessor": "Sucessora de rotação",
     "neverUsed": "Nunca usada",
     "anySource": "Qualquer rede",
