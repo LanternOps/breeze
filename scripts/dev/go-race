@@ -42,15 +42,17 @@ def main():
         # Every jobs-th test: slow neighbours in a file land in different processes.
         def run(index):
             only = "|".join(names[index::jobs])
-            return subprocess.run([binary, "-test.v", "-test.timeout=20m", f"-test.run=^({only})$"], cwd=directory,
+            return subprocess.run([binary, "-test.v", "-test.paniconexit0", "-test.timeout=20m", f"-test.run=^({only})$"], cwd=directory,
                                   text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
         with ThreadPoolExecutor(jobs) as pool:
             results = list(pool.map(run, range(jobs)))
     finished = 0
     for index, result in enumerate(results):
-        finished += len(set(re.findall(r"^--- (?:PASS|FAIL|SKIP): (\S+)", result.stdout, re.M)) & set(names[index::jobs]))
-        if result.returncode:
+        shard = set(names[index::jobs])
+        done = shard & set(re.findall(r"^--- (?:PASS|FAIL|SKIP): (\S+)", result.stdout, re.M))
+        finished += len(done)
+        if result.returncode or done != shard:
             print(result.stdout)
     failed = [name for result in results for name in re.findall(r"^--- FAIL: (\S+)", result.stdout, re.M)]
     ok = finished == len(names) and not any(result.returncode for result in results)
