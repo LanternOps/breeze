@@ -474,7 +474,7 @@
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
-      "ringCreated": "Anneau de mise à jour créé",
+      "ringCreatedNoPolicy": "Anneau de mise à jour créé. Il n’installe rien tant qu’une politique de configuration ne l’utilise pas comme anneau d’approbation.",
       "ringDeleted": "Anneau de mise à jour supprimé",
       "chooseDevicesForInstall": "Choisissez les appareils pour cette installation.",
       "bulkApproved_one": "{{count}} correctif approuvé",
@@ -611,6 +611,10 @@
     "allRings": "Tous les anneaux",
     "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
     "unknownRing": "Anneau sélectionné (nom non chargé)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Aucune politique n’utilise cet anneau : il n’installe donc rien.",
+    "link": "Choisir une politique"
   },
   "updateRingForm": {
     "discardChanges": {

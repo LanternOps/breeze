@@ -32,6 +32,11 @@ vi.mock('../services/patchOutstandingDevices', () => ({
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
 }));
 
+vi.mock('./updateRingLinkedPolicies', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./updateRingLinkedPolicies')>()),
+  getRingIdsUsedByPolicies: vi.fn(async () => new Set()),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

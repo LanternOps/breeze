@@ -474,7 +474,7 @@
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",
-      "ringCreated": "Anello di aggiornamento creato",
+      "ringCreatedNoPolicy": "Anello di aggiornamento creato. Non installa nulla finché un criterio di configurazione non lo usa come anello di approvazione.",
       "ringDeleted": "Anello di aggiornamento eliminato",
       "chooseDevicesForInstall": "Scegli i dispositivi per questa installazione.",
       "bulkApproved_one": "{{count}} patch approvata",
@@ -611,6 +611,10 @@
     "allRings": "Tutti gli anelli",
     "ringOption": "{{name}} (Ordine {{order}}, +{{days}}g)",
     "unknownRing": "Anello selezionato (nome non caricato)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Nessun criterio usa questo anello, quindi non installa nulla.",
+    "link": "Scegli un criterio"
   },
   "updateRingForm": {
     "discardChanges": {
