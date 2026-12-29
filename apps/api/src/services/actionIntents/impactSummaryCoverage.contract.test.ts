@@ -89,7 +89,6 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
     'update_work_type',
   ],
   manage_billing_settings: ['update_org', 'update_partner'],
-  manage_browser_policy: ['apply', 'create', 'update'],
   manage_compliance_policies: ['deactivate'],
   manage_configuration_policy: ['create', 'delete', 'update'],
   manage_contract_documents: ['link'],
