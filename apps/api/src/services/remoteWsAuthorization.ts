@@ -330,8 +330,8 @@ async function resolveRemoteWsLiveAuthority(
     // for the periodic check, only with slots; every check below still applies.
     const offlineDeferred = accessMode === 'live-recheck' && joined.device.status === 'offline'
       && agentMayStillReturnHere(joined.device.agentId);
-    // #14991: a session is ended whether or not its device is online. Every
-    // other check still applies.
+    // #14991: a session can be ended with its device in any status, not only
+    // online: offline, maintenance and the rest. Every other check still applies.
     const ending = accessMode === 'end';
     if (joined.device.status !== 'online' && !readOnly && !offlineDeferred && !ending) return { denied: 'device_offline' as const };
 

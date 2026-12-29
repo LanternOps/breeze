@@ -2127,9 +2127,11 @@ export function createDesktopWsRoutes(
   // ended the row as `peer_disconnected` — indistinguishable from a network
   // drop. The same live authorization as every other viewer route: a token
   // that could no longer offer cannot end either, and in that case the peer
-  // close still ends the session (as `peer_disconnected`). Only the device may
-  // be offline (#14991): nothing else would end that session. No body: the viewer
-  // does not count bytes, so the row keeps what it has.
+  // close still ends the session (as `peer_disconnected`). Only the device's
+  // status is not checked (#14991): it may be offline, in maintenance or anything
+  // else. The clean-up job, a new connection or the agent's own report can end
+  // the session too, but later or with another reason. No body: the viewer does
+  // not count bytes, so the row keeps what it has.
   app.post(
     '/:id/viewer/end',
     zValidator('param', desktopSessionIdParamSchema),
