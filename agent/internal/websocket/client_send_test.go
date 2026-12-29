@@ -368,7 +368,7 @@ func TestSendTerminalOutput_PlainTextWhenCapabilityAbsent(t *testing.T) {
 		t.Fatalf("SendTerminalOutput error: %v", err)
 	}
 
-	out, _ := c.nextOutbound(nil, new(int))
+	out, _ := c.nextOutbound(nil, new(turns))
 	var parsed map[string]any
 	if err := json.Unmarshal(out.text, &parsed); err != nil {
 		t.Fatalf("unmarshal error: %v", err)
@@ -396,7 +396,7 @@ func TestSendTerminalOutput_Base64WhenCapabilityEnabled(t *testing.T) {
 		t.Fatalf("SendTerminalOutput error: %v", err)
 	}
 
-	out, _ := c.nextOutbound(nil, new(int))
+	out, _ := c.nextOutbound(nil, new(turns))
 	var parsed map[string]any
 	if err := json.Unmarshal(out.text, &parsed); err != nil {
 		t.Fatalf("unmarshal error: %v", err)

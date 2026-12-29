@@ -19,15 +19,22 @@ const (
 	// largest message. When it is full the terminal is read no further, and the
 	// program in it waits, as it does for a slow screen.
 	maxTerminalPending = 64 << 10
+	// terminalOfflineWait is how long after the loss of the connection a full
+	// terminal still waits. Then its older output is dropped: the program may be
+	// the one that brings the network back. The server waits as long before it
+	// gives a session up.
+	terminalOfflineWait = 10 * time.Second
 )
 
 // terminalLane joins the output that a terminal produces between two messages.
 type terminalLane struct {
 	mu       sync.Mutex
 	sessions map[string]*terminalPending
-	room     chan struct{} // closed when output was taken
+	room     chan struct{} // closed when a waiting writer is to look again
 	wake     chan struct{} // tells the write pump that there is output
 	paidTo   time.Time     // up to when the messages sent so far use up the rate
+	// offlineAt is when the connection was lost, zero while there is one.
+	offlineAt time.Time
 }
 
 type terminalPending struct {
@@ -43,8 +50,24 @@ func newTerminalLane() *terminalLane {
 	}
 }
 
-// add keeps a copy of data, and waits while the terminal has no room. It never
-// splits data, which ends between two characters. It reports false once stop closes.
+// setOffline notes when the connection was lost, or with a zero time that there
+// is one again.
+func (l *terminalLane) setOffline(at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.offlineAt = at
+	l.wakeWriters()
+}
+
+// wakeWriters lets waiting writers look again. The caller holds mu.
+func (l *terminalLane) wakeWriters() {
+	close(l.room)
+	l.room = make(chan struct{})
+}
+
+// add keeps a copy of data, and waits while the terminal has no room, but no
+// longer than terminalOfflineWait without a connection. It never splits data,
+// which ends between two characters. It reports false once stop closes.
 func (l *terminalLane) add(id string, data []byte, stop <-chan struct{}) bool {
 	for {
 		select {
@@ -59,7 +82,17 @@ func (l *terminalLane) add(id string, data []byte, stop <-chan struct{}) bool {
 			p = &terminalPending{}
 			l.sessions[id] = p
 		}
-		if len(p.data) == 0 || len(p.data)+len(data) <= maxTerminalPending {
+		full := len(p.data) > 0 && len(p.data)+len(data) > maxTerminalPending
+		var giveUp <-chan time.Time
+		if full && !l.offlineAt.IsZero() {
+			if left := time.Until(l.offlineAt.Add(terminalOfflineWait)); left > 0 {
+				giveUp = time.After(left)
+			} else {
+				log.Warn("dropping terminal output: no connection", "sessionId", id, "bytes", len(p.data))
+				p.data, full = nil, false
+			}
+		}
+		if !full {
 			p.data = append(p.data, data...)
 			l.mu.Unlock()
 			select {
@@ -73,6 +106,7 @@ func (l *terminalLane) add(id string, data []byte, stop <-chan struct{}) bool {
 
 		select {
 		case <-room:
+		case <-giveUp:
 		case <-stop:
 			return false
 		}
@@ -109,13 +143,12 @@ func (l *terminalLane) take(now time.Time) (id string, data []byte, wait time.Du
 	l.paidTo = l.paidTo.Add(terminalInterval)
 
 	data, next.data, next.taken = next.data, nil, now
-	close(l.room)
-	l.room = make(chan struct{})
+	l.wakeWriters()
 	return id, data, 0
 }
 
 // SendTerminalOutput queues output of a terminal. It waits while too much of it
-// is still on its way, also while there is no connection.
+// is still on its way. Without a connection it waits terminalOfflineWait at most.
 func (c *Client) SendTerminalOutput(sessionId string, data []byte) error {
 	if !c.terminals.add(sessionId, data, c.done) {
 		return errors.New("client is stopped")

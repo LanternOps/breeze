@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
+
+	"github.com/gorilla/websocket"
 )
 
 // What the server allows a connection (agentWsMessageBudget.ts).
@@ -145,6 +149,100 @@ func TestAFullTerminalWaitsUntilItsOutputIsTaken(t *testing.T) {
 	}
 }
 
+// A terminal message is always ready on a slow uplink during a flood. What else
+// waits must still go out.
+func TestAFloodOnASlowUplinkHoldsNothingBack(t *testing.T) {
+	var (
+		mu                   sync.Mutex
+		terminal             int
+		result, pong, binary bool
+	)
+	c := newSlowClient(t, 1_250_000, func(messageType int, data []byte) { // 10 Mbit/s
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case messageType == websocket.BinaryMessage:
+			binary = true
+		case bytes.Contains(data, []byte(`"terminal_output"`)):
+			terminal++
+		case bytes.Contains(data, []byte(`"pong"`)):
+			pong = true
+		case bytes.Contains(data, []byte(`"cmd-1"`)):
+			result = true
+		}
+	})
+	c.setTerminalOutputBase64(true)
+	stopWriter := startWriter(t, c)
+
+	var flood sync.WaitGroup
+	flood.Go(func() {
+		piece := bytes.Repeat([]byte("x"), 4<<10)
+		for c.SendTerminalOutput("flood", piece) == nil {
+		}
+	})
+	defer func() {
+		stopWriter()
+		c.Stop()
+		flood.Wait()
+	}()
+	terminals := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return terminal
+	}
+	eventually(t, "the flood under way", func() bool { return terminals() >= 2 })
+
+	for range 50 {
+		c.sendChan <- []byte(`{"type":"filler"}`)
+	}
+	c.sendChan <- []byte(`{"type":"pong"}`)
+	if err := c.SendResult(CommandResult{CommandID: "cmd-1", Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	c.binaryFrameChan <- []byte("frame")
+
+	eventually(t, "the result, the pong and the frame", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return result && pong && binary
+	})
+	seen := terminals()
+	eventually(t, "the flood going on", func() bool { return terminals() > seen+2 })
+}
+
+func TestAFullTerminalDropsItsOldOutputWithoutAConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lane, stop := newTerminalLane(), make(chan struct{})
+		defer close(stop)
+		var done atomic.Bool
+		go func() {
+			piece := bytes.Repeat([]byte("é"), 2048)
+			for range 100 {
+				lane.add("s", piece, stop)
+			}
+			done.Store(lane.add("s", []byte("prompt> "), stop))
+		}()
+		check := func(after time.Duration, want bool) {
+			t.Helper()
+			time.Sleep(after)
+			synctest.Wait()
+			if got := done.Load(); got != want {
+				t.Fatalf("done = %v, want %v", got, want)
+			}
+		}
+		check(time.Minute, false) // connected: nothing is dropped
+		lane.setOffline(time.Now())
+		check(terminalOfflineWait-time.Second, false)
+		check(2*time.Second, true)
+
+		lane.setOffline(time.Time{})
+		_, data, _ := lane.take(time.Now())
+		if len(data) > maxTerminalPending || !utf8.Valid(data) || !bytes.HasSuffix(data, []byte("prompt> ")) {
+			t.Fatalf("%d bytes, whole characters: %v", len(data), utf8.Valid(data))
+		}
+	})
+}
+
 func TestAQuietTerminalGoesBeforeBusyOnes(t *testing.T) {
 	lane, never := newTerminalLane(), make(chan struct{})
 	now := time.Now()
@@ -173,7 +271,7 @@ func TestTerminalOutputPassesAFullSendQueue(t *testing.T) {
 	if err := c.SendTerminalOutput("sess-1", []byte("data")); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := c.nextOutbound(nil, new(int)); !strings.Contains(string(out.text), "terminal_output") {
+	if out, _ := c.nextOutbound(nil, new(turns)); !strings.Contains(string(out.text), "terminal_output") {
 		t.Fatalf("%q goes first", out.text)
 	}
 }

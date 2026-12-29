@@ -851,6 +851,7 @@ func (c *Client) reconnectLoop() {
 			c.writerExited = writerDone
 			conn := c.conn
 			c.connMu.Unlock()
+			c.terminals.setOffline(time.Time{})
 			go c.writePump(pumpDone, writerDone)
 			go c.pingPump(conn, pumpDone, writerDone)
 			readErr := c.readPump()
@@ -862,6 +863,7 @@ func (c *Client) reconnectLoop() {
 			}
 			<-writerDone
 			c.closeCurrentConn(false)
+			c.terminals.setOffline(time.Now())
 			lasted := wsClock.Now().Sub(connStart)
 
 			if c.stopped() {

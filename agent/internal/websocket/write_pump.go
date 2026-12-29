@@ -19,18 +19,48 @@ const (
 	// after the last data of its tunnel.
 	TunnelClosedPrefix = "tun-closed-"
 
-	// maxTextRun is how many text messages go out one after the other while
-	// binary data waits. Then one binary frame goes, so that a steady flow of text
-	// cannot hold up a tunnel for ever.
+	// maxTextRun is how much text goes out while binary data waits: a message
+	// counts once, and once more for each full textUnit of its size. Then one
+	// binary frame goes, so that a steady flow of text cannot hold up a tunnel.
 	maxTextRun = 16
+	textUnit   = 4 << 10
 )
 
-// outbound is one message for the write pump. One field is set.
+// outbound is one message for the write pump: one of text, bound, result and
+// binary. terminal says that text is terminal output.
 type outbound struct {
-	text   []byte
-	bound  *boundFrame
-	result *outboundResult
-	binary []byte
+	text     []byte
+	bound    *boundFrame
+	result   *outboundResult
+	binary   []byte
+	terminal bool
+}
+
+// turns is whose turn it is.
+type turns struct {
+	textRun int // text written since the last binary frame, see maxTextRun
+	owed    int // bytes of other text that may go before the next terminal message
+}
+
+func (t *turns) count(out outbound) {
+	var size int
+	switch {
+	case out.binary != nil:
+		t.textRun = 0
+		return
+	case out.bound != nil:
+		size = len(out.bound.data)
+	case out.result != nil:
+		size = len(out.result.data)
+	default:
+		size = len(out.text)
+	}
+	t.textRun += 1 + size/textUnit
+	if out.terminal {
+		t.owed = size
+	} else {
+		t.owed -= size
+	}
 }
 
 // writePump writes everything but the pings (pingPump) and the close frame of
@@ -39,12 +69,13 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 	defer observability.Recoverer("websocket.writePump")
 	defer close(exited)
 
-	textRun := 0
+	var t turns
 	for {
-		out, ok := c.nextOutbound(done, &textRun)
+		out, ok := c.nextOutbound(done, &t)
 		if !ok || !c.writeOutbound(out) {
 			return
 		}
+		t.count(out)
 	}
 }
 
@@ -79,8 +110,10 @@ func (c *Client) pingPump(conn *websocket.Conn, done, writerExited <-chan struct
 }
 
 // nextOutbound waits for the next message. Text goes before binary data, except
-// after maxTextRun text messages in a row. It reports false when the pump is to end.
-func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, bool) {
+// after a run of maxTextRun. Terminal output goes before other text, but then lets
+// as many bytes of other text go as it had: on a slow uplink a flood has its next
+// message ready every time. It reports false when the pump is to end.
+func (c *Client) nextOutbound(done <-chan struct{}, t *turns) (outbound, bool) {
 	select {
 	case <-done:
 		return outbound{}, false
@@ -89,8 +122,8 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	default:
 	}
 
-	if *textRun >= maxTextRun {
-		*textRun = 0
+	if t.textRun >= maxTextRun {
+		t.textRun = 0
 		select {
 		case frame := <-c.binaryFrameChan:
 			return outbound{binary: frame}, true
@@ -98,10 +131,13 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 		}
 	}
 
-	*textRun++
-	id, output, wait := c.terminals.take(time.Now())
-	if output != nil {
-		return outbound{text: c.terminalMessage(id, output)}, true
+	var wait time.Duration
+	if t.owed <= 0 {
+		id, output, again := c.terminals.take(time.Now())
+		if output != nil {
+			return outbound{text: c.terminalMessage(id, output), terminal: true}, true
+		}
+		wait = again
 	}
 	select {
 	case message := <-c.sendChan:
@@ -111,6 +147,10 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	case res := <-c.resultChan:
 		return outbound{result: &res}, true
 	default:
+	}
+	if t.owed > 0 { // nothing else waits
+		t.owed = 0
+		return c.nextOutbound(done, t)
 	}
 
 	wake, turn := c.terminals.wake, (<-chan time.Time)(nil)
@@ -126,9 +166,9 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	case <-c.done:
 		return outbound{}, false
 	case <-turn:
-		return c.nextOutbound(done, textRun)
+		return c.nextOutbound(done, t)
 	case <-wake:
-		return c.nextOutbound(done, textRun)
+		return c.nextOutbound(done, t)
 	case message := <-c.sendChan:
 		return outbound{text: message}, true
 	case frame := <-c.boundChan:
@@ -136,7 +176,6 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	case res := <-c.resultChan:
 		return outbound{result: &res}, true
 	case frame := <-c.binaryFrameChan:
-		*textRun = 0
 		return outbound{binary: frame}, true
 	}
 }
