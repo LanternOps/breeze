@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUSINESS_REPORT_REQUIRED_PERMISSIONS, BUSINESS_REPORT_TYPES, REPORT_TYPES, REPORT_TYPE_REQUIRED_PERMISSIONS, isReportType } from './reportTypes';
+import { BUSINESS_REPORT_REQUIRED_PERMISSIONS, BUSINESS_REPORT_TYPES, REPORT_TYPES, REPORT_TYPE_REQUIRED_PERMISSIONS, isDeliverableEvidenceReportType, isReportType } from './reportTypes';
 
 describe('REPORT_TYPES', () => {
   it('lists the 14 shipped types first, in report_type enum order, then the business and later types', () => {
@@ -23,6 +23,10 @@ describe('REPORT_TYPES', () => {
 
   it('has no duplicates', () => {
     expect(new Set(REPORT_TYPES).size).toBe(REPORT_TYPES.length);
+  });
+
+  it('every type but the business ones may be deliverable evidence (#11566)', () => {
+    expect(REPORT_TYPES.filter((type) => !isDeliverableEvidenceReportType(type)).sort()).toEqual([...BUSINESS_REPORT_TYPES].sort());
   });
 
   it('BUSINESS_REPORT_TYPES is the #3198 trio, ai_usage_by_client (#7608) and the phase-2 types, all in REPORT_TYPES', () => {
