@@ -32,6 +32,9 @@ const script = (change: Partial<RunScript> = {}): RunScript => ({
 /** Whose each device is. A device that is not here is gone. */
 let owners: Record<string, string>;
 let groupCount: number;
+let refused: boolean;
+/** Answers in place of `serve`; undefined lets the request through. */
+let override: ((url: string) => Response | Promise<Response> | undefined) | null;
 let groups: unknown[];
 /** Holds the answer to `GET /devices/:id`. */
 let gate: Promise<void> | null;
@@ -45,6 +48,8 @@ const option = (id: string) => ({
 });
 
 async function serve(url: string, init?: RequestInit): Promise<Response> {
+  const other = await override?.(url);
+  if (other) return other;
   const { pathname, searchParams } = new URL(url, 'http://x');
   if (pathname === '/devices/options') {
     const orgId = searchParams.get('orgId');
@@ -60,7 +65,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
     const { target } = JSON.parse(String(init!.body)) as { target: { groupIds: string[] } };
     return respond({ data: {
       count: groupCount, maxTargets: 500, previewDigest: groupCount > 0 && groupCount <= 500 ? 'a'.repeat(64) : null,
-      groups: target.groupIds.map((groupId) => ({ groupId, count: groupCount, refused: false, execution: { source: 'members', memberCount: groupCount } })),
+      groups: target.groupIds.map((groupId) => ({ groupId, count: groupCount, refused, execution: { source: 'members', memberCount: groupCount } })),
       organizations: [], osTypes: [], outsideSites: 0,
     } });
   }
@@ -114,6 +119,8 @@ beforeEach(() => {
   navigateMock.mockReset().mockResolvedValue('soft');
   owners = { 'd-1': 'org-b', 'd-2': 'org-b', 'd-3': 'org-c' };
   groupCount = 3;
+  refused = false;
+  override = null;
   gate = null;
   groups = [
     { id: 'g-1', name: 'Reception', type: 'static', orgId: 'org-b', ownerScope: 'organization', deviceCount: 2 },
@@ -171,7 +178,23 @@ describe('Schedule… for devices', () => {
     expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-b' });
   });
 
+  it.each([['failed', 500], ['has not settled', null]])(
+    'a list of the pinned organization that %s vouches for no device', async (_what, status) => {
+      const view = render(modal({ orgId: 'org-b' }));
+      fireEvent.click(await listed());
+      // The options of org-b are still on screen when org-c is pinned, whose list does not come.
+      override = (url) => (!url.startsWith('/devices/options?') || url.includes('limit=1&') ? undefined
+        : status === null ? new Promise<Response>(() => {}) : respond({ error: 'boom' }, status));
+      view.rerender(modal({ orgId: 'org-c' }));
+      if (status) await screen.findByRole('alert');
+      await press();
+      expect(ownerReads()[0]).toBe('/devices/d-1');
+      expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-b' });
+    });
+
   it('devices ticked before the header changed keep their own organization', async () => {
+    // Not `/scripts`, where the header's organization does not apply.
+    window.history.replaceState(null, '', '/devices/d-9#scripts');
     render(modal());
     fireEvent.click(await listed());
     header('org-c');
@@ -305,7 +328,17 @@ describe('Schedule… for groups', () => {
     await chooseGroups();
     await screen.findByTestId('group-checkbox-g-1');
     fireEvent.click(scheduleButton());
-    await waitFor(() => expect(notices()).toContain('could not be read'));
+    expect(notices()).toContain('1 selected group(s) no longer exist');
+    await expectNoHandOff();
+  });
+
+  it('groups that the server skips: the press says that no device is reached', async () => {
+    refused = true;
+    render(modal());
+    await chooseGroups('g-1');
+    await waitFor(() => expect(runButton().disabled).toBe(true));
+    fireEvent.click(scheduleButton());
+    expect(notices()).toBe('The selected groups have no devices you can run a script on.');
     await expectNoHandOff();
   });
 
@@ -345,6 +378,38 @@ describe('Schedule… and the checks of a run', () => {
     fireEvent.click(scheduleButton());
     expect(notices()).toMatch(/path/);
     await expectNoHandOff();
+  });
+
+  it('a filter that is not finished: no hand-off, as for a run', async () => {
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+    fireEvent.click(screen.getByText('Advanced Filters'));
+    await screen.findByTestId('script-advanced-filter-incomplete');
+    fireEvent.click(scheduleButton());
+    expect(notices()).toContain('Finish every condition');
+    await expectNoHandOff();
+  });
+
+  it('a browser that stores nothing: the dialog stays and says so', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+    fireEvent.click(scheduleButton());
+    await waitFor(() => expect(notices()).toBe('The browser did not store the choice, so the editor cannot open with it.'));
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('the answer goes away when the script is run instead', async () => {
+    render(modal());
+    fireEvent.click(await listed());
+    fireEvent.click(screen.getByText('host-d-3'));
+    fireEvent.click(scheduleButton());
+    await waitFor(() => expect(notices()).toContain('Some devices'));
+    fireEvent.click(runButton());
+    expect(screen.getByTestId('device-confirm-text')).toBeTruthy();
+    expect(notices()).toBe('');
   });
 
   it('more devices than a run takes: no hand-off', async () => {
@@ -401,8 +466,10 @@ describe('Schedule… while it works', () => {
     delete owners['d-2'];
     render(modal({ script: script({ parameters: DAYS }), initialDeviceIds: ['d-1', 'd-2'] }));
     await listed();
+    scheduleButton().focus();
     fireEvent.click(scheduleButton());
     expect(notices()).toBe('Reading the organization of the devices…');
+    expect(document.activeElement).toBe(scheduleButton());
     expect(screen.getByDisplayValue('7').matches(':disabled')).toBe(true);
     expect(screen.getByTestId('run-target-mode-groups').matches(':disabled')).toBe(true);
     expect(runButton().disabled).toBe(true);
@@ -431,6 +498,60 @@ describe('Schedule… while it works', () => {
     await expectNoHandOff();
   });
 
+  it('says so when the header changes during the read and nothing opens', async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    render(modal({ initialDeviceIds: ['d-1'] }));
+    await listed();
+    fireEvent.click(scheduleButton());
+    header('org-c');
+    await act(async () => { open(); });
+    await waitFor(() => expect(notices()).toContain('could not be read. Try again.'));
+    await expectNoHandOff();
+  });
+
+  it('cannot be closed once the editor is opening, and can be when it did not open', async () => {
+    let stay!: () => void;
+    navigateMock.mockReturnValue(new Promise((resolve) => { stay = () => resolve('stayed'); }));
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+    await press();
+    expect((screen.getByText('Cancel') as HTMLButtonElement).disabled).toBe(true);
+    expect(runButton().disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { stay(); });
+    expect(notices()).toBe('');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('can be closed while the organization is read, and nothing opens then', async () => {
+    gate = new Promise(() => {});
+    render(modal({ initialDeviceIds: ['d-1'] }));
+    await listed();
+    fireEvent.click(scheduleButton());
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second tap where the first one was does nothing', async () => {
+    navigateMock.mockResolvedValue('stayed');
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+    const tap = (target: Element, at: number) => {
+      const init = { bubbles: true, cancelable: true, detail: 1, clientX: at, clientY: at };
+      const event = Object.assign(new MouseEvent('click', init), { pointerType: 'touch' });
+      act(() => { target.dispatchEvent(event); });
+    };
+    tap(scheduleButton(), 100);
+    await settle();
+    tap(runButton(), 105);
+    expect(screen.queryByTestId('device-confirm-text')).toBeNull();
+    tap(runButton(), 300);
+    expect(screen.getByTestId('device-confirm-text')).toBeTruthy();
+  });
+
   it('the second half of a double click does nothing where the buttons have moved', async () => {
     navigateMock.mockResolvedValue('stayed');
     render(modal({ orgId: 'org-b' }));
@@ -442,6 +563,48 @@ describe('Schedule… while it works', () => {
     // A new press counts again.
     fireEvent.click(runButton(), { detail: 1 });
     expect(screen.getByTestId('device-confirm-text')).toBeTruthy();
+  });
+});
+
+describe('the way back', () => {
+  const openLinked = async (hash: string) => {
+    window.history.replaceState(null, '', `/scripts${hash}`);
+    render(modal({ orgId: 'org-b' }));
+    fireEvent.click(await listed());
+  };
+
+  it("leads to the list without this dialog's own link, in the entry and in the browser's Back", async () => {
+    await openLinked('#q=clean&run=sc-1');
+    await press();
+    expect(stored().from).toBe('/scripts#q=clean');
+    expect(window.location.hash).toBe('#q=clean');
+  });
+
+  it('keeps the link of an open run, which is not this dialog', async () => {
+    await openLinked('#run=e-77');
+    await press();
+    expect(stored().from).toBe('/scripts#run=e-77');
+    expect(window.location.hash).toBe('#run=e-77');
+  });
+
+  it('does not bring the link back for a dialog that was closed meanwhile', async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    window.history.replaceState(null, '', '/scripts#run=sc-1');
+    const view = render(modal({ initialDeviceIds: ['d-1'] }));
+    await listed();
+    fireEvent.click(scheduleButton());
+    view.unmount();
+    await act(async () => { open(); });
+    await settle();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the link of the dialog that stays open', async () => {
+    navigateMock.mockResolvedValue('stayed');
+    await openLinked('#q=clean&run=sc-1');
+    await press();
+    await waitFor(() => expect(window.location.hash).toBe('#q=clean&run=sc-1'));
   });
 });
 

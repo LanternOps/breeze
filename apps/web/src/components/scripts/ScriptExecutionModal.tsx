@@ -5,6 +5,8 @@ import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { showToast } from '../shared/Toast';
 import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -104,6 +106,14 @@ function guardAfterPress(event: ReactMouseEvent) {
   const by = (event.nativeEvent as PointerEvent).pointerType
     || (window.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
   if (by !== 'mouse') armTouchTailGuard(event);
+}
+
+/** The link of this dialog in the address of the Scripts list. Elsewhere `run` names a run, not a script. */
+const linksToDialog = (scriptId: string) => parseHashGrammar(window.location.hash, []).params.run?.join() === scriptId;
+
+function setDialogLink(scriptId: string | null) {
+  const hash = writeHashKeys(window.location.hash, { run: scriptId === null ? null : [scriptId] }, []);
+  replaceUrl(window.location.pathname + window.location.search + hash);
 }
 
 export default function ScriptExecutionModal({
@@ -508,11 +518,22 @@ export default function ScriptExecutionModal({
   const choice = JSON.stringify([
     isOpen, script.id, orgId, targetMode, groupMode ? selectedGroupIds : [...selectedDeviceIds], parameters, runAs,
   ]);
-  const [pressed, setPressed] = useState<{ choice: string; refusal: string | null } | null>(null);
+  /** `ended`: the press is over and the page was not left. */
+  const [pressed, setPressed] = useState<{ choice: string; refusal: string | null; ended?: boolean } | null>(null);
   if (pressed && pressed.choice !== choice) setPressed(null);
   const livePress = useRef(pressed);
   livePress.current = pressed?.choice === choice ? pressed : null;
   const scheduling = pressed !== null && pressed.refusal === null && scheduler.busy;
+  // The editor is opening: closing the dialog now could not stop it.
+  const [leaving, setLeaving] = useState(false);
+  const closingHeld = executionState === 'submitting' || (scheduling && leaving);
+  // A press can end without a text of its own, when the header changed during the read.
+  const pressAnswer = pressed && (pressed.refusal ?? scheduler.message ?? (pressed.ended ? t('scriptSchedule:checkFailed') : null));
+  const isOpenNow = useRef(false);
+  useEffect(() => {
+    isOpenNow.current = isOpen;
+    return () => { isOpenNow.current = false; };
+  }, [isOpen]);
   // Before a run, and again after one that was clearly refused.
   const offersSchedule = scheduler.available && executionState === 'idle';
 
@@ -550,6 +571,9 @@ export default function ScriptExecutionModal({
   const scheduleRefusal = (): string | null => {
     if (overDeviceCap) return t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS });
     if (groupMode && (noGroupDevice || groupSummary?.allSkipped)) return t('devices:deviceGroupsPage.bulkScriptNoDevices');
+    const groupsRead = groupMode && groupSummary !== null && groupSummary.groupNames.size > 0;
+    const goneGroups = groupsRead ? selectedGroupIds.filter((id) => !groupSummary.groupNames.has(id)).length : 0;
+    if (goneGroups > 0) return t('scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroups });
     const wrongValue = script.parameters ? validateParamsHelper(script.parameters, parameters, t) : null;
     if (wrongValue) return wrongValue;
     if (selectedTargetCount === 0) return groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice');
@@ -565,14 +589,29 @@ export default function ScriptExecutionModal({
     livePress.current = press;
     setPressed(press);
     if (press.refusal !== null) return;
+    setLeaving(false);
+    // Back shows the list, not this dialog again without the choice.
+    const linked = linksToDialog(script.id);
+    if (linked) setDialogLink(null);
+    let opening = false;
     void scheduler.schedule(
       { script, parameters, runAs, target: scheduleTarget() },
-      { isCurrent: () => livePress.current === press },
-    );
+      {
+        isCurrent: () => livePress.current === press,
+        keepKey: () => { opening = true; setLeaving(true); },
+      },
+    ).then((left) => {
+      if (left) return;
+      if (linked && isOpenNow.current) setDialogLink(script.id);
+      // When the person chose to stay there is nothing to say.
+      if (!opening) setPressed((now) => (now === press ? { ...press, ended: true } : now));
+    });
   };
 
   const handleExecute = async () => {
     if (scheduling) return;
+    // The answer to Schedule… is not one to the run.
+    setPressed(null);
     if (overDeviceCap || overGroupCap || noGroupDevice) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
@@ -653,7 +692,7 @@ export default function ScriptExecutionModal({
   };
 
   const handleClose = () => {
-    if (executionState === 'submitting') return;
+    if (closingHeld) return;
     cancelAutoClose();
     onClose();
     setExecutionState('idle');
@@ -673,7 +712,7 @@ export default function ScriptExecutionModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={executionState === 'submitting'}
+            disabled={closingHeld}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
           >
             <X className="h-5 w-5" />
@@ -683,7 +722,7 @@ export default function ScriptExecutionModal({
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {/* What is changed while a press of Schedule… is at work would not go along with it. */}
-          <fieldset disabled={scheduling} className="min-w-0 space-y-6">
+          <fieldset disabled={scheduling} className="min-w-0 space-y-6 disabled:opacity-60">
           {/* Script Info */}
           <div className="rounded-md border bg-muted/20 p-4">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -1128,7 +1167,7 @@ export default function ScriptExecutionModal({
               : overGroupCap && <p>{t('scriptSchedule:limitPerOrganization')}</p>}
             {/* Always there, so that a text is read out when it appears. */}
             <div role="status">
-              {pressed && (pressed.refusal ?? scheduler.message) && <p className="text-foreground">{pressed.refusal ?? scheduler.message}</p>}
+              {pressAnswer && <p className="text-foreground">{pressAnswer}</p>}
             </div>
           </div>
         )}
@@ -1151,7 +1190,7 @@ export default function ScriptExecutionModal({
             <button
               type="button"
               onClick={handleClose}
-              disabled={executionState === 'submitting'}
+              disabled={closingHeld}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
             >
               {t('common:actions.cancel')}
