@@ -4,8 +4,9 @@
  * what they may not see.
  */
 import './setup';
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { networkAssetListQuerySchema, type FilterCondition, type FilterConditionGroup, type FilterOperator, type FilterValue } from '@breeze/shared';
 import { withSystemDbAccessContext } from '../../db';
 import { discoveredAssets, discoveryJobs, discoveryProfiles, networkMonitors, partnerUsers, snmpDevices } from '../../db/schema';
@@ -293,8 +294,38 @@ describe('GET /network/assets: filter', () => {
       await seed(orgId, f.a2.id, 'other in', { ipAddress: '10.71.0.6', lastJobId: other.job });
       expect(await found(client, { orgId, ...asked(outside, is('manufacturer', 'isEmpty')) })).toEqual([]);
       expect(await inLab(outside)).toEqual(['lab in the other']);
-      // The site of the request narrows the ranges; a condition on the site narrows the assets only.
-      expect(await found(client, { orgId, ...asked(outside, is('site', 'equals', siteId)) })).toEqual([]);
+      // A site at the top of an AND does the same as the site of the request.
+      const bare = is('manufacturer', 'isEmpty');
+      const inOrg = (...conditions: FilterConditionGroup['conditions']) => found(client, { orgId, ...asked(outside, bare, ...conditions) });
+      expect(await inOrg(is('site', 'equals', siteId))).toEqual(['lab in the other']);
+      expect(await inOrg(is('site', 'in', [siteId]))).toEqual(['lab in the other']);
+      expect(await inOrg(is('site', 'in', [siteId, f.a2.id]))).toEqual([]);
+      expect(await inOrg(is('site', 'in', [siteId, f.a2.id]), is('site', 'equals', siteId))).toEqual(['lab in the other']);
+      expect(await inOrg(is('site', 'equals', siteId), is('profile', 'equals', other.id))).toEqual([]);
+      // Not under AND, or not one of the two operators: all ranges count.
+      expect(await inOrg(group('OR', is('site', 'equals', siteId)))).toEqual([]);
+      expect(await inOrg(is('site', 'notEquals', f.a2.id))).toEqual([]);
+    });
+
+    it('named 300 times and in several groups answers as named once', async () => {
+      const { job } = await scan(orgId, siteId, ['10.70.0.0/24']);
+      await seed(orgId, siteId, 'in', { ipAddress: '10.70.0.5', lastJobId: job });
+      await seed(orgId, siteId, 'out', { ipAddress: '10.71.0.5' });
+      await seed(orgId, siteId, 'bare', { ipAddress: null });
+      const often = is('network', 'in', Array.from({ length: 300 }, () => 'outside'));
+      expect(await inLab(outside)).toEqual(['out']);
+      expect(await inLab(often)).toEqual(['out']);
+      expect(await inLab(often, group('OR', outside, group('AND', is('network', 'in', ['none', 'outside', 'outside']), outside)))).toEqual(['out']);
+    });
+
+    it('finds a row that nothing else of a nested OR fits', async () => {
+      const { job } = await scan(orgId, siteId, ['10.70.0.0/24']);
+      await seed(orgId, siteId, 'in', { ipAddress: '10.70.0.5', lastJobId: job });
+      await seed(orgId, siteId, 'in, nas', { ipAddress: '10.70.0.6', assetType: 'nas' });
+      await seed(orgId, siteId, 'out', { ipAddress: '10.71.0.5' });
+      const nested = group('OR', is('type', 'equals', 'nas'), group('OR', is('linked', 'equals', true), outside));
+      expect(await inLab(nested)).toEqual(['in, nas', 'out']);
+      expect(await inLab(is('approval', 'equals', 'pending'), nested)).toEqual(['in, nas', 'out']);
     });
   });
 
@@ -353,6 +384,31 @@ describe('GET /network/assets: filter, an organization user', () => {
     };
     expect(await list(is('organization', 'in', [f.a.id, f.b.id]))).toEqual(['A1-1', 'A1-2', 'mine in', 'mine out']);
     expect(await list(is('network', 'equals', 'outside'), is('manufacturer', 'isEmpty'))).toEqual(['mine out']);
+  });
+});
+
+describe('GET /network/assets: filter, a caller with many organizations', () => {
+  it('"outside" named 300 times stays one statement that the driver takes', async () => {
+    const f = await callersFixture({ scope: 'partner' });
+    const { job } = await scan(f.a.id, f.a1.id, ['10.70.0.0/24']);
+    await seed(f.a.id, f.a1.id, 'in', { ipAddress: '10.70.0.5', lastJobId: job });
+    await seed(f.a.id, f.a1.id, 'out', { ipAddress: '10.71.0.5' });
+    // Each organization is a parameter of the ranges, so 300 readings of them would be 90,000.
+    const orgIds = [f.a.id, ...Array.from({ length: 299 }, () => randomUUID())];
+    const scope = {
+      orgCondition: (column: Parameters<typeof eq>[0]) => inArray(column, orgIds), orgId: null, siteId: f.a1.id, allowedSiteIds: undefined,
+    } as NetworkAssetScope;
+    const list = async (...conditions: FilterConditionGroup['conditions']) => {
+      const { data, total } = await withSystemDbAccessContext(() => runNetworkAssetList({
+        scope, query: networkAssetListQuerySchema.parse(asked(is('manufacturer', 'isEmpty'), ...conditions)),
+      }));
+      expect(total).toBe(data.length);
+      return data.map((row) => row.name);
+    };
+    const outside = is('network', 'equals', 'outside');
+    expect(await list(outside)).toEqual(['out']);
+    expect(await list(is('network', 'in', Array.from({ length: 300 }, () => 'outside')))).toEqual(['out']);
+    expect(await list(outside, group('OR', outside, group('AND', is('network', 'in', ['none', 'outside', 'outside']), outside)))).toEqual(['out']);
   });
 });
 

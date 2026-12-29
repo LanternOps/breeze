@@ -1,11 +1,11 @@
 /**
  * The scanned networks (#15701, spec §5.3): the valid IPv4 ranges of the profiles that found the assets in view, once
- * for each organization. "In view" is the scope of the caller with the site it names, and the profiles that are asked
- * for. The filter value `outside` and the summary's `networks` both read them here.
+ * for each organization. "In view" is the scope of the caller with the site it names, and the sites and profiles that
+ * are asked for. The filter value `outside` and the summary's `networks` both read them here.
  */
 import { and, inArray, sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { discoveryProfiles } from '../../db/schema';
+import { discoveredAssets, discoveryProfiles } from '../../db/schema';
 import { jsTrimSql } from '../filterEngine';
 import { networkAssetScopeCondition, type NetworkAssetScope } from '../networkAssetScope';
 import { assetBaseFrom } from './assetBase';
@@ -22,12 +22,16 @@ function rangeSql(subnet: SQL): SQL {
   return sql`(CASE WHEN ${written} ~ ${sql.raw(`'${IPV4_RANGE}'`)} THEN network((${written})::inet) END)`;
 }
 
+/** Lists of ids; what counts is in each of them. */
+type IdLists = ReadonlyArray<readonly string[]>;
+
 /** A set of (org_id uuid, range cidr) without repeats. */
-export function scannedNetworksSql(scope: NetworkAssetScope, profileIds: ReadonlyArray<readonly string[]> = []): ScannedRanges {
+export function scannedNetworksSql(scope: NetworkAssetScope, profileIds: IdLists = [], siteIds: IdLists = []): ScannedRanges {
   const inView = and(
     networkAssetScopeCondition(scope),
     sql`${discoveryProfiles.id} IS NOT NULL`,
     ...profileIds.map((ids) => inArray(discoveryProfiles.id, [...ids])),
+    ...siteIds.map((ids) => inArray(discoveredAssets.siteId, [...ids])),
   );
   return sql`
     SELECT DISTINCT found.org_id, found.range
@@ -44,15 +48,18 @@ export function scannedNetworksSql(scope: NetworkAssetScope, profileIds: Readonl
      WHERE found.range IS NOT NULL`;
 }
 
-/** The profiles each condition `profile` with `equals` or `in` at the top of an AND leaves; the ranges are those of the profiles in all of them. */
-function chosenProfiles(filter: FilterConditionGroup | null): string[][] {
+/** The ids that each condition on this field with `equals` or `in` at the top of an AND leaves. */
+function chosen(field: 'profile' | 'site', filter: FilterConditionGroup | null): IdLists {
   if (filter?.operator !== 'AND') return [];
   return filter.conditions
-    .filter((entry): entry is FilterCondition => !('conditions' in entry) && entry.field === 'profile'
+    .filter((entry): entry is FilterCondition => !('conditions' in entry) && entry.field === field
       && (entry.operator === 'equals' || entry.operator === 'in'))
     .map(({ value }) => [value as string | string[]].flat());
 }
 
-/** The ranges that `outside` in this filter holds an asset against. Building them reads nothing. */
+/**
+ * The ranges that `outside` in this filter holds an asset against: a site or a profile that the filter asks for narrows
+ * them, as the site of the request does. Building them reads nothing.
+ */
 export const scannedRangesFor = (scope: NetworkAssetScope, filter: FilterConditionGroup | null): ScannedRanges =>
-  scannedNetworksSql(scope, chosenProfiles(filter));
+  scannedNetworksSql(scope, chosen('profile', filter), chosen('site', filter));

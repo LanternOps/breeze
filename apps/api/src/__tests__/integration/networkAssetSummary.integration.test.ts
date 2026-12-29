@@ -141,6 +141,33 @@ describe('GET /network/assets/summary', () => {
     expect((await eachNumberIsItsList(f.client, { orgId: f.a.id, siteId: f.b1.id })).total).toBe(0);
   });
 
+  it('counts an asset with two enrollments and three checks once', async () => {
+    const before = await summaryOf(f.client, { siteId: f.a1.id });
+    const place = { orgId: f.a.id, siteId: f.a1.id };
+    const [profile] = await getTestDb().insert(discoveryProfiles).values({ ...place, name: 'One', subnets: [] }).returning();
+    const [job] = await getTestDb().insert(discoveryJobs).values({ ...place, profileId: profile!.id }).returning();
+    const [asset] = await getTestDb().insert(discoveredAssets).values({
+      ...place, label: 'twice', ipAddress: '10.60.0.200', assetType: 'camera', approvalStatus: 'pending', lastJobId: job!.id,
+    }).returning();
+    const enrollment = { orgId: f.a.id, assetId: asset!.id, name: 'x', ipAddress: '10.0.0.1', snmpVersion: 'v2c' as const };
+    await getTestDb().insert(snmpDevices).values([
+      // The active one counts: it fails, so the asset needs attention.
+      { ...enrollment, isActive: true, lastPolled: new Date('2026-12-01T00:00:00Z'), lastStatus: 'offline' },
+      { ...enrollment, isActive: false, lastPolled: new Date('2026-12-01T00:00:00Z'), lastStatus: 'online' },
+    ]);
+    await getTestDb().insert(networkMonitors).values([true, true, false].map((isActive) => ({
+      ...place, assetId: asset!.id, name: 'x', monitorType: 'icmp_ping' as const, target: 'x', isActive,
+    })));
+    const after = await eachNumberIsItsList(f.client, { siteId: f.a1.id });
+    expect(after.total).toBe(before.total + 1);
+    expect(after.approval).toEqual({ ...before.approval, pending: before.approval.pending + 1 });
+    expect(after.pendingByType.find(({ type }) => type === 'camera')).toEqual({ type: 'camera', count: 1 });
+    expect(after.monitoring).toEqual({
+      ...before.monitoring, configured: before.monitoring.configured + 1, active: before.monitoring.active + 1, attention: before.monitoring.attention + 1,
+    });
+    expect(after.profiles.find(({ id }) => id === profile!.id)).toMatchObject({ name: 'One', count: 1 });
+  });
+
   it('names the organization of each site, profile and network, in natural order', async () => {
     const s = await summaryOf(f.client);
     expect(placesOf(s)).toEqual({

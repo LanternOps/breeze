@@ -3,6 +3,22 @@
 **Pull request:** #15834, https://github.com/LanternOps/breeze/pull/15834 (ready for review, not merged)
 **Work branch:** `feature/15691-one-network-asset-list/wave-15701`. It contains `wave-15699`. The PR comes after #15724 and the pull requests of #15695 and #15699.
 
+## Round 2
+
+| Point | Result | Test |
+|---|---|---|
+| 1. Scanned ranges once per statement | Done. They stand in front of the page and total statements once, and every `outside` reads from there. Repeated values of `network in` count once. | Unit: "reads the scanned ranges once, before the statement". Integration: `outside` 300 times in one list and in nested groups, for a caller with 300 organizations; on the old code it failed with `MAX_PARAMETERS_EXCEEDED`. |
+| 2. A site in the filter narrows the ranges | Done, for `site` with `equals` or `in` at the top of an AND. The comment in `scannedNetworks.ts` and the pull request text are changed. | Integration: "with a site: the ranges of the profiles…", seen red first |
+| 3a. `outside` in a nested OR | Test added | Integration: "finds a row that nothing else of a nested OR fits"; red when OR is compiled as AND |
+| 3b. Two enrollments and three checks | Test added | Integration: "counts an asset with two enrollments and three checks once"; red when either join gives a row for each |
+| 4. The benchmark's confirmation | Test added, for `--keep-data` and `--cleanup` | `network-asset-list-benchmark.lib.test.ts`, "refuses to run without its confirmation"; red with the guard removed |
+
+**Checks:** affected unit tests 305 passed; the five network asset integration files 133 passed; `pnpm pre-pr` 62 passed, 1 failed. The failure is the API typecheck, which ran out of memory. The source project and the files of this branch pass on their own; the whole test project is left to CI. Not run again: `vitest run contract`, `test:rls-coverage`, `networkPrinterRoutes`.
+
+**One small change of shape:** `compileNetworkAssetFilter` also returns `with`, the text to put in front of a statement that uses its `where`. A later wave that calls it has to put it there; it is empty unless the filter names `outside`.
+
+**Decided, so no longer open below:** decision 2 (now done), 3, 4 and 5 (stay as they are). `main` and `wave-15699` had not moved. No second review round. Everything below is round 1.
+
 ## Needs attention first
 
 1. **34 of the 51 measured cases miss their limit.** All 17 miss for "all organizations" and all 17 miss for "one organization"; all 17 meet it for "some sites". Two full runs gave the same result. Nothing was changed because of it, as the plan asks. The pull request names each case and the indexes its plans use.

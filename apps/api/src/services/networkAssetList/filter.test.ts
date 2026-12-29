@@ -22,8 +22,10 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const ID2 = '22222222-2222-4222-8222-222222222222';
 const all = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
 const compile = (filter: FilterConditionGroup | null) => {
-  const { where, needs } = compileNetworkAssetFilter(filter, ctx);
-  return { ...new PgDialect().sqlToQuery(where), needs: [...needs].sort() };
+  const compiled = compileNetworkAssetFilter(filter, ctx);
+  return {
+    ...new PgDialect().sqlToQuery(compiled.where), needs: [...compiled.needs].sort(), with: new PgDialect().sqlToQuery(compiled.with).sql,
+  };
 };
 const refusal = (filter: FilterConditionGroup) => {
   try {
@@ -57,7 +59,8 @@ const CASES: Case[] = [
   ...oneOf('collection', 'failing', 'partial', "ELSE 'failing' END)", ['snmp']),
   ['network', 'equals', '10.0.0.0/24', `${IP} <<= $1::inet`, ['10.0.0.0/24'], []],
   ['network', 'equals', 'none', '"discovered_assets"."ip_address" IS NULL', [], []],
-  ['network', 'equals', 'outside', 'SELECT THE_RANGES', [], []],
+  ['network', 'equals', 'outside', 'FROM scanned_ranges', [], []],
+  ['network', 'in', ['none', '10.0.0.0/24', 'none', '10.0.0.0/24'], `("discovered_assets"."ip_address" IS NULL OR ${IP} <<= $1::inet)`, ['10.0.0.0/24'], []],
   ['network', 'in', ['fe80::/10', 'none'], `(${IP} <<= $1::inet OR "discovered_assets"."ip_address" IS NULL)`, ['fe80::/10'], []],
   ['lastSeen', 'withinLast', { amount: 7, unit: 'days' }, `${SEEN} >= NOW() - $1 * INTERVAL '1 day'`, [7], []],
   ['lastSeen', 'notWithinLast', { amount: 2, unit: 'weeks' }, `${SEEN} < NOW() - $1 * INTERVAL '1 week'`, [2], []],
@@ -124,6 +127,18 @@ describe('compileNetworkAssetFilter', () => {
         details: { path: ['filter'] },
       });
     }
+  });
+
+  it('reads the scanned ranges once, before the statement, however often the filter names "outside"', () => {
+    const outside: FilterCondition = { field: 'network', operator: 'in', value: Array.from({ length: 300 }, () => 'outside') };
+    const nested = all(outside, { operator: 'OR', conditions: [outside, all(outside, { field: 'network', operator: 'equals', value: 'outside' })] });
+    const compiled = compile(nested);
+    expect(compiled.with.match(/THE_RANGES/g)).toHaveLength(1);
+    expect(compiled.sql).not.toContain('THE_RANGES');
+    // One comparison for each condition: a value that is repeated in a list counts once.
+    expect(compiled.sql.match(/FROM scanned_ranges/g)).toHaveLength(4);
+    expect(compile(all({ field: 'network', operator: 'equals', value: 'none' })).with).toBe('');
+    expect(compile(null).with).toBe('');
   });
 
   it('never answers "outside" without the scanned ranges', () => {
