@@ -113,6 +113,14 @@ describe('ContextScopeLine', () => {
     expect(screen.getByTestId('context-scope-line').getAttribute('data-kind')).toBe('fleet');
   });
 
+  it.each(['/discovery'])('states fleet view on %s, which lists the network assets of every organization', (path) => {
+    stubPathname(path);
+    mockStoreState.currentOrgId = null;
+    mockStoreState.allOrgs = true;
+    render(<ContextScopeLine />);
+    expect(screen.getByTestId('context-scope-line').getAttribute('data-kind')).toBe('fleet');
+  });
+
   it('renders nothing for a transient null (not yet resolved context)', () => {
     stubPathname('/devices');
     mockStoreState.currentOrgId = null;

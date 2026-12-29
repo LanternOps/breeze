@@ -563,53 +563,12 @@ describe('DiscoveryPage', () => {
     await waitFor(() => expect(desktop().getByLabelText('Run HQ sweep')).not.toBeDisabled());
   });
 
+  // What each tab shows and reads with All organizations: DiscoveryPage.allOrgs.test.tsx.
   describe('All-Orgs mode (explicit allOrgs scope, currentOrgId === null)', () => {
     beforeEach(() => {
       // Explicit All-Orgs scope: allOrgs flag set, not a transient hydration null.
       orgStoreState.currentOrgId = null;
       orgStoreState.allOrgs = true;
-    });
-
-    it('renders the select-an-organization prompt and does not fire org-scoped requests', async () => {
-      window.history.pushState({}, '', '/discovery#assets');
-      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
-
-      render(<DiscoveryPage />);
-
-      // Prompt is shown instead of an error state.
-      expect(
-        await screen.findByTestId('org-required-state')
-      ).toBeInTheDocument();
-
-      // No tab content is rendered (none of the org-scoped tabs mount).
-      expect(screen.queryByText('Assets tab')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Topology (Beta)' })).not.toBeInTheDocument();
-
-      // Crucially, the page never fires the org-scoped request that would 400.
-      expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/profiles');
-    });
-
-    it('does not fire the org-scoped asset-detail fetch for an ?asset= deep link', async () => {
-      // The `?asset=<id>` deep link sets topologyAssetId, which would otherwise
-      // fetch the org-scoped /discovery/assets/<id> endpoint and 400 in All-Orgs
-      // mode. The guard must suppress it.
-      window.history.pushState({}, '', '/discovery?asset=asset-9#assets');
-      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
-
-      render(<DiscoveryPage />);
-
-      await screen.findByTestId('org-required-state');
-      expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/discovery/assets'))).toEqual([]);
-    });
-
-    it('hides the New Profile action while in All-Orgs mode', async () => {
-      window.history.pushState({}, '', '/discovery#profiles');
-      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
-
-      render(<DiscoveryPage />);
-
-      await screen.findByTestId('org-required-state');
-      expect(screen.queryByRole('button', { name: /New Profile/ })).not.toBeInTheDocument();
     });
 
     it('restores normal behavior and fetches profiles when a single org is selected', async () => {

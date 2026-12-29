@@ -8,7 +8,7 @@
 // Kinds and what the shell does with them:
 //   org-or-all       Fleet-state page. Honors the selected org; aggregates
 //                    fleet-wide in All-organizations view (org column appears).
-//   org-required     Meaningless without one org (network discovery, org
+//   org-required     Meaningless without one org (backup, org
 //                    settings). In fleet view the shell shows a standard
 //                    "choose an organization" affordance.
 //   org-record       Pins its org from the URL, not from the switcher. Unlike
@@ -75,7 +75,6 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/alert-templates(\/.*)?$/, kind: 'catalog' },
 
   // --- org-required ---
-  { pattern: /^\/discovery(\/.*)?$/, kind: 'org-required' },
   // Printer supplies and usage (#13018) aggregate across orgs, so this one
   // monitoring page is fleet-state; it must sit above the /monitoring catch-all.
   { pattern: /^\/monitoring\/printers$/, kind: 'org-or-all' },
@@ -125,6 +124,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // proposals/:id resolves the org from the proposal id, not a query param.
   { pattern: /^\/ai-script-proposals\/[^/]+$/, kind: 'org-or-all' },
   { pattern: /^\/devices(\/.*)?$/, kind: 'org-or-all' },
+  // The Assets tab lists the network assets of every organization; each other
+  // tab asks for one organization in its place (#15691).
+  { pattern: /^\/discovery(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/alerts(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/patches(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/automations(\/.*)?$/, kind: 'org-or-all' },

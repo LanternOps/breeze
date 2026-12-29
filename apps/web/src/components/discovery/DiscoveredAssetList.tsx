@@ -74,7 +74,8 @@ function AssetsTab({
   siteId, profileNames = NO_NAMES, profileNamesState = 'known', onViewDetails, filterState,
 }: DiscoveredAssetListProps & { filterState: ListFilterHashState }) {
   const { t } = useTranslation(['networkAssets', 'discovery', 'common']);
-  const { orgId } = useOrgScope();
+  const { orgId, scope } = useOrgScope();
+  const allOrgs = scope === 'all';
   const organizations = useOrgStore((s) => s.organizations);
   const site = siteId ?? null;
   const scopeKey = `${orgId ?? ''}/${site ?? ''}`;
@@ -117,15 +118,15 @@ function AssetsTab({
     // A profile that found nothing here is in no asset: only the page knows its name.
     const others = Object.entries(profileNames).filter(([id]) => !listed.has(id));
     return {
-      organizations: null,
-      sites: (data?.sites ?? []).map(({ id, name }) => ({ id, name })),
-      profiles: [
+      organizations: allOrgs ? organizations.map(({ id, name }) => ({ id, name })) : null,
+      sites: (data?.sites ?? []).map(({ id, name, orgName }) => ({ id, name, ...(allOrgs ? { orgName } : {}) })),
+      profiles: allOrgs ? null : [
         ...profiles.map(({ id, name, count }) => ({ id, name, count })),
         ...others.map(([id, name]) => ({ id, name, ...(data ? { count: 0 } : {}) })),
       ],
-      networks: (data?.networks ?? []).map(({ cidr }) => ({ cidr })),
+      networks: (data?.networks ?? []).map(({ cidr, orgName }) => ({ cidr, ...(allOrgs ? { orgName } : {}) })),
     };
-  }, [data, profileNames]);
+  }, [data, profileNames, allOrgs, organizations]);
   const read: ProfileNamesState = data ? 'known' : summary.loading ? 'loading' : 'failed';
   const namesState = [read, profileNamesState].find((state) => state !== 'known') ?? 'known';
 
@@ -139,7 +140,8 @@ function AssetsTab({
       // Without a clear answer the ticks stay, to try again with.
       if (outcome === 'done') setDecided((n) => n + 1);
     },
-  });
+    // Approving takes the assets of several customers, after the question that names each.
+  }).map((action) => (action.id === 'approve' ? { ...action, sameOrg: false } : action));
   // Retry is the list's own: once it has an answer again, numbers that had failed are read again too.
   const readNumbersAgain = useRef<(() => void) | null>(null);
   readNumbersAgain.current = summary.error ? summary.reload : null;

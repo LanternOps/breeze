@@ -26,12 +26,14 @@
 
 | Tab | Where it differs |
 |---|---|
-| Assets | Opens first. The shared network asset list since #15709: search, filter bar, sort and pages (kept in the address), columns, bulk actions and row menu. The findings F6, F11, F12, F14 to F16 and F21 describe older tables. |
+| Assets | Opens first. The shared network asset list since #15709: search, filter bar, sort and pages (kept in the address), columns, bulk actions and row menu. The findings F6, F11, F12, F14 to F16 and F21 describe older tables. Since #15715 it lists the assets of every organization with All organizations (SF5 no longer applies to this tab). |
 | Profiles | A list. Error with Try again. Status and schedule can be wrong (F1, F2, F3, F10). Delete asks first and names the profile. |
 | Jobs | A log. Status and subnet filters; wrong progress (F7) and wrong empty text (F9). |
 | Network map | None of the four types: a drawing of one site. A failed read shows an error; without the explorer the older map is drawn. Rules 5, 6 and 13 do not apply to it. |
 | Network changes | A log cut at 200 (F4), with SF1. Filters are read by the server; the site is in the address, the other filters are not (F14). |
 | Baselines | A list beside an always open form, with SF1. Cut at 200 like the changes (F5). Delete asks first. |
+
+With All organizations the tabs are always shown. Every tab but Assets asks for an organization inside the tab and reads nothing; New Profile is disabled and says why (#15715).
 
 Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), SF2 (rule 3), SF3 (rule 2), SF4 (rule 1, 7), SF5 (rule 10), SF6 (rule 13), SF7 (rule 4), SF8 (rule 4), SF9 (rule 11).
 

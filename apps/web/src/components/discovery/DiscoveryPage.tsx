@@ -1,6 +1,6 @@
 import TopologyEntry from '../topology/TopologyEntry';
 import { usePageHistory } from '@/lib/usePageHistory';
-import { useCallback, useMemo, useState, useEffect } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, useEffect } from 'react';
 import { useHashState } from '@/lib/useHashState';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { ClipboardList, GitCompare, History, Network, Plus, Radar, Server, X } from 'lucide-react';
@@ -167,26 +167,20 @@ function dropAssetFromAddress(): void {
 
 export default function DiscoveryPage() {
   usePageHistory();
-  const { t } = useTranslation('discovery');
+  const { t } = useTranslation(['discovery', 'networkAssets']);
   const [pendingDeleteProfile, setPendingDeleteProfile] = useState<DiscoveryProfile | null>(null);
   const [deletingProfile, setDeletingProfile] = useState(false);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId, sites, fetchSites, allOrgs, selectOrganization } = useOrgStore();
-  // "All orgs" mode: a partner/multi-org user who has *explicitly* chosen the
-  // All-orgs scope via the switcher. Network discovery is inherently
-  // org/site/agent-scoped — the API deliberately refuses an unscoped list
-  // request (400 "orgId is required …") rather than fan out across orgs. So
-  // instead of firing requests that 400 and surfacing a generic page error
-  // (#1727), we render a "select an organization" prompt and skip the
-  // org-scoped fetches entirely, matching the Patches page UX. (The refusal is
-  // specifically for a partner spanning multiple orgs / system scope —
-  // resolveOrgId auto-resolves a single-org partner — but those callers are
-  // exactly the ones who can reach the All-orgs scope.)
+  // "All orgs" mode: a person who has *explicitly* chosen All organizations in
+  // the switcher. The Assets tab then lists the network assets of all of them.
+  // Every other tab is of one organization: its API refuses a request without
+  // one (400, #1727), so the tab asks for an organization and reads nothing.
   //
   // Gate on the store's explicit `allOrgs` intent flag, NOT raw
   // `currentOrgId === null`: the store also reports a *transient* null org on a
   // fresh session before the first org is auto-selected (orgStore.ts:35-43), and
-  // keying on the bare null would flash this prompt at single-org users on every
+  // keying on the bare null would flash the prompt at single-org users on every
   // cold load before hydration completes.
   const allOrgsMode = allOrgs && currentOrgId === null;
   // Full context resolution for the render gate below. Distinguishes the
@@ -249,9 +243,10 @@ export default function DiscoveryPage() {
     setQuickViewOf(null);
     dropAssetFromAddress();
   };
-  // By id, whatever the list or the map shows. Not with All organizations: the page asks for one first.
+  // By id, whatever the list or the map shows. With All organizations only over the list: the map asks for one first.
+  const quickViewReads = readsAllowed && (!allOrgsMode || quickViewOf?.tab === 'assets');
   const quickView = useRead<AssetDetail>(
-    quickViewId && !allOrgsMode && readsAllowed ? `/discovery/assets/${encodeURIComponent(quickViewId)}` : null,
+    quickViewId && quickViewReads ? `/discovery/assets/${encodeURIComponent(quickViewId)}` : null,
     async (url, signal) => {
       const body = await readBody<Record<string, unknown>>(await fetchWithAuth(url, { signal }));
       // The mapping the older map uses too, so the quick view is the same from everywhere (#1728).
@@ -267,15 +262,18 @@ export default function DiscoveryPage() {
     changes: t('discoveryPage.tabs.changes'),
     baselines: t('discoveryPage.tabs.baselines')
   };
+  // The organization can change while a read is on its way: only the newest one may answer.
+  const profilesSeq = useRef(0);
   const fetchProfiles = useCallback(async () => {
+    const seq = ++profilesSeq.current;
     // Held while a site in the hash resolves: the selection may be about to change.
     if (!readsAllowed) {
       setProfilesLoading(true);
       return;
     }
     // No concrete org → don't fire the unscoped request (it would 400). This
-    // covers two null-org cases: explicit All-Orgs scope (the page shows the
-    // prompt; clear to an empty list) and the transient pre-hydration null
+    // covers two null-org cases: explicit All-Orgs scope (the tabs ask for
+    // an organization; clear to an empty list) and the transient pre-hydration null
     // before the first org is auto-selected (keep the spinner up so the
     // profiles tab doesn't flash "no profiles"). The effect re-runs once
     // `currentOrgId` resolves.
@@ -283,6 +281,9 @@ export default function DiscoveryPage() {
       setProfilesError(undefined);
       if (allOrgsMode) {
         setProfiles([]);
+        setProfilesKnown(false);
+        setProfilesFailed(false);
+        setProfilesDenied(false);
         setProfilesLoading(false);
       } else {
         setProfilesLoading(true);
@@ -293,6 +294,7 @@ export default function DiscoveryPage() {
       setProfilesLoading(true);
       setProfilesError(undefined);
       const response = await fetchWithAuth('/discovery/profiles');
+      if (seq !== profilesSeq.current) return;
       setProfilesDenied(response.status === 403);
       setProfilesFailed(response.status === 403);
       if (response.status === 403) return;
@@ -300,13 +302,15 @@ export default function DiscoveryPage() {
         throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
       }
       const data = await response.json();
+      if (seq !== profilesSeq.current) return;
       setProfiles(asList(data, 'profiles'));
       setProfilesKnown(true);
     } catch (err) {
+      if (seq !== profilesSeq.current) return;
       setProfilesFailed(true);
       setProfilesError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
     } finally {
-      setProfilesLoading(false);
+      if (seq === profilesSeq.current) setProfilesLoading(false);
     }
   }, [currentOrgId, allOrgsMode, readsAllowed, stableT]);
 
@@ -583,6 +587,18 @@ export default function DiscoveryPage() {
   const canManageProfiles = can('devices', 'write');
   const canScan = can('devices', 'execute');
 
+  const newProfileReasonId = useId();
+
+  // A form or a question of one organization does not stay over the assets of all.
+  useEffect(() => {
+    if (!allOrgsMode) return;
+    setAskDiscard(false);
+    setIsProfileModalOpen(false);
+    setEditingProfile(null);
+    setProfileDirty(false);
+    setPendingDeleteProfile(null);
+  }, [allOrgsMode]);
+
   const closeProfileForm = () => {
     setAskDiscard(false);
     setIsProfileModalOpen(false);
@@ -601,11 +617,16 @@ export default function DiscoveryPage() {
         icon={<Radar className="h-5 w-5" />}
         title={t('discoveryPage.title')}
         description={t('discoveryPage.description')}
-        actions={activeTab === 'profiles' && !allOrgsMode && canManageProfiles && (
+        actions={activeTab === 'profiles' && canManageProfiles && (
           <button
             type="button"
-            className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary"
+            // Not `disabled`: the reason must be found with the keyboard too.
+            aria-disabled={allOrgsMode || undefined}
+            aria-describedby={allOrgsMode ? newProfileReasonId : undefined}
+            title={allOrgsMode ? t('networkAssets:pages.chooseOrgToScan') : undefined}
             onClick={() => {
+              if (allOrgsMode) return;
               setEditingProfile(null);
               setProfileFormError(undefined);
               setIsProfileModalOpen(true);
@@ -613,6 +634,7 @@ export default function DiscoveryPage() {
           >
             <Plus className="h-4 w-4" />
             {t('discoveryPage.actions.newProfile')}
+            {allOrgsMode && <span id={newProfileReasonId} hidden>{t('networkAssets:pages.chooseOrgToScan')}</span>}
           </button>
         )}
       />
@@ -621,7 +643,7 @@ export default function DiscoveryPage() {
 
       {siteBlocksPage ? null : siteResolving && (allOrgsMode || scope.status !== 'resolved') ? null : scope.status === 'error' ? (
         <OrgLoadFailedState error={scope.error} />
-      ) : scope.status === 'loading' ? null : (allOrgsMode || scope.status === 'empty') ? (
+      ) : scope.status === 'loading' ? null : scope.status === 'empty' ? (
         <OrgRequiredState description={t('discoveryPage.allOrgs.description')} />
       ) : (
         <>
@@ -638,6 +660,10 @@ export default function DiscoveryPage() {
       />
 
       <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}>
+      {allOrgsMode && activeTab !== 'assets' ? (
+        <OrgRequiredState description={t('networkAssets:pages.chooseOrgForTab')} />
+      ) : (
+      <>
       {activeTab === 'profiles' && (
         <DiscoveryProfileList
           profiles={displayProfiles}
@@ -708,8 +734,10 @@ export default function DiscoveryPage() {
           siteOptions={siteOptions}
         />
       )}
+      </>
+      )}
       </div>
-      {quickViewId && readsAllowed && (activeTab === 'assets' || activeTab === 'topology') && (
+      {quickViewId && quickViewReads && (activeTab === 'assets' || activeTab === 'topology') && (
         quickView.error?.retryable ? (
           <Dialog open onClose={closeQuickView} title={t('assetDetailModal.deviceDetailsTitle')} maxWidth="md" className="p-6">
             <LoadErrorState

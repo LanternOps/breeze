@@ -78,7 +78,6 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/patches')).toBe('org-or-all');
     expect(getRouteScope('/scripts/abc/executions')).toBe('org-or-all');
     expect(getRouteScope('/scripts')).toBe('catalog');
-    expect(getRouteScope('/discovery')).toBe('org-required');
     expect(getRouteScope('/monitoring')).toBe('org-required');
     expect(getRouteScope('/settings/organizations')).toBe('partner-settings');
     expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-required');
@@ -99,6 +98,11 @@ describe('getRouteScope', () => {
   it('the AI tasks work with all orgs selected; the Library tab asks for one itself', () => {
     expect(getRouteScope('/operator')).toBe('org-or-all');
     expect(getRouteScope('/operator/')).toBe('org-or-all');
+  });
+
+  it('Discovery works with all orgs selected; its other tabs ask for one themselves (#15691)', () => {
+    expect(getRouteScope('/discovery')).toBe('org-or-all');
+    expect(getRouteScope('/discovery/')).toBe('org-or-all');
   });
 
   it('the printers page works with all orgs selected', () => {
