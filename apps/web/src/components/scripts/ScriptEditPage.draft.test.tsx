@@ -1,8 +1,9 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { hydrateFromServer } from '@/__tests__/hydrateFromServer';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { stashScriptDraft, type ScriptDraftHandoff } from '@/lib/scriptDraftHandoff';
 
 // /scripts/new after a page load, with the real form: the server draws it
@@ -10,22 +11,23 @@ import { stashScriptDraft, type ScriptDraftHandoff } from '@/lib/scriptDraftHand
 // when the first browser render asks for another, so the buttons of the systems
 // showed the form without the draft while the form held the draft.
 
-const { fetchWithAuthMock, loadEditor, scope, panels } = vi.hoisted(() => ({
+const { fetchWithAuthMock, loadEditor, panels } = vi.hoisted(() => ({
   loadEditor: vi.fn(),
   fetchWithAuthMock: vi.fn(),
-  scope: { current: { scope: 'organization', partnerId: null as string | null } },
   panels: [] as unknown[],
 }));
-vi.mock('@monaco-editor/react', () => ({ __esModule: true, default: () => <div data-testid="editor" />, loader: { config: vi.fn() } }));
+vi.mock('@monaco-editor/react', () => ({
+  __esModule: true,
+  default: ({ value, onChange }: { value?: string; onChange?: (next: string) => void }) => (
+    <textarea data-testid="editor" value={value ?? ''} onChange={(e) => onChange?.(e.target.value)} />
+  ),
+  loader: { config: vi.fn() },
+}));
 vi.mock('@/lib/monacoLoader', () => ({ configureMonacoLoader: loadEditor }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchWithAuthMock,
-}));
-vi.mock('@/lib/authScope', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/authScope')>()),
-  useJwtClaims: () => ({ status: 'resolved', claims: scope.current }),
 }));
 vi.mock('./ScriptAiPanel', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
@@ -47,7 +49,7 @@ const draft = (language: ScriptDraftHandoff['language']): ScriptDraftHandoff => 
 const originalMatchMedia = window.matchMedia;
 let page: Awaited<ReturnType<typeof hydrateFromServer>> | undefined;
 let handedOver: (string | null)[];
-let stopListening: () => void;
+const { setDraftInput } = useScriptAiStore.getState();
 
 const open = async (ui: ReactElement, inBrowser?: () => void) => { page = await hydrateFromServer(ui, 1440, inBrowser); };
 const SYSTEMS = { Windows: 'windows', macOS: 'macos', Linux: 'linux' } as const;
@@ -58,22 +60,23 @@ const shown = () => Object.entries(SYSTEMS).filter(([name]) => systemButton(name
 beforeEach(() => {
   loadEditor.mockReset();
   loadEditor.mockResolvedValue(undefined);
-  scope.current = { scope: 'organization', partnerId: null };
   panels.length = 0;
   handedOver = [];
   fetchWithAuthMock.mockImplementation(async (_url: string, init?: RequestInit) =>
     new Response(JSON.stringify(init?.method === 'POST' ? { id: 's-new' } : { data: [], pagination: { total: 0 } })));
   sessionStorage.clear();
-  useScriptAiStore.setState({ panelOpen: false, draftInput: null });
-  stopListening = useScriptAiStore.subscribe((s, prev) => { if (s.draftInput !== prev.draftInput) handedOver.push(s.draftInput); });
+  useScriptAiStore.setState({
+    panelOpen: false, draftInput: null,
+    setDraftInput: (text) => { handedOver.push(text); setDraftInput(text); },
+  });
 });
 afterEach(() => {
-  stopListening();
+  useScriptAiStore.setState({ setDraftInput });
   page?.unmount();
   page = undefined;
   window.matchMedia = originalMatchMedia;
-  useAuthStore.setState({ user: null });
-  useOrgStore.setState({ organizations: [] });
+  useAuthStore.setState({ user: null, tokens: null });
+  useOrgStore.setState({ organizations: [], currentOrgId: null });
 });
 
 describe('a new script opened from a draft', () => {
@@ -115,6 +118,22 @@ describe('a new script opened from a draft', () => {
       expect(handedOver).toEqual(['Write a Bash script for this fix: Clear queue']);
     });
 
+  // React may drop a first render before it is committed and start over. A draft
+  // read during the dropped one was gone for the next: the form opened empty.
+  it('a first render that React drops and repeats does not lose the draft', async () => {
+    let wait: Promise<void> | null = null;
+    let ready = true;
+    function Unready() {
+      if (!ready) throw (wait ??= Promise.resolve().then(() => { ready = true; }));
+      return null;
+    }
+    await open(<><ScriptEditPage /><Unready /></>, () => { ready = false; stashScriptDraft(draft('bash')); });
+    expect(wait).not.toBeNull();
+    expect(shown()).toEqual(['linux', 'macos']);
+    expect(screen.getByLabelText(/^Script name/)).toHaveValue('Clear print queue');
+    expect(handedOver).toEqual(['Write a Bash script for this fix: Clear queue']);
+  });
+
   it('opening the page again does not bring the draft back', async () => {
     await open(<ScriptEditPage />, () => stashScriptDraft(draft('bash')));
     page!.unmount();
@@ -140,14 +159,43 @@ describe('a new script without a draft', () => {
     expect(useScriptAiStore.getState().panelOpen).toBe(false);
   });
 
-  // The server does not know the user, so the form started for one who may write for all organizations.
-  it.each([[false, 'org'], [true, 'partner']])('a user with canManagePartnerWide %s starts at "%s"', async (canManagePartnerWide, availability) => {
-    scope.current = { scope: 'partner', partnerId: 'p-1' };
-    useOrgStore.setState({ organizations: [{ id: 'o-1', name: 'One' }, { id: 'o-2', name: 'Two' }] as never });
-    useAuthStore.setState({ user: { id: 'u1', permissions: [], canManagePartnerWide } } as never);
-    await open(<ScriptEditPage />);
-    const chosen = page!.container.querySelector<HTMLInputElement>('input[type="radio"]:checked');
-    expect(chosen!.value).toBe(availability);
-    expect(chosen).toBeEnabled();
+  // As a page load brings them: the user is stored in the browser, while the
+  // token and the organizations are read afterwards. The server knew none.
+  describe.each([1, 2])('with %i organizations in reach', (count) => {
+    const claims = btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1', orgId: null }));
+    const load = async (canManagePartnerWide: boolean) => {
+      await open(<ScriptEditPage />, () => {
+        useAuthStore.setState({ user: { id: 'u1', permissions: [], canManagePartnerWide } } as never);
+      });
+      act(() => {
+        useAuthStore.setState({ tokens: { accessToken: `x.${claims}.x`, expiresInSeconds: 3600 } } as never);
+        useOrgStore.setState({ currentOrgId: 'o-1', organizations: [{ id: 'o-1', name: 'One' }, { id: 'o-2', name: 'Two' }].slice(0, count) as never });
+      });
+    };
+
+    it.each([[false, 'org'], [true, 'partner']])('canManagePartnerWide %s: the form starts at and saves "%s"', async (canManagePartnerWide, availability) => {
+      await load(canManagePartnerWide);
+      const chosen = page!.container.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+      if (count > 1) {
+        expect(chosen!.value).toBe(availability);
+        expect(chosen).toBeEnabled();
+      } else {
+        expect(chosen).toBeNull();
+      }
+      // The person has changed nothing yet: leaving asks nothing.
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      confirmLeave();
+      expect(ask).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText(/^Script name/), { target: { value: 'Mine' } });
+      fireEvent.change(await screen.findByTestId('editor'), { target: { value: 'echo 1' } });
+      await act(async () => { fireEvent.submit(page!.container.querySelector('form')!); });
+      const post = await waitFor(() => {
+        const call = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/scripts' && init?.method === 'POST');
+        expect(call).toBeDefined();
+        return JSON.parse(call![1].body);
+      });
+      expect(post).toMatchObject({ name: 'Mine', availability, ...(availability === 'org' ? { orgId: 'o-1' } : {}) });
+    });
   });
 });

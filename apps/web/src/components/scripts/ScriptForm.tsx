@@ -348,9 +348,12 @@ export default function ScriptForm({
   const usesDefaultScope = defaultValues?.availability === undefined;
   useLayoutEffect(() => {
     if (usesDefaultScope && !canManagePartnerWide && getValues('availability') === 'partner') {
+      // Only a registered field can be reset, and the picker comes later (the
+      // token and the organizations are still being read) or not at all.
+      register('availability');
       resetField('availability', { defaultValue: 'org' });
     }
-  }, [usesDefaultScope, canManagePartnerWide, getValues, resetField]);
+  }, [usesDefaultScope, canManagePartnerWide, getValues, register, resetField]);
 
   const { fields, append, remove } = useFieldArray({
     control,
