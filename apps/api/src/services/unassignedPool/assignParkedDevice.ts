@@ -408,15 +408,15 @@ function engineRefusal(err: unknown): ParkedAssignmentRefusedError | null {
   // as a deadlock victim, rolled everything back and is worth a retry.
   if (isTransientLockError(err)) return new ParkedAssignmentRefusedError('ASSIGNMENT_BUSY');
   const pgNode = pgErrorNode(err);
-  // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by pgErrorNode.
+  // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by pgErrorNode.
   if (pgNode?.code === '55000' && typeof pgNode.message === 'string' && pgNode.message.startsWith('isolation_unresolved:')) {
     return new ParkedAssignmentRefusedError('isolation_unresolved');
   }
-  // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
+  // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
   if (pgNode?.code === '23514' && pgNode.constraint_name === PAM_MOVE_GUARD_CONSTRAINT) {
     return new ParkedAssignmentRefusedError('PAM_DEVICE_MOVE_BLOCKED');
   }
-  // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
+  // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
   if (pgNode?.code === '23514' && pgNode.constraint_name === PAM_MOVE_OPEN_ACTUATION_CONSTRAINT) {
     return new ParkedAssignmentRefusedError('PAM_DEVICE_MOVE_ACTIVE');
   }

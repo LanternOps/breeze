@@ -289,7 +289,7 @@ moveOrgRoutes.post(
       }
       const pgNode = pgErrorNode(err);
       if (err instanceof NetworkIsolationUnresolvedError
-        // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by the existing cause-chain mapper.
+        // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by the existing cause-chain mapper.
         || (pgNode?.code === '55000' && typeof pgNode.message === 'string' && pgNode.message.startsWith('isolation_unresolved:'))) {
         return c.json({ error: 'isolation_unresolved', message: 'Release network isolation first' }, 409);
       }
@@ -299,7 +299,7 @@ moveOrgRoutes.post(
       // PAM history → BLOCKED, as before.
       const pamActive = (err instanceof PamDeviceMoveBlockedError && err.code === 'PAM_DEVICE_MOVE_ACTIVE')
         || (
-          // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by the existing cause-chain mapper.
+          // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by the existing cause-chain mapper.
           pgNode?.code === '23514'
           && pgNode.constraint_name === PAM_MOVE_OPEN_ACTUATION_CONSTRAINT
         );
@@ -307,7 +307,7 @@ moveOrgRoutes.post(
         pamActive
         || err instanceof PamDeviceMoveBlockedError
         || (
-          // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by the existing cause-chain mapper.
+          // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by the existing cause-chain mapper.
           pgNode?.code === '23514'
           && pgNode.constraint_name === PAM_MOVE_GUARD_CONSTRAINT
         )

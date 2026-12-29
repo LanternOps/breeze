@@ -9,7 +9,8 @@
     "dev": "turbo run dev",
     "dev:app": "turbo run dev --filter=@breeze/api --filter=@breeze/web --filter=@breeze/portal",
     "build": "turbo run build",
-    "lint": "node --test scripts/eslint/no-direct-sqlstate.test.mjs && turbo run lint",
+    "lint": "node --test scripts/oxlint/no-direct-sqlstate.test.mjs scripts/oxlint/oxlint-config.test.mjs && pnpm lint:oxlint",
+    "lint:oxlint": "oxlint apps/api/src apps/web/src apps/portal/src apps/m365-graph-read-executor/src apps/m365-graph-actions-executor/src apps/m365-communications-executor/src packages/shared/src ee/workspace/src",
     "test": "turbo run test",
     "test:load-static": "pnpm --dir load-tests test:static",
     "test:community-readme": "node --test .github/scripts/update-community-readme.test.mjs",
@@ -42,8 +43,7 @@
     "test:dev-scripts": "pnpm --filter @breeze/api exec vitest run --root ../.. scripts/dev"
   },
   "devDependencies": {
-    "@typescript-eslint/parser": "^8.65.0",
-    "eslint": "^10.17.0",
+    "oxlint": "1.99.0",
     "tsx": "^4.23.16",
     "turbo": "^2.11.7",
     "typescript": "^5.7.2"

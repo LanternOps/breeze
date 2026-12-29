@@ -21,7 +21,6 @@
     "check:migrations:nonsuperuser": "tsx scripts/check-migrations-nonsuperuser.ts",
     "db:studio": "drizzle-kit studio",
     "dev": "tsx watch src/index.ts",
-    "lint": "eslint src",
     "oauth:gen-keys": "tsx scripts/oauth-gen-keys.ts",
     "metric-anomalies:backfill": "tsx scripts/metric-anomaly-backfill.ts",
     "metric-rollups:backfill": "tsx scripts/metric-rollup-backfill.ts",

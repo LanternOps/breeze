@@ -8,8 +8,7 @@
     "build": "tsup",
     "start": "M365_COMMS_EXECUTOR_AUTOSTART=1 node dist/index.cjs",
     "test": "vitest",
-    "test:run": "vitest run",
-    "lint": "eslint src"
+    "test:run": "vitest run"
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",

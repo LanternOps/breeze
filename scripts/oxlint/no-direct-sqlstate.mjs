@@ -64,6 +64,6 @@ export const noDirectSqlstate = {
 };
 
 export default {
-  plugins: { breeze: { rules: { 'no-direct-sqlstate': noDirectSqlstate } } },
-  rules: { 'breeze/no-direct-sqlstate': 'error' },
+  meta: { name: 'breeze' },
+  rules: { 'no-direct-sqlstate': noDirectSqlstate },
 };
