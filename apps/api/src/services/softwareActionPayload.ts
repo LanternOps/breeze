@@ -15,6 +15,10 @@ import { WINGET_PACKAGE_ID_RE } from './softwareInstallMethodSchemas';
 // agent trims first, so the API bound is the same or slightly stricter.
 const SOFTWARE_NAME_UNSAFE = /[\\/\x00\r\n']/;
 const SHELL_META = /[;&|><`$'"]/;
+// SHELL_META without "|": vendors use it in display names ("Dell Command |
+// Update") and the agent passes the name as its own exec argument, never
+// through a shell. Versions keep the stricter SHELL_META.
+const NAME_META = /[;&><`$'"]/;
 
 export const softwareActionPayloadSchema = z
   .object({
@@ -26,7 +30,7 @@ export const softwareActionPayloadSchema = z
       .refine((v) => !v.startsWith('-'), { message: 'name must not start with "-"' })
       .refine((v) => !v.includes('..'), { message: 'name contains invalid traversal sequence' })
       .refine(
-        (v) => !SOFTWARE_NAME_UNSAFE.test(v) && !SHELL_META.test(v),
+        (v) => !SOFTWARE_NAME_UNSAFE.test(v) && !NAME_META.test(v),
         { message: 'name contains unsafe characters' }
       ),
     version: z

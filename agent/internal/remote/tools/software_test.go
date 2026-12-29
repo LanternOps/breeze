@@ -17,6 +17,8 @@ func TestValidateSoftwareName(t *testing.T) {
 		"Visual Studio Code",
 		"nodejs-lts",
 		"7-Zip",
+		"Dell Command | Update",
+		"Dell Command | Configure",
 	}
 
 	for _, name := range valid {
@@ -30,6 +32,11 @@ func TestValidateSoftwareName(t *testing.T) {
 		"../../etc/passwd",
 		"name/with/slash",
 		"bad;name",
+		"bad&name",
+		"bad>name",
+		"bad<name",
+		"bad`name",
+		"bad$name",
 		"foo'bar",
 		"name with ' quote",
 		"name'with'quotes",
@@ -173,6 +180,9 @@ func TestValidateSoftwareVersionRejectsUnsafeValues(t *testing.T) {
 	}
 	if err := validateSoftwareVersion(strings.Repeat("1", maxSoftwareVersionLength+1)); err == nil {
 		t.Fatal("expected oversized version to be rejected")
+	}
+	if err := validateSoftwareVersion("1.0|2"); err == nil {
+		t.Fatal("expected a version with a pipe to be rejected")
 	}
 }
 

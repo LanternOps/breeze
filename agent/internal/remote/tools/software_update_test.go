@@ -501,3 +501,20 @@ func TestValidateSoftwarePackageID(t *testing.T) {
 		}
 	}
 }
+
+// A vendor name with "|" is allowed only because it stays one literal argument.
+func TestBuildWindowsUpdateAttemptsKeepsPipeNameAsOneArgument(t *testing.T) {
+	t.Parallel()
+
+	name := "Dell Command | Update"
+	attempts := buildWindowsUpdateAttempts("winget", name, "", "Dell.CommandUpdate")
+	if len(attempts) != 3 {
+		t.Fatalf("expected 3 attempts, got %d", len(attempts))
+	}
+	if !argsHave(attempts[0], "--id", "Dell.CommandUpdate") {
+		t.Fatalf("expected the package id first, got %v", attempts[0].args)
+	}
+	if !argsHave(attempts[1], "--name", name) {
+		t.Fatalf("expected the name as one argument, got %v", attempts[1].args)
+	}
+}
