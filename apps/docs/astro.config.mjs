@@ -5,6 +5,7 @@ export default defineConfig({
   site: 'https://docs.breezermm.com',
   redirects: {
     '/features/alert-templates': { status: 301, destination: '/features/monitors/' },
+    '/features/browser-security': { status: 301, destination: '/features/software-inventory/' },
     '/features/service-monitoring': { status: 301, destination: '/features/monitors/' },
   },
   integrations: [
