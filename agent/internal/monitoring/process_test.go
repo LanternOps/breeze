@@ -115,7 +115,7 @@ func TestMatchesProcessName(t *testing.T) {
 
 func TestCheckProcessReturnsNotFoundForBogusName(t *testing.T) {
 	// A process name that should never exist on any system
-	result := checkProcess("__breeze_test_nonexistent_proc_12345__", 0, 0)
+	result := new(processList).check("__breeze_test_nonexistent_proc_12345__")
 	if result.Status != StatusNotFound {
 		t.Errorf("checkProcess for nonexistent process: Status = %q, want %q", result.Status, StatusNotFound)
 	}
@@ -134,7 +134,7 @@ func TestCheckProcessFindsCurrentProcess(t *testing.T) {
 	// that definitely exists. On macOS/Linux, "launchd" or "init" or "systemd"
 	// should exist but may require privileges. Instead, let's just verify
 	// the function doesn't panic on a real call with thresholds.
-	result := checkProcess("__breeze_test_nonexistent_proc_12345__", 90.0, 1024.0)
+	result := new(processList).check("__breeze_test_nonexistent_proc_12345__")
 	if result.Status != StatusNotFound {
 		t.Errorf("Status = %q, want %q", result.Status, StatusNotFound)
 	}
