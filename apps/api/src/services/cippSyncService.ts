@@ -16,7 +16,6 @@ import {
   toIso,
   type CippConnection,
 } from './cippClient';
-import { ensureCippCustomFields, setCippCustomFieldValue, ensureCippOrgCustomFields, setCippOrgCustomFieldValue } from './cippCustomFields';
 
 export type CippSyncResult = {
   ok: boolean;
@@ -79,7 +78,6 @@ async function hasDirectM365Connection(orgId: string): Promise<boolean> {
 
 async function importUsersForTenant(
   integrationId: string,
-  partnerId: string,
   orgId: string,
   tenantId: string,
   q: string,
@@ -87,12 +85,10 @@ async function importUsersForTenant(
   token: string,
   filter: unknown,
   adminUpns: Set<string>,
-  mfaByUpn: Map<string, Record<string, unknown>>,
 ): Promise<{ usersSeen: number; usersImported: number }> {
   const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token)) as Array<Record<string, unknown>>;
   let usersSeen = 0;
   let usersImported = 0;
-  await ensureCippCustomFields(partnerId);
   for (const u of users) {
     usersSeen += 1;
     const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
@@ -153,15 +149,6 @@ async function importUsersForTenant(
       if (contactId) {
         await db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${contactId}) ON CONFLICT DO NOTHING`);
       }
-    }
-    if (contactId) {
-      const mfaRow = mfaByUpn.get(upn.toLowerCase());
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_user_id', String(u.id ?? '') || null);
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_user_type', String(u.userType ?? u.user_type ?? '') || null);
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_usage_location', String(u.usageLocation ?? '') || null);
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_licenses', Array.isArray(u.assignedLicenses) ? u.assignedLicenses.map(String).join(', ') : null);
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_mfa_enabled', mfaRow?.MFARegistration === true);
-      await setCippCustomFieldValue(orgId, contactId, 'cipp_is_admin', privileged);
     }
   }
   return { usersSeen, usersImported };
@@ -332,27 +319,19 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
           if (v && v !== 'partnertenan') domainSet.add(v);
         }
       }
+      // Native domains: one row per domain in customer_email_domains (the
+      // Settings -> Domains tab reads this table, not a column on organizations).
       await runOutsideDbContext(() =>
-        withSystemDbAccessContext(() =>
-          db.execute(
-            sql`UPDATE organizations SET domains = ARRAY[${sql.join(
-              [...domainSet].sort().map((d) => sql`${d}`),
-              sql`, `,
-            )}]::text[] WHERE id = ${orgId}`,
-          ),
-        ),
+        withSystemDbAccessContext(async () => {
+          for (const d of [...domainSet].sort()) {
+            await db.execute(
+              sql`INSERT INTO customer_email_domains (partner_id, org_id, domain, auto_create_contact, is_active, created_at, updated_at)
+                VALUES (${integration.partner_id}, ${orgId}, ${d}, true, true, now(), now())
+                ON CONFLICT (partner_id, domain) DO NOTHING`,
+            );
+          }
+        }),
       );
-      // Org custom fields from the ListTenants record.
-      await ensureCippOrgCustomFields(integration.partner_id);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_customer_id', String(t.customerId ?? t.RowKey ?? '') || null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_delegated_privilege_status', (toIso(t.delegatedPrivilegeStatus) ?? String(t.delegatedPrivilegeStatus ?? '').trim()) || null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_excluded', String(t.Excluded ?? '').toLowerCase() === 'yes');
-      await setCippOrgCustomFieldValue(orgId, 'cipp_initial_domain', initial || null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_partner_assignment_mode', String(t.partnerAssignmentMode ?? '').trim() || null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_relationship_count', t.relationshipCount != null ? String(t.relationshipCount) : null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_relationship_end', toIso(t.relationshipEnd));
-      await setCippOrgCustomFieldValue(orgId, 'cipp_known_partners', Array.isArray(t.knownPartners) ? t.knownPartners.join(', ') || null : String(t.knownPartners ?? '').trim() || null);
-      await setCippOrgCustomFieldValue(orgId, 'cipp_last_refresh', toIso(t.LastRefresh));
     }
     if (!orgId) continue;
 
@@ -360,11 +339,9 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
     const adminUpns = new Set(
       mfaRows.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
     );
-    const mfaByUpn = new Map<string, Record<string, unknown>>();
     for (const m of mfaRows) {
       result.mfa += 1;
       const upn = String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '');
-      mfaByUpn.set(upn.toLowerCase(), m);
       await db.execute(sql`INSERT INTO cipp_mfa (integration_id, org_id, tenant_id, upn, display_name, mfa_enabled, is_admin, methods)
         VALUES (${integrationId}, ${orgId}, ${tenantId}, ${upn}, ${m.DisplayName ? String(m.DisplayName) : null},
           ${m.MFARegistration === true}, ${m.isAdmin === true || m.IsAdmin === true}, ${JSON.stringify(Array.isArray(m.MFAMethods) ? m.MFAMethods : [])})
@@ -373,7 +350,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
     }
 
     if (integration.import_contacts && !(await hasDirectM365Connection(orgId))) {
-      const userResult = await importUsersForTenant(integrationId, integration.partner_id, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
+      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns);
       result.usersSeen += userResult.usersSeen;
       result.usersImported += userResult.usersImported;
     }
