@@ -58,7 +58,9 @@ function invoice(over: Record<string, unknown>) {
 
 // #3277 — this file ran on a raised Testing Library `asyncUtilTimeout` (5000ms,
 // added by #3284) inside a raised per-test ceiling (15000ms, added by #3956).
-// Both are gone, and deliberately so: the diagnosis they were built on was wrong.
+// Both were removed here, because the diagnosis they were built on was wrong. The
+// same limits are now the default of all web tests (src/__tests__/setup.ts), for
+// tests that are slow and not, as this one was, waiting for something that never comes.
 //
 // The theory was that the queued-Issue tests assert the end of a multi-hop
 // propagation chain (PATCH settles → editor reports → workspace clears
@@ -80,9 +82,7 @@ function invoice(over: Record<string, unknown>) {
 // before the commit. (That is also what a 200-iteration loaded-CPU harness
 // measured while the fix was being developed; the counts are recorded in PR
 // #4294 rather than asserted here, since the harness was not committed.)
-// The default budget is therefore not merely sufficient, it is unused, and
-// keeping the inflation would only buy a slower, less legible failure for every
-// genuine future breakage in this file.
+// The wait budget is therefore not merely sufficient, it is unused.
 describe('InvoiceWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();

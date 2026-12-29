@@ -68,6 +68,7 @@
       },
       "refusals": {
         "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Um sie hierher zu holen, verwenden Sie „In Organisation verschieben…“, unten angeboten oder in der Zeile der Person unter Einstellungen > Benutzer. Dafür brauchen Sie Zugriff auf alle Organisationen und die Berechtigung, Benutzer einzuladen und zu entfernen.",
+        "partnerSelf": "Das ist Ihr eigenes Konto. Ein Mitglied Ihres Teams kann nicht zugleich Mitglied einer Organisation sein. Sie können sich nicht selbst verschieben: Bitten Sie einen anderen Administrator Ihres Teams darum oder laden Sie eine andere E-Mail-Adresse ein.",
         "otherOrgMember": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen. Ein Konto kann nur zu einer Organisation gehören: Entfernen Sie die Person zuerst dort oder laden Sie eine andere E-Mail-Adresse ein.",
         "alreadyMember": "Diese Person ist bereits Mitglied dieser Organisation.",
         "outsideAccess": "Diese Person hat auch außerhalb dieser Organisation Zugriff, zum Beispiel in Ihrem Team oder in einer anderen Organisation. Die Änderung betrifft das gesamte Konto und ist deshalb hier nicht möglich. Wenden Sie sich an den Support.",

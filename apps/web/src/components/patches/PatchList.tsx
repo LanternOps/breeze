@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
@@ -19,20 +17,23 @@ import {
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import ReadFailed from '../shared/ReadFailed';
-import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, type LoadError } from '../shared/states';
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown } from '../shared/states';
 import { formatDateOnly } from '../../lib/dateOnly';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import type { FilterBarState } from '../shared/filter/types';
+import { ListPager } from '../shared/list/ListPager';
 import { useListFocus } from '../shared/list/useListFocus';
-import { useListHashState } from '../shared/list/useListHashState';
+import { shownPage } from '../shared/list/usePagedRead';
 import PatchFilterBar from './PatchFilterBar';
 import { sourceLabel } from './patchListFilterCatalog';
-import { isApprovedByRing, listedStatus, matchesPatchFilter, patchListFilterSupports, patchSearch } from './patchListFilterQuery';
-import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX } from './patchesHash';
+import { isApprovedByRing, listedStatus } from './patchListFilterQuery';
+import { DEFAULT_PATCH_PAGE_SIZE, PATCH_PAGE_SIZES, type PatchCatalog, type PatchListView, type PatchPageSize, type PatchSortKey, type TickedPatch } from './usePatchCatalog';
 import { showToast } from '../shared/Toast';
 import { usePatchSelection } from './usePatchSelection';
+import { tellApart, titlesApart } from './patchTellApart';
 import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
 import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
@@ -94,10 +95,13 @@ export type Patch = {
 };
 
 type PatchListProps = {
-  patches: Patch[];
+  /** The page of rows on screen, and what is known of the rest of the list. */
+  catalog: PatchCatalog;
+  /** The search, filter, order and page, as the address has them. */
+  view: PatchListView;
   onReview?: (patch: Patch) => void;
   /** Deploy on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
-  onDeploy?: (patches: Patch[]) => void;
+  onDeploy?: (patches: TickedPatch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
    * approval modal preselected on 'decline', distinct from onReview (which
@@ -113,15 +117,7 @@ type PatchListProps = {
    *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
    *  with this as the reason in their title. */
   approvalDisabledReason?: string;
-  /** Initial rows-per-page; user can change it via the page-size selector. */
-  initialPageSize?: number;
-  loading?: boolean;
-  /** Why the patches could not be read. */
-  error?: LoadError | null;
-  onRetry?: () => unknown;
-  /** Which patches were asked for (the ring, and whether only its held ones): with another one the list starts again. */
-  listKey?: string;
-  /** A filter the page applied before passing `patches`; the bar shows it as a chip, and Clear ends it too. */
+  /** A filter that is part of which list is read; the bar shows it as a chip, and Clear ends it too. */
   hostFilter?: { label: string; testId: string; clear(): void };
   /** The next step while there are no patches at all. */
   onScan?: () => void;
@@ -151,16 +147,12 @@ const formatDate = formatDateOnly;
 /** What `normalizePatch` gives for an operating system that is not known; a value to filter and sort by, not a text to show. */
 const UNKNOWN_OS = 'Unknown';
 
-const SORT_KEYS = ['title', 'severity', 'source', 'os', 'releaseDate', 'approvalStatus'] as const;
-type SortKey = (typeof SORT_KEYS)[number];
-const isSortKey = (key: string): key is SortKey => (SORT_KEYS as readonly string[]).includes(key);
-
 // The name column takes the flexible width; secondary columns drop out below
 // the breakpoint where they would squeeze it to a few characters (#14316).
 // Severity, release and devices stay columns from 1400px (laptop width) up;
 // source and OS only from 1800px. Hidden fields repeat under the name.
 const WIDE_COLUMN = 'hidden min-[1400px]:table-cell';
-const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
+const COLUMN_CLASS: Partial<Record<PatchSortKey, string>> = {
   title: 'min-w-[16rem] min-[1800px]:w-full',
   severity: WIDE_COLUMN,
   source: 'hidden min-[1800px]:table-cell',
@@ -168,70 +160,36 @@ const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
   releaseDate: WIDE_COLUMN,
 };
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
-const DEFAULT_PAGE_SIZE = 25;
-
-// Semantic ordering for severity / approval so a sort reflects priority rather
-// than raw alphabetical order of the enum value.
-//
-// Server-side sort: the API's sortBy=severity orders the resolved
-// `patch_severity` enum (routes/patches/list.ts), and Postgres sorts enums in
-// declaration order (critical, important, moderate, low, unknown) — the same
-// priority as this client-side rank. The web still sorts/paginates 100%
-// client-side and never sends sortBy/sortDir. Note that `os` and
-// `approvalStatus` are SortKeys here with no matching column in the API's
-// PATCH_SORT_COLUMNS — they can't be pushed down without server-side support.
-//
-// The "never disagree" claim has one limit: PatchesPage walks at most
-// PATCH_FETCH_MAX_PAGES x 200 = 5,000 patches. Past that the client holds only
-// the newest 5,000 by createdAt (and renders a truncation notice saying so), so
-// a server-side severity sort would rank a DIFFERENT subset than this one does.
-const severityRank: Record<PatchSeverity, number> = {
-  critical: 0,
-  important: 1,
-  moderate: 2,
-  low: 3,
-  unrated: 4
+type BulkAction = 'approve' | 'decline' | 'deploy';
+/**
+ * Which ticked patches each bulk button is about. Approving one that is decided
+ * already changes nothing. A decline is also the way to take an approval back
+ * (#5585). An approval ends a deferral, as the newer decision.
+ */
+const TAKES: Record<BulkAction, (patch: TickedPatch) => boolean> = {
+  approve: (patch) => patch.approvalStatus !== 'approved' && patch.approvalStatus !== 'declined',
+  decline: (patch) => patch.approvalStatus !== 'declined',
+  deploy: (patch) => patch.approvalStatus === 'approved',
 };
 
-const approvalRank: Record<PatchApprovalStatus, number> = {
-  pending: 0,
-  deferred: 1,
-  approved: 2,
-  declined: 3
-};
-
-function compareBySort(a: Patch, b: Patch, key: SortKey): number {
-  switch (key) {
-    case 'severity':
-      return severityRank[a.severity] - severityRank[b.severity];
-    case 'approvalStatus':
-      return approvalRank[listedStatus(a)] - approvalRank[listedStatus(b)];
-    case 'releaseDate': {
-      const at = new Date(a.releaseDate).getTime();
-      const bt = new Date(b.releaseDate).getTime();
-      const aValid = Number.isNaN(at) ? -Infinity : at;
-      const bValid = Number.isNaN(bt) ? -Infinity : bt;
-      return aValid - bValid;
-    }
-    default:
-      return String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, {
-        sensitivity: 'base'
-      });
-  }
-}
-
-/** What a bulk question asks about: the ticked rows it counts, and the ring it was asked in. */
+/** What a bulk question asks about, as it was when the button was pressed: the ticked patches it counts, and the ring it was asked in. */
 interface BulkQuestion {
   kind: 'approve' | 'decline';
   ids: string[];
+  /** The status of each patch that the check found and the question counts on. */
+  statuses: ReadonlyMap<string, ReturnType<typeof listedStatus>>;
+  /** Named in the question: a ticked patch can be on another page. */
+  titles: string[];
+  /** How many ticks were lost, because their patch was decided or removed since. */
+  lost: number;
   approvedCount: number;
   deferredUntil: Array<string | null>;
   ring: NonNullable<PatchListProps['ring']> | null;
 }
 
 export default function PatchList({
-  patches,
+  catalog,
+  view,
   onReview,
   onDeploy,
   onView,
@@ -240,153 +198,140 @@ export default function PatchList({
   onBulkDecline,
   ring = null,
   approvalDisabledReason,
-  initialPageSize = DEFAULT_PAGE_SIZE,
-  loading,
-  error,
-  onRetry,
-  listKey,
   hostFilter,
   onScan,
   scanning,
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
-  // The filter, search, sort, page and rows per page live in the address (`patches.*`).
-  const { state: hash, update, setFilter } = useListHashState({ hashPrefix: PATCH_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
-  const { filter, unreadableFilter, search } = hash;
-  const supports = useMemo(() => patchListFilterSupports(t), [t]);
-  const unreadable = unreadableFilter !== undefined;
-  // One that cannot be applied shows no rows, and never the rows of the rest of it.
-  const held = unreadable || (filter !== null && !supports(filter).ok);
-  const sortKey = hash.sort && isSortKey(hash.sort.key) ? hash.sort.key : null;
-  const sortDir = hash.sort?.dir ?? 'asc';
-  const pageSize = hash.pageSize !== null && (PAGE_SIZE_OPTIONS as readonly number[]).includes(hash.pageSize) ? hash.pageSize : initialPageSize;
-
-  // The page wrote the address of the other list; its page of rows is not this one's.
-  const lastListKey = useRef(listKey);
-  useEffect(() => {
-    if (lastListKey.current === listKey) return;
-    lastListKey.current = listKey;
-    update({});
-  }, [listKey, update]);
+  const { filter, unreadableFilter, search, supports, held, sortKey, sortDir, update } = view;
+  const { patches, total, busy, outdated, error, scope: listKey } = catalog;
+  // A page after the last one has no rows: the pager is on its way to the last page.
+  const pastEnd = !error && patches.length === 0 && (total ?? 0) > 0;
+  const loading = catalog.loading || pastEnd || (outdated && patches.length === 0);
 
   // Clicking a header toggles direction when it's already the active sort,
-  // otherwise selects that column ascending. Resetting to page 1 keeps the
-  // user from landing on an out-of-range page after a re-sort.
-  const handleSort = (key: SortKey) =>
+  // otherwise selects that column ascending; another order starts at page 1.
+  const handleSort = (key: PatchSortKey) =>
     update({ sort: { key, dir: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' }, page: 1 });
-
-  const searchIn = useMemo(() => patchSearch(patches), [patches]);
-  const found = useMemo(() => searchIn(search), [searchIn, search]);
-  const filteredPatches = useMemo(() => (held ? [] : found.filter((patch) => matchesPatchFilter(patch, filter))), [found, filter, held]);
 
   const filtered = search !== '' || filter !== null || hostFilter !== undefined;
   const clearFilters = () => {
     update({ filter: null, search: '' });
     hostFilter?.clear();
   };
-  // Whether the rows are known to be those of the list asked for.
-  const rowsKnown = !loading && !(error && patches.length === 0);
   const barState: FilterBarState = {
     filter,
-    setFilter,
+    setFilter: view.setFilter,
     search,
     setSearch: (next) => update({ search: next }),
     clearFilters,
-    unreadable,
+    unreadable: unreadableFilter !== undefined,
     unreadableFilter,
     listKey,
   };
 
-  const sortedPatches = useMemo(() => {
-    if (!sortKey) return filteredPatches;
-    const dirFactor = sortDir === 'asc' ? 1 : -1;
-    // Copy before sort so we don't mutate the memoized filtered array.
-    return [...filteredPatches].sort((a, b) => compareBySort(a, b, sortKey) * dirFactor);
-  }, [filteredPatches, sortKey, sortDir]);
-
-  const totalPages = Math.max(1, Math.ceil(sortedPatches.length / pageSize));
-  const currentPage = Math.min(hash.page, totalPages);
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedPatches = sortedPatches.slice(startIndex, startIndex + pageSize);
-
-  const paginatedIds = useMemo(() => paginatedPatches.map(p => p.id), [paginatedPatches]);
-  // Every patch matching the active filters, across all pages PatchesPage
-  // managed to load — backs the "select all N matching" action so approving a
-  // >1-page result set doesn't require a select-all click per page (#3157). If
-  // the catalog was truncated at the fetch cap this is a subset of what truly
-  // matches; PatchesPage renders its truncation notice for exactly that case.
-  const matchingIds = useMemo(() => sortedPatches.map(p => p.id), [sortedPatches]);
-  const {
-    selectedIds,
-    allPageSelected,
-    somePageSelected,
-    allMatchingSelected,
-    selectAllMatching,
-    toggleSelect,
-    toggleSelectAll,
-    clearSelection,
-  } = usePatchSelection(paginatedIds, matchingIds);
-
-  const selectedPatches = useMemo(
-    () => patches.filter(p => selectedIds.has(p.id)),
-    [patches, selectedIds]
-  );
-
-  // Approve only makes sense for a not-yet-decided row (approving an already
-  // approved/declined row is a no-op the API doesn't need a bulk path for).
-  const selectedApprovableIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus !== 'approved' && p.approvalStatus !== 'declined').map(p => p.id),
-    [selectedPatches]
-  );
-  // Deferred rows are among them, and an approval is the newer decision: it ends the deferral.
-  const selectedDeferredUntil = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus === 'deferred').map(p => p.deferUntil ?? null),
-    [selectedPatches]
-  );
-
-  // Decline is meaningful for anything not already declined — INCLUDING
-  // approved rows (#5585: bulk decline used to exclude them entirely, which
-  // was the whole bug: there was no way to unapprove more than one patch at
-  // a time from the UI).
-  const selectedDeclinableIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus !== 'declined').map(p => p.id),
-    [selectedPatches]
-  );
-
-  const selectedApprovedIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus === 'approved').map(p => p.id),
-    [selectedPatches]
-  );
+  const { selected, selectedPatches, allPageSelected, somePageSelected, replace, toggleSelect, togglePage, clearSelection } =
+    usePatchSelection(patches, catalog.decision);
+  const countFor = useMemo(() => ({
+    approve: selectedPatches.filter(TAKES.approve).length,
+    decline: selectedPatches.filter(TAKES.decline).length,
+    deploy: selectedPatches.filter(TAKES.deploy).length,
+  }), [selectedPatches]);
 
   const [bulkError, setBulkError] = useState<string>();
-
-  const [asked, setAsked] = useState<'approve' | 'decline' | null>(null);
+  const [asked, setAsked] = useState<BulkQuestion | null>(null);
   /** The run that goes on, with what its question said: the list under it can be another one by now. */
   const [running, setRunning] = useState<BulkQuestion | null>(null);
   const bulkLoading = running !== null;
-  const question: BulkQuestion | null = running ?? (
-    asked === 'approve' && selectedApprovableIds.length > 0
-      ? { kind: 'approve', ids: selectedApprovableIds, approvedCount: 0, deferredUntil: selectedDeferredUntil, ring }
-      : asked === 'decline' && selectedDeclinableIds.length > 0
-        ? { kind: 'decline', ids: selectedDeclinableIds, approvedCount: selectedApprovedIds.length, deferredUntil: [], ring }
-        : null
-  );
-  // A question whose patches are gone is over: it must not come back by itself
-  // about others that are ticked later.
-  useEffect(() => {
-    if (question === null) setAsked(null);
-  }, [question === null]);
+  const question = running ?? asked;
 
   // The ticks and an open question belong to the rows that the filter and the search showed.
-  const view = JSON.stringify([listKey, filter, unreadableFilter, search]);
-  const [lastView, setLastView] = useState(view);
-  if (lastView !== view) {
-    setLastView(view);
+  const viewKey = JSON.stringify([listKey, filter, unreadableFilter, search]);
+  const [lastView, setLastView] = useState(viewKey);
+  if (lastView !== viewKey) {
+    setLastView(viewKey);
     clearSelection();
     setAsked(null);
     setBulkError(undefined);
   }
+
+  // The list can be read again under an open question. One that asks about a patch
+  // with another status now is closed; the next press checks the ticks anew.
+  if (asked !== null && running === null && patches.some((patch) => asked.statuses.has(patch.id) && asked.statuses.get(patch.id) !== listedStatus(patch))) {
+    setAsked(null);
+  }
+
+  // What a press reads before it does anything: every matching patch, or the
+  // ticked ones as they are now. It ends with the view it was pressed in, with
+  // any other change of the ticks, and with a decision made meanwhile: it can
+  // have been read before that.
+  const reading = useRef<AbortController | null>(null);
+  const [readingFor, setReadingFor] = useState<BulkAction | 'all' | null>(null);
+  const stopReading = useCallback(() => {
+    if (reading.current === null) return;
+    reading.current.abort();
+    reading.current = null;
+    setReadingFor(null);
+  }, []);
+  useEffect(() => stopReading, [viewKey, catalog.decision, stopReading]);
+  const readFor = async <T,>(what: BulkAction | 'all', read: (signal: AbortSignal) => Promise<T>, then: (answer: T) => void, failed: string) => {
+    const controller = new AbortController();
+    reading.current = controller;
+    setReadingFor(what);
+    setBulkError(undefined);
+    try {
+      const answer = await read(controller.signal);
+      if (!controller.signal.aborted) then(answer);
+    } catch (err) {
+      // Null: the session ended and the auth redirect takes over.
+      if (!controller.signal.aborted && loadErrorFromThrown(err)) setBulkError(failed);
+    } finally {
+      if (reading.current === controller) stopReading();
+    }
+  };
+  const changeTicks = (change: () => void) => {
+    stopReading();
+    change();
+  };
+
+  const selectAllMatching = () => readFor('all', catalog.readMatching, (all) => {
+    if (all === null) return setBulkError(t('patchList.errors.tooManyToSelect'));
+    // A patch that was ticked or is on screen keeps its number of devices, which only a row has.
+    const known = new Map<string, TickedPatch>([...selected, ...patches.map((patch) => [patch.id, patch] as const)]);
+    replace(all.map((patch) => ({ ...known.get(patch.id), ...patch })));
+  }, t('patchList.errors.selectAllMatching'));
+
+  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or deploys). */
+  const press = (action: BulkAction) => readFor(action, (signal) => catalog.readTicked([...selected.keys()], signal), (now) => {
+    if (now === null) return setBulkError(t('patchList.errors.tooManyToCheck'));
+    const kept = selectedPatches.flatMap((patch) => {
+      const current = now.get(patch.id);
+      return current && listedStatus(current) === listedStatus(patch) ? [{ ...patch, ...current }] : [];
+    });
+    const lost = selectedPatches.length - kept.length;
+    if (lost > 0) {
+      replace(kept);
+      // The rows on screen are as old as the ticks were.
+      catalog.reload();
+    }
+    const taken = kept.filter(TAKES[action]);
+    if (taken.length === 0) return setBulkError(t('patchList.ticksLost.nothingLeft'));
+    if (action === 'deploy') {
+      if (lost > 0) showToast({ type: 'warning', message: t('patchList.ticksLost.line', { count: lost }) });
+      return onDeploy?.(taken);
+    }
+    setAsked({
+      kind: action,
+      ids: taken.map((patch) => patch.id),
+      statuses: new Map(taken.map((patch) => [patch.id, listedStatus(patch)])),
+      titles: titlesApart(t, taken),
+      lost,
+      approvedCount: taken.filter(TAKES.deploy).length,
+      deferredUntil: taken.filter((patch) => patch.approvalStatus === 'deferred').map((patch) => patch.deferUntil ?? null),
+      ring,
+    });
+  }, t('patchList.errors.checkFailed'));
 
   // The list on screen when a run ends can be another one than it was started in.
   const shownList = useRef(listKey);
@@ -426,27 +371,8 @@ export default function PatchList({
     if (onBulkDecline && question && !running) void runBulk(question, () => onBulkDecline(question.ids, scope), t('patchList.errors.declinePatches'));
   };
 
-  // #9533: distinct catalog entries can share a title (one update id per OS
-  // build, or the same app from two feeds). Side by side with identical Review
-  // buttons they read as one patch listed twice, so rows whose title repeats in
-  // the current view say what tells them apart.
-  const repeatedTitles = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const p of filteredPatches) {
-      const key = p.title.trim().toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return new Set([...counts].filter(([, n]) => n > 1).map(([key]) => key));
-  }, [filteredPatches]);
-
-  const disambiguator = (patch: Patch): string | null => {
-    if (!repeatedTitles.has(patch.title.trim().toLowerCase())) return null;
-    const parts = [
-      patch.version ? t('patchList.disambiguator.version', { version: patch.version }) : null,
-      patch.externalId ? t('patchList.disambiguator.id', { id: patch.externalId }) : null,
-    ].filter((p): p is string => p !== null);
-    return parts.length > 0 ? parts.join(' · ') : null;
-  };
+  // Side by side with identical Review buttons, rows of one title read as one patch listed twice.
+  const disambiguator = useMemo(() => tellApart(t, patches), [t, patches]);
 
   // Row pieces shared by the desktop table and the mobile cards so the two
   // surfaces can't drift.
@@ -665,81 +591,87 @@ export default function PatchList({
           <h2 className="text-lg font-semibold">{t('patchList.title')}</h2>
           {/* The line keeps its place while its numbers are those of other rows. */}
           <p className="min-h-5 text-sm text-muted-foreground">
-            {rowsKnown && !held && t('patchList.summary', { shown: filteredPatches.length, total: patches.length })}
+            {!held && !outdated && total !== null && catalog.catalogTotal !== null
+              && t('patchList.summary', { shown: formatNumber(total), total: formatNumber(catalog.catalogTotal) })}
           </p>
         </div>
         <PatchFilterBar
           state={barState}
           supports={supports}
-          found={rowsKnown && !held ? found : null}
+          counts={held ? null : catalog.counts}
           presetChip={hostFilter && { label: hostFilter.label, testId: hostFilter.testId, onRemove: hostFilter.clear, clearedWithFilters: true }}
         />
       </div>
 
       {/* Bulk action toolbar */}
-      {selectedIds.size > 0 && (
+      {selected.size > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border bg-muted/50 px-4 py-3">
           <span className="text-sm font-medium">
-            {t('patchList.selection.selected', { count: selectedIds.size })}
+            {t('patchList.selection.selected', { count: selected.size })}
           </span>
           {/* The header checkbox only ever covers the visible page, so once the
               filtered set spans more than one page offer a one-click way to
-              take the whole thing (#3157). This lives inside the bulk toolbar,
-              so it only appears after at least one row is selected. */}
-          {!allMatchingSelected && matchingIds.length > paginatedIds.length && (
+              take the whole thing (#3157). They are read on the click, and are
+              the selection then: nothing stays ticked beside them. */}
+          {total !== null && selected.size < total && total > patches.length && (
             <button
               type="button"
-              onClick={selectAllMatching}
-              disabled={loading || bulkLoading}
+              onClick={() => void selectAllMatching()}
+              disabled={busy || bulkLoading || readingFor !== null}
+              aria-busy={readingFor === 'all' || undefined}
               data-testid="patch-select-all-matching"
-              className="text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
             >
-              {t('patchList.selection.selectAllMatching', { count: matchingIds.length })}
+              {readingFor === 'all' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              {t('patchList.selection.selectAllMatching', { count: total })}
             </button>
           )}
           <div className="h-4 w-px bg-border" />
-          {onBulkApprove && selectedApprovableIds.length > 0 && (
+          {onBulkApprove && countFor.approve > 0 && (
             <button
               type="button"
-              onClick={() => setAsked('approve')}
-              // While another ring is read, the ticked rows are still the ring's before.
-              disabled={loading || bulkLoading || approvalDisabledReason !== undefined}
+              onClick={() => void press('approve')}
+              // Until the rows are read, what is ticked is not known to be so still.
+              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              aria-busy={readingFor === 'approve' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.approveCount', { count: selectedApprovableIds.length })}
+              {running?.kind === 'approve' || readingFor === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+              {t('patchList.actions.approveCount', { count: countFor.approve })}
             </button>
           )}
-          {onBulkDecline && selectedDeclinableIds.length > 0 && (
+          {onBulkDecline && countFor.decline > 0 && (
             <button
               type="button"
-              onClick={() => setAsked('decline')}
-              disabled={loading || bulkLoading || approvalDisabledReason !== undefined}
+              onClick={() => void press('decline')}
+              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              aria-busy={readingFor === 'decline' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.declineCount', { count: selectedDeclinableIds.length })}
+              {running?.kind === 'decline' || readingFor === 'decline' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+              {t('patchList.actions.declineCount', { count: countFor.decline })}
             </button>
           )}
-          {onDeploy && selectedApprovedIds.length > 0 && (
+          {onDeploy && countFor.deploy > 0 && (
             <button
               type="button"
-              onClick={() => onDeploy(selectedPatches.filter(p => p.approvalStatus === 'approved'))}
-              disabled={loading || bulkLoading}
+              onClick={() => void press('deploy')}
+              disabled={busy || bulkLoading || readingFor !== null}
+              aria-busy={readingFor === 'deploy' || undefined}
               data-testid="patch-bulk-deploy"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('patchList.actions.deployCount', { count: selectedApprovedIds.length })}
+              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {t('patchList.actions.deployCount', { count: countFor.deploy })}
             </button>
           )}
           <button
             type="button"
-            onClick={clearSelection}
+            onClick={() => changeTicks(clearSelection)}
             className="ml-auto h-8 rounded-md px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             {t('patchList.actions.clearSelection')}
@@ -750,6 +682,8 @@ export default function PatchList({
       {question?.kind === 'approve' && (
         <PatchBulkApproveDialog
           count={question.ids.length}
+          titles={question.titles}
+          lost={question.lost}
           deferredUntil={question.deferredUntil}
           ring={question.ring}
           isLoading={bulkLoading}
@@ -762,6 +696,8 @@ export default function PatchList({
       {question?.kind === 'decline' && (
         <PatchBulkDeclineDialog
           count={question.ids.length}
+          titles={question.titles}
+          lost={question.lost}
           approvedCount={question.approvedCount}
           ring={question.ring}
           isLoading={bulkLoading}
@@ -778,12 +714,12 @@ export default function PatchList({
 
       <StateRegion label={t('patchList.title')}>
       {/* A failed refresh leaves the previous rows of the same ring on screen, so it says so. */}
-      {!loading && !held && error && patches.length > 0 && (
+      {!held && error && patches.length > 0 && (
         <div className="mt-4">
           <ReadFailed
             variant="warning"
             message={t('patchList.errors.staleList', { message: t('patchList.errors.loadFailed') })}
-            onRetry={() => onRetry?.()}
+            onRetry={catalog.reload}
             testId="patch-list-stale-error"
           />
         </div>
@@ -795,11 +731,11 @@ export default function PatchList({
         <div className="mt-6"><LoadingState layout="rows" columns={6} label={t('patchList.loading')} testId="patch-list-loading" /></div>
       ) : error && patches.length === 0 ? (
         <div className="mt-6">
-          <LoadErrorState error={error} onRetry={() => onRetry?.()} title={t('patchList.errors.loadFailed')} testId="patch-list-failed" />
+          <LoadErrorState error={error} onRetry={catalog.reload} title={t('patchList.errors.loadFailed')} testId="patch-list-failed" />
         </div>
-      ) : sortedPatches.length === 0 && filtered ? (
+      ) : patches.length === 0 && filtered ? (
         <div className="mt-6"><NoMatchState object={t('patchList.object')} onClearFilters={clearFilters} testId="patch-list-no-match" /></div>
-      ) : sortedPatches.length === 0 ? (
+      ) : patches.length === 0 ? (
         <div className="mt-6">
           <EmptyState
             title={t('patchList.emptyTitle')}
@@ -819,6 +755,7 @@ export default function PatchList({
           />
         </div>
       ) : (
+        <div data-testid="patch-list-rows" aria-busy={busy || undefined} className={cn(busy && !catalog.reloading && 'opacity-60')}>
         <ResponsiveTable
           className="mt-6"
           table={
@@ -828,8 +765,9 @@ export default function PatchList({
                 <th className="w-10 px-3 py-3">
                   <button
                     type="button"
-                    onClick={toggleSelectAll}
-                    className="flex items-center justify-center text-muted-foreground hover:text-foreground"
+                    onClick={() => changeTicks(togglePage)}
+                    disabled={outdated}
+                    className="flex items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     title={allPageSelected ? t('patchList.selection.deselectAll') : t('patchList.selection.selectAll')}
                     aria-label={allPageSelected ? t('patchList.selection.deselectAllPatches') : t('patchList.selection.selectAllPatches')}
                   >
@@ -849,7 +787,7 @@ export default function PatchList({
                   ['os', 'patchList.table.os'],
                   ['releaseDate', 'patchList.table.release'],
                   ['approvalStatus', 'patchList.table.approval']
-                ] as Array<[SortKey, string]>).map(([key, label]) => {
+                ] as Array<[PatchSortKey, string]>).map(([key, label]) => {
                   const active = sortKey === key;
                   const SortIcon = active
                     ? sortDir === 'asc'
@@ -879,16 +817,18 @@ export default function PatchList({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {paginatedPatches.map(patch => {
-                  const isSelected = selectedIds.has(patch.id);
+              {patches.map(patch => {
+                  const isSelected = selected.has(patch.id);
 
                   return (
                     <tr key={patch.id} data-focus-row={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
                       <td className="w-10 px-3 py-3">
                         <button
                           type="button"
-                          onClick={() => toggleSelect(patch.id)}
-                          className="flex items-center justify-center text-muted-foreground hover:text-foreground"
+                          onClick={() => changeTicks(() => toggleSelect(patch))}
+                          // These rows are on their way out: the search or the filter is another one by now.
+                          disabled={outdated}
+                          className="flex items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                           aria-label={
                             isSelected
                               ? t('patchList.selection.deselectPatch', { title: patch.title })
@@ -944,15 +884,17 @@ export default function PatchList({
           </table>
           }
           cards={
-            paginatedPatches.map(patch => {
-                const isSelected = selectedIds.has(patch.id);
+            patches.map(patch => {
+                const isSelected = selected.has(patch.id);
                 return (
                   <DataCard key={patch.id} rowId={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
-                        onClick={() => toggleSelect(patch.id)}
-                        className="mt-0.5 flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                        onClick={() => changeTicks(() => toggleSelect(patch))}
+                        // These rows are on their way out: the search or the filter is another one by now.
+                        disabled={outdated}
+                        className="mt-0.5 flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={
                           isSelected
                             ? t('patchList.selection.deselectPatch', { title: patch.title })
@@ -989,59 +931,23 @@ export default function PatchList({
               })
           }
         />
+        </div>
       )}
       </StateRegion>
 
-      {rowsKnown && !held && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <label htmlFor="patch-page-size" className="whitespace-nowrap">
-              {t('patchList.pagination.rowsPerPage')}
-            </label>
-            <select
-              id="patch-page-size"
-              data-testid="patch-page-size"
-              value={pageSize}
-              onChange={event => {
-                const size = Number(event.target.value) as (typeof PAGE_SIZE_OPTIONS)[number];
-                update({ pageSize: size === initialPageSize ? null : size, page: 1 });
-              }}
-              className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              {PAGE_SIZE_OPTIONS.map(size => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </div>
-          {totalPages > 1 && (
-            <div className="flex items-center gap-3">
-              <span>
-                {t('patchList.pagination.pageStatus', { current: currentPage, total: totalPages })}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => update({ page: currentPage - 1 })}
-                  data-testid="patch-page-previous"
-                  disabled={currentPage === 1}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => update({ page: currentPage + 1 })}
-                  data-testid="patch-page-next"
-                  disabled={currentPage === totalPages}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          )}
+      {!held && total !== null && total > 0 && (
+        <div className="mt-4">
+          <ListPager
+            page={shownPage(view.page, view.pageSize, total, busy)}
+            pageSize={view.pageSize}
+            pageSizes={PATCH_PAGE_SIZES}
+            total={total}
+            pageRowCount={patches.length}
+            onPageChange={(page) => update({ page })}
+            onPageSizeChange={(size) => update({ pageSize: size === DEFAULT_PATCH_PAGE_SIZE ? null : (size as PatchPageSize), page: 1 })}
+            busy={busy}
+            testId="patch-list-pager"
+          />
         </div>
       )}
     </div>

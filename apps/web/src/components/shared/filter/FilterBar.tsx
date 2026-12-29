@@ -194,7 +194,7 @@ export function FilterBar({
       </div>
       <div className="space-y-2 rounded-lg border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} testId={idOf('search')} />}
+          {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} maxLength={search.maxLength} testId={idOf('search')} />}
           {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
           {chips.length > 0 ? (
             <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} idOf={idOf} />
