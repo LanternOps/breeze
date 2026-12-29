@@ -220,8 +220,7 @@ describe('AuditLogViewer', () => {
       expect(badges).toHaveLength(actions.length);
       expect(new Set(badges.map((badge) => badge.className)).size).toBe(1);
       expect(badges[0]).toHaveClass(
-        'inline-flex', 'items-center', 'gap-1', 'rounded-full', 'border', 'px-2.5', 'py-1', 'text-xs', 'font-medium',
-        'border-border', 'bg-muted', 'text-foreground/70',
+        'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium border-border bg-muted text-foreground/70',
         { exact: true },
       );
     });
