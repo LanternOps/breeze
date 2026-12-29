@@ -23,7 +23,7 @@ Nothing else had a class or attribute that stays wrong, so nothing else was repa
 
 | File | What a person sees |
 |---|---|
-| `components/shared/useListPreferences.ts` with `ObjectList.tsx`, on the Monitors list (`/alerts/monitors`) | Saved columns, order, sort and page size are ignored on a full page load. The next change starts from the defaults and replaces the saved ones. |
+| `components/shared/list/useListPreferences.ts` with `ObjectList.tsx`, on the Monitors list (`/alerts/monitors`) | Saved columns, order, sort and page size are ignored on a full page load. The next change starts from the defaults and replaces the saved ones. |
 | The same, on the Sites list (`/settings/sites`) | The saved page size is ignored. |
 
 In the browser, with a stored page size of 100, both pages opened with `size=50` in the address. The rest of the table is from reading the code. The cause: the stored user is not known in the first render, the preferences are read once, and `ObjectList` then writes the default size to the address, which wins. The repair needs both files: read again when the user is known, and write the address only after that.
