@@ -785,6 +785,7 @@
     "title": "Moniteurs effectifs",
     "empty": "Aucun moniteur ne s'applique à cet appareil.",
     "error": "Impossible de charger les moniteurs effectifs.",
+    "resetConfirm": "Réinitialiser l’escalade du moniteur « {{monitor}} » sur {{device}}? Ceci remet à zéro le compteur de récurrence et reprend les réponses automatiques. Ceci ne ferme pas l’épisode ouvert et ne résout pas l’alerte.",
     "monitor": "Moniteur",
     "kind": "Type",
     "policy": "Politique source",

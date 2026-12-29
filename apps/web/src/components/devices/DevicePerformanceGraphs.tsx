@@ -17,6 +17,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';
 
@@ -68,11 +69,7 @@ export function resolveDrilldownAt(state: { activeLabel?: string | number } | nu
   return null;
 }
 
-const rangeLabels: Record<TimeRange, string> = {
-  '24h': '24h',
-  '7d': '7d',
-  '30d': '30d'
-};
+const TIME_RANGES: readonly TimeRange[] = ['24h', '7d', '30d'];
 
 // #7214 (paper cut #25): kept as a module-level export so nearby tick values
 // can be exercised directly, without rendering the full chart.
@@ -112,10 +109,14 @@ function formatTimestamp(value: string, range: TimeRange) {
 
 export default function DevicePerformanceGraphs({ deviceId, compact = false, offlineSince }: DevicePerformanceGraphsProps) {
   const { t } = useTranslation('devices');
-  const [timeRange, setTimeRange] = useState<TimeRange>('24h');
+  // The Performance tab keeps its range in the address; the small chart of the
+  // Overview is no part of that tab.
+  const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });
+  const [compactRange, setCompactRange] = useState<TimeRange>('24h');
+  const timeRange = compact ? compactRange : TIME_RANGES.find((r) => r === filters.perfRange) ?? '24h';
   const [data, setData] = useState<MetricPoint[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
   const [drilldownAt, setDrilldownAt] = useState<string | null>(null);
 
   // The one in-flight metrics request. A new load (range change, device
@@ -130,7 +131,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
     const request = createCancellableRequest();
     requestRef.current = request;
     setLoading(true);
-    setError(undefined);
+    setError(false);
     try {
       const endDate = new Date();
       const startDate = new Date(endDate.getTime() - (
@@ -146,7 +147,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
       });
 
       const response = await fetchWithAuth(`/devices/${deviceId}/metrics?${params}`, { signal: request.signal });
-      if (!response.ok) throw new Error('Failed to fetch performance metrics');
+      if (!response.ok) throw new Error(`GET /devices/:id/metrics answered ${response.status}`);
       const json = await response.json();
       const payload = json?.data ?? json;
       const normalized = Array.isArray(payload)
@@ -168,7 +169,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
       setData(normalized);
     } catch (err) {
       if (request.cancelled) return;
-      setError(err instanceof Error ? err.message : 'Failed to fetch performance metrics');
+      console.error('[DevicePerformanceGraphs] metrics could not be read', err);
+      setError(true);
     } finally {
       request.settle();
       if (!request.cancelled) setLoading(false);
@@ -215,7 +217,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   if (error) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive">{t('devicePerformanceGraphs.loadError')}</p>
         <button
           type="button"
           onClick={() => void fetchMetrics()}
@@ -239,19 +241,20 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          {(Object.keys(rangeLabels) as TimeRange[]).map(range => (
+        <div className="flex flex-wrap items-center gap-2">
+          {TIME_RANGES.map(range => (
             <button
               key={range}
               type="button"
-              onClick={() => setTimeRange(range)}
+              aria-pressed={timeRange === range}
+              onClick={() => (compact ? setCompactRange(range) : setFilters({ perfRange: range }))}
               className={`rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 timeRange === range
                   ? 'border-primary bg-primary/10 text-primary'
                   : 'border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground'
               }`}
             >
-              {rangeLabels[range]}
+              {t(/* i18n-dynamic */ `devicePerformanceGraphs.range.${range}`)}
             </button>
           ))}
         </div>
@@ -279,7 +282,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
           }`}
         >
           <p className="font-medium text-foreground">
-            {t('devicePerformanceGraphs.noSamples', { range: rangeLabels[timeRange] })}
+            {t(/* i18n-dynamic */ `devicePerformanceGraphs.noSamples.${timeRange}`)}
           </p>
           {offlineSince && !Number.isNaN(new Date(offlineSince).getTime()) && (
             <p>{t('devicePerformanceGraphs.offlineSince', { ago: formatTimeAgo(offlineSince) })}</p>
