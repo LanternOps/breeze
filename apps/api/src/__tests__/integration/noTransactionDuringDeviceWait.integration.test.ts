@@ -216,7 +216,7 @@ describe('a request that waits for a device', () => {
   });
 
   // It depends on real time, so a stalled runner gets another try; a wrong check fails each of them.
-  runDb('is checked for a transaction left open, not for one between two statements', { retry: 2 }, async () => {
+  runDb('is checked for a transaction left open, not for one between two statements', { retry: 2, timeout: 30_000 }, async () => {
     /** Looks when a transaction has been open for `age`, and leaves it open until `closed`. */
     const lookAt = async (age: number, closed: (looked: Promise<unknown>) => Promise<unknown>) => {
       let looked!: Promise<number>;
@@ -232,7 +232,7 @@ describe('a request that waits for a device', () => {
     expect(await lookAt(0, soon)).toBe(0);
     expect(await lookAt(0, (looked) => looked)).toBe(1);
     expect(await lookAt(2 * LEFT_OPEN_MS, soon)).toBe(1); // gone before the second look
-  }, 30_000);
+  });
 
   runDb.each([
     ...DISCOVERIES.map((route) => ({ ...route, body: undefined })),
