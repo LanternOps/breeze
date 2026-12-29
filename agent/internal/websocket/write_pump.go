@@ -99,6 +99,10 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	}
 
 	*textRun++
+	id, output, wait := c.terminals.take(time.Now())
+	if output != nil {
+		return outbound{text: c.terminalMessage(id, output)}, true
+	}
 	select {
 	case message := <-c.sendChan:
 		return outbound{text: message}, true
@@ -109,11 +113,22 @@ func (c *Client) nextOutbound(done <-chan struct{}, textRun *int) (outbound, boo
 	default:
 	}
 
+	wake, turn := c.terminals.wake, (<-chan time.Time)(nil)
+	if wait > 0 {
+		wake = nil // more output does not make the turn come sooner
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		turn = timer.C
+	}
 	select {
 	case <-done:
 		return outbound{}, false
 	case <-c.done:
 		return outbound{}, false
+	case <-turn:
+		return c.nextOutbound(done, textRun)
+	case <-wake:
+		return c.nextOutbound(done, textRun)
 	case message := <-c.sendChan:
 		return outbound{text: message}, true
 	case frame := <-c.boundChan:
@@ -147,7 +162,7 @@ func (c *Client) writeOutbound(out outbound) bool {
 			return false
 		}
 	case conn != nil:
-		if err := writeMessage(conn, websocket.TextMessage, out.text, writeWait); err != nil {
+		if err := writeMessage(conn, websocket.TextMessage, out.text, writeWaitFor(len(out.text))); err != nil {
 			log.Warn("write error", "error", err.Error())
 			return false
 		}
@@ -181,15 +196,20 @@ func (c *Client) writeResult(conn *websocket.Conn, res outboundResult) bool {
 	return true
 }
 
-// binaryWriteWait is how long the write of a frame may take. Tunnel data gets
-// writeWait for each 32 KiB, so that a larger piece needs no faster uplink than
-// several small ones. Every other frame gets writeWait.
-func binaryWriteWait(frame []byte) time.Duration {
+// writeWaitFor is writeWait for each 32 KiB, so that a larger message needs no
+// faster uplink than several small ones.
+func writeWaitFor(size int) time.Duration {
 	const perWait = 32 << 10
+	return writeWait * time.Duration(1+size/perWait)
+}
+
+// binaryWriteWait is how long the write of a frame may take. A desktop picture
+// gets writeWait.
+func binaryWriteWait(frame []byte) time.Duration {
 	if len(frame) == 0 || frame[0] != tunnelDataFrame {
 		return writeWait
 	}
-	return writeWait * time.Duration(1+(len(frame)-tunnelFrameHeader-1)/perWait)
+	return writeWaitFor(len(frame) - tunnelFrameHeader - 1)
 }
 
 // writeBinary writes a desktop picture or a piece of a tunnel's data. A picture
