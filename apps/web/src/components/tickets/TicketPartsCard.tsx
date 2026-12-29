@@ -1,0 +1,566 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import '@/lib/i18n';
+import { useTranslation } from 'react-i18next';
+import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
+import { ActionError, handleActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
+import { broadcastBillingChanged } from '../../lib/timerActions';
+import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
+import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import ReadFailed from '../shared/ReadFailed';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
+import { formatMoney } from '../billing/shared/format';
+
+interface PartRow {
+  id: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  costBasis: string | null;
+  isBillable: boolean;
+  catalogItemId: string | null;
+  /** `billed` locks quantity/unitPrice/costBasis/isBillable/catalogItemId server-side
+   *  (409 PART_BILLED if any is PRESENT in a PATCH) — only description, vendor,
+   *  part number and notes may change. */
+  billingStatus?: 'not_billed' | 'billed' | 'no_charge' | 'contract' | 'awaiting_approval';
+  /** Stamped at creation from the ticket's org; the server never lets the client set it. */
+  currencyCode: string;
+}
+
+interface Props {
+  /** Inside a titled Details section: no own rule or heading. */
+  embedded?: boolean;
+  /** Reports how many parts the ticket carries, for the section summary;
+   *  `null` while the list of this ticket has not been read. */
+  onCountChange?: (count: number | null) => void;
+  ticketId: string;
+  /** The ticket org's currency (ISO 4217). Drives the catalog prefill (#3775):
+   *  unit price comes from the item's price-book row in THIS currency (blank
+   *  when the book has no row), cost only when the item's cost is denominated
+   *  in it. Ticket parts themselves are still single-currency — wave-4 boundary. */
+  currencyCode?: string;
+  /** #10073: the ticket is a merged tombstone. Every part write on it answers
+   *  409 TICKET_MERGED, so the list stays visible and nothing that writes is
+   *  offered. The host shows the reason. */
+  readOnly?: boolean;
+  /** False without tickets:write: the list alone, with nothing to add or change. */
+  canWrite?: boolean;
+}
+
+export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
+  const readOnly = merged || !canWrite;
+  const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
+  // Parts and the catalog are partner-only on the API; skip both for an
+  // organization-scope token (#13578) and render nothing.
+  const orgScope = useIsOrganizationScope();
+  const [parts, setParts] = useState<PartRow[]>([]);
+  // True only after a read of THIS ticket's list succeeded: until then an empty
+  // `parts` means "not read", never "no parts" (#14905).
+  const [partsLoaded, setPartsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // The workbench swaps ticketId without remounting. Dropped during render so no
+  // frame shows the earlier ticket's parts.
+  const [shownTicketId, setShownTicketId] = useState(ticketId);
+  if (shownTicketId !== ticketId) {
+    setShownTicketId(ticketId);
+    setParts([]);
+    setPartsLoaded(false);
+    setLoadFailed(false);
+  }
+  const latestTicketId = useRef(ticketId);
+  latestTicketId.current = ticketId;
+  const loadSeq = useRef(0);
+  const onCountRef = useRef(onCountChange);
+  onCountRef.current = onCountChange;
+  useEffect(() => {
+    onCountRef.current?.(partsLoaded ? parts.length : null);
+  }, [partsLoaded, parts.length]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // The part being edited is already invoiced: the pricing fields are locked
+  // (disabled in the form, omitted from the PATCH body) — #3776 review #5.
+  const [editingBilled, setEditingBilled] = useState(false);
+  const [description, setDescription] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unitPrice, setUnitPrice] = useState('');
+  const [costBasis, setCostBasis] = useState('');
+  const [billable, setBillable] = useState(true);
+  const [busy, setBusy] = useState(false);
+  // State is a render late: the ref is what makes two quick presses one part.
+  const sending = useRef(false);
+  // What is missing is said after the first press of Save, not while typing.
+  const [asked, setAsked] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PartRow | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Optional catalog link (#1368): pick an item to prefill description/price/cost
+  // and record ticket_parts.catalog_item_id. Catalog + ticket parts share the
+  // partner/system scope gate, so anyone who can edit parts can read the catalog.
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
+  // The picker searches the whole catalog, so a pick need not be in `catalog`.
+  const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
+
+  const refresh = useCallback(async () => {
+    // A mutation started on an earlier ticket asks for that ticket's list.
+    if (orgScope || ticketId !== latestTicketId.current) return;
+    const seq = ++loadSeq.current;
+    const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
+    if (!Array.isArray(res?.data)) { setLoadFailed(true); return; }
+    setParts(res.data as PartRow[]);
+    setPartsLoaded(true);
+    setLoadFailed(false);
+  }, [ticketId, orgScope]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // The items the picker offers before a search. The link is optional, so a
+  // failed read is said in the form and leaves parts free-text.
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const loadCatalog = useCallback(async () => {
+    const body = await listCatalog({ isActive: true, isBundle: false, limit: 200 })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!Array.isArray(body?.data)) { setCatalogFailed(true); return; }
+    setCatalog(body.data as CatalogItem[]);
+    setCatalogFailed(false);
+  }, []);
+  useEffect(() => { if (!orgScope) void loadCatalog(); }, [orgScope, loadCatalog]);
+
+  // A form left open when the ticket turns read-only (merged while editing)
+  // stops rendering; nothing on it could save.
+  const showForm = formOpen && !readOnly;
+
+  const linkedItem = catalogItemId
+    ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
+    : null;
+  // A stored link beyond the loaded items: read its name. The link is shown, and
+  // can be removed, also while the name is unknown.
+  const unnamedLink = showForm && catalogItemId && !linkedItem ? catalogItemId : null;
+  useEffect(() => {
+    if (!unnamedLink) return;
+    let current = true;
+    void getCatalogItem(unnamedLink)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem(body.data.item as CatalogItem); })
+      .catch(() => { /* the link keeps its neutral label */ });
+    return () => { current = false; };
+  }, [unnamedLink]);
+
+  const pickCatalogItem = (it: CatalogItem) => {
+    setCatalogItemId(it.id);
+    setPickedItem(it);
+    setDescription(it.name);
+    // Price-book row in the org currency, or blank — never another currency's row.
+    const price = priceFor(it, currencyCode);
+    setUnitPrice(price != null ? String(Number(price)) : '');
+    const costUsable = it.costBasis != null && !!currencyCode && it.costCurrency?.toUpperCase() === currencyCode.toUpperCase();
+    setCostBasis(costUsable ? String(Number(it.costBasis)) : '');
+  };
+
+  // Reset form and list state when ticketId changes (mirror TicketTimeBilling)
+  useEffect(() => {
+    setFormOpen(false);
+    setEditingId(null);
+    setEditingBilled(false);
+    setDescription('');
+    setQuantity('');
+    setUnitPrice('');
+    setCostBasis('');
+    setBillable(true);
+    setPendingDelete(null);
+    setCatalogItemId(null);
+    setAsked(false);
+  }, [ticketId]);
+
+  const resetForm = () => {
+    setFormOpen(false);
+    setEditingId(null);
+    setDescription('');
+    setQuantity('');
+    setUnitPrice('');
+    setCostBasis('');
+    setBillable(true);
+    setCatalogItemId(null);
+    setAsked(false);
+  };
+
+  const openAdd = () => { resetForm(); setFormOpen(true); };
+
+  const openEdit = (part: PartRow) => {
+    setEditingId(part.id);
+    setEditingBilled(part.billingStatus === 'billed');
+    setDescription(part.description);
+    setQuantity(String(Number(part.quantity)));
+    setUnitPrice(String(Number(part.unitPrice)));
+    setCostBasis(part.costBasis != null ? String(Number(part.costBasis)) : '');
+    setBillable(part.isBillable);
+    setCatalogItemId(part.catalogItemId ?? null);
+    setAsked(false);
+    setFormOpen(true);
+  };
+
+  const locked = Boolean(editingId) && editingBilled;
+  const qty = Number(quantity);
+  const price = Number(unitPrice);
+  const cost = Number(costBasis);
+  const problems = {
+    description: description.trim() ? null : t('ticketPartsCard.missing.description'),
+    quantity: locked || (Number.isFinite(qty) && qty > 0) ? null : t('ticketPartsCard.missing.quantity'),
+    // Empty is missing, not zero: Number('') would add the part for nothing.
+    unitPrice: locked || (unitPrice.trim() !== '' && Number.isFinite(price) && price >= 0) ? null : t('ticketPartsCard.missing.unitPrice'),
+    cost: locked || (Number.isFinite(cost) && cost >= 0) ? null : t('ticketPartsCard.missing.cost'),
+  };
+
+  const submitForm = async () => {
+    if (sending.current) return;
+    setAsked(true);
+    if (Object.values(problems).some(Boolean)) return;
+
+    // A billed part: the API 409s when ANY locked field is present, so the
+    // body carries only what may still change.
+    const body: Record<string, unknown> = locked
+      ? { description: description.trim() }
+      : {
+          description: description.trim(),
+          quantity: qty,
+          unitPrice: price,
+          isBillable: billable,
+          catalogItemId,
+        };
+    const cb = costBasis.trim();
+    if (!locked) {
+      body.costBasis = cb !== '' ? Number(cb) : null;
+    }
+
+    sending.current = true;
+    setBusy(true);
+    const outcome = watchOutcome(messageText());
+    // The card is reused for the next ticket: its form is not this one's to clear.
+    const sameTicket = () => latestTicketId.current === ticketId;
+    try {
+      if (editingId) {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/tickets/parts/${editingId}`, {
+              method: 'PATCH',
+              body: JSON.stringify(body),
+            }),
+          errorFallback: t('ticketPartsCard.toast.updateFailed'),
+          successMessage: t('ticketPartsCard.toast.updated'),
+          parseSuccess: requireApiAnswer,
+          suppressErrorToast: outcome.suppressErrorToast,
+        });
+      } else {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/tickets/${ticketId}/parts`, {
+              method: 'POST',
+              body: JSON.stringify(body),
+            }),
+          errorFallback: t('ticketPartsCard.toast.addFailed'),
+          successMessage: t('ticketPartsCard.toast.added'),
+          parseSuccess: requireApiAnswer,
+          suppressErrorToast: outcome.suppressErrorToast,
+        });
+      }
+      if (sameTicket()) resetForm();
+      await refresh();
+      broadcastBillingChanged();
+    } catch (err) {
+      if (outcome.saidNotKnown()) {
+        await refresh();
+        broadcastBillingChanged();
+        return;
+      }
+      handleActionError(err, editingId ? t('ticketPartsCard.toast.updateFailedSentence') : t('ticketPartsCard.toast.addFailedSentence'));
+      // BQ-7: a 404 on an edit means the part was deleted out from under it
+      // (e.g. by another session) — leaving the form open just edits a ghost
+      // row. Exit edit mode and refetch so it disappears from the list.
+      if (editingId && err instanceof ActionError && err.status === 404) {
+        if (sameTicket()) resetForm();
+        await refresh();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    const part = pendingDelete;
+    if (!part || readOnly) return;
+    setDeletingId(part.id);
+    const outcome = watchOutcome(messageText());
+    try {
+      await runAction({
+        request: () =>
+          fetchWithAuth(`/tickets/parts/${part.id}`, { method: 'DELETE' }),
+        errorFallback: t('ticketPartsCard.toast.deleteFailed'),
+        successMessage: t('ticketPartsCard.toast.deleted'),
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
+      });
+      broadcastBillingChanged();
+    } catch (err) {
+      if (outcome.saidNotKnown()) broadcastBillingChanged();
+      else handleActionError(err, t('ticketPartsCard.toast.deleteFailedSentence'));
+    }
+    // By id: a question about a part of the next ticket stays open.
+    setDeletingId((cur) => (cur === part.id ? null : cur));
+    setPendingDelete((cur) => (cur?.id === part.id ? null : cur));
+    // Read again also after a refusal: the part may be invoiced or gone.
+    await refresh();
+  };
+
+  if (orgScope) return null;
+
+  return (
+    <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-parts-card">
+      {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketPartsCard.title')}</p>}
+
+      {!partsLoaded && !loadFailed && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-loading">{t('common:states.loading')}</p>
+      )}
+
+      {loadFailed && (
+        <div className="mt-1 flex items-center gap-2 text-xs" role="alert" data-testid="ticket-parts-error">
+          <span className="text-destructive">{partsLoaded ? t('ticketPartsCard.refreshFailed') : t('ticketPartsCard.loadFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="rounded-md border px-2 py-0.5 hover:bg-muted"
+            data-testid="ticket-parts-retry"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
+
+      {partsLoaded && parts.length === 0 && !loadFailed && !showForm && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-empty">{t('ticketPartsCard.empty')}</p>
+      )}
+
+      {parts.length > 0 && (
+        <ul className="mt-2 space-y-1" data-testid="ticket-parts-list">
+          {parts.map((part) => {
+            const qty = Number(part.quantity);
+            const price = Number(part.unitPrice);
+            const lineTotal = qty * price;
+            const margin =
+              part.costBasis != null
+                ? lineTotal - qty * Number(part.costBasis)
+                : null;
+            return (
+              <li
+                key={part.id}
+                className="text-xs"
+                data-testid={`ticket-part-${part.id}`}
+              >
+                <div className="flex items-start justify-between gap-1">
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {part.description}
+                  </span>
+                  <span className="shrink-0 font-medium">{formatMoney(lineTotal, part.currencyCode)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span>
+                    {qty} × {formatMoney(price, part.currencyCode)}
+                    {!part.isBillable && t('ticketPartsCard.nonBillableSuffix')}
+                  </span>
+                  {margin != null && (
+                    <span
+                      className="shrink-0"
+                      title={t('ticketPartsCard.marginTitle')}
+                    >
+                      {formatMoney(margin, part.currencyCode)}
+                    </span>
+                  )}
+                </div>
+                {readOnly ? null : (
+                  <div className="mt-0.5 flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(part)}
+                      className="rounded px-1 py-0.5 text-xs hover:bg-muted"
+                      data-testid={`ticket-part-edit-${part.id}`}
+                    >
+                      {t('common:actions.edit')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDelete(part)}
+                      className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
+                      data-testid={`ticket-part-delete-${part.id}`}
+                    >
+                      {t('common:actions.delete')}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {canWrite && <div className="mt-2">
+        <button
+          type="button"
+          onClick={openAdd}
+          disabled={readOnly}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          data-testid="ticket-parts-add-toggle"
+        >
+          {t('ticketPartsCard.addPart')}
+        </button>
+      </div>}
+
+      {showForm && (
+        <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
+          {/* Optional: pull a part from the catalog to prefill + link it (#1368). */}
+          {!(editingId != null && editingBilled) && (
+            catalogItemId ? (
+              <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-parts-form-linked">
+                <span className="min-w-0 truncate">
+                  <span className="text-muted-foreground">{t('ticketPartsCard.fromCatalogPrefix')} </span>
+                  <span className="font-medium">{linkedItem?.name ?? t('ticketPartsCard.linkedUnnamed')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCatalogItemId(null)}
+                  className="shrink-0 rounded px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  data-testid="ticket-parts-form-unlink"
+                >
+                  {t('ticketPartsCard.unlink')}
+                </button>
+              </div>
+            ) : catalogFailed ? (
+              <ReadFailed testId="ticket-parts-catalog-error" message={t('ticketPartsCard.catalogUnread')} onRetry={() => loadCatalog()} />
+            ) : catalog.length > 0 && (
+              <CatalogItemPicker
+                items={catalog}
+                currencyCode={currencyCode ?? ''}
+                onSelect={pickCatalogItem}
+                includeBundles={false}
+                placeholder={t('ticketPartsCard.catalogPlaceholder')}
+                testId="ticket-parts-catalog-picker"
+              />
+            )
+          )}
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={t('common:labels.description')}
+            aria-label={t('common:labels.description')}
+            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            aria-invalid={asked && problems.description ? true : undefined}
+            aria-describedby={asked && problems.description ? 'ticket-parts-form-description-problem' : undefined}
+            data-testid="ticket-parts-form-description"
+          />
+          {asked && problems.description && <p id="ticket-parts-form-description-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-description-problem">{problems.description}</p>}
+          <input
+            type="number"
+            min={0.01}
+            step={0.01}
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder={t('ticketPartsCard.quantity')}
+            aria-label={t('ticketPartsCard.quantity')}
+            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.quantity ? true : undefined}
+            aria-describedby={asked && problems.quantity ? 'ticket-parts-form-quantity-problem' : undefined}
+            data-testid="ticket-parts-form-quantity"
+          />
+          {asked && problems.quantity && <p id="ticket-parts-form-quantity-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-quantity-problem">{problems.quantity}</p>}
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={unitPrice}
+            onChange={(e) => setUnitPrice(e.target.value)}
+            placeholder={t('ticketPartsCard.unitPrice')}
+            aria-label={t('ticketPartsCard.unitPrice')}
+            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.unitPrice ? true : undefined}
+            aria-describedby={asked && problems.unitPrice ? 'ticket-parts-form-unit-price-problem' : undefined}
+            data-testid="ticket-parts-form-unit-price"
+          />
+          {asked && problems.unitPrice && <p id="ticket-parts-form-unit-price-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-unit-price-problem">{problems.unitPrice}</p>}
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={costBasis}
+            onChange={(e) => setCostBasis(e.target.value)}
+            placeholder={t('ticketPartsCard.costPlaceholder')}
+            aria-label={t('ticketPartsCard.cost')}
+            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.cost ? true : undefined}
+            aria-describedby={asked && problems.cost ? 'ticket-parts-form-cost-basis-problem' : undefined}
+            data-testid="ticket-parts-form-cost-basis"
+          />
+          {asked && problems.cost && <p id="ticket-parts-form-cost-basis-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-cost-basis-problem">{problems.cost}</p>}
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={billable}
+              onChange={(e) => setBillable(e.target.checked)}
+              disabled={editingId != null && editingBilled}
+            data-testid="ticket-parts-form-billable"
+            />
+            {t('ticketPartsCard.billable')}
+          </label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void submitForm()}
+              disabled={busy}
+              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+              data-testid="ticket-parts-form-submit"
+            >
+              {busy ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}
+            </button>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+              data-testid="ticket-parts-form-cancel"
+            >
+              {t('common:actions.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog
+        open={pendingDelete !== null && !readOnly}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+        title={t('ticketPartsCard.deleteConfirmTitle')}
+        message={pendingDelete
+          ? t('ticketPartsCard.deleteConfirmMessage', {
+              description: pendingDelete.description,
+              quantity: Number(pendingDelete.quantity),
+              price: formatMoney(Number(pendingDelete.unitPrice), pendingDelete.currencyCode),
+            })
+          : ''}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={pendingDelete !== null && deletingId === pendingDelete.id}
+        dialogTestId="ticket-part-delete-dialog"
+        confirmTestId="ticket-part-delete-confirm"
+      />
+    </div>
+  );
+}

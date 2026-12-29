@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "useDefineForClassFields": true,
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "@prompt-catalog/catalog/*": ["../../packages/shared/src/promptCatalog/catalog/*"],
+      "@prompt-catalog/negotiate": ["../../packages/shared/src/promptCatalog/negotiate.ts"],
+      "@prompt-catalog/sanitize": ["../../packages/shared/src/promptCatalog/sanitize.ts"],
+      "@breeze-brand-contrast": ["../../packages/shared/src/utils/brandContrast.ts"],
+      "@breeze-assist-subject": ["../../packages/shared/src/utils/assistRequestSubject.ts"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}

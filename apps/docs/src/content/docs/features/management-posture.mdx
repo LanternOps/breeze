@@ -1,0 +1,190 @@
+---
+title: Management Posture Detection
+description: Visibility into what tools are actively managing each endpoint — MDM, RMM, endpoint security, backup agents, identity providers, and more.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Management Posture Detection gives visibility into what tools are actively managing an endpoint — MDM, RMM, endpoint security, backup agents, identity providers, and more. The Breeze agent scans each device on a regular schedule and reports back a structured snapshot of every detected management tool along with its operational status.
+
+This feature is useful for auditing management overlap, identifying unmanaged devices, confirming security tooling is active, and conducting onboarding assessments.
+
+---
+
+## What is detected
+
+### Tool categories
+
+Breeze detects tools across 11 categories:
+
+| Category | Example tools |
+|---|---|
+| **MDM** | Microsoft Intune, JAMF Pro, Mosyle, Kandji |
+| **RMM** | ConnectWise Automate, NinjaOne, Datto RMM, ScreenConnect, OpenFrame |
+| **Endpoint Security** | CrowdStrike Falcon, SentinelOne, Sophos Endpoint, Bitdefender |
+| **Remote Access** | TeamViewer, AnyDesk, Splashtop, LogMeIn, BeyondTrust, GoTo Resolve, RustDesk, SimpleHelp, MeshCentral, TightVNC, RealVNC, UltraVNC, UltraViewer, Zoho Assist, DWService, Supremo, Ammyy Admin, Chrome Remote Desktop |
+| **Policy Engine** | SCCM/MECM, Group Policy, Chef, Puppet, Salt |
+| **Backup** | Veeam Agent, Acronis Cyber Protect, Datto BCDR |
+| **Identity/MFA** | Okta Verify, Duo Desktop, JumpCloud |
+| **Zero Trust/VPN** | Zscaler, Cloudflare WARP, Tailscale |
+| **SIEM** | Splunk Universal Forwarder, Elastic Agent, Wazuh |
+| **DNS Filtering** | Cisco Umbrella, DNSFilter, Netskope |
+| **Patch Management** | Automox, Windows Update |
+
+### Detection status
+
+Each detected tool is reported with one of three statuses:
+
+| Status | Meaning |
+|---|---|
+| `active` | The tool's service or process was found running at scan time |
+| `installed` | Supporting files or registry keys are present but the service or process is not currently running |
+| `unknown` | The tool was detected but its operational state could not be determined |
+
+<Aside>
+  A tool that is neither installed nor running produces no entry — it is simply absent from the results. In practice, only `active` and `installed` are currently emitted by the agent; `unknown` is reserved for future use.
+</Aside>
+
+### Identity and directory detection
+
+In addition to management tool detection, Breeze reports the device's directory join status. This data is collected in the same scan and displayed alongside tool results.
+
+| Field | Description |
+|---|---|
+| **Join type** | `hybrid_azure_ad`, `azure_ad`, `on_prem_ad`, `workplace`, or `none` |
+| **Azure AD joined** | Boolean — whether the device is Azure AD / Entra ID joined |
+| **Domain joined** | Boolean — whether the device is joined to an on-premises Active Directory domain |
+| **Workplace joined** | Boolean — whether the device has a workplace (BYOD) registration |
+| **Domain name** | The Active Directory or Entra ID domain the device is joined to |
+| **Azure tenant ID** | The Azure AD / Entra ID tenant identifier (where applicable) |
+| **MDM enrollment URL** | The MDM enrollment endpoint reported by the device |
+| **Source** | Detection method used (e.g., `dsregcmd`, `dsconfigad`, `unsupported`) |
+
+On Windows, directory join status is gathered using `dsregcmd`. On macOS, it is gathered using `dsconfigad` for Active Directory binding and `profiles status -type enrollment` for MDM enrollment state.
+
+On platforms with no join-detection implementation (Linux and other Unix variants), the agent reports a **Source** of `unsupported`. The identity card then shows **Join Detection Not Supported** and marks the three join flags as *Unknown* — it does **not** report the device as "Not Joined", because no check was performed. A Linux device that is in fact Entra ID or Intune enrolled will show this unknown state until Linux join detection is implemented.
+
+---
+
+## Platform support
+
+| Platform | Detection methods |
+|---|---|
+| **Windows** | Service queries (SCM), registry keys, file existence, `dsregcmd` (Azure AD / Entra ID and on-premises AD join status), GPO enumeration |
+| **macOS** | Process checks, launch daemon plist file detection, `profiles status -type enrollment` (MDM enrollment state), `dsconfigad` (Active Directory binding) |
+| **Linux** | Process and file existence checks are supported, but no tool signatures currently target Linux. Linux detection coverage is planned for a future release. |
+
+Detection on Windows and macOS is signature-based: the agent evaluates each known tool's service name, process name, installation paths, and registry keys in order.
+
+---
+
+## Viewing posture in the UI
+
+<Steps>
+
+1. Navigate to a device's detail page.
+
+2. Click the **Management** tab.
+
+3. Detected tools are grouped by category. Each tool shows its name, optional version, and a status badge (`active` or `installed`).
+
+4. Identity and directory information appears in a separate **Identity & Directory Status** card at the top of the tab.
+
+5. The collection timestamp and scan duration are shown in the footer.
+
+</Steps>
+
+If posture data has not yet been collected for a device, the Management tab displays a placeholder message. Data is collected automatically during the agent's heartbeat cycle — no manual trigger is required.
+
+---
+
+## Fleet Posture report
+
+Beyond the per-device tab, the **Fleet Posture** page (**Reports → Fleet Posture**, or `/devices/posture`) aggregates posture across the whole fleet — the primary surface for RMM migrations and decommissions:
+
+- **Counts by detected product and status** for a chosen category (RMM by default), with the device list behind each count one click away. Tick devices there, or select all matching, to run a script or deploy software on them.
+- **Coverage denominators next to every count**: total devices, never scanned, stale scans, and scanned-with-nothing-detected. A device that has never reported posture is shown as **unknown** — never as clean. "0 devices still run the old RMM" only means "safe to uninstall" when the scans backing it are fresh.
+- **Per-organization migration progress**: enrolled in Breeze, running both agents (the healthy mid-migration state), Breeze-only (verified clean), and unknown.
+- **Orphaned remote-access agents flagged as a security finding.** ScreenConnect survives a ConnectWise Automate uninstall; Splashtop survives Atera and Syncro uninstalls. These are called out separately as a standing exposure, not migration housekeeping.
+- **CSV export**, so the report can go to the customer as evidence of a completed migration.
+
+The fleet report is served by two aggregate endpoints (see the API reference below) — one request for the whole fleet instead of one call per device.
+
+---
+
+## New remote access tool alerts
+
+When a scan finds a remote access tool or an RMM agent that the device's previous scan did not have, Breeze raises an alert on the device: **New remote access tool on DESK-01: UltraViewer**. Remote access tools are common in tech-support scams, so an unexpected one is worth checking.
+
+- **The first scan is the baseline.** A device's first scan after enrollment raises nothing, so the tools you already run on a newly enrolled device stay quiet. Only a tool that appears later alerts.
+- **Agent upgrades can alert on tools that were already there.** When an agent release adds a tool to the list Breeze recognizes, a device that already has that tool reports it for the first time on its next scan and raises one alert for it.
+- **Severity:** Medium for a remote access tool, Info for an RMM agent.
+- **One alert per tool per device.** While the alert is open, the same tool raises nothing new on that device. The alert does not close on its own when the tool is removed; resolve it when you have checked. After that, a tool that goes away and comes back alerts again, unless it comes back within 15 minutes of the last alert.
+- **One rule per tool per organization**, listed under **Alerts → Monitors → Built-in alerts**. The rule is created the first time that tool alerts in the organization, so you cannot switch a tool off before its first alert there. Every organization starts with each rule on. If your team uses a tool on purpose, switch its rule off for that organization (for example **New remote access tool: Splashtop**). Other tools still alert.
+- **Maintenance windows that suppress alerts drop these alerts, not delay them.** A tool that appears during such a window does not alert after the window ends.
+- The alerts go through the normal alert pipeline, so they appear in the alerts list and on the device page, and reach notifications, webhooks and PSA the same way other alerts do.
+
+Only remote access and RMM tools the agent recognizes raise this alert. The Remote Access row above lists all of them; the RMM row shows examples.
+
+---
+
+## Data freshness
+
+- Posture is collected every **15 minutes** as part of the agent heartbeat cycle.
+- The exact collection timestamp and scan duration (in milliseconds) are shown in the UI.
+- If a device goes offline, the Management tab continues to show the last known posture. The timestamp makes the age of the data visible.
+
+---
+
+## API reference
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/devices/:id/management-posture` | Get the management posture snapshot for a device |
+| GET | `/api/v1/devices/management-posture/summary` | Fleet-wide counts by product/status plus coverage denominators. Query: `orgId?`, `category?` (default `rmm`), `stalenessDays?` (default 7) |
+| GET | `/api/v1/devices/management-posture/devices` | Devices carrying a given product — the drill-down behind a summary count. Query: `product`, `category?`, `status?`, `orgId?`, `page?`, `limit?` |
+| PUT | `/api/v1/agents/:id/management/posture` | (Agent only) Submit a posture scan result |
+
+The summary response reports, per organization: `totalDevices`, `neverScanned`, `stale`, `scannedNoneDetected`, `detectedDevices`, `freshDetectedDevices`, and a `products` array of `{ product, status, deviceCount, freshDeviceCount }`. Devices that have never reported posture are counted in `neverScanned` — they are **unknown**, not clean.
+
+### Response fields — `GET /api/v1/devices/:id/management-posture`
+
+| Field | Type | Description |
+|---|---|---|
+| `deviceId` | string | Device UUID |
+| `hostname` | string | Device hostname |
+| `collected` | boolean | Whether posture data has been collected at least once |
+| `posture` | object \| null | Posture snapshot, or `null` if not yet collected |
+| `posture.collectedAt` | string (ISO 8601) | Timestamp when the scan ran |
+| `posture.scanDurationMs` | number | How long the scan took, in milliseconds |
+| `posture.categories` | object | Map of category key to array of detections |
+| `posture.identity` | object | Directory and identity join status |
+| `posture.errors` | string[] | Any non-fatal errors encountered during the scan |
+
+<Aside type="note">
+  The agent-facing `PUT` endpoint requires Bearer token authentication using the device's enrollment token. It is called automatically during each heartbeat cycle and is not intended for direct use.
+</Aside>
+
+---
+
+## Troubleshooting
+
+**Some tools not detected**
+
+Detection is signature-based. A tool may not appear if it was installed in a non-standard location or if its executable or service name differs from the expected value. Verify that the agent version is current, as new tool signatures are added in each release.
+
+**Most or all tools absent from results**
+
+The agent may lack the permissions needed to query services or registry keys. On Windows, the agent service account requires read access to the Service Control Manager (SCM). If the agent is running under a restricted account, elevate its privileges or run it as Local System.
+
+**macOS MDM not detected**
+
+MDM enrollment detection uses `profiles status -type enrollment`. This command may require elevated permissions on some macOS versions. If the Breeze agent is not running with administrator privileges, the enrollment state may not be readable and the MDM category may be absent or incomplete.
+
+**Posture not updating**
+
+Check that the device is online and that the agent service is running. Posture updates every 15 minutes; missed heartbeats delay the update by one cycle. If the device has been offline for an extended period, the Management tab timestamp will reflect the age of the last known state.
+
+**Linux shows no results**
+
+No tool signatures currently target Linux. While the agent supports process and file checks on Linux, no detection signatures have been defined for the platform yet. Linux detection coverage is planned for a future release.

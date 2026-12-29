@@ -1,0 +1,17 @@
+{
+  "quote": {
+    "title": "COTAÇÃO",
+    "from": "DE",
+    "billTo": "PARA",
+    "issued": "Emitida: {{date}}",
+    "validUntil": "Válida até: {{date}}",
+    "description": "DESCRIÇÃO",
+    "qty": "QTD",
+    "amount": "VALOR",
+    "subtotal": "Subtotal",
+    "taxLabel": "Imposto",
+    "taxWithRate": "Imposto ({{rate}}%)",
+    "total": "Total",
+    "viewOnline": "Ver on-line:"
+  }
+}

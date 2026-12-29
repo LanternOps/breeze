@@ -1,0 +1,69 @@
+# cargo-audit configuration for breeze-viewer
+#
+# These advisories are known and unfixable from this crate's perspective —
+# they are transitive dependencies pulled in by Tauri 2.x's Linux GTK3 stack
+# (gtk-rs/atk/gdk/etc.) and HTML parsing chain (kuchikiki/markup5ever).
+# Tauri has not migrated to GTK4 / newer html5ever yet.
+#
+# Re-evaluate this list whenever Tauri is upgraded.
+
+[advisories]
+ignore = [
+  # GTK3 bindings — no longer maintained (Tauri-Linux only, no v2 alternative yet)
+  "RUSTSEC-2024-0411", # gdkwayland-sys
+  "RUSTSEC-2024-0412", # gdk
+  "RUSTSEC-2024-0413", # atk
+  "RUSTSEC-2024-0414", # gdkx11-sys
+  "RUSTSEC-2024-0415", # gtk
+  "RUSTSEC-2024-0416", # atk-sys
+  "RUSTSEC-2024-0417", # gdkx11
+  "RUSTSEC-2024-0418", # gdk-sys
+  "RUSTSEC-2024-0419", # gtk3-macros
+  "RUSTSEC-2024-0420", # gtk-sys
+  "RUSTSEC-2024-0429", # glib VariantStrIter unsoundness — Tauri-Linux only
+  # Other unmaintained transitive deps from Tauri / html5ever
+  "RUSTSEC-2024-0370", # proc-macro-error (Tauri build chain)
+  "RUSTSEC-2025-0057", # fxhash (selectors → kuchikiki → wry)
+  "RUSTSEC-2025-0075", # unic-char-range (idna chain)
+  "RUSTSEC-2025-0080", # unic-common
+  "RUSTSEC-2025-0081", # unic-char-property
+  "RUSTSEC-2025-0098", # unic-ucd-version
+  "RUSTSEC-2025-0100", # unic-ucd-ident
+  # rand 0.7.3 / 0.8.5 unsoundness — only triggered with custom logger using
+  # rand::rng(); transitive via phf_generator → markup5ever → html5ever.
+  "RUSTSEC-2026-0097",
+  # quick-xml DoS pair — quadratic-time duplicate-attribute check (0194) and
+  # unbounded namespace-declaration allocation in NsReader (0195). Both fixed
+  # in quick-xml >= 0.41.0, but our only consumers are `plist` (Apple
+  # property-list parsing of our OWN bundle metadata) and `wayland-scanner`
+  # (build-time codegen from system Wayland protocol XML) — both trusted-input
+  # paths, neither parses attacker-controlled XML at runtime. The fix is gated
+  # behind plist/wayland-scanner releases pinned by the Tauri/Linux stack, so
+  # it is unfixable from this crate's perspective.
+  "RUSTSEC-2026-0194",
+  "RUSTSEC-2026-0195",
+  # zbus stack unmaintained (2026-10-17): zvariant (0370), zbus_names (0371),
+  # zvariant_derive (0372). Informational "unmaintained" notices, not
+  # vulnerabilities; reached only via tauri-plugin-single-instance (zbus 5.x,
+  # Linux D-Bus single-instance), which this crate depends on directly. Not
+  # fixable from here. Re-evaluate when tauri-plugin-single-instance moves to a
+  # maintained zbus line; remove these three ids then (tracked in #9113).
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
+  # TIME-LIMITED — EXPIRES 2027-03-06. RUSTSEC-2026-0724: a message with an
+  # unknown header field can cut a program off from D-Bus (availability only,
+  # needs a peer on the same bus, Linux and the BSDs only). Fixed in zbus >= 6.9.0;
+  # the 5.x line has no fixed version. The 5.x copy here comes from
+  # `tauri-plugin-single-instance`.
+  # cargo-audit ignores by advisory, not by version, so this entry also hides a
+  # zbus 6.x below 6.9.0: keep 6.x at 6.9.0 or later. Remove it together with the
+  # three zbus entries above; review/remove by the expiry date. Tracked in #15394.
+  "RUSTSEC-2026-0724", # zbus
+  # TIME-LIMITED — EXPIRES 2027-02-16. RUSTSEC-2026-0543: chrono is unmaintained.
+  # Informational notice, not a vulnerability. Reached only transitively
+  # (tauri-utils → serde_with → chrono); not fixable from this crate. Remove
+  # this entry when chrono is replaced or upgraded upstream; review/remove by
+  # the expiry date. Tracked in #12126.
+  "RUSTSEC-2026-0543", # chrono
+]

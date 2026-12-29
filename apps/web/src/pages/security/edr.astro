@@ -1,0 +1,13 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import EdrPage from '../../components/security/EdrPage';
+import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
+---
+
+<DashboardLayout titleKey="titles.securityEdr">
+  <Breadcrumbs client:load items={[{ label: tServer(locale, 'titles.security'), href: '/security' }, { label: tServer(locale, 'titles.securityEdr') }]} />
+  <EdrPage client:load />
+</DashboardLayout>

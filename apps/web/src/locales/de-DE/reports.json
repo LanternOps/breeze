@@ -1,0 +1,1481 @@
+{
+  "analytics": {
+    "analyticsPage": {
+      "actions": {
+        "refresh": "Aktualisieren",
+        "retry": "Versuchen Sie es noch einmal"
+      },
+      "alertSeverity": {
+        "acknowledged": "Anerkannt",
+        "critical": "Kritisch",
+        "high": "Hoch",
+        "low": "Niedrig",
+        "medium": "Mittel"
+      },
+      "customRangeIncomplete": "Wählen Sie ein Start- und ein Enddatum (Start zuerst, höchstens 366 Tage auseinander), um einen benutzerdefinierten Zeitraum anzuwenden.",
+      "dashboardOptions": {
+        "capacity": "Kapazitätsplanung",
+        "operations": "Betriebsübersicht",
+        "sla": "SLA Compliance"
+      },
+      "dateRanges": {
+        "customRange": "Benutzerdefinierter Zeitraum",
+        "last24Hours": "Letzte 24 Stunden",
+        "last30Days": "Letzte 30 Tage",
+        "last7Days": "Letzte 7 Tage"
+      },
+      "errors": {
+        "failedToLoadAnalytics": "Analysedaten konnten nicht geladen werden",
+        "unableToLoad": "Laden nicht möglich: {{sources}}"
+      },
+      "lastUpdated": "Aktualisiert {{time}}",
+      "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
+      "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
+      "title": "Analytik",
+      "trend": {
+        "operationalHealth": "Betriebszustand",
+        "weekOf": "Woche vom {{date}}"
+      },
+      "widgets": {
+        "alertTable": {
+          "asOfNow": "Derzeit offene Alarme. Der Zeitraum ändert diese Zahlen nicht.",
+          "count": "Anzahl",
+          "severity": "Schweregrad",
+          "title": "Warnungsstatistiken"
+        },
+        "complianceGauge": {
+          "policiesEvaluated": "{{count}} Policen ausgewertet",
+          "title": "Einhaltung von Richtlinien"
+        },
+        "osBreakdown": {
+          "subtitle": "Anteil der verwalteten Geräte",
+          "title": "Betriebssystemverteilung"
+        },
+        "performance": {
+          "cpu": "CPU",
+          "memory": "Arbeitsspeicher",
+          "subtitle": "CPU- und Arbeitsspeicherauslastung",
+          "title": "Leistungstrend"
+        },
+        "remoteSessions": {
+          "label": "Sitzungen im Zeitraum",
+          "title": "Remote-Sitzungen"
+        },
+        "uptime": {
+          "label": "Jetzt online",
+          "title": "Betriebszeit"
+        }
+      },
+      "dateRangeSelectLabel": "Zeitraum",
+      "valueNotLoaded": "Dieser Wert konnte nicht geladen werden",
+      "nothingToMeasure": "Kein registriertes Gerät zum Messen"
+    },
+    "chartWidget": {
+      "noData": "Keine Daten verfügbar",
+      "readFailed": "Diese Daten konnten nicht geladen werden"
+    },
+    "dashboardGrid": {
+      "drag": "Ziehen",
+      "errors": {
+        "failedToLoadDashboard": "Das Dashboard konnte nicht geladen werden"
+      },
+      "retry": "Versuchen Sie es noch einmal"
+    },
+    "executiveSummary": {
+      "alertSummary": "Warnungszusammenfassung",
+      "critical": "Kritisch",
+      "criticalAndWarningAlerts": "Kritische und Warnmeldungen",
+      "deviceOverview": "Geräteübersicht",
+      "fleetAvailabilitySummary": "Zusammenfassung der Flottenverfügbarkeit",
+      "last12Weeks": "Letzte 12 Wochen",
+      "offline": "Offline",
+      "online": "Online",
+      "operationalHealth": "Betriebszustand",
+      "totalDevices": "Gesamtzahl der Geräte",
+      "uptime": "Betriebszeit",
+      "weeklyTrend": "Wöchentlicher Trend"
+    },
+    "gaugeWidget": {
+      "criticalBelow": "Kritisch unter {{value}}",
+      "criticalValue": "Kritisch {{value}}",
+      "loadFailed": "Der Compliance-Wert konnte nicht geladen werden",
+      "noData": "Keine Compliance-Prüfungen zur Auswertung",
+      "warnBelow": "Warnung unter {{value}}",
+      "warnValue": "Warnung {{value}}"
+    },
+    "queryBuilder": {
+      "aggregations": {
+        "average": "Durchschnittlich",
+        "maximum": "Maximal",
+        "minimum": "Mindestens",
+        "p95": "P95",
+        "sum": "Summe"
+      },
+      "coverageNote": "Abfragen umfassen nur die ersten {{count}} Online-Geräte. Offline-Geräte und der Rest einer größeren Flotte sind nicht enthalten.",
+      "coverageNone": "Derzeit ist kein Gerät online, es gibt also nichts abzufragen. Offline-Geräte sind nicht enthalten.",
+      "coverageOnline_one": "Die Abfrage umfasst das {{count}} Gerät, das jetzt online ist. Offline-Geräte sind nicht enthalten.",
+      "coverageOnline_other": "Die Abfrage umfasst die {{count}} Geräte, die jetzt online sind. Offline-Geräte sind nicht enthalten.",
+      "customRangeIncomplete": "Wählen Sie ein Start- und ein Enddatum (Start zuerst), um die Abfrage auszuführen.",
+      "description": "Wählen Sie eine Metrik und Aggregation für die Abfrage Ihrer Online-Geräte",
+      "errors": {
+        "failedToExecuteQuery": "Die Abfrage konnte nicht ausgeführt werden",
+        "noDevicesSelected": "Keine Geräte für die Abfrage ausgewählt"
+      },
+      "labels": {
+        "aggregation": "Aggregation",
+        "endDate": "Enddatum",
+        "metricName": "Metrikname",
+        "metricType": "Metriktyp",
+        "startDate": "Startdatum",
+        "timeRange": "Zeitbereich"
+      },
+      "metricNames": {
+        "cpuUtilization": "CPU Auslastung",
+        "diskUsage": "Festplattennutzung",
+        "memoryUtilization": "Arbeitsspeicherauslastung",
+        "networkThroughput": "Netzwerkdurchsatz, nur eingehend"
+      },
+      "metricTypes": {
+        "performance": "Leistung"
+      },
+      "runQuery": "Abfrage ausführen",
+      "running": "Wird ausgeführt...",
+      "timeRanges": {
+        "customRange": "Benutzerdefinierter Zeitraum",
+        "last1Hour": "Letzte 1 Stunde",
+        "last24Hours": "Letzte 24 Stunden",
+        "last30Days": "Letzte 30 Tage",
+        "last7Days": "Letzte 7 Tage"
+      },
+      "title": "Abfrage-Generator"
+    },
+    "slaAgreements": {
+      "label": "Vereinbarung",
+      "loadFailed": "Der Wert dieser Vereinbarung konnte nicht geladen werden",
+      "shown": "1 von {{total}} Vereinbarungen wird angezeigt",
+      "shownCut": "1 von {{total}} Vereinbarungen wird angezeigt. Die Liste enthält die {{shown}} zuletzt geänderten."
+    },
+    "slaComplianceCard": {
+      "defaultPeriodLabel": "Letzte 30 Tage",
+      "downtime": "Ausfallzeit {{value}}",
+      "exclusions": {
+        "maintenanceApplied": "Wartungsfenster aus Konfigurationsrichtlinien ausgeschlossen",
+        "maintenanceSkipped": "Wartungsfenster nicht ausgeschlossen: zu viele Geräte zum Prüfen",
+        "maintenanceUnavailable": "Wartungsfenster nicht ausgeschlossen: Status nicht verfügbar",
+        "none": "Keine Ausschlüsse",
+        "title": "Ausschlüsse",
+        "weekends": "Wochenenden ausgeschlossen"
+      },
+      "incidents": "{{count}} Vorfälle",
+      "noDevices": "Noch keine Geräte gemessen",
+      "status": {
+        "atRisk": "In Gefahr",
+        "breach": "Verstoß",
+        "compliant": "Konform"
+      },
+      "targetUptime": "Ziel ist eine Betriebszeit von {{target}} %",
+      "title": "SLA Compliance"
+    },
+    "slaEmptyState": {
+      "create": "SLA-Definition erstellen",
+      "created": "SLA-Definition erstellt",
+      "description": "Eine SLA-Definition legt das Verfügbarkeitsziel fest, an dem diese Registerkarte Ihre Geräte misst. Erstellen Sie eine, um die Einhaltung zu verfolgen.",
+      "errors": {
+        "create": "SLA-Definition konnte nicht erstellt werden"
+      },
+      "form": {
+        "cancel": "Abbrechen",
+        "excludeMaintenance": "Geräte im Wartungsfenster einer Konfigurationsrichtlinie ausschließen",
+        "excludeWeekends": "Wochenenden ausschließen",
+        "measurementWindow": "Messzeitraum",
+        "name": "Bezeichnung",
+        "organization": "Organisation",
+        "scopeNote": "Misst alle Geräte der Organisation.",
+        "selectOrganization": "Organisation auswählen",
+        "submit": "Erstellen",
+        "uptimeTarget": "Verfügbarkeitsziel (%)",
+        "uptimeTargetInvalid": "Geben Sie einen Wert von 0 bis 100 ein.",
+        "windows": {
+          "daily": "Täglich",
+          "monthly": "Monatlich",
+          "weekly": "Wöchentlich"
+        }
+      },
+      "noPermission": "Bitten Sie einen Administrator mit Berechtigung zur Organisationsverwaltung, eine SLA-Definition zu erstellen.",
+      "title": "Noch keine SLA-Definition"
+    },
+    "storageRunway": {
+      "title": "Speicherreichweite",
+      "description": "Volumes, die sich voraussichtlich füllen, die frühesten zuerst",
+      "windowLabel": "Voll innerhalb von",
+      "windowDays_one": "{{count}} Tag",
+      "windowDays_other": "{{count}} Tagen",
+      "windowAll": "Alle wachsenden",
+      "columns": {
+        "device": "Gerät",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Belegt",
+        "pace": "Tempo",
+        "projected": "Voraussichtlich voll"
+      },
+      "pacePerMonth": "{{pace}}/Monat",
+      "dueNow": "{{date}} (jetzt fällig)",
+      "inDays_one": "{{date}} (in {{count}} Tag)",
+      "inDays_other": "{{date}} (in {{count}} Tagen)",
+      "asOf": "Stand {{date}}",
+      "estimated": "Geschätzt",
+      "estimatedTitle": "Diese Prognose beruht teilweise auf geschätztem Verlauf: Nutzung aus der Zeit vor Beginn der Datenträgeraufzeichnung",
+      "empty": "In diesem Zeitraum füllt sich voraussichtlich kein Volume",
+      "gathering_one": "{{count}} Volume sammelt noch Verlaufsdaten",
+      "gathering_other": "{{count}} Volumes sammeln noch Verlaufsdaten",
+      "range": "{{from}}–{{to}} von {{total}}",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "loadError": "Die Speicherreichweite konnte nicht geladen werden."
+    },
+    "tableWidget": {
+      "filterPlaceholder": "Filtern",
+      "noMatchingRecords": "Keine passenden Datensätze"
+    },
+    "widgetRenderer": {
+      "unsupportedWidget": "Nicht unterstütztes Widget"
+    }
+  },
+  "reports": {
+    "dashboardWidgets": {
+      "accessDenied": "Sie sind nicht berechtigt, diese Dashboard-Daten anzuzeigen.",
+      "activeAlerts": "Aktive Warnungen",
+      "averages": "Durchschnittswerte",
+      "complianceScore": "Compliance-Score",
+      "cpu": "CPU",
+      "criticalCount": "{{count}} kritisch",
+      "disk": "Festplatte",
+      "errors": {
+        "loadDashboardData": "Das Laden der Dashboard-Daten ist fehlgeschlagen"
+      },
+      "issueCount": "{{count}} Problem",
+      "issueCount_one": "{{count}} Problem",
+      "issueCount_other": "{{count}} Probleme",
+      "lastUpdated": "Letzte Aktualisierung: {{time}}",
+      "memory": "Arbeitsspeicher",
+      "onlinePercent": "{{percent}} online",
+      "refresh": "Aktualisieren",
+      "retry": "Versuchen Sie es noch einmal",
+      "topCpuUsage": "Höchste CPU-Auslastung",
+      "topDiskUsage": "Höchste Festplattenauslastung",
+      "topMemoryUsage": "Höchste Arbeitsspeicherauslastung",
+      "totalDevices": "Gesamtzahl der Geräte"
+    },
+    "postureOptions": {
+      "requireBackupCoverage": "Backup-Abdeckung voraussetzen",
+      "requireBackupCoverageHelp": "Wenn Backups optional sind, bleiben sie als neutrale Nachweise sichtbar und erzeugen keine Empfehlung.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "lifecycleOptions": {
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen",
+      "includeManualAssets": "Manuell erfasste Assets einbeziehen",
+      "includeManualAssetsHelp": "Manuelle Assets mit Kauf- oder Garantiedatum erscheinen neben den Agent-Geräten.",
+      "includeOtherEquipment": "Sonstige Geräte auflisten",
+      "includeOtherEquipmentHelp": "Drucker, Netzwerk- und IoT-Hardware werden ohne Austauschzeitplan aufgeführt.",
+      "replaceAgeYears": "Austausch planen nach (Jahren)",
+      "replaceAgeYearsHelp": "Ein Gerät ist so viele Jahre nach dem Kauf zum Austausch fällig, oder wenn die aktive Garantie später endet.",
+      "serverReplaceAgeYears": "Server-Austausch planen nach (Jahren)",
+      "serverReplaceAgeYearsHelp": "Server folgen ihrem eigenen Zeitplan und werden in einem eigenen Abschnitt des Berichts aufgeführt."
+    },
+    "backupStatusOptions": {
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen",
+      "includeDevicesWithoutBackup": "Geräte ohne Sicherung einbeziehen",
+      "includeDevicesWithoutBackupHelp": "Ausgeschaltet listet der Bericht nur Geräte mit vorhandenem Sicherungsnachweis auf, wie die eigene Übersichts-E-Mail des Anbieters.",
+      "sources": "Sicherungsquellen",
+      "sourcesHelp": "Wählen Sie, welche Sicherungsquellen im Bericht enthalten sein sollen.",
+      "sourceBreeze": "Breeze-Sicherung",
+      "sourceProvider": "Verbundene Backup-Anbieter"
+    },
+    "vulnerabilityManagementOptions": {
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen",
+      "includeAccepted": "Akzeptierte Risiken und Ausnahmen einbeziehen",
+      "includeAcceptedHelp": "Listet akzeptierte und entschärfte Befunde und markiert jene, deren Akzeptanz im nächsten Zeitraum ausläuft.",
+      "severity": {
+        "critical": "Kritisch",
+        "high": "Hoch",
+        "low": "Niedrig",
+        "medium": "Mittel"
+      },
+      "severityFloor": "Mindestschweregrad in der Liste",
+      "severityFloorHelp": "Befunde unterhalb dieses Schweregrads erscheinen nicht in den Tabellen. Aktiv ausgenutzte (KEV) und Befunde mit hohem EPSS-Wert werden dadurch nie ausgeblendet – sie werden immer gezählt und aufgeführt.",
+      "topN": "Länge der Behebungsliste",
+      "topNHelp": "Wie viele patchbare Befunde die Tabelle „Zuerst beheben“ enthält. Der Bericht nennt die Zahl der nicht aufgeführten Befunde, statt still abzuschneiden."
+    },
+    "reportBuilderPage": {
+      "configurationTitle": "Berichtskonfiguration",
+      "description": "Erstellen Sie einen einmaligen Bericht, ohne ihn zu speichern.",
+      "errors": {
+        "exportFailed": "Der Export ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+        "generatePreview": "Vorschau konnte nicht erstellt werden",
+        "generateReportPreview": "Die Berichtsvorschau konnte nicht erstellt werden"
+      },
+      "title": "Ad-hoc-Berichtsgenerator"
+    },
+    "reportEditPage": {
+      "backToReports": "Zurück zu Berichten",
+      "backupPreview": {
+        "description": "Erstellt den aktuellen Backup-Snapshot mit den oben gewählten Optionen. Er läuft nur auf Ihre Anforderung.",
+        "error": "Die Vorschau konnte nicht erstellt werden.",
+        "run": "Vorschau erstellen",
+        "title": "Vorschau"
+      },
+      "lifecyclePreview": {
+        "title": "Vorschau",
+        "description": "Erstellt den aktuellen Lebenszyklus-Bericht samt Speicherabschnitt mit den obigen Optionen. Er läuft nur auf Anfrage.",
+        "run": "Vorschau erstellen",
+        "error": "Die Vorschau konnte nicht erstellt werden.",
+        "empty": "Keine Computer oder sonstige Geräte passen zu diesem Bericht."
+      },
+      "description": "Aktualisieren Sie die Konfiguration für „{{name}}“.",
+      "errors": {
+        "fetchReport": "Der Bericht konnte nicht abgerufen werden",
+        "generic": "Es ist ein Fehler aufgetreten"
+      },
+      "loading": "Bericht wird geladen...",
+      "notFound": "Bericht nicht gefunden",
+      "reportsBreadcrumb": "Berichte",
+      "title": "Bericht bearbeiten"
+    },
+    "reportPreview": {
+      "charts": {
+        "alertsBySeverity": "Warnungen nach Schweregrad",
+        "avgCpu": "Durchschnittliche CPU-Auslastung",
+        "avgDisk": "Durchschnittliche Festplattenauslastung",
+        "avgMemory": "Durchschnittliche Arbeitsspeicherauslastung",
+        "complianceIssues": "Compliance-Probleme",
+        "complianceScore": "Compliance-Score",
+        "offline": "Offline",
+        "online": "Online",
+        "topAlertingRules": "Top-Benachrichtigungsregeln",
+        "topCpuConsumers": "Prozesse mit höchster CPU-Auslastung",
+        "totalDevices": "Gesamtzahl der Geräte"
+      },
+      "emptyDescription": "Konfigurieren Sie Ihre Berichtseinstellungen und klicken Sie auf Vorschau, um die Daten anzuzeigen.",
+      "emptyTitle": "Keine Vorschau verfügbar",
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "generated": "Erzeugt {{date}}",
+      "generatedWithRecords": "Generierte {{date}} – {{count}} Datensätze",
+      "generating": "Berichtsvorschau wird erstellt...",
+      "noDataMatches": "Keine Daten entsprechen den aktuellen Filtern.",
+      "pagination": {
+        "page": "Seite {{current}} von {{total}}",
+        "showing": "Zeigt {{start}} bis {{end}} von {{total}} Datensätzen"
+      },
+      "refresh": "Aktualisieren",
+      "lifecycle": {
+        "dueSoon": "Bald fällig",
+        "onTrack": "Im Plan",
+        "otherEquipment": "Sonstige Geräte",
+        "recommendations": "Unsere Empfehlung",
+        "replaceNow": "Jetzt austauschen",
+        "storage": {
+          "asOf": "Prognosen mit Stand {{date}}.",
+          "drive": "Laufwerk {{drive}}",
+          "estimated": "Geschätzt",
+          "estimatedNote": "Geschätzt: beruht teilweise auf Messungen des Systemlaufwerks aus der Zeit vor Beginn des täglichen Datenträgerverlaufs.",
+          "full": "Voll {{when}}",
+          "gathering": "Sammelt noch Verlaufsdaten",
+          "growth": "Wachstum {{pace}}",
+          "inUse": "{{used}} von {{total}} belegt",
+          "more_one": "und {{count}} weiteres.",
+          "more_other": "und {{count}} weitere.",
+          "notAvailable": "Speicherprognosen sind noch nicht verfügbar. Jedes Laufwerk benötigt etwa drei Wochen täglichen Verlauf.",
+          "nothingProjected": "Kein Laufwerk wird voraussichtlich innerhalb von 180 Tagen voll.",
+          "title": "Speicher",
+          "within180": "Voraussichtlich voll in 91 bis 180 Tagen",
+          "within90": "Voraussichtlich voll innerhalb von 90 Tagen"
+        },
+        "unknownAge": "Alter unbekannt"
+      },
+      "backupStatus": {
+        "healthy": "Gesund",
+        "warning": "Warnung",
+        "critical": "Kritisch",
+        "unknown": "Unbekannt",
+        "truncated": "Die Geräteliste hat ihr Zeilenlimit erreicht und ist unvollständig."
+      },
+      "vulnerabilityManagement": {
+        "critical": "Offen kritisch",
+        "expiringExceptions": "Ausnahmen mit Ablauf im nächsten Zeitraum",
+        "high": "Offen hoch",
+        "highEpss": "Ausnutzung wahrscheinlich",
+        "knownExploited": "Aktiv ausgenutzt (KEV)",
+        "notMeasured": "k. A."
+      },
+      "reportTypes": {
+        "ai_fleet_design": "Flottendesign",
+        "ai_org_narrative": "Wöchentlicher KI-Betriebsbericht",
+        "alert_summary": "Warnungszusammenfassung",
+        "compliance": "Compliance-Bericht",
+        "device_inventory": "Geräteinventar",
+        "executive_summary": "Zusammenfassung",
+        "hardware_lifecycle": "Hardware-Lebenszyklus",
+        "vulnerability_management": "Schwachstellenmanagement",
+        "identity_access_review": "Überprüfung von Identität und Zugriff",
+        "performance": "Leistungsbericht",
+        "security_compliance_posture": "Sicherheits- und Compliance-Status",
+        "software_inventory": "Software-Inventar",
+        "threat_detection_review": "Überprüfung der Bedrohungserkennung",
+        "endpoint_management_review": "Endpunktverwaltungs-Bericht",
+        "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
+        "technician_time_billability": "Techniker-Zeit & Abrechenbarkeit",
+        "ar_aging": "Offene Forderungen (Fälligkeitsanalyse)",
+        "ai_usage_by_client": "KI-Nutzung nach Kunde",
+        "mrr_renewals": "MRR und Verlängerungen",
+        "quote_win_rate": "Angebots-Gewinnquote",
+        "client_profitability": "Kundenrentabilität",
+        "ticket_sla_performance": "SLA-Leistung",
+        "backup_status": "Sicherungsstatus"
+      },
+      "threatDetection": {
+        "breezeDevices": "Von Breeze verwaltete Geräte",
+        "carriedIn": "Übernommen, noch offen",
+        "coverage": "Grenzen dieses Berichts",
+        "devicesWithAgent": "Verwaltete Geräte mit Erkennungsagent",
+        "devicesWithoutAgent": "Verwaltete Geräte ohne Erkennungsagent",
+        "notMeasured": "k. A.",
+        "opened": "Erkennungen gemeldet",
+        "resolved": "Erkennungen behoben"
+      },
+      "tryAgain": "Versuchen Sie es erneut",
+      "values": {
+        "no": "Nein",
+        "yes": "Ja"
+      },
+      "viewModes": {
+        "chart": "Diagramm",
+        "table": "Tisch"
+      },
+      "endpointManagement": {
+        "breezeWithoutIntune": "Breeze-Geräte ohne Registrierung",
+        "dataGaps": "Was wir nicht messen konnten",
+        "intuneDevices": "In Intune registriert",
+        "intuneWithoutBreezeLink": "Intune-Einträge ohne Zuordnung",
+        "noncompliant": "Nicht konform",
+        "notMeasured": "k. A.",
+        "staleEnrolments": "Veraltete Registrierungen"
+      },
+      "slaPerformance": {
+        "priority": "Priorität",
+        "ticketsOpened": "Eröffnete Tickets",
+        "firstResponse": "Erste Reaktion",
+        "resolution": "Lösung",
+        "target": "Ziel",
+        "measured": "Gemessen",
+        "withinSla": "% innerhalb des SLA",
+        "median": "Median",
+        "mean": "Mittelwert",
+        "varies": "variiert",
+        "breaches": "Verstöße",
+        "breachCount_one": "{{count}} Verstoß",
+        "breachCount_other": "{{count}} Verstöße",
+        "unavailable": "Die SLA-Zusammenfassung dieses Laufs konnte nicht gelesen werden und kann hier nicht angezeigt werden. Erstellen Sie den Bericht erneut.",
+        "notes": "Was hier gemessen wird",
+        "priorities": {
+          "urgent": "Dringend",
+          "high": "Hoch",
+          "normal": "Normal",
+          "low": "Niedrig"
+        }
+      },
+      "identityAccess": {
+        "notMeasured": "k. A.",
+        "coverage": "Grenzen dieses Berichts",
+        "signins": "Interaktive Anmeldungen",
+        "distinctUsers": "Angemeldete Konten",
+        "failures": "Fehlgeschlagene Anmeldungen",
+        "admins": "Konten mit Administratorrolle",
+        "adminsWithoutMfa": "Administratoren ohne MFA",
+        "mfaUnknown": "MFA-Status unbekannt",
+        "dormant": "Ruhende Konten"
+      },
+      "deviceGroup": "Gerätegruppe: {{name}}",
+      "deviceGroupEvaluated": "Mitglieder ausgewertet am {{date}}",
+      "deviceGroupPending": "Auswertung ausstehend",
+      "deviceGroupStatic": "Statische Gruppe"
+    },
+    "reportsList": {
+      "actions": {
+        "delete": "Löschen",
+        "edit": "Bearbeiten",
+        "generateNow": "Jetzt generieren"
+      },
+      "adhocReport": "Ad-hoc-Bericht",
+      "aiNarrative": {
+        "managedBySchedule": "Vom KI-Zeitplan verwaltet",
+        "openLatest": "Neuesten öffnen"
+      },
+      "confirmDelete": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten?",
+      "createReport": "Bericht erstellen",
+      "description": "Erstellen und planen Sie Berichte für Ihre Infrastruktur.",
+      "download": "Herunterladen",
+      "emailRecipients": "E-Mail-Empfänger",
+      "emptyReportsDescription": "Erstellen Sie Ihren ersten Bericht, um loszulegen.",
+      "emptyReportsTitle": "Noch keine Berichte",
+      "emptyRunsDescription": "Erstellen Sie einen Bericht, um ihn hier anzuzeigen.",
+      "emptyRunsTitle": "Keine aktuellen Läufe",
+      "errors": {
+        "deleteReport": "Der Bericht konnte nicht gelöscht werden",
+        "downloadFailed": "Der Download ist fehlgeschlagen",
+        "fetchReports": "Berichte konnten nicht abgerufen werden",
+        "fetchRuns": "Die letzten Ausführungen konnten nicht geladen werden",
+        "generateReport": "Bericht konnte nicht erstellt werden",
+        "generic": "Es ist ein Fehler aufgetreten",
+        "noCompletedRun": "Noch kein abgeschlossener Bericht zum Öffnen vorhanden"
+      },
+      "notes": {
+        "pdfTooLarge": "Der Bericht wurde als CSV gespeichert: Für ein PDF ist er zu groß."
+      },
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "loading": "Berichte werden geladen...",
+      "never": "Niemals",
+      "notGeneratedYet": "Noch nicht erstellt",
+      "success": {
+        "generated": "Bericht „{{name}}“ erstellt.",
+        "deleted": "Bericht „{{name}}“ gelöscht."
+      },
+      "visibleInPortal": "Im Kundenportal sichtbar",
+      "newReport": "Neuer Bericht",
+      "nextOccurrence": "Nächste Ausführung: {{next}} ({{zone}})",
+      "reportTypes": {
+        "ai_fleet_design": "Flottendesign",
+        "ai_org_narrative": "Wöchentlicher KI-Betriebsbericht",
+        "alert_summary": "Warnungszusammenfassung",
+        "compliance": "Compliance-Bericht",
+        "device_inventory": "Geräteinventar",
+        "executive_summary": "Zusammenfassung",
+        "hardware_lifecycle": "Hardware-Lebenszyklus",
+        "vulnerability_management": "Schwachstellenmanagement",
+        "identity_access_review": "Überprüfung von Identität und Zugriff",
+        "performance": "Leistungsbericht",
+        "security_compliance_posture": "Sicherheits- und Compliance-Status",
+        "software_inventory": "Software-Inventar",
+        "threat_detection_review": "Überprüfung der Bedrohungserkennung",
+        "endpoint_management_review": "Endpunktverwaltungs-Bericht",
+        "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
+        "technician_time_billability": "Techniker-Zeit & Abrechenbarkeit",
+        "ar_aging": "Offene Forderungen (Fälligkeitsanalyse)",
+        "ai_usage_by_client": "KI-Nutzung nach Kunde",
+        "mrr_renewals": "MRR und Verlängerungen",
+        "quote_win_rate": "Angebots-Gewinnquote",
+        "client_profitability": "Kundenrentabilität",
+        "ticket_sla_performance": "SLA-Leistung",
+        "backup_status": "Sicherungsstatus"
+      },
+      "runsTable": {
+        "actions": "Aktionen",
+        "completed": "Abgeschlossen",
+        "report": "Bericht",
+        "started": "Begonnen",
+        "status": "Status",
+        "organization": "Organisation"
+      },
+      "schedules": {
+        "daily": "Täglich",
+        "monthly": "Monatlich",
+        "one_time": "Einmalig",
+        "weekly": "Wöchentlich"
+      },
+      "status": {
+        "completed": "abgeschlossen",
+        "failed": "gescheitert",
+        "pending": "ausstehend",
+        "running": "wird ausgeführt"
+      },
+      "table": {
+        "actions": "Aktionen",
+        "format": "Formatieren",
+        "lastGenerated": "Zuletzt generiert",
+        "name": "Name",
+        "schedule": "Zeitplan",
+        "type": "Typ",
+        "covers": "Umfasst"
+      },
+      "tabs": {
+        "recentRuns": "Letzte Läufe",
+        "savedReports": "Gespeicherte Berichte"
+      },
+      "templates": "Vorlagen",
+      "title": "Berichte",
+      "tryAgain": "Versuchen Sie es erneut",
+      "unknownReport": "Unbekannter Bericht",
+      "partnerWideIncomplete": "Einige Berichte, die alle Organisationen umfassen, konnten nicht geladen werden. Diese Liste ist daher möglicherweise unvollständig. Wechseln Sie zu „Alle Organisationen“, um alle Berichte zu sehen.",
+      "covers": {
+        "combined": "Alle Organisationen · Kombiniert",
+        "unknownOrg": "Unbekannte Organisation",
+        "seriesAll": "Alle Orgs · {{count}} · Eine pro Organisation",
+        "seriesSelected_one": "{{count}} Org · Eine pro Organisation",
+        "seriesSelected_other": "{{count}} Orgs · Eine pro Organisation"
+      },
+      "delivery": {
+        "noRecipients": "Keine Empfänger",
+        "noRecipientsHint": "Der letzte geplante Lauf hatte keine Empfänger. Fügen Sie Empfänger hinzu, um diesen Bericht zuzustellen.",
+        "partial": "Teilweise zugestellt",
+        "failed": "E-Mail nicht gesendet",
+        "partialHint": "Die E-Mail der letzten geplanten Ausführung hat nur einen Teil der Empfänger erreicht.",
+        "failedHint": "Die E-Mail der letzten geplanten Ausführung wurde nicht gesendet."
+      },
+      "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: deren Zeitzone ist für Sie nicht verfügbar.",
+      "shownOfTotal": "{{shown}} von {{total}} werden angezeigt.",
+      "loadMore": "Mehr laden",
+      "filterOnShown": "Der Filter durchsucht nur die angezeigten Berichte.",
+      "runsAllOrganizations": "Ausführungen aller Organisationen, nicht nur der oben ausgewählten.",
+      "oneReport": {
+        "note": "Nur die Ausführungen eines Berichts.",
+        "showAll": "Alle Ausführungen anzeigen",
+        "notShown": "Die geöffnete Ausführung ist nicht unter den angezeigten."
+      }
+    },
+    "reportBuilder": {
+      "actions": {
+        "cancel": "Abbrechen",
+        "generateReport": "Bericht erstellen",
+        "preview": "Vorschau",
+        "saveReport": "Bericht speichern",
+        "updateReport": "Bericht aktualisieren"
+      },
+      "addRecipient": "Empfänger hinzufügen",
+      "dayOfMonth": "Tag des Monats",
+      "dayOfWeek": "Wochentag",
+      "emailDistributionList": "E-Mail-Verteilerliste",
+      "errors": {
+        "generatePreview": "Vorschau konnte nicht erstellt werden",
+        "generateReport": "Der Bericht konnte nicht erstellt werden",
+        "generic": "Es ist ein Fehler aufgetreten",
+        "loadLivePreview": "Live-Vorschau konnte nicht geladen werden",
+        "reportNameRequired": "Der Berichtsname ist erforderlich.",
+        "saveReport": "Der Bericht konnte nicht gespeichert werden",
+        "validEmail": "Geben Sie eine gültige E-Mail-Adresse ein."
+      },
+      "exportFormats": {
+        "csv": {
+          "description": "Durch Kommas getrennte Werte",
+          "label": "CSV"
+        },
+        "excel": {
+          "description": "Tabellenkalkulations-Arbeitsmappe",
+          "label": "Excel",
+          "scheduled": "Wird per E-Mail als CSV gesendet"
+        },
+        "pdf": {
+          "description": "Formatiertes Dokument",
+          "label": "PDF"
+        }
+      },
+      "exportFormatsTitle": "Exportformat",
+      "fields": {
+        "activity": {
+          "action": "Aktion",
+          "duration_seconds": "Dauer (Sek.)",
+          "ip_address": "IP-Adresse",
+          "location": "Standort",
+          "resource": "Ressource",
+          "result": "Ergebnis",
+          "target": "Ziel",
+          "timestamp": "Zeitstempel",
+          "user": "Benutzer"
+        },
+        "alerts": {
+          "alert_id": "Alarm-ID",
+          "device": "Gerät",
+          "duration_minutes": "Dauer (Min.)",
+          "resolved_at": "Gelöst bei",
+          "rule": "Regel",
+          "severity": "Schweregrad",
+          "source": "Quelle",
+          "status": "Status",
+          "triggered_at": "Ausgelöst bei"
+        },
+        "compliance": {
+          "control_family": "Kontrollfamilie",
+          "device_count": "Geräte",
+          "exception_count": "Ausnahmen",
+          "last_audit": "Letzte Prüfung",
+          "policy": "Richtlinie",
+          "score": "Punktzahl",
+          "status": "Status"
+        },
+        "devices": {
+          "cpu": "CPU-Auslastung",
+          "disk_usage": "Festplattennutzung",
+          "hostname": "Hostname",
+          "last_seen": "Zuletzt gesehen",
+          "memory": "Arbeitsspeicherauslastung",
+          "os": "Betriebssystem",
+          "owner": "Besitzer",
+          "patch_level": "Patch-Level",
+          "product_number": "Produktnummer",
+          "serial": "Seriell",
+          "site": "Standort",
+          "status": "Status"
+        },
+        "patches": {
+          "approved_at": "Genehmigt bei",
+          "device_count": "Geräte",
+          "missing_count": "Fehlt",
+          "patch_id": "Patch-ID",
+          "release_date": "Erscheinungsdatum",
+          "severity": "Schweregrad",
+          "status": "Status",
+          "title": "Titel",
+          "vendor": "Anbieter"
+        }
+      },
+      "fieldsShared": {
+        "reportName": "Berichtsname"
+      },
+      "livePreview": {
+        "description": "Die ersten Zeilen des Berichts, so wie er gespeichert wird.",
+        "loading": "Live-Vorschau wird geladen...",
+        "title": "Live-Vorschau",
+        "untitledReport": "Bericht ohne Titel",
+        "firstRows": "Erste {{shown}} von {{total}} Zeilen.",
+        "allRows_one": "Der Bericht hat {{count}} Zeile.",
+        "allRows_other": "Der Bericht hat {{count}} Zeilen.",
+        "emptyTitle": "Dieser Bericht hat keine Zeilen",
+        "emptyDescription": "Mit dieser Auswahl wäre der Bericht leer.",
+        "needsPeriod": "Wählen Sie beide Daten, um eine Vorschau zu sehen.",
+        "storedScope": "Dieser Bericht wurde mit eigenen Standorten gespeichert, die nicht den für Sie sichtbaren Standorten entsprechen; die Vorschau verwendet die gespeicherten Standorte."
+      },
+      "placeholders": {
+        "email": "name@company.com",
+        "reportName": "Monatlicher Sicherheitsüberblick"
+      },
+      "recipients": {
+        "contacts": "Organisationskontakte",
+        "legacy": "Ältere E-Mail-Adressen",
+        "convert": "In Kontakt umwandeln",
+        "added": "Berichtsempfänger hinzugefügt",
+        "removed": "Berichtsempfänger entfernt",
+        "converted": "E-Mail-Adresse in einen Kontakt umgewandelt",
+        "updateFailed": "Die Berichtsempfänger konnten nicht aktualisiert werden",
+        "convertFailed": "Diese E-Mail-Adresse konnte nicht umgewandelt werden",
+        "mfaRequired": "Das Umwandeln eines Empfängers erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihrem Profil und versuchen Sie es erneut.",
+        "loadFailed": "Die Berichtsempfänger konnten nicht geladen werden",
+        "businessEmailOnly": "Geschäftsberichte werden nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
+        "partnerOwnedEmailOnly": "Dieser Bericht umfasst alle Organisationen und wird daher nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
+        "oneTimeNotEmailed": "Einmalige Berichte werden nicht per E-Mail versendet. Wählen Sie einen wiederkehrenden Zeitplan, um diesen Bericht an Kontakte zu senden.",
+        "emailAddresses": "E-Mail-Adressen"
+      },
+      "reportTypes": {
+        "device_inventory": {
+          "label": "Geräte",
+          "description": "Eine Zeile pro Gerät: System, Agent, Hardware und letzter Kontakt"
+        },
+        "alert_summary": {
+          "label": "Warnungen",
+          "description": "Eine Zeile pro Warnung im Zeitraum, mit Anzahl pro Schweregrad"
+        },
+        "software_inventory": {
+          "label": "Software",
+          "description": "Eine Zeile pro installierter Anwendung und Gerät"
+        },
+        "compliance": {
+          "label": "Compliance",
+          "description": "Welche Geräte in den letzten 7 Tagen Kontakt hatten. Es wird keine Richtlinie geprüft."
+        },
+        "performance": {
+          "label": "Leistung",
+          "description": "Durchschnittliche und höchste CPU-, Speicher- und Datenträgerauslastung pro Gerät im Zeitraum"
+        }
+      },
+      "runTime": "Laufzeit",
+      "schedule": "Zeitplan",
+      "scheduleDetail": {
+        "day": "Tag {{date}}",
+        "everyDay": "Jeden Tag"
+      },
+      "scheduleOptions": {
+        "one_time": {
+          "label": "Einmalig"
+        },
+        "daily": {
+          "label": "Täglich"
+        },
+        "monthly": {
+          "label": "Monatlich"
+        },
+        "weekly": {
+          "label": "Wöchentlich"
+        }
+      },
+      "sections": {
+        "delivery": {
+          "description": "Legen Sie Rhythmus, Format und Empfänger fest.",
+          "title": "Zeitplan und Lieferung"
+        },
+        "reportDetails": {
+          "description": "Benennen Sie den Bericht.",
+          "title": "Berichtsdetails"
+        },
+        "reportType": {
+          "description": "Wählen Sie die Art des Berichts aus, den Sie erstellen möchten.",
+          "title": "Berichtstyp",
+          "fixed": "Ein gespeicherter Bericht behält seinen Typ."
+        }
+      },
+      "success": {
+        "created": "Bericht „{{name}}“ gespeichert.",
+        "updated": "Bericht „{{name}}“ aktualisiert."
+      },
+      "weekDays": {
+        "friday": "Freitag",
+        "monday": "Montag",
+        "saturday": "Samstag",
+        "sunday": "Sonntag",
+        "thursday": "Donnerstag",
+        "tuesday": "Dienstag",
+        "wednesday": "Mittwoch"
+      },
+      "deviceScope": {
+        "description": "Beschränken Sie diesen Bericht auf die Mitglieder einer oder mehrerer Gerätegruppen. Er wird mit allen anderen Filtern dieses Berichts kombiniert.",
+        "seriesDescription": "Nur partnerweite Gerätegruppen. Der Bericht jeder Organisation umfasst die Mitglieder der Gruppe in dieser Organisation.",
+        "title": "Gerätegruppe"
+      },
+      "period": {
+        "title": "Zeitraum",
+        "description": "Welche Tage der Bericht umfasst.",
+        "presets": {
+          "all_time": "Gesamter Zeitraum",
+          "last_7_days": "Letzte 7 Tage",
+          "last_30_days": "Letzte 30 Tage",
+          "last_90_days": "Letzte 90 Tage",
+          "custom": "Benutzerdefinierter Zeitraum"
+        },
+        "defaultDays": "Ein Leistungsbericht ohne Zeitraum umfasst die letzten {{days}} Tage.",
+        "zone": {
+          "wholeDays": "Die Daten gelten als ganze Tage in UTC.",
+          "between": "Der gespeicherte Zeitraum reicht von {{start}} bis {{end}} (UTC).",
+          "from": "Der gespeicherte Zeitraum beginnt am {{start}} (UTC).",
+          "until": "Der gespeicherte Zeitraum endet am {{end}} (UTC)."
+        }
+      },
+      "fixedFilters": {
+        "line": "Zusätzlich begrenzt auf: {{filters}}",
+        "severity": "Schweregrad {{values}}",
+        "system": "System {{values}}",
+        "sites_one": "{{count}} ausgewählter Standort",
+        "sites_other": "{{count}} ausgewählte Standorte",
+        "devices_one": "{{count}} ausgewähltes Gerät",
+        "devices_other": "{{count}} ausgewählte Geräte",
+        "noManualAssets": "Geräte mit Agent, ohne manuell erfasste Assets"
+      },
+      "severityValues": {
+        "critical": "kritisch",
+        "high": "hoch",
+        "medium": "mittel",
+        "low": "niedrig",
+        "info": "Information"
+      },
+      "unappliedRules": {
+        "title": "Der Filter dieses Berichts wurde nie angewendet",
+        "body": "Die Vorschau zeigte bisher gefilterte Zeilen, der Bericht enthielt aber immer alle Zeilen. Diese Regeln wurden mit ihm gespeichert:",
+        "later": "Ein Filter, der funktioniert, kommt in einer späteren Version.",
+        "series": "Das gilt für jede Organisation der Serie.",
+        "remove": "Diese Regeln entfernen",
+        "removed": "Der Bericht bleibt, wie er ist: alle Zeilen.",
+        "platform": "Plattform",
+        "operators": {
+          "is": "{{field}} ist {{value}}",
+          "is_not": "{{field}} ist nicht {{value}}",
+          "contains": "{{field}} enthält {{value}}",
+          "gt": "{{field}} ist größer als {{value}}",
+          "lt": "{{field}} ist kleiner als {{value}}"
+        },
+        "and": "und {{rule}}",
+        "or": "oder {{rule}}"
+      },
+      "unsaved": {
+        "leave": "Sie haben ungespeicherte Änderungen. Diese Seite verlassen und die Änderungen verwerfen?",
+        "title": "Änderungen verwerfen?",
+        "message": "Dieser Bericht hat nicht gespeicherte Änderungen. Sie gehen verloren, wenn Sie die Seite verlassen.",
+        "discard": "Änderungen verwerfen",
+        "keep": "Weiter bearbeiten"
+      }
+    },
+    "reportTemplates": {
+      "blankConfigurationDescription": "Konfigurieren Sie einen Bericht von Grund auf oder beginnen Sie mit einer leeren Konfiguration.",
+      "newReport": "Neuer Bericht",
+      "custom": "Benutzerdefiniert",
+      "description": "Beginnen Sie mit kuratierten Vorlagen und passen Sie die Details vor der Veröffentlichung an.",
+      "errors": {
+        "createReport": "Bericht konnte nicht erstellt werden",
+        "fetchTemplates": "Berichtsvorlagen konnten nicht abgerufen werden",
+        "loadTemplates": "Vorlagen können nicht geladen werden"
+      },
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "last30Days": "letzten 30 Tage",
+      "previewAlt": "{{name}} Vorschau",
+      "reportTypes": {
+        "ai_fleet_design": "Flottendesign",
+        "ai_org_narrative": "Wöchentlicher KI-Betriebsbericht",
+        "alert_summary": "Warnungszusammenfassung",
+        "compliance": "Compliance-Bericht",
+        "device_inventory": "Geräteinventar",
+        "executive_summary": "Zusammenfassung",
+        "hardware_lifecycle": "Hardware-Lebenszyklus",
+        "vulnerability_management": "Schwachstellenmanagement",
+        "identity_access_review": "Überprüfung von Identität und Zugriff",
+        "performance": "Leistungsbericht",
+        "security_compliance_posture": "Sicherheits- und Compliance-Status",
+        "software_inventory": "Software-Inventar",
+        "threat_detection_review": "Überprüfung der Bedrohungserkennung",
+        "endpoint_management_review": "Endpunktverwaltungs-Bericht",
+        "ticket_sla_attainment": "Ticket-SLA-Erfüllung",
+        "technician_time_billability": "Techniker-Zeit & Abrechenbarkeit",
+        "ar_aging": "Offene Forderungen (Fälligkeitsanalyse)",
+        "ai_usage_by_client": "KI-Nutzung nach Kunde",
+        "mrr_renewals": "MRR und Verlängerungen",
+        "quote_win_rate": "Angebots-Gewinnquote",
+        "client_profitability": "Kundenrentabilität",
+        "ticket_sla_performance": "SLA-Leistung",
+        "backup_status": "Sicherungsstatus"
+      },
+      "schedules": {
+        "daily": "Täglich",
+        "monthly": "Monatlich",
+        "one_time": "Einmalig",
+        "weekly": "Wöchentlich"
+      },
+      "spec": {
+        "cadence": "Berichtsintervall",
+        "defaultRange": "Standardbereich",
+        "lastFullMonth": "Letzter voller Monat",
+        "asOfRunDate": "Zum Zeitpunkt der Ausführung",
+        "format": "Formatieren"
+      },
+      "success": {
+        "created": "Erstellt „{{name}}“. Generieren Sie es aus der Berichtsliste."
+      },
+      "syncing": "Vorlagen werden synchronisiert...",
+      "template": "Vorlage",
+      "templates": {
+        "alert_summary": {
+          "description": "Eine Zeile pro kritischer oder hoher Warnung im Zeitraum, mit Anzahl je Schweregrad.",
+          "name": "Alarmzusammenfassungsbericht"
+        },
+        "device_health": {
+          "description": "Durchschnittliche und höchste CPU-, Speicher- und Datenträgerauslastung pro Gerät im Zeitraum.",
+          "name": "Gerätezustandsbericht"
+        },
+        "executive_summary": {
+          "description": "KPIs auf hoher Ebene, Risikolage und strategische Trends für Führungskräfte.",
+          "name": "Zusammenfassung"
+        },
+        "hardware_lifecycle": {
+          "description": "Kundenfertiger Geräte-Austauschplan: Alter, Garantie, Austauschtermine und Betriebssystem-Supportstatus mit einer gestaffelten Empfehlung.",
+          "name": "Hardware-Lebenszyklusbericht"
+        },
+        "vulnerability_management": {
+          "description": "Offene Befunde nach Schweregrad, mit aktiv ausgenutzten (KEV) und Befunden mit hohem EPSS-Wert getrennt ausgewiesen, den zuerst zu behebenden patchbaren Befunden und den Ausnahmen, deren Risikoakzeptanz im nächsten Zeitraum ausläuft.",
+          "name": "Schwachstellenmanagement-Bericht"
+        },
+        "identity_access_review": {
+          "name": "Überprüfung von Identität und Zugriff",
+          "description": "Interaktive Anmeldungen bei Microsoft 365 in einem Zeitraum, mit Identitätsbestand, ruhenden Konten, Status des bedingten Zugriffs und vorhandenen Fernzugriffs-Clients — samt tatsächlich abgedecktem Zeitfenster direkt auf dem Bericht."
+        },
+        "security_compliance_posture": {
+          "description": "Versicherungs-/prüfbereite Beweise: EDR-Abdeckung, Verschlüsselung, Firewall, Patching, Schwachstellen, privilegierter Zugriff und Sicherheitsintegrationen mit prozentual implementierten Rollups.",
+          "name": "Sicherheits- und Compliance-Status (Versicherung)"
+        },
+        "threat_detection_review": {
+          "description": "Die für einen Zeitraum vorliegenden Bedrohungserkennungen, mit dem tatsächlich abgedeckten Zeitfenster direkt auf dem Bericht — nie eine Null für eine Quelle, die nicht angebunden war.",
+          "name": "Überprüfung der Bedrohungserkennung"
+        },
+        "endpoint_management_review": {
+          "description": "Nachweis aus Microsoft Intune: Registrierungsabdeckung, Compliance-Aufschlüsselung mit 30-Tage-Verlauf, veraltete Registrierungen und Lizenzplätze — jeweils mit Angabe der Aktualität der Synchronisierung.",
+          "name": "Intune-Endpunktverwaltungs-Bericht"
+        },
+        "ticket_sla_attainment": {
+          "name": "Ticket-SLA-Erfüllung",
+          "description": "Antwort- und Lösungserfüllung für den Zeitraum, neu berechnet aus den Ticket-Zeitstempeln statt aus den Verletzungsmarkierungen abgelesen — ein spät, aber letztlich beantwortetes Ticket zählt also weiterhin als verfehlt. Gruppiert nach Organisation, Priorität, Techniker oder Kategorie."
+        },
+        "technician_time_billability": {
+          "name": "Techniker-Zeit & Abrechenbarkeit",
+          "description": "Erfasste Zeit gegen eine angenommene wöchentliche Kapazität, die Aufteilung abrechenbar / inklusive / nicht abrechenbar sowie der Anteil der abrechenbaren Zeit, der tatsächlich freigegeben und abgerechnet wurde. Techniker ohne Zeiterfassung im Zeitraum werden mit null aufgeführt statt weggelassen."
+        },
+        "ar_aging": {
+          "name": "Offene Forderungen (Fälligkeitsanalyse)",
+          "description": "Unbezahlte Rechnungssalden gruppiert nach aktuell / 1–30 / 31–60 / 61–90 / über 90 Tage überfällig, jeweils eine Summe pro Währung ohne Umrechnung. Rechnungen ohne Fälligkeitsdatum erhalten eine eigene Gruppe, niemals „aktuell“."
+        },
+        "ai_usage_by_client": {
+          "name": "KI-Nutzung nach Kunde",
+          "description": "KI-Nutzung der Plattform pro Kunde im Zeitraum: Anfragen, Token, Breeze-Kosten, der laut Abrechnungsprofil des Kunden zu berechnende Betrag und was bereits in Rechnung gestellt wurde. Inkludierte Nutzung und Modelle ohne Preis werden getrennt ausgewiesen, nie eingerechnet."
+        },
+        "mrr_renewals": {
+          "name": "MRR und Verlängerungen",
+          "description": "Monatlich und jährlich wiederkehrender Umsatz aus aktiven Verträgen, gemessen an dem Tag, an dem der Bericht läuft, mit den Verträgen, die innerhalb des gewählten Zeitraums verlängert werden, und dem tatsächlich als wiederkehrend abgerechneten Betrag. Pro Währung eine Summe, ohne Umrechnung."
+        },
+        "quote_win_rate": {
+          "name": "Angebots-Gewinnquote",
+          "description": "Der Anteil der versendeten Angebote, die gewonnen wurden, gezählt pro Geschäftschance, sodass ein überarbeitetes und erneut versendetes Angebot nur einmal zählt. Die Kennzahl berücksichtigt nur entschiedene Chancen, daneben steht die Zahl der noch offenen. Werte sind netto, pro Währung eine Summe, ohne Umrechnung."
+        },
+        "ticket_sla_performance": {
+          "name": "SLA-Leistung",
+          "description": "Kundentaugliche Reaktions- und Lösungszeiten im Vergleich zum SLA, nach Priorität, mit Verstößen."
+        },
+        "client_profitability": {
+          "name": "Kundenrentabilität",
+          "description": "Abgerechneter Umsatz pro Kunde für den Zeitraum nach Quelle (wiederkehrend, Arbeit, Produkte, KI, Sonstiges), mit den dazu erfassten Stunden und einer optionalen Schätzung der Arbeitskosten aus einem einheitlichen Stundensatz. Zahlen, die diesen Satz verwenden, sind als Schätzungen gekennzeichnet. Je Währung eine Summe, nie umgerechnet."
+        },
+        "backup_status": {
+          "name": "Sicherungsstatusbericht",
+          "description": "Sicherungsstatus jedes Geräts über Breeze und verbundene Backup-Anbieter hinweg in einer Momentaufnahme: Abdeckungsgruppen, letzte erfolgreiche Sicherung und eine 28-Tage-Historie pro Gerät."
+        }
+      },
+      "title": "Berichtsvorlagen",
+      "useTemplate": "Vorlage verwenden",
+      "useTemplateTitle": "Vorlage {{name}} verwenden",
+      "groups": {
+        "business": "Geschäftlich",
+        "general": "Allgemein",
+        "businessDescription": "Kennzahlen zu Ihrem eigenen MSP-Geschäft statt zu den Geräten Ihrer Kunden — nur für Mitarbeitende."
+      },
+      "delivery": {
+        "contactsLoading": "Kontakte der Organisation werden geladen…",
+        "contactsFailed": "Die Kontakte dieser Organisation konnten nicht geladen werden. Sie können weiterhin E-Mail-Adressen hinzufügen.",
+        "noContacts": "Diese Organisation hat keine Kontakte mit E-Mail-Adresse.",
+        "removeEmail": "{{email}} entfernen",
+        "recipientsFailed": "Der Bericht „{{name}}“ wurde erstellt, aber nicht alle Empfänger konnten hinzugefügt werden. Fügen Sie sie im Bericht hinzu."
+      },
+      "standardRange": "Standard"
+    },
+    "threatDetectionOptions": {
+      "cancel": "Abbrechen",
+      "coverageNote": "Der Bericht nennt das tatsächlich abgedeckte Zeitfenster. War die Erkennungsquelle einen Teil des Zeitraums nicht angebunden, wird das ausgewiesen statt eine Null zu melden.",
+      "createReport": "Bericht erstellen",
+      "includeCarriedIn": "Übernommene Erkennungen einbeziehen",
+      "includeCarriedInHelp": "Erkennungen, die vor diesem Zeitraum geöffnet wurden und noch offen sind, werden zusammen mit denen des Zeitraums aufgeführt.",
+      "topIncidents": "Höchstens auflisten (Erkennungen)",
+      "topIncidentsHelp": "Begrenzt die Erkennungstabelle, damit ein ereignisreicher Monat kein hundertseitiges PDF erzeugt. Der Bericht nennt die Anzahl der zurückgehaltenen Einträge, statt stillschweigend abzuschneiden."
+    },
+    "endpointManagementOptions": {
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen",
+      "includeLicences": "Lizenzplätze einbeziehen",
+      "includeLicencesHelp": "Zeigt belegte Plätze im Verhältnis zu gekauften Plätzen je Microsoft 365-Produkt.",
+      "staleEnrolmentDays": "Registrierungen melden ab (Tage) ohne Kontakt",
+      "staleEnrolmentDaysHelp": "Ein Gerät, das sich so viele Tage nicht bei Intune gemeldet hat, gilt als veraltete Registrierung. Maßstab ist der Intune-Synchronisierungstakt, nicht der Berichtszeitraum.",
+      "trendDays": "Zeitraum des Compliance-Verlaufs (Tage)",
+      "trendDaysHelp": "Wie weit der tägliche Compliance-Verlauf in die Statusaufstellungen von Microsoft 365 zurückreicht."
+    },
+    "identityAccessOptions": {
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen",
+      "orgWideNote": "Dieser Bericht umfasst die gesamte Organisation. Die Identitätsdaten aus Microsoft 365 kennen keine Standortdimension, lassen sich also nicht auf einzelne Standorte eingrenzen — und ein auf bestimmte Standorte beschränktes Konto kann ihn gar nicht ausführen.",
+      "dormantDays": "Konto gilt als ruhend nach (Tagen)",
+      "dormantDaysHelp": "Aktive Konten ohne erfasste erfolgreiche Anmeldung innerhalb dieser Anzahl von Tagen werden aufgeführt. Ein nie bei einer Anmeldung beobachtetes Konto erscheint als „nie beobachtet“ — das ist etwas anderes als eine lange Pause.",
+      "homeCountries": "Erwartete Anmeldeländer (ISO-Codes)",
+      "homeCountriesHelp": "Zweibuchstabige Ländercodes, durch Komma getrennt — zum Beispiel US, CA. Anmeldungen außerhalb der Liste werden gezählt. Bleibt das Feld leer, lautet der Abschnitt „nicht konfiguriert“ und nie „keine Anmeldungen aus dem Ausland“.",
+      "adminDetail": "Detaillierte Administrator-Anmeldungen einbeziehen",
+      "adminDetailHelp": "Listet jede interaktive Anmeldung eines Kontos mit Administratorrolle auf, einschließlich der Herkunftsadresse. Diesen Abschnitt liest eine Prüferin zuerst.",
+      "coverageNote": "Der Bericht erfasst ausschließlich interaktive Anmeldungen und nennt das tatsächlich abgedeckte Zeitfenster. Microsoft bewahrt Anmeldeprotokolle rund 30 Tage auf und gibt sie nur mit einer Lizenz vom Typ Entra ID P1 oder P2 heraus; der erste Bericht nach Aktivierung der Erfassung ist daher unvollständig und weist das aus."
+    },
+    "reportPeriod": {
+      "label": "Berichtszeitraum",
+      "kinds": {
+        "last_full_month": "Letzter voller Monat",
+        "last_30_days": "Letzte 30 Tage",
+        "last_quarter": "Letztes volles Quartal",
+        "custom": "Benutzerdefinierte Daten"
+      },
+      "start": "Startdatum",
+      "end": "Enddatum (einschließlich)",
+      "help": "Vordefinierte Zeiträume werden bei jeder Ausführung neu berechnet, sodass ein monatlicher Zeitplan immer den gerade abgeschlossenen Monat abdeckt.",
+      "errors": {
+        "missing": "Wählen Sie sowohl ein Start- als auch ein Enddatum.",
+        "invalid": "Beide Daten müssen gültige Kalenderdaten sein.",
+        "order": "Das Startdatum darf nicht nach dem Enddatum liegen."
+      }
+    },
+    "ticketSlaOptions": {
+      "approximationNote": "Die Einhaltung wird aus den Ticket-Zeitstempeln neu berechnet statt aus den Verletzungsmarkierungen gelesen, daher zählt ein verspätet beantwortetes Ticket weiterhin als Verfehlung. Pausenzeiten werden als Gesamtsumme gespeichert, daher schönen Pausen nach der ersten Antwort die Antwortquote leicht.",
+      "groupBy": "Gruppieren nach",
+      "groupByAutomatic": "Automatisch: nach Organisation für alle Organisationen, nach Priorität für eine Organisation",
+      "groupByValues": {
+        "organization": "Organisation",
+        "priority": "Priorität",
+        "technician": "Techniker (aktuell zugewiesen)",
+        "category": "Kategorie"
+      },
+      "technicianNote": "Tickets werden nach der aktuell zugewiesenen Person gruppiert. Neuzuweisungen werden nicht protokolliert, daher ist dies nicht unbedingt der Techniker, der geantwortet hat.",
+      "includeNoSla": "Tickets ohne SLA-Ziel auflisten",
+      "includeNoSlaHelp": "Tickets ohne SLA-Ziel werden immer separat gezählt und beeinflussen die Einhaltung nie. Diese Option steuert nur, ob sie in den Detailzeilen erscheinen.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "technicianTimeOptions": {
+      "groupBy": "Gruppieren nach",
+      "groupByValues": {
+        "technician": "Techniker",
+        "organization": "Organisation",
+        "work_type": "Arbeitsart"
+      },
+      "orgAxisNote": "Zeiteinträge ohne Organisation erscheinen in einer eigenen Zeile „Keine Organisation“. Ein Bericht, der einer einzelnen Organisation gehört, sieht nur Zeit, die auf deren Tickets erfasst wurde.",
+      "capacityHours": "Wöchentliche Kapazität pro Techniker (Stunden)",
+      "capacityHoursHelp": "Die Auslastung setzt für alle Techniker dieselbe Kapazität voraus, anteilig auf Arbeitstage verteilt. Urlaub und Teilzeit werden nicht berücksichtigt.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "arAgingOptions": {
+      "asOf": "Salden altern zum Stichtag",
+      "asOfHelp": "Leer lassen, um zum Ausführungstag des Berichts zu altern. Ein Datum verschiebt nur den Stichtag der Altersberechnung: Die Salden sind die aktuellen, frühere Salden werden nicht rekonstruiert und danach erfasste Zahlungen nicht rückgängig gemacht.",
+      "asOfInvalid": "Geben Sie ein gültiges Kalenderdatum ein oder lassen Sie das Feld leer.",
+      "groupBy": "Gruppieren nach",
+      "groupByValues": {
+        "organization": "Organisation",
+        "currency": "Währung"
+      },
+      "currencyNote": "Jede Währung erhält eigene Summen. Beträge werden nicht zwischen Währungen umgerechnet.",
+      "includePaidInPeriod": "Im laufenden Monat bezahlte Rechnungen auflisten",
+      "includePaidInPeriodHelp": "Fügt einen Hinweis mit den Rechnungen hinzu, die vom Monatsersten bis zum Stichtag vollständig bezahlt wurden. Die Altersklassen ändern sich dadurch nie.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "aiUsageByClientOptions": {
+      "groupBy": "Gruppieren nach",
+      "groupByAutomatic": "Automatisch: nach Organisation für alle Organisationen, nach Modell für eine Organisation",
+      "groupByValues": {
+        "organization": "Organisation",
+        "model": "Modell"
+      },
+      "periodNote": "Die Abrechnung erfolgt nach UTC-Kalendermonat. Ein Zeitraum in einer anderen Zeitzone kann bei Nutzung nahe der Monatsgrenzen von der Rechnung abweichen.",
+      "unpricedNote": "Nutzung eines Modells ohne Preis im Abrechnungsprofil des Kunden wird als „ohne Preis“ gezählt. Sie gilt nie als kostenlos.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "mrrRenewalsOptions": {
+      "runTimeNote": "Dieser Bericht wird immer an dem Tag gemessen, an dem er läuft. Es gibt keinen Zeitraum und kein Stichtagsdatum einzustellen.",
+      "groupBy": "Gruppieren nach",
+      "groupByValues": {
+        "organization": "Organisation",
+        "contract": "Vertrag"
+      },
+      "renewalHorizon": "Verlängerungszeitraum",
+      "renewalHorizonOption": "Nächste {{days}} Tage",
+      "renewalHorizonHelp": "Verträge, deren Laufzeit innerhalb dieses Zeitraums endet, werden als Verlängerungen aufgeführt.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "quoteWinRateOptions": {
+      "groupBy": "Gruppieren nach",
+      "groupByAutomatic": "Automatisch: nach Organisation für alle Organisationen, nach Autor für eine Organisation",
+      "groupByValues": {
+        "organization": "Organisation",
+        "author": "Autor",
+        "currency": "Währung"
+      },
+      "periodNote": "Der Zeitraum bezieht sich auf das Datum, an dem das Angebot erstmals versendet wurde. Ein überarbeitetes und erneut versendetes Angebot zählt nur einmal, als eine Geschäftschance.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "ticketSlaPerformanceOptions": {
+      "includeSubjects": "Ticketbetreffe einbeziehen",
+      "includeSubjectsHelp": "Zugestellte Berichte sind für alle Portalbenutzer dieser Organisation sichtbar. Deaktiviert lassen, es sei denn, jeder Benutzer darf jeden Ticketbetreff sehen.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "clientProfitabilityOptions": {
+      "groupBy": "Gruppieren nach",
+      "groupByDefault": "Standard für den Berichtsumfang",
+      "groupByValues": {
+        "organization": "Organisation",
+        "source": "Quelle"
+      },
+      "groupByHelp": "Standardmäßig wird bei einem Bericht über alle Organisationen nach Organisation und bei einer einzelnen Organisation nach Quelle gruppiert.",
+      "laborEnabled": "Arbeitskosten schätzen",
+      "laborAmount": "Arbeitskosten pro Stunde",
+      "laborCurrency": "Währung",
+      "laborHelp": "Ein einheitlicher Satz für alle Techniker. Zahlen, die ihn verwenden, sind als Schätzungen gekennzeichnet.",
+      "cancel": "Abbrechen",
+      "createReport": "Bericht erstellen"
+    },
+    "ownerScope": {
+      "legend": "Bericht umfasst",
+      "allOrganizations": "Alle Organisationen",
+      "allOrganizationsHint": "Umfasst alle aktiven Organisationen und Organisationen in der Testphase, bei jedem Lauf neu ermittelt. Ausgeschlossene Organisationen werden in den Hinweisen des Berichts aufgeführt. Erfordert Zugriff auf alle Organisationen.",
+      "singleOrganization": "Eine Organisation",
+      "singleOrganizationHint": "Die im Organisationswechsler ausgewählte Organisation.",
+      "singleOrganizationDisabledHint": "Wählen Sie eine Organisation im Organisationswechsler aus, um einen organisationsbezogenen Bericht zu erstellen.",
+      "needsOrganizationHint": "Wählen Sie im Organisationswechsler eine Organisation aus, um diesen Bericht zu erstellen. Berichte für alle Organisationen erfordern Zugriff auf alle Organisationen."
+    },
+    "orgPicker": {
+      "label": "Organisation",
+      "placeholder": "Organisation auswählen",
+      "hint": "Sie sehen alle Organisationen. Wählen Sie die Organisation aus, für die dieser Bericht gilt.",
+      "required": "Wählen Sie vor dem Speichern dieses Berichts eine Organisation aus.",
+      "chooseFirst": "Wählen Sie oben eine Organisation aus, bevor Sie eine Vorlage verwenden.",
+      "previewNeedsOrg": "Wählen Sie eine Organisation aus, um eine Live-Vorschau zu sehen."
+    },
+    "series": {
+      "covers": {
+        "legend": "Umfasst",
+        "org": "Eine Organisation",
+        "orgHint": "Ein Bericht für einen Kunden, der an die Kontakte dieser Organisation gesendet wird.",
+        "series": "Ein Bericht pro Organisation",
+        "seriesHint": "Eine Definition mit einer eigenen Kopie für jede abgedeckte Organisation, die jeweils an die Kontakte dieser Organisation gesendet wird.",
+        "combined": "Alle Organisationen zusammengefasst",
+        "combinedHint": "Ein zusammengefasster Bericht über alle Ihre Organisationen für Ihr eigenes Team."
+      },
+      "schedule": {
+        "label": "Wie oft die Kopie jeder Organisation gesendet wird",
+        "placeholder": "Zeitplan auswählen",
+        "hint": "Ein Bericht, der an viele Organisationen gesendet wird, läuft nach einem Zeitplan und kann daher nicht einmalig sein. Wählen Sie, wie oft die Kopie jeder Organisation gesendet wird.",
+        "required": "Wählen Sie, wie oft der Bericht gesendet wird."
+      },
+      "targeting": {
+        "legend": "Welche Organisationen",
+        "all": "Alle Organisationen",
+        "allHint": "Umfasst jede aktuelle und künftige Organisation. Entfernen Sie das Häkchen bei denen, die Sie überspringen möchten.",
+        "selected": "Ausgewählte Organisationen",
+        "selectedHint": "Umfasst genau die Organisationen, die Sie ankreuzen.",
+        "search": "Organisationen suchen",
+        "summary": "Umfasst {{covered}} von {{total}} Organisationen",
+        "noneSelected": "Wählen Sie mindestens eine Organisation aus.",
+        "empty": "Keine Organisationen gefunden."
+      },
+      "recipients": {
+        "legend": "Wer die Kopie jeder Organisation erhält",
+        "primaryContact": "Hauptkontakt der Organisation",
+        "roles": "Kontakte mit diesen Rollen",
+        "noRuleWarning": "Es ist keine Regel ausgewählt. Eine Organisation erhält ihre Kopie daher nur, wenn Sie in der Kopie dieser Organisation Kontakte hinzufügen.",
+        "internalCc": "Interne Kopien",
+        "internalCcHint": "Die Kopie jeder Organisation wird zusätzlich an diese Adressen in Ihrem Team gesendet.",
+        "ccPlaceholder": "name@example.com",
+        "ccAdd": "Hinzufügen",
+        "ccInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",
+        "ccRemove": "{{email}} entfernen",
+        "previewLoading": "Empfänger werden geprüft…",
+        "previewContacts_one": "Entspricht {{count}} Kontakt",
+        "previewContacts_other": "Entspricht {{count}} Kontakten",
+        "previewOrgs_one": "in {{count}} Organisation",
+        "previewOrgs_other": "in {{count}} Organisationen",
+        "previewMissing_one": "{{count}} Organisation hat keinen Kundenempfänger: {{names}}",
+        "previewMissing_other": "{{count}} Organisationen haben keinen Kundenempfänger: {{names}}",
+        "previewMore": "und {{count}} weitere",
+        "previewFailed": "Die Empfänger konnten nicht geprüft werden. Sie werden weiterhin für jede Organisation ermittelt, wenn deren Bericht läuft.",
+        "previewNoTargets": "Wählen Sie Organisationen aus, um zu sehen, wer den Bericht erhält."
+      },
+      "builder": {
+        "created": "Multi-Organisations-Bericht „{{name}}“ erstellt",
+        "saved": "Multi-Organisations-Bericht „{{name}}“ gespeichert",
+        "saveFailed": "Der Multi-Organisations-Bericht konnte nicht gespeichert werden.",
+        "targetsFailed": "Die Einstellungen wurden gespeichert, aber die abgedeckten Organisationen wurden nicht aktualisiert. Versuchen Sie erneut zu speichern."
+      },
+      "list": {
+        "filtersLabel": "Anzeigen",
+        "filters": {
+          "all": "Alle",
+          "multi": "Multi-Organisation",
+          "single": "Einzelne Organisation",
+          "combined": "Zusammengefasst"
+        },
+        "noMatches": "Keine Berichte entsprechen diesem Filter.",
+        "loadFailed": "Multi-Organisations-Berichte konnten nicht geladen werden. Andere Berichte werden angezeigt.",
+        "multiOrgBadge": "Multi-Organisation",
+        "multiOrgBadgeTitle": "Teil des Multi-Organisations-Berichts „{{name}}“",
+        "expand": "Organisationen anzeigen",
+        "collapse": "Organisationen ausblenden",
+        "summary": "{{date}} · {{delivered}}/{{total}} zugestellt",
+        "summaryNoRecipient_one": "{{count}} ohne Empfänger",
+        "summaryNoRecipient_other": "{{count}} ohne Empfänger",
+        "summaryBlocked_one": "{{count}} blockiert",
+        "summaryBlocked_other": "{{count}} blockiert",
+        "summaryNever": "Noch nicht ausgeführt",
+        "runsSeriesColumn": "Multi-Organisations-Bericht",
+        "actions": {
+          "edit": "Multi-Organisations-Bericht bearbeiten",
+          "transferOwner": "Eigentümer übertragen",
+          "delete": "Multi-Organisations-Bericht löschen",
+          "pause": "Pausieren",
+          "resume": "Fortsetzen"
+        },
+        "pausedBadge": "Pausiert",
+        "pausedTitle": "Pausiert: Keine Organisationskopie läuft, bis Sie fortsetzen.",
+        "paused": "„{{name}}“ pausiert",
+        "resumed": "„{{name}}“ fortgesetzt",
+        "pauseFailed": "Der Multi-Organisations-Bericht konnte nicht pausiert oder fortgesetzt werden.",
+        "deleteTitle": "Multi-Organisations-Bericht löschen?",
+        "deleteMessage": "„{{name}}“ wird nicht mehr ausgeführt. Die Kopie jeder Organisation wird mit ihrem Ausführungsverlauf archiviert.",
+        "deleteConfirm": "Löschen",
+        "deleted": "Multi-Organisations-Bericht „{{name}}“ gelöscht",
+        "deleteFailed": "Der Multi-Organisations-Bericht konnte nicht gelöscht werden."
+      },
+      "drilldown": {
+        "columns": {
+          "org": "Organisation",
+          "state": "Status",
+          "lastRun": "Letzte Ausführung",
+          "delivery": "Zustellung",
+          "recipients": "Empfänger",
+          "actions": "Aktionen"
+        },
+        "states": {
+          "active": "Aktiv",
+          "excluded": "Ausgeschlossen",
+          "ineligible": "Nicht berechtigt",
+          "blocked_no_authority": "Blockiert: Eigentümer hat keinen Zugriff",
+          "blocked_no_recipients": "Kein Kundenempfänger",
+          "detached": "Abgekoppelt"
+        },
+        "delivery": {
+          "sent": "Gesendet",
+          "not_scheduled": "Nicht per E-Mail versendet"
+        },
+        "neverRun": "Noch nicht ausgeführt",
+        "actions": {
+          "runNow": "Jetzt ausführen",
+          "editRecipients": "Empfänger bearbeiten",
+          "exclude": "Ausschließen",
+          "include": "Einschließen",
+          "detach": "Abkoppeln"
+        },
+        "lastOrgHint": "Ein Multi-Organisations-Bericht mit ausgewählten Organisationen braucht mindestens eine. Löschen Sie ihn stattdessen.",
+        "noAuthorityHint": "Der Eigentümer hat keinen Zugriff auf diese Organisation, daher läuft deren Kopie nicht. Übertragen Sie den Eigentümer, um das zu beheben.",
+        "excludeTitle": "{{org}} ausschließen?",
+        "excludeMessage": "{{org}} erhält diesen Bericht nicht mehr. Die Kopie wird mit ihrem Ausführungsverlauf archiviert, und beim erneuten Einschließen wird dieselbe Kopie wiederhergestellt.",
+        "excludeConfirm": "Ausschließen",
+        "detachTitle": "{{org}} abkoppeln?",
+        "detachMessage": "Die Kopie von {{org}} wird zu einem eigenständigen Bericht, den Sie frei bearbeiten können. Sie behält ihren Ausführungsverlauf und folgt diesem Multi-Organisations-Bericht nicht mehr. Solange diese eigenständige Kopie existiert, bleibt {{org}} außerhalb des Multi-Organisations-Berichts, auch wenn Sie die Organisation erneut einschließen.",
+        "detachConfirm": "Abkoppeln",
+        "excluded": "{{org}} ausgeschlossen",
+        "included": "{{org}} eingeschlossen",
+        "detached": "{{org}} abgekoppelt",
+        "generated": "Bericht für {{org}} erstellt",
+        "updateFailed": "Der Multi-Organisations-Bericht konnte nicht aktualisiert werden.",
+        "detachFailed": "Der Bericht konnte nicht abgekoppelt werden.",
+        "generateFailed": "Der Bericht konnte nicht erstellt werden.",
+        "detachedHint": "Die eigenständige Kopie wird separat verwaltet. Löschen Sie diesen Bericht, um die Organisation wieder in den Multi-Organisations-Bericht aufzunehmen."
+      },
+      "transferOwner": {
+        "title": "Eigentümer übertragen",
+        "description": "Die Kopie jeder Organisation läuft mit den Zugriffsrechten des Eigentümers. Wählen Sie einen Partnerbenutzer mit Zugriff auf jede Organisation.",
+        "label": "Neuer Eigentümer",
+        "placeholder": "Benutzer auswählen",
+        "current": "{{name}} (aktueller Eigentümer)",
+        "confirm": "Übertragen",
+        "loadFailed": "Benutzer konnten nicht geladen werden.",
+        "forbidden": "Sie benötigen die Berechtigung zum Anzeigen von Benutzern, um den Eigentümer zu übertragen.",
+        "noCandidates": "Kein anderer Benutzer hat Zugriff auf jede Organisation.",
+        "transferred": "Eigentümer an {{name}} übertragen",
+        "failed": "Der Eigentümer konnte nicht übertragen werden."
+      },
+      "child": {
+        "partOf": "Teil des Multi-Organisations-Berichts „{{name}}“",
+        "partOfUnnamed": "Teil eines Multi-Organisations-Berichts",
+        "lockedExplanation": "Gemeinsame Einstellungen werden im Multi-Organisations-Bericht bearbeitet. Hier können nur die Empfänger dieser Organisation geändert werden.",
+        "managedByMsp": "Von Ihrem MSP verwaltet",
+        "managedExplanation": "Ihr MSP verwaltet diesen Bericht. Sie können ändern, wer in Ihrer Organisation ihn erhält.",
+        "editSeries": "Multi-Organisations-Bericht bearbeiten",
+        "detach": "Abkoppeln",
+        "archived": "Diese Kopie ist archiviert: Die Organisation wird vom Multi-Organisations-Bericht nicht mehr abgedeckt.",
+        "summary": {
+          "type": "Typ",
+          "schedule": "Zeitplan",
+          "format": "Dateiformat"
+        },
+        "recipients": {
+          "title": "Empfänger für diese Organisation",
+          "description": "Wählen Sie, wer die Kopie dieser Organisation erhält, zusätzlich zur Regel des Multi-Organisations-Berichts.",
+          "default": "Regel befolgen",
+          "add": "Immer senden",
+          "remove": "Nie senden",
+          "byRule": "Per Regel eingeschlossen",
+          "loadFailed": "Empfänger konnten nicht geladen werden.",
+          "updated": "Empfänger aktualisiert",
+          "updateFailed": "Die Empfänger konnten nicht aktualisiert werden.",
+          "empty": "Diese Organisation hat keine Kontakte mit E-Mail-Adresse."
+        }
+      },
+      "editPage": {
+        "title": "Multi-Organisations-Bericht bearbeiten",
+        "description": "Änderungen gelten für die Kopie jeder Organisation von „{{name}}“.",
+        "breadcrumb": "Berichte",
+        "back": "Zurück zu den Berichten",
+        "loading": "Multi-Organisations-Bericht wird geladen…",
+        "notFound": "Dieser Multi-Organisations-Bericht existiert nicht mehr.",
+        "loadFailed": "Der Multi-Organisations-Bericht konnte nicht geladen werden."
+      },
+      "errors": {
+        "seriesTypeUnsupported": "Dieser Berichtstyp kann nicht als ein Bericht pro Organisation gesendet werden.",
+        "seriesConfigOrgSpecific": "Entfernen Sie die Standort-, Geräte- und Gruppenfilter: Ein Multi-Organisations-Bericht umfasst ganze Organisationen.",
+        "seriesManaged": "Dieser Bericht gehört zu einem Multi-Organisations-Bericht. Bearbeiten Sie den Multi-Organisations-Bericht oder koppeln Sie diese Kopie zuerst ab.",
+        "seriesOwnerIneligible": "Dieser Benutzer kann keinen Multi-Organisations-Bericht besitzen.",
+        "seriesOwnerIneligiblePermission": "Dieser Benutzer kann keinen Multi-Organisations-Bericht besitzen: Seine Rolle gewährt nicht die Berechtigung zum Exportieren von Berichten (reports:export).",
+        "seriesOwnerIneligibleOrgAccess": "Dieser Benutzer kann keinen Multi-Organisations-Bericht besitzen: Er benötigt Zugriff auf jede Organisation.",
+        "seriesOwnerIneligibleInactive": "Das Konto dieses Benutzers ist nicht aktiv, daher kann er keinen Multi-Organisations-Bericht besitzen.",
+        "seriesOwnerIneligibleMembership": "Dieser Benutzer ist kein Mitglied Ihres Partners mehr und kann daher keinen Multi-Organisations-Bericht besitzen.",
+        "seriesOwnerIneligibleNotPartner": "Dieser Benutzer gehört nicht zu Ihrem Partner und kann daher keinen Multi-Organisations-Bericht besitzen.",
+        "seriesOwnerIneligibleTenantInactive": "Ihr Partnerkonto ist nicht aktiv, daher kann ein Multi-Organisations-Bericht keinen neuen Besitzer erhalten.",
+        "seriesNotFound": "Dieser Multi-Organisations-Bericht existiert nicht mehr.",
+        "seriesWriteDenied": "Nur Partnerbenutzer mit Zugriff auf jede Organisation können Multi-Organisations-Berichte ändern.",
+        "seriesTargetOrgInaccessible": "Eine der ausgewählten Organisationen steht Ihnen nicht zur Verfügung.",
+        "seriesTargetOrgHidden": "Quick Support und die Warteorganisation für nicht zugewiesene Geräte können nicht von einem Multi-Organisations-Bericht abgedeckt werden.",
+        "reportNotSeriesChild": "Dieser Bericht ist nicht mehr Teil eines Multi-Organisations-Berichts.",
+        "recipientModeRequiresSeries": "„Nie senden“ gilt nur für eine Kopie eines Multi-Organisations-Berichts.",
+        "recipientsNeedExportAndMfa": "Das Senden von Berichten an Empfänger erfordert die Exportberechtigung und die Multi-Faktor-Anmeldung.",
+        "seriesAuthorityUnverifiable": "Der Zugriff des Eigentümers konnte gerade nicht bestätigt werden. Versuchen Sie es gleich noch einmal."
+      }
+    },
+    "seriesCombine": {
+      "banner": "Einige Organisationen haben nahezu identische Berichte, die zu einem Multi-Organisations-Bericht zusammengeführt werden können. Gefundene Gruppen: {{groups}}",
+      "review": "Prüfen",
+      "title": "Zu einem Multi-Organisations-Bericht zusammenführen",
+      "groupLabel": "Gruppe",
+      "groupSummary": "{{type}} · {{schedule}} · Organisationen: {{orgs}}",
+      "nameLabel": "Name des Multi-Organisations-Berichts",
+      "targetLegend": "Abgedeckte Organisationen",
+      "targetSelected": "Nur diese Organisationen (es wird nichts Neues versendet)",
+      "targetAll": "Alle Organisationen, auch später hinzugefügte",
+      "targetAllWarning": "Organisationen ohne eigene Kopie erhalten diesen Bericht künftig – nur an die interne CC, bis Sie Kundenempfänger hinzufügen.",
+      "adopt": "Wird übernommen und umgewandelt",
+      "archive": "Duplikat, wird archiviert",
+      "deliverableLinked": "Dient als Nachweis für eine Serviceleistung",
+      "lastRun": "Letzter Lauf {{date}}",
+      "neverRun": "Noch nie ausgeführt",
+      "contacts": "Kundenempfänger: {{list}}",
+      "noContacts": "Keine Kundenempfänger",
+      "ccShared": "Interne CC auf jeder Kopie: {{list}}",
+      "ccNone": "Keine interne CC",
+      "ccConflictHeading": "Diese CC-Adressen stehen nur auf einigen dieser Berichte. Legen Sie für jede fest, was geschehen soll:",
+      "ccInclude": "Jede Kopie in CC",
+      "ccDrop": "Nicht mehr in CC",
+      "ccUnresolved": "Legen Sie vor dem Zusammenführen für jede CC-Adresse fest, was geschehen soll.",
+      "ruleNote": "Jeder Kunde behält genau die Empfänger, die er heute hat. Eine Empfängerregel können Sie später im Multi-Organisations-Bericht hinzufügen.",
+      "confirm": "Zusammenführen",
+      "success": "Zusammengeführt zu „{{name}}“",
+      "failed": "Diese Berichte konnten nicht zusammengeführt werden.",
+      "groupChanged": "Diese Berichte haben sich seit dem Öffnen des Dialogs geändert. Die Liste wurde aktualisiert.",
+      "stalled": "Wird derzeit nicht versendet (der Besitzer hat keinen Zugriff mehr). Durch das Zusammenführen wird der Versand fortgesetzt.",
+      "ccHeldBy": "Derzeit in CC bei: {{list}}",
+      "ownerIneligible": "Sie können keinen Bericht für diese Organisationen besitzen: {{list}}",
+      "ccTooMany": "Zu viele interne CC-Adressen (maximal {{max}}).",
+      "otherOrgs": "weitere Organisationen"
+    },
+    "reportExport": {
+      "deviceGroups": "Gerätegruppen: {{names}}"
+    }
+  }
+}

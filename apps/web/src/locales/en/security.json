@@ -1,0 +1,3273 @@
+{
+  "aiRisk": {
+    "tiers": {
+      "tier1": {
+        "label": "Tier 1 — Reads",
+        "description": "Read-only operations that execute automatically without any approval or logging overhead."
+      },
+      "tier2": {
+        "label": "Tier 2 — Acts and logs",
+        "description": "Low-risk mutations and audited reads, always logged to the audit trail. Read-only entries auto-execute in every approval mode; mutations auto-execute except under per-step approval, which asks a quick confirmation."
+      },
+      "tier3": {
+        "label": "Tier 3 — Asks first",
+        "description": "Destructive or mutating operations that require explicit user approval before execution."
+      },
+      "tier4": {
+        "label": "Tier 4 — Blocked",
+        "description": "Operations that are never allowed, such as cross-organization data access or unknown tools."
+      }
+    },
+    "categories": {
+      "devices": "Devices & Hardware",
+      "network": "Network & DNS",
+      "security": "Security & Compliance",
+      "alerts": "Alerts & Notifications",
+      "files": "Files, Disk & Registry",
+      "logs": "Logs & Audit",
+      "services": "Services & Processes",
+      "scripts": "Scripts & Automation",
+      "policies": "Configuration Policies",
+      "fleet": "Fleet Operations",
+      "backup": "Backup & Recovery",
+      "monitoring": "Monitoring & Analytics",
+      "remote": "Remote Access & Control",
+      "integrations": "Integrations",
+      "ticketing": "Ticketing",
+      "billing": "Billing",
+      "aiGovernance": "AI Governance",
+      "other": "Other"
+    },
+    "errors": {
+      "device_offline": "The device is offline.",
+      "agent_update_required": "The agent on the device must be updated first.",
+      "approval_required": "This action needs an approval.",
+      "rate_limited": "The rate limit was reached.",
+      "invalid_input": "The input was not valid.",
+      "not_found": "Not found.",
+      "tool_returned_error": "The tool reported an error.",
+      "rbac_denied": "A permission is missing.",
+      "agent_policy_denied": "The policy of the AI agent does not allow this.",
+      "kill_switch_engaged": "AI actions are switched off.",
+      "external_tool_disabled": "The external tool is switched off."
+    }
+  },
+  "aiRiskAiRiskDashboard": {
+    "aiRiskEngine": "AI governance",
+    "analytics": "Analytics",
+    "approvals": "Approvals",
+    "denials": "Denials",
+    "discovery": "Tool discovery",
+    "proposals": "Script Proposals",
+    "failedToLoadToolExecutions": "Failed to load tool executions",
+    "guardrails": "Guardrails",
+    "rateLimits": "Rate Limits",
+    "refresh": "Refresh",
+    "securityEventsCouldNotBeLoadedDenialData": "Security events could not be loaded. Denial data may be incomplete.",
+    "tabs": "Tabs",
+    "toolExecutionGuardrailsApprovalHistoryAndAnalytics": "Tool execution guardrails, approval history, and analytics",
+    "updated": "Updated {{time}}",
+    "value24h": "24h",
+    "value30d": "30d",
+    "value7d": "7d",
+    "chooseOrganization": "These figures and lists are for one organization. Choose one to see what its AI did.",
+    "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it.",
+    "failedToLoadRequests": "The action requests could not be loaded",
+    "requestsScope": "This list holds tool calls made in a session and the action requests that Action approvals shows you. Requests that only other people can see are not in this list.",
+    "openApprovals": "Open Action approvals",
+    "openRequest": "Open request"
+  },
+  "aiRiskScriptProposalsPanel": {
+    "title": "Script Proposals",
+    "proposalsPerDay": "Proposals per day",
+    "reviewerDisagreements": "Reviewer disagreements",
+    "humanRejectedAfterApprove": "Human denied, AI recommended approving",
+    "humanApprovedAfterReject": "Human approved, AI recommended rejecting",
+    "unattendedRuns": "Unattended runs",
+    "laneState": "Unattended lane",
+    "laneOpen": "Open (paused after repeated failed verifications)",
+    "laneClosed": "Closed",
+    "laneNotConfigured": "Not configured for this organization",
+    "noData": "No script proposals in this time period",
+    "loadFailed": "The script proposals could not be loaded",
+    "featureOff": "AI script authoring is switched off on this server."
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Tool discovery",
+    "description": "How Breeze AI finds tools through tool search, and how its tool calls end.",
+    "turns": "Turns",
+    "searches": "Tool searches",
+    "searchesPerTurn": "Searches per turn",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Searches with no match",
+    "perTool": "Calls by tool",
+    "colTool": "Tool",
+    "colCalls": "Calls",
+    "colSchemaInvalid": "Invalid input",
+    "colSearched": "Found by search",
+    "colAlwaysLoaded": "Always loaded",
+    "colLoadedEarlier": "Loaded earlier",
+    "colUnattributed": "Unattributed",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Found but never called",
+    "discoveredNotCalledHint": "Tools that search returned but Breeze AI never called. The description may promise something the tool does not do.",
+    "colTimesFound": "Times found",
+    "topEmptyQueries": "Top searches with no match",
+    "colQuery": "Search query",
+    "colCount": "Count",
+    "hintCandidates": "Search hint candidates",
+    "hintCandidatesHint": "Words from searches with no match that appear in no tool's search hint.",
+    "colWord": "Word",
+    "neverDiscovered": "Never found by search ({{total}})",
+    "empty": "No tool searches or tool calls in this time period.",
+    "chooseOrg": "Choose an organization to see its tool discovery report.",
+    "error": "Tool discovery data could not be loaded.",
+    "timeout": "The tool discovery report took too long to build. Try again, or choose a shorter time range.",
+    "retry": "Try again"
+  },
+  "aiRiskApprovalHistoryFeed": {
+    "contentWithheld": "The arguments are not shown: this action was run by your service provider's staff and may concern another organization.",
+    "all2": "All",
+    "approved": "Approved",
+    "error": "Error",
+    "exec": "Exec: {{duration}}ms",
+    "noTier3ToolExecutionsFound": "No actions that need approval in this period, among the tool calls and requests you can see.",
+    "pending": "Pending",
+    "rejected": "Denied",
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "executing": "Executing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "rejected": "Denied",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
+    },
+    "session": "Session: {{sessionId}}",
+    "tempPasswordAlreadyRevealed": "The temporary password has already been revealed.",
+    "tempPasswordCopied": "Copied",
+    "tempPasswordCopy": "Copy",
+    "tempPasswordExpired": "The temporary password expired without being revealed.",
+    "tempPasswordForbidden": "Only the technician who requested this reset can reveal the password.",
+    "tempPasswordReveal": "Reveal temporary password",
+    "tempPasswordRevealFailed": "Failed to reveal the temporary password",
+    "tempPasswordShownOnce": "Save it now — it will not be shown again. The user must change it at next sign-in.",
+    "tempPasswordTitle": "Temporary password",
+    "tier3ApprovalHistory": "Actions that need approval",
+    "toolInput": "Tool Input",
+    "wait": "Wait: {{duration}}"
+  },
+  "aiRiskRateLimitStatus": {
+    "defaultLimit": "(default {{limit}})",
+    "failedToLoad": "Could not load the rate limits in effect. Try again later.",
+    "filterRateLimits": "Filter rate limits...",
+    "limit": "Limit",
+    "multiplierApplied": "Limits include a per-tool rate limit multiplier of {{multiplier}}×, set in the AI budget settings.",
+    "noRateLimitsMatchYourSearch": "No rate limits match your search.",
+    "permission": "Permission",
+    "rateLimitConfiguration": "Rate Limit Configuration",
+    "requestCount": "{{count}} req",
+    "ruleCount": "{{count}} rules",
+    "ruleCount_one": "{{count}} rule",
+    "ruleCount_other": "{{count}} rules",
+    "t": "T{{tier}}",
+    "tier": "Tier",
+    "tool": "Tool",
+    "window": "Window"
+  },
+  "aiRiskRejectionDenialLog": {
+    "all2": "All",
+    "denied": "Blocked",
+    "error": "Error",
+    "failed": "Failed",
+    "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
+    "rejected": "Denied",
+    "rejectionsAndDenials": "Denied & blocked",
+    "stopped": "Stopped",
+    "search": "Search...",
+    "session": "Session",
+    "status": "Status",
+    "timestamp": "Timestamp",
+    "tool": "Tool"
+  },
+  "aiRiskTierOverviewMatrix": {
+    "filterTools": "Filter tools...",
+    "guardrailTierMatrix": "Guardrail Tier Matrix",
+    "tier": "Tier {{tier}}",
+    "toolCount": "{{count}} tools",
+    "toolCount_one": "{{count}} tool",
+    "toolCount_other": "{{count}} tools"
+  },
+  "aiRiskToolExecutionAnalytics": {
+    "avgDurationByToolMs": "Avg Duration by Tool (ms)",
+    "avgMs": "Avg ms",
+    "executionsOverTime": "Executions Over Time",
+    "mostUsedToolsTop10": "Most Used Tools (Top 10)",
+    "noDurationDataAvailable": "No duration data available",
+    "noToolExecutionsInThisTimePeriod": "No tool executions in this time period.",
+    "statusDistribution": "Status Distribution",
+    "toolExecutionAnalytics": "Tool Execution Analytics"
+  },
+  "securityAdminAuditPage": {
+    "adminAccountAudit": "Admin Account Audit",
+    "admins": "Admins",
+    "all": "All",
+    "allOS": "All OS",
+    "builtIn": "Built-in",
+    "custom": "Custom",
+    "default": "Default",
+    "defaultAccounts": "Default Accounts",
+    "defaultAccts": "Default Accts",
+    "device": "Device",
+    "enabled": "Enabled",
+    "issues": "Issues",
+    "lastLogin": "Last Login",
+    "linux": "Linux",
+    "loadFailed": "The administrator accounts could not be loaded",
+    "countsFailed": "The counts could not be loaded.",
+    "macos": "macOS",
+    "next": "Next",
+    "no": "No",
+    "noDevicesFound": "No devices found.",
+    "noIssues": "No Issues",
+    "none": "None",
+    "os": "OS",
+    "pageOf": "Page {{page}} of {{totalPages}}",
+    "passwordAge": "Password Age",
+    "previous": "Previous",
+    "privilegedAccountReviewAcrossAllDevices": "Privileged account review across all devices",
+    "searchDevicesOrUsers": "Search devices or users...",
+    "stale": "Stale",
+    "staleAccounts": "Stale Accounts",
+    "staleAccts": "Stale Accts",
+    "totalAdmins": "Total Admins",
+    "totalDevices": "Total Devices",
+    "type": "Type",
+    "username": "Username",
+    "weakPassword": "Password older than 180 days",
+    "weakPasswords": "Passwords older than 180 days",
+    "windows": "Windows",
+    "withIssues": "With Issues",
+    "yes": "Yes",
+    "issueFilterLabel": "Issue filter",
+    "osFilterLabel": "Operating system"
+  },
+  "securityAntivirusPage": {
+    "active": "Active",
+    "antivirusCoverage": "Antivirus Coverage",
+    "coverage": "Coverage",
+    "endpointProtectionStatusAcrossAllDevices": "Endpoint protection status across all devices",
+    "inactive": "Inactive",
+    "linux": "Linux",
+    "macos": "macOS",
+    "noDevicesFound": "No devices found.",
+    "offline": "Offline",
+    "protected": "Protected",
+    "provider": "Provider",
+    "providerDistribution": "Provider Distribution",
+    "providersFailed": "The provider distribution could not be loaded.",
+    "realTime": "Real-time",
+    "status": "Status",
+    "statusUnknown": "Unknown",
+    "totalDevices": "Total Devices",
+    "unknown": "Unknown",
+    "unprotected": "Unprotected",
+    "updating": "Updating",
+    "windows": "Windows"
+  },
+  "securityDeviceSecurityStatus": {
+    "agentDefinitions": "Agent/Definitions",
+    "definitionsUpdated": "Definitions updated {{time}}",
+    "detectedAV": "Detected AV",
+    "deviceSecurityStatus": "Device Security Status",
+    "disabled": "Disabled",
+    "diskEncryption": "Disk Encryption",
+    "enabled": "Enabled",
+    "firewall": "Firewall",
+    "guardianGatekeeper": "Guardian (Gatekeeper)",
+    "lastScan": "Last Scan",
+    "loadingSecurityStatus": "Loading security status...",
+    "loadFailed": "The security status of this device could not be loaded",
+    "noDeviceSecurityDataAvailable": "No device security data available.",
+    "policyEnforced": "Policy enforced",
+    "quickScan": "Quick scan",
+    "realTimeProtection": "Real-time Protection",
+    "reviewThreats": "Review threats",
+    "running": "Running",
+    "threatsDetectedCount": "{{count}} threats",
+    "unknownProvider": "Unknown Provider",
+    "unknownVendor": "Unknown vendor",
+    "unknown": "Unknown"
+  },
+  "securityDeviceList": {
+    "notReported": "Not reported",
+    "detailsNotListed": "This device is not on the page of the list that this link opens.",
+    "openDevice": "Open the device",
+    "securityReport": "Security report received",
+    "totalsFailed": "The totals could not be loaded."
+  },
+  "securityEdrPage": {
+    "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
+    "connectProvider": "Connect {{provider}}",
+    "notConnectedTitle": "{{provider}} is not connected",
+    "notConnectedDescription": "Connect {{provider}} under Integrations to see its detections here.",
+    "huntressIncidents": "Huntress Incidents",
+    "sentineloneThreats": "SentinelOne Threats",
+    "threatsAndIncidentsAcrossYourFleetFrom": "Threats and incidents across your fleet from SentinelOne and Huntress.",
+    "iocScansLink": "Looking for Breeze IOC scans? →"
+  },
+  "securityOtherEdr": {
+    "tabLabel": "Other EDR",
+    "statusError": "Couldn't check for other EDR providers.",
+    "title": "Other EDR detections",
+    "loading": "Loading detections...",
+    "loadFailed": "The detections could not be loaded",
+    "showing": "Showing {{from}}-{{to}} of {{total}}",
+    "refresh": "Refresh",
+    "filters": {
+      "severity": "Severity",
+      "status": "Status",
+      "provider": "Provider",
+      "allSeverities": "All severities",
+      "allProviders": "All providers",
+      "openDefault": "Open (default)",
+      "allStatuses": "All statuses"
+    },
+    "severities": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "info": "Info",
+      "unknown": "Unknown"
+    },
+    "statuses": {
+      "open": "Open",
+      "in_progress": "In progress",
+      "mitigated": "Mitigated",
+      "resolved": "Resolved",
+      "false_positive": "False positive",
+      "dismissed": "Dismissed",
+      "unknown": "Unknown"
+    },
+    "connectionStatuses": {
+      "connected": "Connected",
+      "error": "Error",
+      "reauth_required": "Re-authentication required"
+    },
+    "tenants": {
+      "stale": "Stale tenants",
+      "failed": "Failed tenants",
+      "pending": "Pending tenants",
+      "unmapped": "Unmapped tenants"
+    },
+    "openDetections": "Open detections",
+    "endpoints": "Endpoints",
+    "linkedEndpoints": "Linked endpoints",
+    "unhealthyEndpoints": "Unhealthy endpoints",
+    "lastDetectionSync": "Last detection sync",
+    "never": "Never",
+    "coverageHeading": "Coverage information",
+    "emptyPartial": "No detections returned. Coverage is incomplete - see notes above.",
+    "empty": "No detections match your filters.",
+    "table": {
+      "provider": "Provider",
+      "detection": "Detection",
+      "severity": "Severity",
+      "status": "Status",
+      "device": "Device",
+      "detected": "Detected",
+      "actions": "Actions"
+    },
+    "unnamedDetection": "Detection",
+    "detached": "Detached",
+    "promoteToIncident": "Promote to incident",
+    "promoted": "Promoted",
+    "alreadyPromoted": "Already promoted",
+    "promoteFailed": "Failed to create incident",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "securityEdrSummaryPanel": {
+    "edrStatusUnavailable": "EDR status couldn't be loaded",
+    "providerFailed": "The {{provider}} status could not be loaded.",
+    "providerDenied": "You do not have access to the {{provider}} status.",
+    "coverageFailed": "The security agent coverage could not be loaded.",
+    "coverageDenied": "You do not have access to the security agent coverage.",
+    "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
+    "huntressAgents": "Huntress Agents",
+    "huntressOpenIncidents": "Huntress Open Incidents",
+    "loadingEDRPosture": "Loading EDR posture...",
+    "sentineloneActiveThreats": "SentinelOne Active Threats",
+    "sentineloneAgents": "SentinelOne Agents",
+    "openProvider": "Open {{provider}} on the EDR page",
+    "highOrCriticalCount_one": "{{count}} high/critical",
+    "highOrCriticalCount_other": "{{count}} high/critical",
+    "infectedCount_one": "{{count}} infected",
+    "infectedCount_other": "{{count}} infected",
+    "offlineCount_one": "{{count}} offline",
+    "offlineCount_other": "{{count}} offline",
+    "unmappedCount_one": "{{count}} unmapped",
+    "unmappedCount_other": "{{count}} unmapped"
+  },
+  "securityEncryptionPage": {
+    "bitlocker": "BitLocker",
+    "diskEncryptionAcrossAllDevices": "Disk encryption across all devices",
+    "encrypted": "Encrypted",
+    "encryptionStatus": "Encryption Status",
+    "escrowed": "Escrowed",
+    "filevault": "FileVault",
+    "fullyEncrypted": "Fully Encrypted",
+    "fullyDecrypted": "Fully decrypted",
+    "encryptionInProgress": "Encryption in progress",
+    "decryptionInProgress": "Decryption in progress",
+    "encryptionPaused": "Encryption paused",
+    "decryptionPaused": "Decryption paused",
+    "wipeInProgress": "Fully encrypted, free space being wiped",
+    "wipePaused": "Fully encrypted, free space wipe paused",
+    "keyEscrowed": "Key escrowed",
+    "keyMissing": "Key missing",
+    "linux": "Linux",
+    "luks": "LUKS",
+    "zfs": "ZFS",
+    "other": "Other",
+    "macos": "macOS",
+    "method": "Method",
+    "missing": "Missing",
+    "no": "No",
+    "noDevicesFound": "No devices found.",
+    "noVolumesReported": "This device did not report its volumes.",
+    "none": "None",
+    "unknown": "Unknown",
+    "partial": "Partial",
+    "recoveryKey": "Recovery Key",
+    "status": "Status",
+    "totalDevices": "Total Devices",
+    "unencrypted": "Unencrypted",
+    "volume": "Volume",
+    "windows": "Windows",
+    "yes": "Yes",
+    "details": "Details"
+  },
+  "securityFirewallPage": {
+    "coverage": "Coverage",
+    "disabled": "Disabled",
+    "unknown": "Unknown",
+    "unknownFilterChip": "Firewall is Unknown",
+    "enabled": "Enabled",
+    "firewall": "Firewall",
+    "firewallStatus": "Firewall Status",
+    "linux": "Linux",
+    "macos": "macOS",
+    "networkProtectionAcrossAllDevices": "Network protection across all devices",
+    "noDevicesFound": "No devices found.",
+    "totalDevices": "Total Devices",
+    "windows": "Windows"
+  },
+  "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Disconnected integration",
+    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
+    "actions": "Actions",
+    "all": "all",
+    "allSeverities": "All severities",
+    "allStatuses": "All statuses",
+    "category": "Category",
+    "critical": "Critical",
+    "device": "Device",
+    "dismissed": "Dismissed",
+    "failedToCreateIncident": "Failed to create incident",
+    "high": "High",
+    "huntressIncidents": "Huntress Incidents",
+    "inProgress": "In progress",
+    "incidentsMatchYourFilters": "{{count}} incidents match your filters",
+    "loadingFleetIncidents": "Loading fleet incidents...",
+    "loadingHuntressIncidents": "Loading Huntress incidents...",
+    "low": "Low",
+    "medium": "Medium",
+    "noHuntressIncidentsFound": "No Huntress incidents found.",
+    "open": "Open",
+    "promoteToIncident": "Promote to Incident",
+    "refresh": "Refresh",
+    "reported": "Reported",
+    "resolved": "Resolved",
+    "searchIncidents": "Search incidents",
+    "severity": "Severity",
+    "status": "Status",
+    "title": "Title"
+  },
+  "securityPasswordPolicyPage": {
+    "adminAccts": "Admin Accts",
+    "commonFailures": "Common Failures",
+    "commonFailuresFailed": "The common failures could not be loaded",
+    "commonFailuresDenied": "You do not have access to the common failures.",
+    "compliance": "Compliance",
+    "compliant": "Compliant",
+    "current": "Current",
+    "fail": "Fail",
+    "failingDevices_one": "{{countLabel}} device",
+    "failingDevices_other": "{{countLabel}} devices",
+    "linux": "Linux",
+    "localAccts": "Local Accts",
+    "macos": "macOS",
+    "noDevicesFound": "No devices found.",
+    "nonCompliant": "Non-compliant",
+    "pass": "Pass",
+    "passwordComplianceAcrossAllDevices": "Password compliance across all devices",
+    "passwordPolicy": "Password Policy",
+    "required": "Required",
+    "result": "Result",
+    "rule": "Rule",
+    "ruleMinLength": "Minimum length (12+)",
+    "ruleComplexity": "Complexity required",
+    "ruleMaxAge": "Maximum age (90 days)",
+    "ruleLockout": "Account lockout (5 attempts)",
+    "ruleHistory": "Password history (5)",
+    "valueEnabled": "On",
+    "valueDisabled": "Off",
+    "valueNeverExpires": "Never expires",
+    "valueOneToFiveAttempts": "1 to 5 attempts",
+    "valueChars_one": "{{count}} character",
+    "valueChars_other": "{{count}} characters",
+    "valueDays_one": "{{count}} day",
+    "valueDays_other": "{{count}} days",
+    "valueAttempts_one": "{{count}} attempt",
+    "valueAttempts_other": "{{count}} attempts",
+    "status": "Status",
+    "totalDevices": "Total Devices",
+    "windows": "Windows",
+    "details": "Details",
+    "unknown": "Unknown",
+    "unknownFilterChip": "Compliance is Unknown"
+  },
+  "securityRecommendationsPage": {
+    "actionFailed": "Could not update the recommendation.",
+    "affectsOrgs": "Affects {{count}} organizations",
+    "adminAccounts": "Admin Accounts",
+    "allCategories": "All categories",
+    "allPriorities": "All priorities",
+    "allStatuses": "All statuses",
+    "antivirus": "Antivirus",
+    "completed": "Completed",
+    "completeDone": "\"{{title}}\" marked complete for {{org}}. It opens again if a later reading still shows the problem.",
+    "critical": "Critical",
+    "criticalHigh": "Open critical + high",
+    "devices": "Devices: {{value}}",
+    "dismiss": "Dismiss",
+    "dismissDone": "\"{{title}}\" dismissed for {{org}}.",
+    "dismissed": "Dismissed",
+    "effort": "Effort: {{value}}",
+    "encryption": "Encryption",
+    "firewall": "Firewall",
+    "hideSteps": "Hide steps",
+    "high": "High",
+    "impact": "Impact: {{value}}",
+    "low": "Low",
+    "markComplete": "Mark Complete",
+    "reopen": "Reopen",
+    "reopenDone": "\"{{title}}\" is open again for {{org}}.",
+    "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
+    "medium": "Medium",
+    "next": "Next",
+    "loadFailed": "The recommendations could not be loaded",
+    "urgentCountFailed": "The open critical and high recommendations could not be counted.",
+    "notMeasuredTitle": "No data yet",
+    "notMeasuredDescription": "No device has sent security data. Recommendations appear after the first reading.",
+    "nothingToFixTitle": "Nothing to fix",
+    "nothingToFixDescription": "There is no recommendation for the devices that were measured.",
+    "open": "Open",
+    "openPage": "Open {{page}}",
+    "pageOf": "Page {{page}} of {{totalPages}}",
+    "passwordPolicy": "Password Policy",
+    "patchCompliance": "Patch Compliance",
+    "previous": "Previous",
+    "prioritizedRemediationGuidance": "Prioritized remediation guidance",
+    "securityRecommendations": "Security Recommendations",
+    "total": "Total",
+    "vulnMgmt": "Vuln. Mgmt",
+    "priorityFilterLabel": "Priority",
+    "categoryFilterLabel": "Category",
+    "statusFilterLabel": "Status",
+    "remediationSteps_one": "{{count}} remediation step",
+    "remediationSteps_other": "{{count}} remediation steps",
+    "noData": "No data: {{value}}",
+    "noDataByCategory": "Devices with no data, by category: {{list}}",
+    "noDataDevices": "Devices with no data"
+  },
+  "securityRecoveryKeysPanel": {
+    "aNewBitLockerRecoveryPasswordWillBe": "A new BitLocker recovery password will be generated and escrowed; the old one is removed after the new key is in place.",
+    "accessRevealed": "revealed the key",
+    "bitlocker": "BitLocker",
+    "cancel": "Cancel",
+    "collectNow": "Collect now",
+    "copy": "Copy",
+    "currentRecoveryKey": "Current recovery key",
+    "escrowed": "Escrowed {{time}}",
+    "failedToQueueKeyCollection": "Failed to queue key collection",
+    "failedToQueueKeyRotation": "Failed to queue key rotation",
+    "failedToRevealRecoveryKey": "Failed to reveal recovery key",
+    "filevault": "FileVault",
+    "filevaultKeysCanOnlyBeCapturedBy": " FileVault keys can only be captured by rotating — use \"Rotate key\" with a FileVault user's credentials.",
+    "filevaultUsername": "FileVault username",
+    "keyCollectionQueued": "Key collection queued",
+    "keyRotationQueuedTheNewKeyWill": "Key rotation queued — the new key will be escrowed when the agent completes it",
+    "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS only reveals the FileVault personal recovery key when it is rotated, and rotation must be authorized by a FileVault-enabled user (or the current recovery key). Credentials are used once and not stored.",
+    "noRecoveryKeysEscrowed": "No recovery keys escrowed.",
+    "loadFailed": "The recovery keys could not be loaded",
+    "refreshFailed": "The recovery keys could not be read again. The list and the recent access below can be out of date.",
+    "or": "— or —",
+    "password": "Password",
+    "recentAccess": "Recent access",
+    "recoveryKeyEscrowIsNotSupportedOn": " Recovery-key escrow is not supported on Linux.",
+    "recoveryKeys": "Recovery Keys",
+    "reveal": "Reveal",
+    "rotate": "Rotate",
+    "rotateKey": "Rotate key",
+    "rotateNeedsEscrowedKey": "Rotate works once an active recovery key of this device is held here. Use \"Collect now\" first.",
+    "rotateNeedsCredentials": "Enter the FileVault username and password, or the current recovery key.",
+    "rotateRecoveryKey": "Rotate recovery key",
+    "rotateVolume": "Volume",
+    "statusActive": "Active",
+    "statusSuperseded": "Replaced",
+    "thisAccessHasBeenRecordedInThe": "This access has been recorded in the audit trail."
+  },
+  "securityS1ThreatList": {
+    "disconnectedIntegration": "Disconnected integration",
+    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
+    "actions": "Actions",
+    "active": "Active",
+    "all": "all",
+    "severityFilterLabel": "Severity",
+    "statusFilterLabel": "Status",
+    "allSeverities": "All severities",
+    "allStatuses": "All statuses",
+    "critical": "Critical",
+    "detected": "Detected",
+    "device": "Device",
+    "endDate": "End date",
+    "failedToCreateIncident": "Failed to create incident",
+    "high": "High",
+    "inProgress": "In progress",
+    "loadingFleetThreats": "Loading fleet threats...",
+    "loadingSentinelOneThreats": "Loading SentinelOne threats...",
+    "low": "Low",
+    "medium": "Medium",
+    "noSentinelOneThreatsFound": "No SentinelOne threats found.",
+    "promoteToIncident": "Promote to Incident",
+    "quarantined": "Quarantined",
+    "refresh": "Refresh",
+    "resolved": "Resolved",
+    "searchThreats": "Search threats",
+    "sentineloneThreats": "SentinelOne Threats",
+    "severity": "Severity",
+    "startDate": "Start date",
+    "status": "Status",
+    "threat": "Threat",
+    "threatsMatchYourFilters": "{{count}} threats match your filters",
+    "unknownThreat": "Unknown threat"
+  },
+  "securityScoreDetailPage": {
+    "a": "A",
+    "a2": "A+",
+    "a3": "A-",
+    "affected": "Affected",
+    "b": "B",
+    "b2": "B+",
+    "b3": "B-",
+    "c": "C",
+    "c2": "C+",
+    "c3": "C-",
+    "category": "Category",
+    "devicesAudited": "Devices Audited",
+    "grade": "Grade",
+    "overallScore": "Overall Score",
+    "score": "Score",
+    "scoreBreakdownByCategory": "Score breakdown by category",
+    "securityScore": "Security Score",
+    "status": "Status",
+    "unableToLoadScoreData": "Unable to load score data.",
+    "notMeasuredTitle": "No device was measured yet",
+    "notMeasuredDescription": "The score appears after a device has sent its security data.",
+    "weight": "Weight",
+    "weighted": "Weighted",
+    "noData_one": "{{countLabel}} device sent no data",
+    "noData_other": "{{countLabel}} devices sent no data"
+  },
+  "securitySecurityDashboard": {
+    "acrossAllAssets": "Across all assets",
+    "actionsPrioritized_one": "{{countLabel}} action prioritized",
+    "actionsPrioritized_other": "{{countLabel}} actions prioritized",
+    "adminAccountAudit": "Admin Account Audit",
+    "antivirusCoverage": "Antivirus Coverage",
+    "critical": "Critical",
+    "dataUnavailable": "Data unavailable",
+    "defaultAdmins": "Default admins",
+    "devicesAudited": "{{count}} devices audited",
+    "devicesReviewed_one": "{{countLabel}} device reviewed",
+    "devicesReviewed_other": "{{countLabel}} devices reviewed",
+    "devicesTracked": "{{count}} devices tracked",
+    "disabled": "Disabled",
+    "diskProtection": "Disk protection",
+    "elevated": "Elevated",
+    "enabled": "Enabled",
+    "encryptionStatus": "Encryption Status",
+    "encryptedShare": "{{percent}}% encrypted",
+    "firewallStatus": "Firewall Status",
+    "goToDevices": "Go to devices",
+    "high": "High",
+    "highRisk": "High risk",
+    "low": "Low",
+    "medium": "Medium",
+    "moreDevices": "+{{count}} more",
+    "networkDefense": "Network defense",
+    "noDevicesReportingYet": "No devices reporting yet",
+    "noRecommendationsRightNowKeepMonitoringFor": "No recommendations right now. Keep monitoring for new guidance.",
+    "noWeakAdminAccountsDetected": "No weak admin accounts detected.",
+    "openItems_one": "{{countLabel}} open item",
+    "openItems_other": "{{countLabel}} open items",
+    "overallPosture": "Overall posture",
+    "postureCapped": "The score and the recommendations cover at most {{limit}} devices.",
+    "passwordPolicy": "Password Policy",
+    "policyAdherence": "Policy adherence",
+    "privilegedAccess": "Privileged access",
+    "protected": "Protected",
+    "realTimeProtection": "Real-time protection",
+    "refresh": "Refresh",
+    "remediationGuidance": "Remediation guidance",
+    "retry": "Retry",
+    "scoreMovementOverTime": "Score movement over time",
+    "security": "Security",
+    "securityDataCouldNotBeLoaded": "Security data couldn't be loaded. Check your connection and retry.",
+    "securityPostureAppearsOnceDevicesReport": "Security posture appears here once devices are enrolled and start reporting.",
+    "securityRecommendations": "Security Recommendations",
+    "securityScore": "Security Score",
+    "securityScoreTrend": "Security Score Trend",
+    "someSecurityDataCouldNotBeLoaded": "Some security data couldn't be loaded. Values shown may be incomplete.",
+    "accessDeniedMessage": "You don't have permission to view security data for this organization.",
+    "someSecurityDataPermissionDenied": "Some security data isn't visible to you. Ask an administrator if you need access.",
+    "strong": "Strong",
+    "trackProtectionCoverageVulnerabilitiesAndPolicyCompliance": "Track protection coverage, vulnerabilities, and policy compliance.",
+    "trendInsights": "Trend insights",
+    "unprotected": "Unprotected",
+    "updated": "Updated {{time}}",
+    "viewDetails": "View details",
+    "vulnerabilities": "Vulnerabilities",
+    "weakAdmins": "Passwords older than 180 days",
+    "unknown": "Unknown",
+    "refreshTooltip": "Reloads the latest security snapshot. Scores are recomputed on a schedule, not on click.",
+    "devicesFlagged_one": "{{countLabel}} device flagged",
+    "devicesFlagged_other": "{{countLabel}} devices flagged",
+    "devicesFlaggedAtLeast_one": "At least {{countLabel}} device flagged",
+    "devicesFlaggedAtLeast_other": "At least {{countLabel}} devices flagged",
+    "viewAllFlagged": "View all flagged devices",
+    "adminReportingUnknown": "It is not known how many devices have reported their admin accounts.",
+    "adminNotReported_one": "{{countLabel}} device has not reported its admin accounts.",
+    "adminNotReported_other": "{{countLabel}} devices have not reported their admin accounts.",
+    "adminNoDevices": "There are no devices.",
+    "compliantDevices": "Compliant devices",
+    "passwordCompliantOf_one": "{{compliant}} of {{measured}} measured device",
+    "passwordCompliantOf_other": "{{compliant}} of {{measured}} measured devices",
+    "passwordNoData": "No device has sent password policy data yet.",
+    "passwordNotReported_one": "{{countLabel}} device sent no data",
+    "passwordNotReported_other": "{{countLabel}} devices sent no data",
+    "passwordUnknown_one": "{{countLabel}} device with an unreadable password policy",
+    "passwordUnknown_other": "{{countLabel}} devices with an unreadable password policy"
+  },
+  "securitySecurityPageHeader": {
+    "refresh": "Refresh"
+  },
+  "securitySecurityPolicyEditor": {
+    "actions": "Actions",
+    "add": "Add",
+    "addPathOrProcess": "Add path or process",
+    "allOrganizations": "All organizations",
+    "autoQuarantine": "Auto-quarantine",
+    "behavioralMonitoring": "Behavioral monitoring",
+    "blockUntrustedUSBDevices": "Block untrusted USB devices",
+    "cloudThreatLookup": "Cloud threat lookup",
+    "cron": "Cron:",
+    "dayOfMonth": "Day of month",
+    "dayOfWeek": "Day of week",
+    "description": "Description",
+    "detectSuspiciousProcessBehaviorAndScripts": "Detect suspicious process behavior and scripts.",
+    "disabled": "Disabled",
+    "enabled": "Enabled",
+    "exclusions": "Exclusions",
+    "failedToLoadPolicy": "Failed to load policy",
+    "failedToSavePolicy": "Failed to save policy",
+    "fri": "Fri",
+    "hour": "Hour",
+    "minute": "Minute",
+    "mon": "Mon",
+    "moveThreatsToQuarantineImmediately": "Move threats to quarantine immediately.",
+    "notifyUserOnDetection": "Notify user on detection",
+    "partnerWideTemplate": "(partner-wide template)",
+    "policyName": "Policy name",
+    "preventUnknownRemovableMedia": "Prevent unknown removable media.",
+    "realTimeFileMonitoring": "Real-time file monitoring",
+    "realTimeProtection": "Real-time Protection",
+    "sat": "Sat",
+    "savePolicy": "Save policy",
+    "saving": "Saving...",
+    "scanNewAndModifiedFilesContinuously": "Scan new and modified files continuously.",
+    "scheduledScans": "Scheduled Scans",
+    "scope": "Scope",
+    "securityPolicyEditor": "Security Policy Editor",
+    "sendDeviceNotificationsWhenThreatsAreFound": "Send device notifications when threats are found.",
+    "skipTrustedLocationsDuringScans": "Skip trusted locations during scans.",
+    "sun": "Sun",
+    "thisOrganizationOnly": "This organization only",
+    "thu": "Thu",
+    "tue": "Tue",
+    "tuneProtectionSettingsForDeviceGroups": "Tune protection settings for device groups.",
+    "useCloudReputationForNewIndicators": "Use cloud reputation for new indicators.",
+    "wed": "Wed"
+  },
+  "securitySecurityScanManager": {
+    "scanStatus": {
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    },
+    "activeScans": "Active scans",
+    "allScanRequestsFailed": "All {{count}} scan requests failed",
+    "cData": "C:\\\\Data\\\\",
+    "customPath": "Custom path",
+    "customScan": "Custom scan",
+    "device": "Device",
+    "devices": "Devices",
+    "devicesSelected": "{{count}} devices selected",
+    "devicesSelected_one": "{{count}} device selected",
+    "devicesSelected_other": "{{count}} devices selected",
+    "devicesShown": "Showing {{shown}} of {{total}} devices. Search to find the others.",
+    "duration": "Duration",
+    "failed": "Failed",
+    "fullScan": "Full scan",
+    "multiSelect": "Multi select",
+    "noActiveScans": "No active scans.",
+    "noScanHistoryYet": "No scan history yet.",
+    "quickScan": "Quick scan",
+    "scanClean": "Clean",
+    "scanHistory": "Scan history",
+    "scanHistoryUnavailable": "Scan history couldn't be loaded.",
+    "scanRequestFailed": "Scan request failed",
+    "scanThreatsFound_one": "{{count}} threat found",
+    "scanThreatsFound_other": "{{count}} threats found",
+    "scanTimedOut": "Timed out",
+    "scanTimedOutWithCount": "Timed out ({{count}} found)",
+    "scanType": "Scan type",
+    "scanTypeLabel": "{{type}} scan",
+    "scansAreQueuedImmediatelyOnSelectedDevices": "Scans are queued immediately on selected devices.",
+    "scansQueuedCount": "{{count}} scan queued",
+    "scansQueuedCount_one": "{{count}} scan queued",
+    "scansQueuedCount_other": "{{count}} scans queued",
+    "securityScanManager": "Security Scan Manager",
+    "singleSelect": "Single select",
+    "someScanRequestsFailed": "{{failed}} of {{total}} scan requests failed",
+    "startAScan": "Start a Scan",
+    "startScan": "Start scan",
+    "startScansWatchProgressAndReviewScan": "Start scans, watch progress, and review scan history across devices.",
+    "started": "Started {{time}}",
+    "startedColumn": "Started",
+    "status": "Status: {{status}}",
+    "status2": "Status",
+    "type": "Type",
+    "submittingScans_one": "Submitting the scan to {{count}} device...",
+    "submittingScans_other": "Submitting scans to {{count}} devices...",
+    "activeScansUnavailable": "Active scans couldn't be loaded.",
+    "allDevices": "All devices",
+    "clearDevice": "Show the scans of all devices",
+    "filterDevice": "Filter by device: {{device}}",
+    "filterState": "Filter by state",
+    "historyAsOf": "Scans as of {{time}}. Newer ones are on the first page.",
+    "noActiveScansOnDevice": "No active scans on this device.",
+    "noScanHistoryOnDevice": "No ended scans on this device.",
+    "oneDevice": "One device",
+    "stateActive": "Queued or running",
+    "stateAll": "All scans",
+    "stateEnded": "Ended"
+  },
+  "threatFilters": {
+    "search": "Search threats",
+    "deviceIs": "Device is {{name}}",
+    "refused": {
+      "nested": "Conditions on threats can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "notHere": "The threat lists cannot be filtered by this",
+      "days": "The first day is after the last day"
+    }
+  },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Kill",
+      "title": "Kill the threat on {{device}}?",
+      "message": "SentinelOne stops the running process of the threat. Unsaved work in that process is lost."
+    },
+    "rollback": {
+      "label": "Roll back",
+      "title": "Roll back the threat's changes on {{device}}?",
+      "message": "SentinelOne restores earlier copies of the files that the threat changed. Changes made to those files since then can be lost."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working."
+    },
+    "quarantine": {
+      "label": "Quarantine",
+      "title": "Quarantine the threat on {{device}}?",
+      "titleMany_one": "Quarantine {{count}} threat?",
+      "titleMany_other": "Quarantine {{count}} threats?",
+      "message_one": "When the device receives the request, it moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working.",
+      "message_other": "When a device receives its request, it moves the file into quarantine. Nobody can open the files there, and programs that need them stop working."
+    },
+    "remove": {
+      "label": "Remove",
+      "title": "Remove the threat on {{device}}?",
+      "titleMany_one": "Remove {{count}} threat?",
+      "titleMany_other": "Remove {{count}} threats?",
+      "message_one": "When the device receives the request, it deletes the file from its disk. Breeze cannot bring it back.",
+      "message_other": "When a device receives its request, it deletes the file from its disk. Breeze cannot bring the files back."
+    },
+    "restore": {
+      "label": "Restore",
+      "title": "Restore the file on {{device}}?",
+      "message": "Breeze asks the device to put the file back where it was found. If the device can do that, the file can be opened and run there again, also when it is harmful. If it cannot, the file stays in quarantine."
+    },
+    "target": "“{{threat}}” on {{device}}",
+    "targetInOrganization": "“{{threat}}” on {{device}}, organization {{organization}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "devices_one": "On {{count}} device.",
+    "devices_other": "On {{count}} devices.",
+    "unknownDevice": "Unknown device",
+    "unknownThreat": "Unknown threat",
+    "deviceInFlight": "A request for this device is still being sent",
+    "threatInFlight": "A request for this threat is still being sent",
+    "s1Requested": "{{action}}: request sent to SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
+    "s1Failed": "{{action}}: the request failed",
+    "onlyActive": "Only an active threat can be quarantined or removed"
+  },
+  "securityThreatDetail": {
+    "actionFailed": "Action failed",
+    "detected": "Detected",
+    "device": "Device",
+    "deviceInfo": "Device Info",
+    "filePath": "File Path",
+    "investigateContainAndResolveThisDetection": "Investigate, contain, and resolve this detection.",
+    "loadingThreatDetails": "Loading threat details...",
+    "noRelatedThreats": "No related threats.",
+    "noThreatSelected": "No threat selected.",
+    "otherDetectionsOnThisDevice": "Other detections on this device.",
+    "provider": "Provider",
+    "providerUnknown": "Unknown",
+    "quarantineQueued": "Quarantine queued. The device will report back.",
+    "relatedThreats": "Related Threats",
+    "removeQueued": "Removal queued. The device will report back.",
+    "restoreQueued": "Restore queued. The device will report back.",
+    "quarantineFailed": "The device could not quarantine this file.",
+    "removeFailed": "The device could not remove this file.",
+    "restoreFailed": "The device could not restore this file.",
+    "failedWithoutReason": "The device gave no reason.",
+    "severity": "Severity",
+    "status": "Status",
+    "threatDetail": "Threat Detail",
+    "threatDetected": "Threat detected",
+    "threatFileWasRemovedFromEndpointStorage": "Threat file was removed from endpoint storage.",
+    "fileRestored": "File restored",
+    "fileWasPutBack": "The file was put back where the threat was found.",
+    "threatID": "Threat ID",
+    "threatQuarantined": "Threat quarantined",
+    "threatRemoved": "Threat removed",
+    "threatStatus": "Threat status",
+    "threatWasMovedToQuarantineByPolicy": "Threat was moved to quarantine by policy or operator action.",
+    "timeline": "Timeline",
+    "quarantineSucceeded": "Threat quarantined",
+    "restoreSucceeded": "Threat restored",
+    "removeSucceeded": "Threat removed",
+    "notFound": "This threat was not found. It may have been deleted, or you may not have access to its device.",
+    "relatedLoadFailed": "Related threats could not be loaded.",
+    "rule": {
+      "version": "Version {{version}}",
+      "title": "Detection rule",
+      "legacy": "Built-in signature (legacy scan)",
+      "ruleName": "Rule",
+      "ruleSet": "Rule set",
+      "ruleSetMissing": "Rule set no longer available",
+      "tags": "Tags",
+      "matchedStrings": "Matched strings",
+      "noMatchedStrings": "No matched strings were reported.",
+      "sha256": "File SHA-256",
+      "copy": "Copy SHA-256",
+      "quarantinedTo": "Quarantined to (at scan time)",
+      "quarantineFailed": "Auto-quarantine failed"
+    },
+    "noneAmongThreatsRead": "No other threat was found among the threats of this device that were looked at. There may be more.",
+    "moreRelatedPossible": "This device may have more threats than the ones shown.",
+    "relatedShownOfTotal": "Showing {{shown}} of {{total}} other threats on this device."
+  },
+  "securityThreatList": {
+    "active": "Active",
+    "clearSelection": "Clear selection",
+    "critical": "Critical",
+    "detected": "Detected",
+    "device": "Device",
+    "high": "High",
+    "low": "Low",
+    "medium": "Medium",
+    "noThreatsFound": "No threats found.",
+    "quarantineSelected": "Quarantine selected",
+    "quarantined": "Quarantined",
+    "refresh": "Refresh",
+    "removeSelected": "Remove selected",
+    "removed": "Removed",
+    "selectedCount": "{{count}} selected",
+    "severity": "Severity",
+    "status": "Status",
+    "threat": "Threat",
+    "threats": "Threats",
+    "threatsMatchYourFilters": "{{count}} threats match your filters",
+    "threatsMatchYourFilters_one": "{{count}} threat matches your filters",
+    "threatsMatchYourFilters_other": "{{count}} threats match your filters",
+    "type": "Type",
+    "actionFailed": "Action failed",
+    "actionQueuedCount": "{{count}} threat queued",
+    "actionQueuedCount_one": "{{count}} threat queued",
+    "actionQueuedCount_other": "{{count}} threats queued"
+  },
+  "securityTrendsPage": {
+    "adminAccounts": "Admin Accounts",
+    "antivirus": "Antivirus",
+    "change": "Change",
+    "currentScore": "Current Score",
+    "encryption": "Encryption",
+    "firewall": "Firewall",
+    "overall": "Overall",
+    "passwordPolicy": "Password Policy",
+    "patchCompliance": "Patch Compliance",
+    "previousScore": "Previous Score",
+    "scoreMovementOverTime": "Score movement over time",
+    "securityTrends": "Security Trends",
+    "trend": "Trend",
+    "unableToLoadTrendsData": "Unable to load trends data.",
+    "notMeasuredTitle": "No device was measured in this period",
+    "notMeasuredDescription": "The score appears after a device has sent its security data.",
+    "value30Days": "30 Days",
+    "value7Days": "7 Days",
+    "value90Days": "90 Days",
+    "vulnMgmt": "Vuln. Mgmt"
+  },
+  "securityUserRiskPage": {
+    "atRiskUsers": "At-risk users",
+    "couldNotSaveUserRiskFeedback": "Could not save user risk feedback",
+    "failedToLoadUserRisk": "Failed to load user risk",
+    "failedToLoadUserRiskDetail": "Failed to load user risk detail",
+    "failedToLoadUserRiskEvaluation": "Failed to load user risk evaluation",
+    "failedToLoadUserRiskScores": "Failed to load user risk scores",
+    "falsePositive": "False positive",
+    "falsePositiveLabelSaved": "False positive label saved for {{name}}",
+    "labels": "Labels",
+    "loadingEvidence": "Loading evidence",
+    "noRecentEvidenceFoundForThisScore": "No recent evidence found for this score.",
+    "noUsersAreAboveTheCurrentRisk": "No users are above the current risk threshold.",
+    "noUsersMatch": "No users match the search and the score chosen.",
+    "clearFilters": "Clear search and score",
+    "precision": "Precision",
+    "recentEvidence": "Recent evidence",
+    "eventsShown": "{{shown}} of {{total}} events shown.",
+    "eventsShownOfLatest": "{{shown}} of the latest {{total}} events shown. Older ones are not listed.",
+    "showAllEvents": "Show all",
+    "events": {
+      "failedSignIns": "Many failed sign-ins",
+      "remoteSessions": "Many remote sessions",
+      "elevations": "Many elevation requests",
+      "offHoursScripts": "Script on many devices outside working hours",
+      "newCountry": "Sign-in from a new country",
+      "trainingAssigned": "Training assigned",
+      "trainingCompleted": "Training completed"
+    },
+    "refresh": "Refresh",
+    "refreshing": "Refreshing",
+    "repeatSignalUsers": "Repeat signal users",
+    "retry": "Retry",
+    "reviewUserRiskScoresEvidenceAnd": "Review user risk scores, the evidence behind them, and your evaluation labels.",
+    "scoreImpact": "{{value}} impact",
+    "scoreBand": "Score {{from}} to {{to}}",
+    "scoreFilterLabel": "Score",
+    "searchUsers": "Search users",
+    "scoringQuality_one": "How well the scoring did, last {{count}} day",
+    "scoringQuality_other": "How well the scoring did, last {{count}} days",
+    "scoresEvidenceAndLabelsWillAppearHere": "Scores, evidence, and labels will appear here when the user-risk v0 producer is enabled.",
+    "selectAUserToInspectRiskEvidence": "Select a user to inspect risk evidence.",
+    "topDrivers": "Top drivers",
+    "trainingCompletion": "Training completion",
+    "truePositive": "True positive",
+    "truePositiveLabelSaved": "True positive label saved for {{name}}",
+    "userRisk": "User Risk",
+    "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
+    "factors": {
+      "mfaRisk": {
+        "label": "Multi-factor authentication gaps",
+        "description": "Accounts that do not have MFA enabled."
+      },
+      "authFailureRisk": {
+        "label": "Failed sign-in attempts",
+        "description": "Repeated failed logins, which can point to password guessing or credential stuffing."
+      },
+      "sessionAnomalyRisk": {
+        "label": "Unusual session activity",
+        "description": "Sign-ins from unfamiliar locations, devices, or at unusual times."
+      },
+      "threatExposureRisk": {
+        "label": "Threat exposure",
+        "description": "Threats detected on the devices this user works from."
+      },
+      "softwareViolationRisk": {
+        "label": "Software policy violations",
+        "description": "Installed software that breaks your software policies."
+      },
+      "deviceSecurityRisk": {
+        "label": "Device security posture",
+        "description": "Weak security health on the user's devices, such as missing protections or patches."
+      },
+      "staleAccessRisk": {
+        "label": "Stale access",
+        "description": "Accounts or access that have gone unused for a long time."
+      },
+      "recentImpactRisk": {
+        "label": "Recent risk events",
+        "description": "Risk events recorded for this user in the last few days."
+      }
+    }
+  },
+  "securityVulnerabilitiesPage": {
+    "active": "Active",
+    "category": "Category",
+    "clear": "Clear",
+    "critical": "Critical",
+    "detected": "Detected",
+    "detectedThreatsAcrossAllDevices": "Detected threats across all devices",
+    "device": "Device",
+    "loadFailed": "The threats could not be loaded",
+    "malware": "Malware",
+    "next": "Next",
+    "noThreatsFound": "No threats found.",
+    "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
+    "previous": "Previous",
+    "pup": "PUP",
+    "quarantined": "Quarantined",
+    "ransomware": "Ransomware",
+    "refreshFailed": "The threats could not be refreshed. The list shows the last answer.",
+    "selectAllThreats": "Select all threats",
+    "selectThreat": "Select threat {{name}}",
+    "selectedCount": "{{count}} selected",
+    "severity": "Severity",
+    "spyware": "Spyware",
+    "status": "Status",
+    "threat": "Threat",
+    "total": "Total",
+    "trojan": "Trojan",
+    "vulnerabilities": "Threats",
+    "quarantineSent": "Quarantine sent, not confirmed by the device yet",
+    "removalSent": "Removal sent, not confirmed by the device yet",
+    "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
+    "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
+    "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
+    "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
+    "requestFailed": "The request could not be sent",
+    "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
+    "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
+  },
+  "pamEnforcement": {
+    "declineRecordUntrusted": "Refused: device decision record unavailable",
+    "userDeclined": "Declined on the device",
+    "userDecisionPending": "No answer on the device"
+  },
+  "pamRespond": {
+    "withdrawnConflict": "The user withdrew this request on the device."
+  },
+  "pamWithdrawReason": {
+    "dialog_error": "Prompt failed on the device",
+    "user_denied": "Declined by the user",
+    "user_timeout": "No answer on the device"
+  },
+  "pamPamAuditTab": {
+    "errors": {
+      "load": "Failed to load audit history",
+      "exportWithStatus": "Export failed (HTTP {{status}})",
+      "export": "Export failed"
+    },
+    "filters": {
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "flow": "Flow",
+      "allFlows": "All flows",
+      "from": "From",
+      "to": "To"
+    },
+    "actions": {
+      "exporting": "Exporting…",
+      "exportCsv": "Export CSV"
+    },
+    "table": {
+      "requested": "Requested",
+      "device": "Device",
+      "user": "User",
+      "target": "Target",
+      "flow": "Flow",
+      "status": "Status",
+      "riskTierTitle": "Risk tier {{tier}}"
+    },
+    "pagination": {
+      "previous": "Previous",
+      "pageOf": "Page {{page}} of {{totalPages}}"
+    },
+    "export": {
+      "limit": "An export holds the newest {{limit}} of these {{total}} requests. Narrow the filters to export the rest.",
+      "partial": "Exported {{exported}} of {{total}} requests. The older ones are not in the file."
+    }
+  },
+  "pamPamOverviewTab": {
+    "errors": {
+      "loadWithStatus": "Failed to load overview (HTTP {{status}})",
+      "load": "Failed to load overview"
+    },
+    "loading": "Loading overview…",
+    "setup": {
+      "title": "Getting started with Privileged Access",
+      "step1BeforeLink": "UAC prompt capture is on by default. Scope it per device with a",
+      "configurationPolicyLink": "Configuration Policy → Privileged Access",
+      "step1AfterLink": "feature link.",
+      "step2": "Elevation prompts, JIT admin requests, and AI tool actions queue in the Requests tab.",
+      "step3": "Approve or deny each request — or create a rule from it so the decision is automatic next time."
+    },
+    "stats": {
+      "activeElevations": "Active elevations",
+      "pendingRequests": "Pending requests",
+      "recentDecisions": "Recent decisions"
+    },
+    "active": {
+      "title": "Active elevations",
+      "emptyTitle": "No active elevations",
+      "emptyDescription": "Approved elevation windows will appear here until they expire or are revoked."
+    },
+    "table": {
+      "device": "Device",
+      "user": "User",
+      "target": "Target",
+      "flow": "Flow",
+      "status": "Status",
+      "expires": "Expires"
+    },
+    "recent": {
+      "title": "Recent decisions",
+      "empty": "No decided requests yet.",
+      "newest": "{{count}} recent decisions, latest first",
+      "partFailed": "Some decisions could not be read, so newer ones can be missing here."
+    },
+    "expires": {
+      "expired": "expired"
+    }
+  },
+  "pamPamPage": {
+    "heading": "Privileged Access",
+    "description": "Elevation requests, approval rules, and audit history across the fleet.",
+    "liveStatus": {
+      "live": "Live",
+      "offline": "Offline"
+    },
+    "tabs": {
+      "overview": "Overview",
+      "requests": "Requests",
+      "rules": "Rules",
+      "signerGroups": "Signer Groups",
+      "audit": "Audit"
+    }
+  },
+  "pamPamRequestsTab": {
+    "errors": {
+      "load": "Failed to load requests"
+    },
+    "filters": {
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "flow": "Flow",
+      "allFlows": "All flows"
+    },
+    "summary": {
+      "requestCount": "{{count}} requests",
+      "requestCount_one": "{{count}} request",
+      "requestCount_other": "{{count}} requests"
+    },
+    "empty": {
+      "title": "No elevation requests",
+      "pendingDescription": "Nothing waiting on you. New UAC prompts, JIT admin requests, and AI tool actions queue here.",
+      "policyPrefix": "Not seeing expected requests? UAC capture is controlled per device by",
+      "policyLink": "Configuration Policies → Privileged Access"
+    },
+    "table": {
+      "requested": "Requested",
+      "device": "Device",
+      "user": "User",
+      "target": "Target",
+      "flow": "Flow",
+      "status": "Status",
+      "riskTierTitle": "Risk tier {{tier}}",
+      "signer": "Signer: {{signer}}",
+      "deviceUnable": {
+        "helperUnavailable": "Device could not act: no PAM helper available",
+        "sessionUnavailable": "Device could not act: user's session unavailable",
+        "helperStartFailed": "Device could not act: PAM helper failed to start",
+        "generic": "Device could not act on this request"
+      }
+    },
+    "actions": {
+      "respond": "Respond",
+      "revoke": "Revoke",
+      "ruleTitle": "Create a PAM rule pre-filled from this request",
+      "rule": "Rule…"
+    },
+    "pagination": {
+      "previous": "Previous",
+      "pageOf": "Page {{page}} of {{totalPages}}"
+    }
+  },
+  "pamPamRespondModal": {
+    "errors": {
+      "windowsHello": "Windows Hello verification failed",
+      "actionFailed": "Failed to {{decision}} request",
+      "network": "Network error",
+      "notApproved": "The server did not confirm this elevation as approved. Close this dialog to see its current status.",
+      "notApprovedReason": "Elevation not approved: {{reason}}"
+    },
+    "toasts": {
+      "approved": "Elevation approved",
+      "denied": "Elevation denied"
+    },
+    "title": "Respond to elevation request",
+    "summary": {
+      "reason": "Reason: {{reason}}"
+    },
+    "decisions": {
+      "approve": "Approve",
+      "deny": "Deny"
+    },
+    "form": {
+      "approvalWindow": "Approval window (minutes)",
+      "durationHelp": "1 to 1440 minutes (24h max).",
+      "reasonRecommended": "Reason (recommended)",
+      "reasonOptional": "Reason (optional)",
+      "reasonShownToUser": "Reason (shown to the user)",
+      "reasonShownToUserHint": "The end user sees this in their notification (first 500 characters).",
+      "reasonPlaceholder": "Recorded in the audit trail"
+    },
+    "actions": {
+      "createRule": "Create rule from this request…",
+      "submitting": "Submitting…",
+      "approveElevation": "Approve elevation",
+      "denyRequest": "Deny request"
+    },
+    "reauth": {
+      "title": "Critical request: confirm it is you",
+      "why": "Approving a critical-tier elevation requires fresh re-authentication in addition to your approver device. It is checked once and never stored.",
+      "unavailable": "Your account signs in without a password and has no authenticator app, so it cannot re-authenticate for critical approvals. Passkeys are not accepted for this step yet. Set up an authenticator app under Profile → Security, or ask an approver who has a password.",
+      "codeLabel": "Authenticator app code",
+      "passwordLabel": "Account password",
+      "codeHelp": "The 6-digit code from the authenticator app you sign in with. Passkeys and SMS codes are not accepted for this step yet.",
+      "passwordHelp": "The password you use to sign in to Breeze.",
+      "useCode": "Use an authenticator app code instead",
+      "usePassword": "Use my password instead",
+      "errors": {
+        "codeRequired": "Enter the code from your authenticator app to approve this critical request.",
+        "passwordRequired": "Enter your account password to approve this critical request.",
+        "invalid": "That password or code was not accepted. Check it and try again.",
+        "required": "This is a critical request. Re-enter your password (or authenticator code) and approve again.",
+        "assertionFailed": "Your approver-device verification was not accepted. Try again."
+      }
+    }
+  },
+  "pamPamRevokeModal": {
+    "errors": {
+      "revokeFailed": "Failed to revoke elevation",
+      "network": "Network error"
+    },
+    "toasts": {
+      "revoked": "Elevation revoked"
+    },
+    "title": "Revoke active elevation",
+    "description": "Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately.",
+    "form": {
+      "reasonRequired": "Reason (required)",
+      "reasonPlaceholder": "Recorded in the audit trail"
+    },
+    "actions": {
+      "revoking": "Revoking…",
+      "revokeElevation": "Revoke elevation"
+    }
+  },
+  "pamPamRuleModal": {
+    "days": {
+      "sun": "Sun",
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat"
+    },
+    "notices": {
+      "siteScopeReset": "The site from the original request isn't available in the selected organization — scope reset to org-wide."
+    },
+    "errors": {
+      "matchCriterionRequired": "At least one match criterion is required.",
+      "timeWindowPairRequired": "Time window start and end must both be set (or both left empty).",
+      "previewWithStatus": "Preview failed (HTTP {{status}})",
+      "preview": "Preview failed",
+      "toolIgnoreVerdict": "Tool-action rules cannot use the Ignore verdict.",
+      "updateRule": "Failed to update rule",
+      "createRule": "Failed to create rule",
+      "organizationsFailed": "The organizations could not be loaded.",
+      "organizationsDenied": "You do not have access to the list of organizations.",
+      "sitesFailed": "The sites could not be loaded.",
+      "sitesDenied": "You do not have access to the sites of this organization.",
+      "sitesDeniedWaits": "Without them a new rule would cover the whole organization, so it cannot be created here.",
+      "signerGroupsFailed": "The signer groups could not be loaded.",
+      "signerGroupsDenied": "You do not have access to the signer groups.",
+      "saveWaits": "The rule can be created once they are loaded.",
+      "network": "Network error"
+    },
+    "sections": {
+      "criteria": "Match criteria",
+      "window": "Time window"
+    },
+    "toasts": {
+      "ruleSaved": "Rule \"{{name}}\" {{action}}",
+      "updated": "updated",
+      "created": "created"
+    },
+    "title": {
+      "edit": "Edit PAM rule",
+      "new": "New PAM rule"
+    },
+    "form": {
+      "name": "Name",
+      "priority": "Priority",
+      "descriptionOptional": "Description (optional)",
+      "organization": "Organization",
+      "scope": "Scope",
+      "orgWideAllSites": "Org-wide (all sites)",
+      "verdict": "Verdict",
+      "ruleShape": "Rule shape",
+      "executable": "Executable",
+      "aiToolAction": "AI tool action",
+      "negate": "Negate (does not match)",
+      "none": "— none —",
+      "daysNoneEveryDay": "Days (none = every day)",
+      "timezoneOptional": "Timezone (optional)",
+      "enabled": "Enabled",
+      "chooseOrganization": "Choose an organization"
+    },
+    "fields": {
+      "signer": "Signer",
+      "signerGroup": "Signer group",
+      "sha256Hash": "SHA-256 hash",
+      "pathGlob": "Path glob",
+      "parentImage": "Parent image",
+      "commandLine": "Command line",
+      "toolName": "Tool name",
+      "riskTier": "Risk tier (0-4)",
+      "userOptional": "User (optional)",
+      "adGroupOptional": "AD group (optional)",
+      "windowStart": "Window start (HH:MM)",
+      "windowEnd": "Window end (HH:MM)",
+      "approvalMinsOptional": "Approval mins (optional)"
+    },
+    "placeholders": {
+      "microsoftCorporation": "e.g. Microsoft Corporation",
+      "hexChars": "64 hex chars",
+      "programFilesGlob": "C:\\Program Files\\**",
+      "explorer": "explorer.exe",
+      "printui": "printui.dll,PrintUIEntry",
+      "runScript": "run_script",
+      "riskTier": "2",
+      "domainUser": "DOMAIN\\user",
+      "helpdeskTier1": "Helpdesk Tier 1",
+      "windowStart": "08:00",
+      "windowEnd": "18:00",
+      "approvalMins": "15",
+      "utc": "UTC"
+    },
+    "preview": {
+      "title": "Preview against recent requests",
+      "previewing": "Previewing…",
+      "action": "Preview matches",
+      "matchedPrefix": "Would have matched",
+      "matchedSuffix": "of {{totalScanned}} requests in the last {{windowDays}} days",
+      "truncated": " (newest 5000 scanned)",
+      "adGroupNote": "Note: historical requests don't record AD groups, so any draft that includes an AD group criterion previews as 0 matches."
+    },
+    "actions": {
+      "saveChanges": "Save changes",
+      "createRule": "Create rule"
+    }
+  },
+  "pamPamRulesTab": {
+    "errors": {
+      "updateDefaultVerdict": "Failed to update default verdict",
+      "load": "Failed to load rules",
+      "updateRule": "Failed to update rule",
+      "deleteRule": "Failed to delete rule",
+      "reapproveRule": "Failed to re-approve rule",
+      "loadDefaultVerdict": "Failed to load the default verdict"
+    },
+    "toasts": {
+      "defaultVerdictSet": "Default verdict set to {{verdict}}",
+      "ruleToggled": "Rule \"{{name}}\" {{state}}",
+      "ruleDeleted": "Rule \"{{name}}\" deleted",
+      "ruleReapproved": "Rule \"{{name}}\" re-approved — auto-approve restored"
+    },
+    "states": {
+      "disabled": "disabled",
+      "enabled": "enabled"
+    },
+    "description": "Software policies are evaluated first — an allowlist/blocklist match decides before these rules. Rules then run in priority order (lowest first); the first match decides.",
+    "actions": {
+      "addRule": "Add rule",
+      "reapprove": "Re-approve"
+    },
+    "defaultVerdict": {
+      "label": "Default verdict",
+      "requireApproval": "Require approval",
+      "autoDeny": "Auto-deny",
+      "help": "Verdict when an elevation matches no policy or rule.",
+      "orgRequired": "The default verdict is set per organization. Select one to see and change it."
+    },
+    "empty": {
+      "title": "No PAM rules yet",
+      "description": "Without rules, every elevation request waits for a manual decision."
+    },
+    "table": {
+      "priority": "Priority",
+      "name": "Name",
+      "criteria": "Criteria",
+      "scope": "Scope",
+      "verdict": "Verdict",
+      "enabled": "Enabled",
+      "orgWide": "Org-wide"
+    },
+    "deleteDialog": {
+      "title": "Delete PAM rule",
+      "message": "Delete rule \"{{name}}\"? Elevation requests will no longer match it.",
+      "confirm": "Delete rule"
+    },
+    "staleTierBadge": {
+      "label": "Stale",
+      "tooltip": "Risk tier {{tier}} no longer matches anything this rule can select, so it can never match.",
+      "tooltipWithTiers": "Risk tier {{tier}} no longer matches anything this rule can select, so it can never match. Tiers currently in use: {{tiers}}."
+    },
+    "suspendedBadge": {
+      "label": "Auto-approve suspended",
+      "tooltip": "This rule auto-approved before the upgrade. It now requires human approval until an administrator re-approves it."
+    }
+  },
+  "pamPamSignerGroupsTab": {
+    "errors": {
+      "load": "Failed to load signer groups",
+      "deleteGroup": "Failed to delete signer group"
+    },
+    "toasts": {
+      "groupDeleted": "Signer group \"{{name}}\" deleted"
+    },
+    "description": "A signer group is a named list of trusted Authenticode signers. Reference one from a rule instead of repeating the same publisher across many rules.",
+    "actions": {
+      "addSignerGroup": "Add signer group"
+    },
+    "empty": {
+      "title": "No signer groups yet",
+      "description": "Create one to reuse a trusted-publisher list across multiple rules."
+    },
+    "table": {
+      "name": "Name",
+      "signers": "Signers"
+    },
+    "deleteDialog": {
+      "title": "Delete signer group",
+      "message": "Delete signer group \"{{name}}\"? Rules referencing it must be updated first.",
+      "confirm": "Delete group"
+    },
+    "modal": {
+      "errors": {
+        "update": "Failed to update signer group",
+        "create": "Failed to create signer group",
+        "network": "Network error"
+      },
+      "toasts": {
+        "saved": "Signer group \"{{name}}\" {{action}}",
+        "updated": "updated",
+        "created": "created"
+      },
+      "title": {
+        "edit": "Edit signer group",
+        "new": "New signer group"
+      },
+      "form": {
+        "name": "Name",
+        "descriptionOptional": "Description (optional)",
+        "signers": "Signers",
+        "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
+        "signerPlaceholder": "e.g. Microsoft Corporation"
+      },
+      "actions": {
+        "removeSigner": "Remove signer",
+        "addSigner": "Add signer",
+        "saveChanges": "Save changes",
+        "createGroup": "Create group"
+      }
+    }
+  },
+  "sensitiveDataCreateScanModal": {
+    "errors": {
+      "createScan": "Failed to create scan",
+      "policiesLoadFailed": "The policies could not be loaded.",
+      "policiesDenied": "You do not have access to the scan policies.",
+      "devicesRequired": "Select at least one device",
+      "devicesNotReady": "The device list is still loading or incomplete. Wait for it to finish, then try again.",
+      "devicesLoadFailed": "The device list could not be loaded. Use Retry in the device list, then try again."
+    },
+    "started": {
+      "scans": "Scans started: {{scans}}",
+      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}"
+    },
+    "title": "Create Scan",
+    "form": {
+      "policyOptional": "Policy (optional)",
+      "noPolicy": "No policy (manual config)",
+      "detectionClasses": "Detection Classes",
+      "devices": "Devices",
+      "devicesHelp": "Choose the devices to scan."
+    },
+    "actions": {
+      "creating": "Creating...",
+      "createScan": "Create Scan"
+    }
+  },
+  "sensitiveDataDashboardTab": {
+    "empty": {
+      "noDataYet": "No data yet"
+    },
+    "errors": {
+      "fetchDashboard": "Failed to fetch dashboard"
+    },
+    "stats": {
+      "totalFindings": "Total Findings",
+      "criticalOpen": "Critical Open",
+      "remediated24h": "Remediated (24h)",
+      "openFindings": "Open Findings"
+    },
+    "charts": {
+      "findingsByDataType": "All findings by data type, open and closed",
+      "riskDistribution": "All findings by risk, open and closed"
+    }
+  },
+  "sensitiveDataFindingsTab": {
+    "errors": {
+      "fetchFindings": "Failed to fetch findings",
+      "updateFinding": "Failed to update finding",
+      "actionFailed": "Action failed"
+    },
+    "filters": {
+      "allTypes": "All Types",
+      "allRisks": "All Risks",
+      "allStatuses": "All Statuses",
+      "searchPlaceholder": "Search file paths..."
+    },
+    "actions": {
+      "remediateSelected": "Remediate ({{count}})",
+      "acceptRiskTitle": "Accept Risk",
+      "accept": "Accept",
+      "markFalsePositiveTitle": "Mark False Positive",
+      "fp": "FP"
+    },
+    "table": {
+      "filePath": "File Path",
+      "type": "Type",
+      "pattern": "Pattern",
+      "risk": "Risk",
+      "confidence": "Confidence",
+      "status": "Status",
+      "device": "Device",
+      "lastSeen": "Last seen",
+      "actions": "Actions"
+    },
+    "empty": {
+      "neverScannedTitle": "Nothing has been scanned yet",
+      "neverScannedDescription": "Start a scan to look for sensitive data on your devices.",
+      "unfinishedTitle": "No scan has finished yet",
+      "unfinishedDescription": "Findings appear when a scan completes. The Scans tab shows what is running and what failed.",
+      "cleanTitle": "No sensitive data found",
+      "cleanDescription": "The finished scans found nothing that matches their detection classes.",
+      "scansUnknown": "There are no findings, and Breeze could not check whether a scan has run",
+      "goToScans": "Go to scans",
+      "noSearchMatches": "No findings on this page match your search."
+    },
+    "pagination": {
+      "showingSearch": "Showing {{visible}} of {{pageCount}} on this page ({{total}} total)",
+      "showingTotal": "Showing {{visible}} of {{total}} findings",
+      "pageOf": "Page {{page}} of {{totalPages}}"
+    },
+    "toasts": {
+      "riskAccepted": "Risk accepted",
+      "markedFalsePositive": "Marked as false positive"
+    }
+  },
+  "sensitiveDataPoliciesTab": {
+    "errors": {
+      "fetchPolicies": "Failed to fetch policies",
+      "savePolicy": "Failed to save policy",
+      "saveFailed": "Save failed",
+      "deletePolicy": "Failed to delete policy",
+      "deleteFailed": "Delete failed",
+      "updatePolicy": "Failed to update policy",
+      "updateFailed": "Update failed"
+    },
+    "toasts": {
+      "policyUpdated": "Policy updated",
+      "policyOn": "Policy \"{{name}}\" switched on",
+      "policyOff": "Policy \"{{name}}\" switched off",
+      "policyCreated": "Policy created",
+      "policyDeleted": "Policy \"{{name}}\" deleted"
+    },
+    "heading": "Scan Policies",
+    "descriptionPrefix": "Manage sensitive data scan policies. For hierarchical assignment, use",
+    "configurationPoliciesLink": "Configuration Policies",
+    "actions": {
+      "newPolicy": "New Policy",
+      "saving": "Saving...",
+      "update": "Update"
+    },
+    "form": {
+      "editPolicy": "Edit Policy",
+      "createPolicy": "Create Policy",
+      "scope": "Scope",
+      "allOrganizations": "All organizations",
+      "partnerWidePolicyParenthetical": "(partner-wide policy)",
+      "thisOrganizationOnly": "This organization only",
+      "name": "Name",
+      "policyNamePlaceholder": "Policy name",
+      "detectionClasses": "Detection Classes",
+      "scheduleType": "Schedule Type",
+      "intervalMinutes": "Interval (minutes)",
+      "cronPlaceholder": "0 2 * * *",
+      "cronExpressionUtc": "Cron Expression (UTC)",
+      "cronNextRun": "Next run (your local time): {{time}}",
+      "cronExpressionZone": "Cron Expression ({{zone}})"
+    },
+    "schedule": {
+      "manual": "Manual",
+      "interval": "Interval",
+      "cron": "Cron",
+      "everyMinutes": "Every {{minutes}}m",
+      "paused": "Paused",
+      "pausedTitle": "Scheduling is turned off for this policy, so it will not run automatically"
+    },
+    "table": {
+      "name": "Name",
+      "detectionClasses": "Detection Classes",
+      "schedule": "Schedule",
+      "active": "Active",
+      "actions": "Actions"
+    },
+    "empty": "No policies yet. Create one to get started.",
+    "badges": {
+      "partnerWideTitle": "Partner-wide policy — scans devices in every organization",
+      "allOrgs": "Partner-wide"
+    },
+    "deleteDialog": {
+      "title": "Delete Scan Policy",
+      "message": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone and any scheduled scans under this policy will stop.",
+      "confirm": "Delete Policy"
+    }
+  },
+  "sensitiveDataRemediationModal": {
+    "errors": {
+      "remediationFailed": "Remediation failed"
+    },
+    "title": "Remediate Findings",
+    "selectedCount": "{{count}} findings selected",
+    "selectedCount_one": "{{count}} finding selected",
+    "selectedCount_other": "{{count}} findings selected",
+    "badges": {
+      "destructive": "Destructive"
+    },
+    "actions": {
+      "processing": "Processing...",
+      "continue": "Continue",
+      "confirmSecureDelete": "Confirm Secure Delete"
+    },
+    "confirm": {
+      "title": "Destructive Action",
+      "beforeAction": "You are about to",
+      "findingCount": "{{count}} findings.",
+      "findingCount_one": "{{count}} finding.",
+      "findingCount_other": "{{count}} findings.",
+      "afterCount": "This action may modify or remove files on target devices."
+    },
+    "secondApproval": {
+      "notice": "Secure delete requires a second approval token.",
+      "approvalToken": "Approval Token",
+      "placeholder": "Enter second approval token"
+    },
+    "result": {
+      "failedList": "Failed:",
+      "nothingQueued": "Nothing was queued.",
+      "partial": "Only part of the remediation went through.",
+      "queuedOf": "Queued: {{queued}} of {{total}}",
+      "success": "Remediation initiated successfully.",
+      "updated": "{{count}} finding(s) updated"
+    }
+  },
+  "sensitiveDataScansTab": {
+    "errors": {
+      "fetchScans": "Failed to fetch scans"
+    },
+    "duration": {
+      "running": "Running..."
+    },
+    "heading": "Scans",
+    "actions": {
+      "newScan": "New Scan"
+    },
+    "table": {
+      "scanId": "Scan ID",
+      "device": "Device",
+      "status": "Status",
+      "findings": "Findings",
+      "started": "Started",
+      "duration": "Duration"
+    },
+    "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
+    "empty": "No scans yet. Create a new scan to get started."
+  },
+  "sensitiveDataSensitiveDataPage": {
+    "tabs": {
+      "dashboard": "Dashboard",
+      "findings": "Findings",
+      "scans": "Scans",
+      "policies": "Policies"
+    },
+    "heading": "Sensitive Data"
+  },
+  "dnsSecurityAddDnsIntegrationModal": {
+    "title": "Add DNS Integration",
+    "description": "Connect a DNS filtering provider to ingest query logs and threat events.",
+    "providers": {
+      "umbrella": {
+        "label": "Cisco Umbrella",
+        "helpText": "API key + secret from an Umbrella API Keys credential. Organization ID is optional — the token itself scopes the org.",
+        "apiKeyPlaceholder": "reporting-api-key",
+        "apiSecretPlaceholder": "reporting-api-secret",
+        "organizationIdPlaceholder": "1234567"
+      },
+      "cloudflare": {
+        "label": "Cloudflare Gateway",
+        "helpText": "API token with Zero Trust → Gateway → Read scope.",
+        "apiTokenPlaceholder": "cf-api-token",
+        "accountIdPlaceholder": "32-char hex from the Cloudflare dashboard"
+      },
+      "dnsfilter": {
+        "label": "DNSFilter",
+        "helpText": "API key from your DNSFilter account settings. Organization ID is optional: leave it blank to use the key's own organization. Policy ID is the DNSFilter policy Breeze adds blocked and allowed domains to; it is needed for DNS policies.",
+        "apiKeyPlaceholder": "dnsfilter-api-key",
+        "organizationIdPlaceholder": "leave blank for the key's own organization",
+        "policyIdPlaceholder": "needed for block and allow lists"
+      },
+      "pihole": {
+        "label": "Pi-hole",
+        "helpText": "Pi-hole API endpoint + API key. Use the LAN-routable hostname.",
+        "apiKeyPlaceholder": "pihole api key from /admin",
+        "apiEndpointPlaceholder": "http://pihole.local",
+        "versionHelp": "Pick the major version your Pi-hole runs. v6 signs in with an app password.",
+        "appPasswordPlaceholder": "app password from Settings → Web interface / API"
+      },
+      "adguardHome": {
+        "label": "AdGuard Home",
+        "helpText": "API endpoint + HTTP Basic auth username (apiKey) + password (apiSecret).",
+        "usernamePlaceholder": "admin",
+        "passwordPlaceholder": "password",
+        "apiEndpointPlaceholder": "https://adguard.client.local"
+      }
+    },
+    "fields": {
+      "provider": "Provider",
+      "displayName": "Display name",
+      "descriptionOptional": "Description (optional)",
+      "apiKey": "API key",
+      "apiSecret": "API secret",
+      "apiToken": "API token",
+      "organizationId": "Organization ID",
+      "organizationIdOptional": "Organization ID (optional)",
+      "policyIdOptional": "Policy ID (optional)",
+      "accountId": "Account ID",
+      "apiEndpoint": "API endpoint",
+      "httpBasicUsername": "HTTP Basic username",
+      "httpBasicPassword": "HTTP Basic password",
+      "piholeVersion": "Pi-hole version",
+      "appPassword": "App password"
+    },
+    "placeholders": {
+      "displayName": "e.g. Acme HQ Gateway",
+      "description": "What this integration covers"
+    },
+    "actions": {
+      "cancel": "Cancel",
+      "adding": "Adding…",
+      "addIntegration": "Add integration"
+    },
+    "messages": {
+      "createFailed": "Failed to create integration",
+      "createSuccess": "{{provider}} integration \"{{name}}\" added",
+      "networkError": "Network error"
+    },
+    "piholeVersions": {
+      "v5": "Pi-hole v5 (legacy admin API)",
+      "v6": "Pi-hole v6 (session API)"
+    }
+  },
+  "dnsSecurityAddDnsPolicyModal": {
+    "title": "New DNS Policy",
+    "description": "Blocklist or allowlist domains pushed to your DNS provider on the next sync cycle.",
+    "fields": {
+      "integration": "Integration",
+      "policyName": "Policy name",
+      "type": "Type",
+      "descriptionOptional": "Description (optional)",
+      "initialDomainsOptional": "Initial domains (optional)"
+    },
+    "policyTypes": {
+      "blocklist": "Blocklist (deny)",
+      "allowlist": "Allowlist (permit)"
+    },
+    "placeholders": {
+      "policyName": "e.g. Threat blocklist",
+      "domains": "malware.example.com\nphish.example.com\nc2.example.org"
+    },
+    "initialDomainsHelp": "(one per line, comma-separated, or paste a list — up to 500)",
+    "loadingIntegrations": "Loading integrations…",
+    "noIntegrations": "No integrations configured. Add one on the Integrations tab first.",
+    "actions": {
+      "cancel": "Cancel",
+      "creating": "Creating…",
+      "createPolicy": "Create policy"
+    },
+    "messages": {
+      "loadIntegrationsFailed": "Failed to load integrations",
+      "integrationsDenied": "You do not have access to the DNS integrations.",
+      "pickIntegrationFirst": "Pick an integration first",
+      "createFailed": "Failed to create policy",
+      "createSuccess": "Policy \"{{name}}\" created",
+      "networkError": "Network error"
+    }
+  },
+  "dnsSecurityDnsSecurityPage": {
+    "title": "DNS Security",
+    "description": "DNS filtering integrations, blocklist/allowlist policies, and threat events across Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, and AdGuard Home.",
+    "tabs": {
+      "overview": "Overview",
+      "integrations": "Integrations",
+      "policies": "Policies",
+      "events": "Events"
+    }
+  },
+  "dnsSecurityDnsSecurityOverviewTab": {
+    "messages": {
+      "countsFailed": "Could not load the query counts.",
+      "loadFailed": "Failed to load overview",
+      "topBlockedFailed": "Could not load the top blocked domains."
+    },
+    "stats": {
+      "totalQueries": "Total queries",
+      "blocked": "Blocked",
+      "allowed": "Allowed",
+      "redirected": "Redirected",
+      "notStored": "Not stored"
+    },
+    "topBlocked": {
+      "title": "Top blocked domains",
+      "search": "Events whose domain contains {{domain}}, also longer names",
+      "empty": "No blocked domains in the current window."
+    },
+    "loading": "Loading…",
+    "allowedTraffic": {
+      "none": "Allowed queries are not stored for these integrations, so only blocked and redirected queries are counted. To count them, turn on \"Store allowed traffic\" in an integration's stored data settings.",
+      "some": "Allowed queries are stored for some integrations only, so the allowed count is partial."
+    }
+  },
+  "dnsSecurityDnsSecurityIntegrationsTab": {
+    "title": "Configured integrations",
+    "providers": {
+      "umbrella": "Cisco Umbrella",
+      "cloudflare": "Cloudflare Gateway",
+      "dnsfilter": "DNSFilter",
+      "pihole": "Pi-hole",
+      "opendns": "OpenDNS",
+      "quad9": "Quad9",
+      "adguardHome": "AdGuard Home"
+    },
+    "actions": {
+      "addIntegration": "Add integration",
+      "syncNow": "Sync now",
+      "deleteIntegration": "Delete integration",
+      "editRetention": "Stored data"
+    },
+    "messages": {
+      "loadFailed": "Failed to load integrations",
+      "syncFailed": "Failed to trigger sync for {{name}}",
+      "syncQueued": "Sync queued for {{name}}",
+      "deleteConfirm": "Delete {{name}}? Its policies, events and statistics are removed in the background.",
+      "deleteFailed": "Failed to delete {{name}}",
+      "deleteSuccess": "Deleting {{name}} in the background",
+      "deleteComplete": "{{name}} deleted"
+    },
+    "loading": "Loading integrations…",
+    "empty": {
+      "title": "No DNS integrations configured",
+      "description": "Connect a supported provider to start ingesting DNS query logs."
+    },
+    "table": {
+      "name": "Name",
+      "provider": "Provider",
+      "lastSync": "Last sync",
+      "events": "Events",
+      "actions": "Actions"
+    },
+    "lastSyncFailedSuffix": " — failed",
+    "lastSyncPartialSuffix": " — catching up",
+    "lastSyncTruncatedSuffix": " — some events not fetched",
+    "never": "Never",
+    "deletingInBackground": "Deleting…"
+  },
+  "dnsSecurityEditDnsRetentionModal": {
+    "title": "Stored data",
+    "description": "Choose which DNS queries Breeze stores for this integration and how long it keeps them.",
+    "fieldLabel": "Keep DNS events and statistics for (days)",
+    "fieldHelp": "1–365 days. Leave empty to use the deployment default (90 days unless your administrator changed it).",
+    "invalid": "Enter a whole number of days from 1 to 365, or leave it empty.",
+    "actions": {
+      "dismiss": "Cancel",
+      "submit": "Save",
+      "saving": "Saving…"
+    },
+    "messages": {
+      "saved": "Stored data settings updated for {{name}}",
+      "saveFailed": "Failed to update stored data settings for {{name}}"
+    },
+    "storeAllowedTraffic": {
+      "label": "Store allowed traffic",
+      "helpOff": "Only blocked and redirected queries are stored. Allowed queries are usually almost all of the traffic, and your DNS provider keeps them in its own reports.",
+      "helpOn": "Allowed queries are stored too, which is usually around 100 times more rows. Turning this off later does not delete allowed queries already stored; retention removes them."
+    },
+    "piholeVersion": {
+      "label": "Pi-hole version",
+      "v5": "Pi-hole v5 (legacy admin API)",
+      "v6": "Pi-hole v6 (session API)",
+      "help": "Changes how Breeze talks to this Pi-hole. For v6, re-create the integration with an app password if the stored key is a v5 token."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "DNSFilter organization ID",
+      "organizationIdHelp": "A whole number. Leave empty to use the API key's own organization.",
+      "policyIdLabel": "DNSFilter policy ID",
+      "policyIdHelp": "The DNSFilter policy whose block and allow lists Breeze edits. Needed for DNS policies on this integration.",
+      "invalidId": "Enter a whole number, or leave it empty."
+    }
+  },
+  "dnsSecurityDnsSecurityPoliciesTab": {
+    "title": "Block / Allow policies",
+    "actions": {
+      "newPolicy": "New policy",
+      "hide": "Hide",
+      "editDomains": "Edit domains",
+      "showDomains": "Show domains",
+      "removeDomain": "Remove {{domain}}",
+      "add": "Add"
+    },
+    "messages": {
+      "loadFailed": "Failed to load policies",
+      "updateDomainsFailed": "Failed to update domains",
+      "domainsUpdated": "Domains updated"
+    },
+    "empty": {
+      "title": "No DNS policies configured",
+      "description": "Create a blocklist or allowlist tied to one of your DNS integrations."
+    },
+    "policyTypes": {
+      "blocklist": "blocklist",
+      "allowlist": "allowlist"
+    },
+    "domainCount_one": "{{count}} domain",
+    "domainCount_other": "{{count}} domains",
+    "noDomains": "No domains yet.",
+    "removeQuestion": {
+      "title": "Remove domain",
+      "blocklist": "Remove {{domain}} from “{{policy}}”? Devices that use {{integration}} can then reach it, unless another rule blocks it.",
+      "allowlist": "Remove {{domain}} from “{{policy}}”? {{integration}} may then block it again."
+    },
+    "fields": {
+      "addDomains": "Add domains"
+    },
+    "addDomainsHelp": "(one per line, comma-separated, or paste a list)",
+    "problems": {
+      "tooLong_one": "{{count}} name is longer than {{max}} characters, so nothing was sent. It starts with “{{start}}”.",
+      "tooLong_other": "{{count}} names are longer than {{max}} characters, so nothing was sent. The first starts with “{{start}}”.",
+      "tooMany": "These are {{total}} domains, and at most {{max}} can be sent at once. Nothing was sent: remove some and add them afterwards.",
+      "allListed": "These domains are on the list already."
+    },
+    "placeholders": {
+      "domains": "malware.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Synced",
+      "syncedAt": "Synced {{time}}",
+      "pending": "Waiting to sync",
+      "failed": "Sync failed",
+      "unknown": "Sync state not known",
+      "lastSynced": "Last synced {{time}}",
+      "never": "Never synced",
+      "reason": "Reason: {{reason}}"
+    }
+  },
+  "dnsSecurityDnsSecurityEventsTab": {
+    "title": "DNS query events",
+    "messages": {
+      "loadFailed": "Failed to load events",
+      "loadMoreFailed": "More events could not be loaded."
+    },
+    "loading": "Loading…",
+    "eventCount_one": "{{shown}} of {{total}} event",
+    "eventCount_other": "{{shown}} of {{total}} events",
+    "blockedEventCount_one": "{{shown}} of {{total}} blocked event",
+    "blockedEventCount_other": "{{shown}} of {{total}} blocked events",
+    "eventCountCapped": "{{shown}} of {{total}}+ events",
+    "blockedEventCountCapped": "{{shown}} of {{total}}+ blocked events",
+    "loadMore": "Load more",
+    "window": {
+      "label": "Time range",
+      "last24h": "Last 24 hours",
+      "last7d": "Last 7 days",
+      "last30d": "Last 30 days",
+      "last90d": "Last 90 days"
+    },
+    "filters": {
+      "domain": "Domain contains",
+      "actions": {
+        "blocked": "Blocked",
+        "allowed": "Allowed",
+        "redirected": "Redirected",
+        "all": "All actions"
+      },
+      "allCategories": "All categories",
+      "allIntegrations": "All integrations",
+      "oneIntegration": "One integration"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Cryptomining",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Adult content",
+      "gambling": "Gambling",
+      "social_media": "Social media",
+      "streaming": "Streaming",
+      "unknown": "Unknown"
+    },
+    "rule": {
+      "allow": "Allow {{domain}}",
+      "block": "Block {{domain}}",
+      "button": {
+        "allow": "Allow",
+        "block": "Block"
+      },
+      "confirm": {
+        "allow": "Allow domain",
+        "block": "Block domain"
+      },
+      "explain": "The change is sent to the DNS provider and applies to every device that uses this integration.",
+      "add": {
+        "allowlist": "Add it to the allowlist “{{policy}}”",
+        "blocklist": "Add it to the blocklist “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Remove it from the blocklist “{{policy}}”",
+        "allowlist": "Remove it from the allowlist “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} added to “{{policy}}”",
+        "remove": "{{domain}} removed from “{{policy}}”"
+      },
+      "none": {
+        "allow": "This integration has no active allowlist to add the domain to, and none of its blocklists names it.",
+        "block": "This integration has no active blocklist to add the domain to, and none of its allowlists names it."
+      },
+      "already": "The domain is already in “{{policies}}”.",
+      "before": "Events from before that change still show what happened then.",
+      "still": "Another list still names the domain and may decide instead: {{policies}}",
+      "openPolicies": "Open policies"
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "allowed": "allowed",
+      "blocked": "blocked",
+      "redirected": "redirected"
+    },
+    "empty": {
+      "allTitle": "No DNS events recorded",
+      "blockedTitle": "No blocked DNS events",
+      "allDescription": "Configure an integration and wait for the first 15-minute sync to complete.",
+      "blockedDescription": "Nothing was blocked in this period. Choose “All actions” to see other queries."
+    },
+    "table": {
+      "when": "When",
+      "device": "Device",
+      "domain": "Domain",
+      "category": "Category",
+      "action": "Action"
+    },
+    "unknown": "unknown"
+  },
+  "cisHardeningCisHardeningPage": {
+    "title": "CIS Benchmarks",
+    "description": "Configuration baselines, compliance scoring, and remediation tracking.",
+    "messages": {
+      "loadFailed": "Failed to load CIS data"
+    },
+    "actions": {
+      "refresh": "Refresh"
+    },
+    "tabs": {
+      "compliance": "Compliance",
+      "baselines": "Baselines",
+      "remediations": "Remediations"
+    }
+  },
+  "cisHardeningCisSummaryCards": {
+    "averageScore": "Average Score",
+    "averageScoreTooltip": "Percentage of passing checks across all devices and baselines. Higher is better.",
+    "failingDevices": "Failing Devices",
+    "activeBaselines": "Active Baselines",
+    "pendingRemediations": "Pending Remediations",
+    "pendingRemediationsTooltip": "Automated fixes awaiting approval. Review before applying -- some changes may affect system behavior.",
+    "notScannedYet": "Nothing scanned yet",
+    "scanFailed_one": "Scan failed on {{count}} device",
+    "scanFailed_other": "Scan failed on {{count}} devices"
+  },
+  "cisHardeningCisComplianceTab": {
+    "searchPlaceholder": "Search hostname or baseline...",
+    "osFilterLabel": "Operating system",
+    "os": {
+      "all": "All OS types",
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "table": {
+      "device": "Device",
+      "baseline": "Baseline",
+      "os": "OS",
+      "score": "Score",
+      "failedChecks": "Failed Checks",
+      "lastScanned": "Last Scanned"
+    },
+    "loading": "Loading compliance data...",
+    "empty": "No compliance results found."
+  },
+  "cisHardeningCisComplianceRow": {
+    "severity": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "critical": "critical"
+    },
+    "noFailedFindings": "No failed findings.",
+    "scanFailed": "Scan failed",
+    "nothingEvaluated": "The scan evaluated no check.",
+    "noReason": "The device gave no reason."
+  },
+  "cisHardeningCisBaselinesTab": {
+    "title": "Baselines",
+    "searchPlaceholder": "Search baseline name...",
+    "actions": {
+      "newBaseline": "New Baseline",
+      "edit": "Edit",
+      "triggerScan": "Trigger Scan"
+    },
+    "messages": {
+      "triggerScanFailed": "Failed to trigger scan",
+      "triggerScanQueued": "Scan queued for {{name}}",
+      "triggerScanQueuedDevices": "Scan queued for {{name}} on {{count}} devices",
+      "triggerScanQueuedDevices_one": "Scan queued for {{name}} on {{count}} device",
+      "triggerScanQueuedDevices_other": "Scan queued for {{name}} on {{count}} devices",
+      "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline.",
+      "scanUnknown": "The answer does not say whether a scan was queued for {{name}}."
+    },
+    "table": {
+      "name": "Name",
+      "os": "OS",
+      "level": "Level",
+      "version": "Version",
+      "schedule": "Schedule",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "loading": "Loading baselines...",
+    "empty": "No baselines configured.",
+    "levels": {
+      "l1": "l1",
+      "l2": "l2",
+      "custom": "custom"
+    },
+    "schedule": {
+      "everyHours": "Every {{hours}}h",
+      "manual": "Manual",
+      "reapprovalRequired": "Needs re-approval",
+      "reapprovalTitle": "Scheduled scans are paused until a user with the devices:execute permission saves this baseline again.",
+      "approverInvalidTitle": "Scheduled scans stopped: approver {{name}} no longer has devices:execute access. A user with that permission must save this baseline again.",
+      "unknownApprover": "(unknown user)"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "badges": {
+      "allOrgs": "All orgs",
+      "partnerWideTitle": "Partner-wide baseline — applies to devices in every organization"
+    },
+    "scanAll": {
+      "title": "Scan all organizations?",
+      "message": "“{{name}}” is a partner-wide baseline. With no organization selected it scans all {{orgCount}} organizations. Select an organization first to scan only its devices.",
+      "confirm": "Scan all"
+    }
+  },
+  "cisHardeningCisBaselineForm": {
+    "title": {
+      "edit": "Edit Baseline",
+      "new": "New Baseline"
+    },
+    "messages": {
+      "saveFailed": "Failed to save baseline",
+      "saveSuccess": "Baseline “{{name}}” saved"
+    },
+    "fields": {
+      "name": "Name",
+      "osType": "OS Type",
+      "level": "Level",
+      "benchmarkVersion": "Benchmark Version",
+      "enableScheduledScans": "Enable scheduled scans",
+      "active": "Active"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "levels": {
+      "l1": "L1",
+      "l2": "L2",
+      "custom": "Custom"
+    },
+    "tooltips": {
+      "level": "L1 checks are practical for most environments. L2 adds security depth but may impact functionality."
+    },
+    "placeholders": {
+      "benchmarkVersion": "e.g. 3.0.0"
+    },
+    "hours": "hours",
+    "actions": {
+      "cancel": "Cancel",
+      "saving": "Saving...",
+      "save": "Save"
+    },
+    "ownership": {
+      "scope": "Scope",
+      "allOrganizations": "All organizations",
+      "partnerWideBaselineParenthetical": "(partner-wide baseline)",
+      "thisOrganizationOnly": "This organization only"
+    }
+  },
+  "cisHardeningCisRemediationsTab": {
+    "title": "Remediations",
+    "searchPlaceholder": "Search check, device or baseline...",
+    "tooltip": "Automated fixes for failed CIS checks. Each must be approved before execution on the target device.",
+    "filters": {
+      "allStatuses": "All statuses",
+      "statusFilterLabel": "Status"
+    },
+    "status": {
+      "pending_approval": "Pending approval",
+      "queued": "Queued",
+      "in_progress": "In progress",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "approval": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "actions": {
+      "apply": "apply",
+      "rollback": "rollback"
+    },
+    "table": {
+      "checkId": "Check ID",
+      "device": "Device",
+      "baseline": "Baseline",
+      "action": "Action",
+      "status": "Status",
+      "approval": "Approval",
+      "requested": "Requested",
+      "completed": "Completed",
+      "decision": "Decision"
+    },
+    "loading": "Loading remediations...",
+    "empty": "No remediations found.",
+    "decision": {
+      "approve": "Approve",
+      "reject": "Reject",
+      "approveTitle": "Approve remediation?",
+      "rejectTitle": "Reject remediation?",
+      "approveMessage": "This queues CIS check {{checkId}} to run on {{device}}. The agent will change the device's configuration.",
+      "rejectMessage": "This cancels the pending remediation for CIS check {{checkId}} on {{device}}. Nothing will run on the device.",
+      "noteLabel": "Note (optional)",
+      "approved": "Remediation for {{checkId}} approved and queued.",
+      "rejected": "Remediation for {{checkId}} rejected.",
+      "approveFailed": "Failed to approve remediation",
+      "rejectFailed": "Failed to reject remediation",
+      "queueFailed": "The approval was recorded but the remediation could not be queued. It is back to pending approval; try again.",
+      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
+      "ownRequest": "You requested this remediation, so another user must approve it."
+    },
+    "detail": {
+      "toggle": "Toggle details",
+      "approvedBy": "Approved by",
+      "approvedAt": "Approved at",
+      "note": "Approval note",
+      "beforeState": "Before",
+      "afterState": "After",
+      "rollbackHint": "Rollback hint",
+      "noEvidence": "No evidence recorded for this remediation yet.",
+      "unknownApprover": "Unknown user"
+    }
+  },
+  "auditBaselinesAuditBaselinesPage": {
+    "title": "Compliance Baselines",
+    "description": "Define compliance baselines, evaluate device drift, and remediate with approval-gated workflows.",
+    "tabs": {
+      "dashboard": "Dashboard",
+      "baselines": "Baselines",
+      "approvals": "Approvals"
+    }
+  },
+  "auditBaselinesBaselineFormModal": {
+    "title": {
+      "edit": "Edit Baseline",
+      "new": "New Baseline"
+    },
+    "messages": {
+      "invalidJson": "Invalid JSON in settings",
+      "saveFailed": "Failed to save baseline",
+      "saved": "Baseline “{{name}}” saved.",
+      "chooseOrg": "Choose the organization this baseline is for.",
+      "genericError": "An error occurred"
+    },
+    "fields": {
+      "name": "Name",
+      "osType": "OS Type",
+      "profile": "Profile",
+      "active": "Active",
+      "settingsJson": "Settings (JSON)"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "profiles": {
+      "cisL1": "CIS Level 1",
+      "cisL2": "CIS Level 2",
+      "custom": "Custom"
+    },
+    "placeholders": {
+      "name": "e.g. Windows CIS L1 Baseline",
+      "customSettings": "{\n  \"key\": \"value\"\n}",
+      "templateSettings": "Optional — template defaults will be used"
+    },
+    "activeHelp": "(Only one baseline per OS type can be active)",
+    "templateDefaultsHelp": "Leave empty to use template defaults",
+    "changeOs": {
+      "title": "Change to {{next}}?",
+      "message": "The settings you typed are for {{current}}. {{next}} needs its own: the settings field is reset, and what you typed is removed.",
+      "confirm": "Change to {{next}}",
+      "keep": "Keep {{current}}"
+    },
+    "actions": {
+      "cancel": "Cancel",
+      "update": "Update",
+      "create": "Create"
+    }
+  },
+  "auditBaselinesBaselineList": {
+    "messages": {
+      "fetchFailed": "Failed to fetch baselines",
+      "toggleFailed": "Failed to toggle baseline",
+      "activated": "“{{name}}” is active now.",
+      "deactivated": "“{{name}}” is not active any more.",
+      "noPermission": "You do not have permission to change baselines."
+    },
+    "loading": "Loading baselines...",
+    "filters": {
+      "search": "Search name or organization",
+      "searchName": "Search name",
+      "os": "Operating system",
+      "allOs": "All operating systems",
+      "state": "State",
+      "allStates": "Active and inactive"
+    },
+    "actions": {
+      "newBaseline": "New Baseline",
+      "edit": "Edit"
+    },
+    "activate": {
+      "title": "Make “{{name}}” the active baseline?",
+      "message": "This switches off {{others}}: an organization has one active baseline for each operating system.",
+      "confirm": "Activate"
+    },
+    "baselineCount": "{{count}} baselines",
+    "shownOfTotal": "{{shown}} of {{total}} baselines",
+    "hiddenByFilter": "“{{name}}” is not in the list: the search or a filter leaves it out.",
+    "baselineCount_one": "{{count}} baseline",
+    "baselineCount_other": "{{count}} baselines",
+    "table": {
+      "name": "Name",
+      "os": "OS",
+      "profile": "Profile",
+      "active": "Active",
+      "updated": "Updated",
+      "actions": "Actions"
+    },
+    "emptyHint": "Create a baseline to check devices against it and to apply it.",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "profiles": {
+      "cisL1": "CIS L1",
+      "cisL2": "CIS L2",
+      "custom": "Custom"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    }
+  },
+  "auditBaselinesBaselineDetailPage": {
+    "tabs": {
+      "overview": "Overview",
+      "compliance": "Compliance",
+      "apply": "Apply"
+    },
+    "messages": {
+      "fetchFailed": "Failed to fetch baseline"
+    },
+    "backToAuditBaselines": "Back to Compliance Baselines",
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "object": "baseline"
+  },
+  "auditBaselinesBaselineOverviewTab": {
+    "title": "Baseline Details",
+    "actions": {
+      "edit": "Edit"
+    },
+    "fields": {
+      "name": "Name",
+      "osType": "OS Type",
+      "profile": "Profile",
+      "status": "Status",
+      "created": "Created",
+      "lastUpdated": "Last Updated"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "profiles": {
+      "cisL1": "CIS Level 1",
+      "cisL2": "CIS Level 2",
+      "custom": "Custom"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "settings": "Settings"
+  },
+  "auditBaselinesBaselineComplianceTab": {
+    "messages": {
+      "fetchFailed": "Failed to fetch compliance data",
+      "genericError": "An error occurred"
+    },
+    "loading": "Loading compliance results...",
+    "actions": {
+      "tryAgain": "Try again"
+    },
+    "empty": {
+      "title": "No compliance results",
+      "description": "No devices have been evaluated against this baseline yet.",
+      "inactiveSuffix": " Activate this baseline to begin drift evaluation."
+    },
+    "cards": {
+      "devicesEvaluated": "Devices Evaluated",
+      "compliant": "Compliant",
+      "averageScore": "Average Score"
+    },
+    "deviceResults": "Device Results",
+    "filters": {
+      "all": "All",
+      "compliant": "Compliant",
+      "nonCompliant": "Non-Compliant"
+    },
+    "summary": "Summary shows {{compliant}} compliant and {{nonCompliant}} non-compliant devices. Click a device in the Devices page to see per-device audit baseline details."
+  },
+  "auditBaselinesComplianceDashboard": {
+    "messages": {
+      "fetchFailed": "Failed to fetch compliance summary"
+    },
+    "empty": {
+      "title": "No compliance data yet",
+      "description": "Activate a baseline and wait for the next drift evaluation cycle to see results here.",
+      "action": "Create or apply a baseline"
+    },
+    "cards": {
+      "results": "Results",
+      "resultsHint": "One for each device and baseline",
+      "compliant": "Compliant",
+      "nonCompliant": "Non-Compliant",
+      "averageScore": "Average Score"
+    },
+    "byBaseline": "Compliance by Baseline",
+    "table": {
+      "baseline": "Baseline",
+      "os": "OS",
+      "devices": "Devices",
+      "avgScore": "Avg Score",
+      "status": "Status"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "compliantRatio": "{{compliant}}/{{total}} compliant"
+  },
+  "auditBaselinesBaselineApplyTab": {
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "expired": "Expired",
+      "consumed": "Consumed"
+    },
+    "messages": {
+      "fetchApprovalsFailed": "Failed to fetch approval requests",
+      "fetchDevicesFailed": "Failed to fetch devices",
+      "dryRunFailed": "Dry run failed",
+      "createApprovalFailed": "Failed to create approval request",
+      "requested": "Approval requested.",
+      "processDecisionFailed": "Failed to process decision",
+      "applyFailed": "Failed to apply baseline",
+      "genericError": "An error occurred",
+      "approved": "The request is approved.",
+      "rejected": "The request is rejected.",
+      "executed": "Devices asked to apply the baseline: {{asked}}. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedNone": "No device was asked to apply the baseline. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedUnknown": "The server took the request, but its answer does not say how many devices were asked."
+    },
+    "steps": {
+      "select": "1. Select Devices",
+      "preview": "2. Preview",
+      "requested": "3. Approval"
+    },
+    "noDevices": "No {{osType}} devices found in this organization.",
+    "table": {
+      "hostname": "Hostname",
+      "os": "OS",
+      "status": "Status"
+    },
+    "windowsOnlyNotice": "Apply is only available for Windows baselines, so Preview Changes is turned off for this baseline.",
+    "noPermission": "You do not have permission to apply a baseline to devices.",
+    "selectedDevices": "{{selected}} of {{total}} devices selected",
+    "actions": {
+      "previewChanges": "Preview Changes",
+      "back": "Back",
+      "requestApproval": "Request Approval",
+      "approve": "Approve",
+      "reject": "Reject",
+      "execute": "Execute"
+    },
+    "dryRun": {
+      "title": "Dry Run Results",
+      "eligibleDevices": "Eligible Devices",
+      "skipped": "Skipped",
+      "skippedDevices": "Skipped Devices"
+    },
+    "approvalRequired": {
+      "title": "Approval Required",
+      "description": "Applying a baseline requires approval from another user before execution."
+    },
+    "emptyApprovals": {
+      "title": "No approval requests",
+      "withBaselineDescription": "Select devices and run a dry-run to create an approval request.",
+      "description": "No baseline apply requests have been created yet."
+    },
+    "approvalsTable": {
+      "baseline": "Baseline",
+      "status": "Status",
+      "devices": "Devices",
+      "created": "Created",
+      "expires": "Expires",
+      "actions": "Actions",
+      "requestedBy": "Requested by"
+    },
+    "approvalFilters": {
+      "search": "Search baseline, organization or person",
+      "searchOneOrg": "Search baseline or person",
+      "allStatuses": "All statuses",
+      "object": "approval requests"
+    },
+    "baselineState": {
+      "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",
+      "notRecorded": "This request does not record the baseline settings it covers. Submit a new request."
+    },
+    "recordedSettings": {
+      "summary": "Recorded settings ({{count}})",
+      "target": "Operating system: {{osType}} · Profile: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Requested by: {{name}}",
+      "you": "You",
+      "requesterLoading": "Loading the name...",
+      "requesterUnnamed": "Another user (name not available)",
+      "namesLoading": "Loading device names...",
+      "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
+      "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"
+    },
+    "executeQuestion": {
+      "title_one": "Change the security settings of {{count}} device?",
+      "title_other": "Change the security settings of {{count}} devices?",
+      "message": "Breeze applies the baseline “{{baseline}}” to these devices now:"
+    }
+  },
+  "securityScansPage": {
+    "sweepsTab": "Sweeps",
+    "iocScans": "IOC Scans",
+    "subtitle": "Signature-based malware and IOC sweeps across your fleet. Not a replacement for full endpoint protection.",
+    "scansTab": "Scans",
+    "threatsTab": "Threats",
+    "backToThreats": "Back to threats"
+  },
+  "securityAgentCoverage": {
+    "title": "Security agent coverage",
+    "states": {
+      "covered": "Covered",
+      "gap": "Gap",
+      "vendorOnly": "Vendor only",
+      "vendorOffline": "Vendor offline",
+      "mismatchedOrg": "Mismatched org",
+      "notApplicable": "Not applicable",
+      "pending": "Pending"
+    },
+    "reasons": {
+      "orgNotMapped": "Organization not mapped to the vendor",
+      "integrationInactive": "Integration inactive",
+      "orgKeyMissing": "Organization key missing",
+      "accountKeyMissing": "Account key missing",
+      "platformUnsupported": "Platform not supported",
+      "requiresMdmApproval": "Requires MDM approval",
+      "platformNotSelected": "Platform not selected",
+      "varMissing": "Deployment variable missing",
+      "varSecret": "Deployment variable is marked secret",
+      "installerMissing": "Installer not uploaded",
+      "vendorUnavailable": "Vendor unavailable",
+      "installFailed": "Install failed",
+      "installNotArmed": "Install not armed",
+      "installPending": "Install pending",
+      "awaitingVendorReport": "Awaiting vendor report",
+      "awaitingEvaluation": "Awaiting evaluation",
+      "vendorOrgMismatch": "Vendor reports a different organization",
+      "tenantAmbiguous": "Organization maps to more than one {{vendor}} company",
+      "installerLinkMissing": "Bitdefender GravityZone installer link not available yet — run Sync in Integrations"
+    },
+    "setupLink": {
+      "installerMissing": "Upload the installer",
+      "tenantAmbiguous": "Fix the mapping",
+      "installerLinkMissing": "Open integrations",
+      "default": "Open setup"
+    }
+  },
+  "sweeps": {
+    "title": "IOC sweeps",
+    "started": "Sweep started",
+    "cancelled": "Sweep cancelled. Stopped before delivery: {{queued}}. Already delivered and finishing on the device: {{stillRunning}}.",
+    "detectOnly": "Sweeps only detect. Nothing is quarantined automatically, and no Defender scan is started.",
+    "version": "Version {{version}}",
+    "sweepNow": "Sweep now",
+    "sweepNowUnpublished": "Publish this rule set before sweeping with it.",
+    "sweepNowDisabled": "Enable this rule set before sweeping with it.",
+    "progress": {
+      "finished_one": "{{finished}} of {{count}} device finished",
+      "finished_other": "{{finished}} of {{count}} devices finished",
+      "completed_one": "{{count}} completed",
+      "completed_other": "{{count}} completed",
+      "timedOut_one": "{{count}} timed out",
+      "timedOut_other": "{{count}} timed out",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "cancelled_one": "{{count}} cancelled",
+      "cancelled_other": "{{count}} cancelled",
+      "expired_one": "{{count}} expired",
+      "expired_other": "{{count}} expired"
+    },
+    "errors": {
+      "orgOutOfScope": "One or more organizations are outside your access.",
+      "siteOutOfScope": "One or more sites are outside your access.",
+      "deviceOutOfScope": "One or more devices are outside your access.",
+      "ruleSetNotFound": "A selected rule set no longer exists.",
+      "ruleSetNotPublished": "A selected rule set is disabled or has never been published.",
+      "sweepTooLarge": "This sweep would scan {{targeted}} devices; one sweep is limited to {{max}}. Narrow the scope.",
+      "noEligibleDevices": "No device in this scope can run the sweep right now. Check the agent versions and the scope.",
+      "scopeChanged": "The devices or rule sets changed since the preview. Review the new numbers.",
+      "alreadyRunning": "This sweep is already running on these devices.",
+      "tooManyActive": "This organization already has {{max}} active sweeps. Wait for one to finish or cancel one.",
+      "mfaRequired": "This sweep targets {{targeted}} devices, more than {{threshold}}. Sign in with multi-factor authentication, or narrow the scope.",
+      "rateLimited": "Too many sweeps were started recently. Try again later."
+    },
+    "skipReasons": {
+      "agent_too_old_one": "{{count}} device with an agent that is too old",
+      "agent_too_old_other": "{{count}} devices with an agent that is too old",
+      "busy_same_sweep_one": "{{count}} device already running this sweep",
+      "busy_same_sweep_other": "{{count}} devices already running this sweep",
+      "rule_set_not_eligible_one": "{{count}} device the rule sets do not apply to",
+      "rule_set_not_eligible_other": "{{count}} devices the rule sets do not apply to"
+    },
+    "skipExplain": {
+      "agent_too_old": "The agent must be updated before it can run YARA rule sets.",
+      "busy_same_sweep": "An identical sweep is still active on these devices.",
+      "rule_set_not_eligible": "The device's operating system or organization is outside the rule set's reach."
+    },
+    "dialog": {
+      "title": "Sweep devices for IOC matches",
+      "ruleSets": "Rule sets: {{names}}",
+      "rescopeNote": "A sweep does not remember its devices. Choose the scope again; the rule sets, scan type and any custom paths are kept.",
+      "back": "Back",
+      "next": "Next",
+      "previewAction": "Preview",
+      "confirm_one": "Sweep {{count}} device",
+      "confirm_other": "Sweep {{count}} devices",
+      "viewRunning": "View the running sweep",
+      "confirmSummary_one": "{{devices}} in {{orgs}} will be scanned against the rule set versions shown in the preview. Matches are reported as threats; nothing is changed on the device.",
+      "confirmSummary_other": "{{devices}} in {{orgs}} will be scanned against the rule set versions shown in the preview. Matches are reported as threats; nothing is changed on the devices.",
+      "counts": {
+        "devices_one": "{{count}} device",
+        "devices_other": "{{count}} devices",
+        "orgs_one": "{{count}} organization",
+        "orgs_other": "{{count}} organizations"
+      },
+      "steps": {
+        "scope": "Scope",
+        "type": "Scan type",
+        "duration": "Duration",
+        "preview": "Preview",
+        "confirm": "Confirm"
+      },
+      "scope": {
+        "legend": "Which devices?",
+        "all": "All reachable devices",
+        "orgs": "Organizations",
+        "sites": "Sites",
+        "groups": "Device groups",
+        "devices": "Devices",
+        "allHelp": "Every device you can access that can run the sweep.",
+        "noOrgs": "No organizations available.",
+        "siteOrg": "Organization",
+        "pickOrg": "Choose an organization",
+        "noSites": "This organization has no sites.",
+        "sitesFailed": "The sites could not be loaded.",
+        "sitesSelected": "Sites selected: {{selected}}"
+      },
+      "type": {
+        "label": "Scan type",
+        "quick": "Quick",
+        "full": "Full",
+        "custom": "Custom paths",
+        "paths": "Paths, one per line",
+        "pathsHelp": "Up to {{max}} paths, {{chars}} characters each.",
+        "pathsCount": "{{paths}} of {{max}} paths",
+        "pathsTooMany": "{{paths}} of {{max}} paths: remove {{remove}}.",
+        "pathTooLong": "Line {{line}} is longer than {{chars}} characters."
+      },
+      "duration": {
+        "label": "Run for (hours)",
+        "help": "Offline devices run the scan when they come back within this time. Between 1 and {{max}} hours.",
+        "invalid": "Enter a whole number of hours from 1 to {{max}}."
+      },
+      "preview": {
+        "targeted": "{{devices}} in {{orgs}}",
+        "org": "{{org}}: {{devices}}",
+        "ruleSets": "Rule sets",
+        "skipped": "Skipped",
+        "scopeChanged": "The devices or rule sets changed since the preview. Review the new numbers, then confirm again."
+      }
+    },
+    "panel": {
+      "empty": "No IOC sweeps yet. Start one from a detection rule set.",
+      "refreshFailed": "The list could not be refreshed. What you see may be out of date.",
+      "allSweeps": "All sweeps",
+      "openGroup": "Open group",
+      "cancel": "Cancel",
+      "cancelAll": "Cancel all",
+      "resweep": "Sweep again with the current rules",
+      "rulesChanged": "Rules changed since this sweep started",
+      "queued": "Queued: {{queued}}",
+      "running": "Running: {{running}}",
+      "columns": {
+        "ruleSets": "Rule sets",
+        "origin": "Started from",
+        "progress": "Progress",
+        "skipped": "Skipped",
+        "degraded": "Degraded",
+        "threats": "Threats",
+        "created": "Created",
+        "state": "State"
+      },
+      "state": {
+        "active": "Active",
+        "completed": "Completed",
+        "cancelled": "Cancelled",
+        "expired": "Expired"
+      },
+      "origin": {
+        "web": "Web",
+        "api": "API",
+        "ai_chat": "Breeze AI",
+        "mcp": "MCP"
+      },
+      "scanType": {
+        "quick": "Quick scan",
+        "full": "Full scan",
+        "custom": "Custom paths"
+      }
+    }
+  },
+  "detectionRules": {
+    "title": "Detection Rules",
+    "subtitle": "Rule sets for IOC scans and threat hunting. Every change is checked on the server before devices receive it.",
+    "listHelp": "Attach rule sets to a Configuration Policy's Security tab to use them in IOC scans.",
+    "newRuleSet": "New rule set",
+    "ruleSet": "rule set",
+    "back": "Back to rule sets",
+    "loadFailed": "Rule sets could not be loaded.",
+    "empty": "No rule sets yet.",
+    "rulesLabel": "Rules: {{total}}",
+    "publishedVersion": "v{{version}}",
+    "created": "Rule set created",
+    "deleted": "Rule set deleted",
+    "columns": {
+      "name": "Name",
+      "owner": "Owner",
+      "rules": "Rules",
+      "published": "Published"
+    },
+    "owner": {
+      "builtin": "Breeze (built-in)",
+      "allOrgs": "All organizations",
+      "organization": "Organization"
+    },
+    "badges": {
+      "builtin": "Built-in",
+      "allOrgs": "All orgs",
+      "errors": "Has errors",
+      "checkerUnavailable": "Compiler unavailable",
+      "unpublished": "Not published",
+      "disabled": "Disabled"
+    },
+    "create": {
+      "title": "New rule set",
+      "name": "Name",
+      "description": "Description (optional)",
+      "owner": "Owner",
+      "ownerAllOrgs": "All organizations (partner-wide)",
+      "ownerOrganization": "One organization",
+      "organization": "Organization",
+      "selectOrganization": "Select an organization",
+      "submit": "Create rule set"
+    },
+    "errors": {
+      "autoQuarantineExecuteRequired": "Turning on auto-quarantine needs the devices:execute permission, because it moves files on every device that scans with this set.",
+      "iocBatchAlreadyImported": "These IOCs were already imported into this set.",
+      "iocRuleNameTaken": "A rule with the same generated name already exists in this set with different content. Rename or delete it, then import again.",
+      "iocTooManyRules": "This import would take the set past {{max}} rules. Import into another set.",
+      "iocInvalid": "Some IOCs are not valid. Fix the marked lines and try again."
+    },
+    "test": {
+      "requestFailed": "The test did not finish. Check your connection and try again.",
+      "privacy": "The file is scanned on the Breeze server, in a sandbox, against this set's current rules, including changes that are not published yet. The file is not stored. Only its SHA-256, size and match count are recorded in the audit log.",
+      "sandboxUnavailable": "File tests are not available on this server",
+      "sandboxUnavailableHelp": "The server cannot isolate the scan, so it does not run uploaded files. Rule editing, IOC import and device scans are not affected.",
+      "file": "File to test",
+      "filepath": "Path on device (optional)",
+      "filepathHelp": "Where the file would sit on a device. Rules that match on the path use it; it defaults to the file name.",
+      "run": "Run test",
+      "running": "Testing…",
+      "testedVersion": "Tested version {{version}}",
+      "unpublishedChanges": "Testing your unpublished changes.",
+      "noMatches": "No rules matched.",
+      "errors": {
+        "tooLarge": "The file is larger than {{max}} MB. Choose a smaller file.",
+        "busy": "Another test is running. Try again in a few seconds.",
+        "rateLimited": "You have run too many tests in the last few minutes. Try again later.",
+        "unavailable": "The rule checker is unavailable. Try again later.",
+        "noRules": "This set has no enabled rules to test.",
+        "compileFailed": "This set does not compile with its current rules, so nothing was scanned:",
+        "bodyTimeout": "The upload took too long. Try again.",
+        "unexpected": "The test could not be completed. Try again."
+      }
+    },
+    "severity": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "critical": "Critical"
+    },
+    "publish": {
+      "saved": "Saved",
+      "autoQuarantineOnly": "Auto-quarantine is off on devices now. Your other changes are not live yet.",
+      "published": "Saved and published as version {{version}}",
+      "savedDisabled": "Saved. The set is disabled, so devices do not use it.",
+      "checkerUnavailable": "Saved, not published: the YARA compiler is unavailable on this server, so the rules could not be checked. {{devices}}",
+      "compileErrors_one": "Saved, not published: {{count}} rule has errors. {{devices}}",
+      "compileErrors_other": "Saved, not published: {{count}} rules have errors. {{devices}}",
+      "setErrors": "Saved, not published: {{message}}. {{devices}}",
+      "noEnabledRules": "No enabled rules: devices no longer scan with this set.",
+      "unknown": "Saved, but the publish result could not be read. Reload the set to see which version devices use.",
+      "devicesKeep": "Devices keep version {{version}}.",
+      "neverPublished": "This set has not been published yet, so devices do not use it.",
+      "setDisabled": "The set is disabled, so devices do not use it.",
+      "staleBanner": "Not published: fix the errors below. {{devices}}",
+      "staleCheckerUnavailable": "Not published: the YARA compiler is unavailable on this server, so rule changes cannot be checked or published. {{devices}}"
+    },
+    "editor": {
+      "tabs": {
+        "rules": "Rules",
+        "import": "Import IOCs",
+        "test": "Test a file"
+      },
+      "rename": "Rename rule set",
+      "enabled": "Enabled",
+      "autoQuarantine": "Auto-quarantine",
+      "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
+      "deleteSet": "Delete",
+      "deleteSetTitle": "Delete this rule set?",
+      "deleteSetMessage": "Its rules are deleted too. Policies that still list it record it as not found on their next scan.",
+      "deleteRuleTitle": "Delete this rule?",
+      "deleteRuleMessage": "The set is checked and republished without it.",
+      "addRule": "Add rule",
+      "noRules": "No rules in this set yet.",
+      "columns": {
+        "name": "Rule",
+        "severity": "Severity",
+        "tags": "Tags",
+        "state": "State"
+      },
+      "viewSource": "View source",
+      "hideSource": "Hide source",
+      "editRule": "Edit rule",
+      "deleteRule": "Delete rule",
+      "errorLine": "Line {{line}}:",
+      "publishedVersion": "Published version {{version}}",
+      "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
+      "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
+    },
+    "dialog": {
+      "titleAdd": "Add rule",
+      "titleEdit": "Edit rule",
+      "name": "Rule name",
+      "nameHelp": "Letters, digits and underscores, starting with a letter or underscore (max 128).",
+      "severity": "Severity",
+      "tags": "Tags",
+      "tagsHelp": "Comma-separated, e.g. ransomware, advisory-42",
+      "enabled": "Enabled",
+      "source": "YARA source",
+      "sourceTooLarge": "The rule source is larger than {{max}} KB.",
+      "checkedOnSave": "The set is checked with the same compiler devices use when you save. Rules with errors are not published."
+    },
+    "ioc": {
+      "help": {
+        "title": "How the importer works",
+        "format": "One IOC per line (# starts a comment), or a JSON array. Prefix a line with its kind, such as sha256: or domain:, to set the kind yourself.",
+        "exactMatch": "Exact match only: no wildcards or patterns.",
+        "contentNotTraffic": "Domains and IP addresses match text inside scanned files, not network traffic.",
+        "partialOverlap": "Importing the same IOCs again is detected. A batch that only partly overlaps an earlier import is not deduplicated."
+      },
+      "label": "Label",
+      "labelPlaceholder": "For example: Vendor advisory 2026-10",
+      "labelRequired": "Enter a label to preview the generated rules.",
+      "paste": "Paste IOCs",
+      "textTooLong": "The pasted text is larger than {{max}} KB. Split it into smaller imports.",
+      "skippedLines": "These lines are skipped:",
+      "lineError": "Line {{line}}: {{error}}",
+      "validCount": "{{valid}} of {{total}} IOCs ready to import",
+      "kind": "Kind",
+      "value": "Value",
+      "kinds": {
+        "md5": "MD5 hash",
+        "sha1": "SHA-1 hash",
+        "sha256": "SHA-256 hash",
+        "filename": "File name",
+        "filepath": "File path",
+        "domain": "Domain",
+        "ip": "IP address",
+        "string": "Text string"
+      },
+      "errors": {
+        "empty": "Empty value",
+        "unknown_kind": "Unknown kind",
+        "bad_hash": "Not a valid hash for this kind",
+        "too_short": "Text must be at least 4 bytes",
+        "too_long": "Too long",
+        "bad_path": "Not a valid path for this kind",
+        "bad_ip": "Not a valid IP address",
+        "bad_domain": "Not a valid domain",
+        "duplicate": "Duplicate of an earlier line"
+      },
+      "overCap": "At most {{max}} IOCs per import. Split the list into smaller imports.",
+      "hashNote": "Hash IOCs make devices hash every scanned file in full, so full scans take longer.",
+      "generateFailed": "Rules could not be generated from these IOCs.",
+      "generatedTitle": "Rules that will be saved: {{total}}",
+      "import": "Import {{total}} IOCs"
+    }
+  },
+  "sensitiveDataAccess": {
+    "noOrgAccess": "You don't have access to this organization"
+  },
+  "sensitiveDataLabels": {
+    "risk": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "findingStatus": {
+      "open": "Open",
+      "remediated": "Remediated",
+      "accepted": "Accepted",
+      "falsePositive": "False Positive"
+    },
+    "scanStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "dataType": {
+      "credential": "Credentials",
+      "financial": "Financial"
+    },
+    "a11y": {
+      "editPolicy": "Edit policy {{name}}",
+      "deletePolicy": "Delete policy {{name}}",
+      "togglePolicyActive": "Active: {{name}}"
+    }
+  },
+  "secondFactorStepUp": {
+    "heading": "Confirm your second factor",
+    "introRecoveryKeyReveal": "Revealing this recovery key needs a fresh second-factor check.",
+    "introRecoveryCredentialMint": "Creating this recovery credential needs a fresh second-factor check.",
+    "ssoNote": "Use a factor on your Breeze account. Signing in through single sign-on does not count as this check.",
+    "code": "Authentication code",
+    "smsCode": "Text-message code",
+    "sendSms": "Send code",
+    "smsSent": "A code was sent to your phone.",
+    "smsSendFailed": "Could not send a code. Try again in a few minutes.",
+    "passkey": "You will be asked to use your passkey.",
+    "enrollIntro": "This needs a second factor on your account, and it has none yet. Set up an authenticator app or a passkey on your profile, then select Retry.",
+    "noUsableFactor": "Your account has no second factor this prompt can use. Set up an authenticator app or a passkey on your profile, then select Retry.",
+    "enrollLink": "Set up two-factor authentication",
+    "enrollStillRequired": "Your account still has no second factor. Set one up, then try again.",
+    "failed": "Verification was not accepted. Try again.",
+    "unavailable": "Could not start verification. Try again.",
+    "useAnotherMethod": "Use another method",
+    "methodPasskey": "Use your passkey",
+    "methodCode": "Use an authenticator app code",
+    "methodSms": "Use a text-message code"
+  },
+  "pamRemediationApproval": {
+    "device": "Device",
+    "script": "Script",
+    "action": "Action",
+    "runAs": "Runs as",
+    "parameters": "Parameters",
+    "variables": "Variables (version)",
+    "variableNotSet": "not set",
+    "coverage": "Approving covers exactly this. Any later change needs a new approval.",
+    "values": "Values the script receives",
+    "sourceRuntime": "suggestion",
+    "sourceTenantVariable": "tenant variable",
+    "sourceDeviceCustomField": "device custom field",
+    "sourceBuiltin": "device fact",
+    "sourceTenantSecret": "secret",
+    "secretHidden": "hidden (secret)",
+    "variableWithheld": "set by its tenant variable",
+    "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Open ports",
+      "osCurrency": "Operating system version"
+    },
+    "threatStatus": {
+      "restored": "Restored"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Good",
+      "warning": "Warning",
+      "critical": "Critical",
+      "noData": "No data"
+    },
+    "trend": {
+      "improving": "Improving",
+      "stable": "Stable",
+      "declining": "Declining"
+    },
+    "scanStatus": {
+      "queued": "Queued",
+      "waitingForDevice": "Waiting for the device"
+    }
+  },
+  "securityPromotion": {
+    "title": "Create a security incident?",
+    "message": "Breeze creates a security incident in Security Response from this finding. Nothing changes on the device.",
+    "confirm": "Create incident",
+    "created": "The security incident was created.",
+    "open": "Open incident"
+  }
+}

@@ -1,0 +1,153 @@
+{
+  "$comment": [
+    "CONTRACT FIXTURE — built-in application-cache exclusions for file backups (issue #14580).",
+    "",
+    "`groups` is GENERATED from BACKUP_APP_CACHE_EXCLUSION_GROUPS (packages/shared/src/utils/backupAppCacheExclusions.ts).",
+    "Do not edit it by hand: change the constant, then copy the JSON the TS test prints when it goes red.",
+    "`cases` is hand-written. It is replayed against BOTH sides:",
+    "  Go  — agent/internal/backup/app_cache_exclusions_contract_test.go  (the REAL agent matcher)",
+    "  TS  — packages/shared/src/utils/backupAppCacheExclusions.test.ts   (the pinned TS port)",
+    "Every case runs with the WHOLE built-in list, because the server sends the whole list to every device.",
+    "caseInsensitive mirrors the agent: true on Windows, false on macOS and Linux.",
+    "Never 'fix' a red case by flipping `expected`: a NOT-excluded case going red means the list would skip user data."
+  ],
+  "groups": [
+    {
+      "id": "windowsTemp",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Temp/**",
+        "**/AppData/Local/Microsoft/Windows/INetCache/**"
+      ]
+    },
+    {
+      "id": "chrome",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Google/Chrome/User Data/*/Cache/**",
+        "**/AppData/Local/Google/Chrome/User Data/*/Code Cache/**",
+        "**/AppData/Local/Google/Chrome/User Data/*/GPUCache/**",
+        "**/AppData/Local/Google/Chrome/User Data/*/Service Worker/CacheStorage/**",
+        "**/AppData/Local/Google/Chrome/User Data/*/Service Worker/ScriptCache/**"
+      ]
+    },
+    {
+      "id": "edge",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Microsoft/Edge/User Data/*/Cache/**",
+        "**/AppData/Local/Microsoft/Edge/User Data/*/Code Cache/**",
+        "**/AppData/Local/Microsoft/Edge/User Data/*/GPUCache/**",
+        "**/AppData/Local/Microsoft/Edge/User Data/*/Service Worker/CacheStorage/**",
+        "**/AppData/Local/Microsoft/Edge/User Data/*/Service Worker/ScriptCache/**"
+      ]
+    },
+    {
+      "id": "firefox",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Mozilla/Firefox/Profiles/*/cache2/**",
+        "**/AppData/Local/Mozilla/Firefox/Profiles/*/startupCache/**"
+      ]
+    },
+    {
+      "id": "newOutlook",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Microsoft/Olk/EBWebView/**"
+      ]
+    },
+    {
+      "id": "teams",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/**"
+      ]
+    },
+    {
+      "id": "spotify",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/Local/Spotify/Storage/**",
+        "**/AppData/Local/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/**"
+      ]
+    },
+    {
+      "id": "desktopApps",
+      "os": "windows",
+      "patterns": [
+        "**/AppData/*/*/Cache/**",
+        "**/AppData/*/*/Code Cache/**",
+        "**/AppData/*/*/GPUCache/**"
+      ]
+    },
+    {
+      "id": "editorExtensions",
+      "os": "any",
+      "patterns": [
+        "**/.vscode/extensions/**"
+      ]
+    },
+    {
+      "id": "macosCaches",
+      "os": "macos",
+      "patterns": [
+        "**/Library/Caches/**"
+      ]
+    },
+    {
+      "id": "linuxCaches",
+      "os": "linux",
+      "patterns": [
+        "**/.cache/**"
+      ]
+    }
+  ],
+  "cases": [
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Cache/f_0001", "caseInsensitive": true, "expected": true, "note": "Chrome HTTP cache" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data/f_0001", "caseInsensitive": true, "expected": true, "note": "Chrome HTTP cache, newer layout" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Code Cache/js/abc", "caseInsensitive": true, "expected": true, "note": "Chrome V8 code cache" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Profile 1/GPUCache/data_0", "caseInsensitive": true, "expected": true, "note": "Chrome GPU cache, second profile" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Service Worker/CacheStorage/abc/def", "caseInsensitive": true, "expected": true, "note": "Chrome service worker cache" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Edge/User Data/Default/Service Worker/CacheStorage/abc/def", "caseInsensitive": true, "expected": true, "note": "Edge service worker cache" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Edge/User Data/Default/Cache/Cache_Data/f_0001", "caseInsensitive": true, "expected": true, "note": "Edge HTTP cache" },
+    { "relPath": "Users/x/AppData/Local/Mozilla/Firefox/Profiles/abcd.default-release/cache2/entries/0A1B", "caseInsensitive": true, "expected": true, "note": "Firefox disk cache (local profile folder)" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Olk/EBWebView/Default/data", "caseInsensitive": true, "expected": true, "note": "new Outlook local store" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Olk/UserSettings.json", "caseInsensitive": true, "expected": false, "note": "new Outlook settings file is kept" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Olk/Attachments/report.pdf", "caseInsensitive": true, "expected": false, "note": "new Outlook files outside its web view store are kept" },
+    { "relPath": "Users/x/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/x.db", "caseInsensitive": true, "expected": true, "note": "new Teams cache" },
+    { "relPath": "Users/x/AppData/Roaming/Slack/Cache/Cache_Data/f_0001", "caseInsensitive": true, "expected": true, "note": "Electron app cache under Roaming" },
+    { "relPath": "Users/x/AppData/Roaming/Code/Code Cache/js/abc", "caseInsensitive": true, "expected": true, "note": "Electron code cache under Roaming" },
+    { "relPath": "Users/x/AppData/Roaming/discord/GPUCache/data_1", "caseInsensitive": true, "expected": true, "note": "Electron GPU cache under Roaming" },
+    { "relPath": "Users/x/.vscode/extensions/pub.ext-1.2.3/webview/a.js", "caseInsensitive": true, "expected": true, "note": "editor extensions (Windows)" },
+    { "relPath": "Users/x/.vscode/extensions/pub.ext-1.2.3/webview/a.js", "caseInsensitive": false, "expected": true, "note": "editor extensions (macOS)" },
+    { "relPath": "Users/x/AppData/Local/Temp/a.tmp", "caseInsensitive": true, "expected": true, "note": "Windows temp folder" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Windows/INetCache/IE/abc/x.htm", "caseInsensitive": true, "expected": true, "note": "WinINet cache" },
+    { "relPath": "Users/x/Library/Caches/com.app/x", "caseInsensitive": false, "expected": true, "note": "macOS caches" },
+    { "relPath": "home/x/.cache/y", "caseInsensitive": false, "expected": true, "note": "Linux XDG cache" },
+
+    { "relPath": "Users/x/Documents/report.docx", "caseInsensitive": true, "expected": false, "note": "a document" },
+    { "relPath": "Users/x/Documents/Outlook Files/mail.pst", "caseInsensitive": true, "expected": false, "note": "an Outlook data file" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Outlook/archive.pst", "caseInsensitive": true, "expected": false, "note": "a .pst under AppData (classic Outlook default)" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Bookmarks", "caseInsensitive": true, "expected": false, "note": "Chrome bookmarks" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Login Data", "caseInsensitive": true, "expected": false, "note": "Chrome saved passwords" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/History", "caseInsensitive": true, "expected": false, "note": "Chrome history" },
+    { "relPath": "Users/x/AppData/Local/Google/Chrome/User Data/Default/Preferences", "caseInsensitive": true, "expected": false, "note": "Chrome preferences" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/Edge/User Data/Default/Bookmarks", "caseInsensitive": true, "expected": false, "note": "Edge bookmarks" },
+    { "relPath": "Users/x/AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/places.sqlite", "caseInsensitive": true, "expected": false, "note": "Firefox bookmarks and history (roaming profile)" },
+    { "relPath": "Users/x/OneDrive/file.xlsx", "caseInsensitive": true, "expected": false, "note": "a OneDrive file" },
+    { "relPath": "Users/x/OneDrive - Contoso/Shared/plan.docx", "caseInsensitive": true, "expected": false, "note": "a OneDrive for Business file" },
+    { "relPath": "Users/x/AppData/Roaming/Microsoft/Signatures/sig.htm", "caseInsensitive": true, "expected": false, "note": "Outlook signatures (AppData/Roaming is not skipped as a whole)" },
+    { "relPath": "Users/x/AppData/Roaming/Vendor/App/Cache/keep.dat", "caseInsensitive": true, "expected": false, "note": "a Cache folder two levels below Roaming is not an app's own cache folder (pins */* to exactly two levels)" },
+    { "relPath": "Users/x/AppData/Local/Microsoft/OneNote/16.0/cache/notes.bin", "caseInsensitive": true, "expected": false, "note": "the OneNote cache can hold notes not yet synced" },
+    { "relPath": "Users/x/AppData/Roaming/Code/User/settings.json", "caseInsensitive": true, "expected": false, "note": "editor settings" },
+    { "relPath": "Users/x/Documents/Cache/keep.txt", "caseInsensitive": true, "expected": false, "note": "a folder the user named Cache" },
+    { "relPath": "Users/x/Documents/cache/keep.txt", "caseInsensitive": true, "expected": false, "note": "a folder the user named cache (lower case, Windows)" },
+    { "relPath": "Users/x/Documents/Temp/notes.txt", "caseInsensitive": true, "expected": false, "note": "a folder the user named Temp" },
+    { "relPath": "Users/x/Documents/project/.vscode/settings.json", "caseInsensitive": true, "expected": false, "note": "a project's editor settings" },
+    { "relPath": "Users/x/Documents/project/.vscode/extensions.json", "caseInsensitive": true, "expected": false, "note": "a project's recommended-extensions file" },
+    { "relPath": "Users/x/Library/Mail/V10/mailbox.mbox/x.emlx", "caseInsensitive": false, "expected": false, "note": "macOS Mail data" },
+    { "relPath": "Users/x/Library/caches/keep.txt", "caseInsensitive": false, "expected": false, "note": "case-sensitive on macOS: only the real Library/Caches folder" },
+    { "relPath": "home/x/Documents/report.odt", "caseInsensitive": false, "expected": false, "note": "a Linux document" }
+  ]
+}

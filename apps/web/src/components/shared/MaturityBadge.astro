@@ -1,0 +1,37 @@
+---
+// Astro twin of MaturityBadge.tsx for `.astro` page headers. Beta keys only:
+// a hidden key's label depends on the runtime /config, so its header must be a
+// React island using <MaturityBadge>.
+import type { BetaFeatureKey } from '@breeze/shared';
+import { tServer } from '../../lib/i18n/server';
+import { MATURITY_BADGE_CLASS, MATURITY_TAG_CLASS } from './maturityBadgeStyles';
+
+interface Props {
+  feature: BetaFeatureKey;
+  variant?: 'badge' | 'tag';
+  class?: string;
+}
+
+const { feature, variant = 'badge', class: className } = Astro.props;
+const locale = Astro.locals.locale;
+const label = tServer(locale, 'maturity.beta');
+const disclaimer = tServer(locale, 'maturity.betaDisclaimer');
+---
+
+{
+  variant === 'tag' ? (
+    <span data-testid={`maturity-badge-${feature}`} data-variant="tag" class:list={['contents', className]}>
+      <span aria-hidden="true" class={MATURITY_TAG_CLASS}>{label}</span>
+      <span class="sr-only">{` (${label})`}</span>
+    </span>
+  ) : (
+    <span
+      data-testid={`maturity-badge-${feature}`}
+      data-variant="badge"
+      class:list={[MATURITY_BADGE_CLASS, className]}
+      title={disclaimer}
+    >
+      {label}
+    </span>
+  )
+}

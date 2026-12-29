@@ -1,0 +1,7 @@
+{
+  "status": 403,
+  "body": {
+    "error": "Step-up required",
+    "code": "STEP_UP_REQUIRED"
+  }
+}

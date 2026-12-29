@@ -1,0 +1,293 @@
+# Local dev overrides — code-mounted API + Web with hot-reload
+# Uses dev Dockerfiles that mount source code for live editing.
+# Usage: docker compose up --build -d
+#
+# Every port THIS FILE publishes binds to 127.0.0.1 (#9382). Note what that
+# does not cover: caddy's 80/443 come from docker-compose.yml, the production
+# base file, and still publish on every interface when you bring caddy up --
+# changing those is a production decision, not a dev one. The documented
+# quickstart (`up -d postgres redis`) does not start caddy.
+#
+# Why these are bound: Postgres takes whatever password
+# is in .env and .env.example ships a placeholder the quickstart never asks
+# anyone to change, and a bare '5432:5432' publishes on every interface — on a
+# laptop on shared Wi-Fi that is the dev database, with its seeded data and
+# enrolled lab devices, reachable from the LAN. Docker publishes through its
+# own NAT rules, so a host ufw/firewalld rule does not cover it. Every client
+# here (psql, pnpm dev, the test runs) uses localhost. Set BREEZE_DEV_BIND_ADDR
+# (e.g. 0.0.0.0) to publish on another interface, and change the passwords
+# first if you do. Matches BREEZE_TEST_BIND_ADDR / BREEZE_WT_BIND_ADDR (#9368).
+
+services:
+  postgres:
+    ports:
+      - '${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:5432:5432'
+    # Production managed Postgres kills a session idle in transaction for 1 min.
+    # Matching it locally is what lets a test catch a connection held across a
+    # slow wait before production does (#7918: run_script lost every script
+    # that ran longer than a minute).
+    command: postgres -c idle_in_transaction_session_timeout=60s
+
+  redis:
+    ports:
+      - '${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:6379:6379'
+
+  # caddy needs no dev override: it uses the canonical docker/Caddyfile.prod
+  # mounted by the base compose, and the portal (dev server included) is routed
+  # on path alone under /portal — see the @portal block there and #3906.
+
+  binaries-init:
+    image: alpine:3.25
+    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION && echo 'Stub binaries volume created'"]
+
+  api:
+    image: breeze-api:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api.dev
+    ports:
+      - '${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:3001:3001'
+    # #6485 F-7: the base compose's 64 MB /tmp tmpfs (docker-compose.yml) is
+    # sized for the production image, which never runs `dev-push`. A dev-push
+    # of a Windows binary (~34 MB) plus the tsx build cache blew straight
+    # through it with ENOSPC during the W05 lab run. dev-push is gated to
+    # non-production (routes/devPush.ts), so widen it only here, not in the
+    # base file every other compose mode shares.
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    volumes:
+      # Mount source code for hot-reloading
+      - ./apps/api/src:/app/apps/api/src:cached
+      - ./apps/api/assets:/app/apps/api/assets:ro
+      - ./apps/api/migrations:/app/apps/api/migrations:ro
+      # The whole package, not src/ alone: a file at its root (zodJitlessAlias.mjs,
+      # which the astro configs import) otherwise comes from the image and breaks
+      # every image built before it landed (#11623). node_modules stays the image's.
+      - ./packages/shared:/app/packages/shared:cached
+      - ./ee/workspace/src:/app/ee/workspace/src:cached
+      # ee/workspace imports @breeze/extension-sdk (main: ./src/index.ts). Mount it
+      # too, or a mounted workspace hot-reloads against a baked, stale SDK
+      # (SyntaxError: does not provide an export named …) until --rebuild.
+      - ./packages/extension-sdk/src:/app/packages/extension-sdk/src:cached
+      - ./ee/workspace/migrations:/app/ee/workspace/migrations:ro
+      # The manifest is BAKED into the image, so without this mount a local edit
+      # to its tenancy / orgExportColumns is invisible to the running container
+      # while the migrations beside it are live — the two would silently drift.
+      - ./ee/workspace/manifest.json:/app/ee/workspace/manifest.json:ro
+      # Mount config files
+      - ./apps/api/package.json:/app/apps/api/package.json:ro
+      - ./apps/api/tsconfig.json:/app/apps/api/tsconfig.json:ro
+      - ./apps/api/drizzle.config.ts:/app/apps/api/drizzle.config.ts:ro
+      # Exclude node_modules (use container's)
+      - /app/node_modules
+      - /app/apps/api/node_modules
+      - /app/packages/shared/node_modules
+    environment:
+      NODE_ENV: development
+      # Source-mounted dev image: no baked release version (#7024).
+      APP_VERSION: dev
+      LOG_LEVEL: debug
+      ENABLE_API_DOCS: "true"
+      ENROLLMENT_KEY_PEPPER: ${ENROLLMENT_KEY_PEPPER}
+      MFA_RECOVERY_CODE_PEPPER: ${MFA_RECOVERY_CODE_PEPPER}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Breeze AI for Office (Excel add-in) — Entra app-registration client ID that
+      # gates the /client-ai surface. Set in .env to unblock local Tier-A testing;
+      # empty = surface stays dark. (Merges with the base mapping; declared here for
+      # discoverability since dev is where this is exercised.)
+      CLIENT_AI_ENTRA_CLIENT_ID: ${CLIENT_AI_ENTRA_CLIENT_ID:-}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Lax}
+      PORTAL_COOKIE_SAME_SITE: ${PORTAL_COOKIE_SAME_SITE:-Lax}
+      ENABLE_REGISTRATION: ${ENABLE_REGISTRATION:-true}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://2breeze.app}
+      BINARY_SOURCE: ${BINARY_SOURCE:-github}
+      TURN_HOST: ${TURN_HOST:-127.0.0.1}
+      TURN_PORT: ${TURN_PORT:-3478}
+      TURN_SECRET: ${TURN_SECRET:-dev-turn-secret}
+      # Hosted SaaS flag (enables billing redirect, bypasses self-host gates)
+      IS_HOSTED: ${IS_HOSTED:-false}
+      MCP_BOOTSTRAP_TEST_MODE: ${MCP_BOOTSTRAP_TEST_MODE:-false}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      BILLING_URL: ${BILLING_URL:-}
+      BREEZE_BILLING_URL: ${BREEZE_BILLING_URL:-http://billing:3002}
+      PUBLIC_ACTIVATION_BASE_URL: ${PUBLIC_ACTIVATION_BASE_URL:-http://localhost:4321}
+      BREEZE_REGION: ${BREEZE_REGION:-us}
+      # Built-in extensions are off by default per deployment (the base mapping
+      # resolves to false). Dev is where Workspace is developed — and the ee
+      # source mounts above are pointless without it — so switch it on here.
+      # Requires the pgvector Postgres image the base stack already defaults to.
+      BREEZE_WORKSPACE_ENABLED: ${BREEZE_WORKSPACE_ENABLED:-true}
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3001/health']
+      start_period: 60s
+
+  # Worker-role process for `--profile worker-split` in dev (#4144): the same
+  # source-mounted image and mounts as `api`, but running the worker entrypoint
+  # under tsx watch. Without this the profile would pull the base file's
+  # registry image ref instead of the code being developed. Publishes no port.
+  # It reuses the `breeze-api:dev` tag that `api` builds, so build/start `api`
+  # first (`up --build api`). Unlike `api` it does not re-run `pnpm install` on
+  # start; after a lockfile change rebuild the image.
+  # BREEZE_ROLE is hardcoded in the base service; the api's ROLE is untouched.
+  worker:
+    image: breeze-api:dev
+    command: ["sh", "-lc", "pnpm exec tsx watch src/worker.ts"]
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    volumes:
+      - ./apps/api/src:/app/apps/api/src:cached
+      - ./apps/api/assets:/app/apps/api/assets:ro
+      - ./apps/api/migrations:/app/apps/api/migrations:ro
+      # The whole package, not src/ alone: a file at its root (zodJitlessAlias.mjs,
+      # which the astro configs import) otherwise comes from the image and breaks
+      # every image built before it landed (#11623). node_modules stays the image's.
+      - ./packages/shared:/app/packages/shared:cached
+      - ./ee/workspace/src:/app/ee/workspace/src:cached
+      - ./packages/extension-sdk/src:/app/packages/extension-sdk/src:cached
+      - ./ee/workspace/migrations:/app/ee/workspace/migrations:ro
+      - ./ee/workspace/manifest.json:/app/ee/workspace/manifest.json:ro
+      - ./apps/api/package.json:/app/apps/api/package.json:ro
+      - ./apps/api/tsconfig.json:/app/apps/api/tsconfig.json:ro
+      - ./apps/api/drizzle.config.ts:/app/apps/api/drizzle.config.ts:ro
+      - /app/node_modules
+      - /app/apps/api/node_modules
+      - /app/packages/shared/node_modules
+    environment:
+      NODE_ENV: development
+      APP_VERSION: dev
+      LOG_LEVEL: debug
+      BREEZE_WORKSPACE_ENABLED: ${BREEZE_WORKSPACE_ENABLED:-true}
+      # Dev runs source under tsx, so the production 1 GB heap cap does not apply.
+      NODE_OPTIONS: ""
+
+  web:
+    image: breeze-web:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web.dev
+    ports:
+      - '${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:4321:4321'
+    volumes:
+      # Mount source code for hot-reloading
+      - ./apps/web/src:/app/apps/web/src:cached
+      - ./apps/web/public:/app/apps/web/public:cached
+      # predev/prebuild run scripts/*.ts inside the container (copy-monaco-assets); read-only — never written at runtime
+      - ./apps/web/scripts:/app/apps/web/scripts:ro
+      # The whole package, not src/ alone: a file at its root (zodJitlessAlias.mjs,
+      # which the astro configs import) otherwise comes from the image and breaks
+      # every image built before it landed (#11623). node_modules stays the image's.
+      - ./packages/shared:/app/packages/shared:cached
+      - ./packages/document-ui/src:/app/packages/document-ui/src:cached
+      - ./packages/remote-desktop-ui/src:/app/packages/remote-desktop-ui/src:cached
+      # Mount config files
+      - ./apps/web/package.json:/app/apps/web/package.json:ro
+      - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
+      - ./apps/web/astro.config.mjs:/app/apps/web/astro.config.mjs:ro
+      - ./packages/document-ui/package.json:/app/packages/document-ui/package.json:ro
+      - ./packages/remote-desktop-ui/package.json:/app/packages/remote-desktop-ui/package.json:ro
+      - ./packages/document-ui/tsconfig.json:/app/packages/document-ui/tsconfig.json:ro
+      - ./packages/remote-desktop-ui/tsconfig.json:/app/packages/remote-desktop-ui/tsconfig.json:ro
+      # Exclude node_modules (use container's)
+      - /app/node_modules
+      - /app/apps/web/node_modules
+      - /app/packages/shared/node_modules
+      - /app/packages/document-ui/node_modules
+      - /app/packages/remote-desktop-ui/node_modules
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 4321
+      PUBLIC_APP_VERSION: dev
+      # Empty → the web default (on); set false in .env to test the agent-only list.
+      PUBLIC_ENABLE_NETWORK_DEVICES_IN_LIST: ${PUBLIC_ENABLE_NETWORK_DEVICES_IN_LIST:-}
+      # Empty → off; set true in .env to show the Send message entry points (#8968).
+      PUBLIC_ENABLE_ENDPOINT_MESSAGING: ${PUBLIC_ENABLE_ENDPOINT_MESSAGING:-}
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:4321/']
+      start_period: 60s
+
+  portal:
+    image: breeze-portal:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.portal.dev
+    ports:
+      - '${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:4322:4322'
+    volumes:
+      # Mount source code for hot-reloading
+      - ./apps/portal/src:/app/apps/portal/src:cached
+      - ./apps/portal/public:/app/apps/portal/public:cached
+      # astro.config.mjs imports packages/shared/zodJitlessAlias.mjs (#11623).
+      - ./packages/shared:/app/packages/shared:cached
+      - ./packages/document-ui/src:/app/packages/document-ui/src:cached
+      # Mount config files
+      - ./apps/portal/package.json:/app/apps/portal/package.json:ro
+      - ./apps/portal/tsconfig.json:/app/apps/portal/tsconfig.json:ro
+      - ./apps/portal/astro.config.mjs:/app/apps/portal/astro.config.mjs:ro
+      - ./packages/document-ui/package.json:/app/packages/document-ui/package.json:ro
+      - ./packages/document-ui/tsconfig.json:/app/packages/document-ui/tsconfig.json:ro
+      # Exclude node_modules (use container's)
+      - /app/node_modules
+      - /app/apps/portal/node_modules
+      - /app/packages/shared/node_modules
+      - /app/packages/document-ui/node_modules
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 4322
+      PORTAL_BASE_PATH: /portal
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:4322/portal/login']
+      start_period: 60s
+
+  coturn:
+    image: coturn/coturn:4-alpine
+    container_name: breeze-coturn-dev
+    restart: unless-stopped
+    profiles:
+      - turn
+    network_mode: host
+    volumes:
+      # #6163 — same opt-in TURN-over-TLS wiring as the base stack, so the dev
+      # override does not silently keep the advertised-but-dead 5349 listener.
+      - ${TURN_TLS_DIR:-./deploy/coturn/tls-placeholder}:/etc/coturn/tls:ro
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        if [ -r /etc/coturn/tls/cert.pem ] && [ -r /etc/coturn/tls/privkey.pem ]; then
+          echo "coturn: TLS certificate found — TURNS will listen on ${TURN_TLS_PORT:-5349}." >&2
+          # Readability is checked as the uid this shell runs as, which is the
+          # uid the server process inherits — so `-r` is exactly the right test.
+          # Expiry is not fatal (coturn still binds), but it must not pass
+          # silently: an expired certificate fails every handshake and the only
+          # symptom is a client that cannot connect (#6163).
+          if command -v openssl >/dev/null 2>&1 && \
+             ! openssl x509 -checkend 0 -noout -in /etc/coturn/tls/cert.pem >/dev/null 2>&1; then
+            echo 'coturn: WARNING — /etc/coturn/tls/cert.pem is EXPIRED (or unparseable). TURNS handshakes will fail until it is renewed and coturn restarted.' >&2
+          fi
+          set -- "$$@" --cert=/etc/coturn/tls/cert.pem --pkey=/etc/coturn/tls/privkey.pem
+        else
+          echo "coturn: no readable certificate at /etc/coturn/tls — TURNS (${TURN_TLS_PORT:-5349}) is disabled; only 3478 will listen." >&2
+          echo 'Set TURN_TLS_DIR to a directory holding cert.pem + privkey.pem readable by the container uid. See /deploy/turn-server/.' >&2
+        fi
+        exec turnserver "$$@"
+      - turnserver
+      - --listening-port=3478
+      # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
+      # 443 is the value for clients on networks that allow only 80/443
+      # (#11838); it needs this host's 443 free (no web server on the same IP).
+      # coturn also opens TURN_TLS_PORT+1 as its alternate TLS port.
+      - --tls-listening-port=${TURN_TLS_PORT:-5349}
+      - --fingerprint
+      - --use-auth-secret
+      - --relay-threads=4
+      - --log-file=stdout
+      - --verbose
+      - --min-port=49152
+      - --max-port=65535
+      - --no-cli
+      - --static-auth-secret=${TURN_SECRET:-dev-turn-secret}
+      - --realm=${TURN_REALM:-breeze.local}
+      - --external-ip=${TURN_HOST:-127.0.0.1}

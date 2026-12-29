@@ -1,0 +1,3221 @@
+{
+  "contracts": {
+    "shared": {
+      "status": {
+        "draft": "Bozza",
+        "active": "Attivo",
+        "paused": "In pausa",
+        "cancelled": "Annullato",
+        "expired": "Scaduto"
+      },
+      "cadence": {
+        "monthly": "Mensile",
+        "quarterly": "Trimestrale",
+        "annual": "Annuale",
+        "custom": "Ogni {{count}} mesi"
+      },
+      "billingTiming": {
+        "advance": "In anticipo",
+        "arrears": "A consuntivo"
+      },
+      "lineType": {
+        "flat": "Canone fisso",
+        "perDevice": "Per dispositivo",
+        "perDeviceRole": "Per ruolo dispositivo",
+        "perDeviceGroup": "Per gruppo di dispositivi",
+        "perSeat": "Per postazione",
+        "manual": "Quantità manuale",
+        "hourBlock": "Monte ore"
+      },
+      "dynamicGroup": "dinamico",
+      "deletedGroup": "{{name}} (gruppo eliminato)",
+      "coverage": {
+        "uncovered": "{{count}} dispositivo/i di questa organizzazione non sono fatturati da alcuna riga di questo contratto: {{breakdown}}",
+        "allCovered": "Ogni dispositivo di questa organizzazione è fatturato da una riga di questo contratto.",
+        "uncoveredLead": "{{count}} dispositivo/i di questa organizzazione non sono fatturati da alcuna riga di questo contratto:",
+        "roleBucket": "{{count}} {{role}}"
+      },
+      "allowance": {
+        "includedOf": "{{counted}} di {{included}} inclusi",
+        "includedOnly": "{{included}} inclusi",
+        "overBilled": "{{included}} inclusi · {{overage}} oltre (fatturati)",
+        "overFlagged": "{{included}} inclusi · {{overage}} oltre (segnalati)"
+      },
+      "overage": {
+        "flagged": "{{description}} — {{overage}} oltre i {{included}} inclusi, non fatturati",
+        "billed": "{{description}} — {{overage}} oltre i {{included}} inclusi, fatturati alla tariffa di eccedenza"
+      },
+      "transition": {
+        "activate": "Attiva",
+        "pause": "Metti in pausa",
+        "resume": "Riprendi",
+        "cancel": "Annulla"
+      },
+      "values": {
+        "auto": "auto",
+        "groupDeleted": "gruppo eliminato",
+        "siteDeleted": "sede eliminata",
+        "siteDeletedNamed": "sede eliminata: {{name}}",
+        "manualQuantityMissing": "quantità mancante"
+      },
+      "lineScope": {
+        "site": "Sede: {{name}}"
+      }
+    },
+    "contractDetail": {
+      "fields": {
+        "billingTiming": "Tempistica di fatturazione",
+        "cadence": "Cadenza",
+        "startDate": "Data di inizio",
+        "endDate": "Data di fine",
+        "nextBilling": "Prossima fatturazione",
+        "autoIssue": "Emissione automatica",
+        "renewal": "Rinnovo",
+        "estimatedPerPeriod": "Stima / periodo",
+        "notes": "Note interne",
+        "invoiceNote": "Nota in fattura"
+      },
+      "values": {
+        "noDrafts": "No (bozze)"
+      },
+      "renewal": {
+        "autoRenews": "Rinnovo automatico",
+        "everyMonths": "ogni {{count}} mesi",
+        "currentTermEnds": "· il periodo corrente termina il {{date}}",
+        "noticeDays": "· preavviso di {{count}} giorni",
+        "doesNotAutoRenew": "Non si rinnova automaticamente"
+      },
+      "table": {
+        "unitPrice": "Prezzo unitario",
+        "qty": "Qtà",
+        "tax": "Imposta",
+        "empty": "Questo contratto non contiene righe."
+      },
+      "billingHistory": {
+        "title": "Cronologia fatturazione",
+        "period": "Periodo",
+        "generated": "Generata",
+        "invoice": "Fattura",
+        "outcome": "Esito",
+        "outcomeAllBilled": "Tutto fatturato",
+        "outcomeUncovered": "{{count}} non coperti",
+        "outcomeFlagged": "{{count}} segnalati",
+        "outcomeNoDeviceLines": "Nessuna riga dispositivi",
+        "outcomeNotRecorded": "Non registrato",
+        "outcomeToggle": "Mostra l'esito del periodo",
+        "outcomeDevicesEvaluated": "Dispositivi valutati: {{count}}",
+        "outcomeBilledOverage": "Eccedenza fatturata: {{count}}",
+        "empty": "Non è stata ancora generata alcuna fattura.",
+        "viewInvoice": "Visualizza fattura",
+        "outcomeLoadError": "Impossibile caricare l'esito di questo periodo."
+      },
+      "summary": {
+        "active": "Questo contratto è attivo e genererà fatture secondo la sua cadenza.",
+        "inactive": "Le fatture vengono generate mentre il contratto è attivo."
+      },
+      "actions": {
+        "generateInvoiceNow": "Genera fattura ora",
+        "deleteDraft": "Elimina bozza"
+      },
+      "errors": {
+        "transition": {
+          "activate": "Impossibile attivare il contratto.",
+          "pause": "Impossibile mettere in pausa il contratto.",
+          "resume": "Impossibile riprendere il contratto.",
+          "cancel": "Impossibile annullare il contratto."
+        },
+        "generateInvoice": "Impossibile generare una fattura.",
+        "deleteDraft": "Impossibile eliminare la bozza."
+      },
+      "toast": {
+        "transition": {
+          "activate": "Contratto attivato",
+          "pause": "Contratto messo in pausa",
+          "resume": "Contratto ripreso",
+          "cancel": "Contratto annullato"
+        },
+        "invoiceGenerated": "Fattura generata",
+        "notEmailed": "La fattura è stata creata, ma l'emissione o l'invio via email non è riuscito. Controllala nella pagina successiva.",
+        "flaggedOverage": "{{count}} riga/righe superano la quantità inclusa e non sono state fatturate: {{names}}",
+        "uncoveredDevices": "Fattura generata, ma {{count}} dispositivo/i non sono fatturati da alcuna riga di questo contratto: {{breakdown}}",
+        "priceBookGaps": "{{count}} riga/righe di catalogo fatturate al prezzo salvato nel contratto — nessun prezzo in {{currency}} nel catalogo: {{lines}}",
+        "draftDeleted": "Bozza eliminata",
+        "skipped": {
+          "already_billed": "Nessuna fattura generata: questo periodo di fatturazione è già stato fatturato.",
+          "not_due": "Nessuna fattura generata: questo contratto non è ancora in scadenza di fatturazione.",
+          "renewal_pending": "Nessuna fattura generata: questo contratto ha superato la data di fine ed è in attesa di rinnovo.",
+          "expired": "Nessuna fattura generata: questo contratto è scaduto.",
+          "unknown": "Non è stata generata alcuna fattura per questo contratto."
+        }
+      },
+      "cancelConfirm": {
+        "title": "Annullare questo contratto?",
+        "message": "L'annullamento interrompe tutta la fatturazione futura di questo contratto. L'operazione non può essere annullata: per riprendere la fatturazione dovrai creare un nuovo contratto.",
+        "confirm": "Annulla contratto"
+      },
+      "deleteConfirm": {
+        "title": "Elimina contratto in bozza",
+        "message": "Il contratto in bozza “{{name}}” verrà eliminato definitivamente. L'operazione non può essere annullata.",
+        "confirm": "Elimina bozza"
+      },
+      "generateConfirm": {
+        "title": "Generare una fattura ora?",
+        "draft": "Viene creata una fattura in bozza per “{{name}}” per il periodo {{start}} – {{end}}. Al cliente non viene inviato nulla.",
+        "issue": "Viene creata una fattura per “{{name}}” per il periodo {{start}} – {{end}}, che viene emessa e inviata al cliente via email. Senza un contatto di fatturazione, o se l'email non è configurata, viene emessa ma non inviata. Con il pagamento automatico il cliente riceve invece l'avviso di pagamento.",
+        "notDue": "“{{name}}” verrà fatturato la prossima volta il {{date}}. Prima di quel giorno non viene creata alcuna fattura.",
+        "renewal": "“{{name}}” ha raggiunto la data di fine, {{date}}, ed è in attesa di rinnovo. Non viene creata alcuna fattura finché non è rinnovato.",
+        "expires": "“{{name}}” ha raggiunto la data di fine, {{date}}, quindi non restano periodi da fatturare. Non viene creata alcuna fattura e il contratto viene contrassegnato come scaduto.",
+        "noLines": "“{{name}}” non ha righe da fatturare, quindi non viene creata alcuna fattura.",
+        "unknown": "Generare la fattura dovuta per “{{name}}”? La pagina non mostra una prossima data di fatturazione.",
+        "confirm": "Genera fattura"
+      },
+      "documents": {
+        "title": "Accordi firmati",
+        "subtitle": "Accettati insieme al preventivo e fissati alla versione del modello vista dal cliente.",
+        "columns": {
+          "template": "Modello",
+          "signer": "Firmatario",
+          "signedAt": "Firmato",
+          "quote": "Preventivo"
+        },
+        "templateVersion": "{{name}} — v{{number}}",
+        "empty": "Nessun accordo firmato.",
+        "loadError": "Impossibile caricare gli accordi firmati.",
+        "downloadError": "Impossibile scaricare il PDF.",
+        "download": "Scarica PDF",
+        "preparing": "Preparazione…",
+        "viewQuote": "Visualizza preventivo"
+      }
+    },
+    "contractEditor": {
+      "validation": {
+        "enterMonths": "Inserisci il numero di mesi",
+        "enterContractName": "Inserisci un nome per il contratto.",
+        "enterStartDate": "Inserisci una data di inizio.",
+        "renewalTermRange": "Inserisci un periodo di rinnovo tra 1 e 120 mesi.",
+        "advanceNoticeRange": "Inserisci un preavviso tra 0 e 365 giorni."
+      },
+      "errors": {
+        "loadOrganizations": "Impossibile caricare le organizzazioni.",
+        "loadSites": "Impossibile caricare i siti.",
+        "createContract": "Impossibile creare il contratto.",
+        "saveContract": "Impossibile salvare il contratto.",
+        "addLine": "Impossibile aggiungere la riga.",
+        "removeLine": "Impossibile rimuovere la riga.",
+        "activateContract": "Impossibile attivare il contratto.",
+        "noPriceForCurrency": "Nessun prezzo in {{currency}} per questo elemento. Aggiungine uno nel catalogo o cancella il collegamento al catalogo.",
+        "updateLine": "Impossibile aggiornare la riga.",
+        "lineNotFound": "Questa riga non esiste più. Aggiorna il contratto.",
+        "contractNotEditable": "Le righe possono essere modificate solo su contratti in bozza o attivi.",
+        "siteNotInOrg": "Questa sede appartiene a un’altra organizzazione.",
+        "groupNotInOrg": "Questo gruppo di dispositivi appartiene a un’altra organizzazione.",
+        "invalidLinePatch": "Queste modifiche non sono valide per questo tipo di riga.",
+        "priceNotRepresentable": "Questo prezzo ha troppi decimali per {{currency}}.",
+        "catalogItemNotFound": "Questo articolo del catalogo non è disponibile su questo contratto."
+      },
+      "toast": {
+        "contractCreated": "Contratto creato",
+        "lineAdded": "Riga aggiunta",
+        "lineRemoved": "Riga rimossa",
+        "contractActivated": "Contratto attivato",
+        "lineUpdated": "Riga aggiornata"
+      },
+      "schedule": {
+        "title": "Pianificazione",
+        "selectOrganization": "Seleziona un'organizzazione…",
+        "namePlaceholder": "es. Servizi gestiti — Acme Co",
+        "billingTiming": "Tempistica di fatturazione",
+        "billingCadence": "Cadenza di fatturazione",
+        "customCadence": "Personalizzata…",
+        "intervalMonths": "Intervallo (mesi)",
+        "startDate": "Data di inizio"
+      },
+      "renewal": {
+        "title": "Rinnovo",
+        "endDateOptional": "Data di fine (facoltativa)",
+        "autoIssue": "Emetti automaticamente le fatture generate (altrimenti restano come bozze)",
+        "autoRenewAtEnd": "Rinnova automaticamente alla fine del periodo",
+        "autoRenewSetEndDate": "Rinnova automaticamente alla fine del periodo (imposta prima una data di fine)",
+        "renewalTermMonths": "Periodo di rinnovo (mesi)",
+        "advanceNoticeDays": "Preavviso (giorni)"
+      },
+      "content": {
+        "title": "Contenuto",
+        "notesOptional": "Note interne (mai mostrate al cliente)",
+        "termsOptional": "Nota in fattura (facoltativa, stampata su ogni fattura generata)",
+        "termsPlaceholder": "es. 30 giorni netto. Rinnovo automatico salvo annullamento 30 giorni prima."
+      },
+      "lines": {
+        "unitPrice": "Prezzo unitario",
+        "qty": "Qtà",
+        "tax": "Imposta",
+        "empty": "Nessuna riga. Aggiungi una riga ricorrente qui sotto.",
+        "edit": "Modifica"
+      },
+      "addLine": {
+        "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",
+        "linkPax8Subscription": "Collega abbonamento Pax8",
+        "addFromPax8Catalog": "Aggiungi dal catalogo Pax8",
+        "importFromTdSynnex": "Importa da TD SYNNEX",
+        "lineType": "Tipo di riga",
+        "allowanceToggle": "Includi una quantità fissa e gestisci le eccedenze",
+        "allowanceHint": "La riga fattura la quantità inclusa in ogni periodo, anche quando i dispositivi contati sono meno.",
+        "includedQuantity": "Quantità inclusa",
+        "overageMode": "Oltre la quantità inclusa",
+        "overageBill": "Fattura le eccedenze",
+        "overageFlag": "Segnala le eccedenze per revisione",
+        "overageUnitPrice": "Prezzo per unità aggiuntiva",
+        "allowanceRequired": "Inserisci una quantità inclusa e un prezzo se fatturi le eccedenze.",
+        "deviceRoles": "Ruoli dispositivo (un dispositivo viene fatturato quando il suo ruolo è uno di questi)",
+        "deviceRolesRequired": "Seleziona almeno un ruolo.",
+        "deviceGroup": "Gruppo di dispositivi (fattura i suoi membri; i gruppi dinamici sono valutati alla fatturazione)",
+        "selectGroup": "Seleziona un gruppo",
+        "deviceGroupRequired": "Scegli un gruppo.",
+        "deviceGroupsLoadFailed": "Impossibile caricare i gruppi di dispositivi di questa organizzazione.",
+        "descriptionPlaceholder": "es. Gestione workstation",
+        "unitPrice": "Prezzo unitario",
+        "quantity": "Quantità",
+        "quantityInvalid": "Inserisci una quantità (fino a 2 decimali).",
+        "quantityTooLarge": "La quantità è troppo grande (al massimo 10 cifre prima del separatore decimale).",
+        "siteOptional": "Sito (facoltativo: limita il conteggio dei dispositivi)",
+        "allSites": "Tutti i siti",
+        "linkCatalogItemOptional": "Collega elemento di catalogo (facoltativo)",
+        "itemFallback": "Elemento",
+        "clearCatalogLink": "Cancella collegamento al catalogo",
+        "searchCatalog": "Cerca nel catalogo…",
+        "taxable": "Imponibile",
+        "quantityResolvedAutomatically": "Quantità risolta automaticamente al momento della fatturazione.",
+        "lineTotal": "Totale riga: {{total}}",
+        "addLine": "Aggiungi riga",
+        "noPriceInCurrency": "Nessun prezzo in {{currency}} per questo elemento: aggiungine uno nel catalogo oppure cancella il collegamento al catalogo e inserisci una riga manuale.",
+        "priceFromCatalog": "Prezzo unitario (dal catalogo, in {{currency}})",
+        "resolvingPrice": "Ricerca del prezzo in {{currency}}…",
+        "priceLookupFailed": "Impossibile recuperare il prezzo in {{currency}}.",
+        "priceNotRepresentable": "Il prezzo in {{currency}} salvato per questo articolo non è valido in {{currency}}: correggilo nel catalogo oppure rimuovi il collegamento al catalogo e inserisci una riga manuale.",
+        "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}",
+        "catalogUnread": "Non è stato possibile leggere il catalogo.",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "priceInvalid": "Inserisci un prezzo pari o superiore a 0, con al massimo 2 decimali (ad esempio 12.50) e al massimo 10 cifre prima."
+      },
+      "editLine": {
+        "save": "Salva riga",
+        "cancel": "Annulla",
+        "typeLocked": "Il tipo di riga non può essere modificato. Rimuovi la riga e aggiungine una nuova.",
+        "priceFromCatalog": "Il prezzo proviene dal catalogo. Rimuovi il collegamento al catalogo per impostarlo manualmente.",
+        "refreshPrice": "Aggiorna il prezzo dal catalogo",
+        "restoreCatalogLink": "Ripristina il collegamento al catalogo",
+        "unlinkNeedsPrice": "Inserisci un prezzo unitario e l’impostazione fiscale per rimuovere il collegamento al catalogo.",
+        "noChanges": "Non c’è ancora nulla da salvare."
+      },
+      "estimate": {
+        "title": "Stimato per questo periodo",
+        "saveFirst": "Salva il contratto, poi aggiungi righe per vedere una stima.",
+        "plusAuto": "+ auto",
+        "includesLiveCounts": "Include i conteggi in tempo reale di dispositivi/postazioni aggiornati a oggi.",
+        "loadLiveCountsFailed": "Impossibile caricare i conteggi in tempo reale.",
+        "loadLiveCountsFailedWithAuto": "Impossibile caricare i conteggi in tempo reale: le righe per dispositivo/postazione non sono incluse in questo totale."
+      },
+      "actions": {
+        "createContract": "Crea contratto",
+        "activateContract": "Attiva contratto",
+        "activateHint": "Aggiungi almeno una riga per attivare."
+      },
+      "removeLineConfirm": {
+        "title": "Rimuovi riga",
+        "message": "La riga \"{{description}}\" verrà rimossa dal contratto. L'operazione non può essere annullata.",
+        "thisLine": "questa riga",
+        "confirm": "Rimuovi riga"
+      }
+    },
+    "contractWorkspace": {
+      "errors": {
+        "missingContractId": "ID contratto mancante",
+        "notFound": "Contratto non trovato.",
+        "loadContract": "Impossibile caricare il contratto",
+        "unavailable": "Contratto non disponibile."
+      },
+      "backToContracts": "← Contratti",
+      "backToContractsText": "Torna ai contratti",
+      "newContract": "Nuovo contratto",
+      "doneEditing": "Modifica completata"
+    },
+    "list": {
+      "estimateUnavailable": "Stima non disponibile: non è stato possibile valutare un gruppo di dispositivi in questo contratto",
+      "estimateExcluded": "Esclude {{count}} contratto/i la cui stima non è disponibile"
+    },
+    "contractsList": {
+      "currencyBanner": {
+        "count": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
+        "countPlus": "{{count}}+ contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
+        "review": "Esaminali"
+      },
+      "title": "Contratti",
+      "description": "Accordi ricorrenti che generano automaticamente bozze di fattura secondo una cadenza.",
+      "newContract": "Nuovo contratto",
+      "accessDenied": "Non hai l'autorizzazione per visualizzare i contratti.",
+      "errors": {
+        "loadOrganizations": "Impossibile caricare le organizzazioni.",
+        "loadContracts": "Impossibile caricare i contratti"
+      },
+      "filters": {
+        "allStatuses": "Tutti gli stati",
+        "searchPlaceholder": "Cerca nome o org",
+        "searchAria": "Cerca contratti"
+      },
+      "stats": {
+        "estimatedMonthlyRecurring": "Ricorrente mensile stimato",
+        "activeContractCount": "{{count}} contratti attivi",
+        "activeContractCount_one": "{{count}} contratto attivo",
+        "activeContractCount_other": "{{count}} contratti attivi"
+      },
+      "actions": {
+        "tryAgain": "Riprova",
+        "clearFilters": "Cancella filtri"
+      },
+      "empty": {
+        "noMatches": "Nessun contratto corrisponde a questi filtri.",
+        "title": "Nessun contratto",
+        "description": "I contratti fatturano un'organizzazione con una cadenza ricorrente e generano automaticamente le fatture per te.",
+        "createFirst": "Crea il primo contratto"
+      },
+      "table": {
+        "selectAllAria": "Seleziona tutti i contratti",
+        "startDate": "Data di inizio",
+        "cadence": "Cadenza",
+        "nextBill": "Prossima fattura",
+        "estimatedPerPeriod": "Stima / periodo",
+        "selectContractAria": "Seleziona contratto {{name}}"
+      },
+      "bulk": {
+        "deleteDrafts": "Elimina bozze",
+        "deleteDrafts_one": "Elimina bozza",
+        "deleteDrafts_other": "Elimina bozze"
+      },
+      "toast": {
+        "bulkLimit": "Seleziona fino a {{limit}} alla volta.",
+        "bulkFailed": "{{verb}} in blocco non riuscito. Riprova.",
+        "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
+        "failedSuffix": ", {{failed}} non riusciti",
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "annullati",
+        "deletedVerb": "eliminati"
+      },
+      "cancelConfirm": {
+        "title": "Annulla contratti",
+        "message": "Annullare {{count}} contratti selezionati? I contratti attivi e in pausa verranno annullati; l'operazione non può essere annullata.",
+        "confirm": "Annulla contratti"
+      },
+      "deleteConfirm": {
+        "title": "Elimina contratti in bozza",
+        "message": "Eliminare {{count}} contratti in bozza? Vengono eliminate solo le bozze{{untouched}}; l'operazione non può essere annullata.",
+        "message_one": "Eliminare {{count}} contratto in bozza? Vengono eliminate solo le bozze{{untouched}}; l'operazione non può essere annullata.",
+        "message_other": "Eliminare {{count}} contratti in bozza? Vengono eliminate solo le bozze{{untouched}}; l'operazione non può essere annullata.",
+        "untouchedSuffix": " — eventuali contratti attivi o in pausa nella selezione restano invariati",
+        "confirm": "Elimina bozze"
+      },
+      "fromQuoteReady": "Da {{number}} · pronto da attivare",
+      "fromQuoteReadyUnnumbered": "Da un preventivo · pronto da attivare"
+    },
+    "contractPax8Drawer": {
+      "title": "Collega un abbonamento Pax8",
+      "subtitlePicked": "Scegli una riga di questo contratto (o creane una) da collegare.",
+      "subtitleChoose": "Scegli un abbonamento sincronizzato da aggiungere a questo contratto.",
+      "loadingSubscriptions": "Caricamento abbonamenti…",
+      "empty": "Nessun abbonamento Pax8 è ancora sincronizzato per questa organizzazione. Sincronizzali in Integrazioni → Pax8.",
+      "subscriptionFallback": "Abbonamento Pax8",
+      "quantity": "qtà {{quantity}}",
+      "priceEach": "{{currency}} {{price}}/cad",
+      "alreadyLinked": "già collegato",
+      "relink": "Ricollega",
+      "link": "Collega",
+      "errors": {
+        "loadSubscriptions": "Impossibile caricare gli abbonamenti Pax8 per questa organizzazione.",
+        "loadMore": "Impossibile caricare gli abbonamenti successivi."
+      }
+    },
+    "tabs": {
+      "contracts": "Contratti",
+      "templates": "Modelli di accordo",
+      "documents": "Accordi firmati",
+      "currencyMismatches": "Discrepanze di valuta"
+    },
+    "currencyMismatches": {
+      "title": "Discrepanze di valuta",
+      "description": "Contratti ancora registrati in una valuta che la loro organizzazione non fattura più. Apri un contratto per esaminarlo: qui non viene modificato nulla in blocco.",
+      "loading": "Caricamento…",
+      "loadError": "Impossibile caricare il report delle discrepanze di valuta.",
+      "loadMore": "Carica altro",
+      "emptyTitle": "Nessuna discrepanza di valuta",
+      "emptyBody": "Ogni contratto è registrato nella valuta di fatturazione della sua organizzazione.",
+      "eligible": "Pronto per la ri-registrazione",
+      "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
+      "blockingDrafts": "{{count}} fatture in bozza",
+      "blockingDrafts_one": "{{count}} fattura in bozza",
+      "columns": {
+        "contract": "Contratto",
+        "organization": "Organizzazione",
+        "status": "Stato",
+        "currencies": "Contratto → organizzazione",
+        "nextBilling": "Prossima fatturazione",
+        "eligibility": "Idoneità alla ri-registrazione"
+      },
+      "reason": {
+        "STATUS_NOT_ACTIVE": "Non attivo: solo i contratti attivi possono essere ri-registrati",
+        "ORPHANED_CONTRACT_SOURCE": "Le righe fattura originate da contratti non possono essere attribuite",
+        "ORPHANED_BILLING_PERIOD": "Un periodo di fatturazione non ha una fattura raggiungibile",
+        "BROKEN_CONTRACT_LINEAGE": "Il controllo della provenienza della fattura non è riuscito",
+        "UNBILLED_MONETARY_ROWS": "Le fatture in bozza contengono ancora importi di questo contratto"
+      },
+      "loadMoreError": "Impossibile caricare altri contratti."
+    },
+    "currency": {
+      "actions": {
+        "change": "Cambia valuta"
+      },
+      "dialog": {
+        "title": "Cambia la valuta del contratto",
+        "description": "Questo contratto viene fatturato in {{currency}}. La rimarcatura riguarda solo le fatture future: le fatture già emesse e i periodi di fatturazione passati non vengono mai modificati.",
+        "currencyLabel": "Nuova valuta",
+        "modeLegend": "Cosa accade alle righe del contratto",
+        "modeClear": "Rimuovi tutte le righe del contratto",
+        "modeClearHint": "Le righe vengono eliminate e reinserite a mano nella nuova valuta. Obbligatorio quando una riga è manuale.",
+        "modeReprice": "Riprezza le righe di catalogo",
+        "modeRepriceHint": "Ogni riga di catalogo viene risolta dal listino della nuova valuta. Possibile solo se tutte le righe provengono dal catalogo.",
+        "confirm": "Comprendo che questa operazione rimarca un contratto attivo e non può essere annullata in blocco.",
+        "submit": "Cambia valuta"
+      },
+      "blockers": {
+        "UNBILLED_MONETARY_ROWS": "Emetti o elimina prima queste bozze di fattura: contengono ancora importi di questo contratto:",
+        "ORPHANED_BILLING_PERIOD": "Questi periodi di fatturazione non hanno una fattura raggiungibile. Risolvili prima di rimarcare:",
+        "ORPHANED_CONTRACT_SOURCE": "Queste righe di fattura di origine contrattuale non sono attribuibili a un contratto. Risolvile prima di rimarcare:",
+        "BROKEN_CONTRACT_LINEAGE": "Il controllo della discendenza è fallito per queste fatture. Risolvile prima di rimarcare:"
+      },
+      "blockerRow": {
+        "createdOn": "Creata il {{date}}",
+        "notDescribed": "Un elemento che non può essere mostrato qui"
+      },
+      "toast": {
+        "changed": "Valuta del contratto cambiata in {{currency}}."
+      },
+      "errors": {
+        "change": "Impossibile cambiare la valuta del contratto."
+      }
+    },
+    "templatesTab": {
+      "title": "Modelli di accordo",
+      "description": "Il tuo contratto quadro e le tue condizioni standard. Aggiungine uno a un preventivo e il cliente lo firma insieme alla proposta; la copia firmata viene archiviata nel contratto che quel preventivo crea.",
+      "newTemplate": "Nuovo modello di accordo",
+      "includeArchived": "Mostra archiviati",
+      "allOrgs": "Tutte le org",
+      "ownerOrg": "Organizzazione",
+      "noVersions": "Nessuna versione",
+      "versionLabel": "v{{number}} · {{status}}",
+      "archive": "Archivia",
+      "loadError": "Impossibile caricare i modelli di accordo",
+      "createError": "Impossibile creare il modello",
+      "created": "Modello creato",
+      "archiveError": "Impossibile archiviare il modello",
+      "archiveSuccess": "Modello archiviato",
+      "restore": "Ripristina",
+      "restoreNamed": "Ripristina {{name}}",
+      "restoreError": "Impossibile ripristinare il modello",
+      "restoreSuccess": "“{{name}}” è di nuovo attivo",
+      "columns": {
+        "name": "Nome",
+        "owner": "Proprietario",
+        "status": "Stato",
+        "latestVersion": "Ultima versione"
+      },
+      "status": {
+        "active": "Attivo",
+        "archived": "Archiviato"
+      },
+      "empty": {
+        "title": "Nessun modello di accordo",
+        "description": "Aggiungi una sola volta il tuo contratto quadro o le tue condizioni standard, poi inseriscili in qualsiasi preventivo. I clienti li firmano al momento dell'accettazione."
+      },
+      "createDialog": {
+        "title": "Nuovo modello di accordo",
+        "name": "Nome",
+        "namePlaceholder": "es. Accordo quadro per servizi",
+        "description": "Descrizione",
+        "descriptionPlaceholder": "Riepilogo facoltativo di questo modello",
+        "scope": "Proprietà",
+        "allOrganizations": "Tutte le organizzazioni",
+        "partnerWide": "Modello a livello partner",
+        "thisOrgOnly": "Solo questa organizzazione",
+        "organization": "Organizzazione",
+        "selectOrg": "Seleziona un'organizzazione",
+        "orgRequired": "Seleziona un'organizzazione per un modello di proprietà dell'organizzazione.",
+        "nameRequired": "Inserisci un nome per il modello.",
+        "cancel": "Annulla",
+        "create": "Crea modello di accordo",
+        "creating": "Creazione…",
+        "orgsUnread": "Non è stato possibile leggere le organizzazioni."
+      }
+    },
+    "documentsTab": {
+      "title": "Accordi firmati",
+      "description": "Accordi firmati non ancora collegati a un contratto. Collega ciascuno perché compaia sul contratto che regola.",
+      "empty": {
+        "title": "Nessun accordo firmato non collegato",
+        "description": "Gli accordi firmati vengono mostrati qui finché non sono collegati a un contratto."
+      },
+      "loadError": "Impossibile caricare gli accordi firmati.",
+      "columns": {
+        "template": "Modello",
+        "signer": "Firmatario",
+        "signedAt": "Firmato",
+        "quote": "Preventivo",
+        "organization": "Organizzazione"
+      },
+      "download": "Scarica PDF",
+      "preparing": "Preparazione…",
+      "viewQuote": "Visualizza preventivo",
+      "linkAction": "Collega a contratto",
+      "linkDialog": {
+        "title": "Collega a un contratto",
+        "contractLabel": "Contratto",
+        "selectContract": "Seleziona un contratto",
+        "noContracts": "Nessun contratto trovato per questa organizzazione.",
+        "loadContractsError": "Impossibile caricare i contratti. Riprova.",
+        "cancel": "Annulla",
+        "confirm": "Collega",
+        "linking": "Collegamento…"
+      },
+      "linkSuccess": "Accordo firmato collegato al contratto.",
+      "linkError": "Impossibile collegare l'accordo firmato a quel contratto."
+    },
+    "templateEditor": {
+      "back": "Indietro",
+      "loadError": "Impossibile caricare il modello",
+      "newVersion": "Nuova versione",
+      "newVersionConfirm": {
+        "title": "Iniziare una nuova versione?",
+        "message": "La nuova versione inizia con un testo vuoto. Le versioni salvate restano nell'elenco. Per partire dal testo sullo schermo, annulla e modificalo: ogni salvataggio crea una nuova versione.",
+        "unsaved": "Il testo non salvato nell'editor andrà perso.",
+        "confirm": "Avvia nuova versione"
+      },
+      "uploadPdf": "Carica PDF",
+      "versions": "Versioni",
+      "noVersions": "Nessuna versione",
+      "versionNumber": "v{{number}}",
+      "versionStatus": {
+        "draft": "Bozza",
+        "published": "Pubblicata"
+      },
+      "sourceType": {
+        "authored": "Creato nell'editor",
+        "uploaded": "PDF caricato"
+      },
+      "publish": "Pubblica",
+      "publishDirtyHint": "Salva la bozza prima di pubblicare",
+      "body": "Corpo",
+      "bodyAria": "Corpo del modello di accordo",
+      "bodySource": {
+        "version": "Questo testo parte dal testo della versione {{number}}. Il salvataggio ne crea una nuova versione.",
+        "new": "Questo è un nuovo testo. Il salvataggio ne crea una nuova versione.",
+        "empty": "L'editor contiene un testo vuoto. Scrivi qui e salva per creare una nuova versione."
+      },
+      "previewExamples": "I nomi, le date e gli importi in questa anteprima sono esempi. Un preventivo inserisce i propri.",
+      "preview": "Anteprima",
+      "edit": "Modifica",
+      "saveDraft": "Salva bozza",
+      "saving": "Salvataggio…",
+      "emptyBody": "Aggiungi contenuto prima di salvare.",
+      "autoVariables": "Variabili automatiche",
+      "manualVariables": "Variabili manuali",
+      "noManualVariables": "Nessuna rilevata",
+      "archivedNotice": "Questo modello è archiviato. Non è possibile aggiungere nuove versioni finché non lo ripristini.",
+      "saveError": "Impossibile salvare la versione in bozza",
+      "saveSuccess": "Versione in bozza salvata",
+      "uploadError": "Impossibile caricare il PDF",
+      "uploadSuccess": "Versione PDF caricata",
+      "publishError": "Impossibile pubblicare la versione",
+      "publishSuccess": "Versione pubblicata",
+      "warnings": {
+        "markupRemoved": "Salvato, ma è stata rimossa una formattazione non supportata: {{tags}}. Il corpo degli accordi supporta titoli, grassetto, corsivo, sottolineato, elenchi e collegamenti."
+      },
+      "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?",
+      "stale": "Non è stato possibile rileggere questo modello, quindi le versioni potrebbero non essere aggiornate. Il testo è ancora qui.",
+      "archiveUnsaved": "Il testo non salvato nell'editor andrà perso.",
+      "regionLabel": "Modello di accordo"
+    },
+    "hourBlock": {
+      "form": {
+        "hoursPerPeriod": "Ore incluse per periodo",
+        "extraRate": "Prezzo per ora aggiuntiva",
+        "rolloverMode": "Ore non utilizzate a fine periodo",
+        "rolloverExpire": "Scadono",
+        "rolloverCarry": "Riportate",
+        "carryCap": "Limite di ore riportabili (vuoto per nessun limite)",
+        "alertPct": "Avvisa al % del monte ore utilizzato (facoltativo)",
+        "required": "Inserisci le ore incluse e il prezzo per ora aggiuntiva.",
+        "firstPeriod": "Le ore contano dal primo periodo di fatturazione ancora da fatturare; in un contratto in bozza viene stabilito all'attivazione. Il tempo precedente viene fatturato come di consueto.",
+        "midPeriodEdit": "Le modifiche si applicano al periodo aperto corrente ({{start}} – {{end}}) alla sua chiusura.",
+        "midPeriodEditNoDates": "Le modifiche si applicano al periodo aperto corrente alla sua chiusura.",
+        "onlyOne": "Questa organizzazione ha già un monte ore attivo. Ritiralo prima di aggiungerne un altro."
+      },
+      "row": {
+        "perPeriod": "{{hours}} ore per periodo",
+        "retiredBadge": "Ritirato",
+        "startsOn": "Conta dal {{date}}"
+      },
+      "errors": {
+        "exists": "Questa organizzazione ha già una riga di monte ore attiva. Ritirala prima, poi aggiungi quella nuova.",
+        "locked": "Questo campo non può essere modificato su una riga di monte ore."
+      },
+      "retire": {
+        "title": "Ritira il monte ore",
+        "message": "«{{description}}» ha uno storico di fatturazione, quindi viene ritirato anziché eliminato. Nessun nuovo periodo; i periodi già fatturati vengono comunque regolati. I periodi chiusi restano nel contratto.",
+        "confirm": "Ritira monte ore",
+        "toast": "Monte ore ritirato"
+      },
+      "detail": {
+        "title": "Monte ore",
+        "usage": "{{used}} di {{included}} ore usate · {{remaining}} rimanenti · il periodo termina il {{end}}",
+        "carried": "Include {{hours}} ore riportate.",
+        "unapproved": "{{hours}} ore di questo tempo non sono ancora approvate.",
+        "foreign": "{{hours}} ore sono state registrate in un'altra valuta; consumano comunque il monte ore.",
+        "over": "{{hours}} ore oltre il monte ore → {{amount}} alla chiusura del periodo",
+        "advanceNote": "L'eccedenza viene fatturata nella fattura successiva.",
+        "arrearsNote": "L'eccedenza viene fatturata nella fattura di questo periodo.",
+        "lateEntry": "{{hours}} ore sono state inserite dopo la chiusura del loro periodo e vengono fatturate separatamente.",
+        "startsLater": "Il monte ore inizia il {{date}}.",
+        "extraRate": "Ore aggiuntive: {{rate}} ciascuna",
+        "loadFailed": "Impossibile caricare l'utilizzo del monte ore."
+      },
+      "history": {
+        "title": "Periodi di monte ore chiusi",
+        "empty": "Nessun periodo di monte ore è ancora stato chiuso.",
+        "included": "Incluse",
+        "carriedIn": "Riportate in ingresso",
+        "used": "Usate",
+        "over": "Eccedenza",
+        "carriedOut": "Riportate in uscita",
+        "loadMore": "Carica altro",
+        "invoiceRemoved": "Fattura dell'eccedenza rimossa — ore non fatturate"
+      }
+    },
+    "relatedNotice": {
+      "title_one": "Questa organizzazione ha {{count}} altro contratto",
+      "title_other": "Questa organizzazione ha altri {{count}} contratti",
+      "overlapWarning": "Un altro contratto fattura con la stessa cadenza in date che si sovrappongono. Attivandoli entrambi, il cliente paga per tutti e due.",
+      "sameCadence": "Stessa cadenza, date sovrapposte",
+      "perPeriod": "{{amount}} per periodo",
+      "estimateUnavailable": "Stima per periodo non disponibile",
+      "deliverables_one": "{{count}} deliverable del servizio",
+      "deliverables_other": "{{count}} deliverable del servizio",
+      "signedAgreements_one": "{{count}} accordo firmato",
+      "signedAgreements_other": "{{count}} accordi firmati",
+      "activateConfirm": {
+        "title": "Attivare insieme a un altro contratto?",
+        "message": "Questa organizzazione ha già un contratto che fattura con la stessa cadenza in date che si sovrappongono. Attivando questo, il cliente paga per entrambi.",
+        "confirm": "Attiva comunque"
+      },
+      "adopt": {
+        "action": "Unisci a questo contratto",
+        "title": "Unire “{{name}}” a questo contratto?",
+        "message": "Usalo quando “{{name}}” copre gli stessi servizi di questo contratto, così il cliente non viene fatturato due volte.",
+        "deliverables_one": "Il suo {{count}} deliverable del servizio viene spostato qui, con la sua cronologia.",
+        "deliverables_other": "I suoi {{count}} deliverable del servizio vengono spostati qui, con la loro cronologia.",
+        "agreements_one": "Il suo {{count}} accordo firmato viene collegato a questo contratto.",
+        "agreements_other": "I suoi {{count}} accordi firmati vengono collegati a questo contratto.",
+        "noLines": "Le sue righe non vengono copiate. Le righe e i prezzi di questo contratto restano invariati.",
+        "deleted": "“{{name}}” viene poi eliminato. L'operazione non può essere annullata.",
+        "confirm": "Unisci ed elimina la bozza",
+        "success": "“{{name}}” è stato unito a questo contratto",
+        "error": "Impossibile unire la bozza a questo contratto",
+        "collision": "Questi nomi di deliverable esistono già in questo contratto: {{names}}. Rinominali o rimuovili da una delle due parti, quindi riprova."
+      }
+    }
+  },
+  "agreements": {
+    "tabs": {
+      "templates": "Modelli di accordo",
+      "signed": "Accordi firmati",
+      "label": "Viste degli accordi"
+    },
+    "signedPage": {
+      "title": "Accordi firmati",
+      "description": "Tutti gli accordi firmati dai tuoi clienti. Collegane uno a un contratto perché compaia sul contratto che regola.",
+      "unlinkedOnly": "Solo non collegati",
+      "empty": {
+        "title": "Nessun accordo firmato per ora",
+        "description": "Un accordo è firmato quando un cliente accetta un preventivo che lo contiene."
+      },
+      "emptyUnlinked": {
+        "title": "Nessun accordo firmato non collegato",
+        "description": "Ogni accordo firmato è già archiviato su un contratto."
+      },
+      "columns": {
+        "contract": "Contratto"
+      },
+      "notLinked": "Non collegato",
+      "rowSubtitle": "Accettato con il preventivo {{quoteNumber}} da {{signer}} il {{date}}",
+      "rowSubtitleNoQuote": "Firmato da {{signer}} il {{date}}",
+      "evidenceUnavailable": "Accettato tramite preventivo — prova di accettazione non disponibile",
+      "recordSigned": "Registra accordo firmato",
+      "source": {
+        "quote": "tramite il preventivo {{number}}",
+        "recorded": "registrato dall'MSP — {{method}}"
+      },
+      "fileType": {
+        "image": "copia scansionata"
+      },
+      "sendForSignature": "Invia per la firma",
+      "filter": {
+        "pending": "In attesa di firma",
+        "signed": "Firmati",
+        "closed": "Rifiutati / annullati / scaduti"
+      },
+      "downloadOriginal": "Originale",
+      "certifiedUnavailable": "Non è stato possibile generare la copia certificata di questo accordo: è stato scaricato il file originale.",
+      "linked": "Collegato a un contratto"
+    },
+    "templateEditor": {
+      "usage": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati",
+      "usageUnavailable": "Utilizzo non disponibile",
+      "backToTemplates": "Torna ai modelli di accordo",
+      "oneOrganization": "Una organizzazione",
+      "archiveConfirm": {
+        "title": "Archiviare questo modello di accordo?",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Potrai ripristinarlo in seguito.",
+        "usageReading": "Verifica di cosa usa questo modello…",
+        "usageNotCounted": "Le richieste di accordo in attesa di firma non sono conteggiate.",
+        "usageUnknown": "Impossibile verificare dove viene usato questo modello.",
+        "confirm": "Archivia modello"
+      },
+      "publishConfirm": {
+        "title": "Pubblicare questa versione?",
+        "first": "“{{name}}” può poi essere aggiunto ai preventivi, e i nuovi preventivi ricevono la versione {{number}}. Una versione pubblicata non può più essere modificata.",
+        "replaces": "I nuovi preventivi che usano “{{name}}” ricevono la versione {{number}} invece della versione {{current}}. I preventivi che contengono già il modello mantengono la loro versione. Una versione pubblicata non può più essere modificata.",
+        "older": "La versione {{number}} di “{{name}}” è precedente a quella in uso: i nuovi preventivi continuano a usare la versione {{current}}. Una versione pubblicata non può più essere modificata."
+      },
+      "version": {
+        "open": "Apri v{{number}}",
+        "title": "Versione {{number}}",
+        "unknownTitle": "Versione non trovata",
+        "unknown": "Questo modello non ha questa versione.",
+        "notEdited": "Sola lettura. Questa non è la versione in fase di modifica.",
+        "edited": "Sola lettura. Il testo nell’editor è partito da questa versione; questo è il testo salvato.",
+        "saved": "Salvata",
+        "published": "Pubblicata",
+        "notPublished": "Non pubblicata",
+        "author": "Autore",
+        "authorHidden": "Non visibile per te",
+        "authorLoading": "Caricamento nome…",
+        "authorUnknown": "Impossibile leggere il nome",
+        "readFailed": "Impossibile leggere il testo di questa versione",
+        "empty": "Questa versione non contiene testo.",
+        "uploaded": "Questa versione è un PDF caricato.",
+        "download": "Scarica PDF",
+        "fileFailed": "Impossibile leggere il PDF di questa versione"
+      },
+      "details": {
+        "title": "Nome e descrizione",
+        "success": "Dettagli del modello salvati",
+        "error": "Impossibile salvare i dettagli del modello"
+      }
+    },
+    "contractPill": {
+      "under": "In base a {{template}} v{{n}}",
+      "fromQuote": "Dal preventivo {{number}}"
+    },
+    "recordSigned": {
+      "title": "Registra accordo firmato",
+      "organization": "Organizzazione",
+      "organizationPlaceholder": "Seleziona un'organizzazione",
+      "orgFallback": "questa organizzazione",
+      "template": "Modello di accordo",
+      "templatePlaceholder": "Seleziona un modello di accordo",
+      "templatesError": "Impossibile caricare i modelli di accordo.",
+      "orgsError": "Impossibile caricare le organizzazioni.",
+      "contractError": "Impossibile caricare questo contratto.",
+      "contractsError": "Impossibile caricare i contratti di questa organizzazione. Puoi comunque registrare l'accordo e collegarlo a un contratto in seguito.",
+      "contract": "Contratto (facoltativo)",
+      "contractNone": "Non collegato a un contratto",
+      "method": "Come è stato concordato",
+      "reference": "Riferimento",
+      "referenceHelp": "Dove un revisore troverebbe l'accordo firmato: un numero d'ordine, un'e-mail con data o un ticket.",
+      "signerName": "Chi ha dato l'assenso",
+      "signerEmail": "La sua e-mail (facoltativa)",
+      "signedAt": "Data di firma",
+      "file": "Copia firmata (facoltativa)",
+      "signedCopy": "Copia firmata",
+      "fileHelp": "PDF, PNG o JPEG, fino a 10 MB. Se alleghi una copia firmata, viene archiviato quel file.",
+      "fileTooLarge": "Il file supera i 10 MB.",
+      "fileWrongType": "Allega un file PDF, PNG o JPEG.",
+      "variables": "Dati dell'accordo",
+      "unresolved": "Indica un valore per: {{names}}",
+      "needsSignedCopy": "Breeze non può compilare {{names}} senza un preventivo. Allega la copia firmata per registrare questo accordo.",
+      "consequence": "Questo archivia un accordo firmato per {{org}}. In seguito non potrà essere eliminato.",
+      "submit": "Registra accordo firmato",
+      "success": "Accordo firmato registrato.",
+      "error": "Impossibile registrare l'accordo firmato."
+    },
+    "requests": {
+      "columns": {
+        "template": "Modello",
+        "organization": "Organizzazione",
+        "recipients": "Destinatari",
+        "sent": "Inviato",
+        "expires": "Scade",
+        "status": "Stato"
+      },
+      "status": {
+        "draft": "Bozza",
+        "sent": "In attesa di firma",
+        "viewed": "Visualizzato",
+        "signed": "Firmato",
+        "declined": "Rifiutato",
+        "voided": "Annullato",
+        "expired": "Scaduto"
+      },
+      "empty": {
+        "pending": {
+          "title": "Nulla in attesa di firma",
+          "description": "Gli accordi inviati per la firma compaiono qui finché il cliente non firma."
+        },
+        "closed": {
+          "title": "Nessuna richiesta rifiutata, annullata o scaduta",
+          "description": "Le richieste rifiutate, annullate o scadute compaiono qui."
+        }
+      },
+      "loadError": "Impossibile caricare le richieste di accordo.",
+      "recipientsMore": "+{{count}} altri",
+      "notSent": "Non inviato",
+      "declinedReason": "Rifiutato: {{reason}}",
+      "voidedReason": "Annullato: {{reason}}",
+      "copyLink": {
+        "label": "Copia link",
+        "success": "Link di firma copiato",
+        "error": "Impossibile copiare il link di firma.",
+        "clipboardError": "Impossibile copiare negli appunti. Link di firma: {{link}}"
+      },
+      "void": {
+        "label": "Annulla",
+        "title": "Annullare questa richiesta di accordo?",
+        "description": "Il link di firma smette di funzionare e i destinatari non potranno più firmare questo accordo.",
+        "reasonLabel": "Motivo (facoltativo)",
+        "confirm": "Annulla richiesta",
+        "confirming": "Annullamento…",
+        "success": "Richiesta di accordo annullata.",
+        "error": "Impossibile annullare la richiesta di accordo."
+      },
+      "deleteDraft": {
+        "label": "Elimina bozza",
+        "confirmTitle": "Eliminare questa bozza?",
+        "confirmMessage": "La richiesta di accordo per “{{name}}” viene eliminata. Non è stata inviata. L'operazione non può essere annullata.",
+        "success": "Bozza eliminata.",
+        "error": "Impossibile eliminare la bozza."
+      },
+      "remind": {
+        "label": "Sollecita",
+        "confirmTitle": "Inviare un promemoria?",
+        "confirmMessage": "Queste persone ricevono ora un'email con un link per firmare “{{name}}”:",
+        "confirm": "Invia promemoria",
+        "success_one": "Sollecito inviato a {{count}} destinatario",
+        "success_other": "Sollecito inviato a {{count}} destinatari",
+        "error": "Impossibile inviare il sollecito.",
+        "notEmailed": {
+          "no_email_service": "Sollecito registrato, ma l’e-mail non è configurata. Copia il link di firma e condividilo.",
+          "no_recipients": "Sollecito registrato, ma non c’erano destinatari a cui inviare l’e-mail. Copia il link di firma e condividilo.",
+          "send_failed": "Sollecito registrato, ma l’e-mail non è stata recapitata. Copia il link di firma e condividilo."
+        }
+      },
+      "remindedCount_one": "Sollecitato {{count}} volta",
+      "remindedCount_other": "Sollecitato {{count}} volte"
+    },
+    "send": {
+      "title": "Invia per la firma",
+      "contract": "Archivia con un contratto (facoltativo)",
+      "contractsError": "Impossibile caricare i contratti di questa organizzazione. Puoi comunque inviare l’accordo e collegarlo a un contratto in seguito.",
+      "recipients": "Destinatari",
+      "recipientsHelp": "Indirizzi email, separati da virgole o a capo. Precompilati con il contatto di fatturazione dell’organizzazione.",
+      "recipientsRequired": "Aggiungi almeno un indirizzo email destinatario.",
+      "recipientsInvalid": "Questi non sembrano indirizzi email: {{emails}}",
+      "recipientsTooMany": "Al massimo 50 destinatari.",
+      "cover": "Messaggio di accompagnamento (facoltativo)",
+      "expiry": "Il link scade il",
+      "expiryPast": "Scegli una data di scadenza futura.",
+      "expiryDefaultHint_one": "Predefinito: {{count}} giorno, da Impostazioni di fatturazione → Accordi.",
+      "expiryDefaultHint_other": "Predefinito: {{count}} giorni, da Impostazioni di fatturazione → Accordi.",
+      "autoReminderHint_one": "I promemoria automatici vengono inviati ogni giorno, fino a un massimo di {{max}}.",
+      "autoReminderHint_other": "I promemoria automatici vengono inviati ogni {{count}} giorni, fino a un massimo di {{max}}.",
+      "expiryDefaultUnavailable": "Impossibile caricare la scadenza predefinita dalle Impostazioni di fatturazione. Lascia la data vuota e il predefinito verrà applicato alla creazione dell’accordo.",
+      "expiryBlankHint": "Lascia vuoto per usare il predefinito da Impostazioni di fatturazione → Accordi.",
+      "label": "Etichetta (facoltativo)",
+      "labelHint": "Solo interno. I clienti vedono il nome del modello.",
+      "createDraft": "Crea bozza e anteprima",
+      "creating": "Creazione…",
+      "preview": {
+        "title": "Anteprima",
+        "loading": "Caricamento anteprima…",
+        "error": "Impossibile caricare l’anteprima.",
+        "uploaded": "Questo modello è un documento caricato. Il cliente firma il file caricato."
+      },
+      "unresolved": {
+        "title": "Compila i valori mancanti prima dell’invio"
+      },
+      "updatePreview": "Aggiorna anteprima",
+      "updating": "Aggiornamento…",
+      "submit": "Invia",
+      "sending": "Invio…",
+      "createError": "Impossibile creare la bozza.",
+      "updateError": "Impossibile aggiornare l’accordo.",
+      "sendError": "Impossibile inviare l’accordo.",
+      "check": {
+        "sent": "L'accordo è stato inviato per la firma. Non si sa se l'email sia arrivata ai destinatari.",
+        "stillDraft": "Non è arrivata alcuna risposta e l'accordo è ancora una bozza. Puoi inviarlo di nuovo: resta la stessa richiesta.",
+        "unknown": "Non si sa se l'accordo sia stato inviato. Verifica di nuovo prima di fare altro. Un nuovo invio riguarda la stessa richiesta, che parte una sola volta.",
+        "again": "Verifica di nuovo"
+      },
+      "discardError": "Impossibile eliminare la bozza: è ancora elencata in In attesa di firma, dove puoi eliminarla.",
+      "sent_one": "Accordo inviato a {{count}} destinatario",
+      "sent_other": "Accordo inviato a {{count}} destinatari",
+      "notEmailed": {
+        "no_email_service": "Inviato, ma l’email non è configurata. Copia il link di firma da «In attesa di firma» e condividilo.",
+        "no_recipients": "Inviato, ma non c’erano destinatari a cui scrivere. Copia il link di firma da «In attesa di firma» e condividilo.",
+        "send_failed": "Inviato, ma l’email non è stata recapitata. Copia il link di firma da «In attesa di firma» e condividilo."
+      }
+    }
+  },
+  "quotes": {
+    "deviceSet": {
+      "roleNoun": {
+        "workstation": "postazioni di lavoro",
+        "server": "server",
+        "printer": "stampanti",
+        "router": "router",
+        "switch": "switch",
+        "firewall": "firewall",
+        "access_point": "punti di accesso",
+        "phone": "telefoni",
+        "iot": "dispositivi IoT",
+        "camera": "telecamere",
+        "nas": "dispositivi NAS"
+      }
+    },
+    "editor": {
+      "deviceSet": {
+        "toggle": "Fattura per insieme di dispositivi",
+        "typeLabel": "Insieme di dispositivi",
+        "types": {
+          "per_device": "Per dispositivo",
+          "per_device_role": "Per ruolo dispositivo",
+          "per_device_group": "Per gruppo di dispositivi",
+          "per_seat": "Per postazione"
+        },
+        "rolesLabel": "Ruoli dispositivo",
+        "groupLabel": "Gruppo di dispositivi",
+        "siteLabel": "Sede (facoltativa)",
+        "allSites": "Tutte le sedi",
+        "quantityAuto": "La quantità viene conteggiata automaticamente",
+        "autoSummary": "Quantità automatica · {{count}} {{set}} · stimata",
+        "driftChip": "conteggio cambiato: {{stored}} → {{live}}",
+        "refresh": "Aggiorna conteggi",
+        "estimateError": "Impossibile verificare il conteggio attuale dei dispositivi.",
+        "groupDeleted": "Il gruppo di dispositivi “{{name}}” è stato eliminato — scegline un altro",
+        "siteDeleted": "La sede “{{name}}” è stata eliminata — scegline un'altra",
+        "typeLocked": "Un insieme di dispositivi non può essere modificato dopo la creazione della riga — rimuovi la riga e aggiungila di nuovo.",
+        "allowanceGroupLabel": "Soglia di quantità",
+        "allowanceToggle": "Includi una quantità fissa e gestisci le eccedenze",
+        "includedLabel": "Quantità inclusa",
+        "overageModeLabel": "Oltre la soglia inclusa",
+        "overageBill": "Fattura ogni unità aggiuntiva",
+        "overageFlag": "Segnala per revisione",
+        "overagePriceLabel": "Prezzo eccedenza",
+        "driftToast": "{{count}} riga/righe non corrispondono più al conteggio dispositivi attuale: {{lines}}",
+        "retargetToast": "{{count}} riga/righe richiedono di riselezionare un gruppo di dispositivi o una sede per questa organizzazione",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "groupsUnread": "Non è stato possibile leggere i gruppi di dispositivi. La scelta sarà possibile dopo la lettura."
+      },
+      "actions": {
+        "addImage": "Aggiungi immagine",
+        "addLine": "Aggiungi riga",
+        "addSection": "Aggiungi sezione",
+        "adding": "Aggiunta…",
+        "cancel": "Annulla",
+        "dragSection": "Trascina per riordinare la sezione",
+        "fetch": "Recupera",
+        "fetchAddImage": "Recupera e aggiungi immagine",
+        "fromUrl": "Da URL",
+        "hideCostMargin": "Nascondi costo e margine",
+        "imageFromUrl": "Aggiungi immagine da URL…",
+        "lineActions": "Azioni riga",
+        "moveLineDown": "Sposta riga in basso",
+        "moveLineTo": "Sposta riga in",
+        "moveLineToAnotherTable": "Sposta riga in un'altra tabella prezzi",
+        "moveLineUp": "Sposta riga in alto",
+        "moveSectionDown": "Sposta sezione in basso",
+        "moveSectionUp": "Sposta sezione in alto",
+        "moveTo": "Sposta in",
+        "remove": "Rimuovi",
+        "removeImage": "Rimuovi immagine",
+        "removeLine": "Rimuovi riga",
+        "removeSection": "Rimuovi sezione",
+        "replaceImage": "Sostituisci immagine",
+        "sectionActions": "Azioni sezione",
+        "showCostMargin": "Mostra costo e margine",
+        "uploadAddImage": "Carica e aggiungi immagine",
+        "uploading": "Caricamento…",
+        "collapseSection": "Comprimi sezione",
+        "dragLine": "Trascina per riordinare la riga",
+        "dragLineTitle": "Trascina per riordinare all'interno di questa tabella. Da tastiera: usa Sposta su / Sposta giù nel menu della riga.",
+        "expandSection": "Espandi sezione",
+        "tidyAllDescriptions": "Sistema tutte le descrizioni"
+      },
+      "addLine": {
+        "catalogItem": "Elemento di catalogo",
+        "manualLine": "Riga manuale",
+        "searchDistributor": "Cerca distributore",
+        "searchPax8": "Cerca Pax8",
+        "addFromCatalog": "Aggiungi dal catalogo",
+        "aiLookupAction": "Ricerca AI",
+        "moreDetails": "Altri dettagli"
+      },
+      "addSection": {
+        "captionPlaceholder": "Didascalia (facoltativa)",
+        "headingPlaceholder": "Testo intestazione",
+        "imageHelp": "PNG o JPEG, fino a 5 MB.",
+        "imageUrlPlaceholder": "https://example.com/photo.png",
+        "insertHere": "Aggiungi sezione",
+        "richTextPlaceholder": "Testo della proposta…",
+        "title": "Aggiungi sezione",
+        "uploadFile": "Carica file"
+      },
+      "autoFill": {
+        "filledDescription": "descrizione",
+        "filledEstimatedCost": "costo stimato {{amount}}",
+        "filledName": "nome",
+        "filledPriceWithDefaultMarkup": "prezzo {{amount}} (ricarico predefinito {{markup}}%)",
+        "filledTaxableOff": "imponibile: no",
+        "filledTaxableOn": "imponibile: sì",
+        "help": "Cerca sul web e compila nome, descrizione, imposta e costo stimato. Il prezzo lo imposti tu.",
+        "helpWithDefaultMarkup": "Cerca sul web, compila nome, descrizione e imposta, stima il tuo costo e imposta il prezzo della riga con il ricarico predefinito del {{markup}}%.",
+        "label": "Compilato automaticamente:",
+        "review": "Rivedi e modifica prima di aggiungere."
+      },
+      "autosaveHint": "Le modifiche vengono salvate automaticamente. Un bordo ambra indica una modifica non salvata.",
+      "block": {
+        "imageSectionPdf": "Sezione immagine (renderizzata nel PDF).",
+        "richTextContentAria": "Contenuto di testo formattato",
+        "tableEmpty": "Tabella vuota.",
+        "calloutEmpty": "Riquadro vuoto.",
+        "edit": "Modifica",
+        "saveEdit": "Salva"
+      },
+      "blockTypes": {
+        "heading": "Intestazione",
+        "image": "Immagine",
+        "pricingTable": "Tabella prezzi",
+        "richText": "Testo formattato",
+        "contract": "Accordo / condizioni",
+        "table": "Tabella",
+        "callout": "Riquadro"
+      },
+      "catalog": {
+        "addSome": "Aggiungine alcuni nel Catalogo prodotti",
+        "empty": "Nessun elemento di catalogo.",
+        "loadError": "Non è stato possibile leggere il catalogo. Gli articoli esistenti sono al sicuro.",
+        "searchPlaceholder": "Cerca nel catalogo per nome o SKU"
+      },
+      "categories": {
+        "hardware": "Hardware",
+        "other": "Altro",
+        "service": "Servizio",
+        "software": "Software"
+      },
+      "confirm": {
+        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. L'operazione non può essere annullata.",
+        "removeLineTitle": "Rimuovi riga",
+        "removeSectionMessage": "Questa sezione verrà rimossa. L'operazione non può essere annullata.",
+        "removeSectionTitle": "Rimuovi sezione",
+        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. L'operazione non può essere annullata.",
+        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. L'operazione non può essere annullata.",
+        "thisLine": "questa riga",
+        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. L'operazione non può essere annullata."
+      },
+      "customer": {
+        "confirmLabel": "Sposta preventivo",
+        "confirmMessage": "Spostare questo preventivo in {{name}}? L'assegnazione del sito e l'override del destinatario fattura verranno cancellati e verrà applicata l'aliquota fiscale della nuova azienda.",
+        "confirmTitle": "Cambiare cliente?",
+        "help": "Spostare una bozza a un'altra azienda cancella l'assegnazione del sito e applica l'aliquota fiscale di quell'azienda.",
+        "label": "Cliente",
+        "success": "Preventivo spostato in {{name}}."
+      },
+      "deposit": {
+        "due": "Acconto dovuto",
+        "dueUpFront": "Acconto dovuto in anticipo",
+        "eligibleAria": "Idoneo per acconto",
+        "label": "Acconto",
+        "none": "Nessun acconto",
+        "percent": "Percentuale",
+        "percentOfDue": "Percentuale dell'importo dovuto",
+        "selectedLines": "Righe selezionate",
+        "selectedLinesHelp": "Seleziona le righe una tantum idonee all'acconto in ogni tabella prezzi.",
+        "selectedLinesStagedHint": "Contrassegna almeno una riga una tantum qui sotto come idonea all'acconto: la modalità viene salvata quando una riga è contrassegnata.",
+        "short": "Acconto"
+      },
+      "emptyBlocks": "Nessun contenuto. Aggiungi un'intestazione, testo formattato o una tabella prezzi qui sotto.",
+      "errors": {
+        "addCatalogItem": "Impossibile aggiungere l'elemento di catalogo.",
+        "addContractSection": "Impossibile aggiungere la sezione accordo",
+        "addDistributorItem": "Impossibile aggiungere l'elemento del distributore.",
+        "addImageSection": "Impossibile aggiungere la sezione immagine.",
+        "addLine": "Impossibile aggiungere la riga.",
+        "addPax8Product": "Impossibile aggiungere il prodotto Pax8.",
+        "addSection": "Impossibile aggiungere la sezione.",
+        "costZeroOrMore": "Inserisci un costo pari o superiore a 0.",
+        "depositPercentRange": "Inserisci una percentuale tra 0,01 e 99,99.",
+        "fetchImageFromUrl": "Impossibile recuperare l'immagine da quell'URL.",
+        "imageAddedSectionFailed": "Immagine aggiunta, ma l'aggiunta della sezione non è riuscita.",
+        "imageTooLarge": "L'immagine deve essere di 5 MB o meno.",
+        "importDistributorItem": "Impossibile importare l'elemento del distributore.",
+        "importPax8Product": "Impossibile importare il prodotto Pax8.",
+        "lineAddedCatalogSaveFailed": "Riga aggiunta, ma il salvataggio nel catalogo non è riuscito.",
+        "lineNeedsNameOrDescription": "Una riga deve avere un nome o una descrizione.",
+        "loadContractTemplates": "Impossibile caricare i modelli di accordo",
+        "moveLine": "Impossibile spostare la riga.",
+        "quantityWholeGreaterThanZero": "Inserisci una quantità intera maggiore di 0.",
+        "removeLine": "Impossibile rimuovere la riga.",
+        "removeSection": "Impossibile rimuovere la sezione.",
+        "reorderBlocks": "Impossibile riordinare i blocchi.",
+        "reorderLines": "Impossibile riordinare le righe.",
+        "reorderSections": "Impossibile riordinare le sezioni.",
+        "saveCoverPage": "Impossibile salvare la copertina",
+        "saveCustomer": "Impossibile cambiare il cliente.",
+        "saveFooter": "Impossibile salvare la riga del piè di pagina.",
+        "saveTerms": "Impossibile salvare i termini.",
+        "saveTitle": "Impossibile salvare il titolo.",
+        "unitPriceZeroOrMore": "Inserisci un prezzo unitario pari o superiore a 0.",
+        "updateBlock": "Impossibile aggiornare il blocco.",
+        "updateDeposit": "Impossibile aggiornare l'acconto.",
+        "updateLine": "Impossibile aggiornare la riga.",
+        "updateSection": "Impossibile aggiornare la sezione.",
+        "uploadImage": "Impossibile caricare l'immagine.",
+        "noPriceForCurrency": "Nessun prezzo in {{currency}} per questo elemento. Aggiungine uno nel catalogo o inserisci una riga manuale.",
+        "sectionAddedListStale": "Sezione aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
+        "lineAddedListStale": "Riga aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
+        "saveExpiry": "Impossibile salvare la data di scadenza.",
+        "saveIntroNotes": "Impossibile salvare le note introduttive.",
+        "atMostTwoDecimals": "Usa al massimo 2 decimali."
+      },
+      "image": {
+        "alt": "Immagine del preventivo",
+        "previewUnavailable": "Anteprima immagine non disponibile."
+      },
+      "internal": {
+        "full": "Interno · non mostrato al cliente",
+        "short": "Interno"
+      },
+      "line": {
+        "addDescription": "descrizione",
+        "billing": "Fatturazione",
+        "billingFrequencyAria": "Frequenza di fatturazione",
+        "cost": "Costo",
+        "descriptionAria": "Descrizione riga",
+        "descriptionOptional": "Descrizione (facoltativa)",
+        "enterCostFirstMarkup": "Inserisci prima un costo per impostare il ricarico %",
+        "enterCostFirstMarkupSentence": "Inserisci prima un costo per impostare il ricarico %.",
+        "imageUrlAria": "URL immagine",
+        "markup": "Ricarico",
+        "markupPercent": "Ricarico %",
+        "nameAria": "Nome riga",
+        "namePlaceholder": "Nome",
+        "partNumberAbbr": "PN",
+        "partNumberOptional": "Cod. parte (facoltativo)",
+        "profit": "Profitto",
+        "quantityAria": "Quantità",
+        "quantityForAria": "Quantità per {{item}}",
+        "unitPriceForAria": "Prezzo unitario per {{item}}",
+        "saveToCatalog": "Salva nel catalogo",
+        "sku": "SKU",
+        "skuOptional": "SKU (facoltativo)",
+        "unitCost": "Costo unitario",
+        "costMissingAria": "Costo non inserito — questa riga è esclusa dalla stima del profitto.",
+        "noCost": "Nessun costo",
+        "noCostHelp": "Contrassegna questa riga come intenzionalmente priva di costo (es. manodopera o un servizio) — la esclude dall'avviso di costo mancante.",
+        "partNumberHelp": "Il codice parte del produttore per questo elemento.",
+        "showLess": "Mostra meno",
+        "showMore": "Mostra altro",
+        "skuHelp": "Il tuo numero di catalogo o del distributore per questo elemento.",
+        "tidyWithAi": "Sistema con AI",
+        "partNumberRequiredHint": "Aggiungi un codice articolo per includerla nell'ordine dei componenti."
+      },
+      "liveTotals": {
+        "annualRecurring": "Ricorrente annuale",
+        "dueOnAcceptance": "Dovuto all'accettazione",
+        "firstPeriodTotal": "Totale primo periodo (incl. ricorrenti)",
+        "monthlyRecurring": "Ricorrente mensile",
+        "oneTime": "Una tantum",
+        "srUpdated": "Totali aggiornati. Una tantum {{oneTime}}, ricorrente mensile {{monthly}}, ricorrente annuale {{annual}}, dovuto all'accettazione {{due}}.",
+        "srUpdatedWithTax": "Totali aggiornati. Una tantum {{oneTime}}, ricorrente mensile {{monthly}}, ricorrente annuale {{annual}}, imposta {{tax}}, dovuto all'accettazione {{due}}.",
+        "tax": "Imposta",
+        "taxRate": "Aliquota fiscale",
+        "taxRateHelp": "Si applica alle righe contrassegnate come imponibili. Deriva dalle impostazioni fiscali dell'organizzazione oppure, se l'organizzazione non ne ha, dalla tua aliquota predefinita. Segue tali impostazioni finché il preventivo è una bozza e viene fissata all'invio del preventivo.",
+        "title": "Totali in tempo reale",
+        "firstPeriodSubtotal": "Subtotale primo periodo",
+        "subtotal": "Subtotale",
+        "total": "Totale"
+      },
+      "recurrence": {
+        "annual": "Annuale",
+        "monthly": "Mensile",
+        "one_time": "Una tantum"
+      },
+      "status": {
+        "saved": "Salvato"
+      },
+      "success": {
+        "imageSectionAdded": "Sezione immagine aggiunta",
+        "itemAdded": "Elemento aggiunto",
+        "lineAdded": "Riga aggiunta",
+        "lineMoved": "Riga spostata",
+        "lineRemoved": "Riga rimossa",
+        "savedToCatalog": "Salvato nel catalogo",
+        "sectionAdded": "Sezione aggiunta",
+        "sectionRemoved": "Sezione rimossa",
+        "contractSectionAdded": "Sezione accordo aggiunta"
+      },
+      "symbols": {
+        "check": "✓",
+        "notAvailable": "—",
+        "percent": "%",
+        "plusSeparator": " + "
+      },
+      "table": {
+        "emptyLines": "Nessuna riga. Aggiungi un elemento di catalogo o una riga manuale qui sotto.",
+        "fallbackName": "Tabella prezzi {{number}}",
+        "item": "Elemento",
+        "labelAria": "Etichetta tabella prezzi",
+        "labelPlaceholder": "Etichetta tabella (facoltativa, es. Servizi mensili)",
+        "notTaxable": "Non imponibile",
+        "qty": "Qtà",
+        "recurrence": "Fatturazione",
+        "scrollAria": "Tabella prezzi — scorri lateralmente su schermi stretti per totali e azioni riga",
+        "showSubtotal": "Mostra riga subtotale",
+        "tax": "Imposta",
+        "taxSuffix": "+ {{amount}} imposta",
+        "taxTitle": "Imposta per riga. Il totale imposta nell'intestazione è quello autorevole e può differire di un centesimo per arrotondamento.",
+        "taxable": "Imponibile",
+        "total": "Totale",
+        "unitPrice": "Prezzo unitario",
+        "collapsedSummary": "{{count}} righe · {{amount}}",
+        "collapsedSummary_one": "{{count}} riga · {{amount}}",
+        "collapsedSummary_other": "{{count}} righe · {{amount}}",
+        "columnLabelPlaceholder": "Etichetta colonna",
+        "columnAlignAria": "Allineamento colonna",
+        "alignLeft": "Sinistra",
+        "alignCenter": "Centro",
+        "alignRight": "Destra",
+        "removeColumn": "Rimuovi colonna",
+        "addColumn": "Aggiungi colonna",
+        "removeRow": "Rimuovi riga",
+        "addRow": "Aggiungi riga",
+        "cellAria": "Riga {{row}}, colonna {{column}}",
+        "captionPlaceholder": "Didascalia (facoltativa)",
+        "zebra": "Righe alternate",
+        "headerStyle": "Stile intestazione",
+        "headerStylePlain": "Semplice",
+        "headerStyleAccent": "Accento",
+        "reshapedWarning": "Questa tabella superava il limite di {{columns}} colonne x {{rows}} righe ed è stata adattata. Il salvataggio sostituisce la tabella memorizzata con quella mostrata qui."
+      },
+      "footer": {
+        "title": "Riga del piè di pagina (ogni pagina)",
+        "helper": "Una breve riga stampata in fondo a ogni pagina, ad esempio le date di validità. Lascia vuoto per usare il piè di pagina predefinito. Il testo in piccolo va in Termini e condizioni, non qui.",
+        "placeholder": "Vuoto = usa il piè di pagina predefinito",
+        "inheritedPartner": "Utilizza il piè di pagina dei documenti del partner dalle impostazioni di fatturazione: “{{text}}”",
+        "inheritedBrand": "Utilizza il testo del piè di pagina di questa organizzazione dalle sue impostazioni del portale: “{{text}}”",
+        "inheritedNone": "Nessun piè di pagina predefinito impostato nelle Impostazioni: il piè di pagina resterà vuoto.",
+        "counter": "{{count}} / {{max}}"
+      },
+      "terms": {
+        "placeholder": "Termini di pagamento, note di consegna, ecc.",
+        "title": "Termini e condizioni (testo semplice)",
+        "helper": "Per condizioni legali riutilizzabili aggiungi una sezione Accordo / condizioni: il cliente la firma insieme alla proposta."
+      },
+      "title": {
+        "label": "Titolo preventivo",
+        "placeholder": "es. Rinnovo rete ufficio"
+      },
+      "units": {
+        "perMonth": "/mese",
+        "perYear": "/anno"
+      },
+      "contract": {
+        "templateLabel": "Modello di accordo",
+        "templatePlaceholder": "Seleziona un modello…",
+        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Contratti → Modelli di accordo.",
+        "noPublishedVersion": "Questo modello non ha ancora una versione pubblicata. Pubblicalo prima di aggiungerlo a un preventivo.",
+        "pinnedVersion": "Fissato a v{{version}}",
+        "autoVariablesTitle": "Compilate automaticamente dal preventivo",
+        "autoValueBlank": "Vuoto",
+        "autoHint": "Questi valori vengono risolti dal preventivo quando la proposta viene inviata.",
+        "manualVariablesTitle": "Compila per questa proposta",
+        "labelFieldLabel": "Etichetta sezione",
+        "labelPlaceholder": "Etichetta facoltativa (es. Accordo quadro per servizi)",
+        "variableRequired": "Inserisci un valore",
+        "variableUnresolved": "Questa variabile è ancora non risolta",
+        "untitledTemplate": "Accordo",
+        "readOnlyHint": "Rimuovi e riaggiungi questa sezione per cambiare modello, versione o variabili.",
+        "updateToVersion": "Aggiorna a v{{version}}",
+        "saveVariables": "Salva variabili",
+        "unresolvedWarning": "Variabili non risolte (bloccheranno l'invio): {{names}}",
+        "placementHint": "I clienti lo vedono dopo i totali, compresso finché non lo aprono. Nel PDF segue il prezzo.",
+        "templatesUnread": "Non è stato possibile leggere i modelli di accordo."
+      },
+      "coverPage": {
+        "title": "Copertina",
+        "enable": "Mostra una copertina",
+        "showContents": "Aggiungi un indice al PDF",
+        "summaryOn": "Mostrata come prima pagina della proposta.",
+        "summaryOff": "Nessuna copertina: la proposta inizia con il suo contenuto.",
+        "titleLabel": "Titolo copertina",
+        "titlePlaceholder": "es. Proposta servizi IT gestiti",
+        "preparedForLabel": "Preparata per",
+        "preparedForPlaceholder": "Sostituisci il nome del cliente",
+        "showPreparedBy": "Mostra “preparata da” (la tua azienda)",
+        "imageLabel": "Immagine copertina",
+        "imageHelp": "PNG o JPEG, fino a 5 MB.",
+        "removeImage": "Rimuovi immagine"
+      },
+      "ghost": {
+        "add": "Aggiungi",
+        "nameAria": "Nome nuova riga",
+        "placeholder": "Digita il nome di un elemento…",
+        "quantityAria": "Quantità nuova riga",
+        "unitPriceAria": "Prezzo unitario nuova riga"
+      },
+      "bulk": {
+        "applied_one": "Aggiornata {{count}} riga.",
+        "applied_other": "Aggiornate {{count}} righe.",
+        "apply": "Applica",
+        "barAria": "Modifica in blocco delle righe selezionate",
+        "clearSelection": "Cancella selezione",
+        "invalidMarkup": "Inserisci una percentuale di ricarico valida.",
+        "markupHint": "Si applica alle righe selezionate che hanno un costo.",
+        "partialFailure": "{{failed}} di {{total}} righe non aggiornate.",
+        "selectAllAria": "Seleziona tutte le righe in {{label}}",
+        "selectLineAria": "Seleziona {{name}}",
+        "selectedCount_one": "{{count}} riga selezionata",
+        "selectedCount_other": "{{count}} righe selezionate",
+        "setCost": "Imposta costo",
+        "setMarkup": "Imposta ricarico %",
+        "skippedNoCost_one": "Ignorata {{count}} riga senza costo.",
+        "skippedNoCost_other": "Ignorate {{count}} righe senza costo.",
+        "taxableOff": "Non imponibile",
+        "taxableOn": "Imponibile"
+      },
+      "lastSaved": {
+        "saved": "Salvato {{time}}",
+        "saving": "Salvataggio…"
+      },
+      "outline": {
+        "aria": "Contenuti del preventivo",
+        "shortcutHint": "Alt+Giù / Alt+Su passa alla sezione successiva o precedente durante la modifica.",
+        "title": "Contenuti"
+      },
+      "tidyAll": {
+        "complete": "Revisione completata per {{count}} descrizione/i.",
+        "noDescriptions": "Nessuna descrizione di riga da sistemare in questa sezione."
+      },
+      "undo": {
+        "lineDeleted": "Riga eliminata",
+        "sectionDeleted": "Sezione eliminata"
+      },
+      "unassigned": {
+        "explainer": "Queste righe non fanno parte di nessuna tabella prezzi, ma compaiono comunque nel preventivo del cliente e contano ai fini dei totali. Sposta ciascuna riga in una tabella prezzi per controllare dove compare.",
+        "moveAria": "Sposta {{line}} in una tabella prezzi",
+        "movePlaceholder": "Sposta in…",
+        "noTargets": "Aggiungi una tabella prezzi, poi sposta queste righe al suo interno.",
+        "qtyPrice": "{{qty}} × {{price}}",
+        "title": "Righe non assegnate"
+      },
+      "unsavedField": {
+        "lines": "Righe"
+      },
+      "callout": {
+        "variantLabel": "Stile",
+        "variantInfo": "Informazione",
+        "variantAccent": "Accento",
+        "variantWarn": "Avviso",
+        "titlePlaceholder": "Titolo (facoltativo)",
+        "bodyAria": "Testo del riquadro"
+      },
+      "warnings": {
+        "markupRemoved": "Salvato, ma è stata rimossa una formattazione non supportata: {{tags}}. Il testo formattato supporta titoli, grassetto, corsivo, sottolineato, elenchi e collegamenti."
+      },
+      "intro": {
+        "expiryLabel": "Valida fino al",
+        "expiryHelper": "Stampata sulla proposta. Il cliente può accettarla fino alla fine di questo giorno. Lascia vuoto per nessuna scadenza.",
+        "expiryPast": "Questa data è già passata — il cliente non può accettare una proposta scaduta.",
+        "notesLabel": "Note introduttive",
+        "notesHelper": "Stampate sopra la prima sezione della proposta.",
+        "notesPlaceholder": "Una breve nota per il cliente, ad es. cosa copre questa proposta."
+      }
+    },
+    "actions": {
+      "cloneDialog": {
+        "companyLabel": "Azienda",
+        "confirm": "Crea clone",
+        "defaultTitle": "Clone di {{name}}",
+        "message": "Crea una nuova bozza con lo stesso contenuto. Scegli l'azienda destinataria e assegna un titolo.",
+        "retargetHint": "La nuova bozza userà i dati di fatturazione e l'aliquota fiscale di questa azienda; l'assegnazione del sito viene cancellata.",
+        "title": "Clona preventivo",
+        "titleLabel": "Titolo"
+      },
+      "cloneError": "Impossibile clonare il preventivo.",
+      "cloneQuote": "Clona preventivo",
+      "cloneSavingTitle": "Attendi il salvataggio delle modifiche prima di clonare.",
+      "reviseQuote": "Rivedi preventivo",
+      "revising": "Creazione revisione…",
+      "reviseSuccess": "Revisione creata.",
+      "reviseError": "Impossibile creare una revisione.",
+      "reviseInProgress": "Una revisione è già in corso: verrà aperta.",
+      "cloneSuccess": "Preventivo clonato.",
+      "cloning": "Clonazione…",
+      "deleteConfirm": {
+        "message": "La bozza di preventivo verrà eliminata definitivamente. L'operazione non può essere annullata.",
+        "title": "Elimina bozza di preventivo"
+      },
+      "deleteDraft": "Elimina bozza",
+      "deleteError": "Impossibile eliminare la bozza.",
+      "deleteSuccess": "Bozza eliminata",
+      "downloadPdf": "Scarica PDF",
+      "emptyHint": "Aggiungi almeno un elemento prima dell'invio.",
+      "moreActions": "Altre azioni",
+      "savingHint": "Salvataggio modifiche… L'invio si sblocca quando tutto è salvato.",
+      "savingTitle": "Salvataggio delle modifiche: l'invio si sblocca quando tutto è salvato.",
+      "sendConfirm": {
+        "ccLabel": "Cc",
+        "ccToggle": "Cc",
+        "includePdfLabel": "Allega il PDF della proposta",
+        "invalidEmail": "Indirizzo email non valido: {{addresses}}",
+        "message": "Invieremo questa proposta via email a {{orgName}} e la contrassegneremo come Inviata — {{amount}} dovuto all'accettazione. Avrai 30 secondi per annullare dopo la conferma.",
+        "messageLabel": "Aggiungi un messaggio personale (facoltativo)",
+        "messagePlaceholder": "Includi una breve nota: apparirà nell'email sopra il link di accettazione.",
+        "paymentEnabled": "Il pagamento online è abilitato: il cliente può pagare con carta dopo l'accettazione.",
+        "paymentNoteNoStripe": "Quando il cliente accetta, non avrà un'opzione di pagamento online. Collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> per offrirne una.",
+        "paymentWarningDeposit": "Questa proposta richiede un acconto, ma i clienti non possono ancora pagare online: collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> così l'acconto può essere incassato all'accettazione.",
+        "recipientRequired": "Inserisci almeno un destinatario per l'invio.",
+        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Branding):",
+        "subjectLabel": "Oggetto",
+        "subjectPartnerFallback": "parte della tua azienda",
+        "subjectPlaceholder": "Proposta {{number}} da {{partner}}",
+        "subjectPlaceholderNoNumber": "Proposta da {{partner}}",
+        "subjectPlaceholderTemplate": "Usa l'oggetto del tuo modello email della proposta",
+        "subjectPlaceholderTitled": "{{title}} — proposta da {{partner}}",
+        "title": "Inviare questa proposta?",
+        "toLabel": "A",
+        "toPlaceholder": "Aggiungi destinatario…",
+        "tooManyRecipients": "Usa al massimo {{max}} indirizzi.",
+        "zeroTotalWarning": "Il totale di questo preventivo è {{zero}}: verifica che gli elementi abbiano un prezzo prima dell'invio.",
+        "noBillingContactHint": "Nessun contatto di fatturazione è salvato per questa organizzazione — inserisci un'email oppure aggiungine uno nelle <orgLink>impostazioni dell'organizzazione</orgLink>.",
+        "revisionWarning": "L’invio sostituisce {{number}} e disattiva il link che il cliente possiede già.",
+        "noPartNumberWarning_one": "{{count}} riga di prodotto non ha un codice articolo e non verrà aggiunta all'ordine dei componenti.",
+        "noPartNumberWarning_other": "{{count}} righe di prodotto non hanno un codice articolo e non verranno aggiunte all'ordine dei componenti.",
+        "sendAnyway": "Invia comunque"
+      },
+      "sendEmailWarning": {
+        "noBillingContact": "Proposta contrassegnata come Inviata, ma nessuna email è stata consegnata: {{orgName}} non ha un'email di contatto per la fatturazione. Aggiungine una nelle impostazioni dell'organizzazione, poi invia di nuovo.",
+        "noEmailService": "Proposta contrassegnata come Inviata, ma nessuna email è stata consegnata: l'email non è configurata su questo server.",
+        "pdfRenderFailed": "Proposta contrassegnata come Inviata, ma non è stato possibile generare il PDF, quindi nessuna email è stata consegnata. Controlla i file di contratto allegati, poi invia di nuovo.",
+        "sendFailed": "Proposta contrassegnata come Inviata, ma l'email non è stata consegnata. Controlla l'indirizzo, poi invia di nuovo.",
+        "sendUnconfirmed": "Proposta contrassegnata come Inviata, ma Breeze non ha potuto confermare l'invio dell'email. Chiedi al cliente se è arrivata, oppure invia di nuovo.",
+        "shareLinkHint": "Usa «{{action}}» su questa proposta per copiare il link e inviarlo tu stesso."
+      },
+      "sendError": "Impossibile inviare la proposta.",
+      "sendProposal": "Invia proposta",
+      "sendScheduled": "Invio a {{orgName}} tra 30 secondi: puoi ancora annullare.",
+      "sendSuccess": "Proposta inviata: la contrassegneremo come Visualizzata e Accettata quando {{orgName}} la apre e firma.",
+      "sending": "Invio…",
+      "sendingIn": "Invio tra {{seconds}}s…",
+      "undoError": "Impossibile annullare l'invio.",
+      "undoSend": "Annulla invio",
+      "undoSuccess": "Invio annullato: il preventivo è ancora una bozza.",
+      "undoTooLate": "Troppo tardi per annullare: la proposta è già stata inviata.",
+      "sendNow": "Invia ora",
+      "savingTimeout": "Le modifiche sono ancora in fase di salvataggio — l'invio è stato annullato. Riprova quando tutto è salvato.",
+      "sendNowCancelError": "Invio immediato non riuscito — la proposta verrà comunque inviata come pianificato.",
+      "sendNowAlready": "Già in viaggio — la proposta è in fase di invio.",
+      "sendCanceledSaveFailed": "Una modifica non è stata salvata, quindi l'invio è stato annullato. Correggi il campo evidenziato e riprova.",
+      "sendBlockedUnsaved": "\"{{field}}\" contiene una modifica non salvata. Correggila lì, poi invia.",
+      "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'invio si sblocca una volta salvata.",
+      "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'invio si sblocca una volta salvata.",
+      "resend": "Invia di nuovo",
+      "resendError": "Impossibile inviare di nuovo la proposta.",
+      "resendSuccess": "Proposta inviata di nuovo a {{orgName}}: stesso link, stesso documento.",
+      "resendNotDelivered": "Nuovo invio registrato, ma nessuna email è stata consegnata. Controlla l’indirizzo oppure copia il link di condivisione e invialo tu.",
+      "copyShareLink": "Copia link di condivisione",
+      "copyingShareLink": "Copia in corso…",
+      "shareLinkCopied": "Link di condivisione copiato: è lo stesso link inviato al cliente.",
+      "shareLinkCopyFailed": "Copia automatica non riuscita. Il link di condivisione è: {{url}}",
+      "shareLinkError": "Impossibile ottenere il link di condivisione.",
+      "resendConfirm": {
+        "title": "Invia di nuovo la proposta",
+        "message": "Invia a {{orgName}} un’altra copia di questa proposta. Nulla cambia nel preventivo e il link di accettazione resta lo stesso."
+      },
+      "resendNewLinkOriginalLive": "Proposta inviata di nuovo, ma con un link NUOVO. Questa proposta precede il tracciamento dei link, quindi non è stato possibile riutilizzare quello che il cliente aveva già; continua a funzionare insieme al nuovo.",
+      "resendNewLinkOriginalDead": "Proposta inviata di nuovo, ma con un link NUOVO. Il link precedente non può più essere aperto: chi lo possiede deve usare quello nuovo.",
+      "shareLinkNewLinkOriginalLive": "Copiato un link NUOVO. Questa proposta precede il tracciamento dei link, quindi non è stato possibile riutilizzare quello che il cliente aveva già; continua a funzionare insieme a questo.",
+      "shareLinkNewLinkOriginalDead": "Copiato un link NUOVO. Il link precedente non può più essere aperto: chi lo possiede deve usare questo.",
+      "currencyMismatch": "Questo preventivo è in {{documentCurrency}}, ma il tuo account Stripe regola in {{accountCurrency}}. Stripe presenterà {{documentCurrency}} al cliente e convertirà al momento del regolamento: lo spread di cambio ed eventuali commissioni di conversione sono a tuo carico.",
+      "currencyUnknown": "La valuta di regolamento del tuo account Stripe non è ancora in cache, quindi non è stato possibile confrontarla con questo preventivo in {{documentCurrency}}. Aggiorna i dettagli dell'account Stripe in Impostazioni → Integrazioni per abilitare il controllo.",
+      "acceptOnBehalf": {
+        "button": "Accetta per conto del cliente",
+        "emptyDraftTitle": "Aggiungi almeno un elemento prima dell'accettazione.",
+        "emptySentTitle": "Questo preventivo non contiene elementi. Usa Rivedi preventivo per emettere una versione con elementi.",
+        "errorQuoteEmpty": "Questo preventivo non contiene elementi. Chiudi questa finestra e aggiungi un elemento, oppure usa Rivedi preventivo se è già stato inviato.",
+        "title": "Registra l'accettazione del cliente",
+        "methodLabel": "Come ha dato il suo assenso?",
+        "method": {
+          "verbal": "A voce / per telefono",
+          "email": "Via e-mail",
+          "signed_document": "Documento firmato",
+          "purchase_order": "Ordine di acquisto",
+          "other": "Altro"
+        },
+        "referenceLabel": "Riferimento",
+        "referenceHelp": "Dove un revisore troverebbe l'assenso del cliente: un numero d'ordine, un'e-mail con data o un ticket.",
+        "signerNameLabel": "Chi ha dato l'assenso",
+        "signerEmailLabel": "La sua e-mail (facoltativa)",
+        "consequenceInvoice": "Verrà emessa e numerata subito una fattura di {{amount}}.",
+        "consequenceInvoiceDraft": "Verrà creata una fattura in bozza. Non è ancora emessa né numerata.",
+        "consequenceContracts": "Le righe ricorrenti diventano contratti in bozza da attivare in seguito.",
+        "consequenceEmail": "La fattura verrà inviata via e-mail a {{recipients}}.",
+        "consequenceEmailNotConfigured": "Nessun servizio e-mail è configurato; la fattura non verrà inviata via e-mail. Condividila dalla pagina della fattura.",
+        "consequenceDraft": "Questo preventivo non è mai stato inviato. La prima cosa che il cliente ne vedrà sarà la fattura.",
+        "submit": "Accetta ed emetti fattura",
+        "success": "Preventivo accettato. Fattura {{number}} emessa.",
+        "error": "Impossibile registrare l'accettazione.",
+        "successDraftInvoice": "Preventivo accettato. Fattura creata in bozza.",
+        "errorContractVariablesUnresolved": "Questo contratto ha ancora bisogno di valori per: {{names}}. Chiudi questa finestra, compilali qui sotto e riprova.",
+        "errorContractVariablesUnresolvedGeneric": "Questo contratto ha variabili non risolte. Chiudi questa finestra, compilale qui sotto e riprova.",
+        "errorDepositInvalid": "L'acconto non può essere riscosso con la configurazione attuale. Chiudi questa finestra, correggi le impostazioni dell'acconto qui sotto e riprova.",
+        "evidenceLabel": "File di prova (facoltativo)",
+        "evidenceHelp": "PDF, PNG o JPEG, fino a 10 MB — ad esempio l'ordine d'acquisto firmato o il documento.",
+        "evidenceTooLarge": "Questo file supera i 10 MB. Scegli un file più piccolo.",
+        "evidenceAttached": "Prova allegata.",
+        "evidenceError": "L'accettazione è stata registrata, ma non è stato possibile allegare il file di prova. Allegalo dalla pagina del preventivo.",
+        "consequenceEmailNoRecipient": "Nessun destinatario è registrato su questo preventivo, quindi la fattura potrebbe non essere inviata via e-mail. Se necessario, inviala tu stesso al cliente.",
+        "successNoRecipient": "Preventivo accettato. Fattura {{number}} emessa. Potrebbe non essere stata inviata via e-mail: nessun destinatario è registrato su questo preventivo.",
+        "successNoEmailService": "Preventivo accettato. Fattura {{number}} emessa. Non è stata inviata via e-mail: nessun servizio e-mail è configurato. Condividila dalla pagina della fattura.",
+        "overlap": {
+          "title": "Questa organizzazione ha già un contratto con la stessa cadenza",
+          "body": "L’accettazione ha creato una nuova bozza di contratto. Attivandola insieme a quello esistente, il cliente paga per entrambi. Controlla entrambi prima di attivarne uno.",
+          "newContract": "Nuova bozza da questo preventivo",
+          "existingContract": "Contratto esistente",
+          "done": "Fatto"
+        }
+      },
+      "declineOnBehalf": {
+        "button": "Rifiuta per conto del cliente",
+        "title": "Registra il rifiuto del cliente",
+        "methodLabel": "Come ha rifiutato?",
+        "referenceLabel": "Riferimento",
+        "referenceHelp": "Dove un revisore troverebbe il rifiuto del cliente: un'email con la data, una nota di chiamata o un ticket.",
+        "reasonLabel": "Il suo motivo (facoltativo)",
+        "consequence": "Il preventivo verrà contrassegnato come rifiutato e non potrà più essere accettato. Revisionalo per inviare al cliente una nuova versione.",
+        "submit": "Segna come rifiutato",
+        "success": "Preventivo segnato come rifiutato.",
+        "error": "Impossibile registrare il rifiuto."
+      },
+      "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+    },
+    "detail": {
+      "addContentInEditor": "Aggiungi contenuto nell'Editor",
+      "created": "Creato",
+      "customer": "Cliente",
+      "empty": "Questo preventivo non contiene ancora contenuti.",
+      "expires": "Scade il {{date}}",
+      "from": "Da",
+      "imageUnavailable": "Immagine non disponibile",
+      "issued": "Emesso",
+      "lifecycle": {
+        "accepted": "Accettato",
+        "declined": "Rifiutato",
+        "sent": "Inviato",
+        "viewed": "Visualizzato"
+      },
+      "orderBreakdown": {
+        "copied": "Copiato",
+        "copyFailed": "Impossibile copiare negli appunti.",
+        "copyTsv": "Copia per foglio di calcolo",
+        "costTotal": "Costo totale",
+        "exportCsv": "Scarica CSV",
+        "fulfillment": {
+          "allocation": {
+            "cancelled": "Annullato",
+            "eta": "Arrivo il {{date}}",
+            "ordered": "{{qty}} ordinate",
+            "received": "{{qty}} ricevute",
+            "tracking": "Tracciamento {{number}}"
+          },
+          "cancel": "Annulla riga",
+          "cancelError": "Impossibile annullare questa riga d’ordine.",
+          "cancelSuccess": "Riga d’ordine annullata",
+          "dialog": {
+            "cancel": "Annulla",
+            "empty": "Tutto ciò che è selezionato è già ordinato.",
+            "error": "Impossibile registrare l’ordine.",
+            "eta": "Arrivo previsto",
+            "notes": "Note",
+            "orderRef": "Riferimento ordine",
+            "qtyAria": "Quantità da ordinare per {{item}}",
+            "submit": "Registra ordine",
+            "success": "Ordine registrato",
+            "title": "Segna gli articoli come ordinati",
+            "tracking": "Numero di tracciamento",
+            "vendor": "Fornitore",
+            "qtyWrong": "Inserisci una quantità maggiore di 0 per {{items}}.",
+            "leftOut_one": "{{count}} riga selezionata è stata esclusa perché è già ordinata.",
+            "leftOut_other": "{{count}} righe selezionate sono state escluse perché sono già ordinate."
+          },
+          "markOrdered": "Segna come ordinato",
+          "receive": "Segna come ricevuto",
+          "receiveQtyAria": "Quantità ricevuta",
+          "receiveError": "Impossibile aggiornare questa riga d’ordine.",
+          "receiveSuccess": "Segnato come ricevuto",
+          "select": "Seleziona {{item}}",
+          "selectColumn": "Seleziona per l’ordine",
+          "status": {
+            "ordered": "Ordinato",
+            "partiallyReceived": "Ricevuto in parte",
+            "received": "Ricevuto"
+          },
+          "cancelConfirm": {
+            "title": "Annullare questa riga d'ordine?",
+            "message": "L'ordine di {{qty}} × {{item}} sarà segnato come annullato. La riga potrà poi essere ordinata di nuovo.",
+            "keep": "Mantieni riga"
+          }
+        },
+        "itemCount_one": "{{count}} articolo",
+        "itemCount_other": "{{count}} articoli",
+        "missingCost_one": "{{count}} articolo senza costo registrato",
+        "missingCost_other": "{{count}} articoli senza costo registrato",
+        "pax8Badge": {
+          "failed": "Pax8 non riuscito",
+          "ordered": "Ordinato via Pax8",
+          "reconcile": "Pax8 da verificare",
+          "staged": "Preparato in Pax8"
+        },
+        "table": {
+          "extCost": "Costo esteso",
+          "item": "Elemento",
+          "markup": "Ricarico",
+          "partNumber": "N. parte",
+          "qty": "Qtà",
+          "sku": "SKU",
+          "unitCost": "Costo unitario",
+          "vendor": "Fornitore"
+        },
+        "title": "Da ordinare",
+        "unknownVendor": "Altro / fornitore sconosciuto",
+        "excluded": "Non inclusi in questo ordine (nessun codice articolo): {{names}}",
+        "untitledLine": "Riga senza titolo"
+      },
+      "pax8Order": {
+        "message_one": "Questo preventivo ha preparato un ordine Pax8 ({{count}} elemento) in attesa dei dettagli di provisioning",
+        "message_other": "Questo preventivo ha preparato un ordine Pax8 ({{count}} elementi) in attesa dei dettagli di provisioning",
+        "open": "Apri ordine Pax8"
+      },
+      "pricing": "Prezzi",
+      "proposalImageAlt": "Immagine della proposta",
+      "scheduledSendFailed": "L'invio pianificato non è riuscito: questa proposta NON è stata inviata ed è ancora una bozza. Rivedila e prova a inviare di nuovo.",
+      "table": {
+        "item": "Elemento",
+        "noLines": "Nessuna riga in questa tabella.",
+        "qty": "Qtà",
+        "recurrence": "Fatturazione",
+        "tax": "Imposta",
+        "total": "Totale",
+        "unitPrice": "Prezzo unitario"
+      },
+      "tableScrollAria": "{{label}} — scorri lateralmente per altre colonne",
+      "terms": "Termini",
+      "totals": {
+        "annualRecurring": "Ricorrente annuale",
+        "dueOnAcceptance": "Dovuto all'accettazione",
+        "firstPeriod": "Totale primo periodo (incl. ricorrenti)",
+        "monthlyRecurring": "Ricorrente mensile",
+        "oneTime": "Una tantum",
+        "tax": "Imposta",
+        "title": "Totali"
+      },
+      "viewInvoice": "Visualizza fattura",
+      "sentTo": "Inviato a",
+      "declinedBanner": {
+        "title": "Rifiutato il {{date}}",
+        "reasonLabel": "Nota del cliente:",
+        "revise": "Duplica e rivedi",
+        "revising": "Duplicazione…"
+      },
+      "lineage": {
+        "supersededTitle": "Questo preventivo è stato sostituito da",
+        "inProgressTitle": "È in preparazione una revisione di questo preventivo: inviarla sostituirà questo preventivo e disattiverà il link del cliente:",
+        "revisionOfTitle": "Revisione di",
+        "untitled": "una versione più recente"
+      },
+      "acceptedOnBehalf": "Accettato per conto di {{signer}} da {{recorder}} il {{date}} · {{method}} · {{reference}}",
+      "deletedUser": "un utente eliminato",
+      "evidence": {
+        "download": "Scarica la prova",
+        "downloadTitle": "Scarica {{filename}}",
+        "attach": "Allega prova",
+        "replace": "Sostituisci prova",
+        "attached": "Prova allegata.",
+        "attachError": "Impossibile allegare il file di prova.",
+        "downloadError": "Impossibile scaricare il file di prova.",
+        "tooLarge": "Questo file supera i 10 MB. Scegli un file più piccolo."
+      },
+      "generatedContracts": {
+        "title_one": "Questo preventivo ha creato {{count}} contratto",
+        "title_other": "Questo preventivo ha creato {{count}} contratti",
+        "draftHint_one": "{{count}} bozza non fattura nulla finché non viene attivata. Verificala e attivala per avviare la fatturazione.",
+        "draftHint_other": "{{count}} bozze non fatturano nulla finché non vengono attivate. Verificale e attivale per avviare la fatturazione.",
+        "ready": "Pronto da attivare",
+        "unavailable": "Impossibile caricare i contratti creati da questo preventivo. Ricarica la pagina per riprovare."
+      }
+    },
+    "currency": {
+      "actions": {
+        "change": "Cambia valuta"
+      },
+      "dialog": {
+        "title": "Cambia la valuta del preventivo",
+        "description": "Questo preventivo in bozza è prezzato in {{currency}}.",
+        "currencyLabel": "Nuova valuta",
+        "modeLegend": "Cosa accade alle righe del preventivo",
+        "modeClear": "Rimuovi tutte le righe",
+        "modeClearHint": "Le righe vengono eliminate. Obbligatorio quando una riga è manuale o un bundle.",
+        "modeReprice": "Riprezza le righe di catalogo",
+        "modeRepriceHint": "Ogni riga di catalogo viene risolta dal listino della nuova valuta. Possibile solo se tutte le righe provengono dal catalogo.",
+        "modeRepriceUnavailable": "Non disponibile — almeno una riga è manuale o un bundle, quindi il listino non può riprezzarla. Rimuovi invece tutte le righe.",
+        "confirm": "Comprendo che questa operazione cambia la valuta del preventivo.",
+        "submit": "Cambia valuta"
+      },
+      "toast": {
+        "changed": "Valuta del preventivo cambiata in {{currency}}."
+      },
+      "errors": {
+        "change": "Impossibile cambiare la valuta del preventivo."
+      }
+    },
+    "distributorLookup": {
+      "feedPriceCurrencyUnknown": "Valuta del prezzo del feed sconosciuta — inserisci un prezzo in {{currency}}",
+      "feedPriceIn": "Il prezzo del feed è in {{feedCurrency}} — inserisci un prezzo in {{currency}}",
+      "available": "{{count}} disp.",
+      "cost": "costo {{currency}} {{amount}}",
+      "endOfLife": "Fine vita",
+      "importAndAdd": "Importa e aggiungi",
+      "inStockOnly": "Solo disponibili",
+      "lookupFailed": "Ricerca non riuscita.",
+      "mfgPart": "Cod. produttore {{part}}",
+      "msrp": "MSRP {{amount}}",
+      "nightlyHint": "Digita almeno {{count}} caratteri per cercare nel catalogo notturno.",
+      "nightlyPlaceholder": "Cerca per nome, SKU, cod. produttore o produttore",
+      "noResults": "Nessun prodotto corrispondente.",
+      "outOfStock": "Non disponibile",
+      "placeholder": "SKU SYNNEX o cod. produttore",
+      "searching": "Ricerca…",
+      "sellPrice": "Prezzo di vendita",
+      "sku": "SKU {{sku}}",
+      "source": "Origine",
+      "sourceEcExpress": "EC Express (SKU / cod. parte esatto)",
+      "sourceNightly": "Catalogo TD SYNNEX (file notturno)",
+      "syncedDaysAgo": "sincronizzato {{count}}g fa",
+      "syncedHoursAgo": "sincronizzato {{count}}h fa",
+      "syncedJustNow": "sincronizzato ora",
+      "syncedMinutesAgo": "sincronizzato {{count}}m fa",
+      "syncedUnknown": "ora di sincronizzazione sconosciuta",
+      "toBeDiscontinued": "In dismissione",
+      "warehouses": "Magazzini: {{list}}",
+      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri."
+    },
+    "document": {
+      "deviceSet": {
+        "setDevices": "dispositivi",
+        "setSeats": "postazioni",
+        "setGroup": "dispositivi in “{{name}}”"
+      },
+      "additionalItems": "Elementi aggiuntivi",
+      "contract": {
+        "unavailable": "File accordo non disponibile",
+        "versionFooter": "{{name}} — v{{version}}"
+      },
+      "preview": {
+        "description": "Questo è ciò che il cliente vede nel link della proposta.",
+        "downloadPdf": "Scarica PDF",
+        "preparing": "Preparazione…",
+        "loading": "Caricamento della vista cliente…",
+        "loadError": "Impossibile caricare la vista cliente di questa proposta.",
+        "retry": "Riprova",
+        "signatureInert": "Qui firma il cliente"
+      },
+      "downloadError": "Impossibile scaricare il PDF del preventivo."
+    },
+    "page": {
+      "accessDenied": "Non hai l'autorizzazione per visualizzare i preventivi.",
+      "bulk": {
+        "deleteDrafts": "Elimina bozze",
+        "deletedVerb": "eliminati",
+        "failed": "{{verb}} in blocco non riuscito. Riprova.",
+        "limit": "Seleziona fino a {{limit}} alla volta.",
+        "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
+        "send": "Invia",
+        "sentVerb": "inviati",
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} non riusciti"
+      },
+      "bulkDelete": {
+        "message_one": "Eliminare il preventivo selezionato? Vengono eliminati solo i preventivi in stato DRAFT; l'operazione non può essere annullata.",
+        "message_other": "Eliminare {{count}} preventivi selezionati? Vengono eliminati solo i preventivi in stato DRAFT; l'operazione non può essere annullata.",
+        "skippedNotDraft": "Non è una bozza (ignorato)",
+        "title": "Elimina bozze di preventivo"
+      },
+      "bulkSend": {
+        "message_one": "Inviare via email la proposta selezionata al cliente? L'operazione non può essere annullata.",
+        "message_other": "Inviare via email {{count}} proposte selezionate ai rispettivi clienti? L'operazione non può essere annullata.",
+        "recipients": "Ogni proposta viene inviata via email al contatto di fatturazione della sua organizzazione e contrassegnata come Inviata.",
+        "title": "Invia preventivi",
+        "unnumbered": "Bozza"
+      },
+      "create": {
+        "description": "Scegli il cliente per questa proposta. Potrai aggiungere blocchi e prezzi dopo.",
+        "error": "Impossibile creare una bozza di preventivo.",
+        "genericError": "Impossibile creare il preventivo.",
+        "noSpecificSite": "Nessun sito specifico",
+        "selectOrganization": "Seleziona un'organizzazione…",
+        "siteClearedOnClone": "Il sito viene cancellato quando si parte da un preventivo esistente.",
+        "siteOptional": "Sito (facoltativo)",
+        "startBlank": "Preventivo vuoto",
+        "startFrom": "Parti da (facoltativo)",
+        "submit": "Crea bozza",
+        "success": "Bozza di preventivo creata",
+        "title": "Nuovo preventivo",
+        "titleOptional": "Titolo (facoltativo)",
+        "titlePlaceholder": "es. Rinnovo rete ufficio",
+        "working": "Elaborazione…",
+        "sourceSearch": "Cerca numero, titolo o cliente…",
+        "sourceSearching": "Ricerca in corso…",
+        "sourceNoMatch": "Nessun preventivo corrispondente.",
+        "sourceFailed": "Impossibile cercare i preventivi."
+      },
+      "deposit": {
+        "deposit": "Acconto",
+        "paid": "Acconto pagato",
+        "unpaid": "Acconto non pagato"
+      },
+      "duplicate": "Duplica preventivo",
+      "duplicateAria": "Duplica preventivo {{quote}}",
+      "duplicateError": "Impossibile duplicare il preventivo.",
+      "empty": {
+        "clearFilters": "Cancella filtri",
+        "description": "Prepara una proposta con intestazioni, testo formattato e una tabella prezzi, poi inviala per l'accettazione.",
+        "filtered": "Nessun preventivo corrisponde a questi filtri.",
+        "title": "Nessun preventivo"
+      },
+      "errors": {
+        "loadOrganizations": "Impossibile caricare le organizzazioni.",
+        "loadQuotes": "Impossibile caricare i preventivi",
+        "loadSites": "Impossibile caricare i siti."
+      },
+      "filters": {
+        "allStatuses": "Tutti gli stati",
+        "searchAria": "Cerca preventivi",
+        "searchPlaceholder": "Cerca numero o org",
+        "statusAria": "Filtra per stato"
+      },
+      "newQuote": "Nuovo preventivo",
+      "stats": {
+        "awaiting": "{{count}} in attesa",
+        "drafts": "Bozze",
+        "notYetSent": "non ancora inviati",
+        "outForSignature": "In attesa di firma"
+      },
+      "subtitle": "Crea proposte con blocchi rich e prezzi ricorrenti, poi inviale ai clienti.",
+      "table": {
+        "created": "Creato",
+        "draftQuote": "Preventivo in bozza",
+        "firstPeriodSuffix": "primo periodo",
+        "number": "Numero",
+        "selectAll": "Seleziona tutti i preventivi",
+        "selectQuote": "Seleziona preventivo {{quote}}",
+        "total": "Totale"
+      },
+      "title": "Preventivi",
+      "tryAgain": "Riprova"
+    },
+    "pax8ProductLookup": {
+      "feedPriceCurrencyUnknown": "Valuta del prezzo del feed sconosciuta — inserisci un prezzo in {{currency}}",
+      "feedPriceIn": "Il prezzo del feed è in {{feedCurrency}} — inserisci un prezzo in {{currency}}",
+      "cost": "costo {{currency}} {{amount}}",
+      "importAndAdd": "Importa e aggiungi",
+      "option": "Opzione {{number}}",
+      "placeholder": "Prodotto, vendor o SKU",
+      "searchFailed": "Ricerca non riuscita.",
+      "searching": "Ricerca…",
+      "sellPrice": "Prezzo di vendita",
+      "term": "Termine",
+      "noResults": "Nessun prodotto corrispondente.",
+      "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto.",
+      "noPrices": "Pax8 non riporta prezzi per questo prodotto."
+    },
+    "recurrence": {
+      "one_time": "Una tantum",
+      "monthly": "Mensile",
+      "annual": "Annuale"
+    },
+    "status": {
+      "draft": "Bozza",
+      "sent": "Inviato",
+      "viewed": "Visualizzato",
+      "accepted": "Accettato",
+      "declined": "Rifiutato",
+      "expired": "Scaduto",
+      "converted": "Convertito",
+      "superseded": "Sostituito"
+    },
+    "workspace": {
+      "backLabel": "Preventivi",
+      "backToQuotes": "Torna ai preventivi",
+      "draftTitle": "Preventivo in bozza",
+      "errors": {
+        "loadFailed": "Impossibile caricare il preventivo",
+        "missingId": "ID preventivo mancante",
+        "notFound": "Preventivo non trovato.",
+        "unavailable": "Preventivo non disponibile."
+      },
+      "tabs": {
+        "editor": "Editor",
+        "preview": "Anteprima",
+        "detail": "Dettaglio"
+      },
+      "loading": "Caricamento del preventivo…",
+      "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
+      "stale": {
+        "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
+        "unknown": "Non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati."
+      }
+    }
+  },
+  "billingUi": {
+    "margin": {
+      "cost": "Costo",
+      "missingCost": "La stima del profitto è incompleta: {{count}} riga senza costo.",
+      "missingCost_one": "La stima del profitto è incompleta: {{count}} riga senza costo.",
+      "missingCost_other": "La stima del profitto è incompleta: {{count}} righe senza costo.",
+      "profitAnnual": "Profitto (annuale)",
+      "profitMonthly": "Profitto (mensile)",
+      "profitOneTime": "Profitto (una tantum)",
+      "title": "Margine (interno)"
+    },
+    "recurringBillingNote": "L'accettazione di questo preventivo fattura ora solo gli addebiti una tantum. Le righe ricorrenti (mensili + annuali) vengono fatturate più avanti secondo la propria pianificazione. Il totale del primo periodo combina gli addebiti una tantum con il primo periodo di ogni cadenza ricorrente.",
+    "units": {
+      "perMonth": "/mese",
+      "perYear": "/anno"
+    },
+    "unsaved": "Non salvato",
+    "showCostMargin": "Mostra costo e margine",
+    "hideCostMargin": "Nascondi costo e margine",
+    "orgCombobox": {
+      "searchPlaceholder": "Cerca organizzazioni…",
+      "noResults": "Nessuna organizzazione corrispondente.",
+      "capNote": "Vengono mostrate le prime {{count}} corrispondenze — continua a digitare per restringere."
+    },
+    "listFooter": {
+      "shown": "{{shown}} di {{total}} visualizzati",
+      "shownOnly": "{{shown}} visualizzati",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento…",
+      "moreFailed": "Impossibile caricarne altri. I dati qui sopra restano corretti.",
+      "retry": "Riprova"
+    },
+    "totals": {
+      "failed": "Impossibile caricare il totale."
+    }
+  },
+  "bulk": {
+    "bulkActionBar": {
+      "selected": "{{count}} selezionati"
+    }
+  },
+  "invoice": {
+    "status": {
+      "draft": "Bozza",
+      "sent": "Inviata",
+      "issued": "Emessa",
+      "partially_paid": "Parzialmente pagata",
+      "overdue": "Scaduta",
+      "paid": "Pagata",
+      "void": "Stornata",
+      "refunded": "Rimborsata"
+    }
+  },
+  "invoiceEditor": {
+    "addLine": {
+      "add": "Aggiungi",
+      "addInCatalog": "Aggiungine alcuni nel Catalogo prodotti",
+      "bundle": "Bundle",
+      "catalogItem": "Elemento di catalogo",
+      "clearSelection": "Cancella selezione",
+      "manualLine": "Riga manuale",
+      "noCatalogItems": "Nessun elemento di catalogo.",
+      "searchCatalog": "Cerca nel catalogo per nome o SKU",
+      "sourceAria": "Origine aggiunta riga",
+      "catalogLoadFailed": "Il catalogo non è stato caricato, quindi non è possibile mostrare alcun articolo.",
+      "retry": "Riprova"
+    },
+    "billTo": {
+      "addInSettings": "Aggiungine uno nelle impostazioni dell'organizzazione",
+      "noContact": "Nessun contatto di fatturazione impostato.",
+      "title": "Fattura a"
+    },
+    "errors": {
+      "addLine": "Impossibile aggiungere la riga.",
+      "loadCatalog": "Impossibile caricare il catalogo.",
+      "nameOrDescription": "Una riga deve avere un nome o una descrizione.",
+      "nonNegativeUnitPrice": "Inserisci un prezzo unitario pari o superiore a 0.",
+      "quantityGreaterThanZero": "Inserisci una quantità maggiore di 0.",
+      "removeLine": "Impossibile rimuovere la riga.",
+      "saveNotes": "Impossibile salvare le note.",
+      "saveTerms": "Impossibile salvare i termini.",
+      "updateLine": "Impossibile aggiornare la riga.",
+      "noPriceForCurrency": "Nessun prezzo in {{currency}} per questo elemento. Aggiungine uno nel catalogo o inserisci una riga manuale.",
+      "saveLineDetail": "Impossibile aggiornare la stampa dei tempi registrati",
+      "atMostTwoDecimals": "Usa al massimo 2 decimali."
+    },
+    "fields": {
+      "descriptionOptional": "Descrizione (facoltativa)",
+      "lineDescription": "Descrizione riga",
+      "lineName": "Nome riga",
+      "name": "Nome",
+      "quantity": "Quantità",
+      "quantityFor": "Quantità per {{item}}",
+      "quantityNewLine": "Quantità nuova riga",
+      "unitPriceFor": "Prezzo unitario per {{item}}",
+      "unitPriceNewLine": "Prezzo unitario nuova riga",
+      "taxable": "Imponibile",
+      "untitledLine": "questa riga",
+      "unitPrice": "Prezzo unitario"
+    },
+    "hiddenSuffix": " (nascosta)",
+    "notes": {
+      "placeholder": "Note interne o per il cliente…",
+      "title": "Note"
+    },
+    "remove": "Rimuovi",
+    "saved": "Salvato",
+    "success": {
+      "lineAdded": "Riga aggiunta",
+      "notesSaved": "Note salvate",
+      "termsSaved": "Termini salvati"
+    },
+    "summary": {
+      "noTaxRate": "Le righe sono contrassegnate come imponibili, ma non è impostata alcuna aliquota fiscale.",
+      "inheritedTaxRate": "L'imposta non è ancora su questa bozza: all'emissione si applica l'aliquota ereditata del {{rate}}, che aggiunge {{tax}} per un totale di {{total}}.",
+      "setTaxRate": "Impostane una in Impostazioni fatturazione",
+      "subtotal": "Subtotale",
+      "tax": "Imposta",
+      "title": "Riepilogo",
+      "total": "Totale"
+    },
+    "table": {
+      "customerVisible": "Visibile al cliente",
+      "customerVisibleTitle": "Indica se questa riga appare sulla fattura del cliente",
+      "empty": "Nessuna riga. Aggiungi elementi di catalogo, un bundle o una riga manuale qui sotto.",
+      "item": "Elemento",
+      "price": "Prezzo",
+      "qty": "Qtà",
+      "tax": "Imposta",
+      "total": "Totale"
+    },
+    "terms": {
+      "placeholder": "Termini di pagamento, clausole di garanzia, ecc.",
+      "title": "Termini e condizioni"
+    },
+    "unapprovedTime": "{{count}} righe fanno riferimento a tempo non approvato. Rivedi prima dell'emissione.",
+    "unapprovedTime_one": "{{count}} riga fa riferimento a tempo non approvato. Rivedi prima dell'emissione.",
+    "unapprovedTime_other": "{{count}} righe fanno riferimento a tempo non approvato. Rivedi prima dell'emissione.",
+    "autosaveHint": "Le modifiche vengono salvate automaticamente. Un contorno ambra segnala una modifica non salvata.",
+    "lastSaved": {
+      "saved": "Salvato {{time}}",
+      "saving": "Salvataggio…"
+    },
+    "undo": {
+      "lineDeleted": "Riga eliminata",
+      "tooLate": "Troppo tardi per annullare — quella riga è già stata eliminata.",
+      "partialFlush": "{{applied}} eliminazione/i di riga applicata/e; {{failed}} non riuscite e ripristinate."
+    },
+    "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
+    "unsavedField": {
+      "lines": "Righe"
+    },
+    "lineDetail": {
+      "default": "Predefinito di fatturazione",
+      "grouping": "Disposizione",
+      "groupingDay": "Raggruppa per giorno",
+      "groupingEntry": "Una riga per registrazione",
+      "help": "Sostituisce l’impostazione predefinita di fatturazione solo per questa bozza.",
+      "hide": "Nascondi",
+      "show": "Mostra",
+      "showDate": "Data del lavoro",
+      "showNote": "Nota del tecnico",
+      "showWorkedTime": "Tempo lavorato e fatturato",
+      "title": "Righe dei tempi registrati"
+    },
+    "refreshTimeLines": {
+      "billedElsewhere": "{{count}} righe bloccheranno l'emissione: le registrazioni ore sono state fatturate su un'altra fattura. Rimuovile prima di emettere:",
+      "billedElsewhere_one": "{{count}} riga bloccherà l'emissione: la registrazione ore è stata fatturata su un'altra fattura. Rimuovila prima di emettere:",
+      "billedElsewhere_other": "{{count}} righe bloccheranno l'emissione: le registrazioni ore sono state fatturate su un'altra fattura. Rimuovile prima di emettere:",
+      "button": "Aggiorna dalle registrazioni ore",
+      "drifted": "{{count}} righe invariate: il tempo fatturato delle registrazioni non corrisponde più alla quantità. Modifica la quantità o crea una nuova bozza.",
+      "drifted_one": "{{count}} riga invariata: il tempo fatturato della registrazione non corrisponde più alla quantità. Modifica la quantità o crea una nuova bozza.",
+      "drifted_other": "{{count}} righe invariate: il tempo fatturato delle registrazioni non corrisponde più alla quantità. Modifica la quantità o crea una nuova bozza.",
+      "error": "Impossibile aggiornare dalle registrazioni ore",
+      "help": "Aggiorna note, date di lavoro e approvazione dalle registrazioni ore. Quantità, prezzi e descrizioni modificate a mano non cambiano mai.",
+      "running": "Aggiornamento…",
+      "skipped": "{{count}} righe saltate: le registrazioni ore sono state fatturate altrove, rimosse o non sono più fatturabili in questa bozza.",
+      "skipped_one": "{{count}} riga saltata: la registrazione ore è stata fatturata altrove, rimossa o non è più fatturabile in questa bozza.",
+      "skipped_other": "{{count}} righe saltate: le registrazioni ore sono state fatturate altrove, rimosse o non sono più fatturabili in questa bozza.",
+      "summary": "Aggiornate: {{refreshed}} · Già aggiornate: {{unchanged}}"
+    }
+  },
+  "invoiceActions": {
+    "composer": {
+      "toLabel": "A",
+      "toPlaceholder": "amministrazione@example.com",
+      "ccToggle": "Cc",
+      "ccLabel": "Cc",
+      "subjectLabel": "Oggetto",
+      "subjectPlaceholder": "Fattura {{number}} dal tuo fornitore",
+      "subjectPlaceholderNoNumber": "La tua fattura",
+      "messageLabel": "Messaggio (facoltativo)",
+      "messagePlaceholder": "Aggiungi una breve nota per il cliente…",
+      "includePdfLabel": "Allega il PDF della fattura",
+      "includeDeviceAppendixLabel": "Includi l'appendice dei dispositivi fatturati",
+      "signaturePreviewLabel": "La tua firma verrà aggiunta:",
+      "invalidEmail": "Indirizzo e-mail non valido: {{addresses}}",
+      "tooManyRecipients": "Fino a {{max}} indirizzi.",
+      "recipientRequired": "Aggiungi almeno un destinatario.",
+      "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
+      "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
+      "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
+    },
+    "copyInvoiceLink": "Copia link fattura",
+    "copyInvoiceLinkTitle": "Copia il link del cliente per visualizzare e pagare — senza accesso",
+    "copyingPaymentLink": "Copia in corso…",
+    "deleteConfirm": {
+      "message": "La fattura in bozza verrà eliminata definitivamente. L'operazione non può essere annullata.",
+      "title": "Elimina fattura in bozza"
+    },
+    "deleteDraft": "Elimina bozza",
+    "deleteError": "Impossibile eliminare la bozza.",
+    "deleteSuccess": "Bozza eliminata",
+    "downloadPdf": "Scarica PDF",
+    "downloadPdfError": "Impossibile scaricare il PDF della fattura.",
+    "issue": "Emetti",
+    "issueAndSend": "Emetti e invia",
+    "issueBlockedUnsaved": "\"{{field}}\" contiene una modifica non salvata. Correggila lì, poi emetti.",
+    "issueCanceledSaveFailed": "Una modifica non è stata salvata, quindi l'emissione è stata annullata. Correggi il campo evidenziato e riprova.",
+    "issueCanceledStillSaving": "Le modifiche sono ancora in fase di salvataggio — l'emissione è stata annullata. Riprova quando tutto è salvato.",
+    "issueError": "Impossibile emettere la fattura.",
+    "issueNoEmailWarning": "Fattura emessa, ma nessuna email è stata inviata (nessun contatto di fatturazione / email non configurata)",
+    "issueSendConfirm": {
+      "customerFallback": "il cliente",
+      "message": "La fattura verrà emessa e inviata via email a {{customer}} per {{amount}}. L'operazione non può essere annullata.",
+      "title": "Emettere e inviare questa fattura?"
+    },
+    "issueConfirm": {
+      "title": "Emettere questa fattura?",
+      "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. In seguito può solo essere stornata.",
+      "beforeTax": "{{amount}} prima delle imposte",
+      "taxAtIssue": "L'eventuale imposta viene calcolata all'emissione della fattura.",
+      "confirm": "Emetti fattura"
+    },
+    "issueSendError": "Fattura emessa, ma l'invio non è riuscito.",
+    "issueSentSuccess": "Fattura emessa e inviata",
+    "issueSuccess": "Fattura emessa",
+    "issuing": "Emissione…",
+    "noVisibleLineHint": "Aggiungi almeno una riga visibile al cliente per emettere.",
+    "paymentLinkCopyFailed": "Copia automatica non riuscita. Link di pagamento: {{url}}",
+    "preparing": "Preparazione…",
+    "resend": "Invia di nuovo",
+    "resendConfirm": {
+      "title": "Inviare di nuovo questa fattura?",
+      "message": "Verrà inviata un’altra copia da {{amount}} a {{customer}}. Nulla cambia nella fattura: stesso numero, stesse date, stessi importi."
+    },
+    "resendSuccess": "Fattura inviata di nuovo",
+    "resending": "Invio in corso…",
+    "savingHint": "Salvataggio delle modifiche… L'emissione si sblocca quando tutto è salvato.",
+    "savingTitle": "Salvataggio delle modifiche — l'emissione si sblocca quando tutto è salvato.",
+    "sendConfirm": {
+      "title": "Inviare questa fattura?",
+      "message": "La fattura da {{amount}} verrà inviata via e-mail a {{customer}}."
+    },
+    "sourceHeldForHourBlock": "Parte del tempo in questa bozza è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore. Rimuovi quelle righe, poi emetti la fattura.",
+    "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
+    "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
+    "staleHint": "In sospeso finché non sarà possibile rileggere questa fattura: potrebbe essere già stata emessa o inviata, oppure essere cambiata.",
+    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+  },
+  "invoiceDetail": {
+    "currency": {
+      "actions": {
+        "change": "Cambia valuta"
+      },
+      "dialog": {
+        "title": "Cambia la valuta della fattura",
+        "description": "Questa fattura in bozza è prezzata in {{currency}}.",
+        "currencyLabel": "Nuova valuta",
+        "modeLegend": "Cosa accade alle righe della fattura",
+        "modeClear": "Rimuovi tutte le righe",
+        "modeClearHint": "Le righe vengono eliminate. Obbligatorio quando una riga è manuale o un bundle.",
+        "modeReprice": "Riprezza le righe di catalogo",
+        "modeRepriceHint": "Ogni riga di catalogo viene risolta dal listino della nuova valuta. Possibile solo se tutte le righe provengono dal catalogo.",
+        "confirm": "Comprendo che questa operazione cambia la valuta della fattura.",
+        "submit": "Cambia valuta"
+      },
+      "toast": {
+        "changed": "Valuta della fattura cambiata in {{currency}}."
+      },
+      "errors": {
+        "change": "Impossibile cambiare la valuta della fattura."
+      }
+    },
+    "deposit": {
+      "duePrefix": "Acconto di",
+      "dueSuffix": "dovuto — {{paid}} di {{total}} pagati.",
+      "paid": "Acconto pagato — saldo residuo {{balance}}."
+    },
+    "dueDate": {
+      "aria": "Data di scadenza",
+      "display": "Scadenza {{date}}",
+      "updateError": "Impossibile aggiornare la data di scadenza.",
+      "updateSuccess": "Data di scadenza aggiornata"
+    },
+    "from": "Da",
+    "lines": {
+      "cost": "Costo",
+      "description": "Descrizione",
+      "hiddenMarker": " (nascosta)",
+      "margin": "Margine",
+      "price": "Prezzo",
+      "qty": "Qtà",
+      "tax": "Imposta",
+      "total": "Totale",
+      "allHidden": "Tutte le righe sono solo interne. Usa \"Mostra costo e margine\" per vederle."
+    },
+    "devices": {
+      "title": "Dispositivi fatturati",
+      "toggle": "Dispositivi ({{count}})",
+      "notRecorded": "Il dettaglio dei dispositivi non è stato registrato per questa fattura.",
+      "hostname": "Nome host",
+      "role": "Ruolo",
+      "countedAs": "Conteggiato come",
+      "included": "Incluso",
+      "overage": "Eccedenza",
+      "removed": "Dispositivo rimosso",
+      "showing": "Visualizzati {{shown}} di {{total}}",
+      "flaggedHeading": "Segnalati, non fatturati",
+      "empty": "Nessun dispositivo è stato conteggiato per questa riga.",
+      "loadError": "Impossibile caricare l'elenco dei dispositivi.",
+      "loadMoreError": "Impossibile caricare altri dispositivi."
+    },
+    "paymentMethods": {
+      "cash": "Contanti",
+      "check": "Assegno",
+      "bank_transfer": "Bonifico bancario",
+      "card": "Carta",
+      "other": "Altro",
+      "ach_debit": "Addebito ACH"
+    },
+    "payments": {
+      "amount": "Importo",
+      "amountRequired": "Inserisci un importo di pagamento da registrare",
+      "connectStripe": "Collega Stripe per accettare pagamenti online.",
+      "currencyMismatch": "Questa fattura è in {{documentCurrency}}, ma il tuo account Stripe regola in {{accountCurrency}}. Stripe presenterà {{documentCurrency}} al cliente e convertirà al momento del regolamento: lo spread di cambio ed eventuali commissioni di conversione sono a tuo carico.",
+      "date": "Data pagamento",
+      "draftHint": "Emetti questa fattura per registrare pagamenti.",
+      "empty": "Nessun pagamento registrato.",
+      "linkCopied": "Link di pagamento copiato negli appunti",
+      "linkError": "Impossibile creare un link di pagamento.",
+      "loadFailed": "Impossibile caricare i pagamenti.",
+      "method": "Metodo di pagamento",
+      "noLinkReturned": "Non è stato restituito alcun link di pagamento. Riprova.",
+      "online": "Online",
+      "record": "Registra pagamento",
+      "recordConfirm": {
+        "message": "Registrare un pagamento di {{amount}} ({{method}}) datato {{date}}?",
+        "title": "Registra pagamento"
+      },
+      "recordError": "Impossibile registrare il pagamento.",
+      "recordSuccess": "Pagamento registrato",
+      "reference": "Riferimento",
+      "referencePlaceholder": "Riferimento (facoltativo)",
+      "reverse": "Storna",
+      "reverseAria": "Storna pagamento di {{amount}}",
+      "reverseConfirm": {
+        "label": "Storna pagamento",
+        "message": "Il pagamento {{method}} di {{amount}} verrà stornato e rimosso dal saldo della fattura. L'operazione non può essere annullata.",
+        "title": "Stornare questo pagamento?"
+      },
+      "reverseError": "Impossibile stornare il pagamento.",
+      "reverseSuccess": "Pagamento stornato",
+      "sendLink": "Invia link di pagamento",
+      "setUp": "Configura",
+      "shareLinkPrompt": "Condividi questo link di pagamento con il cliente:",
+      "stripeNudge": "Collega Stripe per accettare pagamenti online con carta.",
+      "title": "Pagamenti",
+      "viaStripe": "tramite Stripe",
+      "currencyUnknown": "La valuta di regolamento del tuo account Stripe non è ancora in cache, quindi non è stato possibile confrontarla con questa fattura in {{documentCurrency}}. Aggiorna i dettagli dell'account Stripe in Impostazioni → Integrazioni per abilitare il controllo.",
+      "inProvider": "Presente in {{provider}}",
+      "syncingToProvider": "Sincronizzazione…",
+      "providerSyncFailed": "Sincronizzazione con {{provider}} non riuscita",
+      "reverseInProviderToo": "Storna questo pagamento anche in {{provider}}",
+      "overpayment": "L'importo supera il saldo dovuto ({{balance}}).",
+      "fillLabel": "Compila importo",
+      "fillDeposit": "Acconto ({{amount}})",
+      "fillBalance": "Saldo totale ({{amount}})",
+      "refreshFailed": "Non è stato possibile rileggere i pagamenti. Questo elenco potrebbe non essere aggiornato.",
+      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato.",
+      "amountInvalid": "Inserisci un importo maggiore di 0, con al massimo 2 decimali."
+    },
+    "requestPayment": {
+      "invoiceSent": "Fattura inviata",
+      "noEmailWarning": "Nessuna email è stata inviata (nessun contatto di fatturazione / email non configurata)",
+      "paymentRequestSent": "Richiesta di pagamento inviata",
+      "requestPayment": "Richiedi pagamento",
+      "sendError": "Impossibile inviare la fattura.",
+      "sendInvoice": "Invia fattura"
+    },
+    "summary": {
+      "balanceDue": "Saldo dovuto",
+      "paid": "Pagato",
+      "subtotal": "Subtotale",
+      "tax": "Imposta",
+      "total": "Totale",
+      "depositDueNow": "Acconto dovuto ora"
+    },
+    "terms": "Termini e condizioni",
+    "void": {
+      "button": "Storna fattura",
+      "contractDescription": "Questa fattura riguarda un contratto. Lo storno libera il tempo e i ricambi che contiene, ma il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare di nuovo il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
+      "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
+      "error": "Impossibile stornare la fattura.",
+      "reason": "Motivo",
+      "reissue": "Riemetti come nuova bozza",
+      "reissuedSuccess": "Fattura stornata e riemessa come bozza",
+      "success": "Fattura stornata",
+      "title": "Storna fattura"
+    },
+    "empty": "Questa fattura non ha ancora righe.",
+    "addContentInEditor": "Aggiungi righe nell'Editor",
+    "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
+    "resetLink": {
+      "button": "Reimposta link cliente",
+      "title": "Reimpostare il link cliente?",
+      "description": "Chiunque abbia il link attuale perderà l'accesso, incluso il link nelle email già inviate. Il prossimo invio o la prossima copia creerà un nuovo link.",
+      "confirm": "Reimposta link",
+      "success": "Link reimpostato — i link precedenti non funzionano più",
+      "error": "Impossibile reimpostare il link"
+    },
+    "accountingSync": {
+      "title": "Sincronizzazione {{provider}}",
+      "status": {
+        "pending": "Non ancora inviata",
+        "synced": "Sincronizzata",
+        "error": "Sincronizzazione non riuscita",
+        "synced_with_tax_variance": "Sincronizzata con differenza d'imposta"
+      },
+      "taxVarianceHint": "{{provider}} ha calcolato un totale imposte diverso. Confronta entrambi i record prima di chiudere il periodo.",
+      "docNumber": "Documento {{provider}} {{docNumber}}",
+      "lastSynced": "Ultima sincronizzazione: {{when}}",
+      "syncing": "Sincronizzazione…",
+      "push": "Invia a {{provider}}",
+      "pushed": "Fattura inviata a {{provider}}.",
+      "pushFailed": "Impossibile inviare la fattura a {{provider}}.",
+      "voidedHint": "Questa fattura è annullata — non c'è nulla da inviare a {{provider}}.",
+      "remoteDeletedHint": "Questa fattura è stata eliminata in {{provider}}. Inviarla di nuovo creerebbe un duplicato — risolvi prima la situazione in {{provider}}.",
+      "question": {
+        "title": "Questa fattura è già in {{provider}}?",
+        "differs": "{{provider}} contiene una fattura {{number}} per questo cliente, ma l'importo o la valuta non coincidono.",
+        "several": "{{provider}} contiene più di una fattura {{number}} per questo cliente.",
+        "takenByCustomer": "La fattura {{number}} in {{provider}} è di un altro cliente. Questa fattura può trovarsi lì con un altro numero.",
+        "takenByInvoice": "La fattura {{number}} in {{provider}} è un'altra fattura. Questa fattura può trovarsi lì con un altro numero.",
+        "otherNumber": "{{provider}} non contiene una fattura {{number}}, ma ne contiene una per questo cliente con la stessa data e lo stesso importo.",
+        "absent": "Breeze non ha trovato questa fattura in {{provider}}. Un invio precedente non è mai stato confermato, quindi può comunque trovarsi lì.",
+        "nothingSent": "Non è stato inviato nulla.",
+        "inBreeze": "Questa fattura in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Stesso cliente.",
+        "roleOtherCurrency": "Stesso cliente, altra valuta.",
+        "roleOtherCustomer": "È di un altro cliente.",
+        "roleOtherInvoice": "È di un'altra fattura in Breeze.",
+        "link": "Collega questa fattura",
+        "linkHint": "Il collegamento non cambia nulla in {{provider}}. Da quel momento, modifiche e pagamenti di questa fattura vanno a quella collegata.",
+        "create": "Creane una nuova",
+        "createHint": "Creane una nuova solo se hai controllato in {{provider}} e questa fattura non c'è.",
+        "noCreateHint": "Breeze non crea una seconda fattura {{number}} per questo cliente. Se la fattura in {{provider}} è un'altra, cambia lì il suo numero, poi cerca di nuovo.",
+        "later": "Decidi più tardi",
+        "decide": "Confronta e decidi",
+        "linked": "Fattura collegata in {{provider}}.",
+        "stale": "La decisione è già stata presa, oppure la fattura in {{provider}} è cambiata. Non è stato inviato nulla. Se non è ancora sincronizzata, cerca di nuovo.",
+        "ownOtherCustomer": "{{provider}} contiene questa fattura, ma lì è di un altro cliente.",
+        "fixCustomerHint": "Correggi il cliente in {{provider}}, oppure collega questa organizzazione a quel cliente in Breeze. Poi cerca di nuovo.",
+        "lookAgain": "Cerca di nuovo"
+      }
+    }
+  },
+  "invoiceDocument": {
+    "preview": {
+      "description": "Questo è ciò che il cliente vede sulla fattura.",
+      "downloadError": "Impossibile scaricare il PDF della fattura.",
+      "downloadPdf": "Scarica PDF",
+      "loadError": "Impossibile caricare la vista cliente di questa fattura.",
+      "loading": "Caricamento della vista cliente…",
+      "preparing": "Preparazione…",
+      "retry": "Riprova"
+    },
+    "ticketHeader": "Ticket n. {{number}}"
+  },
+  "invoiceWorkspace": {
+    "backLabel": "Fatture",
+    "backToInvoices": "Torna alle fatture",
+    "draftTitle": "Fattura in bozza",
+    "errors": {
+      "loadFailed": "Impossibile caricare la fattura",
+      "missingId": "ID fattura mancante",
+      "notFound": "Fattura non trovata.",
+      "unavailable": "Fattura non disponibile."
+    },
+    "tabs": {
+      "editor": "Editor",
+      "preview": "Anteprima",
+      "detail": "Dettaglio"
+    },
+    "stale": {
+      "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
+      "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
+    },
+    "fromContract": "Dal contratto {{name}}"
+  },
+  "invoicesPage": {
+    "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
+    "bulk": {
+      "deleteDrafts": "Elimina bozze",
+      "deletedVerb": "eliminate",
+      "failed": "{{verb}} in blocco non riuscito. Riprova.",
+      "issue": "Emetti",
+      "issuedVerb": "emesse",
+      "limit": "Seleziona fino a {{limit}} alla volta.",
+      "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorate{{failedText}}",
+      "success": "{{succeeded}} {{verb}}",
+      "void": "Storna",
+      "voidedVerb": "stornate",
+      "pushToProvider": "Invia a {{provider}}",
+      "providerQueued": "{{enqueued}} in coda per {{provider}}",
+      "providerQueuedPartial": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate",
+      "providerQueuedFailed": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate, {{failed}} non accodate",
+      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova.",
+      "failedSuffix": ", {{failed}} non riusciti"
+    },
+    "bulkDelete": {
+      "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
+      "title": "Elimina fatture in bozza"
+    },
+    "bulkIssue": {
+      "title": "Emettere le fatture selezionate?",
+      "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
+      "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
+      "confirm": "Emetti fatture"
+    },
+    "bulkVoid": {
+      "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
+      "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
+      "reason": "Motivo",
+      "submit": "Storna fatture",
+      "title": "Storna fatture"
+    },
+    "deposit": {
+      "paid": "Acconto pagato",
+      "unpaid": "Acconto non pagato"
+    },
+    "dialog": {
+      "allBlockedByCurrency": "Tutto il lavoro non fatturato in questo intervallo è valorizzato in un’altra valuta, quindi non è stato possibile comporre nulla. Componi invece una bozza in quella valuta:",
+      "allSites": "Tutti i siti",
+      "assemble": "Componi",
+      "assembleError": "Impossibile comporre una fattura per quell'intervallo.",
+      "assembleFromWork": "Componi da lavoro",
+      "assembleIn": "Componi in {{code}} ({{count}} voci, {{amount}})",
+      "assembleSuccess": "Bozza di fattura composta",
+      "blankInvoice": "Fattura vuota",
+      "blockedByCurrency": "{{count}} voci non fatturate valorizzate in {{code}} sono state escluse: componi una bozza separata in {{code}} per fatturarle.",
+      "createDraft": "Crea bozza",
+      "createError": "Impossibile creare una bozza di fattura.",
+      "createGenericError": "Impossibile creare la fattura.",
+      "createSuccess": "Bozza di fattura creata",
+      "currency": "Valuta",
+      "currencyOrgDefault": "Predefinita dell’organizzazione",
+      "description": "Componi il lavoro non fatturato in una bozza oppure parti da una fattura vuota.",
+      "from": "Da",
+      "selectOrganization": "Seleziona un'organizzazione…",
+      "siteOptional": "Sito (facoltativo)",
+      "sourceAria": "Origine fattura",
+      "title": "Nuova fattura",
+      "to": "A",
+      "working": "Elaborazione…",
+      "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
+      "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
+    },
+    "empty": {
+      "description": "Componi tempo e parti non fatturati in una bozza oppure parti da una fattura vuota.",
+      "filtered": "Nessuna fattura corrisponde a questi filtri.",
+      "title": "Nessuna fattura"
+    },
+    "errors": {
+      "loadInvoices": "Impossibile caricare le fatture",
+      "loadOrganizations": "Impossibile caricare le organizzazioni.",
+      "loadSites": "Impossibile caricare i siti."
+    },
+    "filters": {
+      "allStatuses": "Tutti gli stati",
+      "issuedFrom": "Emesse da",
+      "issuedTo": "Emesse fino a",
+      "searchAria": "Cerca fatture",
+      "searchPlaceholder": "Cerca numero o org",
+      "statusAria": "Filtra per stato"
+    },
+    "newInvoice": "Nuova fattura",
+    "stats": {
+      "drafts": "Bozze",
+      "needsFollowUp": "richiedono follow-up",
+      "notYetIssued": "non ancora emesse",
+      "open": "{{count}} aperte",
+      "outstanding": "In sospeso",
+      "overdue": "Scadute"
+    },
+    "subtitle": "Componi, emetti e traccia le fatture dei clienti.",
+    "table": {
+      "balance": "Saldo",
+      "draftInvoice": "Fattura in bozza",
+      "due": "Scadenza",
+      "issued": "Emessa",
+      "number": "Numero",
+      "selectAll": "Seleziona tutte le fatture",
+      "selectInvoice": "Seleziona fattura {{invoice}}",
+      "total": "Totale"
+    },
+    "title": "Fatture",
+    "tryAgain": "Riprova",
+    "exportBillables": "Esporta fatturabili",
+    "exportBillablesDialogTitle": "Esporta fatturabili"
+  },
+  "orgBillingSettings": {
+    "address": {
+      "city": "Città",
+      "country": "Paese",
+      "line1": "Indirizzo riga 1",
+      "line2": "Indirizzo riga 2",
+      "postal": "Codice postale",
+      "region": "Regione / stato",
+      "title": "Indirizzo di fatturazione"
+    },
+    "contact": {
+      "description": "Per impostazione predefinita, preventivi e fatture vengono inviati via email al contatto di fatturazione dell'organizzazione, cioè il contatto a livello di organizzazione con il ruolo Fatturazione. Puoi comunque modificare i destinatari a ogni invio.",
+      "manage": "Gestisci contatti",
+      "noEmail": "{{name}} ha il ruolo Fatturazione ma nessun indirizzo email: preventivi e fatture non possono essere inviati via email finché non ne viene aggiunto uno.",
+      "none": "Nessun contatto ha il ruolo Fatturazione. Finché non ce n'è uno, l'invio di una proposta la contrassegna come Inviata ma non spedisce alcuna email.",
+      "recipientLabel": "Destinatario predefinito:",
+      "title": "Contatto di fatturazione"
+    },
+    "currency": {
+      "title": "Valuta",
+      "description": "I nuovi preventivi, fatture, contratti, voci di tempo e ricambi di questa organizzazione vengono marcati con questa valuta. Nulla di già esistente viene modificato.",
+      "label": "Valuta di fatturazione",
+      "partnerDefault": "Non ereditata: ogni organizzazione mantiene la propria valuta di fatturazione. Il predefinito partner ({{currency}}) si applica solo alle organizzazioni create da ora in poi.",
+      "loading": "Verifica di cosa comporterebbe il passaggio a {{currency}}…",
+      "error": "Impossibile leggere l’effetto di questa modifica. Riprova oppure cambia la valuta senza vederlo.",
+      "panelTitle": "Cambiare la valuta di fatturazione in {{currency}}?",
+      "none": "Nulla in questa organizzazione è marcato in un'altra valuta.",
+      "groupTitle": "Marcato in {{currency}}",
+      "counts": {
+        "draftInvoices": "Fatture in bozza",
+        "draftQuotes": "Preventivi in bozza",
+        "sentQuotes": "Preventivi inviati",
+        "viewedQuotes": "Preventivi visualizzati",
+        "draftContracts": "Contratti in bozza",
+        "activeContracts": "Contratti attivi",
+        "pausedContracts": "Contratti in pausa",
+        "timeEntries": "Voci di tempo non fatturate",
+        "parts": "Ricambi non fatturati"
+      },
+      "timeDetail": "{{ready}} pronte da fatturare, {{running}} in corso, {{nonBillable}} non fatturabili, {{missingRate}} senza tariffa",
+      "partsDetail": "{{ready}} pronti da fatturare, {{nonBillable}} non fatturabili",
+      "amounts": "Manodopera {{labor}} · Ricambi {{parts}}",
+      "warningsTitle": "Configurazioni che smetteranno di applicarsi",
+      "warningRate": "La tariffa oraria predefinita dell'organizzazione è in {{currency}} e non si applicherà più alle nuove voci di tempo.",
+      "warningCategories": "{{count}} tariffe di categoria ticket in un'altra valuta verranno ignorate.",
+      "warningOverrides": "{{count}} override di prezzo a catalogo dell'organizzazione in un'altra valuta verranno ignorati.",
+      "recovery": "Per fatturare gli elementi in {{currency}} qui sopra, componi una bozza in {{currency}}.",
+      "rateLess": "{{count}} voci di tempo non fatturate hanno ore ma nessuna tariffa oraria. Imposta una tariffa: un cambio di valuta non le riguarda.",
+      "retention": "Cambiano solo documenti, voci di tempo e ricambi futuri. Nessun importo viene mai convertito e bozze, contratti ed elementi non fatturati esistenti mantengono la valuta con cui sono stati marcati.",
+      "advisory": "Questi conteggi sono un'anteprima, non una promessa: non includono nulla di creato successivamente.",
+      "stale": "La valuta di fatturazione è passata a {{currency}} durante la revisione. Controlla il riepilogo aggiornato e conferma di nuovo.",
+      "confirm": "Cambia valuta",
+      "changing": "Modifica in corso…",
+      "cancel": "Annulla",
+      "changeError": "Impossibile cambiare la valuta di fatturazione dell'organizzazione.",
+      "changeSuccess": "Valuta di fatturazione dell'organizzazione aggiornata"
+    },
+    "loadError": "Impossibile caricare le impostazioni di fatturazione.",
+    "paymentsError": "I promemoria di pagamento e il pagamento automatico non sono stati caricati, oppure non hai accesso. Le altre impostazioni di questa pagina si possono comunque salvare.",
+    "loading": "Caricamento impostazioni di fatturazione…",
+    "saveButton": "Salva impostazioni di fatturazione",
+    "saveError": "Impossibile salvare le impostazioni di fatturazione dell'organizzazione.",
+    "saveSuccess": "Impostazioni di fatturazione dell'organizzazione salvate",
+    "tax": {
+      "partnerDefault": "Predefinito partner",
+      "taxExempt": "Esente da imposta",
+      "taxId": "ID fiscale",
+      "taxRate": "Aliquota fiscale (%)",
+      "title": "Imposta"
+    },
+    "terms": {
+      "description": "Giorni dall'emissione alla scadenza delle fatture di questa organizzazione. Lascia vuoto per usare il valore predefinito del partner. Le modifiche si applicano alle fatture emesse da ora in poi; le fatture già emesse mantengono la loro data di scadenza.",
+      "invalid": "Inserisci un numero intero di giorni da 0 a 365.",
+      "partnerDefault": "Predefinito partner",
+      "paymentTermsDays": "Termini di pagamento (giorni)",
+      "title": "Termini di pagamento"
+    }
+  },
+  "partnerBillingSettings": {
+    "agreements": {
+      "title": "Accordi",
+      "description": "Valori predefiniti per gli accordi che invii per la firma. I mittenti possono comunque scegliere una scadenza diversa per ogni richiesta.",
+      "expiryDays": "Scadenza predefinita del link (giorni)",
+      "expiryDaysHelp": "Il link di firma di una nuova richiesta di accordo scade dopo questo numero di giorni dalla creazione, a meno che il mittente non scelga un’altra data.",
+      "expiryDaysInvalid": "Inserisci un numero intero di giorni da {{min}} a {{max}}.",
+      "remindersEnabled": "Invia promemoria automatici",
+      "remindersHelp": "Invia di nuovo via e-mail lo stesso link di firma ai destinatari finché l’accordo non viene firmato, rifiutato, annullato o scade.",
+      "intervalDays": "Ricorda ogni (giorni)",
+      "intervalDaysInvalid": "Inserisci un numero intero di giorni da {{min}} a {{max}}.",
+      "maxReminders": "Interrompi dopo (promemoria)",
+      "maxRemindersHelp": "Conta tutti i promemoria della richiesta, manuali o automatici.",
+      "maxRemindersInvalid": "Inserisci un numero intero da {{min}} a {{max}}.",
+      "readOnlyNoSend": "Modificare i valori predefiniti degli accordi richiede l’autorizzazione a inviare accordi. Hai accesso di sola lettura."
+    },
+    "company": {
+      "addressInherited": "Uguale ai dettagli dell'azienda",
+      "addressLine1": "Indirizzo riga 1",
+      "addressLine2": "Indirizzo riga 2",
+      "addressTitle": "Indirizzo",
+      "city": "Città",
+      "country": "Paese",
+      "defaultTerms": "Termini e condizioni predefiniti",
+      "defaultTermsPlaceholder": "Termini di pagamento, liberatorie, testo di garanzia, ecc.",
+      "description": "Mostrato come venditore su preventivi e fatture.",
+      "inheritedFromCompanyDetails": "Dettagli dell'azienda",
+      "name": "Nome azienda",
+      "phone": "Telefono",
+      "postal": "Codice postale",
+      "region": "Stato / regione",
+      "title": "Contatto aziendale",
+      "useCompanyAddress": "Usa l'indirizzo dell'azienda",
+      "website": "Sito web"
+    },
+    "defaults": {
+      "aiStyle": "Stile dei testi prodotto generati dall'AI",
+      "aiStyleHelp": "Definisce come le funzioni di compilazione automatica dal web e miglioramento con l'AI scrivono nomi e descrizioni dei prodotti su preventivi, fatture ed elementi di catalogo. Lascia vuoto per il formato predefinito.",
+      "aiStylePlaceholder": "Predefinito: il nome dell'elemento è un nome breve, generico e comprensibile per il cliente (\"Access point wireless\"); la descrizione inizia con il nome completo del prodotto, poi elenca specifiche puntuali sufficienti per verificare un ordine. Descrivi qui il tuo stile per sovrascriverlo.",
+      "autoTaxHardware": "Applica automaticamente l'imposta agli elementi hardware",
+      "autoTaxHardwareHelp": "I nuovi hardware importati sono imponibili per impostazione predefinita.",
+      "autoEmailInvoice": "Invia automaticamente la fattura via email all'accettazione di un preventivo",
+      "autoEmailInvoiceHelp": "Quando un cliente accetta una proposta, la fattura emessa viene inviata subito via email con un link sicuro per visualizzare e pagare — senza accesso.",
+      "notifyOnBehalfAcceptance": "Avvisa il cliente via email quando registri un'accettazione per suo conto",
+      "notifyOnBehalfAcceptanceHelp": "Quando qualcuno del tuo team accetta un preventivo per un cliente, il cliente riceve una breve nota che indica chi l'ha registrata e quando, con il numero di fattura se ne è stata emessa una. Può rispondere se qualcosa non è corretto. Disattivato per impostazione predefinita.",
+      "currencyCode": "Valuta predefinita per le nuove organizzazioni",
+      "currencyHelp": "Le nuove organizzazioni iniziano con questa valuta. Quelle esistenti mantengono la propria: modificala nella scheda Fatturazione di ciascuna organizzazione.",
+      "defaultMarkup": "Ricarico predefinito (%)",
+      "defaultTaxRate": "Aliquota fiscale predefinita (%)",
+      "description": "Valori predefiniti per preventivi e fatture dei tuoi clienti. Un'organizzazione può impostare la propria aliquota fiscale e i propri termini di pagamento. La sua valuta parte da quella predefinita impostata qui e si modifica nella scheda Fatturazione dell'organizzazione.",
+      "deviceAppendix": "Includi l'appendice dei dispositivi fatturati nei PDF delle fatture",
+      "deviceAppendixHelp": "Aggiunge una pagina con tutti i dispositivi conteggiati su ogni riga della fattura. Disattivata per impostazione predefinita; la scelta viene congelata all'emissione.",
+      "documentPageSize": "Formato pagina",
+      "documentPageSizeA4": "A4",
+      "documentPageSizeFromBillingAddress": "In base al paese dell'indirizzo di fatturazione: Lettera negli Stati Uniti e in Canada, A4 altrove.",
+      "documentPageSizeFromCompanyAddress": "In base al paese nei dettagli dell'azienda: Lettera negli Stati Uniti e in Canada, A4 altrove.",
+      "documentPageSizeFromServer": "Nessun paese indicato, quindi vale l'impostazione predefinita di questo server. Aggiungi un paese all'indirizzo di fatturazione per impostarla.",
+      "documentPageSizeLetter": "Lettera",
+      "documentPageSizeRegionDefault": "Predefinito della regione ({{size}})",
+      "documentTheme": "Caratteri del documento",
+      "documentThemeClassic": "Helvetica",
+      "documentThemeCondensed": "Barlow Condensed + DM Sans",
+      "invoiceFooter": "Piè di pagina dei documenti",
+      "invoiceFooterHelp": "Stampato in fondo a ogni pagina di preventivi e fatture. Il testo del piè di pagina di un'organizzazione (nelle sue impostazioni del portale) lo sostituisce per quell'organizzazione, e il piè di pagina di un singolo preventivo sostituisce entrambi.",
+      "invoiceFooterPlaceholder": "Istruzioni di pagamento, nota di ringraziamento, ecc.",
+      "invoiceNumberPrefix": "Prefisso numero fattura",
+      "markupHelp": "Ricarico predefinito sul costo del distributore, usato per precompilare il prezzo di vendita quando importi elementi di catalogo. Il margine lordo risultante viene mostrato durante l'importazione.",
+      "paymentTermsDays": "Termini di pagamento (giorni)",
+      "prefixInvalid": "Inserisci un prefisso da 1 a 12 caratteri.",
+      "taxRateInvalid": "Inserisci un'aliquota fiscale da 0 a 100.",
+      "termsDaysInvalid": "Inserisci un numero intero di giorni da 0 a 365.",
+      "title": "Valori predefiniti di fatturazione",
+      "lineDetailTitle": "Righe dei tempi registrati nelle fatture",
+      "lineDetailHelp": "Scegli cosa vedono i clienti per i tempi registrati. Una bozza di fattura può sostituire questa scelta; viene bloccata all’emissione della fattura.",
+      "lineShowDate": "Mostra la data del lavoro",
+      "lineShowNote": "Mostra la nota del tecnico",
+      "lineShowWorkedTime": "Mostra tempo lavorato e fatturato",
+      "lineGrouping": "Disposizione",
+      "lineGroupingEntry": "Una riga per registrazione",
+      "lineGroupingDay": "Raggruppa per giorno"
+    },
+    "loadError": "Impossibile caricare le impostazioni di fatturazione.",
+    "loading": "Caricamento impostazioni di fatturazione…",
+    "saveButton": "Salva impostazioni di fatturazione",
+    "saveError": "Impossibile salvare le impostazioni di fatturazione.",
+    "saveSuccess": "Impostazioni di fatturazione salvate",
+    "readOnlyNotice": "Hai accesso in sola lettura alle impostazioni di fatturazione. Chiedi a un amministratore di modificarle.",
+    "readOnlyNoPartnerWideNotice": "Le impostazioni di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura."
+  },
+  "shared": {
+    "documentWorkspace": {
+      "backAria": "Torna a {{label}}"
+    },
+    "sortableTh": {
+      "ascending": "Crescente",
+      "descending": "Decrescente",
+      "sortBy": "Ordina per {{label}}",
+      "sortByWithDirection": "Ordina per {{label}}, {{direction}}"
+    },
+    "statusPill": {
+      "prefix": "Stato:"
+    }
+  },
+  "partnerBillingSettingsTabs": {
+    "defaults": "Predefiniti",
+    "documents": "Documenti",
+    "agreements": "Accordi",
+    "connections": "Connessioni",
+    "rates": "Tariffe",
+    "payments": "Pagamenti"
+  },
+  "billingConnectionsTab": {
+    "accounting": {
+      "title": "Contabilità",
+      "description": "Stripe, QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
+      "cta": "Gestisci connessioni contabili →"
+    },
+    "catalog": {
+      "title": "Catalogo e distributori",
+      "description": "Il catalogo prodotti e le connessioni ai distributori (Pax8, TD SYNNEX) si trovano in due punti — passa dall'uno all'altro qui.",
+      "catalogCta": "Apri catalogo prodotti →",
+      "distributorsCta": "Apri distributori →"
+    }
+  },
+  "orgBillingProfile": {
+    "label": "Profilo di fatturazione",
+    "inherit": "{{name}} (predefinito del partner)",
+    "noProfile": "Nessun profilo di fatturazione",
+    "unavailable": "Profilo assegnato non disponibile",
+    "resolved": "Tariffe di {{name}}",
+    "allOtherWork": "Tutti gli altri lavori",
+    "billable": "Fatturabile a {{rate}}/h",
+    "included": "Incluso",
+    "nonBillable": "Non fatturabile",
+    "noRate": "Fatturabile — tariffa non configurata",
+    "minimum": "{{outcome}} · minimo {{minutes}} min",
+    "rounding": "Arrotonda a {{minutes}} minuti",
+    "archivedWorkType": "Tipo di lavoro archiviato",
+    "mismatch": "Il profilo di fatturazione assegnato è inattivo o usa un’altra valuta. Si applica il profilo predefinito del partner nella valuta corrispondente.",
+    "currencyWarning": "Il profilo di fatturazione assegnato usa {{currency}}. Dopo questa modifica si applicherà il profilo predefinito del partner nella valuta corrispondente.",
+    "loadError": "Impossibile caricare i profili di fatturazione.",
+    "saveError": "Impossibile salvare il profilo di fatturazione.",
+    "partialSave": "Il profilo di fatturazione è stato salvato, ma le altre impostazioni di fatturazione no. Salva di nuovo per completare.",
+    "aiUsage": "Utilizzo IA: {{summary}}"
+  },
+  "rates": {
+    "title": "Tariffe",
+    "description": "Imposta le tariffe della manodopera per profilo di fatturazione e tipo di lavoro. Le modifiche si applicano alle nuove registrazioni di tempo.",
+    "create": "Aggiungi profilo di fatturazione",
+    "loadError": "Impossibile caricare i profili di fatturazione. Riprova.",
+    "saveError": "Impossibile salvare il profilo di fatturazione.",
+    "saved": "Profilo di fatturazione salvato.",
+    "archived": "“{{name}}” è archiviato.",
+    "defaultSet": "“{{name}}” è ora il profilo predefinito per {{currency}}.",
+    "restored": "“{{name}}” è ripristinato.",
+    "empty": "Aggiungi un profilo di fatturazione per configurare le tariffe della manodopera.",
+    "profile": "Profilo di fatturazione",
+    "allOtherWork": "Tutti gli altri lavori",
+    "actions": "Azioni",
+    "default": "Predefinito",
+    "clone": "Duplica profilo di fatturazione",
+    "setDefault": "Imposta come predefinito",
+    "archive": "Archivia",
+    "defaultNoArchive": "È il profilo predefinito per {{currency}}. Imposta un altro profilo in {{currency}} come predefinito prima di archiviarlo.",
+    "usedBy_one": "{{count}} organizzazione lo usa:",
+    "usedBy_other": "{{count}} organizzazioni lo usano:",
+    "usageFailed": "Impossibile leggere le organizzazioni che lo usano.",
+    "usageDefault": "Vale anche per ogni organizzazione in {{currency}} senza un profilo proprio.",
+    "readOnlyNotice": "Hai accesso in sola lettura alle tariffe di fatturazione. Chiedi a un amministratore di modificarle.",
+    "readOnlyNoPartnerWideNotice": "Le tariffe di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura.",
+    "edit": "Modifica profilo di fatturazione",
+    "name": "Nome",
+    "currency": "Valuta",
+    "rounding": "Arrotondamento (minuti)",
+    "notes": "Note",
+    "coverage": "Esito di fatturazione",
+    "hourlyRate": "Tariffa oraria",
+    "minimum": "Minimo (minuti)",
+    "billable": "Fatturabile",
+    "included": "Incluso",
+    "nonBillable": "Non fatturabile",
+    "noRate": "Fatturabile · tariffa non impostata",
+    "billableAt": "Fatturabile a {{rate}}/h",
+    "minimumSummary": "Minimo {{minutes}} min",
+    "roundingSummary": "Arrotonda a {{minutes}} min",
+    "inherits": "Usa Tutti gli altri lavori",
+    "currencyHelp": "Non è possibile cambiare la valuta di un profilo predefinito o con tariffe. Un arrotondamento vuoto significa nessun arrotondamento.",
+    "ai": {
+      "column": "Utilizzo IA",
+      "sectionTitle": "Utilizzo dell'IA",
+      "sectionHelp": "Come viene addebitato l'utilizzo di Breeze AI da parte delle organizzazioni con questo profilo di fatturazione. Fatturi il costo di Breeze più un ricarico oppure imposti un prezzo per modello.",
+      "coverage": "Fatturazione dell'utilizzo IA",
+      "coverageBillable": "Fatturabile",
+      "coverageIncluded": "Incluso",
+      "coverageNotBilled": "Non fatturato",
+      "markup": "Ricarico sul costo (%)",
+      "markupHelp": "Aggiunto al costo in USD di Breeze per ogni richiesta. 25 fattura il costo più il 25%. Lasci vuoto per fatturare solo i modelli del listino.",
+      "markupInvalid": "Inserisca una percentuale da 0 a 1000 con al massimo due decimali.",
+      "priceListTitle": "Listino prezzi",
+      "priceListHelp": "I prezzi sono in {{currency}} per milione di token. Un modello nel listino usa il proprio prezzo invece del ricarico.",
+      "priceListEmpty": "Nessun prezzo per modello.",
+      "addRate": "Aggiungi prezzo del modello",
+      "removeRate": "Rimuovi",
+      "modelId": "Modello",
+      "modelPlaceholder": "Scelga o digiti un ID modello",
+      "inputPrice": "Ingresso",
+      "outputPrice": "Uscita",
+      "cacheReadPrice": "Lettura cache",
+      "cacheWritePrice": "Scrittura cache",
+      "rowInvalid": "Inserisca un ID modello e tutti e quattro i prezzi, ad esempio 3.00 o 0.30.",
+      "rowDuplicate": "Questo modello è già nel listino.",
+      "choicesUnavailable": "I suggerimenti di modelli non sono disponibili. Digiti invece un ID modello.",
+      "usdOnlyWarning": "Il ricarico si applica solo ai profili in USD; aggiunga un listino in {{currency}} o l'utilizzo verrà registrato senza prezzo.",
+      "summaryBillableMarkup": "Fatturabile · costo +{{percent}}%",
+      "summaryBillablePriceList_one": "Fatturabile · listino ({{count}} modello)",
+      "summaryBillablePriceList_other": "Fatturabile · listino ({{count}} modelli)",
+      "summaryBillablePriceListMarkup_one": "Fatturabile · listino ({{count}} modello), gli altri costo +{{percent}}%",
+      "summaryBillablePriceListMarkup_other": "Fatturabile · listino ({{count}} modelli), gli altri costo +{{percent}}%",
+      "summaryBillableUnpriced": "Fatturabile · senza prezzo",
+      "summaryIncluded": "Incluso",
+      "summaryNotBilled": "Non fatturato"
+    },
+    "workTypesMissing": "Impossibile caricare i tipi di lavoro, quindi le loro colonne mancano in questa tabella.",
+    "archiveTitle": "Archiviare il profilo di fatturazione?",
+    "archiveConfirm": "\"{{name}}\" viene tolto dall’elenco e non può più essere scelto.",
+    "archiveUnused": "Nessuna organizzazione lo usa.",
+    "archiveUsageFailed": "Non è stato possibile leggere le organizzazioni che usano questo profilo, quindi per ora non può essere archiviato.",
+    "archiveUsedBy": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
+    "archiveUsedBy_one": "{{count}} organizzazione lo usa e passa alle tariffe predefinite:",
+    "archiveUsedBy_other": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
+    "archiveUnnamed": "{{count}} organizzazioni non indicate qui, ad esempio sospese",
+    "archiveUnnamed_one": "{{count}} organizzazione non indicata qui, ad esempio una sospesa",
+    "archiveUnnamed_other": "{{count}} organizzazioni non indicate qui, ad esempio sospese",
+    "archivedTitle": "Profili di fatturazione archiviati",
+    "restore": "Ripristina",
+    "restoreTitle": "Ripristinare il profilo di fatturazione?",
+    "restoreConfirm": "“{{name}}” può essere scelto di nuovo.",
+    "restoreUsedBy_one": "{{count}} organizzazione lo ha ancora assegnato e torna alle sue tariffe:",
+    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:"
+  },
+  "autopay": {
+    "chargeConfirmTitle": "Conferma pagamento automatico",
+    "chargeConfirmMessage": "Addebitare fino a {{amount}}, incluse eventuali commissioni di elaborazione, per la fattura {{invoice}} tramite {{method}}?",
+    "noticeQueued": "Avviso di pagamento automatico in coda",
+    "requestDeliveryFailed": "Impossibile recapitare l’e-mail di richiesta. Inviala di nuovo.",
+    "skipNoContact": "Nessun indirizzo e-mail di fatturazione disponibile. Aggiungine uno o indica un destinatario.",
+    "skipStripeNotReady": "Stripe non è pronto per i pagamenti automatici. Controlla la connessione e le autorizzazioni.",
+    "skipAlreadyActive": "I pagamenti automatici sono già attivi o sospesi.",
+    "title": "Pagamento automatico",
+    "loading": "Caricamento dei pagamenti automatici…",
+    "error": "Impossibile completare questa azione. Riprova.",
+    "saved": "Pagamento automatico aggiornato",
+    "save": "Salva",
+    "offset-days": "Giorni dall’emissione",
+    "offset-rule": "Confronto con la data di scadenza",
+    "cap-enabled": "Limite di pagamento automatico",
+    "cap-amount": "Importo massimo",
+    "cap-currency": "Valuta",
+    "ach-mode": "Metodi di pagamento",
+    "inherit": "{{value}} — ereditato da {{source}}",
+    "source": {
+      "org": "Organizzazione",
+      "partner": "Valore predefinito del partner",
+      "default": "Valore predefinito di Breeze"
+    },
+    "option": {
+      "earlier": "La data precedente",
+      "later": "La data successiva",
+      "false": "Illimitato",
+      "true": "Limite attivato",
+      "ach_preferred": "Conto bancario preferito; carte accettate",
+      "ach_only": "Solo conto bancario"
+    },
+    "achRisk": "I pagamenti bancari sono disponibili per i conti statunitensi idonei in USD. La tua azienda è responsabile degli storni ACH e delle commissioni di storno Stripe; gli storni dei singoli conti possono arrivare fino a 60 giorni dopo.",
+    "stripeNotReady": "I pagamenti automatici non sono disponibili. Controlla le autorizzazioni Stripe: {{permissions}}.",
+    "stripeDisconnected": "Collega prima Stripe",
+    "card": "Carta",
+    "bank": "Conto bancario",
+    "done": "Richiesta completata.",
+    "status": {
+      "not_requested": "Non richiesto",
+      "requested": "Richiesto",
+      "active": "Attivo",
+      "paused": "In pausa",
+      "cancelled": "Disattivato",
+      "needs_attention": "Richiede attenzione"
+    },
+    "pending": "La verifica bancaria è in sospeso. Non è ancora possibile effettuare pagamenti automatici.",
+    "effective": "Si applica alle fatture emesse dopo {{date}}",
+    "recipient": "Destinatario alternativo della richiesta (facoltativo)",
+    "request": "Invia richiesta",
+    "resend": "Invia di nuovo la richiesta",
+    "pause": "Metti in pausa",
+    "resume": "Riprendi",
+    "turnOff": "Disattiva",
+    "cancel": "Annulla",
+    "processingWarning": "I pagamenti automatici futuri verranno interrotti. Un pagamento bancario già in elaborazione non può essere richiamato.",
+    "unasked_one": "{{count}} organizzazione non ancora contattata",
+    "unasked_other": "{{count}} organizzazioni non ancora contattate",
+    "sendNow": "Invia ora",
+    "dismiss": "Nascondi",
+    "select": "Seleziona",
+    "client": "Organizzazione",
+    "statusLabel": "Stato",
+    "method": "Metodo di pagamento",
+    "selectClient": "Seleziona {{name}}",
+    "empty": "Nessuna organizzazione trovata.",
+    "requestedCount_one": "Richiesta inviata a {{count}} organizzazione.",
+    "requestedCount_other": "Richieste inviate a {{count}} organizzazioni.",
+    "chargeDate": "Addebito intorno al {{date}}",
+    "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
+    "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
+    "excludeBlocked": {
+      "permission": "Non hai l'autorizzazione per modificare questa opzione.",
+      "closed": "Non può essere modificata: la fattura non è più aperta.",
+      "processing": "Non può essere modificata mentre è in corso l'elaborazione di un pagamento.",
+      "unapplied": "Non può essere modificata: un pagamento è stato prelevato ma non è ancora applicato alla fattura.",
+      "pending": "Non può essere modificata finché la modifica precedente non è terminata.",
+      "other": "Al momento non può essere modificata."
+    },
+    "excludeContract": "Escludi le fatture che contengono questo contratto",
+    "failed": "Impossibile aggiornare il pagamento automatico. Riprova.",
+    "states": {
+      "awaiting_notice": "In attesa dell’avviso",
+      "scheduled": "Programmato",
+      "collecting": "Riscossione in corso",
+      "retry_scheduled": "Nuovo tentativo programmato",
+      "action_required": "Conferma richiesta",
+      "succeeded": "Pagamento ricevuto",
+      "failed": "Pagamento non riuscito",
+      "skipped_by_client": "Saltato dal cliente",
+      "excluded_by_msp": "Escluso dal fornitore",
+      "cancelled": "Annullato",
+      "not_needed": "Nessun pagamento necessario",
+      "reserved": "Pagamento riservato",
+      "created": "Pagamento creato",
+      "confirming": "Conferma del pagamento in corso",
+      "processing": "Pagamento in elaborazione",
+      "requires_action": "Conferma richiesta",
+      "canceled": "Annullato",
+      "unapplied": "Il pagamento richiede riconciliazione"
+    },
+    "reasons": {
+      "not_enrolled": "Non iscritto",
+      "enrolled_after_issue": "Iscrizione successiva all’emissione della fattura",
+      "method_not_usable": "Metodo di pagamento non disponibile",
+      "over_cap": "Limite di pagamento automatico superato",
+      "above_authorized_cap": "Oltre il limite autorizzato dal cliente",
+      "issued_before_authorization": "Emessa prima dell'autorizzazione aggiornata del cliente: incassare manualmente",
+      "cap_currency_mismatch": "La valuta del limite non corrisponde",
+      "ach_currency_unsupported": "Valuta non supportata per i pagamenti bancari",
+      "excluded_contract": "Contratto escluso",
+      "excluded_invoice": "Fattura esclusa",
+      "charging_disabled": "Addebito automatico disattivato",
+      "stripe_unavailable": "Stripe non disponibile",
+      "bank_unverified": "Non addebitata: il conto bancario del cliente non è stato verificato in tempo. Incassare manualmente",
+      "charging_on_hold": "Non addebitata: i pagamenti automatici sono rimasti disattivati. Incassare manualmente",
+      "service_unavailable": "Non addebitata: Stripe è rimasto irraggiungibile. Incassare manualmente",
+      "control_pending:skip": "Richiesta di salto ricevuta; arresto del pagamento in sospeso",
+      "control_pending:exclude": "Esclusione richiesta; arresto del pagamento in sospeso",
+      "control_pending:stop": "Interruzione richiesta; arresto del pagamento in sospeso",
+      "control_pending:renotice": "Aggiornamento dell’avviso; interruzione del pagamento in sospeso",
+      "skip": "Saltato dal cliente",
+      "exclude": "Escluso dal fornitore",
+      "stop": "Pagamenti automatici interrotti",
+      "client_request": "Richiesto dal cliente",
+      "no_billing_contact": "Nessun contatto di fatturazione",
+      "delivery_failed": "Invio dell’avviso non riuscito",
+      "consent_required": "L’autorizzazione al pagamento è mancante. Richiedi una nuova autorizzazione."
+    },
+    "chargeFailed": "Impossibile avviare il pagamento. Riprova.",
+    "chargeResultUnknown": "Non è stato possibile confermare l’esito di questo pagamento. Aggiornamento della fattura per mostrarne lo stato attuale.",
+    "chargeStarted": "Tentativo di pagamento avviato",
+    "chargeNow": "Addebita ora",
+    "noCharge": "Nessun addebito",
+    "noticeStuck": "Avviso di pagamento da verificare",
+    "unapplied": "{{count}} pagamento/i richiedono riconciliazione. Verifica gli importi irrisolti prima di un nuovo addebito.",
+    "lastCharge": "Ultimo addebito",
+    "attention": "Da verificare",
+    "attemptStates": {
+      "reserved": "Pagamento riservato",
+      "created": "Pagamento creato",
+      "confirming": "Conferma del pagamento in corso",
+      "processing": "Pagamento in elaborazione",
+      "succeeded": "Pagamento ricevuto",
+      "failed": "Pagamento non riuscito",
+      "requires_action": "Conferma richiesta",
+      "canceled": "Annullato",
+      "unapplied": "Il pagamento richiede riconciliazione",
+      "returned": "Stornato",
+      "refunded": "Rimborsato",
+      "disputed": "Contestato"
+    },
+    "fees": {
+      "title": "Commissioni di elaborazione",
+      "cardBps": "Commissione carta di credito (%, 0–3)",
+      "ach": "Commissione pagamento bancario (USD, 0.00–25.00)",
+      "inactive": "Le commissioni sulle carte restano inattive finché l’amministratore del partner non conferma entrambe le dichiarazioni seguenti.",
+      "notified": "Ho informato il mio acquirer (Stripe) e i circuiti delle carte almeno 30 giorni fa",
+      "cost": "Questa commissione non supera il mio costo di accettazione delle carte",
+      "rules": "Solo carte di credito. Nessuna commissione sulle carte in CA, CT, ME o MA; in Colorado il limite è del 2%. Le commissioni si applicano solo ai pagamenti automatici statunitensi idonei in USD. I link di pagamento una tantum non prevedono commissioni.",
+      "legal": "Breeze non fornisce consulenza legale. Sei responsabile dell’ammissibilità dei supplementi, delle comunicazioni e del trattamento fiscale.",
+      "lowerAuthorization": "Organizzazioni con termini autorizzati inferiori: {{count}}. L’autorizzazione attuale resta valida fino all’accettazione dei nuovi termini.",
+      "authorizedCard": "Autorizzata: {{accepted}}; configurata: {{configured}}",
+      "authorizedAch": "Autorizzato: USD {{accepted}}; configurato: USD {{configured}}",
+      "authorizedCap": "Limite autorizzato: {{accepted}}; configurato: {{configured}}",
+      "noCap": "nessun limite",
+      "requestAuthorization": "Richiedi autorizzazione aggiornata",
+      "requestFailed": "Impossibile richiedere l’autorizzazione aggiornata. Verifica il contatto di fatturazione e la disponibilità di Stripe.",
+      "requested": "Autorizzazione aggiornata richiesta. L’autorizzazione attuale resta valida.",
+      "attestationOnFile": "Attestazione registrata: {{name}} ha confermato entrambe le dichiarazioni il {{date}}.",
+      "attestationOnFileUnknown": "Attestazione registrata: entrambe le dichiarazioni sono state confermate il {{date}}.",
+      "reattestHelp": "Per attestare di nuovo, seleziona entrambe le dichiarazioni e salva. Viene registrata una nuova attestazione a tuo nome con la data corrente, che sostituisce quella registrata. Le commissioni autorizzate dalle organizzazioni non cambiano.",
+      "authorizedCardNone": "Nessuna autorizzazione registrata; configurata: {{configured}}",
+      "authorizedAchNone": "Nessuna autorizzazione registrata; configurato: USD {{configured}}",
+      "lowerAuthorizationOrg": "Questa organizzazione non ha autorizzato i termini configurati. Qualsiasi autorizzazione esistente resta valida fino all’accettazione dei nuovi termini.",
+      "blankPartner": "Se vuoto, si usa il valore predefinito di Breeze (nessuna commissione). Per esentare un’organizzazione, imposta la sua commissione a 0 nella pagina Fatturazione dell’organizzazione.",
+      "blankOrg": "Se vuoto, si usa il valore predefinito del partner. Inserisci 0 per esentare questa organizzazione.",
+      "inactiveOrg": "Le commissioni sulle carte restano inattive finché un amministratore del partner non conferma entrambe le dichiarazioni sulle commissioni nella scheda Payments delle impostazioni di fatturazione del partner.",
+      "missingAuthorization": "Nessuna autorizzazione registrata: {{count}}. I pagamenti automatici non possono addebitare queste organizzazioni finché non autorizzano il metodo di pagamento salvato.",
+      "missingAuthorizationOrg": "Questa organizzazione non ha un’autorizzazione registrata per il metodo di pagamento salvato. I pagamenti automatici non possono addebitarla finché non lo autorizza.",
+      "requestMissingAuthorization": "Richiedi autorizzazione"
+    },
+    "enrollmentTitle": "Adesione al pagamento automatico",
+    "requestSentTo": "Richiesta inviata a {{email}}.",
+    "result": {
+      "paused": "Pagamenti automatici sospesi.",
+      "resumed": "Pagamenti automatici ripresi.",
+      "turnedOff": "Pagamenti automatici disattivati."
+    },
+    "needsAttention": {
+      "method_unusable": "Non è possibile addebitare il metodo di pagamento salvato.",
+      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questa organizzazione.",
+      "key_missing_permissions": "Alla chiave Stripe mancano autorizzazioni necessarie per i pagamenti automatici.",
+      "verification_failed": "La verifica del conto bancario non è riuscita."
+    },
+    "chargeOutcome": {
+      "succeeded": "Pagamento ricevuto.",
+      "processing": "Pagamento inviato. È in elaborazione e la fattura si aggiornerà quando verrà regolato.",
+      "requiresAction": "La banca del cliente richiede che confermi questo pagamento. Se è registrato un contatto di fatturazione, riceve via e-mail un link per confermarlo.",
+      "declined": "Il pagamento non è andato a buon fine.",
+      "cardDeclined": "La carta è stata rifiutata.",
+      "expiredCard": "La carta è scaduta. Chiedi al cliente di aggiornare il metodo di pagamento.",
+      "insufficientFunds": "Il pagamento è stato rifiutato per fondi insufficienti.",
+      "canceled": "Il pagamento è stato annullato prima del completamento.",
+      "unapplied": "Il pagamento è stato incassato ma richiede riconciliazione. Verificalo prima di addebitare di nuovo."
+    },
+    "chargeRefused": {
+      "notice_lead": "Il periodo di preavviso del cliente non è ancora terminato. La fattura potrà essere addebitata al termine.",
+      "no_eligible_notice": "Questa fattura non ha un avviso di pagamento automatico, quindi non può essere addebitata automaticamente.",
+      "renotice_required": "L’avviso di pagamento deve essere inviato di nuovo prima di poter addebitare questa fattura.",
+      "collection_in_progress": "Per questa fattura è già in corso un pagamento.",
+      "checkout_session_unrevoked": "Il cliente potrebbe star pagando questa fattura online in questo momento. Riprova tra qualche minuto.",
+      "retry_not_due": "Il prossimo tentativo non è ancora previsto.",
+      "not_payable": "Questa fattura non è aperta al pagamento.",
+      "nothing_to_pay": "Non resta nulla da pagare su questa fattura.",
+      "balance_not_representable": "Il saldo di questa fattura non può essere addebitato nella sua valuta. Correggi il saldo e riprova.",
+      "enrollment_inactive": "I pagamenti automatici non sono attivi per questo cliente.",
+      "schedule_inactive": "Questa fattura non è più programmata per il pagamento automatico.",
+      "generic": "Impossibile avviare il pagamento automatico. Aggiorna la fattura per vederne lo stato attuale.",
+      "excluded_contract": "Il contratto di questa fattura è escluso dai pagamenti automatici, quindi non è stato addebitato nulla. Se il cliente era stato avvisato di questo pagamento, ha ricevuto un'email che non avverrà."
+    },
+    "stepUp": {
+      "heading": "Conferma che sei tu",
+      "intro": {
+        "autopay_charge_now": "Addebitare ora questa fattura richiede una nuova verifica a due fattori.",
+        "partner_payment_settings_update": "Modificare le impostazioni di pagamento richiede una nuova verifica a due fattori per questi valori specifici.",
+        "org_payment_settings_update": "Modificare le impostazioni di pagamento di questa organizzazione richiede una nuova verifica a due fattori per questi valori specifici.",
+        "autopay_request_recipient": "Inviare la richiesta di autorizzazione a un indirizzo diverso dal contatto di fatturazione richiede una nuova verifica a due fattori."
+      },
+      "code": "Codice dell'autenticatore",
+      "passkey": "Confermerai con la tua passkey.",
+      "noFactor": "Aggiungi prima un'app di autenticazione o una passkey al tuo account.",
+      "noFactorSmsOnly": "I codici via SMS non possono confermare questa azione. Aggiungi prima un'app di autenticazione o una passkey al tuo account.",
+      "enrollLink": "Configura un secondo fattore",
+      "confirm": "Conferma",
+      "failed": "Verifica non riuscita. Riprova.",
+      "unavailable": "Impossibile avviare la verifica"
+    },
+    "notEnabled": {
+      "title": "I pagamenti automatici non sono abilitati per il tuo account",
+      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione alle tue organizzazioni."
+    },
+    "invalidOffsetDays": "Inserisci un numero intero di giorni da 0 a 60 oppure lascia vuoto per ereditare.",
+    "invalidCapAmount": "Inserisci un importo maggiore di zero, con al massimo due decimali.",
+    "invalidCapCurrency": "Inserisci un codice valuta di tre lettere.",
+    "invalidCardFee": "Inserisci una percentuale da 0 a 3 con al massimo due decimali oppure lascia vuoto per ereditare.",
+    "invalidAchFee": "Inserisci un importo da 0.00 a 25.00 con due decimali oppure lascia vuoto per ereditare.",
+    "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
+    "listUnread": "Non è stato possibile leggere l'elenco.",
+    "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
+    "sendNowConfirm": {
+      "title": "Inviare ora le richieste?",
+      "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+    },
+    "selectFirst": "Seleziona almeno un'organizzazione."
+  },
+  "reminders": {
+    "title": "Promemoria di pagamento",
+    "description": "Invia promemoria per le fatture non pagate al contatto di fatturazione dell’organizzazione. I promemoria funzionano anche senza pagamenti automatici.",
+    "enabled": "Invia promemoria di pagamento",
+    "on": "Attivati",
+    "off": "Disattivati",
+    "inherit": "Usa {{source}}: {{value}}",
+    "before": "Giorni prima della scadenza",
+    "repeat": "Ripeti prima della scadenza ogni (giorni)",
+    "overdue": "Ricorda dopo la scadenza ogni (giorni)",
+    "noRepeat": "Nessuna ripetizione",
+    "orgRepeatHelp": "Lasciando il campo vuoto si eredita l’impostazione del partner. Non è possibile disattivare solo le ripetizioni prima della scadenza se il partner le ha attivate; disattiva i promemoria per questa organizzazione per interromperli tutti.",
+    "partnerRepeatHelp": "Lascia vuoto l’intervallo di ripetizione per inviare un solo promemoria prima della scadenza. Gli altri campi vuoti usano il valore predefinito visualizzato.",
+    "cadenceHelp": "Non viene inviato alcun promemoria il giorno della scadenza. Il primo promemoria di ritardo viene inviato un intervallo dopo la scadenza. Modificare date o intervalli non invia nuovamente i promemoria già assegnati.",
+    "invalid": "Inserisci un numero intero di giorni da 1 a 31 oppure lascia il campo vuoto per ereditare il valore.",
+    "sources": {
+      "org": "organizzazione",
+      "partner": "valore predefinito del partner",
+      "default": "valore predefinito di Breeze"
+    },
+    "save": "Salva impostazioni di pagamento",
+    "saving": "Salvataggio…",
+    "saved": "Impostazioni di pagamento salvate",
+    "saveFailed": "Impossibile salvare le impostazioni di pagamento",
+    "loadFailed": "Impossibile caricare le impostazioni dei promemoria",
+    "retry": "Riprova",
+    "loading": "Caricamento delle impostazioni di pagamento…"
+  }
+}

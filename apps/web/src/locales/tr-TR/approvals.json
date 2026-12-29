@@ -1,0 +1,245 @@
+{
+  "title": "Eylem Onayları",
+  "description": "Kararınızı bekleyen yapay zeka işlemlerini ve diğer yüksek etkili talepleri inceleyin.",
+  "loading": "Onaylar yükleniyor…",
+  "loadError": "Onaylar yüklenemedi. Yeniden deneyin.",
+  "retry": "Yeniden dene",
+  "empty": {
+    "title": "Bekleyen onay yok",
+    "description": "Kararınız gerektiğinde yeni istekler burada görünür."
+  },
+  "requestedBy": "İsteyen: {{client}}",
+  "proposedByAgent": "{{agent}} tarafından önerildi (yapay zeka temsilcisi)",
+  "targetDevice": "Hedef cihaz: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{org}} içinde {{count}} cihaz:",
+    "heading_other": "{{org}} içinde {{count}} cihaz:",
+    "headingNoOrg_one": "{{count}} cihaz:",
+    "headingNoOrg_other": "{{count}} cihaz:",
+    "more_one": "ve {{count}} tane daha",
+    "more_other": "ve {{count}} tane daha",
+    "showAll": "Tümünü göster",
+    "showFewer": "Daha az göster",
+    "notViewable_one": "ve göremediğiniz {{count}} cihaz",
+    "notViewable_other": "ve göremediğiniz {{count}} cihaz",
+    "notViewableNone_one": "göremediğiniz {{count}} cihaz",
+    "notViewableNone_other": "göremediğiniz {{count}} cihaz",
+    "notFound_one": "{{count}} cihaz artık bu kuruluşta değil",
+    "notFound_other": "{{count}} cihaz artık bu kuruluşta değil"
+  },
+  "batch": {
+    "approveAll": "Tümünü onayla ({{count}})",
+    "declineAll": "Tümünü reddet ({{count}})",
+    "groupTitle": "{{count}} benzer istek · {{tool}}",
+    "moreHostnames": "+{{count}} daha",
+    "denyConfirmSummary": "Bu, {{org}} için {{count}} isteği reddeder.",
+    "crossOrg": {
+      "summary_one": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
+      "summary_other": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
+      "reviewHint": "Tek bir doğrulama aşağıda listelenen tüm istekler için karar verir. Karar vermeden önce her kuruluşu kontrol edin.",
+      "review": "İncele",
+      "hideReview": "Gizle",
+      "orgRequestCount_one": "{{count}} istek",
+      "orgRequestCount_other": "{{count}} istek",
+      "unknownDevice": "Bilinmeyen cihaz",
+      "changed": "Bu liste değişti; yeniden inceleyin",
+      "reReview": "Yeniden incele",
+      "denyConfirmSummary_one": "Bu, {{orgCount}} kuruluştaki {{count}} isteği reddeder.",
+      "denyConfirmSummary_other": "Bu, {{orgCount}} kuruluştaki {{count}} isteği reddeder."
+    }
+  },
+  "filters": {
+    "orgLabel": "Kuruluş",
+    "allOrganizations": "Tüm kuruluşlar ({{count}})",
+    "orgOption": "{{name}} ({{count}} bekliyor)",
+    "searchLabel": "Ara",
+    "searchPlaceholder": "Eylem, cihaz veya aracıya göre ara…",
+    "sortLabel": "Sıralama",
+    "sortExpiringSoonest": "Süresi yakında doluyor",
+    "sortNewest": "En yeni",
+    "showingLoaded": "Yüklenen {{loaded}} kayıttan {{shown}} tanesi gösteriliyor",
+    "clearFilters": "Filtreleri temizle",
+    "noMatches": {
+      "title": "Filtrelerinize uyan onay yok",
+      "description": "Farklı bir kuruluş veya arama terimi deneyin ya da filtrelerinizi temizleyin."
+    }
+  },
+  "risk": {
+    "low": "Düşük risk",
+    "medium": "Orta risk",
+    "high": "Yüksek risk",
+    "critical": "Kritik risk"
+  },
+  "denyPrompt": "Bu isteği neden reddediyorsunuz? Gerekçe isteğe bağlıdır.",
+  "denyReasonPlaceholder": "İsteğe bağlı — isteği yapan kişiyle paylaşılır",
+  "denyReasonShownToUserHint": "Son kullanıcı bunu bildiriminde görür (ilk 500 karakter).",
+  "confirmDeny": "Reddi onayla",
+  "cancel": "Vazgeç",
+  "deny": "Reddet",
+  "approve": "Onayla",
+  "deciding": "Gönderiliyor…",
+  "expiresIn": "{{minutes}} dk içinde sona erer",
+  "expiresSoon": "Bir dakikadan kısa sürede sona erer",
+  "expiresInHours": "{{hours}} sa içinde sona erer",
+  "expiresInDays": "{{days}} gün içinde sona erer",
+  "expired": "Süresi doldu",
+  "unknownOrganization": "Bilinmeyen kuruluş",
+  "intentNoLongerPending": "Bu onay artık beklemede değil.",
+  "dismiss": "Kapat",
+  "charCount": "{{count}}/{{max}}",
+  "approveToast": "{{org}} için {{action}} onaylandı",
+  "pagination": {
+    "showing": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+    "showingCount": "{{shown}} kayıt gösteriliyor",
+    "loadMore": "Daha fazla yükle",
+    "loadMoreError": "Daha fazlası yüklenemedi. Yeniden deneyin."
+  },
+  "errors": {
+    "noApproverDevice": "Profilinizde bir onay cihazı kaydedip yeniden deneyin.",
+    "notSoleApprover": "Bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
+    "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
+    "siteAccessDenied": "Erişiminiz bu isteğin sitesini kapsamıyor, bu nedenle başka bir onaylayıcı karar vermelidir.",
+    "selfApprovalForbidden": "Bu isteği siz oluşturdunuz, bu nedenle başka bir onaylayıcı onaylamalıdır.",
+    "mfaRequired": "Bu isteği onaylamak için ikinci faktör gerekir: çok faktörlü kimlik doğrulamayla açılmış bir oturum veya kimlik doğrulayıcı uygulamanızdaki bir kod. Kodu aşağıya girip yeniden onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
+    "mfaNoAuthenticator": "Bu isteği onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya profilinizde bir kimlik doğrulayıcı uygulaması kurup ondan alacağınız kodla yeniden onaylayın.",
+    "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "codeThrottled": "Çok fazla kod denendi. Birkaç dakika bekleyip yeniden deneyin.",
+    "codeUnavailable": "Kodlar şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
+    "codeNotPermitted": "Kuruluşunuz bunun için kimlik doğrulayıcı kodlarına izin vermiyor. Oturumu kapatın, ikinci faktörünüzle yeniden oturum açın, ardından onaylayın.",
+    "reauthRequired": "Bu kritik bir istektir. Kimliğinizi şifrenizle veya kimlik doğrulayıcı uygulamanızdaki bir kodla doğrulayın, ardından yeniden onaylayın.",
+    "reauthElsewhere": "Bu kritik bir istektir. Onay sayfasından onaylayın; orada şifrenizi veya kimlik doğrulayıcı uygulamanızdaki bir kodu doğrulayabilirsiniz.",
+    "passwordRejected": "Bu şifre kabul edilmedi. Kontrol edip yeniden deneyin.",
+    "passwordThrottled": "Çok fazla şifre denendi. Birkaç dakika bekleyip yeniden deneyin.",
+    "passwordUnavailable": "Şifreniz şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
+    "batchMfaRequired": "Bu istekleri birlikte onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Her isteği kimlik doğrulayıcı uygulamanızdaki bir kodla ayrı ayrı onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
+    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili organizasyonun değil, iş ortağından birinin onaylaması gerekir.",
+    "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
+    "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
+    "alreadyDecided": "Bu isteğe zaten karar verildi veya isteğin süresi doldu.",
+    "expired": "Bu istek, karar verilmeden önce sona erdi.",
+    "targetRemoved": "Bu onayın ait olduğu cihaz, oturum veya istek kaldırıldı.",
+    "decisionFailed": "Karar gönderilemedi. Yeniden deneyin.",
+    "batchStepUp": "Bu toplu işlem için daha güçlü bir oturum açma gerekiyor. İstekleri tek tek onaylayın.",
+    "batchNotHomogeneous": "Bu isteklere artık birlikte karar verilemez.",
+    "batchTooLarge": "Bu toplu işlemde birlikte karar verilemeyecek kadar çok istek var. Bunları daha küçük gruplar halinde onaylayın.",
+    "batchScopeNotPermitted": "Birden fazla kuruluşun isteklerine yalnızca iş ortağı düzeyinde bir onaylayan birlikte karar verebilir. Her kuruluşun isteklerine ayrı ayrı karar verin.",
+    "driftedFromBatch": "Bu istek değişti ve tek başına karara bağlanmalıdır.",
+    "notWaiting": "Bu istek artık kararınızı beklemiyor."
+  },
+  "mfaCode": {
+    "label": "Kimlik doğrulayıcı uygulamanızdaki kod",
+    "hint": "Her kod yalnızca bir kez geçerlidir ve yalnızca bu onay için doğrulanır.",
+    "spent": "Girdiğiniz kod kullanıldı. Yeniden onaylamak için kimlik doğrulayıcı uygulamanızdaki sonraki kodu girin."
+  },
+  "reauth": {
+    "passwordLabel": "Kritik bir isteği onaylamak için şifreniz",
+    "codeLabel": "Kritik bir isteği onaylamak için kimlik doğrulayıcı uygulamanızdaki kod",
+    "usePassword": "Bunun yerine şifrenizi kullanın",
+    "useCode": "Bunun yerine kimlik doğrulayıcı kodu kullanın",
+    "hint": "Yalnızca bu onay için doğrulanır ve kaydedilmez.",
+    "unavailable": "Kritik istekler için şifreniz veya bir kimlik doğrulayıcı uygulamasından alınan kod gerekir ve bu hesapta ikisi de yok. Profilinizde bir kimlik doğrulayıcı uygulaması kurup yeniden onaylayın.",
+    "openProfile": "Profili aç"
+  },
+  "registerDevice": "Cihazı kaydet",
+  "alwaysAllow": {
+    "button": "Onayla ve her zaman izin ver",
+    "confirm": {
+      "title": "Onayla ve ön yetkilendirme iste",
+      "message": "Bu, şu anda görüntülediğiniz isteği onaylar. Ayrıca ikinci bir onaylayıcıdan bu kuruluşun aracısı için {{opKey}} işlemini ön yetkilendirmesini ister; bu yalnızca gelecekteki çalıştırmalar için geçerlidir ve bu isteği veya karar bekleyen başka herhangi bir isteği geçmişe dönük olarak yetkilendirmez.",
+      "action": "Onayla ve iste"
+    },
+    "toasts": {
+      "requested": "Onaylandı. Bu işlem gözetimsiz çalıştırılmadan önce ikinci bir onaylayıcının ön yetkilendirmeyi onaylaması gerekir ve bu yalnızca gelecekteki çalıştırmalar için geçerlidir."
+    },
+    "errors": {
+      "approvedPromoteFailed": "Onaylandı, ancak ön yetkilendirme isteği gönderilemedi. Aracı ayarlarından yeniden deneyin.",
+      "policyDecideDisabled": "Onaylandı. Bu dağıtım için kapalı olduğundan ön yetkilendirme istenemedi."
+    }
+  },
+  "recent": {
+    "title": "Son işlemler",
+    "subtitle": "Karara bağlanmış veya tamamlanmış",
+    "loading": "Son onaylar yükleniyor…",
+    "error": "Son onaylar yüklenemedi.",
+    "retry": "Yeniden dene",
+    "decisionReasonLabel": "Onaylayanın gerekçesi",
+    "empty": "Son zamanlarda tamamlanan bir şey yok.",
+    "status": {
+      "failed": "Başarısız",
+      "rejected": "Reddedildi",
+      "expired": "Süresi doldu",
+      "cancelled": "İptal edildi",
+      "completed": "Tamamlandı",
+      "denied": "Reddedildi",
+      "refused": "Onaylandı, sonra engellendi",
+      "approved": "Onaylandı",
+      "reported": "Bildirildi",
+      "unknown": "Bilinmiyor"
+    }
+  },
+  "proposedByAgentExecuteNotice": "Bunu onaylamak şimdi çalıştırır — gölge modunda bile bu bir deneme çalıştırması değildir.",
+  "assuranceDefaultNotice": {
+    "upcomingTitle": "Onay cihazları {{date}} tarihinden itibaren gerekecek",
+    "upcomingBody": "İş ortağı hesabınız için bir onay güvenliği seçimi kaydedilmedi, bu nedenle platform varsayılanı geçerlidir: {{date}} tarihinden itibaren yüksek veya kritik riskli bir isteği onaylamak tek bir tıklama yerine kayıtlı bir onay cihazı gerektirir. Onayların gecikmemesi için bu tarihten önce bir cihaz kaydedin.",
+    "activeTitle": "Yüksek riskli onaylar bir onay cihazı gerektirir",
+    "activeBody": "{{date}} tarihinden bu yana platform varsayılanı, yüksek ve kritik riskli istekleri onaylamak için kayıtlı bir onay cihazı gerektiriyor, çünkü iş ortağı hesabınız için bir onay güvenliği seçimi kaydedilmedi. Bu onayların cihazınızı istemesinin nedeni budur.",
+    "settingsLink": "Onay güvenliğini gözden geçir",
+    "registerLink": "Bir onay cihazı kaydet"
+  },
+  "diagnosticAccess": {
+    "title": "Salt okunur tanılama erişimi",
+    "organization": "Kuruluş",
+    "device": "Cihaz",
+    "access": "Erişim",
+    "readOnlyOps": "Salt okunur: {{operations}}. Yazma, silme, yeniden adlandırma, betik veya kayıt defteri değişikliği yok.",
+    "duration": "Süre",
+    "durationValue": "Onaydan itibaren {{minutes}} dakika",
+    "purpose": "Amaç",
+    "requestedBy": "Talep eden",
+    "principalUser": "Breeze AI",
+    "principalApiKey": "MCP API anahtarı",
+    "principalOauth": "MCP OAuth bağlantısı",
+    "paths": "Yollar",
+    "recursive": "Tüm alt ağaç",
+    "thisFolderOnly": "Bu klasör ve doğrudan içindeki dosyalar",
+    "sensitiveHeading": "Açıkça istenen hassas depolar",
+    "noSensitive": "Tarayıcı parolaları ve çerezleri, kimlik bilgisi depoları, özel anahtarlar ve kayıtlı belirteçlerin bilinen konumları bu yolların içinde bile hariç tutulur. Bu sabit bir listedir; bu yollardaki diğer her şey okunabilir.",
+    "opList": "listeleme",
+    "opRead": "okuma",
+    "classes": {
+      "browser_secrets": "Tarayıcı parolaları, çerezleri ve anahtarları",
+      "credential_store": "İşletim sistemi kimlik bilgisi depoları",
+      "private_keys": "Özel anahtarlar (SSH, GnuPG, TLS)",
+      "session_tokens": "Kayıtlı oturum belirteçleri ve bulut kimlik bilgileri"
+    }
+  },
+  "operatorPlan": {
+    "title": "Yapay zekâ görevi için plan",
+    "summary_one": "{{count}} etki, plan revizyonu {{revision}}",
+    "summary_other": "{{count}} etki, plan revizyonu {{revision}}",
+    "groupBreeze": "Breeze cihazları",
+    "groupM365": "Microsoft 365",
+    "groupGoogle": "Google Workspace",
+    "effectOrdinal": "Adım {{ordinal}}",
+    "targetLine": "{{targetLabel}} ({{principalLabel}})",
+    "orderNote": "Etkiler bu sırayla çalışır. Oturum açma en son devre dışı bırakılır; böylece erken durdurma e-postaları asla yönlendirmesiz bırakmaz.",
+    "empty": "Bu plan hiçbir etki içermiyor.",
+    "invalid": "Bu planın tamamı görüntülenemedi. Onaylamayın."
+  },
+  "intentStatus": {
+    "title": "Onay durumu",
+    "waitingForApprovers": "Onaylayıcılar bekleniyor",
+    "notFound": "Bu onay bulunamadı.",
+    "status": {
+      "pending_approval": "Onay bekliyor",
+      "in_progress": "Devam ediyor",
+      "completed": "Tamamlandı",
+      "failed": "Başarısız",
+      "rejected": "Reddedildi",
+      "expired": "Süresi doldu",
+      "cancelled": "İptal edildi"
+    }
+  },
+  "ticketLink": "Talep {{number}}",
+  "linkedLoadError": "Bu bağlantıdaki istek yüklenemedi"
+}

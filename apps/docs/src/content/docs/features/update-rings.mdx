@@ -1,0 +1,386 @@
+---
+title: Update Rings
+description: Control patch rollout velocity with staged deployment rings, deferral periods, and per-category approval rules.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Update Rings let you stage patch deployments across your fleet by grouping devices into ordered rings with different deferral periods, approval policies, and deadlines. Instead of pushing every patch to every device on the same day, you can let a small pilot group receive patches first, observe the results, and then widen the rollout to the rest of your fleet. This is the standard approach for managing Patch Tuesday updates and reduces the blast radius of a bad patch.
+
+Update rings are defined once at the **partner (MSP) level** and apply across every organization you manage, so you build a staged-rollout strategy a single time rather than re-creating it for each customer.
+
+Rings are built on top of the patch policy system. Patches flow through rings in order: Ring 0 (Default) receives patches immediately, Ring 1 defers for a few days, Ring 2 defers longer, and so on. Each ring can auto-approve certain categories and severities, or require manual approval before patches are deployed.
+
+<Aside>
+  Update rings live at the partner level. A partner or system administrator manages them once for the whole MSP — creating, editing, and deleting rings requires partner-level or system access (write actions also require MFA). Organization-scoped users cannot create or edit rings; they only see the rings their partner has defined.
+</Aside>
+
+---
+
+## Key Concepts
+
+### Device-to-Ring Assignment
+
+Devices are assigned to rings through the **Configuration Policy** system, not directly on the ring itself. To target devices for a ring:
+
+<Steps>
+1. Create a **Configuration Policy** (or use an existing one).
+2. Add a **feature link** of type `patch` that points to the update ring.
+3. **Assign** the configuration policy to one or more targets at any level of the hierarchy:
+   - **Device** -- assign specific individual devices
+   - **Device Group** -- assign all devices in a group
+   - **Site** -- assign all devices at a site
+   - **Organization** -- assign all devices in the organization
+4. Breeze resolves the assignments and counts how many devices each ring covers. These counts are shown in the ring list.
+</Steps>
+
+<Aside>
+  A single device can be covered by multiple configuration policies. If a device matches assignments for more than one ring, the ring with the lowest `ringOrder` takes priority. Because a ring belongs to the partner, the same ring can be assigned to devices in any of your organizations through their configuration policies.
+</Aside>
+
+### Ring Configuration Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| Name | string | -- | Human-readable name (e.g., "Pilot", "Early Adopters", "Production") |
+| Description | string | null | Optional description of the ring's purpose |
+| Enabled | boolean | `true` | Whether the ring is active. A disabled ring is treated as deleted: configuration policies linked to it hold their patching until they are relinked |
+| Ring order | integer | `0` | Position in the deployment sequence (0 = first, higher = later) |
+| Deferral period (days) | integer | `0` | Days to wait after a patch is released before it becomes eligible for this ring (0 -- 365). Third-party and Linux patches carry no release date, so their wait starts when the device first reports the patch. A Windows or macOS patch with no release date stays held until approved manually; see [Patches held indefinitely](#patches-held-indefinitely) |
+| Deadline (days) | integer | null | Days after deferral ends by which the patch must be installed. Null means no deadline |
+| Grace period (hours) | integer | `4` | Hours after deadline before the device is marked non-compliant (0 -- 168) |
+| Included categories | string[] | `[]` | Patch categories to include (empty means all categories) |
+| Excluded categories | string[] | `[]` | Patch categories to explicitly exclude. With either list set, scheduled installs leave out a patch whose device has not reported a category yet, manual approvals included, until the first scheduled run after its device reports one |
+| Patch sources | enum[] | null | Patch sources to include: `microsoft`, `apple`, `linux`, `third_party`, `custom` |
+| Category rules | object[] | `[]` | Per-category auto-approval and deferral override rules |
+| Auto-approve settings | JSON | `{}` | Auto-approval configuration |
+| Application rules (`appRules`) | object[] | `[]` | Per-application **block** and **pin** rules for the devices this ring covers. Up to 200, one per package. See [Application Rules](/features/patch-management/#application-rules) |
+| Windows feature updates (`featureUpdates`) | object | `{"mode":"block"}` | Whether the ring's devices receive Windows feature releases: `block`, `allow`, or `pin` to one release. See [Windows Feature Updates](#windows-feature-updates) |
+| Device targets | JSON | `{}` | Device targeting rules (device groups, tags, sites, etc.) |
+
+### Patch Sources
+
+| Source | Description |
+|---|---|
+| `microsoft` | Windows Update, WSUS, Microsoft Defender definition updates |
+| `apple` | macOS software updates and security patches |
+| `linux` | Distribution package manager updates (apt, yum, dnf) |
+| `third_party` | Third-party application patches (browsers, runtimes, productivity apps) |
+| `custom` | Custom patches uploaded by administrators |
+
+### Patch Severities
+
+| Severity | Description |
+|---|---|
+| `critical` | Actively exploited vulnerabilities or remote code execution |
+| `important` | Privilege escalation, denial of service, or significant security fixes |
+| `moderate` | Defense-in-depth fixes or moderate-impact vulnerabilities |
+| `low` | Minor fixes or informational updates |
+| `unknown` | Severity not classified by the vendor |
+
+A patch with no severity at all is shown as **Unrated** rather than being filed under Low. Breeze never invents a rating, so an unrated patch is skipped by auto-approval unless you turn the opt-in on — see [Auto-approving unrated patches](#auto-approving-unrated-patches).
+
+### Approval Statuses
+
+| Status | Description |
+|---|---|
+| `pending` | Patch has not been reviewed for this ring. The Patches page shows **Approved by the ring** when the ring's own rules approve it on every device that waits for it |
+| `approved` | Patch is approved for deployment in this ring |
+| `rejected` | Patch is explicitly blocked from deployment in this ring |
+| `deferred` | Patch waits until its `deferUntil` date. Until then the ring does not approve it by itself; after it, the ring's rules count again. Without a date it waits until somebody decides |
+
+---
+
+## Setting Up Update Rings
+
+<Steps>
+
+1. **Open Update Rings.** With your scope set to **All orgs**, navigate to **Fleet → Patches** and select the **Update Rings** tab. Rings are managed at the partner level, so you set them up once for every customer you manage. (Org-scoped users see a read-only view.)
+
+2. **Click New Ring.** The ring editor opens as a page with its own address, so you can bookmark a ring or send its link to a colleague. Enter a name (e.g., "Pilot"), ring order, and configure the deferral period, grace period, and deadline for the ring. Creating, editing, and deleting rings requires partner-level or system access and MFA.
+
+3. **Repeat for additional rings.** Create an "Early Adopters" ring with a 3-day deferral and a "Production" ring with a 7-day deferral. Set ring order values to control the deployment sequence.
+
+4. **Configure device targets.** Assign device groups, tags, or sites to each ring so the platform knows which devices belong to which ring.
+
+5. **Save.** Each ring is now active and will control patch rollout velocity for its assigned devices.
+
+</Steps>
+
+<details>
+<summary>API examples</summary>
+
+**Create a Pilot ring:**
+
+```bash
+curl -X POST /api/v1/update-rings \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Pilot",
+    "description": "IT team devices — receive patches immediately",
+    "ringOrder": 0,
+    "deferralDays": 0,
+    "deadlineDays": 7,
+    "gracePeriodHours": 4,
+    "categoryRules": [
+      {
+        "category": "Security Updates",
+        "autoApprove": true,
+        "autoApproveSeverities": ["critical", "important"]
+      }
+    ]
+  }'
+```
+
+**Create an Early Adopters ring:**
+
+```bash
+curl -X POST /api/v1/update-rings \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Early Adopters",
+    "description": "Power users — 3-day deferral after Pilot",
+    "ringOrder": 1,
+    "deferralDays": 3,
+    "deadlineDays": 14,
+    "gracePeriodHours": 8
+  }'
+```
+
+**Create a Production ring:**
+
+```bash
+curl -X POST /api/v1/update-rings \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Production",
+    "description": "General fleet — 7-day deferral after Pilot",
+    "ringOrder": 2,
+    "deferralDays": 7,
+    "deadlineDays": 30,
+    "gracePeriodHours": 4
+  }'
+```
+
+</details>
+
+<Aside type="note">
+  Rings are sorted by `ringOrder` first, then by `createdAt` as a tiebreaker. The Default ring always has `ringOrder: 0`. Customize ring ordering by setting different `ringOrder` values for each ring.
+</Aside>
+
+---
+
+## Windows Feature Updates
+
+A ring decides whether the devices it covers receive Windows feature releases (the "Windows 11, version 25H2" upgrades). The setting lives under **Install enforcement** in the ring editor and has three modes:
+
+| Mode | What happens |
+|------|--------------|
+| **Block** (default) | Feature releases are never offered. The agent leaves them out of its scan and a scheduled run denies any that still arrive (`blocked_by_feature_update_policy` on the device's Patches tab), manual approvals included. A Windows Update whose device has not reported a category yet counts as a feature release until it does when its title names a Windows release, or when its device has not reported a title either (the title then comes from the shared catalog entry, so it is not used); such an update shows as pending approval, waiting for the device, and the first scheduled run after the device's next scan settles it. This is how every ring behaved before the control existed, so nothing changes until you opt in. |
+| **Allow the newest release** | The agent reports whatever feature release Windows Update offers the device. It then goes through the ring's approval rules like any other patch. |
+| **Pin to a release** | Only the named release (a Windows version plus a release such as `25H2`) passes. Anything else is denied. The agent also writes the Windows Update for Business target-release policy on the device (`TargetReleaseVersion`, `TargetReleaseVersionInfo`, `ProductVersion` under `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`), so Windows Update itself offers that release and holds there; switching to Block or Allow removes the values Breeze wrote. A target-release policy set by your own Group Policy is left as-found and Breeze does not take it over. This includes a partial set: if any one of the three values is already present and Breeze did not write it, the ring pin is not applied on that device and the device reports the policy as not managed by Breeze. **Note:** this is Windows' own policy. Unless the linked configuration policy has **Breeze is the only Windows Update source** turned on (which disables Windows' automatic installs), Windows may download and install the pinned release on its own schedule, outside Breeze approval. |
+
+```json
+{ "featureUpdates": { "mode": "pin", "product": "windows-11", "targetVersion": "25H2" } }
+```
+
+`product` is `windows-11` or `windows-10`; `targetVersion` is a release like `25H2` (case-insensitive, stored upper-case). `block` and `allow` take no other fields.
+
+<Aside type="note">
+Feature releases carry no severity rating, so the ring's default auto-approve rule never approves them unless **Also auto-approve unrated patches** is on. To install the allowed or pinned release automatically, add a **Feature Updates** category override with auto-approve enabled; with no severities selected it approves every patch in that category. Otherwise the release waits for a manual approval.
+</Aside>
+
+A device whose patch policy links no ring, or an invalid ring, is treated as **Block**. The agent's local `patch_exclude_feature_updates` setting (default `false` from this release; it used to be `true`) is an operator kill switch: when `true` the agent excludes feature releases regardless of the ring.
+
+### macOS major upgrades
+
+The feature-update policy and a **Feature Updates** category override apply to Windows. macOS major upgrades always need manual approval. A major upgrade (for example macOS 15 to macOS 26) is reported as a feature update. No category override and no ring-level auto-approve setting approves it, whatever severities or deferral the ring uses. Approve it on the **Patches** page to install it. macOS point and security updates follow the ring's normal rules. A feature update from any other non-Windows source (Linux or a third-party app) is handled the same way.
+
+## Category Rules
+
+Category rules let you set per-category auto-approval behavior within a ring. This is useful for automatically approving critical security updates while requiring manual review for feature updates. A **Feature Updates** rule applies to Windows; macOS major upgrades always need manual approval (see [macOS major upgrades](#macos-major-upgrades)).
+
+<Aside type="caution">
+  Category matching is **case-sensitive**. The `category` string in a rule must exactly match the category name reported by the vendor (e.g., `"Security Updates"`, not `"security updates"`). If auto-approval rules are not triggering, check the exact capitalization of the patch category on the vendor side.
+</Aside>
+
+```json
+{
+  "categoryRules": [
+    {
+      "category": "Security Updates",
+      "autoApprove": true,
+      "autoApproveSeverities": ["critical", "important"]
+    },
+    {
+      "category": "Feature Packs",
+      "autoApprove": false,
+      "deferralDaysOverride": 14
+    },
+    {
+      "category": "Definition Updates",
+      "autoApprove": true
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `category` | string | The patch category name to match |
+| `autoApprove` | boolean | Whether matching patches are auto-approved |
+| `autoApproveSeverities` | string[] | If set, only auto-approve patches with these severities |
+| `autoApproveUnrated` | boolean | Also auto-approve patches that carry no severity rating. Default `false` |
+| `deferralDaysOverride` | integer or null | Override the ring's default deferral for this category |
+
+### Auto-approving unrated patches
+
+Some vendors publish an update with no severity at all. Breeze does not guess: it labels the patch **Unrated** and leaves it out of auto-approval, so ticking every severity box still will not approve it. This is deliberate — an unrated patch used to be filed under Low and could slip into an auto-approved batch nobody reviewed.
+
+To let a ring approve them anyway, turn on **Also auto-approve unrated patches**. The toggle appears twice on the ring form: once in the ring's own auto-approve block, and once inside each category rule, so you can accept unrated patches for one category without accepting them everywhere. The form spells out the same rule next to the severity picker: *"Unrated patches (no severity rating) are excluded from this severity selection and will not auto-approve, even with every severity checked, unless you turn on the toggle below."*
+
+Leave it off and unrated patches simply wait in **Pending Approval** for a technician — the dashboard's patch compliance card counts them for you.
+
+<Aside type="note">
+  **Third-party patches now auto-approve.** Third-party application updates (winget) usually report an `unknown` severity, which previously meant an `autoApproveSeverities` filter never matched them and they sat pending indefinitely. A ring that includes `third_party` in its **Patch sources** now auto-approves its third-party patches regardless of severity, so browser and runtime updates flow through the ring the same way OS patches do. OS patches keep full severity gating. The **Also auto-approve unrated patches** toggle does not apply here — it only affects OS and category severity gating, and third-party auto-approval is unchanged by it either way.
+</Aside>
+
+---
+
+## Patches held indefinitely
+
+A deferral period is counted from a patch's release date. Some Windows Update and macOS patches arrive with no release date, so in a ring with a deferral period their wait never ends: they stay held until someone approves them. Third-party and Linux patches are not affected, because their wait starts when a device first reports them.
+
+Breeze shows how many patches are in this state in two places on the **Patches** page:
+
+- **Update Rings tab:** the **Held indefinitely** column shows the number for each ring. Select it to open the **Patches** tab with only those patches listed. The **Held indefinitely** chip above the list shows that it is narrowed; remove the chip to see all patches. A dash means the number is not available, not that nothing is held.
+- **Ring editor:** when you edit a ring that has a hold, a warning shows how many patches the settings on screen would hold this way, before you save them. A new ring shows no warning, because no devices use it yet.
+
+The number counts each patch once, however many devices are waiting for it, and gives the number of waiting devices beside it. It covers patches that are pending on the ring's devices and that the ring would approve automatically if the deferral period could end. It leaves out patches that are already approved, declined or blocked, and patches that wait for manual approval for another reason, such as a severity the ring does not auto-approve. You see only patches on devices you have access to.
+
+To release these patches, approve them manually. A manual approval does not wait for the deferral period. Setting the deferral to `0` also releases them, but it removes the wait for every other patch under that rule.
+
+---
+
+## Ring Compliance
+
+Each ring provides a compliance summary showing how many approved patches have been successfully installed across all devices assigned to the ring, spanning every organization it covers.
+
+```bash
+curl /api/v1/update-rings/:id/compliance \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Response
+
+```json
+{
+  "data": {
+    "ringId": "uuid",
+    "ringName": "Production",
+    "summary": {
+      "total": 4500,
+      "pending": 200,
+      "installed": 4100,
+      "failed": 50,
+      "missing": 100,
+      "skipped": 50
+    },
+    "compliancePercent": 91,
+    "approvedPatches": 45,
+    "totalDevices": 100
+  }
+}
+```
+
+### Device Patch Statuses
+
+| Status | Description |
+|---|---|
+| `pending` | Patch is approved but not yet attempted on this device |
+| `installed` | Patch was successfully installed |
+| `failed` | Installation was attempted but failed |
+| `skipped` | Patch was skipped (not applicable or superseded) |
+| `missing` | Patch is required but has not been detected as installed |
+
+Compliance percentage is calculated as: `installed / total * 100`.
+
+<Aside>
+  A ring with **zero approved patches** reports **100% compliance**. This is intentional -- if there are no patches to install, there is nothing to be non-compliant about. Similarly, a ring with no devices in scope reports 100%. Once you approve patches and assign devices, the compliance percentage reflects actual installation status.
+</Aside>
+
+---
+
+## Ring Detail and Job History
+
+```bash
+curl /api/v1/update-rings/:id \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The detail endpoint returns the full ring configuration plus:
+
+- **Approval summary** -- counts of patches in each approval status (`pending`, `approved`, `rejected`, `deferred`)
+- **Recent jobs** -- the five most recent patch deployment jobs for this ring, including status, device counts, and timestamps
+
+### Patch Job Statuses
+
+| Status | Description |
+|---|---|
+| `scheduled` | Job is queued for execution |
+| `running` | Job is actively deploying patches |
+| `completed` | All targeted devices have been processed |
+| `failed` | Job encountered an unrecoverable error |
+| `cancelled` | Job was manually cancelled |
+
+---
+
+## Viewing Ring Patches
+
+List all patches with their ring-scoped approval status:
+
+```bash
+curl "/api/v1/update-rings/:id/patches?source=microsoft&severity=critical&page=1&limit=50" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Filters: `source`, `severity`, `held`, `page`, `limit`. `held=indefinitely` lists only the patches described in [Patches held indefinitely](#patches-held-indefinitely); the per-source counts then cover only those patches.
+
+Each patch in the response includes an `approvalStatus` field showing its status within this specific ring (defaulting to `pending` if no explicit approval record exists), and a derived `os` value so third-party and custom patches show an operating system instead of a blank. The response also carries **per-source counts** (Microsoft, Apple, Linux, third-party, custom) computed independent of the active `source` filter, so the source filter chips always show the true total for each source rather than counts of the filtered subset.
+
+---
+
+## API Reference
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/update-rings` | List all enabled rings for the partner, sorted by ring order. Partner and system scope only; system callers may pass an optional `partnerId` query parameter (omit it to see all partners). |
+| `POST` | `/api/v1/update-rings` | Create a new update ring |
+| `GET` | `/api/v1/update-rings/held-indefinitely` | Per ring, the number of patches [held indefinitely](#patches-held-indefinitely) (`patchCount`) and of devices waiting for them (`deviceCount`) |
+| `POST` | `/api/v1/update-rings/:id/held-indefinitely/preview` | The same two numbers for ring settings that are not saved (`deferralDays`, `autoApprove`, `categoryRules`, `appRules`, `featureUpdates`). Changes nothing |
+| `GET` | `/api/v1/update-rings/:id` | Get ring detail with approval summary and recent jobs |
+| `PATCH` | `/api/v1/update-rings/:id` | Update ring configuration |
+| `DELETE` | `/api/v1/update-rings/:id` | Soft-delete a ring (sets `enabled: false`) |
+| `GET` | `/api/v1/update-rings/:id/patches` | List patches with ring-scoped approval status, the end of a deferral (`deferUntil`), whether the ring approves an undecided patch by itself (`approvedByRing`), and the number of devices that still need it. Takes `orgId` to list one organization's devices only |
+| `GET` | `/api/v1/update-rings/:id/compliance` | Get compliance summary for a ring |
+
+---
+
+## Troubleshooting
+
+**Ring order not respected**
+Rings are sorted by `ringOrder` ascending, then `createdAt` ascending. If two rings have the same `ringOrder`, they are treated as peers. Assign distinct `ringOrder` values to enforce strict sequencing.
+
+**Patches stuck at "pending" in a ring**
+Patches require explicit approval per ring. If auto-approval is not configured via `categoryRules` or `autoApprove`, patches remain in `pending` status until a user approves them. Check the ring's approval summary for `pending` counts. In a ring with a deferral period, also check the **Held indefinitely** column: a Windows or macOS patch with no release date never finishes the wait.
+
+**Deleting a ring does not remove patches**
+Ring deletion is a soft delete -- it sets `enabled: false`. The ring's approval records and job history are preserved. Patches approved in other rings are unaffected.
+
+A deleted (or disabled) ring stops gating patches straight away. Every configuration policy still linked to it is treated as having an invalid ring reference: scheduled patching for that policy is skipped, manual patch jobs from it are refused, and its devices show every patch as denied (`ring_reference_invalid`), manual approvals included. The policy's Patch tab shows that the linked ring is no longer available. Choose another ring on the policy and save to resume patching, or re-enable the ring with `PATCH /api/v1/update-rings/:id` and `{ "enabled": true }`. A deleted ring cannot be linked to a policy.
+
+**Category rules not auto-approving**
+Double-check that `autoApproveSeverities` includes the severity of the patches you expect to be auto-approved. See the case-sensitivity note in the Category Rules section above.

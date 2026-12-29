@@ -1,0 +1,407 @@
+{
+  "vulnerabilityLandingPage": {
+    "title": "Vulnerabilità",
+    "subtitle": "Esposizione della flotta alle CVE raggruppata per triage — correggi, accetta il rischio o apri un ticket."
+  },
+  "createVulnTicketModal": {
+    "title": "Crea ticket",
+    "heading": "Crea ticket — {{count}} rilevamenti",
+    "heading_one": "Crea ticket — {{count}} rilevamento",
+    "heading_other": "Crea ticket — {{count}} rilevamenti",
+    "crossOrgNote": "La selezione include {{count}} organizzazioni — verrà creato un ticket per ogni organizzazione.",
+    "crossOrgNote_one": "La selezione include {{count}} organizzazione — verrà creato un ticket per ogni organizzazione.",
+    "crossOrgNote_other": "La selezione include {{count}} organizzazioni — verrà creato un ticket per ogni organizzazione.",
+    "autoDetailNote": "I dettagli di dispositivi e CVE vengono aggiunti automaticamente, per organizzazione.",
+    "fields": {
+      "title": "Titolo",
+      "note": "Nota (facoltativa)",
+      "notePlaceholder": "Aggiungi eventuale contesto per il tecnico (facoltativo)",
+      "priority": "Priorità"
+    },
+    "priorities": {
+      "low": "Bassa",
+      "normal": "Normale",
+      "high": "Alta",
+      "urgent": "Urgente"
+    },
+    "actions": {
+      "create": "Crea ticket"
+    }
+  },
+  "cveDrawer": {
+    "errors": {
+      "load": "Impossibile caricare la CVE",
+      "reopen": "Impossibile riaprire il rilevamento",
+      "scheduleRemediation": "Impossibile pianificare la correzione",
+      "acceptRisk": "Impossibile accettare il rischio",
+      "mitigate": "Impossibile mitigare",
+      "createTicket": "Impossibile creare il ticket"
+    },
+    "meta": {
+      "cvss": "CVSS {{version}}",
+      "vector": "Vettore",
+      "epss": "EPSS",
+      "knownExploited": "Sfruttamento noto",
+      "published": "Pubblicata",
+      "modified": "Modificata"
+    },
+    "sections": {
+      "devices": "Dispositivi ({{count}} rilevamenti)",
+      "devices_one": "Dispositivi ({{count}} rilevamento)",
+      "devices_other": "Dispositivi ({{count}} rilevamenti)"
+    },
+    "selection": {
+      "selectAll": "Seleziona tutti quelli aperti",
+      "selectAllAria": "Seleziona tutti i rilevamenti aperti",
+      "deselectAllAria": "Deseleziona tutti i rilevamenti aperti",
+      "selectFindingAria": "Seleziona il rilevamento su {{deviceName}}",
+      "selected": "{{count}} selezionati",
+      "selected_one": "{{count}} selezionato",
+      "selected_other": "{{count}} selezionati"
+    },
+    "empty": {
+      "noFindings": "Nessun dispositivo della flotta è attualmente interessato da questa CVE — non ci sono azioni da eseguire."
+    },
+    "findings": {
+      "patch": "Patch",
+      "ticket": "Ticket"
+    },
+    "actions": {
+      "reopen": "Riapri",
+      "remediate": "Correggi",
+      "acceptRisk": "Accetta rischio",
+      "mitigate": "Mitiga",
+      "createTicket": "Crea ticket"
+    },
+    "ticket": {
+      "defaultTitle": "Correggi {{cveId}}"
+    }
+  },
+  "findingStatus": {
+    "acceptedUntil": "Accettato fino al {{date}}",
+    "status": {
+      "open": "aperto",
+      "accepted": "accettato",
+      "mitigated": "mitigato",
+      "patched": "patch applicata"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Nessuna installazione pianificata",
+    "scheduled_one": "{{count}} installazione pianificata per {{findings}}",
+    "scheduled_other": "{{count}} installazioni pianificate per {{findings}}",
+    "findings_one": "{{count}} rilevamento",
+    "findings_other": "{{count}} rilevamenti",
+    "withQueued": "{{text}} ({{count}} già in coda)",
+    "withSkipped": "{{text}}; {{count}} ignorati: {{reasons}}",
+    "installsWait": "Ogni installazione attende nella scheda Patch del suo dispositivo.",
+    "openInstalls": "Apri le installazioni di questo dispositivo",
+    "partialRemediate": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{scheduled}} sono stati pianificati, forse anche alcuni del gruppo non riuscito. Riprovando non viene messa in coda una seconda installazione se una è già in coda.",
+    "partialAccepted": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{succeeded}} accettati; gli altri non sono stati elaborati. Ricarica la pagina prima di riprovare.",
+    "partialMitigated": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{succeeded}} mitigati; gli altri non sono stati elaborati. Ricarica la pagina prima di riprovare.",
+    "accepted": "{{count}} accettati",
+    "mitigated": "{{count}} mitigati",
+    "riskAccepted": "Rischio accettato",
+    "markedMitigated": "Contrassegnato come mitigato",
+    "reopened": "Rilevamento riaperto",
+    "tooManyForTicket": "Seleziona al massimo {{limit}} rilevamenti per ticket ({{count}} selezionati). Viene creato un ticket per organizzazione: dividere la richiesta creerebbe duplicati.",
+    "ticketsCreated_one": "Ticket creato",
+    "ticketsCreated_other": "{{count}} ticket creati (uno per organizzazione)",
+    "skipReasons": {
+      "not_found": "rilevamento non trovato",
+      "device_not_found": "dispositivo non trovato",
+      "site_access_denied": "accesso al sito negato",
+      "org_access_denied": "accesso all’organizzazione negato",
+      "not_open": "vulnerabilità non aperta",
+      "no_available_patch": "nessuna patch disponibile",
+      "patch_not_approved": "patch non approvata",
+      "queue_failed": "impossibile mettere in coda l’installazione",
+      "tenant_inactive": "organizzazione o partner non attivo",
+      "restore_point_policy_failed": "impossibile determinare il criterio dei punti di ripristino del sistema",
+      "held_version": "versione trattenuta",
+      "ticket_create_failed": "impossibile creare il ticket",
+      "unknown": "sconosciuto"
+    }
+  },
+  "kevBadge": {
+    "label": "KEV",
+    "title": "Vulnerabilità con sfruttamento noto (catalogo CISA KEV)"
+  },
+  "severityBadge": {
+    "critical": "Critica",
+    "high": "Alta",
+    "medium": "Media",
+    "low": "Bassa",
+    "unknown": "Sconosciuta",
+    "unscored": "Senza punteggio",
+    "unscoredTitle": "Per questa CVE non è ancora stato pubblicato un punteggio di gravità NVD."
+  },
+  "softwareGroupDrawer": {
+    "titleFallback": "Gruppo software",
+    "errors": {
+      "load": "Impossibile caricare il gruppo software",
+      "reopen": "Impossibile riaprire il rilevamento",
+      "scheduleRemediation": "Impossibile pianificare la correzione",
+      "acceptRisk": "Impossibile accettare il rischio",
+      "mitigate": "Impossibile mitigare",
+      "createTicket": "Impossibile creare il ticket"
+    },
+    "summary": {
+      "maxRisk": "rischio massimo {{risk}}"
+    },
+    "tickets": {
+      "number": "Ticket {{number}}",
+      "view": "Visualizza ticket"
+    },
+    "sections": {
+      "cves": "CVE ({{count}})",
+      "devicesHeading": "Dispositivi ({{count}})",
+      "versions": "Versioni installate"
+    },
+    "cveMeta": {
+      "cvss": "CVSS {{score}}",
+      "epss": "EPSS {{score}}",
+      "devicesOpen_one": "{{open}} di {{count}} dispositivo aperto",
+      "devicesOpen_other": "{{open}} di {{count}} dispositivi aperti"
+    },
+    "selection": {
+      "selectAll": "Seleziona tutto",
+      "selectAllAria": "Seleziona tutti i dispositivi",
+      "deselectAllAria": "Deseleziona tutti i dispositivi",
+      "selectDeviceAria": "Seleziona {{deviceName}}",
+      "selectedDevices_one": "{{count}} dispositivo selezionato · {{findings}} rilevamenti aperti",
+      "selectedDevices_other": "{{count}} dispositivi selezionati · {{findings}} rilevamenti aperti"
+    },
+    "empty": {
+      "noFindings": "Non restano rilevamenti sui dispositivi in questo gruppo — non ci sono azioni da eseguire."
+    },
+    "findings": {
+      "patch": "Patch",
+      "ticket": "Ticket"
+    },
+    "actions": {
+      "reopen": "Riapri",
+      "remediate": "Correggi",
+      "acceptRisk": "Accetta rischio",
+      "mitigate": "Mitiga",
+      "createTicket": "Crea ticket"
+    },
+    "ticket": {
+      "defaultTitle": "Correggi {{name}}"
+    },
+    "headline": {
+      "needUpdating_one": "{{count}} dispositivo necessita di aggiornamento",
+      "needUpdating_other": "{{count}} dispositivi necessitano di aggiornamento",
+      "nothingOpen": "Nessun dispositivo ha rilevamenti aperti",
+      "scope_one": "{{count}} CVE su {{devices}} dispositivi",
+      "scope_other": "{{count}} CVE su {{devices}} dispositivi",
+      "scopeSingleDevice_one": "{{count}} CVE su 1 dispositivo",
+      "scopeSingleDevice_other": "{{count}} CVE su 1 dispositivo"
+    },
+    "versions": {
+      "deviceCount_one": "{{count}} dispositivo",
+      "deviceCount_other": "{{count}} dispositivi"
+    },
+    "device": {
+      "openOf_one": "{{open}} aperto su {{count}} CVE",
+      "openOf_other": "{{open}} aperti su {{count}} CVE",
+      "accepted": "{{count}} accettati",
+      "mitigated": "{{count}} mitigati",
+      "patched": "{{count}} corretti",
+      "patchReady": "{{count}} pronti per la patch",
+      "show": "Rilevamenti",
+      "hide": "Nascondi",
+      "expandAria": "Mostra i rilevamenti su {{deviceName}}",
+      "collapseAria": "Nascondi i rilevamenti su {{deviceName}}",
+      "loading": "Caricamento rilevamenti…",
+      "loadError": "Impossibile caricare i rilevamenti del dispositivo"
+    }
+  },
+  "softwareGroupTable": {
+    "errors": {
+      "load": "Impossibile caricare i gruppi software"
+    },
+    "table": {
+      "software": "Software",
+      "severity": "Gravità",
+      "risk": "Rischio",
+      "devices": "Dispositivi interessati",
+      "patch": "Patch"
+    },
+    "help": {
+      "riskAria": "Informazioni sul punteggio di rischio",
+      "patchAria": "Informazioni sulla colonna Patch"
+    },
+    "actions": {
+      "openDetailsAria": "Apri i dettagli delle vulnerabilità di {{name}}"
+    },
+    "patch": {
+      "ready": "Pronto · {{ready}}/{{total}} dispositivi",
+      "ready_one": "Pronto · {{ready}}/{{total}} dispositivo",
+      "ready_other": "Pronto · {{ready}}/{{total}} dispositivi"
+    },
+    "target": {
+      "version": "Aggiorna a {{version}}",
+      "latest": "Aggiorna all'ultima versione"
+    },
+    "hasMore": "Sono mostrati i primi 500 gruppi per rischio — restringi i filtri per vedere gli altri.",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivi",
+    "cves_one": "{{count}} CVE",
+    "cves_other": "{{count}} CVE"
+  },
+  "vulnBulkActionModal": {
+    "headings": {
+      "remediate": "Correggi rilevamenti",
+      "accept": "Accetta rischio",
+      "mitigate": "Contrassegna come mitigati"
+    },
+    "headingWithCount": "{{heading}} — {{count}} rilevamenti",
+    "headingWithCount_one": "{{heading}} — {{count}} rilevamento",
+    "headingWithCount_other": "{{heading}} — {{count}} rilevamenti",
+    "counts": {
+      "devices": "{{count}} dispositivi",
+      "devices_one": "{{count}} dispositivo",
+      "devices_other": "{{count}} dispositivi",
+      "findings": "{{count}} rilevamenti",
+      "findings_one": "{{count}} rilevamento",
+      "findings_other": "{{count}} rilevamenti"
+    },
+    "selection": {
+      "more": "e altri {{count}}"
+    },
+    "consequence": {
+      "remediate": "Installa la patch approvata per ogni CVE su {{deviceText}} ({{findingText}}). I rilevamenti senza una patch approvata e applicabile vengono ignorati.",
+      "accept": "Nasconde {{findingText}} su {{deviceText}} dalla coda aperta fino alla data impostata. Non si riaprono automaticamente — le accettazioni in scadenza compaiono nella scheda “Accettati, in scadenza a breve”.",
+      "mitigate": "Contrassegna {{findingText}} su {{deviceText}} come mitigati, registrando la tua nota come controllo compensativo. Breeze non modifica i dispositivi."
+    },
+    "fields": {
+      "reason": "Motivo",
+      "mitigationNote": "Nota di mitigazione",
+      "acceptedUntil": "Accettato fino al"
+    },
+    "actions": {
+      "working": "Elaborazione…",
+      "remediate": "Correggi",
+      "accept": "Accetta rischio",
+      "mitigate": "Contrassegna come mitigati"
+    }
+  },
+  "vulnEmptyState": {
+    "filtered": {
+      "message": "Nessuna vulnerabilità corrisponde ai filtri correnti.",
+      "clearFilters": "Cancella filtri"
+    },
+    "clean": {
+      "title": "Nessuna vulnerabilità aperta nella flotta",
+      "description": "Ogni rilevamento individuato è stato corretto, mitigato o accettato. I nuovi rilevamenti compariranno qui durante l'esecuzione delle scansioni.",
+      "lastDetected": "Ultimo rilevamento individuato il {{date}}"
+    },
+    "unscanned": {
+      "title": "Ancora nessun rilevamento di vulnerabilità",
+      "description": "Breeze confronta il software e l'inventario del sistema operativo di ogni dispositivo con le CVE note e mette in coda qui ciò che richiede patch, mitigazione o accettazione del rischio.",
+      "setupHint": "La scansione è disattivata per impostazione predefinita — abilitala nella scheda Vulnerabilità di un criterio di configurazione.",
+      "setupAction": "Configura la scansione delle vulnerabilità"
+    },
+    "unknown": {
+      "message": "Nessuna vulnerabilità da mostrare."
+    }
+  },
+  "vulnFilterBar": {
+    "searchPlaceholder": {
+      "software": "Cerca software o CVE…",
+      "cves": "Cerca ID CVE…"
+    },
+    "labels": {
+      "severity": "Gravità"
+    },
+    "statusOptions": {
+      "open": "Aperto",
+      "accepted": "Accettato",
+      "mitigated": "Mitigato",
+      "patched": "Patch applicata",
+      "all": "Tutti gli stati"
+    },
+    "filters": {
+      "kevOnly": "Solo KEV",
+      "patchAvailable": "Patch disponibile"
+    },
+    "expiring": {
+      "clearAria": "Cancella il filtro in scadenza entro {{count}} giorni",
+      "clearAria_one": "Cancella il filtro in scadenza entro {{count}} giorno",
+      "clearAria_other": "Cancella il filtro in scadenza entro {{count}} giorni",
+      "label": "In scadenza entro {{count}} giorni",
+      "label_one": "In scadenza entro {{count}} giorno",
+      "label_other": "In scadenza entro {{count}} giorni"
+    }
+  },
+  "vulnerabilityFleetPage": {
+    "stats": {
+      "critical": {
+        "label": "Critiche aperte",
+        "detail": "{{count}} rilevamenti aperti con gravità critica",
+        "detail_one": "{{count}} rilevamento aperto con gravità critica",
+        "detail_other": "{{count}} rilevamenti aperti con gravità critica"
+      },
+      "label": "Totali delle vulnerabilità",
+      "loadFailed": "Impossibile caricare i totali delle vulnerabilità.",
+      "kev": {
+        "label": "Esposizione KEV",
+        "detail": "{{count}} CVE con sfruttamento noto · {{deviceText}}",
+        "detail_one": "{{count}} CVE con sfruttamento noto · {{deviceText}}",
+        "detail_other": "{{count}} CVE con sfruttamento noto · {{deviceText}}",
+        "devices": "{{count}} dispositivi",
+        "devices_one": "{{count}} dispositivo",
+        "devices_other": "{{count}} dispositivi"
+      },
+      "patchReady": {
+        "label": "Patch pronta",
+        "detail": "{{count}} rilevamenti aperti con una patch approvata pronta da installare",
+        "detail_one": "{{count}} rilevamento aperto con una patch approvata pronta da installare",
+        "detail_other": "{{count}} rilevamenti aperti con una patch approvata pronta da installare"
+      },
+      "acceptedExpiring": {
+        "label": "Accettati, in scadenza a breve",
+        "detail": "{{count}} rilevamenti accettati in scadenza entro {{days}} giorni",
+        "detail_one": "{{count}} rilevamento accettato in scadenza entro {{days}} giorni",
+        "detail_other": "{{count}} rilevamenti accettati in scadenza entro {{days}} giorni"
+      }
+    },
+    "tabs": {
+      "ariaLabel": "Viste vulnerabilità",
+      "software": "Per software",
+      "cves": "Per CVE"
+    }
+  },
+  "vulnerabilityTable": {
+    "errors": {
+      "load": "Impossibile caricare le vulnerabilità"
+    },
+    "table": {
+      "cve": "CVE",
+      "severity": "Gravità",
+      "cvss": "CVSS",
+      "risk": "Rischio",
+      "epss": "EPSS",
+      "patch": "Patch",
+      "affectedDevices": "Dispositivi interessati",
+      "kev": "KEV",
+      "knownExploited": "Sfruttamento noto"
+    },
+    "help": {
+      "cvssAria": "Informazioni sul punteggio CVSS",
+      "riskAria": "Informazioni sul punteggio di rischio",
+      "epssAria": "Informazioni sul punteggio EPSS",
+      "kevAria": "Informazioni sul flag KEV",
+      "patchAria": "Informazioni sulla colonna Patch"
+    },
+    "actions": {
+      "openDetailsAria": "Apri i dettagli di {{cveId}}"
+    },
+    "patch": {
+      "ready": "Pronta",
+      "update": "Aggiorna all'ultima versione"
+    },
+    "hasMore": "Sono mostrate le prime 500 CVE per rischio — restringi i filtri per vedere le altre."
+  }
+}

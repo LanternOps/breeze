@@ -1,0 +1,6 @@
+{
+  "id": "33333333-cccc-4ccc-8ccc-333333333333",
+  "type": "collect_inventory",
+  "payload": { "scope": "full" },
+  "redeliveryOf": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+}

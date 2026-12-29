@@ -1,0 +1,1659 @@
+# Breeze RMM - Production Deployment
+# Pull pre-built images from GHCR. No build step required.
+#
+# BREEZE_VERSION must be set in .env for runtime metadata, and image refs must
+# be digest-pinned for reproducible deploys. Mutable tags like `:latest` are
+# intentionally rejected to prevent surprise rollouts.
+#
+# Quick start (see README for full instructions):
+#   git clone https://github.com/LanternOps/breeze.git && cd breeze
+#   cp .env.example .env  # Edit with your secrets, domain, and BREEZE_VERSION
+#   # On first boot only, set BREEZE_BOOTSTRAP_ADMIN_EMAIL/PASSWORD in .env.
+#   docker compose up -d
+#
+# Optional monitoring stack:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+
+x-healthcheck-defaults: &healthcheck
+  interval: 30s
+  timeout: 10s
+  retries: 3
+
+x-api-env: &api-env
+  NODE_ENV: production
+  API_PORT: 3001
+  DATABASE_URL: postgresql://${POSTGRES_USER:-breeze}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-breeze}
+  # The request pool derives its breeze_app URL from DATABASE_URL and the same
+  # effective password ensureAppRole uses to CREATE/ALTER that unprivileged role.
+  # DATABASE_URL_APP takes precedence and is required for multi-host/HA URLs,
+  # which cannot be derived. All three must be mapped here — compose only
+  # interpolates vars listed in this block, so omitting one makes a value set
+  # in .env silently inert.
+  DATABASE_URL_APP: ${DATABASE_URL_APP:-}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  BREEZE_APP_DB_PASSWORD: ${BREEZE_APP_DB_PASSWORD:-}
+  # Pool-health watchdog (#3214). Threaded because deploy/environment.mdx
+  # documents these as working knobs, and an unmapped var set in .env is
+  # silently inert — the IS_HOSTED / #570 failure mode. All optional: an
+  # empty value reads as unset and the code applies its own defaults.
+  DB_POOL_HEALTH_DISABLED: ${DB_POOL_HEALTH_DISABLED:-}
+  DB_POOL_HEALTH_INTERVAL_MS: ${DB_POOL_HEALTH_INTERVAL_MS:-}
+  DB_POOL_HEALTH_WINDOW_MS: ${DB_POOL_HEALTH_WINDOW_MS:-}
+  DB_POOL_HEALTH_MIN_TIMEOUTS: ${DB_POOL_HEALTH_MIN_TIMEOUTS:-}
+  DB_POOL_HEALTH_PROBE_TIMEOUT_MS: ${DB_POOL_HEALTH_PROBE_TIMEOUT_MS:-}
+  DB_POOL_HEALTH_CAPTURE_THROTTLE_MS: ${DB_POOL_HEALTH_CAPTURE_THROTTLE_MS:-}
+  # #6048 — RLS GUC prologue deadline + wedged-backend detector/reclaimer.
+  DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS: ${DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS:-}
+  # #8229 — bound on waiting for a pooled connection, separate from the prologue.
+  DB_POOL_ACQUIRE_TIMEOUT_MS: ${DB_POOL_ACQUIRE_TIMEOUT_MS:-}
+  # Per-statement limit for user-facing API requests (0 = off).
+  DB_REQUEST_STATEMENT_TIMEOUT_MS: ${DB_REQUEST_STATEMENT_TIMEOUT_MS:-}
+  # Start-up policy pass switch (unset = on).
+  DB_POLICY_STATEMENT_CONTEXT_DISABLED: ${DB_POLICY_STATEMENT_CONTEXT_DISABLED:-}
+  # #8143 — one grace period for a DB budget timer that fired >= 1 s late.
+  DB_TIMER_LAG_GRACE_MS: ${DB_TIMER_LAG_GRACE_MS:-}
+  # #11732 — database storage limit in GB (or "host") for the storage alerts.
+  DB_STORAGE_LIMIT_GB: ${DB_STORAGE_LIMIT_GB:-}
+  # #8839 — agent request bodies are received before the org DB context opens.
+  AGENT_BODY_RECEIVE_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TIMEOUT_MS:-}
+  AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS:-}
+  # Alert worker / agent ingest tuning (optional; empty reads as unset and the code applies its own defaults).
+  ALERT_WORKER_CONCURRENCY: ${ALERT_WORKER_CONCURRENCY:-}
+  ALERT_WORKER_STAGGER_WINDOW_MS: ${ALERT_WORKER_STAGGER_WINDOW_MS:-}
+  AGENT_CONNECTIONS_MAX_PER_DEVICE: ${AGENT_CONNECTIONS_MAX_PER_DEVICE:-}
+  DB_WEDGED_BACKEND_SCAN_DISABLED: ${DB_WEDGED_BACKEND_SCAN_DISABLED:-}
+  DB_WEDGED_BACKEND_SCAN_INTERVAL_MS: ${DB_WEDGED_BACKEND_SCAN_INTERVAL_MS:-}
+  DB_WEDGED_BACKEND_MIN_AGE_MS: ${DB_WEDGED_BACKEND_MIN_AGE_MS:-}
+  DB_WEDGED_BACKEND_SCANNER_RECLAIM_DISABLED: ${DB_WEDGED_BACKEND_SCANNER_RECLAIM_DISABLED:-}
+  DB_WEDGED_BACKEND_RECLAIM_DISABLED: ${DB_WEDGED_BACKEND_RECLAIM_DISABLED:-}
+  DB_WEDGED_BACKEND_RECLAIM_MIN_INTERVAL_MS: ${DB_WEDGED_BACKEND_RECLAIM_MIN_INTERVAL_MS:-}
+  DB_WEDGED_BACKEND_RECLAIM_MAX_PER_PASS: ${DB_WEDGED_BACKEND_RECLAIM_MAX_PER_PASS:-}
+  DB_WEDGED_BACKEND_RECLAIM_TIMEOUT_MS: ${DB_WEDGED_BACKEND_RECLAIM_TIMEOUT_MS:-}
+  DB_WEDGED_BACKEND_CONFIRM_DELAY_MS: ${DB_WEDGED_BACKEND_CONFIRM_DELAY_MS:-}
+  # Event-loop lag monitor (#3024). Same reasoning as the pool-health block
+  # above: deploy/environment.mdx documents these as working knobs, and an
+  # unmapped var set in .env is silently inert. The monitor runs on its
+  # defaults either way, so this only ever blocked tuning — but an operator
+  # raising the warn threshold to cut noise, or setting DISABLED to turn it
+  # off, saw no change and no error. All optional: an empty value reads as
+  # unset and the code applies its own defaults.
+  EVENT_LOOP_MONITOR_INTERVAL_MS: ${EVENT_LOOP_MONITOR_INTERVAL_MS:-}
+  EVENT_LOOP_STARVATION_WARN_MS: ${EVENT_LOOP_STARVATION_WARN_MS:-}
+  EVENT_LOOP_MONITOR_DISABLED: ${EVENT_LOOP_MONITOR_DISABLED:-}
+  # Agent admission control (W08, #8147). observe (default) never refuses;
+  # enforce sheds low-priority agent work under event-loop / DB pressure; off
+  # is the kill switch. Empty reads as unset, so the code defaults apply.
+  BREEZE_ADMISSION_MODE: ${BREEZE_ADMISSION_MODE:-}
+  BREEZE_ADMISSION_LAG_MS: ${BREEZE_ADMISSION_LAG_MS:-}
+  BREEZE_ADMISSION_DB_WAIT_MS: ${BREEZE_ADMISSION_DB_WAIT_MS:-}
+  BREEZE_ADMISSION_EMERGENCY_MS: ${BREEZE_ADMISSION_EMERGENCY_MS:-}
+  BREEZE_ADMISSION_RISE_TICKS: ${BREEZE_ADMISSION_RISE_TICKS:-}
+  BREEZE_ADMISSION_LEVEL1_HOLD_MS: ${BREEZE_ADMISSION_LEVEL1_HOLD_MS:-}
+  BREEZE_ADMISSION_BULK_MAX_IN_FLIGHT: ${BREEZE_ADMISSION_BULK_MAX_IN_FLIGHT:-}
+  BREEZE_ADMISSION_WS_RATE_PER_SEC: ${BREEZE_ADMISSION_WS_RATE_PER_SEC:-}
+  BREEZE_ADMISSION_WS_BURST: ${BREEZE_ADMISSION_WS_BURST:-}
+  BREEZE_ADMISSION_WS_MAX_SETUPS: ${BREEZE_ADMISSION_WS_MAX_SETUPS:-}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
+  REDIS_PASSWORD_FILE: /run/secrets/redis_password
+  REMOTE_ACCESS_ADMISSION_MODE: ${REMOTE_ACCESS_ADMISSION_MODE:?Set REMOTE_ACCESS_ADMISSION_MODE to open or closed}
+  REMOTE_WS_AUTH_MODE: ${REMOTE_WS_AUTH_MODE:?Set REMOTE_WS_AUTH_MODE to post_upgrade or pre_upgrade}
+  REMOTE_WS_REDIS_TOPOLOGY: ${REMOTE_WS_REDIS_TOPOLOGY:?Set REMOTE_WS_REDIS_TOPOLOGY to standalone-single-primary}
+  REMOTE_WS_LEGACY_TICKET_WRITER_DRAINED_AT: ${REMOTE_WS_LEGACY_TICKET_WRITER_DRAINED_AT:-}
+  REMOTE_WS_LEGACY_VIEWER_ISSUER_DRAINED_AT: ${REMOTE_WS_LEGACY_VIEWER_ISSUER_DRAINED_AT:-}
+  REMOTE_DESKTOP_FENCE_REQUIRED: ${REMOTE_DESKTOP_FENCE_REQUIRED:-true}
+  APPROVER_ASSURANCE_DEFAULT_ENFORCE_FROM: ${APPROVER_ASSURANCE_DEFAULT_ENFORCE_FROM:-}
+  PRE_ASSIGNMENT_ENROLLMENT_ENABLED: ${PRE_ASSIGNMENT_ENROLLMENT_ENABLED:-false}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  PARTNER_API_CURSOR_SIGNING_KEY: ${PARTNER_API_CURSOR_SIGNING_KEY:?Set PARTNER_API_CURSOR_SIGNING_KEY in .env}
+  AGENT_ENROLLMENT_SECRET: ${AGENT_ENROLLMENT_SECRET:?Set AGENT_ENROLLMENT_SECRET in .env}
+  # Backup control-plane URL pushed to agents via heartbeat (#2288);
+  # see docs/deploy/agent-server-url-migration.md
+  AGENT_BACKUP_SERVER_URL: ${AGENT_BACKUP_SERVER_URL:-}
+  BREEZE_BOOTSTRAP_ADMIN_EMAIL: ${BREEZE_BOOTSTRAP_ADMIN_EMAIL:-}
+  BREEZE_BOOTSTRAP_ADMIN_PASSWORD: ${BREEZE_BOOTSTRAP_ADMIN_PASSWORD:-}
+  BREEZE_BOOTSTRAP_ADMIN_NAME: ${BREEZE_BOOTSTRAP_ADMIN_NAME:-}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://${BREEZE_DOMAIN}}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://${BREEZE_DOMAIN}}
+  DASHBOARD_URL: ${DASHBOARD_URL:-https://${BREEZE_DOMAIN}}
+  PUBLIC_API_URL: ${PUBLIC_API_URL:-https://${BREEZE_DOMAIN}}
+  # Network Proxy host mode (optional; unset = path mode). See
+  # docs/superpowers/specs/monitoring/2026-10-06-network-proxy-tunnel-origin-design.md
+  # (§2). Never infer from BREEZE_DOMAIN: the tunnel domain must be a
+  # different registrable domain.
+  TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
+  TUNNEL_FRAME_ANCESTOR: ${TUNNEL_FRAME_ANCESTOR:-}
+  # Network Proxy rewrite size bound (both modes); empty = defaults.
+  TUNNEL_REWRITE_MAX_BYTES: ${TUNNEL_REWRITE_MAX_BYTES:-}
+  TUNNEL_REWRITE_OVERSIZE: ${TUNNEL_REWRITE_OVERSIZE:-}
+  # Public origin for customer-portal links (e.g. quote accept emails). The
+  # portal is served under /portal on the main domain; falls back to PUBLIC_APP_URL.
+  PUBLIC_PORTAL_URL: ${PUBLIC_PORTAL_URL:-https://${BREEZE_DOMAIN}/portal}
+  API_URL: ${API_URL:-}
+  FORCE_HTTPS: ${FORCE_HTTPS:-true}
+  # The bundled Caddy is the only trusted peer, and we pin its address
+  # ourselves (see the caddy service). Anything else reaching the API
+  # directly is untrusted and falls back to its raw socket peer. Operators
+  # who front the API with their own proxy must point TRUSTED_PROXY_CIDRS at
+  # it — a CIDR that matches nothing simply means no headers are trusted.
+  TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
+  TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-${BREEZE_CADDY_IP:-172.31.0.10}/32}
+  # In-cluster callers (portal/web SSR -> http://api:3001) make a plain-HTTP
+  # hop that FORCE_HTTPS would otherwise reject (#9700). Only a request whose
+  # TCP peer is inside this range, is NOT the trusted proxy above, and names an
+  # INTERNAL_API_HOSTS host is exempt. Tracks BREEZE_DOCKER_SUBNET; the API
+  # publishes no host port, so nothing outside the network can source it.
+  # Set it to an empty value (not just unset) to turn the exemption off.
+  INTERNAL_SERVICE_CIDRS: ${INTERNAL_SERVICE_CIDRS-${BREEZE_DOCKER_SUBNET:-172.31.0.0/24}}
+  INTERNAL_API_HOSTS: ${INTERNAL_API_HOSTS:-api:3001}
+  # The customer portal relays the visitor's address on the API calls it makes
+  # while rendering pages, so they are rate-limited per visitor instead of in
+  # one shared bucket. The API accepts that relay only from the portal: the
+  # addresses or names listed here (the `portal` service name resolves to the
+  # portal container's current address). Unset in .env: `portal` (this
+  # default). Set it to an empty value in .env to turn the relay off.
+  PORTAL_SSR_RELAY_HOSTS: ${PORTAL_SSR_RELAY_HOSTS-portal}
+  # Only trust CF-Connecting-IP when this deployment is genuinely fronted by
+  # Cloudflare — a non-CF reverse proxy does not strip the header, so a
+  # client could otherwise spoof it. Off by default; set true in .env only
+  # if you front Breeze with Cloudflare.
+  TRUST_CF_CONNECTING_IP: ${TRUST_CF_CONNECTING_IP:-}
+  # off is the safe mixed-version and self-hosted default: the edge
+  # certificate assertion is never consulted, so leaving this unset is a
+  # no-op. Never inferred from NODE_ENV/IS_HOSTED/CF_MTLS_* — the operator
+  # must opt in explicitly. See docs/operations/cloudflare-mtls-setup.md.
+  AGENT_MTLS_BINDING_MODE: ${AGENT_MTLS_BINDING_MODE:-off}
+  # Wave 6 security remediation rollout controls. Default-bearing form so
+  # a missing value cannot make the stack refuse to start — both are
+  # compatibility controls whose defaults are the safe state. See
+  # docs/operations/agent-network-and-manifest-rollout.md before setting
+  # either to anything other than its default in production.
+  #
+  # AGENT_REQUIRE_MANIFEST_SIGNING_KEY_ID: NOT a no-op and NOT fleet-wide.
+  # A capable agent (this build or newer) applies a pushed `true`/`false`
+  # on its next update check (re-read at updater-construction time; its
+  # helper-manager needs a restart to pick up the change, same limitation
+  # as backup_server_url). An agent build older than this one ignores the
+  # pushed value entirely and keeps accepting ID-less manifests.
+  # The key is always sent, as true or false, so reverting this variable
+  # rolls capable agents back on their next heartbeat.
+  AGENT_REQUIRE_MANIFEST_SIGNING_KEY_ID: ${AGENT_REQUIRE_MANIFEST_SIGNING_KEY_ID:-false}
+  MANAGED_SOFTWARE_POLICY_MODE: ${MANAGED_SOFTWARE_POLICY_MODE:-compat}
+  # #8616 heartbeat retain-state kill switch (default on). 'false' answers
+  # every agent with the legacy heartbeat payload, as an older API would.
+  HEARTBEAT_RETAIN_STATE_ENABLED: ${HEARTBEAT_RETAIN_STATE_ENABLED:-true}
+  AGENT_ECH_ENABLED: ${AGENT_ECH_ENABLED:-true}
+  TPM_ATTESTATION_ENABLED: ${TPM_ATTESTATION_ENABLED:-false}
+  NETWORK_ISOLATION_ENABLED: ${NETWORK_ISOLATION_ENABLED:-false}
+  LEARNED_NETWORKS_INGEST_ENABLED: ${LEARNED_NETWORKS_INGEST_ENABLED:-}
+  NETWORK_ISOLATION_ENABLED_PARTNER_IDS: ${NETWORK_ISOLATION_ENABLED_PARTNER_IDS:-}
+  NETWORK_ISOLATION_TOKEN_SIGNING_KEY: ${NETWORK_ISOLATION_TOKEN_SIGNING_KEY:-}
+  # #10190 prompt host kill switch. `-default` (no colon) on purpose: unset
+  # passes "default" (the code default), while an explicit empty value passes
+  # '' (the kill switch: nothing enabled). `:-` would turn unset into ''.
+  PROMPT_HOST_ENABLED_KINDS: ${PROMPT_HOST_ENABLED_KINDS-default}
+  APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in .env}
+  # Optional, but required once M365_GRAPH_ACTIONS_TOOLS_ENABLED=true below —
+  # boot refuses to start without it (see that var's comment). Must be set
+  # here AND in .env; compose only interpolates vars listed in this block.
+  APP_ENCRYPTION_KEY_ID: ${APP_ENCRYPTION_KEY_ID:-}
+  # Optional JSON map of key id -> previous APP_ENCRYPTION_KEY values kept for
+  # reading after a key change. Without it only the current key is accepted, so
+  # changing APP_ENCRYPTION_KEY also ends outstanding reset links and invites.
+  APP_ENCRYPTION_KEYRING: ${APP_ENCRYPTION_KEYRING:-}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
+  ENROLLMENT_KEY_PEPPER: ${ENROLLMENT_KEY_PEPPER:?Set ENROLLMENT_KEY_PEPPER in .env}
+  MFA_RECOVERY_CODE_PEPPER: ${MFA_RECOVERY_CODE_PEPPER:?Set MFA_RECOVERY_CODE_PEPPER in .env}
+  PATCH_REPORT_STORAGE_PATH: /data/patch-reports
+  # Days a generated patch compliance report file is kept (minimum 1).
+  PATCH_REPORT_RETENTION_DAYS: ${PATCH_REPORT_RETENTION_DAYS:-30}
+  # Minimum age (ms) of a report file no report owns before the daily job
+  # removes it. Empty = default (1 hour, never below 10 minutes).
+  PATCH_REPORT_ORPHAN_MIN_AGE_MS: ${PATCH_REPORT_ORPHAN_MIN_AGE_MS:-}
+  # Scratch directory for bare-metal-recovery bundle/ISO builds (a 45-65MB
+  # helper binary plus a tarball or ISO, written under mkdtemp). Both the api
+  # and worker containers below mount /tmp as a 64MB tmpfs, so building
+  # straight under os.tmpdir() fails with ENOSPC (D7) — default it under the
+  # already-mounted api_data volume instead. Mapped here explicitly (not just
+  # set in .env) per the compose-interpolation rule above.
+  RECOVERY_MEDIA_WORK_DIR: ${RECOVERY_MEDIA_WORK_DIR:-/data/recovery-work}
+  # Server-side directory for local backup destinations: <root>/<org id>/<config id>,
+  # provisioned by the operator in both api and worker. Unset = server-side local
+  # access off. See docs: backup/storage, "Local destinations on the API server".
+  BACKUP_LOCAL_ROOT: ${BACKUP_LOCAL_ROOT:-}
+  # Backup GC per-object grace (ms). Lab/test knob only; leave unset in production (48h).
+  BACKUP_GC_GRACE_MS: ${BACKUP_GC_GRACE_MS:-}
+  # Backup storage reclamation (D18, #5429). All optional; unset = default. Production floors apply.
+  BACKUP_BASE_LEASE_MS: ${BACKUP_BASE_LEASE_MS:-}
+  BACKUP_PUBLISH_MARGIN_MS: ${BACKUP_PUBLISH_MARGIN_MS:-}
+  BACKUP_RESTORE_PIN_LINGER_MS: ${BACKUP_RESTORE_PIN_LINGER_MS:-}
+  BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: ${BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS:-}
+  BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: ${BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS:-}
+  # Brokered storage sessions (API role, blank uses the default).
+  BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND: ${BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND:-}
+  # Backup sweep tuning (worker role; optional, blank = default).
+  BACKUP_GC_LIVE_SET_MAX_BYTES: ${BACKUP_GC_LIVE_SET_MAX_BYTES:-}
+  BACKUP_GC_LIVE_SET_MODE: ${BACKUP_GC_LIVE_SET_MODE:-}
+  # Blank uses the v4 format ceiling (16 GiB). Set a lower byte limit to restrict work.
+  BACKUP_MANIFEST_MAX_DECODED_BYTES: ${BACKUP_MANIFEST_MAX_DECODED_BYTES:-}
+  BACKUP_MANIFEST_TIME_BUDGET_MS: ${BACKUP_MANIFEST_TIME_BUDGET_MS:-}
+  BACKUP_ATTESTATION_TIME_BUDGET_MS: ${BACKUP_ATTESTATION_TIME_BUDGET_MS:-}
+  BACKUP_RECONCILE_TIME_BUDGET_MS: ${BACKUP_RECONCILE_TIME_BUDGET_MS:-}
+  BACKUP_GC_MAX_DELETES_PER_RUN: ${BACKUP_GC_MAX_DELETES_PER_RUN:-}
+  BACKUP_GC_DRAIN_RETIRED: ${BACKUP_GC_DRAIN_RETIRED:-}
+  BACKUP_SNAPSHOT_CLEANUP_CRON: ${BACKUP_SNAPSHOT_CLEANUP_CRON:-}
+  BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS: ${BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS:-}
+  # Snapshot file index format for new hydrations: off (default) | canary | on (api + worker).
+  BACKUP_INDEX_DELTA_PUBLISH: ${BACKUP_INDEX_DELTA_PUBLISH:-off}
+  BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: ${BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS:-}
+  # Breeze Assist per-person credentials and requests: off (default) | canary | on.
+  ASSIST_IDENTITY_ROLLOUT: ${ASSIST_IDENTITY_ROLLOUT:-off}
+  ASSIST_IDENTITY_PARTNER_IDS: ${ASSIST_IDENTITY_PARTNER_IDS:-}
+  ASSIST_REQUESTS_ROLLOUT: ${ASSIST_REQUESTS_ROLLOUT:-off}
+  ASSIST_REQUESTS_PARTNER_IDS: ${ASSIST_REQUESTS_PARTNER_IDS:-}
+  # Hyper-V checkpoint backup method: off (default) | canary | on (api + worker).
+  BACKUP_HYPERV_CHECKPOINT: ${BACKUP_HYPERV_CHECKPOINT:-off}
+  BACKUP_HYPERV_CHECKPOINT_ORG_IDS: ${BACKUP_HYPERV_CHECKPOINT_ORG_IDS:-}
+  # Progressive backup seeding: off (default) | canary | on (api + worker).
+  BACKUP_PROGRESSIVE_SEEDING: ${BACKUP_PROGRESSIVE_SEEDING:-off}
+  BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: ${BACKUP_PROGRESSIVE_SEEDING_ORG_IDS:-}
+  # Command reconcile: off (default) | canary | on (api + worker). When not off, commands need Redis to be reachable.
+  COMMAND_RECONCILE: ${COMMAND_RECONCILE:-off}
+  COMMAND_RECONCILE_ORG_IDS: ${COMMAND_RECONCILE_ORG_IDS:-}
+  BACKUP_MANIFEST_SEGMENTS: ${BACKUP_MANIFEST_SEGMENTS:-off}
+  BACKUP_MANIFEST_SEGMENTS_ORG_IDS: ${BACKUP_MANIFEST_SEGMENTS_ORG_IDS:-}
+  BACKUP_FILE_INDEX_SPOOL_MAX_BYTES: ${BACKUP_FILE_INDEX_SPOOL_MAX_BYTES:-2147483648}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  LOG_JSON: ${LOG_JSON:-true}
+  # Agent diagnostic log retention (worker role; all optional, see .env.example).
+  AGENT_LOG_RETENTION_DAYS: ${AGENT_LOG_RETENTION_DAYS:-}
+  AI_INVOCATIONS_RETENTION_DAYS: ${AI_INVOCATIONS_RETENTION_DAYS:-}
+  AI_INVOCATIONS_RETENTION_BATCH_SIZE: ${AI_INVOCATIONS_RETENTION_BATCH_SIZE:-}
+  AI_INVOCATIONS_RETENTION_MAX_BATCHES: ${AI_INVOCATIONS_RETENTION_MAX_BATCHES:-}
+  AI_TOOL_OUTPUT_RETENTION_CRON: ${AI_TOOL_OUTPUT_RETENTION_CRON:-}
+  AI_TOOL_OUTPUT_RETENTION_BATCH_SIZE: ${AI_TOOL_OUTPUT_RETENTION_BATCH_SIZE:-}
+  AI_TOOL_OUTPUT_RETENTION_MAX_BATCHES: ${AI_TOOL_OUTPUT_RETENTION_MAX_BATCHES:-}
+  AI_TOOL_DISCOVERY_RETENTION_ENFORCE: ${AI_TOOL_DISCOVERY_RETENTION_ENFORCE:-}
+  AI_TRANSCRIPT_RETENTION_BATCH_SIZE: ${AI_TRANSCRIPT_RETENTION_BATCH_SIZE:-}
+  AI_TRANSCRIPT_RETENTION_MAX_BATCHES: ${AI_TRANSCRIPT_RETENTION_MAX_BATCHES:-}
+  AI_TRANSCRIPT_RETENTION_ENFORCE: ${AI_TRANSCRIPT_RETENTION_ENFORCE:-}
+  AI_TRANSCRIPT_SWEEPER_CRON: ${AI_TRANSCRIPT_SWEEPER_CRON:-}
+  AI_TRANSCRIPT_SWEEPER_ENABLED: ${AI_TRANSCRIPT_SWEEPER_ENABLED:-}
+  AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: ${AI_TRANSCRIPT_SWEEPER_GRACE_HOURS:-}
+  CLAUDE_CONFIG_DIR: ${CLAUDE_CONFIG_DIR:-}
+  LLM_EGRESS_EVENTS_RETENTION_DAYS: ${LLM_EGRESS_EVENTS_RETENTION_DAYS:-}
+  LLM_EGRESS_EVENTS_RETENTION_BATCH_SIZE: ${LLM_EGRESS_EVENTS_RETENTION_BATCH_SIZE:-}
+  LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES: ${LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES:-}
+  AGENT_LOG_RETENTION_BATCH_SIZE: ${AGENT_LOG_RETENTION_BATCH_SIZE:-}
+  AGENT_LOG_RETENTION_MAX_BATCHES: ${AGENT_LOG_RETENTION_MAX_BATCHES:-}
+  AGENT_LOG_RETENTION_MAX_FOLLOW_UPS: ${AGENT_LOG_RETENTION_MAX_FOLLOW_UPS:-}
+  METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
+  # Platform-operator abuse alerts (all optional; unset = feature disabled)
+  OPS_ALERT_WEBHOOK_URL: ${OPS_ALERT_WEBHOOK_URL:-}
+  OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:-}
+  OPS_ALERT_LABEL: ${OPS_ALERT_LABEL:-}
+  ABUSE_SIGNAL_OVERRIDES: ${ABUSE_SIGNAL_OVERRIDES:-}
+  ABUSE_SCRIPT_INDICATORS: ${ABUSE_SCRIPT_INDICATORS:-}
+  ABUSE_HOSTNAME_INDICATORS: ${ABUSE_HOSTNAME_INDICATORS:-}
+  ABUSE_SIGNALS_ENABLED: ${ABUSE_SIGNALS_ENABLED:-}
+  # Durable event dispatch (wave 3.5c, #4085; optional, defaults to off).
+  EVENT_DISPATCH_MODE: ${EVENT_DISPATCH_MODE:-off}
+  EVENT_DISPATCH_QUEUE_SUBSCRIBERS: ${EVENT_DISPATCH_QUEUE_SUBSCRIBERS:-}
+  # Fail-closed Stripe Checkout session revocation. enforce (default)
+  # refuses a reset/payment/void it cannot prove killed the open payment link;
+  # observe de-escalates to log-only. Rollback is a flip to observe, never a
+  # migration revert.
+  STRIPE_SESSION_REVOCATION_MODE: ${STRIPE_SESSION_REVOCATION_MODE:-enforce}
+  # Native APNs push for the iOS app (all optional; unset = push disabled).
+  # All-or-none: setting ANY of these makes the four credentials required,
+  # so a half-configured relay fails at boot instead of silently at first
+  # send. Empty values are treated as unset.
+  APNS_AUTH_KEY: ${APNS_AUTH_KEY:-}
+  APNS_KEY_ID: ${APNS_KEY_ID:-}
+  APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+  APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
+  APNS_ENVIRONMENT: ${APNS_ENVIRONMENT:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+  SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+  SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0}
+  ENABLE_REGISTRATION: ${ENABLE_REGISTRATION:-false}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-noreply@breeze.local}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  # Hardware warranty lookups (all optional, OFF unless set). See
+  # https://docs.breezermm.com/deploy/environment/#warranty-lookups
+  DELL_CLIENT_ID: ${DELL_CLIENT_ID:-}
+  DELL_CLIENT_SECRET: ${DELL_CLIENT_SECRET:-}
+  LENOVO_API_KEY: ${LENOVO_API_KEY:-}
+  LENOVO_WARRANTY_ENABLED: ${LENOVO_WARRANTY_ENABLED:-}
+  # Breeze AI for Office (Excel add-in). Entra app-registration client ID that
+  # gates the /client-ai exchange + admin surface. Empty/unmapped = surface
+  # stays dark (env.ts defaults to ''), so this must be threaded through compose
+  # for self-host/droplet deploys to enable it. Same compose-interpolation gap
+  # class as IS_HOSTED / RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS.
+  CLIENT_AI_ENTRA_CLIENT_ID: ${CLIENT_AI_ENTRA_CLIENT_ID:-}
+  # Customer portal "Sign in with Microsoft" (the portal's own Entra app). Off
+  # unless both the client ID and secret are set; the callback base is optional
+  # (defaults to the origin of PUBLIC_URL). See .env.example.
+  PORTAL_ENTRA_CLIENT_ID: ${PORTAL_ENTRA_CLIENT_ID:-}
+  PORTAL_ENTRA_CLIENT_SECRET: ${PORTAL_ENTRA_CLIENT_SECRET:-}
+  PORTAL_ENTRA_CALLBACK_BASE_URL: ${PORTAL_ENTRA_CALLBACK_BASE_URL:-}
+  # Customer portal "Sign in with Google" (the portal's own Google OAuth client).
+  # Off unless both the client ID and secret are set; the callback base is
+  # optional (defaults to the origin of PUBLIC_URL). See .env.example.
+  PORTAL_GOOGLE_CLIENT_ID: ${PORTAL_GOOGLE_CLIENT_ID:-}
+  PORTAL_GOOGLE_CLIENT_SECRET: ${PORTAL_GOOGLE_CLIENT_SECRET:-}
+  PORTAL_GOOGLE_CALLBACK_BASE_URL: ${PORTAL_GOOGLE_CALLBACK_BASE_URL:-}
+  # Customer-portal self-registration kill switch (portal registration W6); unset = on.
+  PORTAL_SELF_REGISTRATION_ENABLED: ${PORTAL_SELF_REGISTRATION_ENABLED:-}
+  # Directory deprovisioning (portal registration W8); unset = report only.
+  PORTAL_DIRECTORY_DEPROVISION_ENFORCE: ${PORTAL_DIRECTORY_DEPROVISION_ENFORCE:-}
+  # Optional customer Graph-read onboarding. The executor is intentionally
+  # not part of this generic Compose stack: deploy it separately with a
+  # workload identity, private ingress, and controlled HTTPS egress.
+  M365_CUSTOMER_GRAPH_READ_ONBOARDING_ENABLED: ${M365_CUSTOMER_GRAPH_READ_ONBOARDING_ENABLED:-false}
+  M365_CUSTOMER_GRAPH_READ_ONBOARDING_ORG_IDS: ${M365_CUSTOMER_GRAPH_READ_ONBOARDING_ORG_IDS:-}
+  M365_CUSTOMER_GRAPH_READ_CLIENT_ID: ${M365_CUSTOMER_GRAPH_READ_CLIENT_ID:-}
+  M365_CUSTOMER_GRAPH_READ_CALLBACK_URL: ${M365_CUSTOMER_GRAPH_READ_CALLBACK_URL:-}
+  M365_CUSTOMER_GRAPH_READ_CREDENTIAL_VERSION: ${M365_CUSTOMER_GRAPH_READ_CREDENTIAL_VERSION:-}
+  M365_CUSTOMER_GRAPH_READ_VAULT_REF: ${M365_CUSTOMER_GRAPH_READ_VAULT_REF:-}
+  M365_GRAPH_READ_EXECUTOR_URL: ${M365_GRAPH_READ_EXECUTOR_URL:-}
+  M365_GRAPH_READ_EXECUTOR_AUDIENCE: ${M365_GRAPH_READ_EXECUTOR_AUDIENCE:-m365-graph-read-executor}
+  M365_GRAPH_READ_EXECUTOR_SIGNING_KID: ${M365_GRAPH_READ_EXECUTOR_SIGNING_KID:-}
+  M365_GRAPH_READ_EXECUTOR_SIGNING_PRIVATE_JWK_FILE: /run/secrets/m365_graph_read_executor_signing_private_jwk
+  # Optional customer Graph-actions (write) executor. Same isolation model
+  # as the Graph-read executor above: intentionally not part of this
+  # generic Compose stack — deploy it separately with a workload identity,
+  # private ingress, and controlled HTTPS egress. Disabled by default.
+  # ONBOARDING_ENABLED gates the org-facing consent card; TOOLS_ENABLED
+  # (below) independently gates the AI tools/headless execution — either
+  # one enabled forces full executor descriptor validation at boot, which
+  # in production also requires PUBLIC_APP_URL/PUBLIC_API_URL (or
+  # PUBLIC_URL) to derive the consent callback origin.
+  M365_CUSTOMER_GRAPH_ACTIONS_ONBOARDING_ENABLED: ${M365_CUSTOMER_GRAPH_ACTIONS_ONBOARDING_ENABLED:-false}
+  M365_CUSTOMER_GRAPH_ACTIONS_ONBOARDING_ORG_IDS: ${M365_CUSTOMER_GRAPH_ACTIONS_ONBOARDING_ORG_IDS:-}
+  # Enabling this also requires APP_ENCRYPTION_KEY_ID above — boot refuses
+  # to start without it, because the m365_reset_password reveal-secret
+  # path seals its temp credential with AAD-bound v3 ciphertext.
+  M365_GRAPH_ACTIONS_TOOLS_ENABLED: ${M365_GRAPH_ACTIONS_TOOLS_ENABLED:-false}
+  M365_GRAPH_ACTIONS_TOOLS_ORG_IDS: ${M365_GRAPH_ACTIONS_TOOLS_ORG_IDS:-}
+  M365_CUSTOMER_GRAPH_ACTIONS_CLIENT_ID: ${M365_CUSTOMER_GRAPH_ACTIONS_CLIENT_ID:-}
+  M365_CUSTOMER_GRAPH_ACTIONS_CREDENTIAL_VERSION: ${M365_CUSTOMER_GRAPH_ACTIONS_CREDENTIAL_VERSION:-}
+  M365_CUSTOMER_GRAPH_ACTIONS_VAULT_REF: ${M365_CUSTOMER_GRAPH_ACTIONS_VAULT_REF:-}
+  M365_GRAPH_ACTIONS_EXECUTOR_URL: ${M365_GRAPH_ACTIONS_EXECUTOR_URL:-}
+  M365_GRAPH_ACTIONS_EXECUTOR_AUDIENCE: ${M365_GRAPH_ACTIONS_EXECUTOR_AUDIENCE:-m365-graph-actions-executor}
+  M365_GRAPH_ACTIONS_EXECUTOR_SIGNING_KID: ${M365_GRAPH_ACTIONS_EXECUTOR_SIGNING_KID:-}
+  M365_GRAPH_ACTIONS_EXECUTOR_SIGNING_PRIVATE_JWK_FILE: /run/secrets/m365_graph_actions_executor_signing_private_jwk
+  # M365 communications-delegated. Gated per USER, not per org — a delegated
+  # mailbox connection is owned by one human. No vault vars here on purpose:
+  # the API never touches the comms vault (the client certificate and the
+  # token-cache KEK belong to the executor, which is the only identity that
+  # can decrypt the cache).
+  M365_COMMS_ONBOARDING_ENABLED: ${M365_COMMS_ONBOARDING_ENABLED:-false}
+  M365_COMMS_ONBOARDING_USER_IDS: ${M365_COMMS_ONBOARDING_USER_IDS:-}
+  M365_COMMS_TOOLS_ENABLED: ${M365_COMMS_TOOLS_ENABLED:-false}
+  M365_COMMS_TOOLS_USER_IDS: ${M365_COMMS_TOOLS_USER_IDS:-}
+  M365_COMMS_CLIENT_ID: ${M365_COMMS_CLIENT_ID:-}
+  M365_COMMS_EXECUTOR_URL: ${M365_COMMS_EXECUTOR_URL:-}
+  M365_COMMS_EXECUTOR_AUDIENCE: ${M365_COMMS_EXECUTOR_AUDIENCE:-m365-communications-executor}
+  M365_COMMS_EXECUTOR_SIGNING_KID: ${M365_COMMS_EXECUTOR_SIGNING_KID:-}
+  M365_COMMS_EXECUTOR_SIGNING_PRIVATE_JWK_FILE: /run/secrets/m365_comms_executor_signing_private_jwk
+  # APP_VERSION is deliberately NOT set here: the image bakes its own version
+  # (docker/Dockerfile.api), and /health, the upgrade preflight and the version
+  # history must report what is running, not what .env says (#7024).
+  BREEZE_VERSION: ${BREEZE_VERSION:?Set BREEZE_VERSION in .env}
+  BINARY_SOURCE: ${BINARY_SOURCE:-github}
+  RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: ${RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS:-}
+  # BYO signing: override the GitHub repository that releases are pulled
+  # from (default lanternops/breeze). Pair with
+  # RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS set to YOUR release manifest key.
+  BINARY_GITHUB_REPOSITORY: ${BINARY_GITHUB_REPOSITORY:-}
+  # Binary edition served by this deployment: self-host (default,
+  # unchanged behavior) or hosted (production requires
+  # BINARY_SOURCE=local + a manifest trust root — see .env.example).
+  BINARY_EDITION: ${BINARY_EDITION:-self-host}
+  # Hosted SaaS gate. Compose defaults to false so self-hosters upgrade
+  # without touching their .env. Hosted operators must set IS_HOSTED=true
+  # in .env so this interpolates to true. The API config validator (#570)
+  # refuses to start in production if the container env value is missing
+  # or non-boolean, so a hand-edited compose that drops this line still
+  # fails loud rather than silently bypassing the email-verification gate.
+  IS_HOSTED: ${IS_HOSTED:-false}
+  AGENT_BINARY_DIR: /data/binaries/agent
+  VIEWER_BINARY_DIR: /data/binaries/viewer
+  HELPER_BINARY_DIR: /data/binaries/helper
+  BINARY_VERSION_FILE: /data/binaries/VERSION
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_PRESIGN_TTL: ${S3_PRESIGN_TTL:-900}
+  TURN_HOST: ${TURN_HOST:-}
+  TURN_PORT: ${TURN_PORT:-3478}
+  TURN_SECRET: ${TURN_SECRET:-}
+  TURN_CREDENTIAL_TTL_SECONDS: ${TURN_CREDENTIAL_TTL_SECONDS:-600}
+  TURN_TLS_HOST: ${TURN_TLS_HOST:-}
+  TURN_TLS_PORT: ${TURN_TLS_PORT:-5349}
+  E2E_MODE: ${E2E_MODE:-}
+  # Built-in extensions ship inside the API image but load only when the
+  # deployment switches them on (default off). Workspace additionally needs
+  # a pgvector-capable Postgres — see POSTGRES_IMAGE_REF in .env.example.
+  BREEZE_WORKSPACE_ENABLED: ${BREEZE_WORKSPACE_ENABLED:-false}
+  # Wisp-named alias of the flag above (users see the connector as "Wisp").
+  # NOT the engine flag BREEZE_WISP_ENABLED, which never loads this connector.
+  BREEZE_WISP_CONNECTOR_ENABLED: ${BREEZE_WISP_CONNECTOR_ENABLED:-false}
+  BREEZE_AI_AGENTS_ENABLED: ${BREEZE_AI_AGENTS_ENABLED:-false}
+  # AI Operator (#5205), both default OFF per decision D2 (internal/test orgs
+  # only). Mapped here explicitly because Compose interpolates ONLY what this
+  # block names — a value in `.env` alone never reaches the container, so
+  # without these two lines the feature cannot be switched on in any
+  # deployment and `GET /config` reports it disabled with no error anywhere.
+  AI_OPERATOR_TASKS_ENABLED: ${AI_OPERATOR_TASKS_ENABLED:-false}
+  AI_OPERATOR_RECIPE_SERVICE_RECOVERY_ENABLED: ${AI_OPERATOR_RECIPE_SERVICE_RECOVERY_ENABLED:-false}
+  AI_OPERATOR_RECIPE_IDENTITY_OFFBOARDING_ENABLED: ${AI_OPERATOR_RECIPE_IDENTITY_OFFBOARDING_ENABLED:-false}
+  AI_OPERATOR_RECIPE_IDENTITY_ONBOARDING_ENABLED: ${AI_OPERATOR_RECIPE_IDENTITY_ONBOARDING_ENABLED:-false}
+  # Wave 5 Part B (#3827) sub-flag — see .env.example for what it gates.
+  BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED: ${BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED:-false}
+  # AI sweeps act mode (#5755 W04) — sub-flag on top of POLICY_DECIDE; default OFF.
+  BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED: ${BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED:-false}
+  # AI script authoring (#5612) — ON by default since W03; must agree with
+  # aiScriptAuthoringEnabled()'s code default (config/env.ts).
+  BREEZE_AI_SCRIPT_AUTHORING_ENABLED: ${BREEZE_AI_SCRIPT_AUTHORING_ENABLED:-true}
+  # Trust Center CIS v8 framework view (default OFF; trustCisFrameworkViewEnabled() in config/env.ts agrees).
+  BREEZE_TRUST_CIS_FRAMEWORK_VIEW: ${BREEZE_TRUST_CIS_FRAMEWORK_VIEW:-false}
+  # AI execution plane (W01). Hosted-only; all optional. Empty strings are
+  # treated as unset by the readers (config/env.ts, services/artifacts/blobStorage.ts).
+  BREEZE_AI_WORKSPACE_ENABLED: ${BREEZE_AI_WORKSPACE_ENABLED:-false}
+  # Large-tool-result capture + read_artifact (#6732). Independent of the
+  # workspace flag above; default false. Requires an artifact blob store.
+  BREEZE_AI_ARTIFACT_CAPTURE_ENABLED: ${BREEZE_AI_ARTIFACT_CAPTURE_ENABLED:-false}
+  # Wisp (hosted only; wispEnabled() in config/env.ts). Default false.
+  BREEZE_WISP_ENABLED: ${BREEZE_WISP_ENABLED:-false}
+  # Wisp evidence (#12956 W03a, wispEvidenceEnabled() in config/env.ts): the
+  # read-only proof read and the promotion record. Needs Wisp on. Default false.
+  BREEZE_WISP_EVIDENCE_ENABLED: ${BREEZE_WISP_EVIDENCE_ENABLED:-false}
+  # Wisp acting (#12956 W03b, wispAssessmentActEnabled() / wispActOrgIds() in
+  # config/env.ts): restart one named stopped service unattended, only for the
+  # organizations listed, and only with the evidence flag and
+  # BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED also on. Default false, empty list.
+  BREEZE_WISP_ASSESSMENT_ACT_ENABLED: ${BREEZE_WISP_ASSESSMENT_ACT_ENABLED:-false}
+  BREEZE_WISP_ACT_ORG_IDS: ${BREEZE_WISP_ACT_ORG_IDS:-}
+  # AI approval quality check (#11990, aiActionReviewShadowPartnerIds() in
+  # config/env.ts): partners whose already decided AI approvals are scored in the
+  # background. Records results only; changes no approval. Default empty = off.
+  BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: ${BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS:-}
+  # Vendor updates (#11065). Dark by default; the manifest gates in code stay
+  # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
+  BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
+  # Browser remote desktop rollout flag (#9557). Off by default; temporary.
+  BREEZE_BROWSER_DESKTOP_ENABLED: ${BREEZE_BROWSER_DESKTOP_ENABLED:-false}
+  # Unsupported preview of hidden features (feature maturity registry). Empty by default.
+  BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
+  BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: ${BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST:-}
+  BREEZE_OEM_UPDATES_DISABLED_LANES: ${BREEZE_OEM_UPDATES_DISABLED_LANES:-}
+  # Scheduled runs and overnight reboots started per 10-minute tick. Empty keeps the default.
+  OEM_UPDATES_MAX_DISPATCH_PER_TICK: ${OEM_UPDATES_MAX_DISPATCH_PER_TICK:-}
+  # Vendor canary (#11065 observe-first): partner UUIDs (at most 3) that run
+  # best-guess vendor code at its code-table stage. Empty = off for everyone.
+  # DISABLED is a feature:vendor kill switch (recreate api + worker to apply).
+  BREEZE_VENDOR_CANARY_PARTNER_IDS: ${BREEZE_VENDOR_CANARY_PARTNER_IDS:-}
+  BREEZE_VENDOR_CANARY_DISABLED: ${BREEZE_VENDOR_CANARY_DISABLED:-}
+  # Lab only: opens closed gates for the listed device ids. The API refuses to
+  # boot with it set under NODE_ENV=production, so the prod template omits it.
+  BREEZE_OEM_UPDATES_LAB_DEVICE_IDS: ${BREEZE_OEM_UPDATES_LAB_DEVICE_IDS:-}
+  # EDR response actions (#8167): server-wide kill switch, default on. Each
+  # EDR connection must still opt in (off by default).
+  BREEZE_EDR_ACTIONS_ENABLED: ${BREEZE_EDR_ACTIONS_ENABLED:-}
+  AI_WORKSPACE_BACKEND: ${AI_WORKSPACE_BACKEND:-}
+  VERCEL_SANDBOX_TOKEN: ${VERCEL_SANDBOX_TOKEN:-}
+  VERCEL_TEAM_ID: ${VERCEL_TEAM_ID:-}
+  VERCEL_PROJECT_ID: ${VERCEL_PROJECT_ID:-}
+  VERCEL_SANDBOX_IMAGE: ${VERCEL_SANDBOX_IMAGE:-}
+  VERCEL_SANDBOX_REGION_EU: ${VERCEL_SANDBOX_REGION_EU:-}
+  VERCEL_SANDBOX_REGION_US: ${VERCEL_SANDBOX_REGION_US:-}
+  AI_COMPUTE_PRICE_MULTIPLIER: ${AI_COMPUTE_PRICE_MULTIPLIER:-1.0}
+  BREEZE_REGION: ${BREEZE_REGION:-}
+  ARTIFACT_BLOB_BACKEND: ${ARTIFACT_BLOB_BACKEND:-}
+  ARTIFACT_S3_ENDPOINT_EU: ${ARTIFACT_S3_ENDPOINT_EU:-}
+  ARTIFACT_S3_ENDPOINT_US: ${ARTIFACT_S3_ENDPOINT_US:-}
+  ARTIFACT_S3_BUCKET_EU: ${ARTIFACT_S3_BUCKET_EU:-}
+  ARTIFACT_S3_BUCKET_US: ${ARTIFACT_S3_BUCKET_US:-}
+  ARTIFACT_S3_REGION_EU: ${ARTIFACT_S3_REGION_EU:-}
+  ARTIFACT_S3_REGION_US: ${ARTIFACT_S3_REGION_US:-}
+  ARTIFACT_S3_ACCESS_KEY: ${ARTIFACT_S3_ACCESS_KEY:-}
+  ARTIFACT_S3_SECRET_KEY: ${ARTIFACT_S3_SECRET_KEY:-}
+  ARTIFACT_S3_SSE: ${ARTIFACT_S3_SSE:-}
+  # BYO-LLM partner provider catalog (#3922 W01–W04) — off by default.
+  LLM_PROVIDER_CATALOG_ENABLED: ${LLM_PROVIDER_CATALOG_ENABLED:-false}
+  # MCP OAuth (off by default, opt-in via env)
+  MCP_OAUTH_ENABLED: ${MCP_OAUTH_ENABLED:-false}
+
+  # BYO-MCP tool catalog (#5216 W01) — dark-shipped, default OFF. Mapped here
+  # because Compose interpolates only what this block names; without it the
+  # Tool Sources page and every /tool-sources route stay invisible in every
+  # deployment (same trap as AI_OPERATOR_* above).
+  TOOL_SOURCES_ENABLED: ${TOOL_SOURCES_ENABLED:-false}
+  # Flows (#5218) kill switch; default off. Must be mapped here or the API never sees it.
+  FLOWS_ENABLED: ${FLOWS_ENABLED:-true}
+  # Hours a parked Tier-3 flow step waits for approval (1-168).
+  FLOW_APPROVAL_TTL_HOURS: ${FLOW_APPROVAL_TTL_HOURS:-24}
+  # Flow runs per owner executing at once (1-500) and run-body retention days (7-3650).
+  FLOW_MAX_RUNNING_PER_OWNER: ${FLOW_MAX_RUNNING_PER_OWNER:-20}
+  FLOW_RUN_RETENTION_DAYS: ${FLOW_RUN_RETENTION_DAYS:-90}
+  # Flow webhook deliveries per flow per minute (1-6000), non-accepted delivery
+  # retention days (1-365), and the for-each parallel ceiling (1-10).
+  FLOW_WEBHOOK_RATE_PER_MINUTE: ${FLOW_WEBHOOK_RATE_PER_MINUTE:-120}
+  FLOW_WEBHOOK_DELIVERY_RETENTION_DAYS: ${FLOW_WEBHOOK_DELIVERY_RETENTION_DAYS:-30}
+  FLOW_FOREACH_MAX_PARALLEL: ${FLOW_FOREACH_MAX_PARALLEL:-5}
+  # Self-hosted only: let a tool source point at a private/loopback address.
+  TOOL_SOURCES_ALLOW_PRIVATE_EGRESS: ${TOOL_SOURCES_ALLOW_PRIVATE_EGRESS:-false}
+  OAUTH_ISSUER: ${OAUTH_ISSUER:-}
+  OAUTH_RESOURCE_URL: ${OAUTH_RESOURCE_URL:-}
+  OAUTH_AUTH_EPOCH_ENFORCE_AFTER: ${OAUTH_AUTH_EPOCH_ENFORCE_AFTER:-}
+  OAUTH_REFRESH_ROTATION_GRACE_MS: ${OAUTH_REFRESH_ROTATION_GRACE_MS:-}
+  EVENT_PERMISSION_EPOCH_MODE: ${EVENT_PERMISSION_EPOCH_MODE:?Set EVENT_PERMISSION_EPOCH_MODE to compat or enforce}
+  OAUTH_COOKIE_SECRET: ${OAUTH_COOKIE_SECRET:-}
+  OAUTH_JWKS_PRIVATE_JWK: ${OAUTH_JWKS_PRIVATE_JWK:-}
+  OAUTH_JWKS_PUBLIC_JWK: ${OAUTH_JWKS_PUBLIC_JWK:-}
+  OAUTH_CONSENT_URL_BASE: ${OAUTH_CONSENT_URL_BASE:-}
+  # --- Additional API runtime settings ---------------------------------
+  # These are documented in .env.example and read by the API, but were not
+  # previously threaded through Compose, so setting them in .env did nothing
+  # (the #570 / IS_HOSTED gap class). Every value uses `${VAR:-}`: an empty
+  # string is falsy to the API's envFlag/envInt helpers, which then fall
+  # back to their in-code default — so mapping them here is non-regressive
+  # (unset behaves exactly as before) and never drifts from the code default.
+  # Parity between .env.example and this block is enforced by
+  # apps/api/src/config/envComposeParity.test.ts.
+  # Auth / security / session
+  ENABLE_2FA: ${ENABLE_2FA:-}
+  # RMM-QA-164 relief valve (see .env.example). Empty when unset → envFlag
+  # default false this release (#4491, opt in with true); mapped so a
+  # self-hoster can actually flip it either way.
+  MFA_FORCE_FOR_PARTNER_ADMIN: ${MFA_FORCE_FOR_PARTNER_ADMIN:-}
+  # WebAuthn / passkeys (services/passkeys.ts). All optional: RP ID and origin
+  # default to PUBLIC_APP_URL's hostname/origin. Mapped so a deployment that
+  # serves the web app on a different host than PUBLIC_APP_URL (local stacks,
+  # reverse-proxied installs) can pin them — a value in .env alone never
+  # reaches the container.
+  WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+  WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
+  WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-}
+  # Optional per-refresh-token-family budget for POST /auth/refresh (#3696).
+  # Mapped so the knob is actually reachable inside the container — a value
+  # present only in .env is inert unless it is listed here.
+  AUTH_REFRESH_RATE_LIMIT: ${AUTH_REFRESH_RATE_LIMIT:-}
+  AUTH_REFRESH_RATE_WINDOW_SECONDS: ${AUTH_REFRESH_RATE_WINDOW_SECONDS:-}
+  USER_RATE_LIMIT_PER_MINUTE: ${USER_RATE_LIMIT_PER_MINUTE:-}
+  # Per-source-IP agent enrollment limit (#7472). Empty === default 10 per 60s.
+  AGENT_ENROLL_RATE_LIMIT: ${AGENT_ENROLL_RATE_LIMIT:-}
+  AGENT_ENROLL_RATE_WINDOW_SECONDS: ${AGENT_ENROLL_RATE_WINDOW_SECONDS:-}
+  # Public installer/binary download responses in flight at once. Empty === 256.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT:-}
+  # Of those, per client address. Empty === 64.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE:-}
+  # Bytes a download must deliver per minute or be ended. Empty === 1048576; 0 === off.
+  PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE: ${PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE:-}
+  BREEZE_PLATFORM_ADMINS: ${BREEZE_PLATFORM_ADMINS:-}
+  SESSION_SECRET: ${SESSION_SECRET:-}
+  IP_ALLOWLIST_ENFORCEMENT_MODE: ${IP_ALLOWLIST_ENFORCEMENT_MODE:-}
+  # Operator-facing knobs/integrations (#7640 batch). Every consumer treats ''
+  # as unset (checked per var), so the `${VAR:-}` passthrough is inert until set.
+  APPLE_APP_ATTEST_APP_ID: ${APPLE_APP_ATTEST_APP_ID:-}
+  APPLE_APP_ATTEST_ENVIRONMENT: ${APPLE_APP_ATTEST_ENVIRONMENT:-}
+  PARTNER_HOOKS_URL: ${PARTNER_HOOKS_URL:-}
+  CF_ACCESS_TRUST_ENABLED: ${CF_ACCESS_TRUST_ENABLED:-}
+  CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+  CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+  CF_ACCESS_TRUSTS_MFA: ${CF_ACCESS_TRUSTS_MFA:-}
+  CSP_REPORT_URI: ${CSP_REPORT_URI:-}
+  EMAIL_SUPPORT_ADDRESS: ${EMAIL_SUPPORT_ADDRESS:-}
+  EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+  GOOGLE_WORKSPACE_ENABLED: ${GOOGLE_WORKSPACE_ENABLED:-}
+  M365_ENABLED: ${M365_ENABLED:-}
+  HP_WARRANTY_ENABLED: ${HP_WARRANTY_ENABLED:-}
+  IP_CLASSIFY_PROVIDER: ${IP_CLASSIFY_PROVIDER:-}
+  IP_CLASSIFY_API_KEY: ${IP_CLASSIFY_API_KEY:-}
+  IP_CLASSIFY_TOR_LIST_URL: ${IP_CLASSIFY_TOR_LIST_URL:-}
+  IP_CLASSIFY_HOSTING_ASN_URL: ${IP_CLASSIFY_HOSTING_ASN_URL:-}
+  IP_CLASSIFY_ASN_DB_URL: ${IP_CLASSIFY_ASN_DB_URL:-}
+  MCP_LLM_PROVIDER: ${MCP_LLM_PROVIDER:-}
+  MCP_LLM_BASE_URL: ${MCP_LLM_BASE_URL:-}
+  MCP_LLM_MODEL: ${MCP_LLM_MODEL:-}
+  MCP_LLM_API_KEY: ${MCP_LLM_API_KEY:-}
+  MCP_LLM_PRICE_INPUT_PER_M_USD: ${MCP_LLM_PRICE_INPUT_PER_M_USD:-}
+  MCP_LLM_PRICE_OUTPUT_PER_M_USD: ${MCP_LLM_PRICE_OUTPUT_PER_M_USD:-}
+  NVD_API_KEY: ${NVD_API_KEY:-}
+  PARTNER_MEETING_URL: ${PARTNER_MEETING_URL:-}
+  PARTNER_TRUST_MODE: ${PARTNER_TRUST_MODE:-}
+  SAVED_FILTER_CONVERSION_MODE: ${SAVED_FILTER_CONVERSION_MODE:-}
+  PARTNER_TRUST_FRAUD_FLAGS_ENABLED: ${PARTNER_TRUST_FRAUD_FLAGS_ENABLED:-}
+  SENTRY_PROFILES_SAMPLE_RATE: ${SENTRY_PROFILES_SAMPLE_RATE:-}
+  STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED: ${STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED:-}
+  JWT_SIGNING_KEYRING: ${JWT_SIGNING_KEYRING:-}
+  JWT_ACTIVE_KID: ${JWT_ACTIVE_KID:-}
+  WS_TICKET_BIND_IP: ${WS_TICKET_BIND_IP:-}
+  ENROLLMENT_KEY_DEFAULT_TTL_MINUTES: ${ENROLLMENT_KEY_DEFAULT_TTL_MINUTES:-}
+  # Real defaults, not `:-}` — an unset var rendered as `VAR: ""` reaches the
+  # container SET to an empty string, and any reader doing
+  # `Number(process.env.X ?? default)` then gets 0 (`??` skips '', and
+  # Number('') is 0). The readers all use utils/envInt now, which treats ''
+  # as absent; these baked defaults are the second line of defence (#2776).
+  CHILD_ENROLLMENT_KEY_TTL_MINUTES: ${CHILD_ENROLLMENT_KEY_TTL_MINUTES:-1440}
+  INSTALLER_BOOTSTRAP_TOKEN_TTL_MINUTES: ${INSTALLER_BOOTSTRAP_TOKEN_TTL_MINUTES:-10080}
+  INSTALLER_PARENT_MIN_REMAINING_SECONDS: ${INSTALLER_PARENT_MIN_REMAINING_SECONDS:-60}
+  ENROLLMENT_KEY_CLEANUP_ENABLED: ${ENROLLMENT_KEY_CLEANUP_ENABLED:-true}
+  ENROLLMENT_KEY_PURGE_AFTER_DAYS: ${ENROLLMENT_KEY_PURGE_AFTER_DAYS:-7}
+  # Partner API enrollment-key minting (enrollment-keys:write). Same
+  # compose-interpolation requirement as everything else in this block —
+  # documented in .env.example, but silently inert unless mapped here.
+  PARTNER_API_ENROLLMENT_KEY_MAX_TTL_MINUTES: ${PARTNER_API_ENROLLMENT_KEY_MAX_TTL_MINUTES:-}
+  PARTNER_API_ENROLLMENT_KEY_WRITE_RATE_LIMIT: ${PARTNER_API_ENROLLMENT_KEY_WRITE_RATE_LIMIT:-}
+  PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR: ${PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR:-}
+  PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR: ${PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR:-}
+  PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED: ${PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED:-true}
+  PARTNER_API_IDEMPOTENCY_RETENTION_DAYS: ${PARTNER_API_IDEMPOTENCY_RETENTION_DAYS:-7}
+  MIGRATION_WINDOW_MAX_DAYS: ${MIGRATION_WINDOW_MAX_DAYS:-}
+  MIGRATION_WINDOW_DEFAULT_WRITES_PER_HOUR: ${MIGRATION_WINDOW_DEFAULT_WRITES_PER_HOUR:-}
+  MIGRATION_WINDOW_MAX_WRITES_PER_HOUR: ${MIGRATION_WINDOW_MAX_WRITES_PER_HOUR:-}
+  TICKET_IMPORT_MAX_BYTES_PER_HOUR: ${TICKET_IMPORT_MAX_BYTES_PER_HOUR:-}
+  TICKET_IMPORT_WORKER_CONCURRENCY: ${TICKET_IMPORT_WORKER_CONCURRENCY:-}
+  TICKET_IMPORT_GLOBAL_CONCURRENCY: ${TICKET_IMPORT_GLOBAL_CONCURRENCY:-}
+  TICKET_IMPORT_LEASE_MS: ${TICKET_IMPORT_LEASE_MS:-}
+  TICKET_IMPORT_SLICE_MS: ${TICKET_IMPORT_SLICE_MS:-}
+  TICKET_IMPORT_SOURCE_CONCURRENCY: ${TICKET_IMPORT_SOURCE_CONCURRENCY:-}
+  TICKET_IMPORT_SOURCE_TIMEOUT_MS: ${TICKET_IMPORT_SOURCE_TIMEOUT_MS:-}
+  TICKET_IMPORT_MAX_CLOCK_SKEW_MS: ${TICKET_IMPORT_MAX_CLOCK_SKEW_MS:-}
+  TICKET_IMPORT_MAX_ISSUES_PER_RUN: ${TICKET_IMPORT_MAX_ISSUES_PER_RUN:-}
+  TICKET_IMPORT_MAX_TICKET_BYTES: ${TICKET_IMPORT_MAX_TICKET_BYTES:-}
+  TICKET_IMPORT_MAX_TICKET_ARTICLES: ${TICKET_IMPORT_MAX_TICKET_ARTICLES:-}
+  TICKET_IMPORT_MAX_TICKET_READ_BYTES: ${TICKET_IMPORT_MAX_TICKET_READ_BYTES:-}
+  PARTNER_API_ENROLLMENT_KEY_WRITE_PARTNER_RATE_LIMIT: ${PARTNER_API_ENROLLMENT_KEY_WRITE_PARTNER_RATE_LIMIT:-}
+  AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET: ${AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET:-}
+  # Offline work queue (#5128). TTL vars are per delivery class, in hours;
+  # left empty so services/commandOfflinePolicy.ts owns the defaults
+  # (168 / 24 / 24) in exactly one place.
+  DEVICE_COMMAND_QUEUE_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_TTL_HOURS:-}
+  DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS:-}
+  DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS:-}
+  # Audit chain (#916 / #1240 / #915; mapped by #7470). Empty === unset for
+  # every reader: anchoring and nightly verification stay ON, verification
+  # stays incremental, anchors stay unsigned, and retention keeps the legacy
+  # shared-credential path. AUDIT_ANCHOR_SIGNING_KEY is a base64 32-byte
+  # Ed25519 seed (`openssl rand -base64 32`); AUDIT_ADMIN_DATABASE_URL is the
+  # breeze_audit_admin login used only by audit retention. Both are secrets.
+  AUDIT_ANCHOR_SIGNING_KEY: ${AUDIT_ANCHOR_SIGNING_KEY:-}
+  AUDIT_CHAIN_ANCHOR_ENABLED: ${AUDIT_CHAIN_ANCHOR_ENABLED:-}
+  AUDIT_CHAIN_VERIFY_ENABLED: ${AUDIT_CHAIN_VERIFY_ENABLED:-}
+  AUDIT_CHAIN_VERIFY_MODE: ${AUDIT_CHAIN_VERIFY_MODE:-}
+  AUDIT_CHAIN_VERIFY_RESCAN_SLICES: ${AUDIT_CHAIN_VERIFY_RESCAN_SLICES:-}
+  AUDIT_ADMIN_DATABASE_URL: ${AUDIT_ADMIN_DATABASE_URL:-}
+  # PAM evidence retention for org-merge held shells (#8208). Empty === unset:
+  # the job runs with the 400-day default TTL.
+  PAM_EVIDENCE_RETENTION_ENABLED: ${PAM_EVIDENCE_RETENTION_ENABLED:-}
+  PAM_EVIDENCE_RETENTION_DAYS: ${PAM_EVIDENCE_RETENTION_DAYS:-}
+  PAM_OWNERSHIP_EPOCH_TRANSFER: ${PAM_OWNERSHIP_EPOCH_TRANSFER:-}
+  BREEZE_YARA_BUILTIN_PACK_DISABLED: ${BREEZE_YARA_BUILTIN_PACK_DISABLED:-}
+  # Email — SMTP extras + Mailgun provider
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_SECURE: ${SMTP_SECURE:-}
+  SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
+  MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+  MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
+  MAILGUN_FROM: ${MAILGUN_FROM:-}
+  MAILGUN_BASE_URL: ${MAILGUN_BASE_URL:-}
+  # #3905 — transport deadlines. Optional: unset falls back to the in-code
+  # defaults (SMTP 30s inactivity, Mailgun 120s whole-request). Mapped here so
+  # an operator can tune them without a code change (compose interpolation only
+  # happens for vars listed in this block).
+  SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-}
+  MAILGUN_TIMEOUT_MS: ${MAILGUN_TIMEOUT_MS:-}
+  # Custom sender addresses / partner sending domains. All optional; unset =
+  # feature off. Compose interpolation only happens for vars listed here, so a
+  # value in .env alone is inert.
+  EMAIL_DOMAINS_PROVIDER: ${EMAIL_DOMAINS_PROVIDER:-}
+  EMAIL_DOMAINS_STATIC_ALLOWED: ${EMAIL_DOMAINS_STATIC_ALLOWED:-}
+  EMAIL_DOMAINS_RESEND_API_KEY: ${EMAIL_DOMAINS_RESEND_API_KEY:-}
+  EMAIL_DOMAINS_RESEND_SENDING_KEY: ${EMAIL_DOMAINS_RESEND_SENDING_KEY:-}
+  EMAIL_DOMAINS_REGION: ${EMAIL_DOMAINS_REGION:-}
+  EMAIL_DOMAINS_MAX_PER_PARTNER: ${EMAIL_DOMAINS_MAX_PER_PARTNER:-}
+  EMAIL_DOMAINS_DAILY_SEND_CAP: ${EMAIL_DOMAINS_DAILY_SEND_CAP:-}
+  EMAIL_DOMAINS_PARTNER_ALLOWLIST: ${EMAIL_DOMAINS_PARTNER_ALLOWLIST:-}
+  EMAIL_DOMAINS_DENYLIST: ${EMAIL_DOMAINS_DENYLIST:-}
+  EMAIL_DOMAINS_WEBHOOK_SECRET: ${EMAIL_DOMAINS_WEBHOOK_SECRET:-}
+  EMAIL_DOMAINS_AUTOSUSPEND_BOUNCE_RATE: ${EMAIL_DOMAINS_AUTOSUSPEND_BOUNCE_RATE:-}
+  EMAIL_DOMAINS_AUTOSUSPEND_MIN_MESSAGES: ${EMAIL_DOMAINS_AUTOSUSPEND_MIN_MESSAGES:-}
+  EMAIL_DOMAINS_AUTOSUSPEND_COMPLAINTS: ${EMAIL_DOMAINS_AUTOSUSPEND_COMPLAINTS:-}
+  # Inbound email-to-ticket (native address; separate from the M365 mailbox path)
+  TICKETS_INBOUND_DOMAIN: ${TICKETS_INBOUND_DOMAIN:-}
+  MAILGUN_INBOUND_SIGNING_KEY: ${MAILGUN_INBOUND_SIGNING_KEY:-}
+  INBOUND_QUEUE_MAX_PER_SEC: ${INBOUND_QUEUE_MAX_PER_SEC:-20}
+  # SMS MFA + alert notifications (Twilio)
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
+  TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+  TWILIO_PHONE_NUMBER: ${TWILIO_PHONE_NUMBER:-}
+  # MCP OAuth Dynamic Client Registration
+  OAUTH_DCR_ENABLED: ${OAUTH_DCR_ENABLED:-}
+  OAUTH_DCR_REQUIRE_IAT: ${OAUTH_DCR_REQUIRE_IAT:-}
+  OAUTH_DCR_ALLOW_ANONYMOUS: ${OAUTH_DCR_ALLOW_ANONYMOUS:-}
+  OAUTH_CIMD_ENABLED: ${OAUTH_CIMD_ENABLED:-}
+  OAUTH_CIMD_ALLOWED_HOSTS: ${OAUTH_CIMD_ALLOWED_HOSTS:-}
+  # M365 ticket mailbox + C2C backup app + Graph-read AI tools
+  TICKET_MAILBOX_M365_CLIENT_ID: ${TICKET_MAILBOX_M365_CLIENT_ID:-}
+  TICKET_MAILBOX_M365_CLIENT_SECRET: ${TICKET_MAILBOX_M365_CLIENT_SECRET:-}
+  TICKET_MAILBOX_IMAP_ALLOWED_HOSTS: ${TICKET_MAILBOX_IMAP_ALLOWED_HOSTS:-}
+  C2C_M365_CLIENT_ID: ${C2C_M365_CLIENT_ID:-}
+  C2C_M365_CLIENT_SECRET: ${C2C_M365_CLIENT_SECRET:-}
+  M365_GRAPH_READ_TOOLS_ENABLED: ${M365_GRAPH_READ_TOOLS_ENABLED:-}
+  M365_GRAPH_READ_TOOLS_ORG_IDS: ${M365_GRAPH_READ_TOOLS_ORG_IDS:-}
+  M365_TENANT_SYNC_ENABLED: ${M365_TENANT_SYNC_ENABLED:-false}
+  M365_SYNC_CONCURRENCY: ${M365_SYNC_CONCURRENCY:-4}
+  M365_SYNC_MAX_BACKLOG: ${M365_SYNC_MAX_BACKLOG:-500}
+  M365_SYNC_TICK_BATCH: ${M365_SYNC_TICK_BATCH:-200}
+  # Cloudflare mTLS (API Shield client certificates)
+  CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+  CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+  # Remote-session concurrency caps
+  MAX_ACTIVE_REMOTE_SESSIONS_PER_ORG: ${MAX_ACTIVE_REMOTE_SESSIONS_PER_ORG:-}
+  MAX_ACTIVE_REMOTE_SESSIONS_PER_USER: ${MAX_ACTIVE_REMOTE_SESSIONS_PER_USER:-}
+  # Metrics label controls
+  METRICS_INCLUDE_ORG_ID: ${METRICS_INCLUDE_ORG_ID:-}
+  METRICS_SCRAPE_IP_ALLOWLIST: ${METRICS_SCRAPE_IP_ALLOWLIST:-}
+  # Hosted billing redirect
+  BILLING_URL: ${BILLING_URL:-}
+  # --- Optional knobs documented as COMMENTED-OUT defaults ---------------
+  # Everything below is documented in .env.example the way this repo
+  # documents an optional tuning knob: commented out, showing its default.
+  # The parity guard used to read only UNCOMMENTED assignments, so this
+  # entire class was exempt from it and quietly never reached a container
+  # (#3239; #3236 was one instance of the same shape). All are `${VAR:-}`
+  # for the reason spelled out above — '' reads as absent to envStr /
+  # envFlag / envInt, so an unset knob still gets its in-code default.
+  # Booking link on the pending-account screen, shown beside BILLING_URL's
+  # CTA so stopping at the payment step isn't a dead end. Operator-set and
+  # changeable without a redeploy; the API drops non-http(s) URLs.
+  PENDING_ACCOUNT_MEETING_URL: ${PENDING_ACCOUNT_MEETING_URL:-}
+  PENDING_ACCOUNT_MEETING_LABEL: ${PENDING_ACCOUNT_MEETING_LABEL:-}
+  # Auth cookie + CORS hardening. AUTH_/PORTAL_-prefixed names override the
+  # generic COOKIE_* pair; that precedence is resolved with envStr (NOT `??`)
+  # precisely because '' must fall through rather than shadow — see
+  # resolveAuthCookieSameSite() in routes/auth/helpers.ts.
+  COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-}
+  COOKIE_FORCE_SECURE: ${COOKIE_FORCE_SECURE:-}
+  AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-}
+  AUTH_COOKIE_FORCE_SECURE: ${AUTH_COOKIE_FORCE_SECURE:-}
+  AUTH_BROWSER_TERMINAL_PREPARATION_ENABLED: ${AUTH_BROWSER_TERMINAL_PREPARATION_ENABLED:-false}
+  PORTAL_COOKIE_SAME_SITE: ${PORTAL_COOKIE_SAME_SITE:-}
+  PORTAL_COOKIE_FORCE_SECURE: ${PORTAL_COOKIE_FORCE_SECURE:-}
+  CORS_INCLUDE_DEFAULT_ORIGINS: ${CORS_INCLUDE_DEFAULT_ORIGINS:-}
+  REFRESH_ROTATION_GRACE_SECONDS: ${REFRESH_ROTATION_GRACE_SECONDS:-}
+  # Customer-portal session store
+  PORTAL_STATE_BACKEND: ${PORTAL_STATE_BACKEND:-}
+  # MCP server rate limits + execute-tool gating
+  MCP_REQUIRE_EXECUTE_ADMIN: ${MCP_REQUIRE_EXECUTE_ADMIN:-}
+  MCP_EXECUTE_TOOL_ALLOWLIST: ${MCP_EXECUTE_TOOL_ALLOWLIST:-}
+  MCP_UNATTENDED_TIER3_PRINCIPALS: ${MCP_UNATTENDED_TIER3_PRINCIPALS:-}
+  MCP_TIER3_INTENTS_ENABLED: ${MCP_TIER3_INTENTS_ENABLED:-}
+  MCP_INTENT_MAX_LIVE_PER_PRINCIPAL: ${MCP_INTENT_MAX_LIVE_PER_PRINCIPAL:-}
+  MCP_INTENT_CREATES_PER_HOUR: ${MCP_INTENT_CREATES_PER_HOUR:-}
+  MCP_INTENT_CREATES_PER_USER_PER_HOUR: ${MCP_INTENT_CREATES_PER_USER_PER_HOUR:-}
+  MCP_APPROVAL_WAIT_MS: ${MCP_APPROVAL_WAIT_MS:-}
+  MCP_APPROVAL_WAITS_PER_PRINCIPAL: ${MCP_APPROVAL_WAITS_PER_PRINCIPAL:-}
+  MCP_APPS_ENABLED: ${MCP_APPS_ENABLED:-}
+  MCP_TASKS_ENABLED: ${MCP_TASKS_ENABLED:-}
+  MCP_TASK_PENDING_POLL_INTERVAL_MS: ${MCP_TASK_PENDING_POLL_INTERVAL_MS:-}
+  MCP_TASK_POLL_INTERVAL_MS: ${MCP_TASK_POLL_INTERVAL_MS:-}
+  MCP_TASK_TTL_GRACE_MS: ${MCP_TASK_TTL_GRACE_MS:-}
+  MCP_SSE_RATE_LIMIT_PER_MINUTE: ${MCP_SSE_RATE_LIMIT_PER_MINUTE:-}
+  MCP_MESSAGE_RATE_LIMIT_PER_MINUTE: ${MCP_MESSAGE_RATE_LIMIT_PER_MINUTE:-}
+  MCP_MAX_SSE_SESSIONS_PER_KEY: ${MCP_MAX_SSE_SESSIONS_PER_KEY:-}
+  MCP_TOOLS_LIST_PAGE_SIZE: ${MCP_TOOLS_LIST_PAGE_SIZE:-}
+  MCP_TOOL_LIST_DEFAULT: ${MCP_TOOL_LIST_DEFAULT:-}
+  MCP_INSUFFICIENT_SCOPE_HTTP_403: ${MCP_INSUFFICIENT_SCOPE_HTTP_403:-}
+  MCP_STATELESS_ENABLED: ${MCP_STATELESS_ENABLED:-}
+  MCP_HEADER_MISMATCH_ALERT_THRESHOLD: ${MCP_HEADER_MISMATCH_ALERT_THRESHOLD:-}
+  # AI provider overrides (ANTHROPIC_API_KEY is mapped further up)
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+  AI_PLATFORM_INFERENCE_GEO: ${AI_PLATFORM_INFERENCE_GEO:-}
+  AI_GATEWAY_HEADERS_TIMEOUT_SECONDS: ${AI_GATEWAY_HEADERS_TIMEOUT_SECONDS:-}
+  AI_TOOL_SEARCH: ${AI_TOOL_SEARCH:-}
+  AI_TOOL_EXAMPLES: ${AI_TOOL_EXAMPLES:-}
+  AI_TOOL_INDEX: ${AI_TOOL_INDEX:-}
+  ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+  ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
+  # External billing service (hosted only; empty on self-host)
+  BREEZE_BILLING_URL: ${BREEZE_BILLING_URL:-}
+  BREEZE_BILLING_API_KEY: ${BREEZE_BILLING_API_KEY:-}
+  BILLING_SERVICE_URL: ${BILLING_SERVICE_URL:-}
+  BILLING_SERVICE_API_KEY: ${BILLING_SERVICE_API_KEY:-}
+  # QuickBooks Online accounting integration. All optional: unset leaves the
+  # integration dark. Mapped explicitly because Compose only interpolates vars
+  # listed in this block — a value in .env alone is never seen by the API
+  # (the IS_HOSTED / #570 failure mode; Phase C's sandbox walkthrough needed a
+  # manual override for exactly this).
+  QBO_CLIENT_ID: ${QBO_CLIENT_ID:-}
+  QBO_CLIENT_SECRET: ${QBO_CLIENT_SECRET:-}
+  QBO_REDIRECT_URI: ${QBO_REDIRECT_URI:-}
+  QBO_ENVIRONMENT: ${QBO_ENVIRONMENT:-}
+  # Intuit's app-level webhook verifier token. Unset -> the webhook route
+  # answers 503 and the 15-minute reconcile sweep is the only pull path.
+  QBO_WEBHOOK_VERIFIER_TOKEN: ${QBO_WEBHOOK_VERIFIER_TOKEN:-}
+  # Xero accounting integration (W02). All optional; unset keeps it dark.
+  # Mapped explicitly: Compose only interpolates vars listed in this block.
+  XERO_CLIENT_ID: ${XERO_CLIENT_ID:-}
+  XERO_CLIENT_SECRET: ${XERO_CLIENT_SECRET:-}
+  XERO_REDIRECT_URI: ${XERO_REDIRECT_URI:-}
+  XERO_WEBHOOK_KEY: ${XERO_WEBHOOK_KEY:-}
+  XERO_DAILY_CALL_LIMIT: ${XERO_DAILY_CALL_LIMIT:-}
+  # Reporting-only FX (#3779). Empty === unset for both readers, so the
+  # `${VAR:-}` form keeps the code defaults (feed ON, public Frankfurter).
+  EXCHANGE_RATE_SYNC_ENABLED: ${EXCHANGE_RATE_SYNC_ENABLED:-}
+  FRANKFURTER_BASE_URL: ${FRANKFURTER_BASE_URL:-}
+  # Readiness cache + dependency-probe bounds. Empty === unset, so the
+  # `${VAR:-}` form keeps the clamped code defaults (5000 / 3000 ms). Both
+  # MUST be listed here: compose only interpolates vars named in this block,
+  # so a value set in .env alone is a silent no-op.
+  READINESS_CACHE_TTL_MS: ${READINESS_CACHE_TTL_MS:-}
+  READINESS_PROBE_TIMEOUT_MS: ${READINESS_PROBE_TIMEOUT_MS:-}
+  # Offline-detector mark-worker concurrency (1-20, code default 5). Empty === unset.
+  OFFLINE_DETECTOR_WORKER_CONCURRENCY: ${OFFLINE_DETECTOR_WORKER_CONCURRENCY:-}
+  # Outbox / anomaly-incident retention (#4210). Read by the three daily
+  # prune jobs (jobs/*Retention.ts), which are `global` placement and so run
+  # in the worker role — the worker service inherits this same *api-env
+  # anchor, so mapping them here reaches both containers. Empty === unset for
+  # every reader, so the `${VAR:-}` form keeps the code defaults
+  # (14 days / 5000 rows per batch / 50 batches per run).
+  TICKET_OUTBOX_RETENTION_DAYS: ${TICKET_OUTBOX_RETENTION_DAYS:-}
+  TICKET_OUTBOX_RETENTION_BATCH_SIZE: ${TICKET_OUTBOX_RETENTION_BATCH_SIZE:-}
+  TICKET_OUTBOX_RETENTION_MAX_BATCHES: ${TICKET_OUTBOX_RETENTION_MAX_BATCHES:-}
+  INTENT_OUTBOX_RETENTION_DAYS: ${INTENT_OUTBOX_RETENTION_DAYS:-}
+  INTENT_OUTBOX_RETENTION_BATCH_SIZE: ${INTENT_OUTBOX_RETENTION_BATCH_SIZE:-}
+  INTENT_OUTBOX_RETENTION_MAX_BATCHES: ${INTENT_OUTBOX_RETENTION_MAX_BATCHES:-}
+  METRIC_ANOMALY_EPISODE_MIN_BUCKETS: ${METRIC_ANOMALY_EPISODE_MIN_BUCKETS:-}
+  METRIC_ANOMALY_INCIDENT_RETENTION_DAYS: ${METRIC_ANOMALY_INCIDENT_RETENTION_DAYS:-}
+  METRIC_ANOMALY_INCIDENT_RETENTION_BATCH_SIZE: ${METRIC_ANOMALY_INCIDENT_RETENTION_BATCH_SIZE:-}
+  METRIC_ANOMALY_INCIDENT_RETENTION_MAX_BATCHES: ${METRIC_ANOMALY_INCIDENT_RETENTION_MAX_BATCHES:-}
+  # Redis memory watchdog (#6452). `global` placement, so it runs in the worker
+  # role — the worker service inherits this same *api-env anchor, so mapping
+  # here reaches both containers. Empty === unset for every reader, so the
+  # `${VAR:-}` form keeps the code defaults (60s interval / 0.80 warn ratio /
+  # 15min capture throttle / monitor enabled).
+  REDIS_MEMORY_MONITOR_DISABLED: ${REDIS_MEMORY_MONITOR_DISABLED:-}
+  REDIS_MEMORY_MONITOR_INTERVAL_MS: ${REDIS_MEMORY_MONITOR_INTERVAL_MS:-}
+  REDIS_MEMORY_WARN_RATIO: ${REDIS_MEMORY_WARN_RATIO:-}
+  REDIS_MEMORY_CAPTURE_THROTTLE_MS: ${REDIS_MEMORY_CAPTURE_THROTTLE_MS:-}
+  # Startup + agent-fleet behaviour
+  AUTO_MIGRATE: ${AUTO_MIGRATE:-}
+  MIGRATION_LOCK_TIMEOUT_MS: ${MIGRATION_LOCK_TIMEOUT_MS:-}
+  AGENT_AUTO_PROMOTE: ${AGENT_AUTO_PROMOTE:-}
+  AGENT_EDITION_AUTO_MIGRATE_ENABLED: ${AGENT_EDITION_AUTO_MIGRATE_ENABLED:-}
+  # Caller verification (#6354): exact true only, default ON (link tier). Workstation tier is dark (default off).
+  CALLER_VERIFICATION_ENABLED: ${CALLER_VERIFICATION_ENABLED:-true}
+  CALLER_VERIFICATION_WORKSTATION_ENABLED: ${CALLER_VERIFICATION_WORKSTATION_ENABLED:-false}
+  ENABLE_API_DOCS_UI: ${ENABLE_API_DOCS_UI:-}
+  PUBLIC_ACTIVATION_BASE_URL: ${PUBLIC_ACTIVATION_BASE_URL:-}
+  # Retention windows, agent ingest quotas / rate limits, screenshot + log-forwarding caps
+  # and misc tuning knobs (#7640 batch 2). Every reader treats an empty string as
+  # unset, so the `${VAR:-}` form keeps the code defaults.
+  AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY: ${AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  AGENT_CHANGES_MAX_BYTES_PER_ORG_PER_DAY: ${AGENT_CHANGES_MAX_BYTES_PER_ORG_PER_DAY:-}
+  AGENT_CHANGES_MAX_ROWS_PER_DEVICE_PER_DAY: ${AGENT_CHANGES_MAX_ROWS_PER_DEVICE_PER_DAY:-}
+  AGENT_CHANGES_MAX_ROWS_PER_ORG_PER_DAY: ${AGENT_CHANGES_MAX_ROWS_PER_ORG_PER_DAY:-}
+  AGENT_EVENTLOG_MAX_BYTES_PER_DEVICE_PER_DAY: ${AGENT_EVENTLOG_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  AGENT_EVENTLOG_MAX_BYTES_PER_ORG_PER_DAY: ${AGENT_EVENTLOG_MAX_BYTES_PER_ORG_PER_DAY:-}
+  AGENT_EVENTLOG_MAX_ROWS_PER_ORG_PER_DAY: ${AGENT_EVENTLOG_MAX_ROWS_PER_ORG_PER_DAY:-}
+  AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY: ${AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY:-}
+  AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY:-}
+  AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY:-}
+  IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY: ${IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY:-}
+  AGENT_ORG_RATE_LIMIT_MAX: ${AGENT_ORG_RATE_LIMIT_MAX:-}
+  AGENT_ORG_RATE_LIMIT_PER_DEVICE: ${AGENT_ORG_RATE_LIMIT_PER_DEVICE:-}
+  AGENT_ORG_RATE_LIMIT_PER_MIN: ${AGENT_ORG_RATE_LIMIT_PER_MIN:-}
+  AGENT_WS_COMMAND_RESULT_MESSAGE_BUDGET_CAPACITY: ${AGENT_WS_COMMAND_RESULT_MESSAGE_BUDGET_CAPACITY:-}
+  AGENT_WS_COMMAND_RESULT_MESSAGE_BUDGET_REFILL_PER_SECOND: ${AGENT_WS_COMMAND_RESULT_MESSAGE_BUDGET_REFILL_PER_SECOND:-}
+  AGENT_WS_MESSAGE_BUDGET_CAPACITY: ${AGENT_WS_MESSAGE_BUDGET_CAPACITY:-}
+  AGENT_WS_MESSAGE_BUDGET_CLOSE_THRESHOLD: ${AGENT_WS_MESSAGE_BUDGET_CLOSE_THRESHOLD:-}
+  AGENT_WS_MESSAGE_BUDGET_REFILL_PER_SECOND: ${AGENT_WS_MESSAGE_BUDGET_REFILL_PER_SECOND:-}
+  AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY: ${AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY:-}
+  AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND: ${AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND:-}
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY: ${AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY:-}
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND: ${AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND:-}
+  AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY: ${AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY:-}
+  AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND: ${AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND:-}
+  CHANGE_LOG_RETENTION_BATCH_SIZE: ${CHANGE_LOG_RETENTION_BATCH_SIZE:-}
+  CHANGE_LOG_RETENTION_DAYS: ${CHANGE_LOG_RETENTION_DAYS:-}
+  CHANGE_LOG_RETENTION_MAX_BATCHES: ${CHANGE_LOG_RETENTION_MAX_BATCHES:-}
+  WEBHOOK_DELIVERY_RETENTION_DAYS: ${WEBHOOK_DELIVERY_RETENTION_DAYS:-}
+  WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: ${WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE:-}
+  WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: ${WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES:-}
+  DNS_SECURITY_RETENTION_DAYS_DEFAULT: ${DNS_SECURITY_RETENTION_DAYS_DEFAULT:-}
+  DNS_SECURITY_RETENTION_BATCH_SIZE: ${DNS_SECURITY_RETENTION_BATCH_SIZE:-}
+  DNS_SECURITY_RETENTION_MAX_BATCHES: ${DNS_SECURITY_RETENTION_MAX_BATCHES:-}
+  ALERT_RETENTION_DAYS: ${ALERT_RETENTION_DAYS:-}
+  ALERT_RETENTION_BATCH_SIZE: ${ALERT_RETENTION_BATCH_SIZE:-}
+  ALERT_RETENTION_MAX_BATCHES: ${ALERT_RETENTION_MAX_BATCHES:-}
+  ALERT_RETENTION_ENFORCE: ${ALERT_RETENTION_ENFORCE:-}
+  SECURITY_SWEEP_MAX_DEVICES: ${SECURITY_SWEEP_MAX_DEVICES:-}
+  SECURITY_SWEEP_MAX_ACTIVE_PER_ORG: ${SECURITY_SWEEP_MAX_ACTIVE_PER_ORG:-}
+  SECURITY_SWEEP_PUMP_INTERVAL_MS: ${SECURITY_SWEEP_PUMP_INTERVAL_MS:-}
+  SECURITY_SWEEP_PUMP_BATCH: ${SECURITY_SWEEP_PUMP_BATCH:-}
+  SECURITY_SWEEP_PARTNER_RUNNING_CAP: ${SECURITY_SWEEP_PARTNER_RUNNING_CAP:-}
+  SECURITY_SWEEP_TTL_HOURS_DEFAULT: ${SECURITY_SWEEP_TTL_HOURS_DEFAULT:-}
+  SECURITY_SWEEP_MFA_DEVICE_THRESHOLD: ${SECURITY_SWEEP_MFA_DEVICE_THRESHOLD:-}
+  SECURITY_SWEEP_RUNNING_GRACE_MINUTES: ${SECURITY_SWEEP_RUNNING_GRACE_MINUTES:-}
+  IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD: ${IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD:-}
+  # Per process (default 30). A service may override it in its own
+  # environment block; each console-serving one (BREEZE_ROLE api or all) keeps
+  # it at 10 or more. Postgres must fit every process: see the postgres
+  # service's max_connections and scripts/check-db-connection-budget.mjs.
+  DB_POOL_MAX: ${DB_POOL_MAX:-}
+  DB_POOL_INTERACTIVE_RESERVE: ${DB_POOL_INTERACTIVE_RESERVE:-}
+  DB_AUTO_PREPARE: ${DB_AUTO_PREPARE:-}
+  DB_AUTO_PREPARE_MIN_HITS: ${DB_AUTO_PREPARE_MIN_HITS:-}
+  DB_AUTO_PREPARE_MAX_STATEMENTS: ${DB_AUTO_PREPARE_MAX_STATEMENTS:-}
+  DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS: ${DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS:-}
+  DEVICE_METRICS_RETENTION_BATCH_SIZE: ${DEVICE_METRICS_RETENTION_BATCH_SIZE:-}
+  DEVICE_METRICS_RETENTION_DAYS: ${DEVICE_METRICS_RETENTION_DAYS:-}
+  DEVICE_METRICS_RETENTION_MAX_BATCHES: ${DEVICE_METRICS_RETENTION_MAX_BATCHES:-}
+  HELPER_SCREENSHOT_RATE_LIMIT: ${HELPER_SCREENSHOT_RATE_LIMIT:-}
+  HELPER_SCREENSHOT_RATE_WINDOW_SECONDS: ${HELPER_SCREENSHOT_RATE_WINDOW_SECONDS:-}
+  IP_HISTORY_RETENTION_BATCH_SIZE: ${IP_HISTORY_RETENTION_BATCH_SIZE:-}
+  IP_HISTORY_RETENTION_DAYS: ${IP_HISTORY_RETENTION_DAYS:-}
+  IP_HISTORY_RETENTION_MAX_BATCHES: ${IP_HISTORY_RETENTION_MAX_BATCHES:-}
+  DEVICE_VOLUME_USAGE_RETENTION_DAYS: ${DEVICE_VOLUME_USAGE_RETENTION_DAYS:-}
+  HISTORY_RETENTION_BATCH_SIZE: ${HISTORY_RETENTION_BATCH_SIZE:-}
+  HISTORY_RETENTION_MAX_BATCHES: ${HISTORY_RETENTION_MAX_BATCHES:-}
+  AI_AGENT_RUN_RETENTION_DAYS: ${AI_AGENT_RUN_RETENTION_DAYS:-}
+  AI_AGENT_RUN_RETENTION_ENFORCE: ${AI_AGENT_RUN_RETENTION_ENFORCE:-}
+  PATCH_JOB_RESULT_RETENTION_DAYS: ${PATCH_JOB_RESULT_RETENTION_DAYS:-}
+  PATCH_JOB_RESULT_RETENTION_ENFORCE: ${PATCH_JOB_RESULT_RETENTION_ENFORCE:-}
+  SECURITY_POSTURE_SNAPSHOT_RETENTION_DAYS: ${SECURITY_POSTURE_SNAPSHOT_RETENTION_DAYS:-}
+  SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE: ${SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE:-}
+  CIS_BASELINE_RESULT_RETENTION_DAYS: ${CIS_BASELINE_RESULT_RETENTION_DAYS:-}
+  CIS_BASELINE_RESULT_RETENTION_ENFORCE: ${CIS_BASELINE_RESULT_RETENTION_ENFORCE:-}
+  PATCH_INSTALL_OUTCOME_RETENTION_DAYS: ${PATCH_INSTALL_OUTCOME_RETENTION_DAYS:-}
+  PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: ${PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE:-}
+  PATCH_ADVISORY_AGGREGATION_ENABLED: ${PATCH_ADVISORY_AGGREGATION_ENABLED:-}
+  PATCH_ADVISORY_AUTO_ACTIVATE: ${PATCH_ADVISORY_AUTO_ACTIVATE:-}
+  PATCH_ADVISORY_THRESHOLDS: ${PATCH_ADVISORY_THRESHOLDS:-}
+  PATCH_ADVISORY_FEED_ENABLED: ${PATCH_ADVISORY_FEED_ENABLED:-}
+  PATCH_ADVISORY_FEED_URL: ${PATCH_ADVISORY_FEED_URL:-}
+  PATCH_ADVISORY_FEED_PUBLIC_KEYS: ${PATCH_ADVISORY_FEED_PUBLIC_KEYS:-}
+  PATCH_ADVISORY_EXPORT_TOKEN: ${PATCH_ADVISORY_EXPORT_TOKEN:-}
+  AUTOMATION_RUN_RETENTION_DAYS: ${AUTOMATION_RUN_RETENTION_DAYS:-}
+  AUTOMATION_RUN_RETENTION_ENFORCE: ${AUTOMATION_RUN_RETENTION_ENFORCE:-}
+  REPORT_RUN_RETENTION_DAYS: ${REPORT_RUN_RETENTION_DAYS:-}
+  REPORT_RUN_RETENTION_ENFORCE: ${REPORT_RUN_RETENTION_ENFORCE:-}
+  USER_NOTIFICATION_READ_RETENTION_DAYS: ${USER_NOTIFICATION_READ_RETENTION_DAYS:-}
+  USER_NOTIFICATION_READ_RETENTION_ENFORCE: ${USER_NOTIFICATION_READ_RETENTION_ENFORCE:-}
+  USER_NOTIFICATION_RETENTION_DAYS: ${USER_NOTIFICATION_RETENTION_DAYS:-}
+  USER_NOTIFICATION_RETENTION_ENFORCE: ${USER_NOTIFICATION_RETENTION_ENFORCE:-}
+  REMOTE_SESSION_RETENTION_DAYS: ${REMOTE_SESSION_RETENTION_DAYS:-}
+  REMOTE_SESSION_RETENTION_ENFORCE: ${REMOTE_SESSION_RETENTION_ENFORCE:-}
+  SUPPORT_SESSION_RETENTION_DAYS: ${SUPPORT_SESSION_RETENTION_DAYS:-}
+  SUPPORT_SESSION_RETENTION_ENFORCE: ${SUPPORT_SESSION_RETENTION_ENFORCE:-}
+  AUTH_SESSION_RETENTION_DAYS: ${AUTH_SESSION_RETENTION_DAYS:-}
+  AUTH_SESSION_RETENTION_ENFORCE: ${AUTH_SESSION_RETENTION_ENFORCE:-}
+  NETWORK_CHANGE_EVENT_RETENTION_DAYS: ${NETWORK_CHANGE_EVENT_RETENTION_DAYS:-}
+  NETWORK_CHANGE_EVENT_RETENTION_ENFORCE: ${NETWORK_CHANGE_EVENT_RETENTION_ENFORCE:-}
+  SSO_SESSION_RETENTION_DAYS: ${SSO_SESSION_RETENTION_DAYS:-}
+  SSO_SHARED_CALLBACK_CUTOFF: ${SSO_SHARED_CALLBACK_CUTOFF:-}
+  C2C_CONSENT_SESSION_RETENTION_DAYS: ${C2C_CONSENT_SESSION_RETENTION_DAYS:-}
+  TUNNEL_SESSION_RETENTION_DAYS: ${TUNNEL_SESSION_RETENTION_DAYS:-}
+  UNIFI_SYNC_RUN_RETENTION_DAYS: ${UNIFI_SYNC_RUN_RETENTION_DAYS:-}
+  FLEET_REMEDIATION_RUN_RETENTION_DAYS: ${FLEET_REMEDIATION_RUN_RETENTION_DAYS:-}
+  TICKET_IMPORT_RUN_RETENTION_DAYS: ${TICKET_IMPORT_RUN_RETENTION_DAYS:-}
+  TOPOLOGY_DIAGNOSTIC_RUN_RETENTION_DAYS: ${TOPOLOGY_DIAGNOSTIC_RUN_RETENTION_DAYS:-}
+  AUDIT_BASELINE_RESULT_RETENTION_DAYS: ${AUDIT_BASELINE_RESULT_RETENTION_DAYS:-}
+  PERIPHERAL_POLICY_DELIVERY_EVENT_RETENTION_DAYS: ${PERIPHERAL_POLICY_DELIVERY_EVENT_RETENTION_DAYS:-}
+  ML_FEEDBACK_EVENT_RETENTION_DAYS: ${ML_FEEDBACK_EVENT_RETENTION_DAYS:-}
+  LOGIN_ACCOUNT_LOCKOUT_MAX: ${LOGIN_ACCOUNT_LOCKOUT_MAX:-}
+  LOGIN_ACCOUNT_LOCKOUT_WINDOW_SECONDS: ${LOGIN_ACCOUNT_LOCKOUT_WINDOW_SECONDS:-}
+  LOG_FORWARDING_MAX_JOB_BYTES: ${LOG_FORWARDING_MAX_JOB_BYTES:-}
+  LOG_FORWARDING_MAX_PENDING_PER_ORG: ${LOG_FORWARDING_MAX_PENDING_PER_ORG:-}
+  LOG_FORWARDING_MAX_WAITING_GLOBAL: ${LOG_FORWARDING_MAX_WAITING_GLOBAL:-}
+  METRIC_ROLLUP_5M_RETENTION_DAYS: ${METRIC_ROLLUP_5M_RETENTION_DAYS:-}
+  METRIC_ROLLUP_DAILY_RETENTION_DAYS: ${METRIC_ROLLUP_DAILY_RETENTION_DAYS:-}
+  METRIC_ROLLUP_DELETE_BATCH_SIZE: ${METRIC_ROLLUP_DELETE_BATCH_SIZE:-}
+  METRIC_ROLLUP_HOURLY_RETENTION_DAYS: ${METRIC_ROLLUP_HOURLY_RETENTION_DAYS:-}
+  METRIC_ROLLUP_MAINTENANCE_CRON: ${METRIC_ROLLUP_MAINTENANCE_CRON:-}
+  METRIC_ROLLUP_MAINTENANCE_ENABLED: ${METRIC_ROLLUP_MAINTENANCE_ENABLED:-}
+  METRIC_ROLLUP_PARTITION_MONTHS_AHEAD: ${METRIC_ROLLUP_PARTITION_MONTHS_AHEAD:-}
+  ML_OUTPUT_RETENTION_BATCH_SIZE: ${ML_OUTPUT_RETENTION_BATCH_SIZE:-}
+  ML_OUTPUT_RETENTION_DAYS: ${ML_OUTPUT_RETENTION_DAYS:-}
+  ML_OUTPUT_RETENTION_MAX_BATCHES: ${ML_OUTPUT_RETENTION_MAX_BATCHES:-}
+  OFFBOARDING_DRAIN_WINDOW_HOURS: ${OFFBOARDING_DRAIN_WINDOW_HOURS:-}
+  PRINTER_READINGS_RETENTION_DAYS: ${PRINTER_READINGS_RETENTION_DAYS:-}
+  PRINTER_READINGS_RETENTION_ENFORCE: ${PRINTER_READINGS_RETENTION_ENFORCE:-}
+  PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS: ${PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS:-}
+  PROCESS_SAMPLE_RETENTION_BATCH_SIZE: ${PROCESS_SAMPLE_RETENTION_BATCH_SIZE:-}
+  PROCESS_SAMPLE_RETENTION_DAYS: ${PROCESS_SAMPLE_RETENTION_DAYS:-}
+  PROCESS_SAMPLE_RETENTION_MAX_BATCHES: ${PROCESS_SAMPLE_RETENTION_MAX_BATCHES:-}
+  PUBLIC_DOWNLOAD_KEY_MAX_TTL_MINUTES: ${PUBLIC_DOWNLOAD_KEY_MAX_TTL_MINUTES:-}
+  RELIABILITY_HISTORY_RETENTION_BATCH_SIZE: ${RELIABILITY_HISTORY_RETENTION_BATCH_SIZE:-}
+  RELIABILITY_HISTORY_RETENTION_DAYS: ${RELIABILITY_HISTORY_RETENTION_DAYS:-}
+  RELIABILITY_HISTORY_RETENTION_MAX_BATCHES: ${RELIABILITY_HISTORY_RETENTION_MAX_BATCHES:-}
+  RESTORE_POINT_ATTEMPT_RETENTION_BATCH_SIZE: ${RESTORE_POINT_ATTEMPT_RETENTION_BATCH_SIZE:-}
+  RESTORE_POINT_ATTEMPT_RETENTION_DAYS: ${RESTORE_POINT_ATTEMPT_RETENTION_DAYS:-}
+  RESTORE_POINT_ATTEMPT_RETENTION_MAX_BATCHES: ${RESTORE_POINT_ATTEMPT_RETENTION_MAX_BATCHES:-}
+  WAKE_ATTEMPT_RETENTION_BATCH_SIZE: ${WAKE_ATTEMPT_RETENTION_BATCH_SIZE:-}
+  WAKE_ATTEMPT_RETENTION_DAYS: ${WAKE_ATTEMPT_RETENTION_DAYS:-}
+  WAKE_ATTEMPT_RETENTION_MAX_BATCHES: ${WAKE_ATTEMPT_RETENTION_MAX_BATCHES:-}
+  SCRIPT_EXECUTION_OUTPUT_RETENTION_DAYS: ${SCRIPT_EXECUTION_OUTPUT_RETENTION_DAYS:-}
+  SCRIPT_EXECUTION_RETENTION_DAYS: ${SCRIPT_EXECUTION_RETENTION_DAYS:-}
+  SCRIPT_EXECUTION_RETENTION_BATCH_SIZE: ${SCRIPT_EXECUTION_RETENTION_BATCH_SIZE:-}
+  SCRIPT_EXECUTION_RETENTION_MAX_BATCHES: ${SCRIPT_EXECUTION_RETENTION_MAX_BATCHES:-}
+  SCRIPT_EXECUTION_RETENTION_ENFORCE: ${SCRIPT_EXECUTION_RETENTION_ENFORCE:-}
+  SCREENSHOT_MAX_BYTES: ${SCREENSHOT_MAX_BYTES:-}
+  SCREENSHOT_MAX_BYTES_PER_DEVICE: ${SCREENSHOT_MAX_BYTES_PER_DEVICE:-}
+  SCREENSHOT_MAX_PER_DEVICE: ${SCREENSHOT_MAX_PER_DEVICE:-}
+  SERVICE_PROCESS_CHECK_RESULTS_RETENTION_DAYS: ${SERVICE_PROCESS_CHECK_RESULTS_RETENTION_DAYS:-}
+  SNMP_METRICS_RETENTION_BATCH_SIZE: ${SNMP_METRICS_RETENTION_BATCH_SIZE:-}
+  SNMP_METRICS_RETENTION_DAYS: ${SNMP_METRICS_RETENTION_DAYS:-}
+  SNMP_METRICS_RETENTION_MAX_BATCHES: ${SNMP_METRICS_RETENTION_MAX_BATCHES:-}
+  TENANT_TOOL_MAX_IN_FLIGHT_PER_ORG: ${TENANT_TOOL_MAX_IN_FLIGHT_PER_ORG:-}
+  TURN_CREDENTIAL_MINT_LIMIT_PER_WINDOW: ${TURN_CREDENTIAL_MINT_LIMIT_PER_WINDOW:-}
+  TURN_CREDENTIAL_MINT_WINDOW_SECONDS: ${TURN_CREDENTIAL_MINT_WINDOW_SECONDS:-}
+  USER_RISK_RETENTION_BATCH_SIZE: ${USER_RISK_RETENTION_BATCH_SIZE:-}
+  USER_RISK_RETENTION_DAYS: ${USER_RISK_RETENTION_DAYS:-}
+  USER_RISK_RETENTION_MAX_BATCHES: ${USER_RISK_RETENTION_MAX_BATCHES:-}
+  AGENT_HEALTH_OBSERVATION_RETENTION_DAYS: ${AGENT_HEALTH_OBSERVATION_RETENTION_DAYS:-}
+  AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE: ${AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE:-}
+  AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES: ${AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES:-}
+  AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE: ${AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE:-}
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS:-}
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE:-}
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES:-}
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: ${SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES:-}
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: ${RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE:-}
+  DEVICE_COMMAND_RETENTION_DAYS: ${DEVICE_COMMAND_RETENTION_DAYS:-}
+  DEVICE_COMMAND_RETENTION_BATCH_SIZE: ${DEVICE_COMMAND_RETENTION_BATCH_SIZE:-}
+  DEVICE_COMMAND_RETENTION_MAX_BATCHES: ${DEVICE_COMMAND_RETENTION_MAX_BATCHES:-}
+  DEVICE_COMMAND_RETENTION_ENFORCE: ${DEVICE_COMMAND_RETENTION_ENFORCE:-}
+  FILESYSTEM_SNAPSHOT_RETENTION_DAYS: ${FILESYSTEM_SNAPSHOT_RETENTION_DAYS:-}
+  FILESYSTEM_SNAPSHOT_RETENTION_BATCH_SIZE: ${FILESYSTEM_SNAPSHOT_RETENTION_BATCH_SIZE:-}
+  FILESYSTEM_SNAPSHOT_RETENTION_MAX_BATCHES: ${FILESYSTEM_SNAPSHOT_RETENTION_MAX_BATCHES:-}
+  FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: ${FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE:-}
+  NETWORK_MONITOR_RESULT_RETENTION_DAYS: ${NETWORK_MONITOR_RESULT_RETENTION_DAYS:-}
+  NETWORK_MONITOR_RESULT_RETENTION_BATCH_SIZE: ${NETWORK_MONITOR_RESULT_RETENTION_BATCH_SIZE:-}
+  NETWORK_MONITOR_RESULT_RETENTION_MAX_BATCHES: ${NETWORK_MONITOR_RESULT_RETENTION_MAX_BATCHES:-}
+  NETWORK_MONITOR_RESULT_RETENTION_ENFORCE: ${NETWORK_MONITOR_RESULT_RETENTION_ENFORCE:-}
+  DEVICE_SESSION_RETENTION_DAYS: ${DEVICE_SESSION_RETENTION_DAYS:-}
+  DEVICE_SESSION_RETENTION_BATCH_SIZE: ${DEVICE_SESSION_RETENTION_BATCH_SIZE:-}
+  DEVICE_SESSION_RETENTION_MAX_BATCHES: ${DEVICE_SESSION_RETENTION_MAX_BATCHES:-}
+  DEVICE_SESSION_RETENTION_ENFORCE: ${DEVICE_SESSION_RETENTION_ENFORCE:-}
+
+services:
+  binaries-init:
+    image: ${BREEZE_BINARIES_IMAGE_REF:?Set BREEZE_BINARIES_IMAGE_REF to a digest-pinned image ref}
+    pull_policy: always
+    container_name: breeze-binaries-init
+    volumes:
+      - binaries:/target
+    restart: "no"
+    networks:
+      - breeze
+
+  caddy:
+    image: ${CADDY_IMAGE_REF:?Set CADDY_IMAGE_REF to a digest-pinned Caddy image ref}
+    container_name: breeze-caddy
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      CADDY_SITE_ADDRESS: "${BREEZE_DOMAIN:-:80}"
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      # Empty (the default) leaves Caddy on Let's Encrypt. Set to `local_certs`
+      # in .env when BREEZE_DOMAIN is a name Let's Encrypt cannot reach, so
+      # Caddy issues from its internal CA instead of failing the ACME order and
+      # then aborting the TLS handshake (ERR_SSL_PROTOCOL_ERROR in the browser).
+      CADDY_LOCAL_CERTS: ${CADDY_LOCAL_CERTS:-}
+      CADDY_TRUSTED_PROXIES: "${CADDY_TRUSTED_PROXIES:-127.0.0.1/32 ::1/128}"
+      CADDY_CLIENT_IP_HEADERS: "${CADDY_CLIENT_IP_HEADERS:-CF-Connecting-IP X-Forwarded-For}"
+      REMOTE_ACCESS_ADMISSION_MODE: ${REMOTE_ACCESS_ADMISSION_MODE:?Set REMOTE_ACCESS_ADMISSION_MODE to open or closed}
+      # Network Proxy host mode (optional). Default matches nothing.
+      # `:-` (not `-`) is load-bearing: an EMPTY TUNNEL_SITE_ADDRESS makes
+      # `caddy adapt` fail (amended 2026-10-12b, item 3).
+      TUNNEL_SITE_ADDRESS: ${TUNNEL_SITE_ADDRESS:-http://tunnel-disabled.invalid}
+      TUNNEL_TLS_DIRECTIVE: ${TUNNEL_TLS_DIRECTIVE:-}
+      # Same `:-` rule: Caddy's own `{$VAR:default}` ignores a set-but-empty var.
+      TUNNEL_HOST_SUFFIX: ${TUNNEL_HOST_SUFFIX:-tunnel-disabled.invalid}
+    volumes:
+      - ./docker/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      portal:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD', 'caddy', 'version']
+      start_period: 20s
+    # Static IP so the API can identify the bundled Caddy as its immediate peer
+    # and trust the client IP it forwards (TRUSTED_PROXY_CIDRS below defaults to
+    # this address). Override BREEZE_CADDY_IP only together with
+    # TRUSTED_PROXY_CIDRS and BREEZE_DOCKER_SUBNET — see .env.example.
+    networks:
+      breeze:
+        ipv4_address: ${BREEZE_CADDY_IP:-172.31.0.10}
+
+  api:
+    image: ${BREEZE_API_IMAGE_REF:?Set BREEZE_API_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
+    container_name: breeze-api
+    restart: unless-stopped
+    # Keep the root filesystem writable while redis_password is environment-backed;
+    # standalone Compose supports only file-backed secrets for read-only services.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      <<: *api-env
+      # Compose-side indirection (wave 3.5d-b, #4086): the process still reads
+      # BREEZE_ROLE; BREEZE_API_ROLE only controls what this container maps it
+      # to, so flipping the api container's role can never accidentally change
+      # the worker container (which hardcodes BREEZE_ROLE: worker below).
+      BREEZE_ROLE: ${BREEZE_API_ROLE:-all}
+    volumes:
+      - api_data:/data
+      - binaries:/data/binaries:ro
+    secrets:
+      - redis_password
+      - source: m365_graph_read_executor_signing_private_jwk
+        target: m365_graph_read_executor_signing_private_jwk
+      - source: m365_graph_actions_executor_signing_private_jwk
+        target: m365_graph_actions_executor_signing_private_jwk
+      - source: m365_comms_executor_signing_private_jwk
+        target: m365_comms_executor_signing_private_jwk
+    depends_on:
+      binaries-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # LIVENESS, deliberately not /ready. Compose has one dependency condition —
+    # `service_healthy` — and it is a STARTUP gate, so whatever runs here also
+    # decides whether dependents are allowed to start at all. caddy, web and
+    # portal all declare `depends_on: api: condition: service_healthy`, so
+    # probing /ready here promotes an admission signal into a hard startup
+    # dependency: a required queue consumer that cannot attach on a first boot
+    # or a full recreation leaves the API unhealthy, Compose gives up after the
+    # grace below, and caddy never starts — an internal worker problem becomes
+    # loss of ingress for the whole fleet. /ready belongs on the deploy
+    # admission gate and any external load balancer, which can drain traffic
+    # without preventing a process from starting. See docs/operations/health-probes.md.
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3001/health']
+      start_period: 40s
+    # Matches the worker service below: with the default BREEZE_ROLE=all, this
+    # container runs the same background workers (automation runtime, patch
+    # job executor) in-process. Docker's 10s default SIGTERM grace was cutting
+    # those off mid-dispatch on every routine deploy/restart, leaving
+    # in-flight automation actions and patch device jobs with a command
+    # already sent to the agent but no completion recorded — the next attempt
+    # then redispatched a second, duplicate command for the same work.
+    stop_grace_period: 90s
+    networks:
+      - breeze
+
+  # Optional worker-role process for the 3.5d-b role split (#4086). Runs the
+  # global background workers with no HTTP route graph and no agent sockets.
+  # Opt-in via: docker compose --profile worker-split up -d worker
+  # See docs/deploy/worker-split.md for the rollout/rollback runbook.
+  worker:
+    image: ${BREEZE_API_IMAGE_REF:?Set BREEZE_API_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    profiles: ["worker-split"]
+    command: ["node", "dist/worker.cjs"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      <<: *api-env
+      BREEZE_ROLE: worker        # hardcoded — never variable-driven
+      # 1 GB V8 heap cap, worker only (#11237); override with WORKER_NODE_OPTIONS.
+      NODE_OPTIONS: ${WORKER_NODE_OPTIONS:---max-old-space-size=1024}
+    volumes:
+      - api_data:/data
+    secrets:
+      - redis_password
+      - source: m365_graph_read_executor_signing_private_jwk
+        target: m365_graph_read_executor_signing_private_jwk
+      - source: m365_graph_actions_executor_signing_private_jwk
+        target: m365_graph_actions_executor_signing_private_jwk
+      - source: m365_comms_executor_signing_private_jwk
+        target: m365_comms_executor_signing_private_jwk
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3001/health/ready']
+      start_period: 60s
+    stop_grace_period: 90s
+    networks:
+      - breeze
+
+  web:
+    image: ${BREEZE_WEB_IMAGE_REF:?Set BREEZE_WEB_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
+    container_name: breeze-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4321
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      # Server-side rendering reaches the API over the internal network, as the
+      # portal does: the login page resolves partner branding before it is sent
+      # (#13209). Unset, the page falls back to the browser-side lookup.
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://api:3001}
+      PUBLIC_SENTRY_DSN_WEB: ${PUBLIC_SENTRY_DSN_WEB:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      # Operator abuse/security contacts (#8872): auth footer + /.well-known/security.txt
+      PUBLIC_ABUSE_CONTACT: ${PUBLIC_ABUSE_CONTACT:-}
+      PUBLIC_SECURITY_CONTACT: ${PUBLIC_SECURITY_CONTACT:-}
+      PUBLIC_SECURITY_POLICY_URL: ${PUBLIC_SECURITY_POLICY_URL:-}
+      # Network Proxy host mode (#11300): the dashboard CSP frame-src must allow
+      # the tunnel origin, and the image is built without it.
+      TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
+      # Unsupported preview of hidden features (feature maturity registry). The same
+      # value the API gets: a hidden feature's pages answer "not found" unless the
+      # web server lists it too. Empty by default.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:4321/']
+      start_period: 30s
+    networks:
+      - breeze
+
+  # Customer portal (Astro SSR). Served under /portal on the main domain via the
+  # Caddy carve-out — calls the API same-origin (/api/v1/...), so PUBLIC_API_URL
+  # stays empty. PORTAL_BASE_PATH is baked at build time; keep it in sync with
+  # the Caddyfile carve-out and the image build-arg.
+  portal:
+    image: ${BREEZE_PORTAL_IMAGE_REF:?Set BREEZE_PORTAL_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
+    container_name: breeze-portal
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4322
+      PORTAL_BASE_PATH: ${PORTAL_BASE_PATH:-/portal}
+      # Browser calls the API same-origin via the /api/* Caddy route, so the
+      # public (client) base stays empty. Server-side rendering has no window to
+      # derive same-origin from, so it reaches the API over the internal network.
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://api:3001}
+      PUBLIC_SENTRY_DSN_WEB: ${PUBLIC_SENTRY_DSN_WEB:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD-SHELL', 'wget --no-verbose --tries=1 --spider "http://127.0.0.1:4322${PORTAL_BASE_PATH:-/portal}/login"']
+      start_period: 30s
+    networks:
+      - breeze
+
+  postgres:
+    image: ${POSTGRES_IMAGE_REF:?Set POSTGRES_IMAGE_REF to a digest-pinned Postgres image ref}
+    container_name: breeze-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-breeze}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-breeze}
+      # Pinned to the volume mount below. Postgres 18 images moved the default
+      # data directory to /var/lib/postgresql/18/docker, outside that mount, and
+      # without this line they refuse to start on this file. This is the
+      # Postgres 16/17 default, so existing volumes stay exactly where they are.
+      # Already running 18 with your volume mounted at /var/lib/postgresql?
+      # Read the PostgreSQL section of the upgrade guide before taking this line.
+      # The entrypoint below refuses to start if you take it with that mount.
+      PGDATA: /var/lib/postgresql/data
+    # Wraps the image entrypoint. If PGDATA holds no database but one exists
+    # next to it (the upstream 18 layout keeps it in /var/lib/postgresql/18/docker)
+    # or inside it, starting would initialise a new EMPTY database that the API
+    # then migrates, and Breeze would come up looking freshly installed. Refuse
+    # instead and name the PGDATA that finds the existing data. Fresh installs
+    # and a PGDATA that already holds a database go straight to the image
+    # entrypoint. `$$` escapes Compose interpolation; the command passes
+    # through, so overlays that set `command: postgres -c ...` still work.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$${1:-}" in postgres|-*)
+          pgdata="$${PGDATA:-}"
+          if [ -n "$$pgdata" ] && [ ! -s "$$pgdata/PG_VERSION" ]; then
+            parent="$$(dirname "$$pgdata")"
+            pick=""
+            others=""
+            # The parent itself, one or two levels below it (upstream
+            # <major>/docker, tianon/postgres-upgrade <major>/data), and the
+            # same below PGDATA (a whole-file upgrade over such a volume).
+            for found in "$$parent/PG_VERSION" "$$parent"/*/PG_VERSION "$$parent"/*/*/PG_VERSION "$$pgdata"/*/PG_VERSION "$$pgdata"/*/*/PG_VERSION; do
+              [ -s "$$found" ] || continue
+              dir="$$(dirname "$$found")"
+              if [ -z "$$pick" ] || { [ "$$(cat "$$found")" = "$${PG_MAJOR:-}" ] && [ "$$(cat "$$pick/PG_VERSION")" != "$${PG_MAJOR:-}" ]; }; then
+                [ -n "$$pick" ] && others="$$others $$pick"
+                pick="$$dir"
+              else
+                others="$$others $$dir"
+              fi
+            done
+            if [ -n "$$pick" ]; then
+              echo "postgres: refusing to start. PGDATA=$$pgdata holds no database, but a PostgreSQL $$(cat "$$pick/PG_VERSION") database exists at $$pick." >&2
+              [ -z "$$others" ] || echo "postgres: other databases found:$$others" >&2
+              echo "postgres: starting now would create a new, EMPTY database and Breeze would come up as a fresh install. Nothing has been changed." >&2
+              echo "postgres: to start on the existing data, set PGDATA: $$pick on the postgres service in docker-compose.yml (keep your volume mount), or move that data into $$pgdata." >&2
+              echo "postgres: see https://docs.breezermm.com/deploy/upgrades/#already-running-18-with-the-upstream-volume-layout" >&2
+              exit 1
+            fi
+          fi
+        esac
+        exec docker-entrypoint.sh "$$@"
+      - postgres-entrypoint
+    # max_connections is the Postgres default (100) unless POSTGRES_MAX_CONNECTIONS
+    # raises it. Every API process (api, worker, any extra api service) opens up
+    # to its DB_POOL_MAX request connections plus about 4 side connections, so
+    # running more than one needs headroom: the rule is
+    #   sum over processes of (DB_POOL_MAX + 4) + the overlap of a rolling deploy
+    #   <= 0.8 x max_connections
+    # and `node scripts/check-db-connection-budget.mjs --env-file .env -f docker-compose.yml`
+    # checks it for this file plus any overlay. See deploy/environment in the docs.
+    command: ['postgres', '-c', 'max_connections=${POSTGRES_MAX_CONNECTIONS:-100}']
+    volumes:
+      # POSTGRES_DATA_VOLUME picks which declared volume holds the database:
+      # postgres_data (unset, the default) or postgres_data_alt. The PostgreSQL
+      # major-version runbook restores into the other slot so the old volume
+      # stays untouched as the rollback. Any other volume name fails `docker
+      # compose`; never set it to a path (that would bind-mount a host directory).
+      - ${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-breeze} -d ${POSTGRES_DB:-breeze}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - breeze
+
+  redis:
+    image: ${REDIS_IMAGE_REF:?Set REDIS_IMAGE_REF to a digest-pinned Redis image ref}
+    container_name: breeze-redis
+    restart: unless-stopped
+    command: >
+      sh -ec 'password="$$(cat /run/secrets/redis_password)";
+      if [ -z "$$password" ] || [ "$$password" = "__GENERATE_ME__" ]; then
+        echo "[redis] REDIS_PASSWORD is empty or the __GENERATE_ME__ placeholder. Set REDIS_PASSWORD in .env to a strong value (openssl rand -hex 32)." >&2;
+        exit 1;
+      fi;
+      umask 077;
+      printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
+      metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      sq="$$(printf "\047")"; dq="$$(printf "\042")"; bs="$$(printf "\134")";
+      case "$$metrics_password" in
+        "") ;;
+        *[[:space:]]*|*"$$sq"*|*"$$dq"*|*"$$bs"*) echo "[redis] REDIS_METRICS_PASSWORD contains whitespace, a quote or a backslash; the read-only metrics user was not created." >&2 ;;
+        *) printf "%s\n" "user breeze-metrics on >$$metrics_password resetkeys resetchannels -@all +ping +info +client|setname +client|getname +slowlog|len +latency|latest +latency|histogram +cluster|info" >> /tmp/redis.conf ;;
+      esac;
+      chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
+    environment:
+      # Optional. When set, Redis adds the read-only `breeze-metrics` user the
+      # monitoring overlay's exporter authenticates with (no key access); when
+      # unset or empty, no such user is created. Deliberately not a Compose
+      # secret: Compose refuses to start a service whose environment-sourced
+      # secret names an unset variable, and an .env from before this setting
+      # must keep starting Redis. Guided setup generates it (install and
+      # --upgrade). The wrapper unsets it before redis-server starts.
+      REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
+    secrets:
+      - redis_password
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          'CMD-SHELL',
+          'password="$$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$$password"; printf "PING\r\n"; } | redis-cli --no-auth-warning | grep -q PONG',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - breeze
+
+  # TURN relay for WebRTC remote desktop. Opt-in via: docker compose --profile turn up -d
+  # Or set COMPOSE_PROFILES=turn in .env. Requires TURN_HOST and TURN_SECRET.
+  # Open UDP 49152-65535 in your firewall for relay traffic.
+  #
+  # SR-009: coturn must fail closed when TURN_SECRET is unset or empty — an empty
+  # REST shared secret makes TURN credentials trivially forgeable (open relay).
+  #
+  # That check MUST NOT be `--static-auth-secret=${TURN_SECRET:?...}`. Compose
+  # interpolates the whole file BEFORE it filters by profile, so a `:?` inside a
+  # profiled service aborts `docker compose up` for everyone — including the
+  # majority who never enable TURN. That broke first boot for every self-hoster:
+  #
+  #   error while interpolating services.coturn.command:
+  #   required variable TURN_SECRET is missing a value
+  #
+  # So the secret is delivered as a Compose secret (file-backed, like
+  # redis_password below) and validated at container start instead. This is
+  # strictly stronger than the old form: the secret now reaches coturn through a
+  # 0600 config file rather than argv, where any process in the container could
+  # read it from /proc/<pid>/cmdline. Every other flag stays on the command line
+  # — only the secret moves — so the peer-deny list stays byte-for-byte reviewable.
+  coturn:
+    image: ${COTURN_IMAGE_REF:?Set COTURN_IMAGE_REF to a digest-pinned coturn image ref}
+    container_name: breeze-coturn
+    restart: unless-stopped
+    profiles:
+      - turn
+    network_mode: host
+    secrets:
+      - turn_secret
+    volumes:
+      # #6163 — TURN over TLS is opt-in. coturn skips the TLS listener SILENTLY
+      # when it has no --cert/--pkey, so the flags were advertised but dead. A
+      # static `command:` list cannot make a flag conditional, so the pair is
+      # mounted here and the entrypoint wrapper below appends the flags only
+      # when the certificate is actually readable by `nobody` (65534).
+      # Unset TURN_TLS_DIR mounts an empty in-repo placeholder => today's
+      # behaviour, minus the silence.
+      - ${TURN_TLS_DIR:-./deploy/coturn/tls-placeholder}:/etc/coturn/tls:ro
+    tmpfs:
+      # Writable home for the generated 0600 secret config. noexec/nosuid, tiny,
+      # and gone when the container stops.
+      - /tmp:rw,noexec,nosuid,size=1m
+    # `$$` escapes Compose interpolation so these expand in the container's shell
+    # at runtime, not at `docker compose config` time.
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        if [ ! -s /run/secrets/turn_secret ]; then
+          echo 'coturn: refusing to start — TURN_SECRET is unset or empty.' >&2
+          echo 'An empty REST shared secret makes TURN credentials forgeable (open relay).' >&2
+          echo 'Generate one with: openssl rand -hex 32, set TURN_SECRET in .env, and retry.' >&2
+          exit 1
+        fi
+        umask 077
+        printf 'static-auth-secret=%s\n' "$$(cat /run/secrets/turn_secret)" > /tmp/turn-secret.conf
+        if [ -r /etc/coturn/tls/cert.pem ] && [ -r /etc/coturn/tls/privkey.pem ]; then
+          echo "coturn: TLS certificate found — TURNS will listen on ${TURN_TLS_PORT:-5349}." >&2
+          # Readability is checked as the uid this shell runs as, which is the
+          # uid the server process inherits — so `-r` is exactly the right test.
+          # Expiry is not fatal (coturn still binds), but it must not pass
+          # silently: an expired certificate fails every handshake and the only
+          # symptom is a client that cannot connect (#6163).
+          if command -v openssl >/dev/null 2>&1 && \
+             ! openssl x509 -checkend 0 -noout -in /etc/coturn/tls/cert.pem >/dev/null 2>&1; then
+            echo 'coturn: WARNING — /etc/coturn/tls/cert.pem is EXPIRED (or unparseable). TURNS handshakes will fail until it is renewed and coturn restarted.' >&2
+          fi
+          set -- "$$@" --cert=/etc/coturn/tls/cert.pem --pkey=/etc/coturn/tls/privkey.pem
+        else
+          echo "coturn: no readable certificate at /etc/coturn/tls — TURNS (${TURN_TLS_PORT:-5349}) is disabled; only 3478 will listen." >&2
+          echo 'Set TURN_TLS_DIR to a directory holding cert.pem + privkey.pem readable by uid 65534 (nobody). See /deploy/turn-server/.' >&2
+        fi
+        exec turnserver -c /tmp/turn-secret.conf "$$@"
+      - turnserver
+      - --listening-port=3478
+      # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
+      # 443 is the value for clients on networks that allow only 80/443
+      # (#11838); it needs this host's 443 free (no web server on the same IP).
+      # coturn also opens TURN_TLS_PORT+1 as its alternate TLS port.
+      - --tls-listening-port=${TURN_TLS_PORT:-5349}
+      - --fingerprint
+      - --use-auth-secret
+      - --relay-threads=4
+      - --user-quota=4
+      - --total-quota=1000
+      # WebRTC
+      # desktop/viewer sessions only ever need UDP relay allocations; RFC 6062
+      # TURN-TCP relay is unused here, so disable it to shrink the relay/abuse
+      # surface. Does not affect the `?transport=tcp` client-to-TURN-server
+      # control channel already advertised for UDP-blocked networks.
+      - --no-tcp-relay
+      - --max-bps=${TURN_MAX_BPS:-5000000}
+      - --no-multicast-peers
+      # Relay only to public peers. Refused: loopback, private/VPC, CGNAT
+      # (100.64/10, also used by tailnets), link-local (including the cloud
+      # metadata address 169.254.169.254), documentation/benchmark, 6to4/Teredo,
+      # multicast and reserved ranges, for IPv4 and IPv6. coturn refuses the
+      # unspecified address itself. Never list `::` or `0.0.0.0` on its own, or
+      # start an IPv6 range at `::`: coturn reads an all-zero bound as "no
+      # bound", so such an entry refuses every peer and no relayed session can
+      # connect.
+      # Never add this relay's own public IP (the external-ip) to this list: when
+      # both peers are relayed through this server, relay-to-relay traffic targets
+      # that address and would be refused.
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
+      - --denied-peer-ip=192.0.2.0-192.0.2.255
+      - --denied-peer-ip=192.88.99.0-192.88.99.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=198.51.100.0-198.51.100.255
+      - --denied-peer-ip=203.0.113.0-203.0.113.255
+      - --denied-peer-ip=224.0.0.0-239.255.255.255
+      - --denied-peer-ip=240.0.0.0-255.255.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=64:ff9b:1::-64:ff9b:1:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=2001::-2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=2002::-2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      # IPv4-mapped IPv6 (::ffff:0:0/96) and the NAT64 well-known prefix
+      # (64:ff9b::/96) are IPv6 spellings of IPv4 addresses. No legitimate peer
+      # uses them, and relay-to-relay is unaffected (it targets the relay's own
+      # address).
+      - --denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+      - --denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
+      # verbose is off: it logs detail for every session, including
+      # unauthenticated ones. Enable it temporarily when debugging.
+      - --log-file=stdout
+      - --min-port=49152
+      - --max-port=65535
+      - --no-cli
+      - --realm=${TURN_REALM:-breeze.local}
+      - --external-ip=${TURN_HOST:-}
+
+networks:
+  # Fixed subnet so Caddy gets a stable, known peer address (see caddy service
+  # above). The default is deliberately distinct from
+  # deploy/docker-compose.prod.yml's 172.30.0.0/24 so the two stacks never
+  # collide if ever run on the same Docker host. Both defaults sit inside
+  # Docker's default bridge pool (172.17.0.0/12), so a host that has already
+  # auto-allocated this range needs BREEZE_DOCKER_SUBNET set to something
+  # outside it — set BREEZE_CADDY_IP to a matching address when you do.
+  breeze:
+    name: breeze
+    ipam:
+      config:
+        - subnet: ${BREEZE_DOCKER_SUBNET:-172.31.0.0/24}
+
+volumes:
+  binaries:
+  caddy_data:
+  caddy_config:
+  api_data:
+  postgres_data:
+  # Second database slot, used only when POSTGRES_DATA_VOLUME selects it (see
+  # the postgres service).
+  postgres_data_alt:
+  redis_data:
+
+secrets:
+  redis_password:
+    environment: REDIS_PASSWORD
+  # `environment:` (not `:?`) so an unset TURN_SECRET does not abort interpolation
+  # for the majority of deployments that never enable the `turn` profile. coturn
+  # itself refuses to start on an empty secret — see the SR-009 note on that
+  # service, and check-relay-edge-hardening.sh which enforces the guard.
+  turn_secret:
+    environment: TURN_SECRET
+  # Standalone Compose bind-mounts file-backed secrets and ignores uid/gid/mode
+  # target attributes. docker/secrets/.empty-jwk (a tracked empty regular file)
+  # keeps dark deployments optional; when enabled, the source JWK must already
+  # have numeric owner 1001:1001 and mode 0400. Do NOT default this to
+  # /dev/null: bind-mounting that character device and remounting it read-only
+  # inside overlayfs is rejected by the kernel on some host kernel/storage-
+  # driver combinations, failing `docker compose up` for anyone who never
+  # touched this feature (#2991). See docker/secrets/README.md.
+  m365_graph_read_executor_signing_private_jwk:
+    file: ${M365_GRAPH_READ_EXECUTOR_SIGNING_PRIVATE_JWK_SOURCE_FILE:-./docker/secrets/.empty-jwk}
+  m365_graph_actions_executor_signing_private_jwk:
+    file: ${M365_GRAPH_ACTIONS_EXECUTOR_SIGNING_PRIVATE_JWK_SOURCE_FILE:-./docker/secrets/.empty-jwk}
+  m365_comms_executor_signing_private_jwk:
+    file: ${M365_COMMS_EXECUTOR_SIGNING_PRIVATE_JWK_SOURCE_FILE:-./docker/secrets/.empty-jwk}

@@ -1,0 +1,549 @@
+import { i18n } from '@/lib/i18n';
+import { useTranslation } from 'react-i18next';
+import { useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
+import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
+import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
+import { Dialog } from '../shared/Dialog';
+import { STATUS_CHIP } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
+import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
+import McpToolListModeField from '../shared/McpToolListModeField';
+
+export type ApiKeyScope = {
+  id: string;
+  labelKey: string;
+  descriptionKey: string;
+  adminOnly?: boolean;
+};
+
+/**
+ * The scopes that open something: `ai:*` the MCP server, `devices:*` the custom
+ * field values of devices. The API accepts other names too. Two of them open
+ * something and are given on purpose through the API only: `ai:execute_admin`
+ * and `devices:execute`; keys made before may carry others that open nothing.
+ */
+export const API_KEY_SCOPES: ApiKeyScope[] = [
+  { id: 'devices:read', labelKey: 'apiKeyForm.devicesRead', descriptionKey: 'apiKeyForm.readCustomFieldValues' },
+  { id: 'devices:write', labelKey: 'apiKeyForm.devicesWrite', descriptionKey: 'apiKeyForm.writeCustomFieldValues' },
+  { id: 'ai:read', labelKey: 'apiKeyForm.aIRead', descriptionKey: 'apiKeyForm.queryDevicesAlertsAndMetricsViaAIMCP' },
+  { id: 'ai:write', labelKey: 'apiKeyForm.aIWrite', descriptionKey: 'apiKeyForm.createAutomationsAndManageAlertsViaAIMCP' },
+  { id: 'ai:execute', labelKey: 'apiKeyForm.aIExecute', descriptionKey: 'apiKeyForm.executeCommandsAndScriptsViaAIMCP', adminOnly: true }
+];
+
+/** What the API stores for a key that is made without a rate limit. */
+const DEFAULT_RATE_LIMIT = 1000;
+
+export type ApiKeyFormValues = {
+  name: string;
+  expiresAt: string | null;
+  rateLimit: number | null;
+  scopes: string[];
+  /** MCP tool areas (B-W02 #6156). `null` = every tool; always `null` unless an `ai:*` scope is checked. */
+  mcpDomains: McpGrantableDomain[] | null;
+  /** MCP tool list mode (#12429). `null` = inherit; absent unless an `ai:*` scope is checked. */
+  mcpToolListMode?: McpToolListMode | null;
+  /** Target org, set by the in-form selector when no org context is active. */
+  orgId?: string;
+};
+
+type ApiKeyFormProps = {
+  isOpen: boolean;
+  onSubmit: (values: ApiKeyFormValues) => Promise<void>;
+  onCancel: () => void;
+  loading?: boolean;
+  title?: string;
+  description?: string;
+  initialValues?: Partial<ApiKeyFormValues>;
+  isAdmin?: boolean;
+  /** What a key with no mode of its own is shown (#12429). */
+  mcpToolListDefault?: McpToolListMode;
+  /** When set, the form requires picking a target org (fleet view: no org
+   * context to inherit — keys are org-scoped objects). */
+  organizations?: Array<{ id: string; name: string }>;
+};
+
+type CreatedKeyModalProps = {
+  isOpen: boolean;
+  apiKey: string;
+  /** The name of the key that was rotated; without it the key is a new one. */
+  rotatedName?: string;
+  onClose: () => void;
+};
+
+/** Mounted only while open, so that nothing about a key outlives its window. */
+export function CreatedKeyModal({ isOpen, ...window }: CreatedKeyModalProps) {
+  return isOpen ? <CreatedKeyWindow {...window} /> : null;
+}
+
+function CreatedKeyWindow({ apiKey, rotatedName, onClose }: Omit<CreatedKeyModalProps, 'isOpen'>) {
+  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: copiedKey !== apiKey,
+    onClose,
+    question: {
+      title: i18n.t('settings:apiKeyForm.closeWithoutCopying'),
+      message: i18n.t('settings:apiKeyForm.thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely'),
+      confirmLabel: i18n.t('common:actions.close'),
+    },
+  });
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(apiKey);
+      setCopyFailed(false);
+      setCopied(true);
+      setCopiedKey(apiKey);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // No clipboard, or it was refused: leave the key selected, to copy by hand.
+      setCopied(false);
+      setCopyFailed(true);
+      keyRef.current?.select();
+    }
+  };
+
+  const title = rotatedName ? i18n.t('settings:apiKeyForm.aPIKeyRotated') : i18n.t('settings:apiKeyForm.aPIKeyCreated');
+
+  return (
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={title}
+        labelledBy="api-key-created-title"
+        dismissOnBackdrop={false}
+        className="p-6"
+      >
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success/15">
+            <svg
+              className="h-5 w-5 text-success-ink"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <div className="flex-1">
+            <h2 id="api-key-created-title" className="text-lg font-semibold">{title}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {rotatedName
+                ? i18n.t('settings:apiKeyForm.keyHasANewValue', { name: rotatedName })
+                : i18n.t('settings:apiKeyForm.yourNewAPIKeyHasBeenCreatedSuccessfully')}</p>
+          </div>
+        </div>
+
+        <div className="mt-6 rounded-md border border-warning/40 bg-warning/10 p-4">
+          <div className="flex items-start gap-2">
+            <svg
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+              />
+            </svg>
+            <p className="text-sm font-medium text-warning-ink">
+              {i18n.t('settings:apiKeyForm.thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely')}</p>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <label htmlFor="api-key-value" className="text-sm font-medium">
+            {i18n.t('settings:apiKeyForm.yourAPIKey')}</label>
+          <div className="mt-2 flex gap-2">
+            <input
+              ref={keyRef}
+              id="api-key-value"
+              type="text"
+              value={apiKey}
+              readOnly
+              className="h-10 flex-1 rounded-md border bg-muted px-3 font-mono text-sm"
+            />
+            <button
+              type="button"
+              onClick={handleCopy}
+              className={cn(
+                'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition',
+                copied
+                  ? STATUS_CHIP.success
+                  : 'bg-primary text-primary-foreground hover:opacity-90'
+              )}
+            >
+              {copied ? (
+                <>
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                  {i18n.t('settings:apiKeyForm.copied')}</>
+              ) : (
+                <>
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                    />
+                  </svg>
+                  {i18n.t('settings:apiKeyForm.copy')}</>
+              )}
+            </button>
+          </div>
+          {copyFailed && (
+            <p role="alert" className="mt-2 text-sm text-destructive">{i18n.t('settings:apiKeyForm.copyFailed')}</p>
+          )}
+        </div>
+
+        <div className="mt-6 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {i18n.t('settings:apiKeyForm.done')}</button>
+        </div>
+      </Dialog>
+      {discardDialog}
+    </>
+  );
+}
+
+export default function ApiKeyForm({
+  isOpen,
+  onSubmit,
+  onCancel,
+  loading = false,
+  title = 'Create API Key',
+  description = 'Create a new API key with specific permissions.',
+  initialValues,
+  isAdmin = false,
+  mcpToolListDefault = 'full',
+  organizations
+}: ApiKeyFormProps) {
+  const { t } = useTranslation('settings');
+  const { t: tc } = useTranslation('common');
+  const [name, setName] = useState(initialValues?.name ?? '');
+  const [expiresAt, setExpiresAt] = useState(initialValues?.expiresAt ?? '');
+  const [neverExpires, setNeverExpires] = useState(!initialValues?.expiresAt);
+  const [rateLimit, setRateLimit] = useState<string>(
+    initialValues?.rateLimit?.toString() ?? ''
+  );
+  const [scopes, setScopes] = useState<string[]>(initialValues?.scopes ?? []);
+  const [mcpDomains, setMcpDomains] = useState<McpGrantableDomain[] | null>(initialValues?.mcpDomains ?? null);
+  const [mcpToolListMode, setMcpToolListMode] = useState<McpToolListMode | null>(initialValues?.mcpToolListMode ?? null);
+  const [orgId, setOrgId] = useState(initialValues?.orgId ?? '');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const draft = JSON.stringify([name, expiresAt, neverExpires, rateLimit, [...scopes].sort(), mcpDomains, mcpToolListMode, orgId]);
+  const [initialDraft] = useState(draft);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: draft !== initialDraft, busy: loading, onClose: onCancel });
+  const needsOrgPick = !!organizations && organizations.length > 0;
+  // Tool domains only mean something for the AI/MCP interface, so the picker
+  // (and a non-null selection) exists only while an `ai:*` scope is checked.
+  const hasAiScope = scopes.some(s => s.startsWith('ai:'));
+  const mcpDomainsValid = !hasAiScope || isMcpDomainSelectionValid(mcpDomains);
+
+  const handleScopeToggle = (scopeId: string) => {
+    setScopes(prev =>
+      prev.includes(scopeId) ? prev.filter(s => s !== scopeId) : [...prev, scopeId]
+    );
+  };
+
+  const handleSelectAll = () => {
+    const availableScopes = API_KEY_SCOPES.filter(scope => !scope.adminOnly || isAdmin);
+    setScopes(availableScopes.map(s => s.id));
+  };
+
+  const handleClearAll = () => {
+    setScopes([]);
+  };
+
+  const validate = (): boolean => {
+    const newErrors: Record<string, string> = {};
+
+    if (!name.trim()) {
+      newErrors.name = 'Name is required';
+    } else if (name.length > 100) {
+      newErrors.name = 'Name must be 100 characters or less';
+    }
+
+    if (!neverExpires) {
+      if (!expiresAt) {
+        newErrors.expiresAt = 'Expiration date is required when not set to never expire';
+      } else {
+        // Sent as the end of the picked day in the user's timezone (#9654).
+        const iso = endOfLocalDayIso(expiresAt);
+        if (!iso) {
+          newErrors.expiresAt = 'Enter a valid expiration date';
+        } else if (new Date(iso).getTime() <= Date.now()) {
+          newErrors.expiresAt = 'Expiration date must be today or later';
+        }
+      }
+    }
+
+    if (rateLimit && (isNaN(Number(rateLimit)) || Number(rateLimit) < 1)) {
+      newErrors.rateLimit = 'Rate limit must be a positive number';
+    }
+
+    if (scopes.length === 0) {
+      newErrors.scopes = 'At least one scope is required';
+    }
+
+    if (needsOrgPick && !orgId) {
+      newErrors.orgId = t('apiKeyForm.organizationRequired');
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (!validate() || !mcpDomainsValid) return;
+
+    await onSubmit({
+      name: name.trim(),
+      // validate() guarantees a parseable date here when a date is required.
+      expiresAt: neverExpires ? null : endOfLocalDayIso(expiresAt),
+      rateLimit: rateLimit ? Number(rateLimit) : null,
+      scopes,
+      mcpDomains: hasAiScope ? mcpDomains : null,
+      ...(hasAiScope ? { mcpToolListMode } : {}),
+      ...(needsOrgPick ? { orgId } : {})
+    });
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={title}
+        labelledBy="api-key-form-title"
+        alignTop
+        dismissOnBackdrop={false}
+        className="my-auto p-6"
+      >
+        <div className="space-y-1">
+          <h2 id="api-key-form-title" className="text-lg font-semibold">{title}</h2>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+          {/* Name */}
+          <div className="space-y-2">
+            <label htmlFor="api-key-name" className="text-sm font-medium">
+              {t('apiKeyForm.name')}<span className="text-destructive">*</span>
+            </label>
+            <input
+              id="api-key-name"
+              type="text"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder={t('apiKeyForm.myAPIKey')}
+              className={cn(
+                'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
+                errors.name && 'border-destructive focus:ring-destructive'
+              )}
+            />
+            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+          </div>
+
+          {/* Target organization — API keys are org-scoped; in fleet view there
+              is no org context to inherit, so the form asks instead of failing
+              after submit. */}
+          {needsOrgPick && (
+            <div className="space-y-2">
+              <label htmlFor="api-key-org" className="text-sm font-medium">
+                {t('apiKeyForm.organization')}<span className="text-destructive">*</span>
+              </label>
+              <select
+                id="api-key-org"
+                data-testid="api-key-org-select"
+                value={orgId}
+                onChange={e => setOrgId(e.target.value)}
+                className={cn(
+                  'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
+                  errors.orgId && 'border-destructive focus:ring-destructive'
+                )}
+              >
+                <option value="" disabled>{t('apiKeyForm.selectOrganization')}</option>
+                {organizations!.map(o => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
+              </select>
+              {errors.orgId && <p className="text-xs text-destructive">{errors.orgId}</p>}
+            </div>
+          )}
+
+          {/* Expiration */}
+          <div className="space-y-2">
+            <label htmlFor="api-key-expires-at" className="text-sm font-medium">{t('apiKeyForm.expiration')}</label>
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={neverExpires}
+                  onChange={e => setNeverExpires(e.target.checked)}
+                  className="h-4 w-4 rounded border-border"
+                />
+                {t('apiKeyForm.neverExpires')}</label>
+            </div>
+            {!neverExpires && (
+              <input
+                id="api-key-expires-at"
+                data-testid="api-key-expires-at"
+                type="date"
+                value={expiresAt}
+                onChange={e => setExpiresAt(e.target.value)}
+                min={localDateInputValue()}
+                className={cn(
+                  'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
+                  errors.expiresAt && 'border-destructive focus:ring-destructive'
+                )}
+              />
+            )}
+            {errors.expiresAt && <p className="text-xs text-destructive">{errors.expiresAt}</p>}
+          </div>
+
+          {/* Rate Limit */}
+          <div className="space-y-2">
+            <label htmlFor="api-key-rate-limit" className="text-sm font-medium">
+              {t('apiKeyForm.rateLimitRequestsPerHour')}</label>
+            <input
+              id="api-key-rate-limit"
+              type="number"
+              value={rateLimit}
+              onChange={e => setRateLimit(e.target.value)}
+              placeholder={formatNumber(DEFAULT_RATE_LIMIT)}
+              aria-describedby="api-key-rate-limit-hint"
+              min={1}
+              className={cn(
+                'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
+                errors.rateLimit && 'border-destructive focus:ring-destructive'
+              )}
+            />
+            {errors.rateLimit && <p className="text-xs text-destructive">{errors.rateLimit}</p>}
+            <p id="api-key-rate-limit-hint" className="text-xs text-muted-foreground">
+              {t('apiKeyForm.rateLimitHint', { limit: formatNumber(DEFAULT_RATE_LIMIT) })}</p>
+          </div>
+
+          {/* Scopes */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-medium">
+                {t('apiKeyForm.scopes')}<span className="text-destructive">*</span>
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleSelectAll}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  {t('apiKeyForm.selectAll')}</button>
+                <span className="text-muted-foreground">|</span>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  {t('apiKeyForm.clearAll')}</button>
+              </div>
+            </div>
+            <div className="max-h-64 space-y-2 overflow-y-auto rounded-md border p-3">
+              {API_KEY_SCOPES.map(scope => {
+                const isDisabled = scope.adminOnly && !isAdmin;
+                return (
+                  <label
+                    key={scope.id}
+                    className={cn(
+                      'flex items-start gap-3 rounded-md p-2 transition',
+                      isDisabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-muted cursor-pointer'
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={scopes.includes(scope.id)}
+                      onChange={() => handleScopeToggle(scope.id)}
+                      disabled={isDisabled}
+                      className="mt-0.5 h-4 w-4 rounded border-border"
+                    />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{t(/* i18n-dynamic */ scope.labelKey)}</span>
+                        {scope.adminOnly && (
+                          <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', STATUS_CHIP.neutral)}>
+                            {t('apiKeyForm.adminOnly')}</span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ scope.descriptionKey)}</p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+            {errors.scopes && <p className="text-xs text-destructive">{errors.scopes}</p>}
+          </div>
+
+          {/* MCP tool areas — only relevant when the key can reach the AI/MCP interface */}
+          {hasAiScope && (
+            <div className="space-y-2" data-testid="api-key-mcp-domains-section">
+              <McpDomainPicker
+                idPrefix="api-key"
+                value={mcpDomains}
+                onChange={setMcpDomains}
+                disabled={loading}
+              />
+              <p className="text-xs text-muted-foreground">{tc('longTail.mcpDomains.apiKeyHint')}</p>
+            </div>
+          )}
+
+          {/* MCP tool list — presentation only, same relevance rule as the areas above */}
+          {hasAiScope && (
+            <McpToolListModeField
+              idPrefix="api-key"
+              variant="key"
+              value={mcpToolListMode}
+              effective={null}
+              deploymentDefault={mcpToolListDefault}
+              onChange={setMcpToolListMode}
+              disabled={loading}
+            />
+          )}
+
+          {/* Actions */}
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {t('apiKeyForm.cancel')}</button>
+            <button
+              type="submit"
+              disabled={loading || !mcpDomainsValid}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? t('apiKeyForm.creating') : t('apiKeyForm.createKey')}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+      {discardDialog}
+    </>
+  );
+}

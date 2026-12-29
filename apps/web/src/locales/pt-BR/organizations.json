@@ -1,0 +1,902 @@
+{
+  "orgRecord": {
+    "header": {
+      "type": {
+        "customer": "Cliente",
+        "internal": "Interna"
+      },
+      "primaryContact": "Contato principal",
+      "noPrimaryContact": "Sem contato principal",
+      "noOrgPrimaryContact": "Sem contato principal no nível da organização",
+      "sitePrimaryContact": "Principal para {{siteName}}:",
+      "moreSitePrimaries": "+{{count}} mais",
+      "setOrgPrimaryLink": "Definir um contato principal da organização",
+      "addContactLink": "Adicionar contato",
+      "billingAddress": "Endereço de cobrança",
+      "noBillingAddress": "Sem endereço de cobrança",
+      "billingSettingsLink": "Adicionar nas configurações de cobrança",
+      "sites_one": "{{count}} site",
+      "sites_other": "{{count}} sites",
+      "workingHere": "Trabalhando aqui",
+      "workingHereLabel": "Trabalhando em {{orgName}}",
+      "scopeLine": "Trabalhando em {{currentOrg}} · este registro é {{orgName}}",
+      "created": "Adicionada em {{date}}"
+    },
+    "actions": {
+      "workHere": "Trabalhar nesta organização",
+      "workHereToast": "Alterado para {{orgName}}",
+      "settings": "Configurações",
+      "archive": "Arquivar",
+      "merge": "Mesclar",
+      "restore": "Restaurar",
+      "retry": "Tentar novamente",
+      "sendMessage": "Enviar mensagem"
+    },
+    "tabs": {
+      "overview": "Visão geral",
+      "contacts": "Contatos",
+      "sites": "Sites",
+      "devices": "Dispositivos",
+      "tickets": "Chamados",
+      "billing": "Contratos e faturamento",
+      "service": "Serviço",
+      "documents": "Documentos",
+      "trust": "Central de Confiança",
+      "users": "Usuários",
+      "activity": "Atividade"
+    },
+    "users": {
+      "loadError": "Não foi possível carregar os usuários da organização",
+      "rolesError": "Não foi possível carregar as funções da organização. Feche esta janela e abra-a novamente.",
+      "empty": {
+        "title": "Nenhum usuário ainda",
+        "description": "Ninguém entra por {{orgName}} ainda. Convide a primeira pessoa."
+      },
+      "invite": {
+        "title": "Convidar usuário para {{orgName}}",
+        "description": "A pessoa entrará no Breeze somente por esta organização."
+      },
+      "changeRole": {
+        "title": "Alterar função",
+        "description": "Escolha a nova função de {{name}}. Ao salvar, todas as sessões dessa pessoa são encerradas."
+      },
+      "remove": {
+        "message": "{{person}} perde o acesso a {{orgName}} e todas as suas sessões são encerradas. Você pode enviar outro convite depois."
+      },
+      "resetMfa": {
+        "message": "Isso remove todos os segundos fatores de {{person}}. Todas as sessões são encerradas, o login passa a exigir apenas a senha e a configuração da MFA será solicitada novamente."
+      },
+      "refusals": {
+        "partnerMember": "Esta pessoa faz parte da sua equipe, e um membro da equipe não pode ser também membro de uma organização. Para trazê-la para cá, use “Mover para organização…”, oferecido abaixo ou na linha da pessoa em Configurações > Usuários. É preciso ter acesso a todas as organizações e permissão para convidar e remover usuários.",
+        "partnerSelf": "Esta é a sua própria conta. Um membro da sua equipe não pode ser também membro de uma organização. Você não pode mover a si mesmo: peça a outro administrador da sua equipe ou convide outro endereço de e-mail.",
+        "otherOrgMember": "Esta pessoa já é membro de outra das suas organizações. Uma conta só pode pertencer a uma organização: remova-a de lá primeiro ou convide outro endereço de e-mail.",
+        "alreadyMember": "Esta pessoa já é membro desta organização.",
+        "outsideAccess": "Esta pessoa também tem acesso fora desta organização, por exemplo na sua equipe ou em outra organização. A alteração afeta a conta inteira, por isso não pode ser feita aqui. Entre em contato com o suporte.",
+        "mfaRequired": "Esta ação requer autenticação multifator. Faça login novamente.",
+        "fullAccessRequired": "Somente membros do parceiro com acesso a todas as organizações podem gerenciar estes usuários. Seu acesso pode ter mudado.",
+        "accessChanged": "Seu próprio acesso mudou durante a operação, por isso nada foi salvo. Tente novamente.",
+        "memberChanged": "Este usuário mudou durante a operação, por isso nada foi salvo. Confira a lista e tente novamente.",
+        "inviteChanged": "Esta conta mudou enquanto o convite era processado. Tente novamente.",
+        "roleUnavailable": "Esta função não pode ser usada nesta organização. Escolha outra.",
+        "roleAboveYours": "Esta função tem permissões que a sua não tem, por isso você não pode atribuí-la nem gerenciar quem a possui.",
+        "siteUnavailable": "Um dos sites escolhidos não faz mais parte desta organização. Escolha os sites novamente.",
+        "permissionDenied": "Sua função não permite esta ação. Fale com um administrador da sua equipe.",
+        "memberGone": "Este usuário não é mais membro desta organização.",
+        "orgUnavailable": "Esta organização não pode ser gerenciada no momento. Ela pode ter sido suspensa ou arquivada.",
+        "mfaNotEnrolled": "Este usuário não tem MFA para redefinir.",
+        "notInvited": "Este usuário já aceitou o convite."
+      }
+    },
+    "devices": {
+      "noneEnrolled": "Ainda não há dispositivos registrados em {{orgName}}",
+      "addDevice": "Adicionar dispositivo"
+    },
+    "overview": {
+      "tiles": {
+        "devices": "Dispositivos",
+        "alerts": "Alertas abertos",
+        "tickets": "Chamados abertos",
+        "contracts": "Contratos ativos",
+        "contractsSub": "Próxima renovação {{date}}",
+        "contractsNoRenewal": "Sem renovação futura",
+        "invoicesSub": "Próximo vencimento {{date}}",
+        "invoicesOverdue_one": "{{count}} vencida",
+        "invoicesOverdue_other": "{{count}} vencidas",
+        "invoicesNothingDue": "Nada a vencer",
+        "contacts": "Contatos",
+        "portalUsers": "Usuários do portal"
+      },
+      "activity": {
+        "title": "Atividade recente",
+        "empty": "Nenhuma atividade registrada ainda.",
+        "failed": "Não foi possível carregar a atividade recente.",
+        "viewAll": "Ver toda a atividade"
+      },
+      "criticalAlerts": {
+        "title": "Alertas críticos abertos",
+        "empty": "Nenhum alerta crítico aberto.",
+        "mismatch_one": "O resumo conta {{count}} alerta crítico aberto, mas a lista veio vazia. Os alertas mudaram nesse meio-tempo.",
+        "mismatch_other": "O resumo conta {{count}} alertas críticos abertos, mas a lista veio vazia. Os alertas mudaram nesse meio-tempo.",
+        "more_one": "Mostrando {{shown}} de {{count}} alerta.",
+        "more_other": "Mostrando {{shown}} de {{count}} alertas.",
+        "failed": "Não foi possível verificar os alertas críticos abertos.",
+        "viewAll": "Ver todos os alertas críticos"
+      },
+      "lastActivity": "Última atividade {{date}}",
+      "noSummary": "Os totais de resumo não estão disponíveis no momento.",
+      "archivedNotice": "Os dados de visão geral não são exibidos para organizações arquivadas.",
+      "fleet": {
+        "title": "Saúde da frota",
+        "total": "No total",
+        "allOnline": "Todos online",
+        "noDevices": "Nenhum dispositivo",
+        "critical": "Críticos",
+        "high": "Altos",
+        "otherAlerts": "Outros",
+        "noAlerts": "Nenhum alerta aberto",
+        "awaitingCustomer": "Aguardando o cliente",
+        "noTickets": "Nenhum chamado aberto"
+      },
+      "account": {
+        "title": "Conta",
+        "invoices": "Faturas em aberto",
+        "invoicesFailed": "Não foi possível carregar o valor"
+      }
+    },
+    "archived": {
+      "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações.",
+      "restored": "{{orgName}} foi restaurada.",
+      "restoreNotKnown": "Nenhuma resposta chegou, então não se sabe se {{orgName}} foi restaurada. O registro está sendo lido de novo.",
+      "restoreError": "Não foi possível restaurar esta organização."
+    },
+    "lifecycle": {
+      "inaccessible": "Esta organização está {{status}}, portanto seus dados ao vivo não estão disponíveis. Você ainda pode vê-la na lista de organizações.",
+      "unknownTitle": "Organização inativa",
+      "inaccessibleHistoryOnly": "Esta organização está inativa, portanto seus dados ao vivo não estão disponíveis. O histórico de relatórios ainda pode ser consultado abaixo.",
+      "genericStatusLabel": "inativa",
+      "backToList": "Voltar para organizações"
+    },
+    "reportHistory": {
+      "title": "Histórico de relatórios",
+      "loading": "Carregando histórico de relatórios…",
+      "readOnlyNote": "Somente leitura: esta organização está {{status}}. Os relatórios não podem ser gerados, agendados ou baixados.",
+      "forbidden": "Você não tem acesso ao histórico de relatórios desta organização.",
+      "error": "Não foi possível carregar o histórico de relatórios.",
+      "empty": "Nenhum relatório ou execução de relatório encontrado.",
+      "definitionsTitle": "Definições de relatórios",
+      "definitionsEmpty": "Nenhuma definição de relatório.",
+      "definitionsMore_one": "Mostrando {{shown}} de {{count}} definição de relatório.",
+      "definitionsMore_other": "Mostrando {{shown}} de {{count}} definições de relatórios.",
+      "runsTitle": "Execuções recentes",
+      "runsEmpty": "Nenhuma execução de relatório.",
+      "runsMore_one": "Execuções mais recentes: {{shown}} de {{count}}.",
+      "runsMore_other": "Execuções mais recentes: {{shown}} de {{count}}.",
+      "lastGenerated": "Gerado pela última vez em {{date}}",
+      "neverGenerated": "Nunca gerado",
+      "rowCount_one": "{{count}} linha",
+      "rowCount_other": "{{count}} linhas"
+    },
+    "unavailable": {
+      "title": "Não disponível neste espaço de trabalho",
+      "description": "Os registros de organização são uma visão em nível de parceiro. Seu login é restrito a uma única organização, portanto não há nada para alternar aqui.",
+      "action": "Ir para o painel"
+    },
+    "error": {
+      "title": "Não foi possível carregar esta organização"
+    },
+    "tickets": {
+      "tabs": {
+        "open": "Abertos",
+        "all": "Todos",
+        "closed": "Fechados"
+      },
+      "newTicket": "Novo chamado",
+      "loadFailed": "Falha ao carregar chamados.",
+      "forbidden": "Você não tem permissão para visualizar chamados."
+    },
+    "billing": {
+      "sections": {
+        "contracts": "Contratos",
+        "invoices": "Faturas",
+        "quotes": "Cotações",
+        "agreements": "Acordos"
+      }
+    },
+    "trust": {
+      "declarations": {
+        "description": "Práticas que o Breeze não consegue medir, declaradas pela sua equipe. Cada declaração vale por 365 dias e aparece na página pública como declarada, nunca como verificada.",
+        "loadFailed": "Não foi possível carregar os controles declarados.",
+        "notDeclared": "Não declarado",
+        "current": "Vigente",
+        "expired": "Vencido",
+        "declaredBy": "Declarado por {{partner}} em {{date}} · vence em {{expires}}",
+        "expiredOn": "Declaração vencida em {{date}}",
+        "expiresIn_one": "Vence em {{count}} dia",
+        "expiresIn_other": "Vence em {{count}} dias",
+        "onPublicPage": "Na página pública",
+        "republishNeeded": "As alterações aparecem depois que você publicar novamente",
+        "declare": "Declarar",
+        "redeclare": "Declarar novamente",
+        "withdraw": "Retirar",
+        "dialogTitle": "Declarar: {{control}}",
+        "statementLabel": "Declaração",
+        "statementHelp": "O que sua equipe faz, em palavras simples (10 a 1000 caracteres). O texto aparece na página pública exatamente como escrito.",
+        "evidenceLabel": "Documento de evidência (opcional)",
+        "evidenceNone": "Nenhum documento de evidência",
+        "evidenceHelp": "Mostrado na página pública somente se este documento também estiver vinculado à página de confiança.",
+        "confirm": "Confirmo que esta declaração é precisa e que tenho autorização para fazê-la em nome de {{partner}}.",
+        "submit": "Salvar declaração",
+        "cancel": "Cancelar",
+        "saved": "Declaração salva. Publique novamente para mostrá-la na página pública.",
+        "saveFailed": "Não foi possível salvar a declaração.",
+        "withdrawTitle": "Retirar esta declaração?",
+        "withdrawMessage": "{{control}} será removido da página pública na próxima atualização.",
+        "withdrawConfirm": "Retirar",
+        "withdrawn": "Declaração retirada.",
+        "withdrawFailed": "Não foi possível retirar a declaração.",
+        "evidenceUnavailable": "Esse documento de evidência não está mais disponível. Escolha um documento atual.",
+        "mfaRequired": "Declarar controles exige autenticação multifator. Ative a MFA nas configurações de segurança do seu perfil e tente novamente.",
+        "historyTitle": "Declarações anteriores",
+        "historySuperseded": "Substituída em {{date}}",
+        "historyWithdrawn": "Retirada em {{date}}",
+        "title": "Controles declarados"
+      },
+      "frameworks": {
+        "description": "Escolha a quais frameworks de segurança a página pública associa seus controles. Os mapeamentos são indicativos e não uma declaração de conformidade.",
+        "source": {
+          "page": "Definido nesta página.",
+          "template": "Herdado do modelo do parceiro.",
+          "default": "Usando o padrão integrado."
+        },
+        "suggested": "Sugerido para sua região",
+        "cisLocked": "Disponível após a confirmação da licença do CIS",
+        "useDefault": "Usar padrão",
+        "save": "Salvar",
+        "saved": "Visão por framework salva.",
+        "saveFailed": "Não foi possível salvar a visão por framework.",
+        "revisionChanged": "A página mudou desde que você a abriu. Recarregue e tente novamente.",
+        "title": "Visão por framework"
+      },
+      "subprocessors": {
+        "description": "Terceiros que processam dados em nome do seu cliente. As ferramentas detectadas são apenas sugestões; nada é publicado até você publicar a página.",
+        "addDetected": "Adicionar das ferramentas detectadas",
+        "addManual": "Adicionar manualmente",
+        "noSuggestions": "Não há mais ferramentas detectadas para adicionar.",
+        "empty": "Nenhum subprocessador listado ainda.",
+        "name": "Nome",
+        "purpose": "Finalidade",
+        "location": "Localização",
+        "website": "Site",
+        "websiteInvalid": "Use um endereço https://.",
+        "moveUp": "Mover para cima",
+        "moveDown": "Mover para baixo",
+        "remove": "Remover",
+        "save": "Salvar subprocessadores",
+        "saved": "Subprocessadores salvos",
+        "saveFailed": "Não foi possível salvar os subprocessadores",
+        "loadFailed": "Não foi possível carregar os subprocessadores.",
+        "suggestionsFailed": "Não foi possível carregar as ferramentas detectadas. Feche e abra novamente para tentar de novo.",
+        "duplicate": "A mesma ferramenta detectada aparece mais de uma vez.",
+        "limit": "Limite de {{max}} subprocessadores atingido.",
+        "title": "Subprocessadores"
+      },
+      "faq": {
+        "description": "Respostas às perguntas mais comuns de compradores e auditores. Publicadas junto com a página.",
+        "add": "Adicionar pergunta",
+        "question": "Pergunta",
+        "questionShort": "A pergunta precisa ter pelo menos {{min}} caracteres.",
+        "answer": "Resposta",
+        "answerTooLong": "Esta resposta é longa demais; encurte-a.",
+        "moveUp": "Mover para cima",
+        "moveDown": "Mover para baixo",
+        "remove": "Remover",
+        "save": "Salvar FAQ",
+        "saved": "FAQ salvo",
+        "saveFailed": "Não foi possível salvar o FAQ",
+        "loadFailed": "Não foi possível carregar o FAQ.",
+        "empty": "Nenhuma pergunta ainda.",
+        "limit": "Limite de {{max}} perguntas atingido.",
+        "title": "Perguntas frequentes"
+      },
+      "history": {
+        "toggle": "Mostrar controles atendidos ao longo do tempo",
+        "description": "Adiciona um gráfico de 90 dias com quantos controles foram atendidos. Cada mudança é registrada quando o Breeze reavalia a página.",
+        "saved": "Configuração do histórico salva",
+        "saveFailed": "Não foi possível salvar a configuração do histórico",
+        "source": {
+          "page": "Definido nesta organização",
+          "template": "Do modelo do parceiro",
+          "default": "Padrão"
+        },
+        "title": "Controles atendidos ao longo do tempo"
+      },
+      "access": {
+        "description": "Visitantes da página pública podem solicitar os documentos marcados como \"Disponível sob solicitação\". Eles confirmam o e-mail primeiro; depois você aprova ou nega cada solicitação. Quem for aprovado recebe um link de download válido por 7 dias.",
+        "unpublishedBanner": "As solicitações são abertas quando a página for publicada.",
+        "noGatedHint": "Nenhum documento é oferecido sob solicitação ainda. Defina um documento vinculado como \"Disponível sob solicitação\" para aceitar solicitações.",
+        "ndaLabel": "Termos de confidencialidade (opcional)",
+        "ndaHelp": "Os solicitantes precisam aceitar estes termos antes de enviar a solicitação. Eles são exibidos como texto simples e registrados com cada solicitação. As alterações chegam à página pública quando você publica.",
+        "ndaCount": "{{count}} / {{max}} caracteres",
+        "ticketLabel": "Criar um chamado para cada solicitação confirmada",
+        "save": "Salvar configurações de acesso",
+        "saved": "Configurações de acesso salvas.",
+        "saveFailed": "Não foi possível salvar as configurações de acesso.",
+        "requestsHeading": "Solicitações",
+        "filterLabel": "Exibir",
+        "filterAll": "Todas as solicitações",
+        "empty": "Nenhuma solicitação ainda.",
+        "loadFailed": "Não foi possível carregar as solicitações.",
+        "ndaAccepted": "Termos de confidencialidade aceitos",
+        "downloads": "Downloads feitos: {{count}}",
+        "expired": "Expirado",
+        "status": {
+          "pending_verification": "Aguardando confirmação do e-mail",
+          "pending_approval": "Aguardando sua decisão",
+          "approved": "Aprovada",
+          "denied": "Negada",
+          "revoked": "Revogada"
+        },
+        "columns": {
+          "status": "Situação",
+          "requester": "Solicitante",
+          "company": "Empresa",
+          "purpose": "Finalidade",
+          "requested": "Solicitada em",
+          "expires": "Expira em",
+          "actions": "Ações"
+        },
+        "approve": "Aprovar",
+        "approved": "Solicitação aprovada. O solicitante recebeu um link de download por e-mail.",
+        "approvedNoEmail": "Acesso aprovado. Nenhum serviço de e-mail está configurado, então o solicitante não foi avisado por e-mail.",
+        "approveFailed": "Não foi possível aprovar a solicitação.",
+        "deny": "Negar",
+        "denyTitle": "Negar esta solicitação?",
+        "denyMessage": "{{name}} ({{company}}) será informado de que a solicitação foi recusada, com a sua observação, se você adicionar uma.",
+        "denyNoteLabel": "Observação para o solicitante (opcional)",
+        "denyConfirm": "Negar solicitação",
+        "denied": "Solicitação negada.",
+        "denyFailed": "Não foi possível negar a solicitação.",
+        "revoke": "Revogar",
+        "revokeTitle": "Revogar o acesso?",
+        "revokeMessage": "O link de download enviado a {{name}} deixa de funcionar imediatamente.",
+        "revokeConfirm": "Revogar acesso",
+        "revoked": "Acesso revogado.",
+        "revokeFailed": "Não foi possível revogar o acesso.",
+        "resend": "Reenviar link",
+        "resent": "Um novo link de download foi enviado por e-mail. O link anterior deixou de funcionar.",
+        "resentNoEmail": "Novo link de download criado. Nenhum serviço de e-mail está configurado, então ele não foi enviado por e-mail. O link anterior deixou de funcionar.",
+        "resendFailed": "Não foi possível reenviar o link.",
+        "errors": {
+          "mfaRequired": "Aprovar ou reenviar exige autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",
+          "invalidState": "Esta solicitação mudou desde que você a carregou. Recarregue a lista.",
+          "noGatedDocuments": "A página publicada não oferece nenhum documento sob solicitação. Defina um como \"Disponível sob solicitação\" e publique.",
+          "pageNotPublished": "Publique a página da Central de Confiança antes de aprovar solicitações.",
+          "grantExpired": "Esta concessão expirou. Peça ao solicitante que envie uma nova solicitação."
+        },
+        "title": "Solicitações de acesso a documentos"
+      },
+      "inheritance": {
+        "sources": {
+          "page": "Definido para esta organização",
+          "template": "Modelo do parceiro",
+          "default": "Padrão do Breeze"
+        },
+        "reset": "Restaurar valor herdado",
+        "intro": {
+          "template": "Usar a introdução do modelo do parceiro",
+          "none": "Sem introdução",
+          "custom": "Personalizada",
+          "inheritedAfterSave": "Esta página tem uma introdução própria agora. Salve para trocá-la pela herdada.",
+          "inheritedEmpty": "Nada é herdado, então a página não mostra introdução."
+        },
+        "template": {
+          "heading": "Padrões da Central de Confiança",
+          "description": "Padrões para todas as páginas de confiança dos clientes. Uma configuração que a organização escolhe para si sempre prevalece. Páginas publicadas recebem as alterações na próxima vez que forem republicadas.",
+          "readOnly": "Somente administradores do parceiro com acesso a todas as organizações podem alterar estes padrões.",
+          "loadFailed": "Não foi possível carregar os padrões da Central de Confiança.",
+          "inheritOption": "Padrão do Breeze ({{value}})",
+          "on": "Ativado",
+          "off": "Desativado",
+          "introLabel": "Introdução padrão",
+          "introHint": "Deixe em branco para não ter introdução.",
+          "hiddenLabel": "Controles ocultos por padrão",
+          "hiddenDefault": "Padrão do Breeze (mostrar todos os controles)",
+          "hiddenCustom": "Ocultar os controles que eu escolher",
+          "frameworksLabel": "Visão por framework",
+          "frameworksCustom": "Mostrar os frameworks que eu escolher",
+          "showHistoryLabel": "Mostrar o histórico de 90 dias",
+          "showHistoryDescription": "Um gráfico de quantos controles foram atendidos nos últimos 90 dias.",
+          "save": "Salvar padrões",
+          "saved": "Padrões da Central de Confiança salvos",
+          "saveFailed": "Não foi possível salvar os padrões da Central de Confiança",
+          "mfaRequired": "Alterar estes padrões exige autenticação multifator. Ative a MFA nas configurações de segurança do seu perfil e tente novamente.",
+          "revisionMismatch": "Outra pessoa alterou estes padrões. Recarregue para ver as alterações.",
+          "conflictNotice": "Outra pessoa salvou estes padrões enquanto você editava. Recarregue a versão dela para partir dela, ou continue editando: salvar de novo vai continuar falhando até você recarregar.",
+          "reloadTheirs": "Recarregar a versão dela",
+          "keepEditing": "Continuar editando"
+        },
+        "title": "Configurações herdadas"
+      },
+      "title": "Central de Confiança",
+      "subtitle": "Uma página pública com a postura de segurança desta organização, gerada a partir da telemetria ao vivo do Breeze.",
+      "loading": "Carregando a Central de Confiança…",
+      "loadFailed": "Não foi possível carregar a página da Central de Confiança.",
+      "retry": "Tentar novamente",
+      "status": {
+        "unpublished": "Não publicada",
+        "published": "Publicada em {{date}}",
+        "publicUrl": "Página pública",
+        "copy": "Copiar link",
+        "copied": "Link copiado",
+        "copyFailed": "Não foi possível copiar o link.",
+        "lastEvaluated": "Controles avaliados pela última vez em {{date}}",
+        "gate": {
+          "probation_default_deny": "Sua conta ainda está no período de avaliação. A publicação é liberada quando a conta passa a ser confiável.",
+          "probation_enrollment_cap": "Sua conta atingiu o limite do período de avaliação. A publicação é liberada quando a conta passa a ser confiável.",
+          "restricted": "Sua conta está restrita, por isso a publicação está desativada.",
+          "partner_unresolved": "Não foi possível identificar a conta de parceiro desta organização.",
+          "generic": "A publicação está desativada para esta conta no momento."
+        }
+      },
+      "publish": {
+        "button": "Publicar",
+        "republish": "Publicar atualização",
+        "title": "Publicar página da Central de Confiança",
+        "intro": "Isso torna a página visível para qualquer pessoa com o link{{indexable}}. Os controles são avaliados novamente ao publicar.",
+        "indexableSuffix": " e os mecanismos de busca podem indexá-la",
+        "attestationCheckbox": "O cliente autorizou a publicação desta página",
+        "authorizedBy": "Autorizado por (nome, cargo)",
+        "authorizedByPlaceholder": "Maria Silva, diretora de operações",
+        "recorded": "Autorizado por {{name}} em {{date}}",
+        "change": "Alterar",
+        "partnerHomeNote": "Esta é a página do próprio parceiro, portanto não é necessária autorização do cliente.",
+        "confirm": "Publicar",
+        "publishing": "Publicando…",
+        "cancel": "Cancelar",
+        "success": "Página da Central de Confiança publicada.",
+        "successPending": "Publicada. A página pública será atualizada em até um minuto.",
+        "failed": "Não foi possível publicar a página da Central de Confiança.",
+        "disabledNoWrite": "Você precisa de permissão para editar organizações para publicar.",
+        "disabledSlug": "Corrija o endereço da página antes de publicar."
+      },
+      "unpublish": {
+        "button": "Cancelar publicação",
+        "title": "Cancelar a publicação da página da Central de Confiança",
+        "message": "O link público deixará de funcionar imediatamente e o selo ficará apagado. Você pode publicar novamente a qualquer momento.",
+        "confirm": "Cancelar publicação",
+        "success": "Publicação da página da Central de Confiança cancelada.",
+        "failed": "Não foi possível cancelar a publicação da página da Central de Confiança."
+      },
+      "preview": {
+        "button": "Pré-visualizar",
+        "failed": "Não foi possível abrir a pré-visualização.",
+        "popupBlocked": "Seu navegador bloqueou a janela de pré-visualização. Permita pop-ups neste site e tente novamente."
+      },
+      "partnerHome": {
+        "label": "Usar como a página própria da Central de Confiança do parceiro",
+        "description": "Exibe esta página no endereço do parceiro em vez de um endereço de cliente. Não exige autorização do cliente.",
+        "success": "Configuração da página do parceiro salva.",
+        "failed": "Não foi possível alterar a configuração da página do parceiro."
+      },
+      "slug": {
+        "warningTitle": "O endereço desta página ainda não é válido",
+        "openSettings": "Editar nas configurações da organização",
+        "partner_slug": "O slug do parceiro não é válido para um endereço público.",
+        "org_slug": "O slug da organização não é válido para um endereço público.",
+        "unknown": "O endereço da página tem um problema ({{problem}})."
+      },
+      "notice": {
+        "cannotPublish": "A publicação ainda não está disponível. {{reason}}",
+        "readOnly": "Você pode ver esta página, mas precisa de permissão para editar organizações para alterá-la ou publicá-la."
+      },
+      "errors": {
+        "revisionMismatch": "Esta página foi alterada desde que você a carregou. Recarregue e tente novamente.",
+        "templateChanged": "O modelo da Central de Confiança do seu parceiro foi alterado desde que você carregou esta página. Recarregue e publique novamente.",
+        "authorizationRequired": "Registre quem autorizou a publicação.",
+        "mfaRequired": "A publicação exige autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",
+        "trustProbation": "A publicação é liberada quando sua conta passa a ser confiável.",
+        "trustRestricted": "A publicação é liberada quando sua conta passa a ser confiável.",
+        "slugInvalid": "O endereço da página não é válido. Corrija o slug nas configurações da organização.",
+        "introTooLong": "A introdução é longa demais.",
+        "partnerWideRequired": "Somente administradores com acesso a todo o parceiro podem alterar a página do parceiro.",
+        "partnerHomeInternalOnly": "Somente a sua própria organização (interna) pode ser a página do parceiro.",
+        "partnerHomeUnpublishFirst": "Esta página está publicada sem uma autorização do cliente registrada. Cancele a publicação antes de desativar a página do parceiro."
+      },
+      "controls": {
+        "republishBanner": "As alterações são aplicadas à página pública quando você publicar novamente.",
+        "saveFailed": "Não foi possível salvar a alteração.",
+        "unavailable": "Os resultados dos controles não estão disponíveis no momento.",
+        "assessedCount": "{{assessed}} de {{eligible}} avaliados",
+        "shown": "Exibido",
+        "hidden": "Oculto",
+        "toggles": {
+          "showPercentages": {
+            "label": "Mostrar percentuais",
+            "description": "Exibe o percentual de cada controle na página pública."
+          },
+          "showDeviceCount": {
+            "label": "Mostrar quantidade de dispositivos",
+            "description": "Exibe quantos dispositivos estão cobertos."
+          },
+          "showManagedBy": {
+            "label": "Mostrar “Gerenciado por”",
+            "description": "Indica sua empresa como o provedor responsável pela gestão."
+          },
+          "searchIndexable": {
+            "label": "Permitir mecanismos de busca",
+            "description": "Permite que os mecanismos de busca indexem a página pública."
+          }
+        }
+      },
+      "content": {
+        "introLabel": "Introdução",
+        "contactLabel": "E-mail de contato de segurança",
+        "contactInvalid": "Informe um endereço de e-mail válido.",
+        "websiteLabel": "Site",
+        "websiteInvalid": "Informe um endereço completo com https://.",
+        "save": "Salvar conteúdo",
+        "saved": "Conteúdo salvo.",
+        "saveFailed": "Não foi possível salvar o conteúdo."
+      },
+      "documents": {
+        "visibilityLabel": "Quem pode baixar",
+        "visibilityPublic": "Público",
+        "visibilityGated": "Disponível sob solicitação",
+        "reconfirm": "Confirmar",
+        "reconfirmNeeded": "Confirme a divulgação para a nova visibilidade antes de salvar.",
+        "disclosureTitleGated": "Oferecer este documento sob solicitação?",
+        "disclosureMessageGated": "\"{{title}}\" será listado na página pública. Somente os solicitantes que você aprovar poderão baixá-lo.",
+        "disclosureCheckboxGated": "Confirmo que este documento está aprovado para liberação aos solicitantes aprovados",
+        "disclosureConfirmChange": "Confirmar alteração",
+        "description": "Documentos que você escolhe compartilhar na página pública. Somente os documentos que você aprova explicitamente são exibidos.",
+        "upload": "Enviar um documento",
+        "library": "Biblioteca de documentos",
+        "libraryEmpty": "Não há mais documentos disponíveis.",
+        "libraryFailed": "Não foi possível carregar a biblioteca de documentos.",
+        "add": "Adicionar",
+        "linked": "Na página pública ({{count}} de {{max}})",
+        "linkedEmpty": "Nenhum documento selecionado.",
+        "remove": "Remover",
+        "moveUp": "Mover para cima",
+        "moveDown": "Mover para baixo",
+        "superseded": "Substituído — vincule novamente a versão mais recente",
+        "save": "Salvar documentos",
+        "saved": "Documentos salvos.",
+        "saveFailed": "Não foi possível salvar os documentos.",
+        "unavailable": "Estes documentos não estão mais disponíveis: {{titles}}. Remova-os ou vincule-os novamente.",
+        "disclosureTitle": "Publicar este documento?",
+        "disclosureMessage": "“{{title}}” ficará visível para qualquer pessoa com o link da página pública.",
+        "disclosureCheckbox": "Confirmo que este documento está aprovado para divulgação pública",
+        "disclosureConfirm": "Adicionar documento"
+      },
+      "sections": {
+        "controlsHeading": "Controles de segurança",
+        "contentHeading": "Conteúdo da página",
+        "documentsHeading": "Documentos"
+      },
+      "badge": {
+        "title": "Selo",
+        "description": "Incorpore um selo de status ao vivo no seu site. Ele leva à página pública.",
+        "unpublishedNote": "O selo aparece quando a página é publicada.",
+        "snippet": "HTML do selo",
+        "alt": "Selo de postura de segurança",
+        "copy": "Copiar trecho",
+        "copied": "Trecho copiado",
+        "copyFailed": "Não foi possível copiar o trecho."
+      },
+      "embed": {
+        "title": "Incorporar no seu site",
+        "description": "Mostre um cartão compacto e atualizado da postura de segurança no seu próprio site, dentro de um iframe. Apenas os sites listados aqui podem exibi-lo; a página de confiança completa nunca pode ser incorporada.",
+        "liveNote": "As alterações valem no próximo carregamento do cartão incorporado; não é preciso republicar.",
+        "unpublishedNote": "O cartão incorporado aparece depois que a página for publicada.",
+        "originLabel": "Endereço do site (somente https, sem caminho)",
+        "add": "Adicionar site",
+        "remove": "Remover",
+        "save": "Salvar sites",
+        "saved": "Sites de incorporação salvos",
+        "saveFailed": "Não foi possível salvar os sites de incorporação.",
+        "invalidOrigin": "Informe um endereço https exato, sem caminho, curinga ou endereço IP, por exemplo https://www.example.com",
+        "duplicateOrigin": "Esse site já está na lista.",
+        "maxReached": "Você pode permitir no máximo {{max}} sites.",
+        "preview": "Será salvo como",
+        "snippetLabel": "HTML de incorporação",
+        "frameTitle": "Cartão de postura de segurança",
+        "copy": "Copiar trecho",
+        "copied": "Trecho copiado",
+        "copyFailed": "Não foi possível copiar o trecho.",
+        "emptyNote": "Adicione pelo menos um site para permitir a incorporação.",
+        "mfaRequired": "Alterar os sites de incorporação exige autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente."
+      }
+    },
+    "documents": {
+      "title": "Documentos",
+      "subtitle": "Runbooks, baselines, políticas e evidências de entrega desta organização.",
+      "empty": "Ainda não há documentos. Envie um runbook, uma baseline ou uma política assinada para iniciar a biblioteca.",
+      "emptyPortalHint": "Seu cliente vê os documentos marcados como Visível no portal. Uma proposta ou um contrato assinado e uma baseline de segurança são bons primeiros documentos.",
+      "upload": "Enviar documento",
+      "uploading": "Enviando…",
+      "replace": "Substituir",
+      "download": "Baixar",
+      "delete": "Excluir",
+      "deleteTitle": "Excluir o documento?",
+      "deleteConfirm": "Excluir \"{{title}}\"? Isso remove o arquivo e todas as versões anteriores. Esta ação não pode ser desfeita.",
+      "portal": {
+        "showTitle": "Mostrar este documento no portal?",
+        "showMessage": "“{{title}}” ficará visível para {{orgName}}: as pessoas com acesso ao portal podem abri-lo enquanto os documentos estiverem ativados no portal.",
+        "showConfirm": "Mostrar no portal",
+        "shown": "“{{title}}” agora está visível para {{orgName}} no portal.",
+        "hideTitle": "Ocultar este documento do portal?",
+        "hideMessage": "“{{title}}” deixará de ficar visível para {{orgName}} no portal. Ele continua nesta biblioteca.",
+        "hideNewestMessage": "Esta versão de “{{title}}” será ocultada do portal. {{orgName}} verá ali uma versão anterior: {{files}}.",
+        "hideConfirm": "Ocultar do portal",
+        "hidden": "“{{title}}” não está mais visível para {{orgName}} no portal.",
+        "hiddenOne": "Esta versão de “{{title}}” agora está oculta no portal.",
+        "hideStopped": "Nem todas as versões foram ocultadas: {{reason}}. Ainda marcadas como visíveis no portal: {{files}}.",
+        "hideNotKnown": "Nenhuma resposta chegou, então não se sabe se {{file}} está oculto, e nada mais foi enviado. Ainda marcados como visíveis no portal: {{files}}. A lista está sendo lida de novo."
+      },
+      "earlier": {
+        "loading": "Lendo as versões anteriores…",
+        "visible": "Versões anteriores marcadas como visíveis no portal:",
+        "hideToo": "Ocultar também as versões anteriores",
+        "visibleDelete": "Versões anteriores marcadas como visíveis no portal que são excluídas junto:",
+        "failedHide": "Não foi possível ler as versões anteriores. Se uma delas estiver marcada como visível, {{orgName}} a verá no portal quando esta for ocultada.",
+        "failedDelete": "Não foi possível ler as versões anteriores. Elas são excluídas junto com esta."
+      },
+      "notKnown": {
+        "show": "Nenhuma resposta chegou, então não se sabe se “{{title}}” agora está visível no portal. A lista está sendo lida de novo.",
+        "hide": "Nenhuma resposta chegou, então não se sabe se “{{title}}” está oculto no portal. A lista está sendo lida de novo.",
+        "delete": "Nenhuma resposta chegou, então não se sabe se “{{title}}” foi excluído. A lista está sendo lida de novo."
+      },
+      "edit": "Editar",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "versions": "Histórico de versões",
+      "showSuperseded": "Mostrar versões anteriores",
+      "form": {
+        "title": "Título",
+        "description": "Descrição",
+        "category": "Categoria",
+        "portalVisible": "Visível no portal do cliente",
+        "portalNowVisible": "Este documento ficou visível no portal enquanto este formulário estava aberto. Nada foi enviado ainda. Confira a caixa acima e pressione Substituir de novo.",
+        "portalNowHidden": "Este documento foi ocultado do portal enquanto este formulário estava aberto. Nada foi enviado ainda. Confira a caixa acima e pressione Substituir de novo.",
+        "portalNotRead": "Não foi possível verificar se este documento está visível no portal agora. Nada foi enviado. Tente de novo.",
+        "file": "Arquivo",
+        "fileHint": "PDF, JPEG, PNG ou WebP, até 10 MB.",
+        "replaceHint": "A versão atual é mantida no histórico e o novo arquivo passa a ser a versão vigente."
+      },
+      "filter": {
+        "all": "Todas as categorias"
+      },
+      "category": {
+        "baseline": "Linha de base",
+        "runbook": "Guia operacional",
+        "policy": "Política",
+        "evidence": "Evidência",
+        "report": "Relatório",
+        "export": "Exportação",
+        "other": "Outro"
+      },
+      "column": {
+        "title": "Título",
+        "category": "Categoria",
+        "size": "Tamanho",
+        "uploaded": "Enviado",
+        "portal": "No portal"
+      },
+      "badge": {
+        "superseded": "Versão anterior",
+        "portal": "No portal"
+      },
+      "errors": {
+        "tooLarge": "Esse arquivo é maior que 10 MB.",
+        "unsupportedType": "Só é possível armazenar arquivos PDF, JPEG, PNG e WebP.",
+        "storageUnavailable": "O armazenamento de documentos está indisponível no momento. Tente novamente em instantes.",
+        "notHead": "Este documento já foi substituído. Recarregue a página e trabalhe a partir da versão atual.",
+        "emptyFile": "Esse arquivo está vazio.",
+        "uploadFailed": "Não foi possível enviar o documento.",
+        "updateFailed": "Não foi possível salvar o documento.",
+        "deleteFailed": "Não foi possível excluir o documento.",
+        "downloadFailed": "Não foi possível baixar o documento."
+      },
+      "toast": {
+        "uploaded": "Documento enviado",
+        "replaced": "Nova versão enviada",
+        "deleted": "Documento excluído"
+      }
+    }
+  },
+  "orgRecordPage": {
+    "object": "organização",
+    "breadcrumb": "Organizações",
+    "forbidden": "Você não tem acesso a esta organização."
+  },
+  "orgBoard": {
+    "partnerOption": "{{id}}… ({{count}} organizações)",
+    "partnerOption_one": "{{id}}… ({{count}} organização)",
+    "partnerScopeHint": "Exibindo as organizações de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
+    "title": "Organizações",
+    "description": "Cada cliente, o que ainda falta e o que está em aberto.",
+    "actions": {
+      "addOrganization": "Adicionar organização",
+      "tryAgain": "Tente novamente",
+      "openRecord": "Abrir registro",
+      "contact": "Contatar {{name}}",
+      "newTicket": "Novo chamado",
+      "workHere": "Trabalhar nesta organização",
+      "settings": "Configurações",
+      "archive": "Arquivar organização",
+      "merge": "Mesclar com outra organização",
+      "restore": "Restaurar",
+      "restoring": "Restaurando…"
+    },
+    "search": { "label": "Buscar organizações, contatos e e-mails" },
+    "filters": {
+      "setupIncomplete": "Configuração incompleta",
+      "accountMissing": "Dados da conta ausentes",
+      "openTickets": "Chamados abertos",
+      "trial": "Avaliação",
+      "archived": "Arquivadas",
+      "unlinked": "Sem vínculo",
+      "notHere": "A lista de organizações não pode ser filtrada por isto"
+    },
+    "columns": { "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "integrations": "Integrações", "order": "Ordem", "name": "Organização", "status": "Status", "devices": "Dispositivos", "sites": "Locais", "contact": "Contato principal" },
+    "band": {
+      "label": "Prontidão das organizações",
+      "all": "Organizações",
+      "allSub": "{{trial}} em avaliação · {{suspended}} suspensas",
+      "setupIncomplete": "Configuração incompleta",
+      "accountMissing": "Dados da conta ausentes",
+      "openTickets": "Com chamados abertos",
+      "openTicketsSub": "Chamados: {{open}} abertos, {{breached}} SLA violados",
+      "denied": "Você não tem acesso à situação de preparação destas organizações.",
+      "pending": "Verificando organizações…",
+      "partial": "Não foi possível verificar algumas organizações.",
+      "unlinked": "Sem vínculo",
+      "partialMark": "Os números com + não as incluem."
+    },
+    "chips": {
+      "noSite": "Sem local",
+      "noDevices": "Nenhum dispositivo inscrito",
+      "noCheckIn": "Nenhum agente se reportou",
+      "staleCheckIn_one": "Nenhum agente se reportou há {{count}} dia",
+      "staleCheckIn_other": "Nenhum agente se reportou há {{count}} dias",
+      "noPolicy": "Nenhuma política atribuída",
+      "primaryContact": "Contato principal",
+      "contactEmail": "E-mail do contato",
+      "contactPhone": "Telefone do contato",
+      "billingContact": "Contato de faturamento",
+      "billingAddress": "Endereço de faturamento",
+      "overdueInvoices_one": "{{count}} fatura vencida",
+      "overdueInvoices_other": "{{count}} faturas vencidas",
+      "invitation_one": "{{count}} convite não aceito",
+      "invitation_other": "{{count}} convites não aceitos",
+      "complete": "Completo",
+      "notApplicable": "Não se aplica",
+      "unavailable": "Indisponível",
+      "link": "{{chip}} de {{orgName}}",
+      "noActiveContract": "Nenhum contrato ativo",
+      "noBackup": "Nenhum backup configurado"
+    },
+    "repair": {
+      "sites": "Abrir a aba Locais de {{orgName}}",
+      "devices": "Abrir a aba Dispositivos de {{orgName}}",
+      "policies": "Abrir as políticas de configuração de {{orgName}}",
+      "contacts": "Abrir a aba Contatos de {{orgName}}",
+      "settings": "Abrir as configurações de {{orgName}}",
+      "billing": "Abrir a aba Faturamento de {{orgName}}",
+      "backup": "Abrir o backup de {{orgName}}"
+    },
+    "integrations": {
+      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
+      "state": { "linked": "Vinculado", "pending": "Pendente", "error": "Requer atenção", "identity": "Somente identidade", "not_linked": "Não vinculado" },
+      "reason": {
+        "suggested_match": "Correspondência sugerida, ainda não confirmada",
+        "sync_error": "Falha na última sincronização",
+        "consent_pending": "Aguardando o consentimento da Microsoft",
+        "expired": "Conexão expirada",
+        "degraded": "Conexão degradada",
+        "suspended": "Conexão suspensa",
+        "error": "A conexão informou um erro",
+        "never_synced": "Nunca sincronizado",
+        "sync_failed": "Falha na sincronização do conector",
+        "disabled": "Conexão desativada",
+        "connector_error": "Conector inativo ou com falha"
+      },
+      "notLinked": "{{system}} não vinculado",
+      "nothingLinked": "Nada vinculado",
+      "connectorMuted": "O conector do {{system}} não está conectado",
+      "badgeLabel": "{{orgName}}: {{system}}, {{state}}",
+      "badgeLabelWithReason": "{{orgName}}: {{system}}, {{state}} ({{reason}})",
+      "connectors": {
+        "repair": {
+          "reauth_required": "{{system}} precisa ser reconectado",
+          "disconnected": "{{system}} está desconectado",
+          "error": "O conector do {{system}} tem um erro",
+          "disabled": "O conector do {{system}} está desativado"
+        },
+        "openSettings": "Abrir as configurações do {{system}}"
+      }
+    },
+    "tickets": { "open": "{{count}} abertos", "awaiting": "{{count}} aguardando o cliente", "sla": "{{count}} SLA violados" },
+    "meta": {
+      "workspace": "Espaço de trabalho",
+      "devices_one": "{{count}} dispositivo",
+      "devices_other": "{{count}} dispositivos",
+      "sites_one": "{{count}} local",
+      "sites_other": "{{count}} locais",
+      "archivedBadge": "Arquivada",
+      "archivingBadge": "Arquivando…",
+      "keptIndefinitely": "Mantida indefinidamente",
+      "purgeToday": "Excluída definitivamente hoje",
+      "purgeCountdown_one": "Excluída definitivamente em {{count}} dia",
+      "purgeCountdown_other": "Excluída definitivamente em {{count}} dias"
+    },
+    "reorder": {
+      "handle": "Reordenar {{name}}",
+      "hint": "Use as setas para cima e para baixo para mover esta organização, também para a página seguinte ou anterior.",
+      "dragToReorder": "Arraste para reordenar",
+      "moved": "{{name}} movida para a posição {{position}} de {{total}}",
+      "notSaved": "{{name}} não foi movida: a nova ordem não foi salva."
+    },
+    "footer": {
+      "summary": "{{organizations}} organizações ativas · {{devices}} dispositivos",
+      "summaryWithTickets": "{{organizations}} organizações ativas · {{devices}} dispositivos · {{tickets}} chamados abertos",
+      "manualHint": "Ordem manual: arraste uma linha dentro da sua página ou use as setas na sua alça, também para passar a outra página."
+    },
+    "empty": {
+      "title": "Ainda não há organizações",
+      "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta."
+    },
+    "archived": {
+      "truncatedNote": "Mostrando as primeiras {{count}} organizações arquivadas. Pesquise para restringir a lista.",
+      "fetchError": "Falha ao carregar as organizações arquivadas"
+    },
+    "restore": {
+      "success": "{{name}} restaurada — status: {{status}}.",
+      "recreateRequiredNote": "Antes que ela esteja totalmente utilizável de novo: {{items}}",
+      "suspendedNote": "Ela estava suspensa antes de ser arquivada, então foi restaurada como suspensa — resolva isso antes que ela retome o acesso normal.",
+      "errors": {
+        "restore": "Falha ao restaurar a organização",
+        "mfaRequired": "Restaurar organizações requer autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",
+        "purging": "Esta organização já está sendo excluída definitivamente e não pode mais ser restaurada."
+      }
+    },
+    "add": {
+      "title": "Adicionar organização",
+      "description": "Crie uma nova organização com os detalhes abaixo.",
+      "submit": "Criar organização",
+      "created": "{{name}} adicionada. A linha mostra o que configurar a seguir."
+    },
+    "errors": {
+      "fetchOrganizations": "Falha ao buscar organizações",
+      "generic": "Ocorreu um erro",
+      "saveOrder": "Falha ao salvar a ordem das organizações",
+      "saveOrganization": "Falha ao salvar a organização"
+    },
+    "unchecked": {
+      "title_one": "Não foi possível verificar {{count}} organização",
+      "title_other": "Não foi possível verificar {{count}} organizações",
+      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela.",
+      "object": "organizações verificadas"
+    },
+    "mergeNotice": {
+      "dismiss": "Dispensar",
+      "unknown": "Não foi possível ler o andamento da mesclagem de {{loser}} com {{survivor}}. A mesclagem continua; verifique novamente para ver quando ela terminar.",
+      "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
+      "done": "{{loser}} foi mesclada com {{survivor}}.",
+      "failed": "{{loser}} não foi mesclada com {{survivor}}.",
+      "back": "{{loser}} está novamente na lista de organizações.",
+      "selectionMoved": "Sua seleção mudou para {{name}} durante a mesclagem.",
+      "check": "Verificar novamente",
+      "notFound": "O resultado da mesclagem de {{loser}} com {{survivor}} não é conhecido: o servidor não tem mais registro dela. Verifique a lista de organizações abaixo."
+    }
+  },
+  "shared": {
+    "sortableTh": {
+      "ascending": "crescente",
+      "descending": "decrescente",
+      "sortBy": "Ordenar por {{label}}",
+      "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
+    }
+  }
+}

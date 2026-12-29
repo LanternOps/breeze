@@ -1,0 +1,16 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import ReportBuilderPage from '../../components/reports/ReportBuilderPage';
+import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
+---
+
+<DashboardLayout titleKey="titles.reportsAdhoc">
+  <Breadcrumbs client:load items={[
+    { label: tServer(locale, 'reportsAdhocPage.breadcrumbReports'), href: '/reports' },
+    { label: tServer(locale, 'reportsAdhocPage.breadcrumbAdhoc') }
+  ]} />
+  <ReportBuilderPage client:load />
+</DashboardLayout>

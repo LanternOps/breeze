@@ -1,0 +1,117 @@
+# promtool test rules for the #14774 rolling-deploy alerts in the
+# `breeze-api-drain` group.
+#
+#   promtool test rules monitoring/rules/tests/breeze-api-drain.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+#
+# Every alert has cases that fire and cases that stay silent. One sample per minute.
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Fires: api-2 drains for 5 minutes, then stays drained. The 15m count from the
+  # start of the drain, across the change of state. api-3 serves: silent.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_api_drain_state{state="draining",job="breeze-api",instance="api-2"}'
+        values: '0 0 1x4 0x30'
+      - series: 'breeze_api_drain_state{state="drained",job="breeze-api",instance="api-2"}'
+        values: '0 0 0x4 1x30'
+      - series: 'breeze_api_drain_state{state="idle",job="breeze-api",instance="api-3"}'
+        values: '1x40'
+      - series: 'breeze_api_drain_state{state="drained",job="breeze-api",instance="api-3"}'
+        values: '0x40'
+    alert_rule_test:
+      - alertname: BreezeApiProcessLeftDrained
+        eval_time: 16m
+        exp_alerts: []
+      - alertname: BreezeApiProcessLeftDrained
+        eval_time: 18m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: breeze-api
+              instance: api-2
+            exp_annotations:
+              summary: "API process api-2 has been drained for more than 15 minutes"
+              description: "api-2 (breeze-api) serves no traffic, and the other API processes carry its agents. A rolling deploy that stopped partway can leave this. If no deploy runs, undrain it: docker exec <container> node dist/scripts/api-drain.cjs cancel"
+
+  # Silent: a normal roll of a loaded process. 11 minutes withdrawn (the window
+  # plus the longest hold), then the replaced process starts idle.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_api_drain_state{state="draining",job="breeze-api",instance="api-2"}'
+        values: '0 1x10 0x20'
+      - series: 'breeze_api_drain_state{state="drained",job="breeze-api",instance="api-2"}'
+        values: '0 0x10 1 0x19'
+    alert_rule_test:
+      - alertname: BreezeApiProcessLeftDrained
+        eval_time: 16m
+        exp_alerts: []
+      - alertname: BreezeApiProcessLeftDrained
+        eval_time: 30m
+        exp_alerts: []
+
+  # Silent: one API process exports no drain series at all.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="breeze-api",instance="api"}'
+        values: '1x40'
+    alert_rule_test:
+      - alertname: BreezeApiProcessLeftDrained
+        eval_time: 30m
+        exp_alerts: []
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 30m
+        exp_alerts: []
+
+  # Fires on the first stop: the series starts at 1, which increase() reads as no
+  # increase. Clears once the stop is more than 15 minutes old.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_api_drain_hold_limit_total{mode="drain",job="breeze-api",instance="api-2"}'
+        values: '_x9 1x40'
+    alert_rule_test:
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 8m
+        exp_alerts: []
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              mode: drain
+              job: breeze-api
+              instance: api-2
+            exp_annotations:
+              summary: "A drain on API process api-2 stopped short"
+              description: "The other API processes stayed overloaded, so api-2 (breeze-api) stopped closing agent sockets. A stopped drain serves again, on the image it had: the deploy did not go on. Add capacity, choose a quieter time, or roll without a drain."
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 40m
+        exp_alerts: []
+
+  # Fires on a later stop of the same process: a shed this time.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_api_drain_hold_limit_total{mode="shed",job="breeze-api",instance="api"}'
+        values: '1x29 2x40'
+    alert_rule_test:
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 25m
+        exp_alerts: []
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 33m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              mode: shed
+              job: breeze-api
+              instance: api
+            exp_annotations:
+              summary: "A shed on API process api stopped short"
+              description: "The other API processes stayed overloaded, so api (breeze-api) stopped closing agent sockets. A stopped drain serves again, on the image it had: the deploy did not go on. Add capacity, choose a quieter time, or roll without a drain."
+      - alertname: BreezeApiDrainStoppedAtHoldLimit
+        eval_time: 60m
+        exp_alerts: []

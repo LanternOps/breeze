@@ -1,0 +1,22 @@
+2026-12-08T12:00:00.000Z ##[group]Run python3 .github/scripts/run-integration-pair.py 1 node .github/scripts/retry-shard.mjs --runner vitest --label integration-1 --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration
+2026-12-08T12:00:00.001Z ##[endgroup]
+2026-12-08T12:00:06.000Z [integration-1-b] ::warning::fixture warning
+2026-12-08T12:00:07.000Z [integration-1-a]  FAIL  fixture.test.ts > expected failure
+2026-12-08T12:00:30.000Z ##[group]integration-process integration-1-a shard=1/32 exit=0
+2026-12-08T12:00:30.001Z [1796731200000]  RUN  v4.1.12 /r/apps/api
+2026-12-08T12:00:30.001Z [1796731207000]  FAIL  fixture.test.ts > expected failure
+2026-12-08T12:00:30.001Z [1796731212000]  ✓ src/a.test.ts (1 test) 5000ms
+2026-12-08T12:00:30.001Z [1796731220000]  ✓ src/b.test.ts (1 test) 5000ms
+2026-12-08T12:00:30.001Z [1796731220200]  Test Files  2 passed (2)
+2026-12-08T12:00:30.001Z integration-process-end integration-1-a
+2026-12-08T12:00:30.001Z ##[endgroup]
+2026-12-08T12:00:30.002Z ##[group]integration-process integration-1-b shard=2/32 exit=0
+2026-12-08T12:00:30.002Z [1796731201000]  RUN  v4.1.12 /r/apps/api
+2026-12-08T12:00:30.002Z ##[warning]fixture warning
+2026-12-08T12:00:30.003Z [1796731210000]  ✓ src/c.test.ts (1 test) 4000ms
+2026-12-08T12:00:30.003Z [1796731225000]  ✓ src/d.test.ts (1 test) 10000ms
+2026-12-08T12:00:30.003Z [1796731225200]  Test Files  2 passed (2)
+2026-12-08T12:00:30.003Z integration-process-end integration-1-b
+2026-12-08T12:00:30.003Z ##[endgroup]
+2026-12-08T12:00:31.000Z ##[group]Run pnpm --filter @breeze/ext-workspace test:integration
+2026-12-08T12:01:00.000Z  Test Files  12 passed (12)

@@ -1,0 +1,30 @@
+# promtool test rules for the always-firing Watchdog alert (#13320).
+#
+#   promtool test rules monitoring/rules/tests/breeze-watchdog-alert.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # Fires with no input series at all: it must not depend on any scrape target.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: "Alerting pipeline heartbeat"
+              description: "Always firing. If a heartbeat service wired to the watchdog receiver stops hearing it, alert delivery is broken."
+      - eval_time: 30m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: "Alerting pipeline heartbeat"
+              description: "Always firing. If a heartbeat service wired to the watchdog receiver stops hearing it, alert delivery is broken."

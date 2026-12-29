@@ -1,0 +1,152 @@
+{
+  "peripheralPage": {
+    "title": "Controle de periféricos",
+    "tabs": {
+      "policies": "Políticas",
+      "activity": "Log de atividades"
+    }
+  },
+  "peripheralActivityLog": {
+    "errors": {
+      "fetch": "Falha ao buscar atividades"
+    },
+    "allEvents": "Todos os eventos",
+    "events": {
+      "connected": "Conectado",
+      "disconnected": "Desconectado",
+      "blocked": "Bloqueado",
+      "mounted_read_only": "Somente leitura",
+      "policy_override": "Substituição da política"
+    },
+    "peripheralType": "Tipo de periférico",
+    "allTypes": "Todos os tipos",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
+    "vendor": "Fabricante",
+    "vendorExact": "Fabricante (nome completo)",
+    "from": "De",
+    "to": "Até",
+    "period": {
+      "lastDay": "Mostrando as últimas 24 horas. Escolha datas para ver outros dias.",
+      "oneDay": "Mostrando apenas esse dia. Escolha um primeiro dia para ver mais.",
+      "order": "O primeiro dia é posterior ao último. Escolha um primeiro dia anterior.",
+      "tooLong": "É possível mostrar no máximo {{days}} dias de cada vez. Escolha um período mais curto."
+    },
+    "empty": "Nenhuma atividade de periférico encontrada.",
+    "columns": {
+      "occurredAt": "Ocorrido em",
+      "eventType": "Tipo de evento",
+      "product": "Produto",
+      "serialNumber": "Número de série",
+      "device": "Dispositivo",
+      "policy": "Política"
+    },
+    "pagination": "Exibindo {{from}}–{{to}} de {{total}}",
+    "prev": "Anterior",
+    "eventFilterLabel": "Tipo de evento"
+  },
+  "peripheralPoliciesList": {
+    "errors": {
+      "fetch": "Falha ao buscar políticas"
+    },
+    "allClasses": "Todas as classes",
+    "classes": {
+      "storage": "Armazenamento",
+      "all_usb": "Todos os USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "allActions": "Todas as ações",
+    "actions": {
+      "allow": "Permitir",
+      "block": "Bloquear",
+      "read_only": "Somente leitura",
+      "alert": "Alertar"
+    },
+    "switch": {
+      "off": "Desativar",
+      "on": "Ativar",
+      "offNamed": "Desativar {{name}}",
+      "onNamed": "Ativar {{name}}",
+      "offTitle": "Desativar “{{name}}”?",
+      "onTitle": "Ativar “{{name}}”?",
+      "offMessage": "A regra “{{deviceClass}}: {{action}}” deixa de se aplicar aos dispositivos cobertos por esta política. A política e suas exceções permanecem, e você pode ativá-la novamente.",
+      "onMessage": "A regra “{{deviceClass}}: {{action}}” volta a se aplicar aos dispositivos cobertos por esta política.",
+      "everyOrganization": "Esta política cobre dispositivos de todas as organizações.",
+      "offDone": "“{{name}}” está desativada",
+      "onDone": "“{{name}}” está ativada"
+    },
+    "allStatus": "Todos os status",
+    "createPolicy": "Criar política",
+    "more": "Mostrando as primeiras {{shown}} de {{total}} políticas. Use os filtros para encontrar as outras.",
+    "notListed": "A política que você abriu não está nesta lista. Um filtro pode ocultá-la ou ela foi removida.",
+    "partnerWideOnly": "“{{policy}}” vale para todas as organizações. Somente quem gerencia políticas de todas as organizações pode alterá-la.",
+    "openFailed": "Não foi possível abrir a política",
+    "empty": "Nenhuma política de periféricos encontrada. Crie uma para começar.",
+    "columns": {
+      "deviceClass": "Classe do dispositivo",
+      "action": "Ação",
+      "exceptions": "Exceções",
+      "created": "Criada"
+    },
+    "partnerWideTitle": "Política de todo o parceiro — aplicada aos dispositivos de todas as organizações",
+    "allOrgs": "Todo o parceiro",
+    "classFilterLabel": "Classe de dispositivo",
+    "actionFilterLabel": "Ação",
+    "statusFilterLabel": "Status da política"
+  },
+  "peripheralPolicyForm": {
+    "errors": {
+      "save": "Falha ao salvar a política",
+      "generic": "Ocorreu um erro"
+    },
+    "editTitle": "Editar política de periféricos",
+    "createTitle": "Criar política de periféricos",
+    "scope": "Escopo",
+    "allOrganizations": "Todas as organizações",
+    "partnerWide": "(política de todo o parceiro)",
+    "thisOrganization": "Somente esta organização",
+    "appliesTo": "Aplica-se a",
+    "targets": {
+      "organization": "Todos os dispositivos",
+      "site": "Locais específicos ({{total}})",
+      "group": "Grupos de dispositivos específicos ({{total}})",
+      "device": "Dispositivos específicos ({{total}})"
+    },
+    "targetReadOnlyHint": "Os destinos não podem ser alterados neste formulário. Ao salvar, os destinos atuais são mantidos.",
+    "deviceClass": "Classe do dispositivo",
+    "classes": {
+      "storage": "Armazenamento",
+      "all_usb": "Todos os USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "action": "Ação",
+    "actions": {
+      "allow": "Permitir",
+      "block": "Bloquear",
+      "read_only": "Somente leitura",
+      "alert": "Alertar"
+    },
+    "exceptions": "Exceções",
+    "addException": "Adicionar exceção",
+    "noExceptions": "Nenhuma exceção configurada.",
+    "exceptionNumber": "Exceção {{number}}",
+    "removeException": "Remover a exceção {{number}}",
+    "exceptionBlank": "A exceção {{number}} precisa de um fabricante, um produto ou um número de série. Sem isso, ela não corresponde a nada.",
+    "vendor": "Fabricante",
+    "product": "Produto",
+    "serialNumber": "Número de série",
+    "allow": "Permitir:",
+    "reason": "Motivo",
+    "expiresAt": "Expira (seu horário local)",
+    "updatePolicy": "Atualizar política",
+    "createPolicy": "Criar política",
+    "saved": {
+      "created": "Política criada",
+      "updated": "Política atualizada"
+    }
+  }
+}

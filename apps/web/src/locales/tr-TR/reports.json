@@ -1,0 +1,1481 @@
+{
+  "analytics": {
+    "analyticsPage": {
+      "actions": {
+        "refresh": "Yenile",
+        "retry": "Tekrar dene"
+      },
+      "alertSeverity": {
+        "acknowledged": "Onaylandı",
+        "critical": "Kritik",
+        "high": "Yüksek",
+        "low": "Düşük",
+        "medium": "Orta"
+      },
+      "customRangeIncomplete": "Özel bir aralık uygulamak için bir başlangıç ve bitiş tarihi seçin (önce başlangıç, en fazla 366 gün arayla).",
+      "dashboardOptions": {
+        "capacity": "Kapasite Planlama",
+        "operations": "İşlemlere Genel Bakış",
+        "sla": "SLA Uyumluluk"
+      },
+      "dateRanges": {
+        "customRange": "Özel aralık",
+        "last24Hours": "Son 24 saat",
+        "last30Days": "Son 30 gün",
+        "last7Days": "Son 7 gün"
+      },
+      "errors": {
+        "failedToLoadAnalytics": "Analiz verileri yüklenemedi",
+        "unableToLoad": "Yüklenemiyor: {{sources}}"
+      },
+      "lastUpdated": "Güncellendi {{time}}",
+      "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
+      "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",
+      "title": "Analitik",
+      "trend": {
+        "operationalHealth": "Operasyonel sağlık",
+        "weekOf": "{{date}} haftası"
+      },
+      "widgets": {
+        "alertTable": {
+          "asOfNow": "Şu anda açık olan uyarılar. Tarih aralığı bu sayıları değiştirmez.",
+          "count": "Sayım",
+          "severity": "Önem",
+          "title": "Uyarı İstatistikleri"
+        },
+        "complianceGauge": {
+          "policiesEvaluated": "{{count}} politikaları değerlendirildi",
+          "title": "Politika Uyumluluğu"
+        },
+        "osBreakdown": {
+          "subtitle": "Yönetilen cihazların paylaşımı",
+          "title": "İşletim Sistemi Dağıtımı"
+        },
+        "performance": {
+          "cpu": "CPU",
+          "memory": "Bellek",
+          "subtitle": "CPU ve bellek kullanımı",
+          "title": "Performans Trendi"
+        },
+        "remoteSessions": {
+          "label": "Aralıktaki oturumlar",
+          "title": "Uzaktan Oturumlar"
+        },
+        "uptime": {
+          "label": "Şu anda çevrimiçi",
+          "title": "Çalışma Süresi"
+        }
+      },
+      "dateRangeSelectLabel": "Tarih aralığı",
+      "valueNotLoaded": "Bu değer yüklenemedi",
+      "nothingToMeasure": "Ölçülecek kayıtlı cihaz yok"
+    },
+    "chartWidget": {
+      "noData": "Veri yok",
+      "readFailed": "Bu veriler yüklenemedi"
+    },
+    "dashboardGrid": {
+      "drag": "Sürükle",
+      "errors": {
+        "failedToLoadDashboard": "Kontrol paneli yüklenemedi"
+      },
+      "retry": "Tekrar dene"
+    },
+    "executiveSummary": {
+      "alertSummary": "Uyarı Özeti",
+      "critical": "Kritik",
+      "criticalAndWarningAlerts": "Kritik ve uyarı uyarıları",
+      "deviceOverview": "Cihaza Genel Bakış",
+      "fleetAvailabilitySummary": "Filo kullanılabilirliği özeti",
+      "last12Weeks": "Son 12 hafta",
+      "offline": "Çevrimdışı",
+      "online": "Çevrimiçi",
+      "operationalHealth": "Operasyonel sağlık",
+      "totalDevices": "Toplam cihaz",
+      "uptime": "Çalışma Süresi",
+      "weeklyTrend": "Haftalık trend"
+    },
+    "gaugeWidget": {
+      "criticalBelow": "{{value}} altında kritik",
+      "criticalValue": "Kritik {{value}}",
+      "loadFailed": "Uyumluluk değeri yüklenemedi",
+      "noData": "Değerlendirilecek uyumluluk denetimi yok",
+      "warnBelow": "{{value}} altında uyarı",
+      "warnValue": "Uyarı {{value}}"
+    },
+    "queryBuilder": {
+      "aggregations": {
+        "average": "Ortalama",
+        "maximum": "Maksimum",
+        "minimum": "Minimum",
+        "p95": "P95",
+        "sum": "Toplam"
+      },
+      "coverageNote": "Sorgular yalnızca ilk {{count}} çevrimiçi cihazı kapsar. Çevrimdışı cihazlar ve daha büyük bir filonun geri kalanı dahil değildir.",
+      "coverageNone": "Şu anda çevrimiçi cihaz yok, bu yüzden sorgulanacak bir şey de yok. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_one": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_other": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
+      "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
+      "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
+      "errors": {
+        "failedToExecuteQuery": "Sorgu yürütülemedi",
+        "noDevicesSelected": "Sorgu için seçili cihaz yok"
+      },
+      "labels": {
+        "aggregation": "Toplama",
+        "endDate": "Bitiş tarihi",
+        "metricName": "Metrik adı",
+        "metricType": "Metrik türü",
+        "startDate": "Başlangıç tarihi",
+        "timeRange": "Zaman aralığı"
+      },
+      "metricNames": {
+        "cpuUtilization": "CPU Kullanımı",
+        "diskUsage": "Disk Kullanımı",
+        "memoryUtilization": "Bellek Kullanımı",
+        "networkThroughput": "Ağ verimi, yalnızca gelen"
+      },
+      "metricTypes": {
+        "performance": "Performans"
+      },
+      "runQuery": "Sorguyu Çalıştır",
+      "running": "Çalışıyor...",
+      "timeRanges": {
+        "customRange": "Özel aralık",
+        "last1Hour": "Son 1 saat",
+        "last24Hours": "Son 24 saat",
+        "last30Days": "Son 30 gün",
+        "last7Days": "Son 7 gün"
+      },
+      "title": "Sorgu Oluşturucu"
+    },
+    "slaAgreements": {
+      "label": "Anlaşma",
+      "loadFailed": "Bu anlaşmanın değeri yüklenemedi",
+      "shown": "{{total}} anlaşmadan 1 tanesi gösteriliyor",
+      "shownCut": "{{total}} anlaşmadan 1 tanesi gösteriliyor. Listede en son değiştirilen {{shown}} anlaşma yer alıyor."
+    },
+    "slaComplianceCard": {
+      "defaultPeriodLabel": "Son 30 gün",
+      "downtime": "Kesinti {{value}}",
+      "exclusions": {
+        "maintenanceApplied": "Yapılandırma ilkesi bakım pencereleri hariç",
+        "maintenanceSkipped": "Bakım pencereleri hariç tutulmadı: kontrol edilecek cihaz sayısı çok fazla",
+        "maintenanceUnavailable": "Bakım pencereleri hariç tutulmadı: durum kullanılamıyor",
+        "none": "Hariç tutulan yok",
+        "title": "Hariç tutulanlar",
+        "weekends": "Hafta sonları hariç"
+      },
+      "incidents": "{{count}} olaylar",
+      "noDevices": "Henüz ölçülen cihaz yok",
+      "status": {
+        "atRisk": "Risk altında",
+        "breach": "İhlal",
+        "compliant": "Uyumlu"
+      },
+      "targetUptime": "%{{target}} kesintisiz çalışma süresini hedefleyin",
+      "title": "SLA Uyumluluk"
+    },
+    "slaEmptyState": {
+      "create": "SLA tanımı oluştur",
+      "created": "SLA tanımı oluşturuldu",
+      "description": "SLA tanımı, bu sekmenin cihazlarınızı ölçtüğü çalışma süresi hedefini belirler. Uyumluluğu izlemeye başlamak için bir tane oluşturun.",
+      "errors": {
+        "create": "SLA tanımı oluşturulamadı"
+      },
+      "form": {
+        "cancel": "İptal",
+        "excludeMaintenance": "Yapılandırma ilkesinin bakım penceresindeki cihazları hariç tut",
+        "excludeWeekends": "Hafta sonlarını hariç tut",
+        "measurementWindow": "Ölçüm aralığı",
+        "name": "Ad",
+        "organization": "Kuruluş",
+        "scopeNote": "Kuruluştaki tüm cihazları ölçer.",
+        "selectOrganization": "Bir kuruluş seçin",
+        "submit": "Oluştur",
+        "uptimeTarget": "Çalışma süresi hedefi (%)",
+        "uptimeTargetInvalid": "0 ile 100 arasında bir değer girin.",
+        "windows": {
+          "daily": "Günlük",
+          "monthly": "Aylık",
+          "weekly": "Haftalık"
+        }
+      },
+      "noPermission": "Bir SLA tanımı oluşturması için kuruluş yönetimi erişimi olan bir yöneticiye başvurun.",
+      "title": "Henüz SLA tanımı yok"
+    },
+    "storageRunway": {
+      "title": "Depolama ömrü",
+      "description": "Dolması öngörülen birimler, en yakını önce",
+      "windowLabel": "Dolma süresi",
+      "windowDays_one": "{{count}} gün",
+      "windowDays_other": "{{count}} gün",
+      "windowAll": "Büyüyenlerin tümü",
+      "columns": {
+        "device": "Cihaz",
+        "organization": "Kuruluş",
+        "volume": "Birim",
+        "used": "Kullanılan",
+        "pace": "Hız",
+        "projected": "Öngörülen dolma"
+      },
+      "pacePerMonth": "{{pace}}/ay",
+      "dueNow": "{{date}} (şimdi dolu)",
+      "inDays_one": "{{date}} ({{count}} gün içinde)",
+      "inDays_other": "{{date}} ({{count}} gün içinde)",
+      "asOf": "{{date}} itibarıyla",
+      "estimated": "Tahmini",
+      "estimatedTitle": "Bu tahmin kısmen tahmini geçmişe dayanır: disk kaydı başlamadan önceki kullanım",
+      "empty": "Bu aralıkta dolması öngörülen birim yok",
+      "gathering_one": "{{count}} birim hâlâ geçmiş topluyor",
+      "gathering_other": "{{count}} birim hâlâ geçmiş topluyor",
+      "range": "{{from}}–{{to}} / {{total}}",
+      "previous": "Önceki",
+      "next": "Sonraki",
+      "loadError": "Depolama ömrü yüklenemedi."
+    },
+    "tableWidget": {
+      "filterPlaceholder": "Filtre",
+      "noMatchingRecords": "Eşleşen kayıt yok"
+    },
+    "widgetRenderer": {
+      "unsupportedWidget": "Desteklenmeyen widget"
+    }
+  },
+  "reports": {
+    "dashboardWidgets": {
+      "accessDenied": "Bu kontrol paneli verilerini görüntüleme izniniz yok.",
+      "activeAlerts": "Aktif Uyarılar",
+      "averages": "Ortalamalar",
+      "complianceScore": "Uyumluluk Puanı",
+      "cpu": "CPU",
+      "criticalCount": "{{count}} kritik",
+      "disk": "Disk",
+      "errors": {
+        "loadDashboardData": "Kontrol paneli verileri yüklenemedi"
+      },
+      "issueCount": "{{count}} sorunu",
+      "issueCount_one": "{{count}} sorunu",
+      "issueCount_other": "{{count}} sorunlar",
+      "lastUpdated": "Son güncelleme: {{time}}",
+      "memory": "Bellek",
+      "onlinePercent": "{{percent}} çevrimiçi",
+      "refresh": "Yenile",
+      "retry": "Tekrar dene",
+      "topCpuUsage": "En İyi CPU Kullanımı",
+      "topDiskUsage": "En İyi Disk Kullanımı",
+      "topMemoryUsage": "En Yüksek Bellek Kullanımı",
+      "totalDevices": "Toplam Cihaz Sayısı"
+    },
+    "postureOptions": {
+      "requireBackupCoverage": "Yedekleme kapsamı gerektir",
+      "requireBackupCoverageHelp": "İsteğe bağlı olduğunda yedekleme, tarafsız kanıt olarak görünür kalır ve bir öneri oluşturmaz.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "lifecycleOptions": {
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur",
+      "includeManualAssets": "Elle girilen varlıkları dahil et",
+      "includeManualAssetsHelp": "Satın alma veya garanti tarihi olan manuel varlıklar ajanlı cihazların yanında görünür.",
+      "includeOtherEquipment": "Diğer ekipmanları listele",
+      "includeOtherEquipmentHelp": "Yazıcılar, ağ ve IoT donanımı değiştirme takvimi olmadan listelenir.",
+      "replaceAgeYears": "Değiştirmeyi planla (yıl sonra)",
+      "replaceAgeYearsHelp": "Bir cihaz satın alımdan bu kadar yıl sonra, veya daha geçse aktif garanti bittiğinde değiştirilmelidir.",
+      "serverReplaceAgeYears": "Sunucu değişimini planla (yıl sonra)",
+      "serverReplaceAgeYearsHelp": "Sunucular kendi zaman çizelgesini izler ve raporun ayrı bir bölümünde listelenir."
+    },
+    "backupStatusOptions": {
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur",
+      "includeDevicesWithoutBackup": "Hiç yedeklemesi olmayan cihazları dahil et",
+      "includeDevicesWithoutBackupHelp": "Kapalıyken rapor yalnızca sağlayıcının kendi özet e-postasında olduğu gibi bir miktar yedekleme kanıtı olan cihazları listeler.",
+      "sources": "Yedekleme kaynakları",
+      "sourcesHelp": "Rapora hangi yedekleme kaynaklarının dahil edileceğini seçin.",
+      "sourceBreeze": "Breeze yedeklemesi",
+      "sourceProvider": "Bağlı yedekleme sağlayıcıları"
+    },
+    "vulnerabilityManagementOptions": {
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur",
+      "includeAccepted": "Kabul edilen riskleri ve istisnaları dahil et",
+      "includeAcceptedHelp": "Kabul edilen ve azaltılan bulguları listeler; kabulü sonraki dönemde sona erenleri işaretler.",
+      "severity": {
+        "critical": "Kritik",
+        "high": "Yüksek",
+        "low": "Düşük",
+        "medium": "Orta"
+      },
+      "severityFloor": "Listelenecek en düşük önem derecesi",
+      "severityFloorHelp": "Bu önem derecesinin altındaki bulgular tablolara alınmaz. Etkin olarak sömürülen (KEV) veya EPSS değeri yüksek bir bulguyu asla gizlemez; bunlar her zaman sayılır ve listelenir.",
+      "topN": "Giderme listesi uzunluğu",
+      "topNHelp": "«Önce gider» tablosunun kaç yamalanabilir bulgu içereceği. Rapor, sessizce kesmek yerine kaç bulgunun dışarıda kaldığını belirtir."
+    },
+    "reportBuilderPage": {
+      "configurationTitle": "Rapor Yapılandırması",
+      "description": "Kaydetmeden tek seferlik bir rapor oluşturun.",
+      "errors": {
+        "exportFailed": "Dışa aktarma başarısız oldu. Lütfen tekrar deneyin.",
+        "generatePreview": "Önizleme oluşturulamadı",
+        "generateReportPreview": "Rapor önizlemesi oluşturulamadı"
+      },
+      "title": "Geçici Rapor Oluşturucu"
+    },
+    "reportEditPage": {
+      "backToReports": "Raporlara Geri Dön",
+      "backupPreview": {
+        "description": "Yukarıdaki seçeneklerle güncel yedekleme anlık görüntüsünü oluşturur. Yalnızca siz istediğinizde çalışır.",
+        "error": "Önizleme oluşturulamadı.",
+        "run": "Önizleme oluştur",
+        "title": "Önizleme"
+      },
+      "lifecyclePreview": {
+        "title": "Önizleme",
+        "description": "Yukarıdaki seçeneklerle, Depolama bölümü dahil güncel yaşam döngüsü raporunu oluşturur. Yalnızca siz istediğinizde çalışır.",
+        "run": "Önizleme oluştur",
+        "error": "Önizleme oluşturulamadı.",
+        "empty": "Bu rapora uyan bilgisayar veya başka ekipman yok."
+      },
+      "description": "\"{{name}}\" için yapılandırmayı güncelleyin.",
+      "errors": {
+        "fetchReport": "Rapor getirilemedi",
+        "generic": "Bir hata oluştu"
+      },
+      "loading": "Rapor yükleniyor...",
+      "notFound": "Rapor bulunamadı",
+      "reportsBreadcrumb": "Raporlar",
+      "title": "Raporu Düzenle"
+    },
+    "reportPreview": {
+      "charts": {
+        "alertsBySeverity": "Önem Derecesine Göre Uyarılar",
+        "avgCpu": "Ortalama CPU",
+        "avgDisk": "Ortalama Disk",
+        "avgMemory": "Ortalama Bellek",
+        "complianceIssues": "Uyumluluk Sorunları",
+        "complianceScore": "Uyumluluk Puanı",
+        "offline": "Çevrimdışı",
+        "online": "Çevrimiçi",
+        "topAlertingRules": "En Önemli Uyarı Kuralları",
+        "topCpuConsumers": "En İyi CPU Tüketicileri",
+        "totalDevices": "Toplam Cihaz Sayısı"
+      },
+      "emptyDescription": "Rapor ayarlarınızı yapılandırın ve verileri görmek için Önizleme'ye tıklayın.",
+      "emptyTitle": "Önizleme mevcut değil",
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "generated": "Oluşturuldu {{date}}",
+      "generatedWithRecords": "{{date}} - {{count}} kayıt oluşturuldu",
+      "generating": "Rapor önizlemesi oluşturuluyor...",
+      "noDataMatches": "Mevcut filtrelerle eşleşen veri yok.",
+      "pagination": {
+        "page": "Sayfa {{current}} / {{total}}",
+        "showing": "{{start}} ila {{end}} / {{total}} kayıt gösteriliyor"
+      },
+      "refresh": "Yenile",
+      "lifecycle": {
+        "dueSoon": "Yakında",
+        "onTrack": "Yolunda",
+        "otherEquipment": "Diğer ekipman",
+        "recommendations": "Önerimiz",
+        "replaceNow": "Şimdi değiştir",
+        "storage": {
+          "asOf": "{{date}} itibarıyla tahminler.",
+          "drive": "Sürücü {{drive}}",
+          "estimated": "Tahmini",
+          "estimatedNote": "Tahmini: kısmen günlük disk geçmişi başlamadan önceki sistem sürücüsü ölçümlerine dayanır.",
+          "full": "Dolma: {{when}}",
+          "gathering": "Hâlâ geçmiş topluyor",
+          "growth": "Büyüme {{pace}}",
+          "inUse": "{{total}} alanın {{used}} kadarı kullanımda",
+          "more_one": "ve {{count}} tane daha.",
+          "more_other": "ve {{count}} tane daha.",
+          "notAvailable": "Depolama tahminleri henüz kullanılamıyor. Her sürücü yaklaşık üç haftalık günlük geçmişe ihtiyaç duyar.",
+          "nothingProjected": "180 gün içinde dolması öngörülen sürücü yok.",
+          "title": "Depolama",
+          "within180": "91 ila 180 gün içinde dolması öngörülen",
+          "within90": "90 gün içinde dolması öngörülen"
+        },
+        "unknownAge": "Yaş bilinmiyor"
+      },
+      "backupStatus": {
+        "healthy": "Sağlıklı",
+        "warning": "Uyarı",
+        "critical": "Kritik",
+        "unknown": "Bilinmiyor",
+        "truncated": "Cihaz listesi satır sınırına ulaştı ve eksik."
+      },
+      "vulnerabilityManagement": {
+        "critical": "Açık kritik",
+        "expiringExceptions": "Sonraki dönemde sona eren istisnalar",
+        "high": "Açık yüksek",
+        "highEpss": "Sömürülme olasılığı yüksek",
+        "knownExploited": "Etkin olarak sömürülen (KEV)",
+        "notMeasured": "Yok"
+      },
+      "reportTypes": {
+        "ai_fleet_design": "Filo Tasarımı",
+        "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
+        "alert_summary": "Uyarı Özeti",
+        "compliance": "Uyumluluk Raporu",
+        "device_inventory": "Cihaz Envanteri",
+        "executive_summary": "Yönetici Özeti",
+        "hardware_lifecycle": "Donanım Yaşam Döngüsü",
+        "vulnerability_management": "Güvenlik Açığı Yönetimi",
+        "identity_access_review": "Kimlik ve Erişim İncelemesi",
+        "performance": "Performans Raporu",
+        "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
+        "software_inventory": "Yazılım Envanteri",
+        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
+        "ticket_sla_attainment": "Bilet SLA Başarımı",
+        "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
+        "ar_aging": "Alacak Yaşlandırması (AR Aging)",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "mrr_renewals": "MRR ve Yenilemeler",
+        "quote_win_rate": "Teklif kazanma oranı",
+        "client_profitability": "Müşteri karlılığı",
+        "ticket_sla_performance": "SLA performansı",
+        "backup_status": "Yedekleme Durumu"
+      },
+      "threatDetection": {
+        "breezeDevices": "Breeze'in yönettiği cihazlar",
+        "carriedIn": "Devreden, hâlâ açık",
+        "coverage": "Bu raporun sınırları",
+        "devicesWithAgent": "Tespit aracısı olan yönetilen cihazlar",
+        "devicesWithoutAgent": "Tespit aracısı olmayan yönetilen cihazlar",
+        "notMeasured": "Yok",
+        "opened": "Bildirilen tespitler",
+        "resolved": "Çözülen tespitler"
+      },
+      "tryAgain": "Tekrar deneyin",
+      "values": {
+        "no": "Hayır",
+        "yes": "Evet"
+      },
+      "viewModes": {
+        "chart": "Grafik",
+        "table": "Masa"
+      },
+      "endpointManagement": {
+        "breezeWithoutIntune": "Kaydı olmayan Breeze cihazları",
+        "dataGaps": "Ölçemediklerimiz",
+        "intuneDevices": "Intune'a kayıtlı",
+        "intuneWithoutBreezeLink": "Eşleşmemiş Intune kayıtları",
+        "noncompliant": "Uyumlu değil",
+        "notMeasured": "Yok",
+        "staleEnrolments": "Eskimiş kayıtlar"
+      },
+      "slaPerformance": {
+        "priority": "Öncelik",
+        "ticketsOpened": "Açılan talepler",
+        "firstResponse": "İlk yanıt",
+        "resolution": "Çözüm",
+        "target": "Hedef",
+        "measured": "Ölçülen",
+        "withinSla": "SLA içinde %",
+        "median": "Medyan",
+        "mean": "Ortalama",
+        "varies": "değişken",
+        "breaches": "İhlaller",
+        "breachCount_one": "{{count}} ihlal",
+        "breachCount_other": "{{count}} ihlal",
+        "unavailable": "Bu çalıştırmanın SLA özeti okunamadı, bu yüzden burada gösterilemiyor. Raporu yeniden oluşturun.",
+        "notes": "Neler ölçülür",
+        "priorities": {
+          "urgent": "Acil",
+          "high": "Yüksek",
+          "normal": "Normal",
+          "low": "Düşük"
+        }
+      },
+      "identityAccess": {
+        "notMeasured": "Yok",
+        "coverage": "Bu raporun sınırları",
+        "signins": "Etkileşimli oturum açmalar",
+        "distinctUsers": "Oturum açan hesaplar",
+        "failures": "Başarısız oturum açmalar",
+        "admins": "Yönetici rolü olan hesaplar",
+        "adminsWithoutMfa": "MFA’sı olmayan yöneticiler",
+        "mfaUnknown": "MFA durumu bilinmiyor",
+        "dormant": "Atıl hesaplar"
+      },
+      "deviceGroup": "Cihaz grubu: {{name}}",
+      "deviceGroupEvaluated": "Üyeler {{date}} tarihinde değerlendirildi",
+      "deviceGroupPending": "Değerlendirme bekleniyor",
+      "deviceGroupStatic": "Statik grup"
+    },
+    "reportsList": {
+      "actions": {
+        "delete": "Sil",
+        "edit": "Düzenle",
+        "generateNow": "Şimdi oluştur"
+      },
+      "adhocReport": "Özel Rapor",
+      "aiNarrative": {
+        "managedBySchedule": "Yapay zeka programı tarafından yönetiliyor",
+        "openLatest": "En sonuncuyu aç"
+      },
+      "confirmDelete": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz?",
+      "createReport": "Rapor Oluştur",
+      "description": "Altyapınız için raporlar oluşturun ve planlayın.",
+      "download": "İndir",
+      "emailRecipients": "E-posta alıcıları",
+      "emptyReportsDescription": "Başlamak için ilk raporunuzu oluşturun.",
+      "emptyReportsTitle": "Henüz rapor yok",
+      "emptyRunsDescription": "Burada görmek için bir rapor oluşturun.",
+      "emptyRunsTitle": "Yakın zamanda çalıştırma yok",
+      "errors": {
+        "deleteReport": "Rapor silinemedi",
+        "downloadFailed": "İndirme başarısız oldu",
+        "fetchReports": "Raporlar getirilemedi",
+        "fetchRuns": "Son çalıştırmalar yüklenemedi",
+        "generateReport": "Rapor oluşturulamadı",
+        "generic": "Bir hata oluştu",
+        "noCompletedRun": "Açılacak tamamlanmış çalıştırma henüz yok"
+      },
+      "notes": {
+        "pdfTooLarge": "Rapor CSV olarak kaydedildi: PDF için çok büyük."
+      },
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "loading": "Raporlar yükleniyor...",
+      "never": "Hiçbir zaman",
+      "notGeneratedYet": "Henüz oluşturulmadı",
+      "success": {
+        "generated": "\"{{name}}\" raporu oluşturuldu.",
+        "deleted": "\"{{name}}\" raporu silindi."
+      },
+      "visibleInPortal": "Müşteri portalında görünür",
+      "newReport": "Yeni Rapor",
+      "nextOccurrence": "Sonraki: {{next}} ({{zone}})",
+      "reportTypes": {
+        "ai_fleet_design": "Filo Tasarımı",
+        "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
+        "alert_summary": "Uyarı Özeti",
+        "compliance": "Uyumluluk Raporu",
+        "device_inventory": "Cihaz Envanteri",
+        "executive_summary": "Yönetici Özeti",
+        "hardware_lifecycle": "Donanım Yaşam Döngüsü",
+        "vulnerability_management": "Güvenlik Açığı Yönetimi",
+        "identity_access_review": "Kimlik ve Erişim İncelemesi",
+        "performance": "Performans Raporu",
+        "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
+        "software_inventory": "Yazılım Envanteri",
+        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
+        "ticket_sla_attainment": "Bilet SLA Başarımı",
+        "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
+        "ar_aging": "Alacak Yaşlandırması (AR Aging)",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "mrr_renewals": "MRR ve Yenilemeler",
+        "quote_win_rate": "Teklif kazanma oranı",
+        "client_profitability": "Müşteri karlılığı",
+        "ticket_sla_performance": "SLA performansı",
+        "backup_status": "Yedekleme Durumu"
+      },
+      "runsTable": {
+        "actions": "Eylemler",
+        "completed": "Tamamlandı",
+        "report": "Rapor Et",
+        "started": "Başlatıldı",
+        "status": "Durum",
+        "organization": "Kuruluş"
+      },
+      "schedules": {
+        "daily": "Günlük",
+        "monthly": "Aylık",
+        "one_time": "Tek seferlik",
+        "weekly": "Haftalık"
+      },
+      "status": {
+        "completed": "tamamlandı",
+        "failed": "başarısız oldu",
+        "pending": "beklemede",
+        "running": "çalışıyor"
+      },
+      "table": {
+        "actions": "Eylemler",
+        "format": "Biçimi",
+        "lastGenerated": "Son Oluşturulan",
+        "name": "İsim",
+        "schedule": "Program",
+        "type": "Tür",
+        "covers": "Kapsam"
+      },
+      "tabs": {
+        "recentRuns": "Son Çalıştırmalar",
+        "savedReports": "Kayıtlı Raporlar"
+      },
+      "templates": "Şablonlar",
+      "title": "Raporlar",
+      "tryAgain": "Tekrar deneyin",
+      "unknownReport": "Bilinmeyen Rapor",
+      "partnerWideIncomplete": "Tüm kuruluşları kapsayan bazı raporlar yüklenemedi, bu nedenle bu liste eksik olabilir. Tüm raporları görmek için Tüm kuruluşlar görünümüne geçin.",
+      "covers": {
+        "combined": "Tüm kuruluşlar · Birleşik",
+        "unknownOrg": "Bilinmeyen kuruluş",
+        "seriesAll": "Tüm kuruluşlar · {{count}} · Kuruluş başına bir",
+        "seriesSelected_one": "{{count}} kuruluş · Kuruluş başına bir",
+        "seriesSelected_other": "{{count}} kuruluş · Kuruluş başına bir"
+      },
+      "delivery": {
+        "noRecipients": "Alıcı yok",
+        "noRecipientsHint": "Son zamanlanmış çalıştırmada e-posta gönderilecek kimse yoktu. Bu raporu teslim etmek için alıcı ekleyin.",
+        "partial": "Kısmen teslim edildi",
+        "failed": "E-posta gönderilmedi",
+        "partialHint": "Son zamanlanmış çalıştırmanın e-postası alıcıların yalnızca bir kısmına ulaştı.",
+        "failedHint": "Son zamanlanmış çalıştırmanın e-postası gönderilmedi."
+      },
+      "nextZoneUnknown": "Sonraki çalıştırma gösterilmiyor: saat dilimi bilgisine erişiminiz yok.",
+      "shownOfTotal": "{{total}} kayıttan {{shown}} tanesi gösteriliyor.",
+      "loadMore": "Daha fazla yükle",
+      "filterOnShown": "Filtre yalnızca gösterilen raporlarda arama yapar.",
+      "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları.",
+      "oneReport": {
+        "note": "Yalnızca bir raporun çalıştırmaları.",
+        "showAll": "Tüm çalıştırmaları göster",
+        "notShown": "Açtığınız çalıştırma gösterilenler arasında değil."
+      }
+    },
+    "reportBuilder": {
+      "actions": {
+        "cancel": "İptal",
+        "generateReport": "Rapor oluştur",
+        "preview": "Önizleme",
+        "saveReport": "Raporu kaydet",
+        "updateReport": "Raporu güncelle"
+      },
+      "addRecipient": "Alıcı ekle",
+      "dayOfMonth": "Ayın günü",
+      "dayOfWeek": "Haftanın günü",
+      "emailDistributionList": "E-posta dağıtım listesi",
+      "errors": {
+        "generatePreview": "Önizleme oluşturulamadı",
+        "generateReport": "Rapor oluşturulamadı",
+        "generic": "Bir hata oluştu",
+        "loadLivePreview": "Canlı önizleme yüklenemedi",
+        "reportNameRequired": "Rapor adı gerekli.",
+        "saveReport": "Rapor kaydedilemedi",
+        "validEmail": "Geçerli bir e-posta adresi girin."
+      },
+      "exportFormats": {
+        "csv": {
+          "description": "Virgülle ayrılmış değerler",
+          "label": "CSV"
+        },
+        "excel": {
+          "description": "Elektronik tablo çalışma kitabı",
+          "label": "Excel",
+          "scheduled": "E-postayla CSV olarak gönderilir"
+        },
+        "pdf": {
+          "description": "Biçimlendirilmiş belge",
+          "label": "PDF"
+        }
+      },
+      "exportFormatsTitle": "Dışa aktarma biçimi",
+      "fields": {
+        "activity": {
+          "action": "Eylem",
+          "duration_seconds": "Süre (sn)",
+          "ip_address": "IP adresi",
+          "location": "Konum",
+          "resource": "Kaynak",
+          "result": "Sonuç",
+          "target": "Hedef",
+          "timestamp": "Zaman Damgası",
+          "user": "Kullanıcı"
+        },
+        "alerts": {
+          "alert_id": "Uyarı Kimliği",
+          "device": "Cihaz",
+          "duration_minutes": "Süre (dak)",
+          "resolved_at": "Çözümlenme tarihi:",
+          "rule": "Kural",
+          "severity": "Önem",
+          "source": "Kaynak",
+          "status": "Durum",
+          "triggered_at": "Tetiklenme zamanı"
+        },
+        "compliance": {
+          "control_family": "Kontrol ailesi",
+          "device_count": "Cihazlar",
+          "exception_count": "İstisnalar",
+          "last_audit": "Son denetim",
+          "policy": "Politika",
+          "score": "Puan",
+          "status": "Durum"
+        },
+        "devices": {
+          "cpu": "CPU kullanımı",
+          "disk_usage": "Disk kullanımı",
+          "hostname": "Ana Bilgisayar Adı",
+          "last_seen": "Son görülme",
+          "memory": "Bellek kullanımı",
+          "os": "İşletim Sistemi",
+          "owner": "Sahip",
+          "patch_level": "Yama düzeyi",
+          "product_number": "Ürün Numarası",
+          "serial": "Seri",
+          "site": "Sitesi",
+          "status": "Durum"
+        },
+        "patches": {
+          "approved_at": "Onaylanma tarihi:",
+          "device_count": "Cihazlar",
+          "missing_count": "Eksik",
+          "patch_id": "Yama Kimliği",
+          "release_date": "Yayın tarihi",
+          "severity": "Önem",
+          "status": "Durum",
+          "title": "Başlık",
+          "vendor": "Satıcı"
+        }
+      },
+      "fieldsShared": {
+        "reportName": "Rapor adı"
+      },
+      "livePreview": {
+        "description": "Raporun kaydedileceği haliyle ilk satırları.",
+        "loading": "Canlı önizleme yükleniyor...",
+        "title": "Canlı önizleme",
+        "untitledReport": "Başlıksız rapor",
+        "firstRows": "{{total}} satırın ilk {{shown}} satırı.",
+        "allRows_one": "Raporda {{count}} satır var.",
+        "allRows_other": "Raporda {{count}} satır var.",
+        "emptyTitle": "Bu raporda satır yok",
+        "emptyDescription": "Bu seçimlerle rapor boş olurdu.",
+        "needsPeriod": "Önizleme için iki tarihi de seçin.",
+        "storedScope": "Bu rapor, sizin görebildiğiniz sitelerle aynı olmayan kendi siteleriyle kaydedildi; önizleme kayıtlı siteleri kullanır."
+      },
+      "placeholders": {
+        "email": "isim@şirket.com",
+        "reportName": "Aylık Güvenliğe Genel Bakış"
+      },
+      "recipients": {
+        "contacts": "Kuruluş kişileri",
+        "legacy": "Eski e-posta adresleri",
+        "convert": "Kişiye dönüştür",
+        "added": "Rapor alıcısı eklendi",
+        "removed": "Rapor alıcısı kaldırıldı",
+        "converted": "E-posta adresi kişiye dönüştürüldü",
+        "updateFailed": "Rapor alıcıları güncellenemedi",
+        "convertFailed": "Bu e-posta adresi dönüştürülemedi",
+        "mfaRequired": "Bir alıcıyı dönüştürmek için çok faktörlü kimlik doğrulama gerekir. Profilinizde MFA'yı etkinleştirin ve tekrar deneyin.",
+        "loadFailed": "Rapor alıcıları yüklenemedi",
+        "businessEmailOnly": "İş raporları yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
+        "partnerOwnedEmailOnly": "Bu rapor tüm kuruluşları kapsadığından yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
+        "oneTimeNotEmailed": "Tek seferlik raporlar e-postayla gönderilmez. Bu raporu kişilere göndermek için yinelenen bir zamanlama seçin.",
+        "emailAddresses": "E-posta adresleri"
+      },
+      "reportTypes": {
+        "device_inventory": {
+          "label": "Cihazlar",
+          "description": "Cihaz başına bir satır: sistem, aracı, donanım ve son iletişim"
+        },
+        "alert_summary": {
+          "label": "Uyarılar",
+          "description": "Dönemdeki her uyarı için bir satır, önem derecesine göre sayılarla"
+        },
+        "software_inventory": {
+          "label": "Yazılım",
+          "description": "Her cihazda yüklü her uygulama için bir satır"
+        },
+        "compliance": {
+          "label": "Uyumluluk",
+          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir ilke denetlenmez."
+        },
+        "performance": {
+          "label": "Performans",
+          "description": "Dönemde cihaz başına ortalama ve en yüksek CPU, bellek ve disk kullanımı"
+        }
+      },
+      "runTime": "Çalıştırma zamanı",
+      "schedule": "Program",
+      "scheduleDetail": {
+        "day": "Gün {{date}}",
+        "everyDay": "Her gün"
+      },
+      "scheduleOptions": {
+        "one_time": {
+          "label": "Tek seferlik"
+        },
+        "daily": {
+          "label": "Günlük"
+        },
+        "monthly": {
+          "label": "Aylık"
+        },
+        "weekly": {
+          "label": "Haftalık"
+        }
+      },
+      "sections": {
+        "delivery": {
+          "description": "Sıklığı, biçimi ve alıcıları ayarlayın.",
+          "title": "Program ve teslimat"
+        },
+        "reportDetails": {
+          "description": "Rapora bir ad verin.",
+          "title": "Rapor ayrıntıları"
+        },
+        "reportType": {
+          "description": "Oluşturduğunuz rapor türünü seçin.",
+          "title": "Rapor türü",
+          "fixed": "Kaydedilmiş bir rapor türünü korur."
+        }
+      },
+      "success": {
+        "created": "\"{{name}}\" raporu kaydedildi.",
+        "updated": "\"{{name}}\" raporu güncellendi."
+      },
+      "weekDays": {
+        "friday": "Cuma",
+        "monday": "Pazartesi",
+        "saturday": "Cumartesi",
+        "sunday": "Pazar",
+        "thursday": "Perşembe",
+        "tuesday": "Salı",
+        "wednesday": "Çarşamba"
+      },
+      "deviceScope": {
+        "description": "Bu raporu bir veya daha fazla cihaz grubunun üyeleriyle sınırlayın. Raporun diğer filtreleriyle birleşir.",
+        "seriesDescription": "Yalnızca iş ortağı genelindeki cihaz grupları. Her kuruluşun raporu, grubun o kuruluştaki üyelerini kapsar.",
+        "title": "Cihaz grubu"
+      },
+      "period": {
+        "title": "Dönem",
+        "description": "Raporun kapsadığı günler.",
+        "presets": {
+          "all_time": "Tüm zamanlar",
+          "last_7_days": "Son 7 gün",
+          "last_30_days": "Son 30 gün",
+          "last_90_days": "Son 90 gün",
+          "custom": "Özel tarihler"
+        },
+        "defaultDays": "Dönemi olmayan bir performans raporu son {{days}} günü kapsar.",
+        "zone": {
+          "wholeDays": "Tarihler UTC’ye göre tam günlerdir.",
+          "between": "Kayıtlı dönem {{start}} ile {{end}} arasındadır (UTC).",
+          "from": "Kayıtlı dönem {{start}} (UTC) tarihinde başlar.",
+          "until": "Kayıtlı dönem {{end}} (UTC) tarihinde biter."
+        }
+      },
+      "fixedFilters": {
+        "line": "Ayrıca şununla sınırlı: {{filters}}",
+        "severity": "önem derecesi {{values}}",
+        "system": "sistem {{values}}",
+        "sites_one": "{{count}} seçili site",
+        "sites_other": "{{count}} seçili site",
+        "devices_one": "{{count}} seçili cihaz",
+        "devices_other": "{{count}} seçili cihaz",
+        "noManualAssets": "aracısı olan cihazlar, elle girilen varlıklar hariç"
+      },
+      "severityValues": {
+        "critical": "kritik",
+        "high": "yüksek",
+        "medium": "orta",
+        "low": "düşük",
+        "info": "bilgi"
+      },
+      "unappliedRules": {
+        "title": "Bu raporun filtresi hiç uygulanmadı",
+        "body": "Önizleme filtrelenmiş satırları gösteriyordu, ancak rapor her zaman tüm satırları içerdi. Raporla birlikte şu kurallar kaydedildi:",
+        "later": "Çalışan bir filtre sonraki bir sürümde gelecek.",
+        "series": "Bu, serideki her kuruluş için geçerlidir.",
+        "remove": "Bu kuralları kaldır",
+        "removed": "Rapor olduğu gibi kalır: tüm satırlar.",
+        "platform": "Platform",
+        "operators": {
+          "is": "{{field}}: {{value}}",
+          "is_not": "{{field}}: {{value}} değil",
+          "contains": "{{field}}: {{value}} içerir",
+          "gt": "{{field}}: {{value}} değerinden büyük",
+          "lt": "{{field}}: {{value}} değerinden küçük"
+        },
+        "and": "ve {{rule}}",
+        "or": "veya {{rule}}"
+      },
+      "unsaved": {
+        "leave": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan çıkıp değişiklikleri silmek istiyor musunuz?",
+        "title": "Değişiklikler atılsın mı?",
+        "message": "Bu raporda kaydedilmemiş değişiklikler var. Ayrılırsanız kaybolur.",
+        "discard": "Değişiklikleri at",
+        "keep": "Düzenlemeye devam et"
+      }
+    },
+    "reportTemplates": {
+      "blankConfigurationDescription": "Bir raporu sıfırdan yapılandırın veya boş bir yapılandırmayla başlayın.",
+      "newReport": "Yeni rapor",
+      "custom": "Özel",
+      "description": "Seçilen şablonlardan başlayın ve yayınlamadan önce ayrıntıları uyarlayın.",
+      "errors": {
+        "createReport": "Rapor oluşturulamadı",
+        "fetchTemplates": "Rapor şablonları getirilemedi",
+        "loadTemplates": "Şablonlar yüklenemiyor"
+      },
+      "formats": {
+        "csv": "CSV",
+        "excel": "Excel",
+        "pdf": "PDF"
+      },
+      "last30Days": "son 30 gün",
+      "previewAlt": "{{name}} önizleme",
+      "reportTypes": {
+        "ai_fleet_design": "Filo Tasarımı",
+        "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
+        "alert_summary": "Uyarı Özeti",
+        "compliance": "Uyumluluk Raporu",
+        "device_inventory": "Cihaz Envanteri",
+        "executive_summary": "Yönetici Özeti",
+        "hardware_lifecycle": "Donanım Yaşam Döngüsü",
+        "vulnerability_management": "Güvenlik Açığı Yönetimi",
+        "identity_access_review": "Kimlik ve Erişim İncelemesi",
+        "performance": "Performans Raporu",
+        "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
+        "software_inventory": "Yazılım Envanteri",
+        "threat_detection_review": "Tehdit Tespiti İncelemesi",
+        "endpoint_management_review": "Uç Nokta Yönetimi İncelemesi",
+        "ticket_sla_attainment": "Bilet SLA Başarımı",
+        "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
+        "ar_aging": "Alacak Yaşlandırması (AR Aging)",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "mrr_renewals": "MRR ve Yenilemeler",
+        "quote_win_rate": "Teklif kazanma oranı",
+        "client_profitability": "Müşteri karlılığı",
+        "ticket_sla_performance": "SLA performansı",
+        "backup_status": "Yedekleme Durumu"
+      },
+      "schedules": {
+        "daily": "Günlük",
+        "monthly": "Aylık",
+        "one_time": "Tek seferlik",
+        "weekly": "Haftalık"
+      },
+      "spec": {
+        "cadence": "Ritim",
+        "defaultRange": "Varsayılan aralık",
+        "lastFullMonth": "Son tam ay",
+        "asOfRunDate": "Çalıştırma tarihi itibarıyla",
+        "format": "Biçimi"
+      },
+      "success": {
+        "created": "\"{{name}}\" oluşturuldu. Raporlar listesinden oluşturun."
+      },
+      "syncing": "Şablonlar senkronize ediliyor...",
+      "template": "Şablon",
+      "templates": {
+        "alert_summary": {
+          "description": "Dönemdeki her kritik veya yüksek uyarı için bir satır, önem derecesine göre sayılarla.",
+          "name": "Uyarı Özeti Raporu"
+        },
+        "device_health": {
+          "description": "Dönemde cihaz başına ortalama ve en yüksek CPU, bellek ve disk kullanımı.",
+          "name": "Cihaz Sağlık Raporu"
+        },
+        "executive_summary": {
+          "description": "Liderliğe yönelik üst düzey KPI'lar, risk duruşu ve stratejik eğilimler.",
+          "name": "Yönetici Özeti"
+        },
+        "hardware_lifecycle": {
+          "description": "Müşteriye hazır cihaz değiştirme planı: yaş, garanti, değiştirme tarihleri ve işletim sistemi destek durumu, aşamalı bir öneriyle.",
+          "name": "Donanım Yaşam Döngüsü Raporu"
+        },
+        "vulnerability_management": {
+          "description": "Önem derecesine göre açık bulgular; etkin olarak sömürülenler (KEV) ve EPSS değeri yüksek olanlar ayrıca belirtilir, önce giderilecek yamalanabilir bulgular ve sonraki dönemde süresi dolan kabul edilmiş risk istisnaları listelenir.",
+          "name": "Güvenlik Açığı Yönetimi Raporu"
+        },
+        "identity_access_review": {
+          "name": "Kimlik ve Erişim İncelemesi",
+          "description": "Bir döneme ait etkileşimli Microsoft 365 oturum açmaları; kimlik envanteri, atıl hesaplar, koşullu erişim durumu ve uzaktan erişim istemcilerinin varlığıyla birlikte — gerçekte kapsanan zaman aralığı raporun kendisinde belirtilir."
+        },
+        "security_compliance_posture": {
+          "description": "Sigortaya/incelemeye hazır kanıtlar: EDR kapsamı, şifreleme, güvenlik duvarı, yama uygulama, güvenlik açıkları, ayrıcalıklı erişim ve yüzde uygulanan toplamalarla güvenlik entegrasyonları.",
+          "name": "Güvenlik ve Uyumluluk Duruşu (Sigorta)"
+        },
+        "threat_detection_review": {
+          "description": "Bir dönem için elde tutulan tehdit tespitleri; gerçekte kapsanan zaman aralığı raporun kendisinde belirtilir — bağlı olmayan bir kaynak için asla sıfır yazılmaz.",
+          "name": "Tehdit Tespiti İncelemesi"
+        },
+        "endpoint_management_review": {
+          "description": "Microsoft Intune kanıtı: kayıt kapsamı, 30 günlük eğilimle uyumluluk dağılımı, eskimiş kayıtlar ve lisans koltukları; her eşitlemenin güncelliği belirtilir.",
+          "name": "Intune Uç Nokta Yönetimi İncelemesi"
+        },
+        "ticket_sla_attainment": {
+          "name": "Bilet SLA Başarımı",
+          "description": "Dönem için yanıt ve çözüm başarımı, ihlal damgalarından okunmak yerine bilet zaman damgalarından yeniden hesaplanır — böylece geç ama sonunda yanıtlanan bir bilet yine de kaçırılmış sayılır. Kuruma, önceliğe, teknisyene veya kategoriye göre gruplandırılır."
+        },
+        "technician_time_billability": {
+          "name": "Teknisyen Zamanı ve Faturalandırılabilirlik",
+          "description": "Varsayılan haftalık kapasiteye karşı kaydedilen zaman, faturalandırılabilir / dahil / faturalandırılamaz ayrımı ve faturalandırılabilir zamanın ne kadarının fiilen onaylandığı ve faturalandırıldığı. Dönemde kaydı olmayan teknisyenler atılmak yerine sıfır olarak listelenir."
+        },
+        "ar_aging": {
+          "name": "Alacak Yaşlandırması (AR Aging)",
+          "description": "Ödenmemiş fatura bakiyeleri güncel / 1–30 / 31–60 / 61–90 / 90+ gün gecikmiş olarak gruplandırılır, para birimi başına dönüşüm yapılmadan tek bir toplam kullanılır. Vade tarihi olmayan faturalar kendi grubunu alır, asla “güncel” sayılmaz."
+        },
+        "ai_usage_by_client": {
+          "name": "Müşteri Bazında Yapay Zekâ Kullanımı",
+          "description": "Dönem için müşteri başına platform yapay zekâ kullanımı: istek sayısı, token, Breeze maliyeti, müşterinin faturalandırma profiline göre tahsil edilecek tutar ve halihazırda faturalanan kısım. Kapsama dahil kullanım ve fiyatı olmayan modeller ayrı gösterilir, asla karıştırılmaz."
+        },
+        "mrr_renewals": {
+          "name": "MRR ve Yenilemeler",
+          "description": "Aktif sözleşmelerden aylık ve yıllık yinelenen gelir; rapor çalıştırıldığı gün ölçülür. Seçilen ufuk içinde yenilenen sözleşmeler ve yinelenen olarak gerçekten faturalanan tutar da yer alır. Para birimi başına bir toplam kümesi, dönüştürme yapılmaz."
+        },
+        "quote_win_rate": {
+          "name": "Teklif kazanma oranı",
+          "description": "Gönderilen tekliflerin ne kadarının kazanıldığı; fırsat başına sayılır, bu yüzden revize edilip yeniden gönderilen bir teklif yalnızca bir kez sayılır. Ana oran yalnızca sonuçlanmış fırsatları kapsar, yanında hâlâ açık olanların sayısı gösterilir. Değerler vergiden önceki tutarlardır, para birimi başına bir küme halindedir ve dönüştürülmez."
+        },
+        "ticket_sla_performance": {
+          "name": "SLA performansı",
+          "description": "Müşteriye hazır, önceliğe göre SLA karşısında yanıt ve çözüm süreleri ile ihlaller."
+        },
+        "client_profitability": {
+          "name": "Müşteri karlılığı",
+          "description": "Dönem için müşteri başına faturalanan gelir; kaynağa göre (yinelenen, iş gücü, ürünler, yapay zekâ, diğer), bunlara karşılık kaydedilen saatler ve tek bir ortak saatlik ücretten isteğe bağlı iş gücü maliyeti tahmini ile. Bu ücreti kullanan rakamlar tahmin olarak etiketlenir. Para birimi başına bir toplam kümesi, asla dönüştürülmez."
+        },
+        "backup_status": {
+          "name": "Yedekleme Durumu Raporu",
+          "description": "Breeze ve bağlı yedekleme sağlayıcıları genelinde her cihazın yedekleme durumu tek bir anlık görüntüde: kapsam kategorileri, son başarılı yedekleme ve cihaz başına 28 günlük geçmiş."
+        }
+      },
+      "title": "Rapor Şablonları",
+      "useTemplate": "Şablonu kullan",
+      "useTemplateTitle": "{{name}} kullanın",
+      "groups": {
+        "business": "İş",
+        "general": "Genel",
+        "businessDescription": "Müşteri cihazlarına değil, MSP'nin kendi işine ait rakamlar — yalnızca personel için."
+      },
+      "delivery": {
+        "contactsLoading": "Kuruluş kişileri yükleniyor…",
+        "contactsFailed": "Bu kuruluşun kişileri yüklenemedi. Yine de e-posta adresi ekleyebilirsiniz.",
+        "noContacts": "Bu kuruluşun e-posta adresi olan kişisi yok.",
+        "removeEmail": "{{email}} adresini kaldır",
+        "recipientsFailed": "\"{{name}}\" raporu oluşturuldu, ancak alıcılarının tümü eklenemedi. Bunları rapordan ekleyin."
+      },
+      "standardRange": "Standart"
+    },
+    "threatDetectionOptions": {
+      "cancel": "İptal",
+      "coverageNote": "Rapor, gerçekte kapsadığı zaman aralığını yazar. Tespit kaynağı dönemin bir bölümünde bağlı değilse, sıfır bildirmek yerine bunu açıkça belirtir.",
+      "createReport": "Rapor oluştur",
+      "includeCarriedIn": "Devreden tespitleri dahil et",
+      "includeCarriedInHelp": "Bu dönemden önce açılmış ve hâlâ çözülmemiş tespitler, dönemin kendi tespitleriyle birlikte listelenir.",
+      "topIncidents": "En fazla listele (tespit)",
+      "topIncidentsHelp": "Yoğun bir ayın yüz sayfalık PDF üretmemesi için tespit tablosunu sınırlar. Rapor, sessizce kesmek yerine kaç tanesinin dışarıda bırakıldığını belirtir."
+    },
+    "endpointManagementOptions": {
+      "cancel": "Vazgeç",
+      "createReport": "Rapor oluştur",
+      "includeLicences": "Lisans koltuklarını dahil et",
+      "includeLicencesHelp": "Her Microsoft 365 ürünü için kullanılan koltukları satın alınan koltuklarla karşılaştırarak gösterir.",
+      "staleEnrolmentDays": "Şu kadar gündür sessiz kayıtları işaretle (gün)",
+      "staleEnrolmentDaysHelp": "Bu kadar gündür Intune ile iletişim kurmayan bir cihaz eskimiş kayıt sayılır. Ölçüt, rapor dönemi değil Intune eşitleme sıklığıdır.",
+      "trendDays": "Uyumluluk eğilimi penceresi (gün)",
+      "trendDaysHelp": "Günlük uyumluluk eğiliminin Microsoft 365 durum özetlerinde ne kadar geriye gittiği."
+    },
+    "identityAccessOptions": {
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur",
+      "orgWideNote": "Bu rapor kuruluşun tamamını kapsar. Microsoft 365 kimlik verisinde lokasyon boyutu yoktur; bu nedenle belirli lokasyonlara daraltılamaz ve yalnızca belirli lokasyonlara yetkili bir hesap bu raporu hiç üretemez.",
+      "dormantDays": "Hesabı atıl say (gün)",
+      "dormantDaysHelp": "Bu kadar gün içinde kayıtlı başarılı oturum açması bulunmayan etkin hesaplar listelenir. Hiç oturum açarken görülmemiş bir hesap “hiç gözlenmedi” olarak geçer; bu, uzun bir aradan farklıdır.",
+      "homeCountries": "Beklenen oturum açma ülkeleri (ISO kodları)",
+      "homeCountriesHelp": "Virgülle ayrılmış iki harfli ülke kodları; örneğin US, CA. Listenin dışından yapılan oturum açmalar sayılır. Alan boş bırakılırsa bölüm “yapılandırılmadı” der, asla “yurt dışından oturum açma yok” demez.",
+      "adminDetail": "Yönetici oturum açma ayrıntısını dahil et",
+      "adminDetailHelp": "Yönetici rolü taşıyan bir hesabın her etkileşimli oturum açmasını, geldiği adres dahil listeler. Denetçinin ilk okuduğu bölüm budur.",
+      "coverageNote": "Rapor yalnızca etkileşimli oturum açmaları kapsar ve gerçekte kapsadığı aralığı yazar. Microsoft oturum açma günlüklerini yaklaşık 30 gün saklar ve bunları vermek için Entra ID P1 veya P2 lisansı ister; bu nedenle toplama açıldıktan sonraki ilk rapor eksiktir ve bunu açıkça belirtir."
+    },
+    "reportPeriod": {
+      "label": "Rapor dönemi",
+      "kinds": {
+        "last_full_month": "Son tam ay",
+        "last_30_days": "Son 30 gün",
+        "last_quarter": "Son tam çeyrek",
+        "custom": "Özel tarihler"
+      },
+      "start": "Başlangıç tarihi",
+      "end": "Bitiş tarihi (dahil)",
+      "help": "Hazır dönemler rapor her çalıştığında yeniden hesaplanır; bu nedenle aylık bir zamanlama her zaman yeni biten ayı kapsar.",
+      "errors": {
+        "missing": "Hem başlangıç hem de bitiş tarihi seçin.",
+        "invalid": "Her iki tarih de gerçek takvim tarihleri olmalıdır.",
+        "order": "Başlangıç tarihi bitiş tarihinden sonra olamaz."
+      }
+    },
+    "ticketSlaOptions": {
+      "approximationNote": "Uyum, ihlal işaretlerinden okunmak yerine talep zaman damgalarından yeniden hesaplanır; bu nedenle geç yanıtlanan bir talep yine ihlal sayılır. Duraklatma süresi toplam olarak saklanır, bu yüzden ilk yanıttan sonraki duraklamalar yanıt uyumunu biraz olduğundan iyi gösterir.",
+      "groupBy": "Gruplama ölçütü",
+      "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa, tek bir kuruluş için önceliğe göre",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "priority": "Öncelik",
+        "technician": "Teknisyen (mevcut atanan)",
+        "category": "Kategori"
+      },
+      "technicianNote": "Talepler mevcut atanan kişiye göre gruplanır. Yeniden atama geçmişi tutulmaz; bu nedenle yanıt veren teknisyen olmayabilir.",
+      "includeNoSla": "SLA hedefi olmayan talepleri listele",
+      "includeNoSlaHelp": "SLA hedefi olmayan talepler her zaman ayrı sayılır ve uyumu asla etkilemez. Bu seçenek yalnızca ayrıntı satırlarında görünüp görünmeyeceklerini belirler.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "technicianTimeOptions": {
+      "groupBy": "Gruplama ölçütü",
+      "groupByValues": {
+        "technician": "Teknisyen",
+        "organization": "Kuruluş",
+        "work_type": "İş türü"
+      },
+      "orgAxisNote": "Bir kuruluşa bağlı olmayan zaman kayıtları kendi \"Kuruluş yok\" satırında görünür. Tek bir kuruluşa ait rapor yalnızca o kuruluşun taleplerine girilen süreyi görür.",
+      "capacityHours": "Teknisyen başına haftalık kapasite (saat)",
+      "capacityHoursHelp": "Kullanım oranı her teknisyen için aynı kapasiteyi varsayar ve iş günlerine orantılar. İzinler ve yarı zamanlı çalışma hesaba katılmaz.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "arAgingOptions": {
+      "asOf": "Bakiyelerin yaşlandırma tarihi",
+      "asOfHelp": "Raporun çalıştığı güne göre yaşlandırmak için boş bırakın. Bir tarih yalnızca yaşlandırma referans tarihini değiştirir: bakiyeler güncel bakiyelerdir, bu nedenle geçmiş bakiyeleri yeniden oluşturmaz ve o tarihten sonra kaydedilen ödemeleri geri almaz.",
+      "asOfInvalid": "Gerçek bir takvim tarihi girin veya alanı boş bırakın.",
+      "groupBy": "Gruplama ölçütü",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "currency": "Para birimi"
+      },
+      "currencyNote": "Her para biriminin kendi toplamları vardır. Tutarlar para birimleri arasında dönüştürülmez.",
+      "includePaidInPeriod": "Ay başından bu yana ödenen faturaları listele",
+      "includePaidInPeriodHelp": "Referans ayının ilk gününden referans tarihine kadar tamamen ödenen faturaları listeleyen bir not ekler. Yaşlandırma dilimlerini asla değiştirmez.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "aiUsageByClientOptions": {
+      "groupBy": "Gruplama ölçütü",
+      "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa, tek bir kuruluş için modele göre",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "model": "Yapay zekâ modeli"
+      },
+      "periodNote": "Ücretler UTC takvim ayına göre faturalandırılır. Başka bir saat diliminde ayarlanan bir dönem, ay sınırlarına yakın kullanım için faturadan farklı olabilir.",
+      "unpricedNote": "Müşterinin faturalandırma profilinde fiyatı olmayan bir modelin kullanımı fiyatsız olarak sayılır. Asla ücretsiz kabul edilmez.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "mrrRenewalsOptions": {
+      "runTimeNote": "Bu rapor her zaman çalıştırıldığı gün ölçülür. Ayarlanacak bir dönem ya da referans tarihi yoktur.",
+      "groupBy": "Gruplandırma",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "contract": "Sözleşme"
+      },
+      "renewalHorizon": "Yenileme ufku",
+      "renewalHorizonOption": "Sonraki {{days}} gün",
+      "renewalHorizonHelp": "Süresi bu aralıkta sona eren sözleşmeler yenileme olarak listelenir.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "quoteWinRateOptions": {
+      "groupBy": "Gruplandırma",
+      "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa göre, tek bir kuruluş için yazara göre",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "author": "Yazar",
+        "currency": "Para birimi"
+      },
+      "periodNote": "Dönem, teklifin ilk gönderildiği tarihe uygulanır. Revize edilip yeniden gönderilen bir teklif tek bir fırsat olarak yalnızca bir kez sayılır.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "ticketSlaPerformanceOptions": {
+      "includeSubjects": "Talep konularını dahil et",
+      "includeSubjectsHelp": "Teslim edilen raporlar bu kuruluşun tüm portal kullanıcılarına görünür. Her kullanıcı her talebin konusunu göremeyecekse kapalı bırakın.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "clientProfitabilityOptions": {
+      "groupBy": "Gruplandırma",
+      "groupByDefault": "Raporun kapsamına göre varsayılan",
+      "groupByValues": {
+        "organization": "Kuruluş",
+        "source": "Kaynak"
+      },
+      "groupByHelp": "Varsayılan olarak tüm kuruluşları kapsayan raporda kuruluşa göre, tek kuruluşta ise kaynağa göre gruplanır.",
+      "laborEnabled": "İş gücü maliyetini tahmin et",
+      "laborAmount": "Saatlik iş gücü maliyeti",
+      "laborCurrency": "Para birimi",
+      "laborHelp": "Tüm teknisyenler için tek bir ortak ücret. Bu ücreti kullanan rakamlar tahmin olarak etiketlenir.",
+      "cancel": "İptal",
+      "createReport": "Rapor oluştur"
+    },
+    "ownerScope": {
+      "legend": "Raporun kapsamı",
+      "allOrganizations": "Tüm kuruluşlar",
+      "allOrganizationsHint": "Her çalıştırmada belirlenen tüm aktif ve deneme sürümündeki kuruluşları kapsar. Hariç tutulan kuruluşlar raporun notlarında listelenir. Tüm kuruluşlara erişim gerektirir.",
+      "singleOrganization": "Tek bir kuruluş",
+      "singleOrganizationHint": "Kuruluş seçicide seçili olan kuruluş.",
+      "singleOrganizationDisabledHint": "Kuruluş kapsamlı bir rapor oluşturmak için kuruluş seçicide bir kuruluş seçin.",
+      "needsOrganizationHint": "Bu raporu oluşturmak için kuruluş seçicide bir kuruluş seçin. Tüm kuruluşları kapsayan raporlar, tüm kuruluşlara erişim gerektirir."
+    },
+    "orgPicker": {
+      "label": "Kuruluş",
+      "placeholder": "Bir kuruluş seçin",
+      "hint": "Tüm kuruluşları görüntülüyorsunuz. Bu raporun ait olduğu kuruluşu seçin.",
+      "required": "Bu raporu kaydetmeden önce bir kuruluş seçin.",
+      "chooseFirst": "Şablon kullanmadan önce yukarıdan bir kuruluş seçin.",
+      "previewNeedsOrg": "Canlı önizleme için bir kuruluş seçin."
+    },
+    "series": {
+      "covers": {
+        "legend": "Rapor kapsamı",
+        "org": "Tek bir kuruluş",
+        "orgHint": "Bir müşteri için, o kuruluşun kişilerine gönderilen rapor.",
+        "series": "Kuruluş başına bir rapor",
+        "seriesHint": "Kapsadığı her kuruluş için ayrı bir kopyası olan, her biri o kuruluşun kişilerine gönderilen tek bir tanım.",
+        "combined": "Tüm kuruluşlar birleşik",
+        "combinedHint": "Kendi ekibiniz için tüm kuruluşlarınızı kapsayan tek bir birleşik rapor."
+      },
+      "schedule": {
+        "label": "Her kuruluşun kopyasının ne sıklıkla gönderileceği",
+        "placeholder": "Bir zamanlama seçin",
+        "hint": "Birçok kuruluşa gönderilen rapor bir zamanlamaya göre çalışır, bu yüzden tek seferlik olamaz. Her kuruluşun kopyasının ne sıklıkla gönderileceğini seçin.",
+        "required": "Raporun ne sıklıkla gönderileceğini seçin."
+      },
+      "targeting": {
+        "legend": "Hangi kuruluşlar",
+        "all": "Tüm kuruluşlar",
+        "allHint": "Mevcut ve gelecekteki tüm kuruluşları içerir. Atlamak istediklerinizin işaretini kaldırın.",
+        "selected": "Seçilen kuruluşlar",
+        "selectedHint": "Yalnızca işaretlediğiniz kuruluşları içerir.",
+        "search": "Kuruluşlarda ara",
+        "summary": "{{total}} kuruluştan {{covered}} tanesini kapsar",
+        "noneSelected": "En az bir kuruluş seçin.",
+        "empty": "Eşleşen kuruluş yok."
+      },
+      "recipients": {
+        "legend": "Her kuruluşun kopyasını kim alır",
+        "primaryContact": "Kuruluşun birincil kişisi",
+        "roles": "Bu rollere sahip kişiler",
+        "noRuleWarning": "Hiçbir kural seçilmedi, bu yüzden bir kuruluş kopyasını yalnızca o kuruluşun kopyasına kişi eklediğinizde alır.",
+        "internalCc": "Dahili kopyalar",
+        "internalCcHint": "Her kuruluşun kopyası ekibinizdeki bu adreslere de gönderilir.",
+        "ccPlaceholder": "name@example.com",
+        "ccAdd": "Ekle",
+        "ccInvalid": "Geçerli bir e-posta adresi girin.",
+        "ccRemove": "{{email}} adresini kaldır",
+        "previewLoading": "Alıcılar kontrol ediliyor…",
+        "previewContacts_one": "{{count}} kişiye karşılık gelir",
+        "previewContacts_other": "{{count}} kişiye karşılık gelir",
+        "previewOrgs_one": "{{count}} kuruluşta",
+        "previewOrgs_other": "{{count}} kuruluşta",
+        "previewMissing_one": "{{count}} kuruluşun müşteri alıcısı yok: {{names}}",
+        "previewMissing_other": "{{count}} kuruluşun müşteri alıcısı yok: {{names}}",
+        "previewMore": "ve {{count}} tane daha",
+        "previewFailed": "Alıcılar kontrol edilemedi. Yine de her kuruluşun raporu çalıştığında o kuruluş için belirlenirler.",
+        "previewNoTargets": "Raporu kimin alacağını görmek için kuruluşları seçin."
+      },
+      "builder": {
+        "created": "“{{name}}” çok kuruluşlu raporu oluşturuldu",
+        "saved": "“{{name}}” çok kuruluşlu raporu kaydedildi",
+        "saveFailed": "Çok kuruluşlu rapor kaydedilemedi.",
+        "targetsFailed": "Ayarlar kaydedildi, ancak kapsanan kuruluşlar güncellenmedi. Yeniden kaydetmeyi deneyin."
+      },
+      "list": {
+        "filtersLabel": "Göster",
+        "filters": {
+          "all": "Tümü",
+          "multi": "Çok kuruluşlu",
+          "single": "Tek kuruluşlu",
+          "combined": "Birleşik"
+        },
+        "noMatches": "Bu filtreyle eşleşen rapor yok.",
+        "loadFailed": "Çok kuruluşlu raporlar yüklenemedi. Diğer raporlar gösteriliyor.",
+        "multiOrgBadge": "Çok kuruluşlu",
+        "multiOrgBadgeTitle": "“{{name}}” çok kuruluşlu raporunun parçası",
+        "expand": "Kuruluşları göster",
+        "collapse": "Kuruluşları gizle",
+        "summary": "{{date}} · {{delivered}}/{{total}} teslim edildi",
+        "summaryNoRecipient_one": "{{count}} alıcısız",
+        "summaryNoRecipient_other": "{{count}} alıcısız",
+        "summaryBlocked_one": "{{count}} engellendi",
+        "summaryBlocked_other": "{{count}} engellendi",
+        "summaryNever": "Henüz çalıştırılmadı",
+        "runsSeriesColumn": "Çok kuruluşlu rapor",
+        "actions": {
+          "edit": "Çok kuruluşlu raporu düzenle",
+          "transferOwner": "Sahipliği devret",
+          "delete": "Çok kuruluşlu raporu sil",
+          "pause": "Duraklat",
+          "resume": "Sürdür"
+        },
+        "pausedBadge": "Duraklatıldı",
+        "pausedTitle": "Duraklatıldı: siz sürdürene kadar hiçbir kuruluşun kopyası çalışmaz.",
+        "paused": "“{{name}}” duraklatıldı",
+        "resumed": "“{{name}}” sürdürüldü",
+        "pauseFailed": "Çok kuruluşlu rapor duraklatılamadı veya sürdürülemedi.",
+        "deleteTitle": "Çok kuruluşlu rapor silinsin mi?",
+        "deleteMessage": "“{{name}}” çalışmayı durdurur. Her kuruluşun kopyası çalıştırma geçmişiyle birlikte arşivlenir.",
+        "deleteConfirm": "Sil",
+        "deleted": "“{{name}}” çok kuruluşlu raporu silindi",
+        "deleteFailed": "Çok kuruluşlu rapor silinemedi."
+      },
+      "drilldown": {
+        "columns": {
+          "org": "Kuruluş",
+          "state": "Durum",
+          "lastRun": "Son çalıştırma",
+          "delivery": "Teslimat",
+          "recipients": "Alıcılar",
+          "actions": "Eylemler"
+        },
+        "states": {
+          "active": "Aktif",
+          "excluded": "Hariç tutuldu",
+          "ineligible": "Uygun değil",
+          "blocked_no_authority": "Engellendi: sahibin erişimi yok",
+          "blocked_no_recipients": "Müşteri alıcısı yok",
+          "detached": "Ayrıldı"
+        },
+        "delivery": {
+          "sent": "Gönderildi",
+          "not_scheduled": "E-posta gönderilmedi"
+        },
+        "neverRun": "Henüz çalıştırılmadı",
+        "actions": {
+          "runNow": "Şimdi çalıştır",
+          "editRecipients": "Alıcıları düzenle",
+          "exclude": "Hariç tut",
+          "include": "Dahil et",
+          "detach": "Ayır"
+        },
+        "lastOrgHint": "Seçili kuruluşlara sahip çok kuruluşlu rapor en az bir kuruluş gerektirir. Bunun yerine raporu silin.",
+        "noAuthorityHint": "Sahip bu kuruluşa erişemiyor, bu yüzden kopyası çalışmaz. Düzeltmek için sahipliği devredin.",
+        "excludeTitle": "{{org}} hariç tutulsun mu?",
+        "excludeMessage": "{{org}} artık bu raporu almaz. Kopyası çalıştırma geçmişiyle birlikte arşivlenir; yeniden dahil etmek aynı kopyayı geri yükler.",
+        "excludeConfirm": "Hariç tut",
+        "detachTitle": "{{org}} ayrılsın mı?",
+        "detachMessage": "{{org}} kuruluşunun kopyası, özgürce düzenleyebileceğiniz bağımsız bir rapor olur. Çalıştırma geçmişini korur ve bu çok kuruluşlu raporu izlemeyi bırakır. Bu bağımsız kopya varken, kuruluşu yeniden dahil etseniz bile {{org}} çok kuruluşlu raporun dışında kalır.",
+        "detachConfirm": "Ayır",
+        "excluded": "{{org}} hariç tutuldu",
+        "included": "{{org}} dahil edildi",
+        "detached": "{{org}} ayrıldı",
+        "generated": "{{org}} için rapor oluşturuldu",
+        "updateFailed": "Çok kuruluşlu rapor güncellenemedi.",
+        "detachFailed": "Rapor ayrılamadı.",
+        "generateFailed": "Rapor oluşturulamadı.",
+        "detachedHint": "Bağımsız kopyası ayrı olarak yönetiliyor. Bu kuruluşu çok kuruluşlu rapora geri almak için o raporu silin."
+      },
+      "transferOwner": {
+        "title": "Sahipliği devret",
+        "description": "Her kuruluşun kopyası sahibin erişimiyle çalışır. Tüm kuruluşlara erişimi olan bir iş ortağı kullanıcısı seçin.",
+        "label": "Yeni sahip",
+        "placeholder": "Bir kullanıcı seçin",
+        "current": "{{name}} (mevcut sahip)",
+        "confirm": "Devret",
+        "loadFailed": "Kullanıcılar yüklenemedi.",
+        "forbidden": "Sahipliği devretmek için kullanıcıları görüntüleme izniniz olmalı.",
+        "noCandidates": "Tüm kuruluşlara erişimi olan başka kullanıcı yok.",
+        "transferred": "Sahiplik {{name}} kullanıcısına devredildi",
+        "failed": "Sahiplik devredilemedi."
+      },
+      "child": {
+        "partOf": "“{{name}}” çok kuruluşlu raporunun parçası",
+        "partOfUnnamed": "Bir çok kuruluşlu raporun parçası",
+        "lockedExplanation": "Ortak ayarlar çok kuruluşlu raporda düzenlenir. Burada yalnızca bu kuruluşun alıcıları değiştirilebilir.",
+        "managedByMsp": "MSP'niz tarafından yönetiliyor",
+        "managedExplanation": "MSP'niz bu raporu yönetir. Kuruluşunuzda raporu kimin alacağını değiştirebilirsiniz.",
+        "editSeries": "Çok kuruluşlu raporu düzenle",
+        "detach": "Ayır",
+        "archived": "Bu kopya arşivlendi: kuruluş artık çok kuruluşlu rapor kapsamında değil.",
+        "summary": {
+          "type": "Tür",
+          "schedule": "Zamanlama",
+          "format": "Biçim"
+        },
+        "recipients": {
+          "title": "Bu kuruluşun alıcıları",
+          "description": "Çok kuruluşlu raporun kuralına ek olarak bu kuruluşun kopyasını kimin alacağını seçin.",
+          "default": "Kuralı izle",
+          "add": "Her zaman gönder",
+          "remove": "Asla gönderme",
+          "byRule": "Kuralla dahil",
+          "loadFailed": "Alıcılar yüklenemedi.",
+          "updated": "Alıcılar güncellendi",
+          "updateFailed": "Alıcılar güncellenemedi.",
+          "empty": "Bu kuruluşta e-posta adresi olan kişi yok."
+        }
+      },
+      "editPage": {
+        "title": "Çok kuruluşlu raporu düzenle",
+        "description": "Değişiklikler “{{name}}” raporunun her kuruluştaki kopyasına uygulanır.",
+        "breadcrumb": "Raporlar",
+        "back": "Raporlara dön",
+        "loading": "Çok kuruluşlu rapor yükleniyor…",
+        "notFound": "Bu çok kuruluşlu rapor artık yok.",
+        "loadFailed": "Çok kuruluşlu rapor yüklenemedi."
+      },
+      "errors": {
+        "seriesTypeUnsupported": "Bu rapor türü kuruluş başına bir rapor olarak gönderilemez.",
+        "seriesConfigOrgSpecific": "Site, cihaz ve grup filtrelerini kaldırın: çok kuruluşlu rapor kuruluşların tamamını kapsar.",
+        "seriesManaged": "Bu rapor bir çok kuruluşlu rapora ait. Çok kuruluşlu raporu düzenleyin veya önce bu kopyayı ayırın.",
+        "seriesOwnerIneligible": "Bu kullanıcı çok kuruluşlu raporun sahibi olamaz.",
+        "seriesOwnerIneligiblePermission": "Bu kullanıcı çok kuruluşlu raporun sahibi olamaz: rolü rapor dışa aktarma iznini (reports:export) vermiyor.",
+        "seriesOwnerIneligibleOrgAccess": "Bu kullanıcı çok kuruluşlu raporun sahibi olamaz: tüm kuruluşlara erişimi olmalıdır.",
+        "seriesOwnerIneligibleInactive": "Bu kullanıcının hesabı etkin değil, bu nedenle çok kuruluşlu raporun sahibi olamaz.",
+        "seriesOwnerIneligibleMembership": "Bu kullanıcı artık iş ortağınızın üyesi değil, bu nedenle çok kuruluşlu raporun sahibi olamaz.",
+        "seriesOwnerIneligibleNotPartner": "Bu kullanıcı iş ortağınıza ait değil, bu nedenle çok kuruluşlu raporun sahibi olamaz.",
+        "seriesOwnerIneligibleTenantInactive": "İş ortağı hesabınız etkin değil, bu nedenle çok kuruluşlu bir rapora yeni sahip atanamaz.",
+        "seriesNotFound": "Bu çok kuruluşlu rapor artık yok.",
+        "seriesWriteDenied": "Çok kuruluşlu raporları yalnızca tüm kuruluşlara erişimi olan iş ortağı kullanıcıları değiştirebilir.",
+        "seriesTargetOrgInaccessible": "Seçilen kuruluşlardan biri sizin için kullanılamıyor.",
+        "seriesTargetOrgHidden": "Quick Support ve atanmamış cihazların bekleme kuruluşu çok kuruluşlu bir rapora dahil edilemez.",
+        "reportNotSeriesChild": "Bu rapor artık bir çok kuruluşlu raporun parçası değil.",
+        "recipientModeRequiresSeries": "\"Asla gönderme\" yalnızca çok kuruluşlu raporun bir kopyası için geçerlidir.",
+        "recipientsNeedExportAndMfa": "Raporları alıcılara göndermek için dışa aktarma izni ve çok faktörlü oturum açma gerekir.",
+        "seriesAuthorityUnverifiable": "Sahibin erişimi şu anda doğrulanamadı. Birazdan yeniden deneyin."
+      }
+    },
+    "seriesCombine": {
+      "banner": "Bazı kuruluşların tek bir çok kuruluşlu rapor altında birleştirilebilecek neredeyse aynı raporları var. Bulunan gruplar: {{groups}}",
+      "review": "İncele",
+      "title": "Tek bir çok kuruluşlu raporda birleştir",
+      "groupLabel": "Grup",
+      "groupSummary": "{{type}} · {{schedule}} · kuruluşlar: {{orgs}}",
+      "nameLabel": "Çok kuruluşlu rapor adı",
+      "targetLegend": "Kapsanan kuruluşlar",
+      "targetSelected": "Yalnızca bu kuruluşlar (yeni bir şey gönderilmez)",
+      "targetAll": "Sonradan eklenenler dahil tüm kuruluşlar",
+      "targetAllWarning": "Bugün kopyası olmayan kuruluşlar bu raporu almaya başlar; müşteri alıcıları ekleyene kadar yalnızca dahili bilgi kopyası alıcılarına gönderilir.",
+      "adopt": "Korunur ve dönüştürülür",
+      "archive": "Yinelenen, arşivlenecek",
+      "deliverableLinked": "Hizmet teslimatı kanıtı olarak kullanılıyor",
+      "lastRun": "Son çalıştırma {{date}}",
+      "neverRun": "Hiç çalıştırılmadı",
+      "contacts": "Müşteri alıcıları: {{list}}",
+      "noContacts": "Müşteri alıcısı yok",
+      "ccShared": "Her kopyadaki dahili bilgi kopyası: {{list}}",
+      "ccNone": "Dahili bilgi kopyası yok",
+      "ccConflictHeading": "Bu bilgi kopyası adresleri bu raporların yalnızca bazılarında var. Her biri için ne olacağını seçin:",
+      "ccInclude": "Her kopyaya ekle",
+      "ccDrop": "Bilgi kopyasından çıkar",
+      "ccUnresolved": "Birleştirmeden önce her bilgi kopyası adresi için ne olacağını seçin.",
+      "ruleNote": "Her müşteri bugün sahip olduğu alıcıları aynen korur. Alıcı kuralını daha sonra çok kuruluşlu raporda ekleyebilirsiniz.",
+      "confirm": "Birleştir",
+      "success": "“{{name}}” içinde birleştirildi",
+      "failed": "Bu raporlar birleştirilemedi.",
+      "groupChanged": "Bu raporlar pencereyi açtığınızdan beri değişti. Liste yenilendi.",
+      "stalled": "Bugün gönderilmiyor (sahibi erişimini kaybetti). Birleştirme gönderimi sürdürür.",
+      "ccHeldBy": "Şu anda bilgi kopyası olarak eklendiği raporlar: {{list}}",
+      "ownerIneligible": "Bu kuruluşlar için bir raporun sahibi olamazsınız: {{list}}",
+      "ccTooMany": "Çok fazla dahili bilgi kopyası adresi (en fazla {{max}}).",
+      "otherOrgs": "diğer kuruluşlar"
+    },
+    "reportExport": {
+      "deviceGroups": "Cihaz grupları: {{names}}"
+    }
+  }
+}

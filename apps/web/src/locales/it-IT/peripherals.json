@@ -1,0 +1,152 @@
+{
+  "peripheralPage": {
+    "title": "Controllo periferiche",
+    "tabs": {
+      "policies": "Criteri",
+      "activity": "Registro attività"
+    }
+  },
+  "peripheralActivityLog": {
+    "errors": {
+      "fetch": "Impossibile recuperare l'attività"
+    },
+    "allEvents": "Tutti gli eventi",
+    "events": {
+      "connected": "Connessa",
+      "disconnected": "Disconnessa",
+      "blocked": "Bloccata",
+      "mounted_read_only": "Sola lettura",
+      "policy_override": "Override criterio"
+    },
+    "peripheralType": "Tipo di periferica",
+    "allTypes": "Tutti i tipi",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
+    "vendor": "Fornitore",
+    "vendorExact": "Fornitore (nome completo)",
+    "from": "Dal",
+    "to": "Al",
+    "period": {
+      "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
+      "oneDay": "È mostrato solo quel giorno. Scegli un primo giorno per vedere di più.",
+      "order": "Il primo giorno è successivo all’ultimo. Scegli un primo giorno precedente.",
+      "tooLong": "È possibile mostrare al massimo {{days}} giorni alla volta. Scegli un periodo più breve."
+    },
+    "empty": "Nessuna attività delle periferiche trovata.",
+    "columns": {
+      "occurredAt": "Data/ora evento",
+      "eventType": "Tipo di evento",
+      "product": "Prodotto",
+      "serialNumber": "Numero di serie",
+      "device": "Dispositivo",
+      "policy": "Criterio"
+    },
+    "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
+    "prev": "Prec.",
+    "eventFilterLabel": "Tipo di evento"
+  },
+  "peripheralPoliciesList": {
+    "errors": {
+      "fetch": "Impossibile recuperare i criteri"
+    },
+    "allClasses": "Tutte le classi",
+    "classes": {
+      "storage": "Archiviazione",
+      "all_usb": "Tutti USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "allActions": "Tutte le azioni",
+    "actions": {
+      "allow": "Consenti",
+      "block": "Blocca",
+      "read_only": "Sola lettura",
+      "alert": "Avviso"
+    },
+    "switch": {
+      "off": "Disattiva",
+      "on": "Attiva",
+      "offNamed": "Disattiva {{name}}",
+      "onNamed": "Attiva {{name}}",
+      "offTitle": "Disattivare “{{name}}”?",
+      "onTitle": "Attivare “{{name}}”?",
+      "offMessage": "La regola “{{deviceClass}}: {{action}}” non si applica più ai dispositivi coperti da questo criterio. Il criterio e le sue eccezioni restano, e puoi riattivarlo.",
+      "onMessage": "La regola “{{deviceClass}}: {{action}}” si applica di nuovo ai dispositivi coperti da questo criterio.",
+      "everyOrganization": "Questo criterio copre i dispositivi di tutte le organizzazioni.",
+      "offDone": "“{{name}}” è disattivato",
+      "onDone": "“{{name}}” è attivato"
+    },
+    "allStatus": "Tutti gli stati",
+    "createPolicy": "Crea criterio",
+    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
+    "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
+    "partnerWideOnly": "“{{policy}}” vale per tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può modificarlo.",
+    "openFailed": "Impossibile aprire il criterio",
+    "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
+    "columns": {
+      "deviceClass": "Classe dispositivo",
+      "action": "Azione",
+      "exceptions": "Eccezioni",
+      "created": "Creato"
+    },
+    "partnerWideTitle": "Criterio a livello partner - applicato ai dispositivi di ogni organizzazione",
+    "allOrgs": "A livello partner",
+    "classFilterLabel": "Classe dispositivo",
+    "actionFilterLabel": "Azione",
+    "statusFilterLabel": "Stato"
+  },
+  "peripheralPolicyForm": {
+    "errors": {
+      "save": "Impossibile salvare il criterio",
+      "generic": "Si è verificato un errore"
+    },
+    "editTitle": "Modifica criterio periferiche",
+    "createTitle": "Crea criterio periferiche",
+    "scope": "Ambito",
+    "allOrganizations": "Tutte le organizzazioni",
+    "partnerWide": "(criterio a livello partner)",
+    "thisOrganization": "Solo questa organizzazione",
+    "appliesTo": "Si applica a",
+    "targets": {
+      "organization": "Tutti i dispositivi",
+      "site": "Siti specifici ({{total}})",
+      "group": "Gruppi di dispositivi specifici ({{total}})",
+      "device": "Dispositivi specifici ({{total}})"
+    },
+    "targetReadOnlyHint": "Le destinazioni non possono essere modificate in questo modulo. Il salvataggio mantiene le destinazioni attuali.",
+    "deviceClass": "Classe dispositivo",
+    "classes": {
+      "storage": "Archiviazione",
+      "all_usb": "Tutti USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "action": "Azione",
+    "actions": {
+      "allow": "Consenti",
+      "block": "Blocca",
+      "read_only": "Sola lettura",
+      "alert": "Avviso"
+    },
+    "exceptions": "Eccezioni",
+    "addException": "Aggiungi eccezione",
+    "noExceptions": "Nessuna eccezione configurata.",
+    "exceptionNumber": "Eccezione {{number}}",
+    "removeException": "Rimuovi l’eccezione {{number}}",
+    "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
+    "vendor": "Fornitore",
+    "product": "Prodotto",
+    "serialNumber": "Numero di serie",
+    "allow": "Consenti:",
+    "reason": "Motivo",
+    "expiresAt": "Scade (ora locale)",
+    "updatePolicy": "Aggiorna criterio",
+    "createPolicy": "Crea criterio",
+    "saved": {
+      "created": "Criterio creato",
+      "updated": "Criterio aggiornato"
+    }
+  }
+}

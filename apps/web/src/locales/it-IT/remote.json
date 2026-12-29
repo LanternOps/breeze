@@ -1,0 +1,1205 @@
+{
+  "remoteAccessPage": {
+    "title": "Accesso remoto",
+    "subtitle": "Avvia gli strumenti remoti per i dispositivi online.",
+    "terminal": {
+      "title": "Avvia terminale",
+      "description": "Seleziona un dispositivo a cui connetterti"
+    },
+    "files": {
+      "title": "Trasferimento file",
+      "description": "Trasferisci file da e verso i dispositivi"
+    },
+    "sessions": {
+      "title": "Cronologia sessioni",
+      "description": "Visualizza le sessioni precedenti"
+    },
+    "quickSupport": {
+      "title": "Supporto rapido",
+      "description": "Codice monouso per assistenza al volo"
+    }
+  },
+  "connectDesktopButton": {
+    "connectDesktop": "Connetti al desktop",
+    "connecting": "Connessione in corso...",
+    "creatingSession": "Creazione della sessione in corso...",
+    "denied": {
+      "description": "L'utente ha rifiutato la connessione remota.",
+      "title": "Connessione rifiutata"
+    },
+    "desktopUnavailable": "Desktop non disponibile",
+    "dismiss": "Chiudi",
+    "downloadFor": "Scarica per {{platform}}",
+    "ending": {
+      "description": "La sessione precedente si sta ancora chiudendo sul dispositivo. Attendi un momento e riprova.",
+      "title": "La sessione si sta ancora chiudendo"
+    },
+    "errors": {
+      "agentUpgradeRequired": "Il desktop remoto richiede un aggiornamento dell'agente su questo dispositivo (supporto del lease di revoca della sessione e della barriera di avvio). L'agente si aggiorna automaticamente: di solito si risolve entro un minuto. Terminale e trasferimento file non sono interessati.",
+      "deviceNotFoundOrAccessDenied": "Dispositivo non trovato o accesso negato",
+      "siteAccessDenied": "Accesso negato a questo sito",
+      "connectionFailed": "Connessione non riuscita",
+      "createDesktopCode": "Impossibile creare il codice di connessione al desktop",
+      "createDesktopSession": "Impossibile creare la sessione desktop",
+      "createVncTunnel": "Impossibile creare il tunnel VNC",
+      "deviceChanged": "Avvio remoto non riuscito: il record del dispositivo è stato modificato. Aggiorna la pagina e riprova.",
+      "http": "Avvio remoto non riuscito (HTTP {{status}})",
+      "invalidDesktopCode": "Risposta del codice di connessione al desktop non valida",
+      "issueVncCode": "Impossibile emettere il codice di connessione VNC",
+      "securityCheckToast": "Avvio remoto non disponibile: controllo di sicurezza non riuscito. Contatta l'amministratore.",
+      "securityPolicy": "Avvio remoto bloccato dai criteri di sicurezza",
+      "server": "Avvio remoto non riuscito: errore del server. Contatta l'amministratore.",
+      "vncTunnelFailed": "Impossibile aprire il tunnel VNC",
+      "providerUnavailable": "Questo strumento remoto non è più disponibile per questo dispositivo. Aggiorna la pagina e riprova."
+    },
+    "fallback": {
+      "openInBrowser": "Apri nel browser",
+      "linuxLimitation": "Il viewer per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
+      "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
+      "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
+      "title": "Il visualizzatore non si è aperto?",
+      "viewerDescription": "Se il visualizzatore si è aperto, puoi chiudere questo messaggio. In caso contrario, scaricalo qui sotto.",
+      "vncDescription": "Apri invece la sessione VNC nel browser."
+    },
+    "launcherSkip": {
+      "configError": "Impossibile individuare lo strumento remoto configurato dal partner (errore di configurazione). Verrà utilizzato il desktop remoto integrato.",
+      "emptyUrlTemplate": "Lo strumento remoto configurato dal partner non dispone di un modello URL. Verrà utilizzato il desktop remoto integrato.",
+      "missingIdentifier": "In questo dispositivo manca l'identificativo specifico richiesto dallo strumento remoto configurato dal partner, ad esempio l'ID peer RustDesk. Verrà utilizzato il desktop remoto integrato. Imposta l'identificativo in scheda Dettagli del dispositivo → Campi personalizzati.",
+      "providerDisabled": "Lo strumento remoto configurato dal partner per questo dispositivo è attualmente disabilitato. Verrà utilizzato il desktop remoto integrato."
+    },
+    "launching": "Avvio in corso...",
+    "launchingViewer": "Avvio del visualizzatore in corso...",
+    "loginWindow": {
+      "connectVnc": "Connetti con il relay VNC",
+      "description": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non è stato avviato.",
+      "enableVncRelay": "Abilita il relay VNC nel criterio di configurazione di questo dispositivo per accedere dalla schermata di login, oppure riconnettiti dopo che un utente ha effettuato l’accesso.",
+      "title": "Questo Mac è nella finestra di login",
+      "unavailableTitle": "Desktop remoto non disponibile",
+      "useVncRelay": "Usa il relay VNC per accedere dalla schermata di login."
+    },
+    "openInBrowser": "Apri nel browser",
+    "policyDisabled": "Il desktop remoto è disabilitato dai criteri",
+    "policyDisabledNamed": "Il desktop remoto è disabilitato dal criterio \"{{name}}\"",
+    "revoked": {
+      "title": "Sessione revocata",
+      "setUpMfa": "Configura MFA",
+      "reasons": {
+        "session_ended": "La sessione era già terminata.",
+        "user_inactive": "Il tuo account non è più attivo.",
+        "epoch_baseline_missing": "Non è stato possibile verificare le tue autorizzazioni. Prova a riconnetterti.",
+        "permissions_changed": "Le tue autorizzazioni sono cambiate dopo l'inizio di questa sessione. Riconnettiti per continuare con il tuo accesso attuale.",
+        "membership_removed": "Non hai più accesso a questa organizzazione o dispositivo.",
+        "site_scope_lost": "Questo dispositivo è al di fuori dell'ambito del sito assegnato.",
+        "mfa_required": "L'autenticazione a più fattori è ora richiesta per l'accesso al desktop remoto.",
+        "hard_deadline": "Questa sessione ha raggiunto la durata massima consentita.",
+        "default": "La sessione è stata terminata da un criterio di sicurezza. Riprova a connetterti."
+      }
+    },
+    "startFailed": {
+      "description": "L’agente non è riuscito ad avviare la sessione. Riprova o controlla i log diagnostici del dispositivo.",
+      "title": "Avvio di Desktop remoto non riuscito"
+    },
+    "unavailable": {
+      "default": "Il desktop non è disponibile su questo dispositivo",
+      "headless": "Questo dispositivo non dispone di uno schermo: il desktop remoto non è disponibile",
+      "helperNotConnected": "L'helper desktop macOS non è ancora connesso. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
+      "manualInstall": "Il desktop nella finestra di login è supportato solo per le installazioni gestite",
+      "missingEntitlement": "Il desktop nella finestra di login è bloccato finché l'autorizzazione Apple richiesta non viene approvata",
+      "missingPermission": "Mancano ancora le autorizzazioni macOS necessarie per l'accesso desktop non presidiato",
+      "noDisplaySession": "Nessuna sessione grafica attiva: accedi prima a una sessione desktop dalla console del dispositivo",
+      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "unsupportedOs": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non può controllare questo Mac in quella schermata. Abilita il relay VNC nel criterio di configurazione del dispositivo per connetterti dalla schermata di login.",
+      "virtualDisplay": "Non è disponibile alcuno schermo acquisibile per questo Mac. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
+      "waylandUnsupported": "Il desktop remoto non è ancora supportato nelle sessioni Wayland",
+      "x11AuthFailed": "Impossibile autenticarsi sul server grafico (autorità X)",
+      "x11ConnectFailed": "Impossibile connettersi al server grafico su questo dispositivo"
+    },
+    "opensNewWindow": "(si apre in una nuova finestra)",
+    "split": {
+      "connectInBrowser": "Connetti nel browser",
+      "openInBrowser": "Apri nel browser",
+      "openInBrowserUnsupported": "Questo browser non può mostrare il desktop remoto.",
+      "builtInViewer": "Visualizzatore integrato",
+      "connectWith": "Connetti con {{name}}",
+      "connectWithBuiltIn": "Connetti con il visualizzatore integrato",
+      "menuLabel": "Scegli come connetterti",
+      "opensInBrowser": "Si apre in una nuova scheda del browser"
+    }
+  },
+  "connectVncButton": {
+    "creatingTunnel": "Creazione del tunnel in corso...",
+    "errors": {
+      "connectionFailed": "Connessione non riuscita",
+      "createTunnel": "Impossibile creare il tunnel",
+      "createVncTunnel": "Impossibile creare il tunnel VNC",
+      "issueConnectCode": "Impossibile emettere il codice di connessione VNC",
+      "tunnelFailed": "Impossibile aprire il tunnel"
+    },
+    "fallback": {
+      "description": "Apri invece la sessione VNC nel browser.",
+      "title": "Il visualizzatore non si è aperto?"
+    },
+    "launching": "Avvio in corso...",
+    "openInBrowser": "Apri nel browser",
+    "policyDisabled": "Il relay VNC è disabilitato dai criteri",
+    "policyDisabledNamed": "Il relay VNC è disabilitato dal criterio \"{{name}}\"",
+    "unavailable": "VNC non disponibile",
+    "vncDesktop": "Desktop VNC",
+    "vncRemote": "Accesso remoto VNC"
+  },
+  "deleteConfirmDialog": {
+    "deletePermanently": "Elimina definitivamente",
+    "headingMultiple": "Eliminare {{count}} elementi?",
+    "headingSingle": "Eliminare {{name}}?",
+    "itemCount": "Numero di elementi",
+    "moveToTrash": "Sposta nel cestino",
+    "recycleBinNotice": "Spostando nel cestino gli elementi restano recuperabili. L'eliminazione definitiva non può essere annullata.",
+    "totalSize": "Totale: {{size}}",
+    "itemCount_one": "{{count}} elemento",
+    "itemCount_other": "{{count}} elementi"
+  },
+  "eventViewer": {
+    "allSources": "Tutte le origini",
+    "auto": "Auto",
+    "categories": "Categorie",
+    "clearAll": "Cancella tutto",
+    "copyMessage": "Copia messaggio",
+    "dateRange": "Intervallo di date",
+    "detailsTitle": "Dettagli dell’evento",
+    "eventCount": "Numero di eventi",
+    "eventIdPlaceholder": "ad es. 7036",
+    "eventLogs": "Registri eventi",
+    "eventsTitle": "Eventi di {{name}}",
+    "fields": {
+      "category": "Categoria",
+      "computer": "Computer",
+      "dateTime": "Data e ora",
+      "details": "Dettagli",
+      "eventId": "ID evento",
+      "keywords": "Parole chiave",
+      "level": "Livello",
+      "logName": "Nome registro",
+      "message": "Messaggio",
+      "processId": "ID processo",
+      "rawXml": "XML non elaborato",
+      "source": "Origine",
+      "taskCategory": "Categoria attività",
+      "threadId": "ID thread"
+    },
+    "filters": "Filtri",
+    "levels": {
+      "critical": "Critico",
+      "error": "Errore",
+      "information": "Informazioni",
+      "unknown": "Sconosciuto",
+      "verbose": "Dettagliato",
+      "warning": "Avviso"
+    },
+    "logTitle": "Registro {{name}}",
+    "lookupEventId": "Cerca ID evento",
+    "noEvents": "Nessun log eventi disponibile.",
+    "noHandler": "Nessun log eventi disponibile. Collega un gestore di query per recuperare gli eventi da questo dispositivo.",
+    "noMatches": "Nessun evento trovato. Prova a modificare i filtri.",
+    "page": "Pagina {{current}} di {{total}}",
+    "ranges": {
+      "allTime": "Dall'inizio",
+      "last24Hours": "Ultime 24 ore",
+      "last30Days": "Ultimi 30 giorni",
+      "last7Days": "Ultimi 7 giorni",
+      "lastHour": "Ultima ora"
+    },
+    "recordId": "ID record: {{id}}",
+    "searchPlaceholder": "Cerca eventi...",
+    "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
+    "time": {
+      "daysAgo": "{{count}} g fa",
+      "hoursAgo": "{{count}} h fa",
+      "justNow": "Adesso",
+      "minutesAgo": "{{count}} min fa"
+    },
+    "eventCount_one": "{{count}} evento",
+    "eventCount_other": "{{count}} eventi",
+    "detailsFailed": "Impossibile leggere i dettagli di questo evento",
+    "detailsFromList": "Di seguito è riportato ciò che l’elenco già conteneva.",
+    "coverage": {
+      "all": "Il dispositivo non contiene eventi corrispondenti meno recenti.",
+      "filterIgnored": "L’agent su questo dispositivo non ha usato il filtro. Potrebbero esserci altri eventi corrispondenti. Aggiorna l’agent per vederli.",
+      "loaded_one": "{{count}} evento caricato.",
+      "loaded_other": "{{count}} eventi caricati.",
+      "loadedSince_one": "{{count}} evento caricato, a partire dal {{date}}.",
+      "loadedSince_other": "{{count}} eventi caricati, a partire dal {{date}}.",
+      "loadOlder": "Carica eventi meno recenti",
+      "more": "Il dispositivo contiene eventi meno recenti.",
+      "olderFailed": "Impossibile caricare gli eventi meno recenti",
+      "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
+      "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
+    }
+  },
+  "fileActivityPanel": {
+    "actions": {
+      "copy": "Copia",
+      "delete": "Elimina",
+      "download": "Scarica",
+      "mkdir": "Nuova cartella",
+      "move": "Sposta",
+      "purge": "Elimina definitivamente",
+      "restore": "Ripristina",
+      "upload": "Carica"
+    },
+    "clearActivity": "Cancella attività",
+    "clear": "Cancella",
+    "empty": "Vuoto",
+    "hideActivity": "Nascondi attività",
+    "operationFailed": "Operazione non riuscita",
+    "results": {
+      "failed": "Non riuscita",
+      "success": "Riuscita",
+      "unverified": "Non verificata"
+    },
+    "showActivity": "Mostra attività",
+    "time": {
+      "daysAgo": "{{count}} g fa",
+      "hoursAgo": "{{count}} h fa",
+      "justNow": "Adesso",
+      "minutesAgo": "{{count}} min fa"
+    },
+    "title": "Attività file",
+    "unverifiedHint": "Il dispositivo non ha risposto in tempo — aggiorna per verificare"
+  },
+  "fileManager": {
+    "absolutePathHint": "Inserisci il percorso assoluto della cartella",
+    "activeCount": "{{count}} attivi",
+    "activity": "Attività",
+    "cancelled": "Annullato",
+    "cancelledUploadNote": "Il caricamento è stato interrotto in questo browser. Se il comando di scrittura ha già raggiunto il dispositivo, il file potrebbe essere stato comunque salvato.",
+    "copyTo": "Copia in",
+    "disk": {
+      "title": "Pulizia disco",
+      "openTab": "Apri pulizia disco",
+      "openHint": "Analizza, visualizza in anteprima e recupera spazio su disco dalla scheda Pulizia disco di questo dispositivo."
+    },
+    "dismiss": "Chiudi",
+    "dropFiles": "Trascina i file",
+    "emptyDirectory": "Directory vuota",
+    "errors": {
+      "copy": "Impossibile copiare",
+      "createFolder": "Impossibile creare la cartella",
+      "delete": "Impossibile eliminare",
+      "download": "Impossibile scaricare",
+      "downloadTooLarge": "Troppo grande per il download ({{size}}). Il browser file trasferisce file fino a {{max}}.",
+      "folderExists": "Non spostato: la cartella di destinazione contiene già una cartella con lo stesso nome.",
+      "intoItself": "Una cartella non può essere copiata o spostata in se stessa.",
+      "loadDirectory": "Impossibile caricare la directory",
+      "move": "Impossibile spostare",
+      "readFile": "Impossibile leggere il file",
+      "readTarget": "Impossibile leggere la cartella di destinazione. Non è stato copiato, spostato né caricato nulla.",
+      "replacesParent": "Questo sostituirebbe la cartella in cui si trova un elemento scelto.",
+      "sameFolder": "Gli elementi scelti sono già in questa cartella.",
+      "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato, spostato né caricato nulla.",
+      "upload": "Impossibile caricare",
+      "uploadNotNow": "Questa cartella non è pronta. Non è stato caricato nulla. Riprova quando ne viene mostrato il contenuto.",
+      "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare.",
+      "uploadUnknown": "Non si sa se il file sia stato scritto, e potrebbe ancora esserlo. Controlla la cartella prima di riprovare."
+    },
+    "folderPath": "Percorso cartella",
+    "freeOf": "{{free}} liberi di {{total}}",
+    "goUp": "Vai al livello superiore",
+    "home": "Home",
+    "modified": "Modificato",
+    "moveTo": "Sposta in",
+    "newFolder": {
+      "action": "Nuova cartella",
+      "title": "Nuova cartella",
+      "nameLabel": "Nome della cartella",
+      "location": "Verrà creata in {{path}}",
+      "created": "Cartella {{name}} creata",
+      "invalidName": "Il nome della cartella non può contenere separatori di percorso né caratteri non consentiti dal file system di questo dispositivo.",
+      "nameExists": "Qui esiste già un file o una cartella con questo nome."
+    },
+    "openFolder": "Apri cartella",
+    "selectedCount": "Numero selezionato",
+    "size": "Dimensione",
+    "title": "Gestione file",
+    "transfers": "Trasferimenti",
+    "trash": "Cestino",
+    "selectedCount_one": "{{count}} selezionato",
+    "selectedCount_other": "{{count}} selezionati",
+    "outcome": {
+      "copyFailed": "Impossibile copiare {{failed}} elementi su {{total}}.",
+      "moveFailed": "Impossibile spostare {{failed}} elementi su {{total}}.",
+      "deleteFailed": "Impossibile eliminare {{failed}} elementi su {{total}}.",
+      "unverified": "Non si sa se l'azione sia stata eseguita per {{unverified}} elementi su {{total}}, e potrebbe ancora essere eseguita. Controlla la cartella prima di riprovare.",
+      "linksLeftOut": "I collegamenti non vengono copiati. Omessi: {{links}}."
+    },
+    "truncated_one": "Questa cartella contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Un file che qui manca può comunque esistere.",
+    "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere.",
+    "selectAll": "Seleziona tutto",
+    "selectItem": "Seleziona {{name}}"
+  },
+  "folderPickerDialog": {
+    "errors": {
+      "loadDirectory": "Impossibile caricare la directory"
+    },
+    "goUp": "Vai al livello superiore",
+    "noSubdirectories": "Nessuna sottodirectory",
+    "selectedFolder": "Cartella selezionata",
+    "selectFolder": "Seleziona cartella",
+    "truncated": "Questa cartella contiene più di quanto il dispositivo ha elencato, quindi qui possono mancare delle sottocartelle."
+  },
+  "processManager": {
+    "autoRefresh": "Aggiornamento automatico",
+    "columns": {
+      "memory": "Memoria",
+      "processName": "Nome processo"
+    },
+    "details": {
+      "commandLine": "Riga di comando",
+      "parentPid": "PID padre",
+      "priority": "Priorità",
+      "startTime": "Ora di avvio",
+      "threads": "Thread"
+    },
+    "errors": {
+      "handlerNotConfigured": "Il gestore di terminazione processi non è configurato",
+      "killFailed": "Impossibile terminare il processo"
+    },
+    "killConfirm": "Conferma terminazione",
+    "killProcess": "Termina processo",
+    "killing": "Terminazione in corso",
+    "loadingDetails": "Caricamento dettagli",
+    "noData": "Nessun dato",
+    "noMatches": "Nessuna corrispondenza",
+    "processMemory": "Memoria del processo",
+    "processes": "Processi",
+    "searchPlaceholder": "Cerca per nome o PID...",
+    "showing": "Visualizzazione di {{shown}} processi su {{total}}",
+    "title": "Gestione processi",
+    "totalCpu": "CPU totale",
+    "pid": "PID",
+    "cpu": "CPU",
+    "monitorThis": "Monitora questo",
+    "listedOf": "{{listed}} di {{total}}",
+    "listedCpu": "CPU di quelli elencati",
+    "listedMemory": "Memoria di quelli elencati",
+    "listCut": "{{shown}} mostrati. Il dispositivo ha elencato {{listed}} di {{total}} processi; ricerca, ordinamento e somme riguardano solo questi."
+  },
+  "proxyTunnelPage": {
+    "errors": {
+      "bridgeOffline": "Il computer ponte è offline, quindi la pagina non può essere aperta. Riprova quando il computer sarà di nuovo online.",
+      "closeFailed": "Impossibile chiudere il tunnel",
+      "invalidProxyUrl": "Il server ha restituito un indirizzo proxy non valido.",
+      "invalidTicket": "Questo link non è valido o è scaduto.",
+      "obtainTicket": "Impossibile ottenere il ticket del tunnel",
+      "popupBlocked": "Il browser ha bloccato la nuova scheda. Consenti i pop-up per questo sito e riprova.",
+      "prepareConnection": "Impossibile preparare la connessione proxy",
+      "tlsUntrusted": "Questo dispositivo ha presentato un certificato non attendibile o autofirmato.",
+      "tunnelFailed": "Impossibile aprire il tunnel"
+    },
+    "cookieBlocked": {
+      "title": "Questo browser ha bloccato la sessione proxy incorporata.",
+      "body": "Apri il dispositivo in una nuova scheda per continuare.",
+      "storageBody": "Blocca l'archiviazione del sito nelle pagine incorporate, necessaria alla pagina del dispositivo. Una nuova scheda funziona."
+    },
+    "openInNewTab": "Apri in una nuova scheda",
+    "preparingConnection": "Preparazione della connessione proxy…",
+    "proxiedService": "Servizio tramite proxy",
+    "reconnectSelfSigned": "Riconnetti consentendo il certificato autofirmato",
+    "sessionExpired": {
+      "title": "Sessione scaduta",
+      "body": "La sessione proxy è scaduta.",
+      "reconnect": "Riconnetti"
+    },
+    "status": {
+      "connected": "Connesso",
+      "connecting": "Connessione in corso...",
+      "disconnected": "Disconnesso",
+      "failed": "Non riuscito",
+      "unread": "Impossibile leggere lo stato"
+    },
+    "target": "Destinazione",
+    "title": "Proxy di rete",
+    "tunnelDetails": "Dettagli tunnel",
+    "tunnelId": "ID tunnel",
+    "agentMoved": {
+      "title": "Connessione interrotta",
+      "body": "Riapertura della pagina..."
+    },
+    "closedByUser": {
+      "title": "Hai chiuso questa sessione",
+      "body": "La connessione alla pagina del dispositivo è terminata. “Riconnetti” apre una nuova sessione."
+    },
+    "targetErrors": {
+      "tryHttp": "Prova la porta 80 (HTTP)",
+      "tryHttps": "Prova la porta 443 (HTTPS)",
+      "portNotAllowed": "La porta {{port}} di questo dispositivo non è ancora consentita.",
+      "allowPort": "Apri il dispositivo di rete e connettiti da lì per consentirla",
+      "timeout": {
+        "title": "Il dispositivo non ha risposto sulla porta {{port}}",
+        "body": "Il computer ponte ha provato a connettersi. Il dispositivo potrebbe essere spento o non avere una pagina web su questa porta.",
+        "bodyBridgeOnline": "Il computer ponte {{name}} è online e ha provato a connettersi. Il dispositivo potrebbe essere spento o non avere una pagina web su questa porta."
+      },
+      "refused": {
+        "title": "Il dispositivo ha rifiutato la connessione sulla porta {{port}}",
+        "body": "Il dispositivo è in rete, ma nessun servizio è in ascolto su questa porta."
+      },
+      "unreachable": {
+        "title": "Il computer ponte non riesce a raggiungere il dispositivo",
+        "body": "Il dispositivo potrebbe essere spento, oppure il computer ponte non ha un percorso per raggiungerlo. Controlla anche che l'indirizzo sia corretto."
+      },
+      "tlsFailed": {
+        "title": "La connessione sicura sulla porta {{port}} non è riuscita",
+        "body": "La porta risponde, ma non è stato possibile stabilire una connessione sicura. Il dispositivo potrebbe usare HTTP non cifrato su questa porta o solo una vecchia versione di cifratura."
+      },
+      "notHttp": {
+        "title": "La porta {{port}} non offre una pagina web",
+        "body": "La porta risponde, ma non con una pagina web. Potrebbe essere usata da un altro servizio."
+      },
+      "responseTimeout": {
+        "title": "Il dispositivo non ha completato la risposta sulla porta {{port}}",
+        "body": "Il computer ponte si è connesso, ma non è arrivata in tempo una risposta completa. Il dispositivo potrebbe essere occupato o ancora in avvio."
+      },
+      "connectionClosed": {
+        "title": "Il dispositivo ha chiuso la connessione sulla porta {{port}}",
+        "body": "La connessione è terminata prima che il dispositivo inviasse una pagina completa. Potrebbe essere in fase di riavvio o non accettare questo tipo di connessione."
+      }
+    }
+  },
+  "registryEditor": {
+    "copyPath": "Copia percorso",
+    "data": "Dati",
+    "decimal": "Decimale",
+    "deleteKey": "Elimina chiave",
+    "deleteKeyConfirm": "Eliminare la chiave \"{{name}}\" e tutte le relative sottochiavi e valori? Questa azione non può essere annullata.",
+    "deleteValue": "Elimina valore",
+    "deleteValueConfirm": "Eliminare il valore \"{{name}}\"? Questa azione non può essere annullata.",
+    "device": "Dispositivo: {{id}}",
+    "editValue": "Modifica valore",
+    "enterDecimalValue": "Inserisci valore decimale",
+    "enterHexBytes": "Inserisci byte esadecimali separati da spazi (ad es. 00 01 02 03)",
+    "enterHexValue": "Inserisci valore esadecimale",
+    "enterKeyName": "Inserisci nome chiave",
+    "enterStringValue": "Inserisci valore stringa",
+    "enterStrings": "Inserisci ogni stringa su una nuova riga",
+    "enterValueName": "Inserisci nome valore",
+    "errors": {
+      "createKey": "Impossibile creare la chiave di registro",
+      "createKeyDetail": "Impossibile creare la chiave del registro: {{message}}",
+      "deleteKey": "Impossibile eliminare la chiave di registro",
+      "deleteKeyDetail": "Impossibile eliminare la chiave del registro: {{message}}",
+      "deleteValue": "Impossibile eliminare il valore di registro",
+      "deleteValueDetail": "Impossibile eliminare il valore del registro: {{message}}",
+      "invalidFormat": "Formato del valore non valido",
+      "keyNameBackslash": "Il nome della chiave non può contenere una barra rovesciata",
+      "keyNameRequired": "Il nome della chiave è obbligatorio",
+      "keyProvider": "Il provider delle chiavi di registro non è configurato",
+      "listEntries": "Scrivi una voce per riga, senza righe vuote e senza spazi all'inizio o alla fine di una voce.",
+      "loadKeys": "Impossibile caricare le chiavi di registro",
+      "loadKeysDetail": "Impossibile caricare le chiavi del registro: {{message}}",
+      "loadValues": "Impossibile caricare i valori di registro",
+      "loadValuesDetail": "Impossibile caricare i valori del registro: {{message}}",
+      "numberRange": "Inserisci un numero intero senza segno che stia in {{bits}} bit.",
+      "saveValue": "Impossibile salvare il valore di registro",
+      "saveValueDetail": "Impossibile salvare il valore del registro: {{message}}",
+      "valueNameRequired": "Il nome del valore è obbligatorio",
+      "valueNameTaken": "Questa chiave ha già un valore di nome \"{{name}}\".",
+      "valueProvider": "Il provider dei valori di registro non è configurato"
+    },
+    "hexadecimal": "Esadecimale",
+    "key": "Chiave",
+    "keyName": "Nome chiave",
+    "newKey": "Nuova chiave",
+    "newValue": "Nuovo valore",
+    "noMatchingValues": "Nessun valore corrispondente",
+    "noValues": "Nessun valore",
+    "parentPath": "Percorso padre",
+    "root": "Root",
+    "searchPlaceholder": "Cerca valori...",
+    "title": "Editor del registro",
+    "value": "Valore",
+    "valueCount": "Numero di valori",
+    "valueData": "Dati del valore",
+    "valueName": "Nome valore",
+    "valueNotSet": "Valore non impostato",
+    "valueCount_one": "{{count}} valore",
+    "valueCount_other": "{{count}} valori",
+    "notExact": "Non letto con esattezza",
+    "notExactReason": "Non è stato possibile leggere questo valore con esattezza, quindi qui non si può modificare. Salvandolo cambierebbe.",
+    "lineBreaksReason": "Questo valore contiene interruzioni di riga o righe vuote che questa finestra non può conservare, quindi non è modificabile qui. Salvandolo cambierebbe.",
+    "readOnlyReason": "Puoi consultare il registro ma non modificarlo: le modifiche vengono eseguite con i diritti dell'agente Breeze e richiedono quindi l'autorizzazione a eseguire script (scripts.execute). Chiedila a un amministratore.",
+    "keysTruncated_one": "Il dispositivo ha elencato solo {{count}} chiave. Ce ne sono altre.",
+    "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
+    "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",
+    "valuesTruncated_other": "Il dispositivo ha elencato solo {{count}} valori. Questa chiave ne contiene altri.",
+    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente."
+  },
+  "remoteDeviceLauncherPage": {
+    "action": "Azione",
+    "backToRemoteAccess": "Torna all'accesso remoto",
+    "errors": {
+      "loadDevices": "Impossibile caricare i dispositivi"
+    },
+    "lastSeen": "Ultima connessione",
+    "modes": {
+      "files": {
+        "action": "Apri file",
+        "description": "Scegli un dispositivo online per aprire la gestione file remota.",
+        "title": "Avvia trasferimento file"
+      },
+      "terminal": {
+        "action": "Apri terminale",
+        "description": "Scegli un dispositivo online per aprire un terminale remoto.",
+        "title": "Avvia sessione terminale"
+      }
+    },
+    "noOnlineDevices": "Nessun dispositivo online disponibile.",
+    "noSearchMatches": "Nessun dispositivo corrisponde alla ricerca.",
+    "openDeviceList": "Apri elenco dispositivi",
+    "os": "Sistema operativo",
+    "searchPlaceholder": "Cerca dispositivi online..."
+  },
+  "remoteFilesPage": {
+    "breadcrumbs": {
+      "devices": "Dispositivi",
+      "fileManager": "Gestione file"
+    },
+    "deviceNotFoundDescription": "Il dispositivo cercato non esiste o non hai accesso.",
+    "deviceNotFoundTitle": "Dispositivo non trovato",
+    "deviceOfflineDescription": "Il dispositivo è attualmente {{status}}. L'accesso remoto ai file è disponibile solo quando il dispositivo è online.",
+    "deviceOfflineTitle": "Il dispositivo è offline",
+    "errorTitle": "Impossibile aprire la gestione file",
+    "errors": {
+      "deviceNotFound": "Dispositivo non trovato",
+      "fetchDevice": "Impossibile recuperare il dispositivo",
+      "generic": "Si è verificato un errore"
+    },
+    "refreshStatus": "Aggiorna stato",
+    "title": "Gestione file"
+  },
+  "remoteTerminal": {
+    "agentMoved": "La connessione al dispositivo è stata interrotta. Sta per iniziare una nuova sessione.",
+    "connectedBang": "Connessione riuscita",
+    "connectingTo": "Connessione a {{hostname}} in corso...",
+    "copySelection": "Copia selezione",
+    "disconnect": "Disconnetti",
+    "errorMessage": "Errore: {{message}}",
+    "errors": {
+      "closedUnexpectedly": "Connessione chiusa inaspettatamente",
+      "connection": "Errore di connessione",
+      "createSession": "Impossibile creare la sessione",
+      "createTicket": "Impossibile creare il ticket di connessione",
+      "endSession": "Impossibile terminare la sessione",
+      "failed": "Connessione non riuscita",
+      "initialize": "Impossibile inizializzare",
+      "invalidTicket": "Risposta del ticket di connessione non valida",
+      "webSocket": "Errore di connessione WebSocket"
+    },
+    "exitFullscreen": "Esci da schermo intero",
+    "fullscreen": "Schermo intero",
+    "reconnect": "Riconnetti",
+    "sessionEnded": "Sessione terminata",
+    "status": {
+      "connected": "Connesso",
+      "connecting": "Connessione in corso...",
+      "disconnected": "Disconnesso",
+      "failed": "Non riuscito",
+      "reconnecting": "Riconnessione in corso",
+      "waiting": "In attesa del dispositivo..."
+    },
+    "welcome": "Benvenuto",
+    "copy": {
+      "copied": "Copiato",
+      "nothingSelected": "Nel terminale non è selezionato nulla",
+      "failed": "Non è stato possibile copiare la selezione. Verifica che questo browser possa usare gli appunti, poi riprova."
+    }
+  },
+  "remoteTerminalPage": {
+    "deviceNotFoundDescription": "Il dispositivo cercato non esiste o non hai accesso.",
+    "deviceNotFoundTitle": "Dispositivo non trovato",
+    "errorTitle": "Impossibile aprire il terminale",
+    "errors": {
+      "deviceNotFound": "Dispositivo non trovato",
+      "fetchDevice": "Impossibile recuperare il dispositivo",
+      "generic": "Si è verificato un errore"
+    },
+    "offlineWarning": "Lo stato attuale del dispositivo è {{status}}. Verrà comunque effettuato un tentativo di connessione.",
+    "title": "Titolo"
+  },
+  "remoteToolsPage": {
+    "agentRestartingDescription": "L'agente Breeze si sta riavviando. Il dispositivo si riconnetterà automaticamente...",
+    "agentRestartingTitle": "Riavvio dell'agente",
+    "deviceRegion": "Dispositivo",
+    "errors": {
+      "actionUnverified": "Non si sa se l'azione sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare.",
+      "createRegistryKey": "Impossibile creare la chiave del registro",
+      "deleteRegistryKey": "Impossibile eliminare la chiave del registro",
+      "deleteRegistryValue": "Impossibile eliminare il valore del registro",
+      "device": "Impossibile leggere questo dispositivo",
+      "disableTask": "Impossibile disabilitare l'attività",
+      "enableTask": "Impossibile abilitare l'attività",
+      "eventDetails": "Impossibile recuperare i dettagli dell'evento",
+      "fetchEventLogs": "Impossibile recuperare i registri eventi",
+      "fetchProcesses": "Impossibile recuperare i processi",
+      "fetchServices": "Impossibile recuperare i servizi",
+      "fetchTasks": "Impossibile recuperare le attività",
+      "killProcess": "Impossibile terminare il processo",
+      "otherTask": "Il dispositivo ha risposto per un’altra attività. Aggiorna l’elenco e riprova.",
+      "processDetails": "Impossibile ottenere i dettagli del processo",
+      "queryEvents": "Impossibile interrogare gli eventi",
+      "registryKeyExists": "Qui esiste già una chiave con questo nome. Non è stato modificato nulla.",
+      "registryKeys": "Impossibile caricare le chiavi di registro",
+      "registryListNotExact": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco. Non è stato salvato nulla, così nessuna voce va persa.",
+      "registryUnverified": "Non si sa se la modifica sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare.",
+      "registryValueChanged": "Il valore sul dispositivo è cambiato da quando lo hai aperto. Non è stato salvato nulla e la chiave è stata riletta.",
+      "registryValueChangedDelete": "Il valore sul dispositivo non è più quello che hai visto. Non è stato eliminato nulla e la chiave è stata riletta.",
+      "registryValueExists": "Il dispositivo ha già un valore con questo nome in questa chiave. Non è stato salvato nulla e la chiave è stata riletta.",
+      "registryValues": "Impossibile caricare i valori di registro",
+      "restartService": "Impossibile riavviare il servizio",
+      "runTask": "Impossibile eseguire l'attività",
+      "setRegistryValue": "Impossibile impostare il valore del registro",
+      "startService": "Impossibile avviare il servizio",
+      "stopService": "Impossibile arrestare il servizio",
+      "taskDetails": "Impossibile caricare i dettagli dell'attività",
+      "taskHistory": "Impossibile caricare la cronologia dell'attività"
+    },
+    "policyDisabled": "Un criterio di configurazione ha disabilitato gli strumenti di sistema remoti.",
+    "policyDisabledNamed": "Il criterio di configurazione \"{{name}}\" ha disabilitato gli strumenti di sistema remoti.",
+    "policyDisabledTitle": "Gli strumenti remoti sono disabilitati per questo dispositivo",
+    "tabs": {
+      "eventlog": "Registro eventi",
+      "files": "Esplora file",
+      "processes": "Processi",
+      "registry": "Registro",
+      "services": "Servizi",
+      "tasks": "Attività pianificate",
+      "terminal": "Terminale"
+    },
+    "title": "Strumenti remoti",
+    "restartGaveUp": {
+      "title": "La pagina ha smesso di attendere l’agente",
+      "body": "L’agente Breeze non ha risposto entro un minuto dal riavvio. Verifica che il dispositivo sia acceso e connesso alla rete e che il servizio dell’agente Breeze sia in esecuzione, poi aggiorna l’elenco.",
+      "statusUnread": "Non è stato possibile leggere lo stato del dispositivo nel minuto successivo al riavvio, quindi non si sa se l’agente Breeze è tornato attivo. Aggiorna l’elenco per vedere se il dispositivo risponde."
+    }
+  },
+  "scheduledTasks": {
+    "action": {
+      "restart": "Riavvia",
+      "start": "Avvia",
+      "stop": "Arresta"
+    },
+    "adjustSearch": "Prova a modificare la ricerca",
+    "arguments": "Argomenti",
+    "author": "Autore",
+    "deviceId": "ID dispositivo: {{id}}",
+    "inFolder": " in {{folder}}",
+    "lastResult": "Ultimo risultato",
+    "lastRun": "Ultima esecuzione",
+    "matching": " corrispondenti a \"{{query}}\"",
+    "nextRun": "Prossima esecuzione",
+    "noActions": "Nessuna azione configurata",
+    "noDescription": "Nessuna descrizione",
+    "noHistory": "Nessuna cronologia disponibile",
+    "noTasksAvailable": "Nessuna attività pianificata disponibile",
+    "noTriggers": "Nessuna attivazione configurata",
+    "noneInFolder": "Nessuna attività pianificata in questa cartella",
+    "notLoaded": "Non è stata caricata alcuna attività pianificata per questo dispositivo",
+    "programScript": "Programma/script",
+    "runNow": "Esegui ora",
+    "searchPlaceholder": "Cerca attività...",
+    "startProgram": "Avvia un programma",
+    "status": {
+      "disabled": "Disabilitata",
+      "queued": "In coda",
+      "ready": "Pronta",
+      "running": "In esecuzione",
+      "unknown": "Sconosciuta"
+    },
+    "tabs": {
+      "actions": "Azioni",
+      "general": "Generale",
+      "history": "Cronologia",
+      "triggers": "Attivazioni"
+    },
+    "taskCount": "Numero di attività",
+    "title": "Attività pianificate",
+    "taskCount_one": "{{count}} attività",
+    "taskCount_other": "{{count}} attività",
+    "result": {
+      "success": "Riuscito",
+      "incorrectFunction": "Funzione non corretta (0x1)",
+      "running": "In esecuzione",
+      "disabled": "Attività disabilitata",
+      "notRunYet": "Non ancora eseguita",
+      "neverRun": "Mai eseguita",
+      "endedByUser": "Terminata da un utente",
+      "error": "Errore ({{code}})"
+    },
+    "notScheduled": "Non pianificata",
+    "detailsFailed": "Impossibile leggere questa attività",
+    "historyFailed": "Impossibile leggere la cronologia",
+    "listCut": "Il dispositivo elenca solo le prime {{limit}} attività. Le cartelle e la ricerca coprono solo le {{count}} elencate.",
+    "rootFolder": "Libreria Utilità di pianificazione",
+    "triggerFrom": "{{trigger}}, dal {{when}}",
+    "trigger": {
+      "registration": "Alla creazione dell’attività",
+      "boot": "All’avvio",
+      "logon": "All’accesso",
+      "idle": "In caso di inattività",
+      "time": "Una volta",
+      "daily": "Ogni giorno",
+      "weekly": "Ogni settimana",
+      "monthly": "Ogni mese",
+      "event": "Al verificarsi di un evento",
+      "sessionChange": "Alla modifica di una sessione utente",
+      "schedule": "Secondo una pianificazione"
+    }
+  },
+  "servicesManager": {
+    "account": "Account",
+    "action": {
+      "restart": "Riavvia",
+      "start": "Avvia",
+      "stop": "Arresta"
+    },
+    "actionBlocked": "Azione bloccata",
+    "adjustHint": "Prova a modificare la ricerca o i filtri.",
+    "agentRestartConfirm": "Il riavvio dell'agente Breeze disconnetterà brevemente questo dispositivo da Breeze. Continuare?",
+    "agentStopBlocked": "L'agente Breeze non può essere arrestato da qui: così si interromperebbe la gestione remota del dispositivo.",
+    "allStatus": "Tutti gli stati",
+    "cannotStartMasked": "Le unità mascherate non possono essere avviate. Rimuovi prima il mascheramento dell'unità sul dispositivo.",
+    "cannotStopAgent": "Impossibile arrestare l'agente",
+    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece “Riavvia servizio”.",
+    "changeStartupType": "Modifica tipo di avvio",
+    "confirmAction": "Conferma azione",
+    "dependencies": "Dipendenze",
+    "displayName": "Nome visualizzato",
+    "executablePath": "Percorso eseguibile",
+    "loading": "Caricamento",
+    "noDescription": "Nessuna descrizione disponibile",
+    "noServicesAvailable": "Nessun servizio disponibile",
+    "noServicesFound": "Nessun servizio trovato",
+    "ok": "OK",
+    "page": "Pagina {{current}} di {{total}}",
+    "refreshHint": "Aggiorna per verificare i servizi.",
+    "restartService": "Riavvia servizio",
+    "searchPlaceholder": "Cerca servizi...",
+    "serviceConfirm": "Vuoi davvero {{action}} il servizio {{service}}?",
+    "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
+    "startService": "Avvia servizio",
+    "startup": "Avvio",
+    "status": {
+      "running": "In esecuzione",
+      "stopped": "Arrestato",
+      "paused": "In pausa",
+      "starting": "Avvio in corso",
+      "stopping": "Arresto in corso",
+      "failed": "Non riuscito",
+      "unknown": "Sconosciuto"
+    },
+    "stopService": "Arresta servizio",
+    "summary": "{{shown}} servizi su {{total}} in {{device}}",
+    "title": "Servizi",
+    "monitorThis": "Monitora questo",
+    "startupTypes": {
+      "automatic": "Automatico",
+      "automaticDelayed": "Automatico (ritardato)",
+      "disabled": "Disabilitato",
+      "manual": "Manuale",
+      "masked": "Mascherato",
+      "unknown": "Sconosciuto"
+    },
+    "summaryCut": "{{shown}} mostrati su {{device}}",
+    "listCut": "Il dispositivo ha più servizi dei {{listed}} elencati qui. La ricerca e il filtro riguardano solo questi."
+  },
+  "sessionHistory": {
+    "columns": {
+      "data": "Dati",
+      "duration": "Durata",
+      "started": "Avviata"
+    },
+    "filters": {
+      "allTime": "Dall'inizio",
+      "allTypes": "Tutti i tipi",
+      "allUsers": "Tutti gli utenti",
+      "lastSevenDays": "Ultimi sette giorni",
+      "lastThirtyDays": "Ultimi trenta giorni",
+      "today": "Oggi",
+      "yesterday": "Ieri",
+      "typeFilterLabel": "Tipo di sessione",
+      "userFilterLabel": "Utente",
+      "dateFilterLabel": "Intervallo di date"
+    },
+    "noSessions": "Nessuna sessione",
+    "searchPlaceholder": "Cerca per nome del dispositivo...",
+    "stats": {
+      "averageDuration": "Durata media",
+      "dataTransferred": "Dati trasferiti",
+      "totalDuration": "Durata totale",
+      "totalSessions": "Sessioni totali"
+    },
+    "status": {
+      "active": "Attiva",
+      "connecting": "Connessione in corso...",
+      "disconnected": "Disconnessa",
+      "failed": "Non riuscita",
+      "pending": "In sospeso",
+      "teardownPending": "In chiusura (in attesa del dispositivo)"
+    },
+    "subtitle": "Le tue sessioni remote terminate",
+    "title": "Cronologia sessioni",
+    "todayAt": "Oggi {{time}}",
+    "types": {
+      "desktop": "Desktop",
+      "fileTransfer": "Trasferimento file",
+      "terminal": "Terminale"
+    },
+    "viewDetails": "Visualizza dettagli",
+    "yesterdayAt": "Ieri {{time}}",
+    "endReasons": {
+      "endedByUser": "Terminata dall’utente",
+      "operatorEnded": "Terminata da un tecnico",
+      "viewerClosed": "Visualizzatore chiuso",
+      "connectionLost": "Connessione al visualizzatore persa",
+      "peerDisconnected": "Connessione chiusa",
+      "neverConnected": "Mai connessa",
+      "superseded": "Sostituita da una sessione più recente",
+      "captureFailed": "Acquisizione dello schermo interrotta",
+      "startFailed": "Avvio non riuscito",
+      "consentDenied": "Consenso rifiutato",
+      "accessRevoked": "Accesso revocato",
+      "maxDuration": "Durata massima della sessione raggiunta",
+      "deviceRemoved": "Dispositivo rimosso o reinstallato"
+    },
+    "subtitleAllUsers": "Sessioni remote terminate di tutti gli utenti",
+    "errors": {
+      "load": "Impossibile caricare le sessioni"
+    },
+    "openDevice": "Apri dispositivo",
+    "connectAgain": {
+      "title": "Connetti di nuovo",
+      "readFailed": "Impossibile leggere lo stato attuale di {{device}}",
+      "openTerminal": "Apri terminale",
+      "openFiles": "Apri gestione file",
+      "preparing": "La connessione è in preparazione e non può più essere annullata. Tra un momento potrai chiudere questa finestra."
+    }
+  },
+  "connectDevice": {
+    "title": "Connetti",
+    "chooseTitle": "Connetti con…",
+    "tabHint": "Lo strumento si apre in una nuova scheda. Se non se ne è aperta nessuna, il browser l’ha bloccata: premi di nuovo il pulsante di connessione."
+  },
+  "sessionHistoryPage": {
+    "unknownUser": "Utente sconosciuto",
+    "detailsTitle": "Dettagli della sessione",
+    "errors": {
+      "exportFetch": "Impossibile recuperare le sessioni per l'esportazione"
+    },
+    "fields": {
+      "dataTransferred": "Dati trasferiti",
+      "deviceId": "ID dispositivo",
+      "duration": "Durata",
+      "ended": "Terminata",
+      "hostname": "Nome host",
+      "sessionId": "ID sessione",
+      "started": "Avviata",
+      "userId": "ID utente",
+      "os": "Sistema operativo",
+      "email": "Email",
+      "error": "Errore"
+    },
+    "sections": {
+      "recording": "Registrazione",
+      "sessionInformation": "Informazioni sulla sessione",
+      "timeline": "Sequenza temporale"
+    },
+    "subtitle": "Consulta le sessioni remote terminate",
+    "teardownPending": "In attesa della conferma del dispositivo",
+    "title": "Cronologia sessioni",
+    "viewDevice": "Visualizza dispositivo",
+    "viewRecording": "Visualizza registrazione",
+    "exportPartial": "Il file contiene solo {{shown}} sessioni su {{total}}. Esporta di nuovo per ottenerle tutte."
+  },
+  "trashView": {
+    "columns": {
+      "deletedAt": "Eliminato il",
+      "deletedBy": "Eliminato da",
+      "originalPath": "Percorso originale",
+      "size": "Dimensione"
+    },
+    "deleteConfirm": "Eliminare definitivamente {{count}} elementi? Questa azione non può essere annullata.",
+    "deletePermanently": "Elimina definitivamente",
+    "deleteSelected": "Elimina definitivamente ({{count}})",
+    "empty": "Vuoto",
+    "emptyConfirm": "Svuotare tutto il cestino? Tutti gli elementi verranno eliminati definitivamente. L'operazione non può essere annullata.",
+    "emptyTrash": "Svuota cestino",
+    "errors": {
+      "empty": "Impossibile svuotare",
+      "load": "Impossibile caricare",
+      "purge": "Impossibile eliminare definitivamente",
+      "restore": "Impossibile ripristinare",
+      "unverified": "Non si sa se la modifica sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare."
+    },
+    "itemCount": "Numero di elementi",
+    "loading": "Caricamento",
+    "permanentlyDelete": "Elimina definitivamente",
+    "restoreSelected": "Ripristina selezionati ({{count}})",
+    "itemCount_one": "{{count}} elemento nel cestino",
+    "itemCount_other": "{{count}} elementi nel cestino",
+    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. “Svuota cestino” li elimina tutti.",
+    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. “Svuota cestino” li elimina tutti.",
+    "purgeLeft_one": "Non è stato possibile eliminare definitivamente {{count}} elemento.",
+    "purgeLeft_other": "Non è stato possibile eliminare definitivamente {{count}} elementi.",
+    "purgeLeftAtLeast_one": "Non è stato possibile eliminare definitivamente almeno {{count}} elemento.",
+    "purgeLeftAtLeast_other": "Non è stato possibile eliminare definitivamente almeno {{count}} elementi.",
+    "purgeLeftHint": "Ciò che non è stato possibile eliminare può trovarsi ancora sul dispositivo, anche se il cestino non lo elenca più.",
+    "purgeNamesAtMost": "Il dispositivo indica il nome di {{count}} elementi al massimo.",
+    "purgeUnnamed": "Il dispositivo non indica il nome di {{count}} di questi.",
+    "restoreFailed_one": "Non è stato possibile ripristinare {{count}} elemento.",
+    "restoreFailed_other": "Non è stato possibile ripristinare {{count}} elementi.",
+    "restoreUnconfirmed_one": "Il dispositivo non ha confermato {{count}} elemento.",
+    "restoreUnconfirmed_other": "Il dispositivo non ha confermato {{count}} elementi."
+  },
+  "vncViewer": {
+    "connect": "Connetti",
+    "credentials": {
+      "macDescription": "Il Mac usa l'autenticazione di Apple Remote Desktop. Inserisci un account utente macOS con accesso alla Condivisione schermo (nome di accesso e password dell'utente).",
+      "macLoginRequired": "Accesso Mac obbligatorio",
+      "macPassword": "Password Mac",
+      "macUsername": "Nome utente macOS",
+      "password": "Password",
+      "passwordRequired": "Password obbligatoria",
+      "vncDescription": "Inserisci la password impostata in System Settings > General > Sharing > Screen Sharing > Computer Settings."
+    },
+    "disconnect": "Disconnetti",
+    "errors": {
+      "authenticationDetail": "Autenticazione non riuscita: {{reason}}. Controlla la password VNC.",
+      "authenticationFailed": "Autenticazione non riuscita",
+      "connectionLost": "Connessione persa inaspettatamente",
+      "loadViewer": "Impossibile caricare il visualizzatore VNC",
+      "securityFailure": "Errore di sicurezza: {{reason}}",
+      "securityType": "Tipo di sicurezza non supportato: {{reason}}"
+    },
+    "exitFullscreen": "Esci da schermo intero",
+    "fullscreen": "Schermo intero",
+    "scalingFit": "Adatta alla finestra",
+    "scalingNative": "Dimensioni originali",
+    "status": {
+      "connected": "Connesso",
+      "connecting": "Connessione in corso...",
+      "disconnected": "Disconnesso",
+      "error": "Errore",
+      "passwordRequired": "Password obbligatoria"
+    },
+    "syncClipboard": "Sincronizza gli appunti con il dispositivo remoto",
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Il testo degli appunti è stato inviato al dispositivo remoto",
+      "empty": "Gli appunti non contengono testo da inviare",
+      "failed": "Non è stato possibile inviare il testo degli appunti. Verifica che questo browser possa leggere gli appunti, poi riprova.",
+      "partlySent": "Il testo degli appunti è stato inviato, ma questa connessione non può trasmettere alcuni dei suoi caratteri. Ognuno di essi arriva come “?”."
+    }
+  },
+  "vncViewerPage": {
+    "agentMoved": "La connessione al dispositivo è stata interrotta. Apertura di una nuova sessione...",
+    "connecting": "Connessione in corso...",
+    "disconnect": "Disconnetti",
+    "errors": {
+      "connect": "Impossibile connettersi",
+      "invalidTicket": "Risposta del ticket del tunnel non valida",
+      "obtainTicket": "Impossibile ottenere il ticket del tunnel VNC"
+    },
+    "sessionTitle": "Sessione VNC",
+    "ended": {
+      "password": "Il dispositivo ha rifiutato la password",
+      "refused": "Il dispositivo ha rifiutato la connessione",
+      "lost": "La connessione al dispositivo è stata persa",
+      "passwordHint": "Riprovando si apre una nuova sessione, in cui è possibile digitare di nuovo la password.",
+      "hint": "Riprovando si apre una nuova sessione."
+    }
+  },
+  "quickSupport": {
+    "title": "Supporto rapido",
+    "subtitle": "Genera un codice monouso per assistere al volo un dispositivo non registrato.",
+    "newSession": "Nuova sessione di supporto",
+    "form": {
+      "title": "Avvia una sessione di supporto",
+      "attributionOrg": "Organizzazione (facoltativa)",
+      "attributionOrgHint": "Solo per i report: non concede né modifica l’accesso ai dati di questa organizzazione.",
+      "attributionOrgNone": "Non attribuita",
+      "attributionLabel": "Etichetta di riferimento (facoltativa)",
+      "attributionLabelPlaceholder": "A chi o a cosa serve questa sessione?",
+      "submit": "Genera codice",
+      "submitting": "Generazione del codice…"
+    },
+    "code": {
+      "heading": "Comunica questo codice alla persona che stai assistendo",
+      "visibleWhilePending": "Il codice resta qui finché la persona non lo usa o scade. Funziona una sola volta.",
+      "expires": "Scade alle {{time}}",
+      "expiresIn": "Scade tra {{time}}",
+      "expired": "Questo codice è scaduto. Genera un nuovo codice per continuare a usare questa sessione.",
+      "instructions": "Invia il link, poi chiedi di eseguire il client scaricato e di digitare il codice.",
+      "copyCode": "Copia il codice",
+      "copyLink": "Copia il link di download",
+      "copiedCode": "Codice copiato negli appunti",
+      "copiedLink": "Link di download copiato negli appunti",
+      "copyFailed": "Impossibile copiare negli appunti",
+      "newCode": "Nuovo codice",
+      "newCodeSubmitting": "Generazione del codice…",
+      "newCodeSuccess": "Nuovo codice generato. Il codice precedente non funziona più.",
+      "newCodeError": "Impossibile generare un nuovo codice"
+    },
+    "detail": {
+      "heading": "Dettaglio della sessione",
+      "noCode": "Per questa sessione non viene mostrato alcun codice. Genera un nuovo codice se la persona ne ha ancora bisogno.",
+      "attribution": "Riferimento",
+      "close": "Chiudi il dettaglio della sessione",
+      "startedBy": "Avviata da",
+      "you": "Tu",
+      "anotherUser": "Un altro utente",
+      "endReason": "Motivo della fine"
+    },
+    "status": {
+      "heading": "Avanzamento della sessione",
+      "pending": "In attesa che l'utente avvii il client…",
+      "claimed": "Connessione del client in corso…",
+      "ready": "Pronto per la connessione",
+      "active": "Sessione in corso",
+      "ended": "Sessione terminata",
+      "expired": "Sessione scaduta",
+      "stale": "Impossibile aggiornare lo stato. Questo è l'ultimo noto; Breeze continua a riprovare."
+    },
+    "connect": {
+      "waitingForDevice": "Il dispositivo si sta registrando. Il pulsante di connessione comparirà appena sarà online."
+    },
+    "end": {
+      "button": "Termina sessione",
+      "success": "Sessione di supporto terminata",
+      "error": "Impossibile terminare la sessione di supporto",
+      "alreadyEnded": "Questa sessione di supporto era già terminata",
+      "confirmTitle": "Terminare questa sessione in corso?",
+      "confirmMessage": "La persona che stai aiutando viene disconnessa subito. Per continuare servono una nuova sessione e un nuovo codice.",
+      "confirmUnknownTitle": "Terminare questa sessione?",
+      "confirmUnknownMessage": "Non è stato possibile leggerne lo stato, quindi non si sa se la persona che stai aiutando si è già collegata. In tal caso, terminare la sessione la disconnette. Per continuare servono una nuova sessione e un nuovo codice."
+    },
+    "errors": {
+      "create": "Impossibile creare la sessione di supporto",
+      "detail": "Impossibile caricare questa sessione di supporto",
+      "list": "Impossibile caricare le sessioni di supporto recenti",
+      "notFound": "Questa sessione di supporto non è più disponibile."
+    },
+    "list": {
+      "heading": "Sessioni di supporto recenti",
+      "empty": "Nessuna sessione di supporto finora.",
+      "columnCreated": "Inizio",
+      "columnEnded": "Fine",
+      "unlabeled": "Sessione senza etichetta",
+      "openSession": "Apri il dettaglio della sessione",
+      "cut": "Sono elencate solo le {{shown}} sessioni più recenti.",
+      "more": "Mostra altre"
+    },
+    "endReasons": {
+      "expired": "Il tempo è scaduto",
+      "error": "Il client non ha mai completato la connessione",
+      "endUser": "L’utente ha chiuso il client oppure il dispositivo è andato offline"
+    }
+  },
+  "activeSessionsBanner": {
+    "title_one": "Un'altra persona ha una sessione su questo dispositivo",
+    "title_other": "Altre {{count}} persone hanno sessioni su questo dispositivo",
+    "session": "{{name}} — {{type}}, da {{duration}}",
+    "unknownUser": "Utente sconosciuto",
+    "sessionConnecting": "{{name}} — {{type}}, connessione in corso…",
+    "duration": {
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minuti",
+      "hoursMinutes": "{{hours}} h e {{minutes}} min",
+      "lessThanMinute": "meno di un minuto",
+      "hours_one": "{{count}} ora",
+      "hours_other": "{{count}} ore"
+    },
+    "announcement_one": "{{names}} ha una sessione su questo dispositivo",
+    "announcement_other": "{{names}} hanno sessioni su questo dispositivo",
+    "announcementNone": "Nessun altro ha una sessione su questo dispositivo"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Verifica del browser in corso",
+      "body": "Breeze sta verificando se questo browser può mostrare il desktop remoto."
+    },
+    "disabled": {
+      "title": "Il desktop remoto nel browser è disattivato",
+      "body": "Non è attivato su questo server Breeze oppure Breeze non è riuscito a leggere l'impostazione. Ricarica la pagina per verificare di nuovo o usa Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Questo browser non può mostrare il desktop remoto",
+      "noH264": "Il desktop remoto nel browser richiede il video H.264, che questo browser non offre. Usa Chrome, Edge o un altro browser basato su Chromium, oppure Breeze Viewer.",
+      "noWebrtc": "Il desktop remoto nel browser richiede WebRTC, che in questo browser manca o è bloccato. Consentilo nelle impostazioni e nelle estensioni del browser, oppure usa un altro browser o Breeze Viewer.",
+      "decodeTitle": "Connesso, ma questo browser non decodifica il video",
+      "presentTitle": "Connesso, ma il video non può essere visualizzato",
+      "afterSession": "La sessione è terminata. Usa Chrome, Edge o un altro browser basato su Chromium, oppure Breeze Viewer.",
+      "pluginLoading": "Il browser potrebbe essere ancora in fase di download del plug-in video. Attendi un minuto e riprova, oppure usa Chrome o Edge."
+    },
+    "ready": {
+      "title": "Desktop remoto",
+      "body": "Visualizza e controlla questo dispositivo in questa scheda. La sessione inizia quando selezioni Connetti.",
+      "unofficial": "Questo browser non è supportato ufficialmente per il desktop remoto. Se l'immagine o l'input danno problemi, usa Chrome o Edge."
+    },
+    "connecting": {
+      "title": "Connessione al dispositivo in corso",
+      "body": "Breeze sta avviando la sessione di desktop remoto."
+    },
+    "connected": {
+      "title": "Desktop remoto: {{name}}",
+      "titleUnnamed": "Sessione di desktop remoto",
+      "problem": "Il desktop remoto ha segnalato un problema. I dettagli sono sullo schermo."
+    },
+    "ended": {
+      "operatorTitle": "Sessione terminata",
+      "operator": "La sessione di desktop remoto su questo dispositivo è chiusa.",
+      "replacedTitle": "Aperto in un'altra scheda",
+      "replaced": "Il desktop remoto di questo dispositivo è stato aperto in un'altra scheda, quindi la sessione qui è terminata. Continua lì oppure connettiti di nuovo per usare questa scheda.",
+      "signedOutTitle": "Sei stato disconnesso da Breeze",
+      "signedOut": "La sessione è terminata perché il tuo accesso a Breeze è terminato. Accedi per connetterti di nuovo.",
+      "stallTitle": "Il video remoto si è interrotto",
+      "stall": "Non arrivava più video, quindi la sessione è terminata. Controlla la tua connessione e quella del dispositivo, poi connettiti di nuovo.",
+      "lostTitle": "Connessione terminata",
+      "lost": "La sessione è terminata o la connessione è stata persa. Se non te lo aspettavi, controlla che il dispositivo sia online.",
+      "crashedTitle": "Il desktop remoto ha smesso di funzionare",
+      "crashed": "La sessione è terminata a causa di un errore in questa pagina. Connettiti di nuovo. Se succede ancora, usa Breeze Viewer."
+    },
+    "failed": {
+      "title": "Connessione non riuscita",
+      "deviceStatus": "Questo dispositivo non può avviare una sessione in questo momento. Potrebbe essere offline, in aggiornamento o in manutenzione. Controlla il suo stato nella pagina del dispositivo.",
+      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "policy": "L'accesso remoto a questo dispositivo non è consentito in questo momento. Riprova tra poco. Se la situazione non cambia, chiedi a un amministratore di controllare il criterio di accesso remoto.",
+      "noAccess": "Questo dispositivo non esiste o non hai accesso. Chiedi l'accesso a un amministratore.",
+      "refused": "Breeze ha rifiutato questa sessione per motivi di sicurezza. Chiedi a un amministratore di controllare il tuo account e i tuoi accessi.",
+      "unassigned": "Questo dispositivo non è ancora assegnato a un'organizzazione. Assegnalo, poi connettiti di nuovo.",
+      "mfa": "Il desktop remoto richiede l'autenticazione a più fattori. Configurala nel tuo profilo, accedi di nuovo e poi connettiti.",
+      "agentUpdate": "L'agente su questo dispositivo deve essere aggiornato. Si aggiorna da solo, di solito entro un minuto. Poi connettiti di nuovo.",
+      "tooMany": "Troppe sessioni o richieste. Attendi un momento oppure termina una sessione ancora aperta.",
+      "server": "Breeze non può avviare una sessione in questo momento. Attendi un momento, poi connettiti di nuovo.",
+      "tooLate": "Breeze non ha risposto in tempo. Controlla la tua connessione a Internet, poi connettiti di nuovo.",
+      "general": "Impossibile avviare la sessione. Connettiti di nuovo. Se continua a non riuscire, chiedi a un amministratore."
+    },
+    "actions": {
+      "connect": "Connetti",
+      "connectAgain": "Connetti di nuovo",
+      "endSession": "Termina sessione",
+      "signIn": "Accedi",
+      "downloadViewer": "Scarica Breeze Viewer",
+      "copyLink": "Copia link",
+      "linkCopied": "Link copiato",
+      "copyFailed": "Impossibile copiare il link. Copialo dalla barra degli indirizzi.",
+      "backToDevice": "Torna al dispositivo"
+    }
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} nome esiste già nella cartella di destinazione",
+    "heading_other": "{{count}} nomi esistono già nella cartella di destinazione",
+    "explanationCopy": "I file sostituiti non possono essere recuperati. Le cartelle possono essere unite, e in tal caso vengono sostituiti anche i file con lo stesso nome al loro interno.",
+    "explanationMove": "I file sostituiti non possono essere recuperati. Una cartella non viene spostata su una cartella esistente con lo stesso nome.",
+    "explanationUpload": "I file sostituiti non possono essere recuperati.",
+    "replace": "Sostituisci",
+    "skip": "Ignora questi"
+  }
+}

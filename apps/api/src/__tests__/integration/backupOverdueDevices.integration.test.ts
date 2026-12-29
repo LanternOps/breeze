@@ -1,0 +1,212 @@
+import './setup';
+
+import { randomUUID } from 'node:crypto';
+import { inArray, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  backupConfigs, backupJobs, backupProviderConnections, backupProviderCustomers, backupProviderDevices, backupSnapshots, devices,
+} from '../../db/schema';
+import {
+  configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
+} from '../../db/schema/configurationPolicies';
+import { backupRoutes } from '../../routes/backup';
+import { createAccessToken } from '../../services/jwt';
+import {
+  assignUserToOrganization, createOrganization, createPartner, createRole, createSite, createUser, grantRolePermissions,
+} from './db-utils';
+import { getTestDb } from './setup';
+
+/**
+ * GET /backup/overdue-devices: the whole set behind the overdue list of the
+ * overview, through the real authentication, permission and database context.
+ * Two organizations, each with a backup policy on every device; one person who
+ * sees the whole first organization and one who sees a single site of it.
+ */
+type Row = { id: string; name: string; lastBackup: string | null };
+type Read = (path: string) => Promise<{ status: number; body: any }>;
+
+const app = new Hono().route('/backup', backupRoutes);
+const SITE_1 = 112;
+const SITE_2 = 13;
+
+async function seedOrg(partnerId: string, perSite: number[]) {
+  const db = getTestDb();
+  const { id: orgId } = await createOrganization({ partnerId });
+  const sites: { id: string; devices: string[] }[] = [];
+  for (const count of perSite) {
+    const { id } = await createSite({ orgId, name: `Site ${randomUUID().slice(0, 8)}` });
+    const rows = await db.insert(devices).values(Array.from({ length: count }, (_, n) => ({
+      orgId, siteId: id, agentId: randomUUID(), hostname: `host-${id.slice(0, 4)}-${n}`,
+      osType: 'windows' as const, osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+    }))).returning({ id: devices.id });
+    sites.push({ id, devices: rows.map((row) => row.id) });
+  }
+  const [config] = await db.insert(backupConfigs)
+    .values({ orgId, name: 'Store', type: 'file', provider: 'local', providerConfig: {} }).returning();
+  const [policy] = await db.insert(configurationPolicies).values({ orgId, name: randomUUID(), status: 'active' }).returning();
+  const [link] = await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' }).returning();
+  await db.insert(configPolicyBackupSettings).values({ orgId, featureLinkId: link!.id, destinationConfigId: config!.id, backupMode: 'file' });
+  await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: orgId });
+  return { partnerId, orgId, configId: config!.id, linkId: link!.id, sites };
+}
+
+/** A backup; one of an hour ago means that the device is not overdue any more. */
+async function backUp(org: Awaited<ReturnType<typeof seedOrg>>, deviceId: string, hoursAgo = 1) {
+  const at = new Date(Date.now() - hoursAgo * 3_600_000);
+  const snapshotId = randomUUID();
+  const key = { orgId: org.orgId, deviceId, configId: org.configId };
+  const [job] = await getTestDb().insert(backupJobs).values({
+    ...key, featureLinkId: org.linkId, type: 'scheduled', status: 'completed', snapshotId, createdAt: at, startedAt: at, completedAt: at,
+  }).returning();
+  await getTestDb().insert(backupSnapshots).values({ ...key, jobId: job!.id, snapshotId, timestamp: at } as typeof backupSnapshots.$inferInsert);
+}
+
+async function reader(partnerId: string, orgId: string, siteIds: string[] | null, more: { resource: string; action: string }[] = []): Promise<Read> {
+  const role = await createRole({ scope: 'organization', orgId });
+  await grantRolePermissions(role.id, [{ resource: 'backup', action: 'read' }, { resource: 'devices', action: 'read' }, ...more]);
+  const user = await createUser({ partnerId, orgId, email: `u-${randomUUID()}@example.com` });
+  await assignUserToOrganization(user.id, orgId, role.id);
+  if (siteIds) {
+    await getTestDb().execute(sql`
+      UPDATE organization_users SET site_ids = ARRAY[${sql.join(siteIds.map((id) => sql`${id}`), sql`, `)}]::uuid[]
+      WHERE user_id = ${user.id} AND org_id = ${orgId}
+    `);
+  }
+  const token = await createAccessToken({
+    sub: user.id, email: user.email, roleId: role.id, orgId, partnerId, scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+  });
+  return async (path) => {
+    const res = await app.request(path, { headers: { Authorization: `Bearer ${token}` } });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+}
+
+async function readAll(read: Read, limit = 100) {
+  const rows: Row[] = [];
+  let total = Infinity;
+  for (let offset = 0; offset < total; offset += limit) {
+    const { status, body } = await read(`/backup/overdue-devices?limit=${limit}&offset=${offset}`);
+    expect(status).toBe(200);
+    expect(body.data.length).toBeLessThanOrEqual(limit);
+    total = body.pagination.total;
+    rows.push(...body.data);
+  }
+  return { rows, total };
+}
+
+describe('GET /backup/overdue-devices', () => {
+  let a: Awaited<ReturnType<typeof seedOrg>>;
+  let b: Awaited<ReturnType<typeof seedOrg>>;
+  let whole: Read;
+  let oneSite: Read;
+
+  beforeEach(async () => {
+    const { id: partnerId } = await createPartner();
+    a = await seedOrg(partnerId, [SITE_1, SITE_2]);
+    b = await seedOrg(partnerId, [6]);
+    whole = await reader(partnerId, a.orgId, null);
+    oneSite = await reader(partnerId, a.orgId, [a.sites[1]!.id]);
+  });
+
+  it('gives every overdue device of the organization once, in pages, beginning with those of the overview', async () => {
+    const all = a.sites.flatMap((site) => site.devices);
+    const { rows, total } = await readAll(whole);
+    expect(total).toBe(SITE_1 + SITE_2);
+    expect(rows.map((row) => row.id)).toEqual([...all].sort());
+    // Every page names its devices, not only the first.
+    expect(rows.every((row) => row.name.startsWith('host-'))).toBe(true);
+
+    const overview = (await whole('/backup/dashboard')).body.data;
+    expect(overview.overdueTotal).toBe(total);
+    expect(overview.overdueDevices).toEqual(rows.slice(0, 20));
+    // The same rows for another size of the pages.
+    expect((await readAll(whole, 30)).rows).toEqual(rows);
+  });
+
+  it('leaves out a device whose backup is up to date', async () => {
+    const done = a.sites[0]!.devices[0]!;
+    await backUp(a, done);
+    const { rows, total } = await readAll(whole);
+    expect(total).toBe(SITE_1 + SITE_2 - 1);
+    expect(rows.map((row) => row.id)).not.toContain(done);
+  });
+
+  it('gives a person limited to one site the devices of that site, as the overview does', async () => {
+    const { rows, total } = await readAll(oneSite);
+    expect(rows.map((row) => row.id)).toEqual([...a.sites[1]!.devices].sort());
+    expect(total).toBe(SITE_2);
+    expect((await oneSite('/backup/dashboard')).body.data.overdueTotal).toBe(SITE_2);
+  });
+
+  it('puts the devices that can start now first, longest overdue first, then the offline ones, then the running ones', async () => {
+    const [ready, older, never, running, ...offline] = b.sites[0]!.devices as [string, string, string, string, ...string[]];
+    const db = getTestDb();
+    await db.update(devices).set({ status: 'online' }).where(inArray(devices.id, [ready, older, never, running]));
+    await backUp(b, ready, 20 * 24);
+    await backUp(b, older, 40 * 24);
+    await db.insert(backupJobs).values({
+      orgId: b.orgId, deviceId: running, configId: b.configId, featureLinkId: b.linkId, type: 'scheduled', status: 'running',
+    });
+    const read = await reader(a.partnerId, b.orgId, null);
+    const { body } = await read('/backup/overdue-devices');
+    expect(body.data.map((row: Row) => row.id)).toEqual([never, older, ready, ...[...offline].sort(), running]);
+    expect(body.data.at(-1)).toMatchObject({ online: true, running: true, canStart: false });
+    expect(body.counts).toEqual({ ready: 3, offline: 2, running: 1, blocked: 0 });
+  });
+
+  it('gives up to 500 devices for one request', async () => {
+    const { status, body } = await whole('/backup/overdue-devices?limit=500');
+    expect(status).toBe(200);
+    expect(body.data).toHaveLength(SITE_1 + SITE_2);
+    expect((await whole('/backup/overdue-devices?limit=501')).status).toBe(400);
+  });
+
+  it('refuses an organization that is not the one of the person, as the overview does', async () => {
+    const orgReader = await reader(a.partnerId, a.orgId, null, [{ resource: 'organizations', action: 'read' }]);
+    expect((await orgReader('/backup/overdue-devices')).status).toBe(200);
+    const overview = await orgReader(`/backup/dashboard?orgId=${b.orgId}`);
+    const devicesRead = await orgReader(`/backup/overdue-devices?orgId=${b.orgId}`);
+    expect(devicesRead.status).toBe(overview.status);
+    expect([400, 403]).toContain(devicesRead.status);
+    expect(devicesRead.body?.data).toBeUndefined();
+  });
+
+  it('never gives the devices of another organization', async () => {
+    const other = new Set(b.sites[0]!.devices);
+    expect((await readAll(whole)).rows.some((row) => other.has(row.id))).toBe(false);
+    const asked = await whole(`/backup/overdue-devices?orgId=${b.orgId}`);
+    expect(asked.status).toBeGreaterThanOrEqual(400);
+    expect(asked.body?.data).toBeUndefined();
+  });
+});
+
+describe('GET /backup/dashboard for an organization without a backup policy', () => {
+  it('counts the device that a connected provider covers, and says that nothing is backed up only without one', async () => {
+    const db = getTestDb();
+    const { id: partnerId } = await createPartner();
+    const seed = async () => {
+      const { id: orgId } = await createOrganization({ partnerId });
+      const { id: siteId } = await createSite({ orgId });
+      const [device] = await db.insert(devices).values({
+        orgId, siteId, agentId: randomUUID(), hostname: 'srv', osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+      }).returning();
+      const read = await reader(partnerId, orgId, null);
+      return { orgId, deviceId: device!.id, coverage: async () => (await read('/backup/dashboard')).body.data.coverage };
+    };
+    const atVendor = await seed();
+    const nowhere = await seed();
+    const [connection] = await db.insert(backupProviderConnections)
+      .values({ partnerId, provider: 'cove', name: 'Cove', credentialsEncrypted: 'enc:test', vendorRootId: '1', vendorRootName: 'Root' }).returning();
+    const [customer] = await db.insert(backupProviderCustomers).values({
+      connectionId: connection!.id, partnerId, vendorCustomerId: '2', vendorCustomerName: 'Acme', orgId: atVendor.orgId, mappingSource: 'manual',
+    }).returning();
+    await db.insert(backupProviderDevices).values({
+      connectionId: connection!.id, partnerId, orgId: atVendor.orgId, customerId: customer!.id, provider: 'cove',
+      vendorDeviceId: '3', vendorDeviceName: 'SRV', breezeDeviceId: atVendor.deviceId, status: 'completed', lastSuccessAt: new Date(), lastSessionAt: new Date(),
+    });
+
+    expect(await atVendor.coverage()).toEqual({ protectedDevices: 1, nothingBackedUp: false });
+    expect(await nowhere.coverage()).toEqual({ protectedDevices: 0, nothingBackedUp: true });
+  });
+});

@@ -1,0 +1,18 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import PartnerBillingSettingsPage from '../../components/billing/PartnerBillingSettingsPage';
+import { PageHeader } from '../../components/shared/PageHeader';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
+---
+
+<DashboardLayout titleKey="titles.settingsBilling">
+  <div class="space-y-6">
+    <PageHeader
+      title={tServer(locale, 'settingsBillingPage.heading')}
+      description={tServer(locale, 'settingsBillingPage.description')}
+    />
+    <PartnerBillingSettingsPage client:load />
+  </div>
+</DashboardLayout>

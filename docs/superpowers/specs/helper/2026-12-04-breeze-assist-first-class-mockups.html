@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breeze Assist as a first-class app: approved mockups (2026-12-04)</title>
+<style>
+  .w { --ink:#1a1c23; --ink2:#4a4d5c; --ink3:#63667a; --line:#e2e3e9; --canvas:#faf9f7; --surface:#fff; --accent:#1f5fad; --soft:#e8f0fa; --ok:#256a4c; --oksoft:#e3f2ea; --warn:#8a5a00; --warnsoft:#fbf0d9;
+    background:var(--canvas); color:var(--ink); border:1px solid #cfd1d9; border-radius:11px; overflow:hidden; max-width:740px;
+    font:13.5px/1.45 Inter,-apple-system,'Segoe UI',system-ui,sans-serif; box-shadow:0 8px 28px rgba(0,0,0,.14); text-align:left; }
+  .w * { box-sizing:border-box; } .w p { margin:0; }
+  .w svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .logo { width:24px; height:24px; border-radius:6px; background:var(--accent); color:#fff; font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center; flex:none; }
+  .badge { background:var(--accent); color:#fff; border-radius:10px; font-size:12px; padding:1px 7px; margin-left:5px; font-weight:600; }
+  .band { background:var(--accent); color:#fff; padding:14px 20px 20px; } .band .row { display:flex; align-items:center; gap:10px; font-weight:600; } .band .logo { background:#fff; color:var(--accent); }
+  .band .h { font-size:22px; font-weight:650; margin:16px 0 3px; } .band .sub { color:#dbe8f8; }
+  .hdr { display:flex; align-items:center; gap:10px; padding:10px 18px 0; background:var(--surface); font-weight:600; }
+  .tabs { display:flex; gap:18px; padding:0 18px; background:var(--surface); border-bottom:1px solid var(--line); }
+  .tab { padding:9px 0; color:var(--ink2); font-size:12.5px; border-bottom:2px solid transparent; } .tab.on { color:var(--accent); font-weight:600; border-color:var(--accent); }
+  .body { padding:18px 20px 20px; }
+  .ico { width:32px; height:32px; border-radius:8px; background:var(--soft); color:var(--accent); display:flex; align-items:center; justify-content:center; flex:none; }
+  .t1 { font-weight:600; } .t2 { color:var(--ink2); font-size:12.5px; } .t3 { color:var(--ink3); font-size:12px; }
+  .btn { display:inline-block; background:var(--accent); color:#fff; border-radius:7px; padding:8px 14px; font-weight:600; font-size:13px; }
+  .ghost { display:inline-block; border:1px solid #c9ccd6; border-radius:7px; padding:7px 13px; font-size:13px; color:var(--ink); background:var(--surface); font-weight:500; }
+  .field { border:1px solid #c9ccd6; background:var(--surface); border-radius:8px; padding:9px 12px; }
+  .lab { font-weight:600; font-size:12.5px; margin:14px 0 5px; } .lab:first-child { margin-top:0; }
+  .seg { display:inline-flex; border:1px solid #c9ccd6; border-radius:8px; overflow:hidden; background:var(--surface); } .seg span { padding:6px 16px; font-size:12.5px; } .seg .on { background:var(--accent); color:#fff; font-weight:600; }
+  .strip { background:var(--soft); border-radius:8px; padding:9px 12px; font-size:12.5px; color:var(--ink2); margin-top:14px; }
+  .row3 { display:flex; gap:14px; align-items:flex-start; padding:11px 0; border-bottom:1px solid var(--line); } .row3:last-of-type { border-bottom:0; }
+  .tray { display:flex; align-items:center; gap:12px; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:12px; }
+  .taskbar { display:flex; align-items:center; gap:7px; background:#2a2d38; border-radius:6px; padding:6px 10px; color:#e8eaf0; font-size:12px; }
+  .taskbar i { width:14px; height:14px; border-radius:3px; background:#6c7080; display:inline-block; } .taskbar i.me { background:#fff; outline:2px solid #6aa5ee; outline-offset:2px; }
+  .me-b { align-self:flex-end; background:var(--accent); color:#fff; border-radius:12px 12px 3px 12px; padding:8px 12px; max-width:70%; }
+  .ai-b { align-self:flex-start; background:var(--surface); border:1px solid var(--line); border-radius:12px 12px 12px 3px; padding:9px 12px; max-width:78%; }
+  .chat { display:flex; flex-direction:column; gap:9px; }
+  .card2 { border:1px solid var(--accent); background:var(--surface); border-radius:10px; padding:13px 15px; align-self:stretch; }
+  .composer { border:1px solid #c9ccd6; background:var(--surface); border-radius:10px; padding:9px 12px; color:var(--ink3); display:flex; justify-content:space-between; align-items:center; margin-top:12px; }
+  .two { display:grid; grid-template-columns:225px 1fr; min-height:300px; }
+  .lst { border-right:1px solid var(--line); background:var(--surface); padding:12px; }
+  .li { padding:9px 10px; border-radius:8px; margin-bottom:2px; } .li.on { background:var(--soft); }
+  .st { display:inline-block; font-size:12px; border-radius:10px; padding:2px 9px; font-weight:600; margin-top:3px; } .st.open { background:var(--oksoft); color:var(--ok); } .st.you { background:var(--warnsoft); color:var(--warn); } .st.done { background:#ececf0; color:var(--ink2); }
+  .sys { align-self:center; color:var(--ink3); font-size:12px; }
+  .live { align-self:stretch; background:var(--oksoft); color:var(--ok); border-radius:8px; padding:7px 12px; font-size:12.5px; font-weight:600; }
+  .host { font:650 24px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .kv2 { display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; margin-top:16px; } .kv2 .k { color:var(--ink3); font-size:12px; } .kv2 .v { font-weight:500; }
+  .side { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:13px 15px; }
+  .foot { padding:8px 18px; border-top:1px solid var(--line); color:var(--ink3); font-size:12px; display:flex; justify-content:space-between; background:var(--surface); }
+  .optcard { padding:16px; cursor:pointer; }
+  .opthead { display:flex; align-items:baseline; gap:10px; margin-bottom:10px; flex-wrap:wrap; } .opthead h3 { margin:0; } .opthead p { margin:0; font-size:.9rem; }
+  .note { font-size:.9rem; margin:10px 2px 0; }
+
+  body { font:15px/1.5 Inter,-apple-system,'Segoe UI',system-ui,sans-serif; max-width:800px; margin:32px auto 64px; padding:0 20px; color:#1a1c23; background:#f1f1f4; }
+  h1 { font-size:22px; margin:0 0 6px; } .lede { color:#4a4d5c; margin:0 0 8px; }
+  .shot { margin-top:34px; } .shot .opthead h3 { font-size:17px; } .shot .opthead p, .shot .note { color:#4a4d5c; }
+  .grid2 { display:grid; grid-template-columns:1.5fr 1fr; gap:14px; }
+  .tile { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:8px; display:flex; gap:12px; align-items:center; }
+  .tile.primary { border-color:var(--accent); }
+  .copy { font:500 12px Inter,system-ui,sans-serif; color:var(--accent); border:1px solid var(--line); border-radius:5px; padding:2px 8px; margin-left:8px; vertical-align:middle; background:var(--surface); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin-top:9px; font-size:12.5px; } .kv span:nth-child(odd) { color:var(--ink3); }
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="f-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/></symbol>
+  <symbol id="f-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M4 7.5l8 6 8-6"/></symbol>
+  <symbol id="f-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol>
+  <symbol id="f-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="12" rx="2.5"/><circle cx="12" cy="13" r="3"/><path d="M8.5 7l1.2-2h4.6l1.2 2"/></symbol>
+  <symbol id="f-list" viewBox="0 0 24 24"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></symbol>
+</defs></svg>
+<h1>Breeze Assist as a first-class app: approved mockups</h1>
+<p class="lede">Approved by Todd on 2026-12-04 during the design conversation. "Northwind IT" is a made-up MSP and all wording is placeholder. The spec beside this file (<code>2026-12-04-breeze-assist-first-class-design.md</code>) is the contract; these show the look. Structure: home first. Style: branded header.</p>
+
+  <div class="shot">
+    <div class="opthead"><h3>Home</h3><p>Opens first. The MSP's colour fills the header here and on Welcome; other screens use the slim header.</p></div>
+    <div class="w">
+      <div class="band"><div class="row"><div class="logo">N</div>Northwind IT Support</div>
+        <p class="h">Hi Dana. How can we help?</p><p class="sub">This is how you reach Northwind IT, the team that looks after this computer.</p></div>
+      <div class="tabs"><div class="tab on">Home</div><div class="tab">Assistant</div><div class="tab">Requests<span class="badge">1</span></div><div class="tab">This computer</div></div>
+      <div class="body"><div class="grid2"><div>
+          <div class="tile primary"><div class="ico"><svg><use href="#f-spark"/></svg></div><div><div class="t1">Ask the assistant</div><div class="t2">Answers and quick fixes, right now</div></div></div>
+          <div class="tile"><div class="ico"><svg><use href="#f-mail"/></svg></div><div><div class="t1">Send a request to Northwind IT</div><div class="t2">A person will reply here</div></div></div>
+          <div class="tile"><div class="ico"><svg><use href="#f-list"/></svg></div><div><div class="t1">My requests<span class="badge">1</span></div><div class="t2">"Printer on 2nd floor" · Sam replied 2 h ago</div></div></div>
+        </div><div class="side"><div class="t3" style="text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px">This computer</div><div class="host" style="font-size:20px">DANA-LT-042<span class="copy">Copy</span></div>
+          <div class="kv"><span>Signed in</span><span>Dana Lopez</span><span>IP</span><span>10.0.4.23</span><span>System</span><span>Windows 11 23H2</span><span>Serial</span><span>5CG1234XYZ</span></div></div></div></div>
+      <div class="foot"><span>Provided by Northwind IT</span><span>What is this app?</span></div>
+    </div>
+    <p class="note">Tiles appear only for what is available. With no connection, the computer card and the MSP's phone number still show.</p>
+  </div>
+
+
+  <div class="shot">
+    <div class="opthead"><h3>1 · Welcome</h3><p>Shown the first time someone opens Assist, and again from "What is this app?"</p></div>
+    <div class="w">
+      <div class="band"><div class="row"><div class="logo">N</div>Northwind IT Support</div>
+        <p class="h">Welcome, Dana.</p><p class="sub">Northwind IT looks after this computer. This app is how you reach them.</p></div>
+      <div class="body">
+        <div class="row3"><div class="ico"><svg><use href="#f-spark"/></svg></div><div><div class="t1">Ask the assistant</div><div class="t2">Describe a problem in your own words. It can check this computer and fix common things.</div></div></div>
+        <div class="row3"><div class="ico"><svg><use href="#f-mail"/></svg></div><div><div class="t1">Reach a person</div><div class="t2">Send a request and someone at Northwind IT replies here. Follow it under Requests.</div></div></div>
+        <div class="row3"><div class="ico"><svg><use href="#f-bell"/></svg></div><div><div class="t1">Messages from Northwind IT</div><div class="t2">When your IT team needs to tell you something, such as a restart, it appears here with their name on it.</div></div></div>
+        <div class="tray"><div class="taskbar"><i></i><i></i><i class="me"></i><i></i><span>10:02</span></div><div class="t2">Find this app any time: the Northwind IT icon near the clock.</div></div>
+        <div style="margin-top:16px; display:flex; gap:10px; align-items:center"><span class="btn">Get started</span><span class="t3">The assistant looks at this computer only while it is helping you.</span></div>
+      </div>
+    </div>
+    <p class="note">My calls: Assist never opens itself to show this (it starts hidden, on purpose). The MSP can choose to send a one-time "this is now on your computer" notice that opens it. The privacy line will be checked against what the app really does before it ships.</p>
+  </div>
+
+  <div class="shot">
+    <div class="opthead"><h3>2 · Send a request</h3><p>From the home screen, the tray menu's "Request support", or the Requests tab.</p></div>
+    <div class="w">
+      <div class="hdr"><div class="logo">N</div>Northwind IT Support</div>
+      <div class="tabs"><div class="tab">Home</div><div class="tab">Assistant</div><div class="tab on">Requests<span class="badge">1</span></div><div class="tab">This computer</div></div>
+      <div class="body">
+        <div class="lab">What do you need help with?</div>
+        <div class="field" style="min-height:62px">The 2nd floor printer shows "offline" and nothing prints.</div>
+        <div style="display:flex; gap:28px; flex-wrap:wrap">
+          <div><div class="lab">Is this stopping you from working?</div><div class="seg"><span class="on">Yes</span><span>No</span></div></div>
+          <div><div class="lab">Screenshot (optional)</div><span class="ghost" style="display:inline-flex; gap:7px; align-items:center"><svg><use href="#f-cam"/></svg>Take a screenshot</span></div>
+          <div style="flex:1; min-width:170px"><div class="lab">Best way to reach you (optional)</div><div class="field">ext. 214</div></div>
+        </div>
+        <div class="strip">Sent with your request: <b>DANA-LT-042</b> · Dana Lopez · Windows 11 23H2</div>
+        <div style="margin-top:16px; display:flex; gap:10px"><span class="btn">Send to Northwind IT</span><span class="ghost">Cancel</span></div>
+      </div>
+    </div>
+    <p class="note">My calls: one text box, no subject or category for the user to puzzle over. The screenshot is taken with Assist hidden and shown for approval before it is attached. The "reach you" line is read by the technician; nothing is emailed to an address typed here.</p>
+  </div>
+
+  <div class="shot">
+    <div class="opthead"><h3>3 · From the assistant to a person</h3><p>The assistant offers it when stuck; "Talk to a person" is always in the corner.</p></div>
+    <div class="w">
+      <div class="hdr"><div class="logo">N</div>Northwind IT Support<span class="ghost" style="margin-left:auto; padding:5px 11px; font-size:12.5px">Talk to a person</span></div>
+      <div class="tabs"><div class="tab">Home</div><div class="tab on">Assistant</div><div class="tab">Requests</div><div class="tab">This computer</div></div>
+      <div class="body"><div class="chat">
+        <div class="me-b">The 2nd floor printer won't print</div>
+        <div class="ai-b">I restarted the print queue on this computer, but the printer still isn't answering. I can't fix this from here.</div>
+        <div class="card2">
+          <div class="t1">Send this to Northwind IT?</div>
+          <div class="t2" style="margin:6px 0 2px"><b>2nd floor printer offline, nothing prints</b></div>
+          <div class="t2">Dana can't print to the 2nd floor printer. The print queue was restarted; the printer is still unreachable from this computer.</div>
+          <div class="t3" style="margin-top:8px">Included: this conversation · what the assistant checked · this computer's details</div>
+          <div style="margin-top:12px; display:flex; gap:9px"><span class="btn">Send</span><span class="ghost">Edit</span><span class="ghost">Not now</span></div>
+        </div>
+      </div>
+      <div class="composer"><span>Describe the problem…</span><span class="btn" style="padding:5px 12px">Send</span></div></div>
+    </div>
+    <p class="note">The assistant writes the summary; nothing is sent until the person presses Send. After sending, the conversation continues under Requests.</p>
+  </div>
+
+  <div class="shot">
+    <div class="opthead"><h3>4 · A request, with a technician joining live</h3><p>Replies and live chat are one thread. The technician's live chat opens here, not in a separate window.</p></div>
+    <div class="w">
+      <div class="hdr"><div class="logo">N</div>Northwind IT Support</div>
+      <div class="tabs"><div class="tab">Home</div><div class="tab">Assistant</div><div class="tab on">Requests<span class="badge">1</span></div><div class="tab">This computer</div></div>
+      <div class="two">
+        <div class="lst">
+          <div class="li on"><div class="t1">2nd floor printer offline</div><span class="st open">Sam is here now</span></div>
+          <div class="li"><div class="t1">New monitor</div><span class="st you">Waiting on you</span></div>
+          <div class="li"><div class="t1">Outlook keeps asking for my password</div><span class="st done">Done</span></div>
+          <div style="padding:10px"><span class="ghost" style="font-size:12.5px">New request</span></div>
+        </div>
+        <div class="body" style="display:flex; flex-direction:column">
+          <div class="chat" style="flex:1">
+            <div class="sys">You sent this request · today 10:02 · T-1042</div>
+            <div class="ai-b"><div class="t3">Sam Rivera · Northwind IT · 10:09</div>Hi Dana, I can see the printer dropped off the network. Are you near it?</div>
+            <div class="live">● Sam is here now. Replies are live.</div>
+            <div class="me-b">Yes. It has a blinking orange light.</div>
+          </div>
+          <div class="composer"><span>Reply to Northwind IT…</span><span class="btn" style="padding:5px 12px">Send</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The list shows only this person's requests from this computer, with public replies only. When Sam leaves, the banner changes to "Sam has left. This request is still open." and the whole exchange is on the ticket.</p>
+  </div>
+
+  <div class="shot">
+    <div class="opthead"><h3>5 · This computer</h3><p>What the help desk asks for on the phone, readable at a glance.</p></div>
+    <div class="w">
+      <div class="hdr"><div class="logo">N</div>Northwind IT Support</div>
+      <div class="tabs"><div class="tab">Home</div><div class="tab">Assistant</div><div class="tab">Requests</div><div class="tab on">This computer</div></div>
+      <div class="body"><div style="display:grid; grid-template-columns:1.6fr 1fr; gap:18px">
+        <div>
+          <div class="t3" style="text-transform:uppercase; letter-spacing:.04em">Computer name</div>
+          <div class="host">DANA-LT-042</div>
+          <div style="margin-top:9px; display:flex; gap:8px"><span class="ghost" style="padding:5px 11px; font-size:12.5px">Copy name</span><span class="ghost" style="padding:5px 11px; font-size:12.5px">Copy all details</span></div>
+          <div class="kv2">
+            <div><div class="k">Signed in</div><div class="v">Dana Lopez (dlopez)</div></div><div><div class="k">IP address</div><div class="v">10.0.4.23 (Wi-Fi)</div></div>
+            <div><div class="k">Serial number</div><div class="v">5CG1234XYZ</div></div><div><div class="k">Model</div><div class="v">HP EliteBook 840 G9</div></div>
+            <div><div class="k">System</div><div class="v">Windows 11 23H2</div></div><div><div class="k">Last restart</div><div class="v">6 days ago</div></div>
+            <div><div class="k">Storage</div><div class="v">118 GB free of 475 GB</div></div><div><div class="k">Memory</div><div class="v">16 GB</div></div>
+          </div>
+        </div>
+        <div class="side"><div class="t3" style="text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px">Your IT team</div>
+          <div class="t1">Northwind IT</div><div class="t2" style="margin-top:6px">555-0142</div><div class="t2">help@northwind-it.example</div><div class="t2" style="margin-top:6px">Mon to Fri, 8am to 6pm</div></div>
+      </div></div>
+      <div class="foot"><span>Connected · last check-in 2 minutes ago</span><span>Assist 0.131</span></div>
+    </div>
+    <p class="note">My calls: name, IP, serial and the rest are read on the computer itself, so this screen works when the network is down, which is when people call. The phone, email and hours are new settings the MSP fills in once for all its customers; a customer-level admin cannot change who the user is told to call.</p>
+  </div>
+
+
+</body></html>

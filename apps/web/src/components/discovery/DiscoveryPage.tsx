@@ -1,0 +1,807 @@
+import TopologyEntry from '../topology/TopologyEntry';
+import { usePageHistory } from '@/lib/usePageHistory';
+import { useCallback, useMemo, useState, useEffect } from 'react';
+import { ClipboardList, GitCompare, History, Network, Plus, Radar, Server, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
+import type { TFunction } from 'i18next';
+import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
+import { parseSimpleCron } from '@/lib/simpleCron';
+import DiscoveryProfileForm, { type DiscoveryProfileFormValues, type ScanAgentOption } from './DiscoveryProfileForm';
+import {
+  newProfileBody,
+  profilePatch,
+  profileToForm,
+  storedProfileFacts,
+  type ApiDiscoveryProfile,
+  type ApiDiscoverySchedule,
+} from './discoveryProfileEdit';
+import DiscoveryJobList from './DiscoveryJobList';
+import DiscoveredAssetList, { mapAsset, toDetail } from './DiscoveredAssetList';
+import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
+import NetworkTopologyMap from './NetworkTopologyMap';
+import NetworkChangesPanel from './NetworkChangesPanel';
+import NetworkBaselinesPanel from './NetworkBaselinesPanel';
+import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { ActionError, runAction } from '../../lib/runAction';
+import { navigateTo } from '../../lib/navigation';
+import { formatRelativeTime } from '../../lib/dateTimeFormat';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { asList } from '@/lib/asList';
+import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import SiteScopeChip from '../shared/SiteScopeChip';
+import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, readDiscoveryFilters, type DiscoveryTab } from './discoveryHash';
+// Initializes the shared i18next singleton. Islands hydrate independently, so
+// an island that hydrates before whichever other island happens to pull i18n in
+// would otherwise render raw keys (and mismatch the SSR markup).
+import '../../lib/i18n';
+import { useStableT } from '@/lib/i18n/useStableT';
+
+const TAB_PREFIX = 'discovery-tab-';
+const TAB_ICONS: Record<DiscoveryTab, typeof Network> = {
+  assets: Server, profiles: ClipboardList, jobs: Radar, topology: Network, changes: GitCompare, baselines: History,
+};
+
+// The site key in `#<tab>/site/<id>` (network map, assets, changes), resolved
+// before any read and before the organization gate (#14519). Taking the site off
+// keeps the tab's filters; another organization does not have their profiles.
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: (hash) => parseDiscoveryHash(hash).siteId,
+  withoutSite: (hash) => {
+    const { tab } = parseDiscoveryHash(hash);
+    return formatDiscoveryHash({ tab, filters: readDiscoveryFilters(hash, tab) });
+  },
+  keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
+};
+
+type ProfileAssetMoveSummary = {
+  candidates: number;
+  moved: number;
+  unlinkedDevices: number;
+  monitorsReattached: number;
+  topologyPoliciesDisabled: number;
+};
+
+/** Success toast for a profile save. A site change leads with the new site and
+ *  appends only the non-zero move clauses. */
+function composeProfileSavedToast(
+  t: TFunction,
+  input: {
+    created: boolean;
+    name: string;
+    previousSiteId?: string;
+    siteId?: string;
+    siteName?: string;
+    assetMove?: ProfileAssetMoveSummary | null;
+  }
+): string {
+  if (input.created) return t('discoveryPage.toasts.profileCreated', { name: input.name });
+  const siteChanged = input.previousSiteId !== undefined && input.siteId !== undefined && input.siteId !== input.previousSiteId;
+  if (!siteChanged) return t('discoveryPage.toasts.profileUpdated', { name: input.name });
+
+  const parts = [t('discoveryPage.toasts.profileMoved', { site: input.siteName ?? input.siteId })];
+  const move = input.assetMove;
+  if (move) {
+    const clauses: string[] = [];
+    if (move.moved > 0) clauses.push(t('discoveryPage.toasts.assetsMoved', { count: move.moved }));
+    if (move.unlinkedDevices > 0) clauses.push(t('discoveryPage.toasts.agentLinksRemoved', { count: move.unlinkedDevices }));
+    if (move.monitorsReattached > 0) clauses.push(t('discoveryPage.toasts.monitorsReattached', { count: move.monitorsReattached }));
+    if (move.topologyPoliciesDisabled > 0) clauses.push(t('discoveryPage.toasts.topologyPoliciesDisabled', { count: move.topologyPoliciesDisabled }));
+    if (clauses.length > 0) parts.push(`${clauses.join('; ')}.`);
+  }
+  return parts.join(' ');
+}
+
+function scheduleToDisplay(schedule: ApiDiscoverySchedule | null | undefined, t: TFunction): { label: string; status: DiscoveryProfileStatus } {
+  if (!schedule) return { label: t('discoveryPage.schedule.manual'), status: 'draft' };
+
+  if (schedule.type === 'manual') {
+    return { label: t('discoveryPage.schedule.manual'), status: 'draft' };
+  }
+
+  if (schedule.type === 'interval') {
+    const minutes = schedule.intervalMinutes ?? 0;
+    if (minutes > 0 && minutes % 60 === 0) {
+      const hours = minutes / 60;
+      return { label: t('discoveryPage.schedule.everyHours', { count: hours }), status: 'active' };
+    }
+    return { label: minutes ? t('discoveryPage.schedule.everyMinutes', { count: minutes }) : t('discoveryPage.schedule.interval'), status: 'active' };
+  }
+
+  // The server runs a cron in the zone it was saved with, and in UTC without one. A zone
+  // that this browser does not know is still the zone of the scan: it is named as stored.
+  const zone = schedule.timezone || 'UTC';
+  const inZone = (label: string) => ({ label: `${label} (${zone})`, status: 'active' as const });
+
+  const parsed = parseSimpleCron(schedule.cron);
+  if (!parsed) {
+    return schedule.cron
+      ? inZone(t('discoveryPage.schedule.cronValue', { cron: schedule.cron }))
+      : { label: t('discoveryPage.schedule.cron'), status: 'active' };
+  }
+
+  switch (parsed.cadence) {
+    case 'weekly':
+      return inZone(t('discoveryPage.schedule.weekly', { day: t(/* i18n-dynamic */ `discoveryPage.days.${parsed.dayOfWeek.toLowerCase()}`), time: parsed.time }));
+    case 'monthly':
+      return inZone(t('discoveryPage.schedule.monthly', { day: parsed.dayOfMonth, time: parsed.time }));
+    default:
+      return inZone(t('discoveryPage.schedule.daily', { time: parsed.time }));
+  }
+}
+
+function mapProfileToDisplay(profile: ApiDiscoveryProfile, t: TFunction): DiscoveryProfile {
+  const schedule = scheduleToDisplay(profile.schedule, t);
+  return {
+    id: profile.id,
+    name: profile.name,
+    subnets: profile.subnets ?? [],
+    methods: profile.methods ?? [],
+    schedule: schedule.label,
+    // Switched off, its schedule starts nothing.
+    status: profile.enabled === false ? 'paused' : schedule.status,
+    lastRun: profile.lastRunAt ? formatRelativeTime(profile.lastRunAt) : undefined
+  };
+}
+
+function getTabFromHash(): DiscoveryTab {
+  if (typeof window === 'undefined') return 'assets';
+  return parseDiscoveryHash(window.location.hash).tab;
+}
+
+export default function DiscoveryPage() {
+  usePageHistory();
+  const { t } = useTranslation('discovery');
+  const [pendingDeleteProfile, setPendingDeleteProfile] = useState<DiscoveryProfile | null>(null);
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const { currentOrgId, sites, fetchSites, allOrgs, selectOrganization } = useOrgStore();
+  // "All orgs" mode: a partner/multi-org user who has *explicitly* chosen the
+  // All-orgs scope via the switcher. Network discovery is inherently
+  // org/site/agent-scoped — the API deliberately refuses an unscoped list
+  // request (400 "orgId is required …") rather than fan out across orgs. So
+  // instead of firing requests that 400 and surfacing a generic page error
+  // (#1727), we render a "select an organization" prompt and skip the
+  // org-scoped fetches entirely, matching the Patches page UX. (The refusal is
+  // specifically for a partner spanning multiple orgs / system scope —
+  // resolveOrgId auto-resolves a single-org partner — but those callers are
+  // exactly the ones who can reach the All-orgs scope.)
+  //
+  // Gate on the store's explicit `allOrgs` intent flag, NOT raw
+  // `currentOrgId === null`: the store also reports a *transient* null org on a
+  // fresh session before the first org is auto-selected (orgStore.ts:35-43), and
+  // keying on the bare null would flash this prompt at single-org users on every
+  // cold load before hydration completes.
+  const allOrgsMode = allOrgs && currentOrgId === null;
+  // Full context resolution for the render gate below. Distinguishes the
+  // transient pre-hydration window (loading → render nothing for that frame)
+  // from a genuine load failure (error → retry card) and a zero-org partner
+  // (empty → org-required prompt), instead of collapsing all three into a
+  // permanently blank page.
+  const scope = useOrgScope();
+  // A site in the hash holds every read, and the organization prompt, until it
+  // resolves under its own organization (spec 2026-12-19 §4.4).
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const readsAllowed = siteFromHash.canRead;
+  const siteStatus = siteFromHash.scope.status;
+  const siteBlocksPage = siteStatus === 'forbidden' || siteStatus === 'notFound' || siteStatus === 'error' || siteStatus === 'mismatch';
+  const siteResolving = siteStatus === 'reading' || siteStatus === 'pending';
+  // The organization whose data this page last showed. A site picked inside the
+  // page (the map's or the changes tab's own site select) resolves while that
+  // view stays mounted with its reads held, so the map keeps its focus and
+  // expanded state; a site that arrives from outside mounts nothing until it
+  // has resolved.
+  const [shownOrgId, setShownOrgId] = useState<string | null>(null);
+  useEffect(() => {
+    if (readsAllowed && currentOrgId) setShownOrgId(currentOrgId);
+  }, [readsAllowed, currentOrgId]);
+  const keepViewWhileResolving = siteStatus === 'pending' && shownOrgId !== null && shownOrgId === currentOrgId;
+
+  const [activeTab, setActiveTab] = useState<DiscoveryTab>('assets');
+
+  // Sync tab from the hash after hydration + listen for hash changes.
+  useEffect(() => {
+    setActiveTab(getTabFromHash());
+    const onHashChange = () => setActiveTab(getTabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  const [profiles, setProfiles] = useState<ApiDiscoveryProfile[]>([]);
+  const [profilesKnown, setProfilesKnown] = useState(false);
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [profilesError, setProfilesError] = useState<string>();
+  const [profilesFailed, setProfilesFailed] = useState(false);
+  const [profilesDenied, setProfilesDenied] = useState(false);
+  const [profileFormError, setProfileFormError] = useState<string>();
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<ApiDiscoveryProfile | null>(null);
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(false);
+  useUnsavedGuard(profileDirty, t('discoveryPage.modal.unsaved.leave'));
+  const [topologyAssetId, setTopologyAssetId] = useState<string | null>(null);
+  const [topologyAsset, setTopologyAsset] = useState<AssetDetail | null>(null);
+  const [topologyAssetLoading, setTopologyAssetLoading] = useState(false);
+
+  // Deep link from the unified Devices list (#1322): `?asset=<id>` opens that
+  // discovered asset in the detail modal, reusing the topology-node viewer.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const assetId = new URLSearchParams(window.location.search).get('asset');
+    if (assetId) setTopologyAssetId(assetId);
+  }, []);
+
+  // Fetch asset detail when a topology node is clicked (or via the `?asset=`
+  // deep link above). Skip in All-Orgs mode: this asset-detail endpoint is
+  // org-scoped too, so an unscoped fetch would 400 just like the list requests.
+  useEffect(() => {
+    if (!topologyAssetId || allOrgsMode || !readsAllowed) {
+      setTopologyAsset(null);
+      return;
+    }
+    let cancelled = false;
+    setTopologyAssetLoading(true);
+    fetchWithAuth(`/discovery/assets/${topologyAssetId}`)
+      .then(async res => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setTopologyAsset(null);
+          return;
+        }
+        const data = await res.json();
+        const raw = data.data ?? data.asset ?? data;
+        // Run the same API→view mapping the asset list uses (ipAddress→ip,
+        // openPorts normalization, etc.) so the modal renders identically whether
+        // it was opened from the list or a topology node click (#1728).
+        if (!cancelled) setTopologyAsset(toDetail(mapAsset(raw)));
+      })
+      .catch(() => {
+        if (!cancelled) setTopologyAsset(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTopologyAssetLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [topologyAssetId, allOrgsMode, readsAllowed]);
+
+  const tabLabels: Record<DiscoveryTab, string> = {
+    profiles: t('discoveryPage.tabs.profiles'),
+    jobs: t('discoveryPage.tabs.jobs'),
+    assets: t('discoveryPage.tabs.assets'),
+    topology: t('discoveryPage.tabs.topology'),
+    changes: t('discoveryPage.tabs.changes'),
+    baselines: t('discoveryPage.tabs.baselines')
+  };
+  const fetchProfiles = useCallback(async () => {
+    // Held while a site in the hash resolves: the selection may be about to change.
+    if (!readsAllowed) {
+      setProfilesLoading(true);
+      return;
+    }
+    // No concrete org → don't fire the unscoped request (it would 400). This
+    // covers two null-org cases: explicit All-Orgs scope (the page shows the
+    // prompt; clear to an empty list) and the transient pre-hydration null
+    // before the first org is auto-selected (keep the spinner up so the
+    // profiles tab doesn't flash "no profiles"). The effect re-runs once
+    // `currentOrgId` resolves.
+    if (currentOrgId === null) {
+      setProfilesError(undefined);
+      if (allOrgsMode) {
+        setProfiles([]);
+        setProfilesLoading(false);
+      } else {
+        setProfilesLoading(true);
+      }
+      return;
+    }
+    try {
+      setProfilesLoading(true);
+      setProfilesError(undefined);
+      const response = await fetchWithAuth('/discovery/profiles');
+      setProfilesDenied(response.status === 403);
+      setProfilesFailed(response.status === 403);
+      if (response.status === 403) return;
+      if (!response.ok) {
+        throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
+      }
+      const data = await response.json();
+      setProfiles(asList(data, 'profiles'));
+      setProfilesKnown(true);
+    } catch (err) {
+      setProfilesFailed(true);
+      setProfilesError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
+    } finally {
+      setProfilesLoading(false);
+    }
+  }, [currentOrgId, allOrgsMode, readsAllowed, stableT]);
+
+  useEffect(() => {
+    fetchProfiles();
+  }, [fetchProfiles]);
+
+  // `#profiles/site/<id>` lists one site's profiles.
+  const profilesSiteId = siteFromHash.siteId;
+  const displayProfiles = useMemo(
+    () => profiles
+      .filter(profile => !profilesSiteId || profile.siteId === profilesSiteId)
+      .map(profile => mapProfileToDisplay(profile, t)),
+    [profiles, profilesSiteId, t]
+  );
+  const profileNames = useMemo(() => Object.fromEntries(profiles.map(p => [p.id, p.name])), [profiles]);
+  const profileNamesState = profilesLoading ? 'loading' : profilesFailed ? 'failed' : 'known';
+
+  const profileSubnets = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const p of profiles) {
+      if (p.subnets?.length) map[p.id] = p.subnets;
+    }
+    return map;
+  }, [profiles]);
+
+  // Sites are fetched lazily now that the org switcher no longer preloads
+  // them; the profile form and changes-panel site filter need the list.
+  useEffect(() => {
+    if (readsAllowed && currentOrgId && sites.length === 0) void fetchSites();
+  }, [readsAllowed, currentOrgId, sites.length, fetchSites]);
+
+  const siteOptions = useMemo(() => sites.map(s => ({ id: s.id, name: s.name })), [sites]);
+
+  const formInitialValues = useMemo<DiscoveryProfileFormValues | undefined>(
+    () => (editingProfile ? profileToForm(editingProfile) : undefined),
+    [editingProfile]
+  );
+  const storedFacts = useMemo(
+    () => (editingProfile ? storedProfileFacts(editingProfile, t) : undefined),
+    [editingProfile, t]
+  );
+
+  /** The whole profile; null when it is not there any more. */
+  const readProfile = async (id: string): Promise<ApiDiscoveryProfile | null> => {
+    const response = await fetchWithAuth(`/discovery/profiles/${id}`);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.error ?? t('discoveryPage.errors.loadProfileDetailsHttp', { status: response.status }));
+    }
+    const data = await response.json();
+    return data.data ?? data.profile ?? data;
+  };
+
+  const handleSubmitProfile = async (values: DiscoveryProfileFormValues) => {
+    setSavingProfile(true);
+    setProfileFormError(undefined);
+
+    if (!values.siteId) {
+      setProfileFormError(t('discoveryPage.errors.selectSite'));
+      setSavingProfile(false);
+      return;
+    }
+
+    // A stored login is asked for a user name or a passphrase only when that is what was changed.
+    const before = formInitialValues?.snmp;
+    if (values.snmp.version === 'v3') {
+      const newLogin = before?.version !== 'v3';
+      if (!values.snmp.username.trim() && (newLogin || before.username !== values.snmp.username)) {
+        setProfileFormError(t('discoveryPage.errors.snmpUsername'));
+        setSavingProfile(false);
+        return;
+      }
+      if (typeof values.snmp.authPassphrase === 'string' && !values.snmp.authPassphrase.trim() && (newLogin || before.authPassphrase !== values.snmp.authPassphrase)) {
+        setProfileFormError(t('discoveryPage.errors.snmpAuthPassphrase'));
+        setSavingProfile(false);
+        return;
+      }
+    }
+
+    const payload = editingProfile
+      ? profilePatch(editingProfile, values)
+      : { ...newProfileBody(values), ...(currentOrgId ? { orgId: currentOrgId } : {}) };
+    if (editingProfile && Object.keys(payload).length === 0) {
+      setSavingProfile(false);
+      setEditingProfile(null);
+      setIsProfileModalOpen(false);
+      return;
+    }
+
+    try {
+      const url = editingProfile
+        ? `/discovery/profiles/${editingProfile.id}`
+        : '/discovery/profiles';
+      const method = editingProfile ? 'PATCH' : 'POST';
+      const previousSiteId = editingProfile?.siteId;
+      const created = !editingProfile;
+
+      await runAction<ApiDiscoveryProfile & { assetMove?: ProfileAssetMoveSummary | null }>({
+        request: () => fetchWithAuth(url, {
+          method,
+          body: JSON.stringify(payload)
+        }),
+        errorFallback: t('discoveryPage.errors.saveProfile'),
+        friendly: (code) => (code === 'PROFILE_CHANGED' ? t('discoveryPage.errors.saveProfile') : undefined),
+        successMessage: (saved) => composeProfileSavedToast(t, {
+          created,
+          name: saved?.name ?? values.name,
+          previousSiteId,
+          siteId: saved?.siteId ?? values.siteId,
+          siteName: siteOptions.find(site => site.id === (saved?.siteId ?? values.siteId))?.name,
+          assetMove: saved?.assetMove ?? null
+        }),
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+
+      await fetchProfiles();
+      setEditingProfile(null);
+      setIsProfileModalOpen(false);
+      setProfileFormError(undefined);
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (editingProfile && err instanceof ActionError && err.code === 'PROFILE_CHANGED') {
+        // The form starts again from what is stored now, so the next save cannot undo the other person's change.
+        const current = await readProfile(editingProfile.id).catch(() => null);
+        if (current) {
+          setEditingProfile(current);
+          void fetchProfiles();
+        }
+        setProfileFormError(current ? t('discoveryPage.errors.profileChanged') : t('discoveryPage.errors.profileChangedUnread'));
+        return;
+      }
+      // runAction already toasted a non-401 ActionError; the modal stays open,
+      // so mirror the message inline where the user is looking.
+      setProfileFormError(err instanceof Error ? err.message : t('discoveryPage.errors.generic'));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const loadMovableAssetCount = useCallback(async () => {
+    if (!editingProfile) return 0;
+    const response = await fetchWithAuth(`/discovery/profiles/${editingProfile.id}/movable-assets`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json() as { count?: number };
+    return typeof data.count === 'number' ? data.count : 0;
+  }, [editingProfile]);
+
+  // #7969: devices in the chosen site, for the profile's scan-agent picker.
+  // The API re-validates the pin (same org + site) on save.
+  const loadSiteAgents = useCallback(async (siteId: string): Promise<ScanAgentOption[]> => {
+    const params = new URLSearchParams({ siteId, limit: '500' });
+    if (currentOrgId) params.set('orgId', currentOrgId);
+    const response = await fetchWithAuth(`/devices?${params.toString()}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const raw = asList<{ id: string; displayName?: string | null; hostname?: string | null; status?: string }>(await response.json(), 'devices');
+    return raw
+      .map(device => ({
+        id: device.id,
+        name: device.displayName || device.hostname || device.id,
+        online: device.status === 'online',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [currentOrgId]);
+
+  const handleDeleteProfile = (profile: DiscoveryProfile) => {
+    setPendingDeleteProfile(profile);
+  };
+
+  const confirmDeleteProfile = async () => {
+    const profile = pendingDeleteProfile;
+    if (!profile) return;
+
+    setProfilesError(undefined);
+    setDeletingProfile(true);
+
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/discovery/profiles/${profile.id}`, {
+          method: 'DELETE'
+        }),
+        errorFallback: t('discoveryPage.errors.deleteProfile'),
+        successMessage: t('discoveryPage.toasts.profileDeleted', { name: profile.name }),
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+
+      setPendingDeleteProfile(null);
+      await fetchProfiles();
+    } catch (err) {
+      setPendingDeleteProfile(null);
+      if (err instanceof ActionError) {
+        if (err.status === 401) return;
+        setProfilesError(err.message);
+      } else {
+        setProfilesError(err instanceof Error ? err.message : t('discoveryPage.errors.generic'));
+      }
+    } finally {
+      setDeletingProfile(false);
+    }
+  };
+
+  const handleRunProfile = async (profile: DiscoveryProfile) => {
+    setProfilesError(undefined);
+    setRunningProfileId(profile.id);
+
+    try {
+      await runAction({
+        request: () => fetchWithAuth('/discovery/scan', {
+          method: 'POST',
+          body: JSON.stringify({ profileId: profile.id })
+        }),
+        errorFallback: t('discoveryPage.errors.runProfile', { name: profile.name }),
+        successMessage: t('discoveryPage.toasts.scanQueued', { name: profile.name }),
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+
+      // Switch to jobs tab filtered to this profile so user can see the queued scan
+      navigateToTab('jobs', profile.id);
+    } catch (err) {
+      if (err instanceof ActionError) {
+        if (err.status === 401) return;
+        setProfilesError(err.message);
+      } else {
+        setProfilesError(err instanceof Error ? err.message : t('discoveryPage.errors.generic'));
+      }
+    } finally {
+      setRunningProfileId(null);
+    }
+  };
+
+  const handleEditProfile = async (profile: DiscoveryProfile) => {
+    setProfilesError(undefined);
+    setProfileFormError(undefined);
+    try {
+      const fullProfile = await readProfile(profile.id);
+      if (!fullProfile) {
+        // Never the list row instead: it carries no SNMP settings, so the form would call them unset.
+        setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));
+        return;
+      }
+      setEditingProfile(fullProfile);
+      setIsProfileModalOpen(true);
+    } catch (err) {
+      setProfilesError(err instanceof Error ? err.message : t('discoveryPage.errors.loadProfileDetails'));
+    }
+  };
+
+  const navigateToTab = useCallback((tab: DiscoveryTab, profileId?: string) => {
+    if (typeof window !== 'undefined') {
+      window.location.hash = formatDiscoveryHash({ tab, filters: profileId ? { profile: profileId } : {} });
+    }
+    setActiveTab(tab);
+  }, []);
+
+  const handleNavigateToJobs = useCallback((profileId: string) => {
+    navigateToTab('jobs', profileId);
+  }, [navigateToTab]);
+
+  // A tab opens without filters: they stay with the address they were set in.
+  const handleTabClick = useCallback((tab: DiscoveryTab) => navigateToTab(tab), [navigateToTab]);
+
+  // The changes dropdown writes its site into the hash (a new entry, so Back restores it).
+  const handleChangesSite = useCallback((siteId: string | null, resetFilters = false) => {
+    window.location.hash = formatDiscoveryHash({
+      tab: 'changes',
+      siteId,
+      // A baseline is one site's: it goes with the site, in the same history entry.
+      filters: resetFilters ? {} : { ...readDiscoveryFilters(window.location.hash, 'changes'), baseline: undefined },
+    });
+  }, []);
+
+  const { can } = usePermissions();
+  const canManageProfiles = can('devices', 'write');
+  const canScan = can('devices', 'execute');
+
+  const closeProfileForm = () => {
+    setAskDiscard(false);
+    setIsProfileModalOpen(false);
+    setEditingProfile(null);
+    setProfileFormError(undefined);
+  };
+  const handleCloseProfileModal = () => {
+    if (savingProfile) return;
+    if (profileDirty) setAskDiscard(true);
+    else closeProfileForm();
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={<Radar className="h-5 w-5" />}
+        title={t('discoveryPage.title')}
+        description={t('discoveryPage.description')}
+        actions={activeTab === 'profiles' && !allOrgsMode && canManageProfiles && (
+          <button
+            type="button"
+            className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            onClick={() => {
+              setEditingProfile(null);
+              setProfileFormError(undefined);
+              setIsProfileModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            {t('discoveryPage.actions.newProfile')}
+          </button>
+        )}
+      />
+
+      <SiteScopeChip scope={siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
+
+      {siteBlocksPage ? null : siteResolving && (allOrgsMode || scope.status !== 'resolved') ? null : scope.status === 'error' ? (
+        <OrgLoadFailedState error={scope.error} />
+      ) : scope.status === 'loading' ? null : (allOrgsMode || scope.status === 'empty') ? (
+        <OrgRequiredState description={t('discoveryPage.allOrgs.description')} />
+      ) : (
+        <>
+      <OverflowTabs
+        tabs={DISCOVERY_TABS.map((id) => {
+          const Icon = TAB_ICONS[id];
+          return { id, label: tabLabels[id], icon: <Icon className="h-4 w-4" />, feature: id === 'topology' ? 'topology_map' as const : undefined };
+        })}
+        activeTab={activeTab}
+        onTabChange={(id) => handleTabClick(id as DiscoveryTab)}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('discoveryPage.title')}
+        mobileMode="scroll"
+      />
+
+      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}>
+      {activeTab === 'profiles' && (
+        <DiscoveryProfileList
+          profiles={displayProfiles}
+          otherSites={profiles.length > displayProfiles.length}
+          loading={profilesLoading}
+          error={profilesError}
+          denied={profilesDenied}
+          onRetry={fetchProfiles}
+          onEdit={canManageProfiles ? handleEditProfile : undefined}
+          onDelete={canManageProfiles ? handleDeleteProfile : undefined}
+          onRun={canScan ? handleRunProfile : undefined}
+          runningProfileId={runningProfileId}
+          onViewJobs={handleNavigateToJobs}
+        />
+      )}
+
+      {activeTab === 'jobs' && (
+        <DiscoveryJobList
+          profileSubnets={profilesKnown ? profileSubnets : undefined}
+          profilesLoading={profilesLoading}
+          profileNames={profileNames}
+          profileNamesState={profileNamesState}
+        />
+      )}
+
+      {activeTab === 'assets' && readsAllowed && (
+        <DiscoveredAssetList siteId={siteFromHash.siteId} profileNames={profileNames} profileNamesState={profileNamesState} />
+      )}
+
+      {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
+        <>
+          {/* The fallback map (explorer off for the site) draws the page's site, or the whole
+              organization when the hash names none (#14564). A site picked in the entry's own
+              select is pending here while the entry stays mounted: the map waits for it rather
+              than read and draw the organization under that site's chip. */}
+          <TopologyEntry
+            sites={sites}
+            organization={{ currentOrgId, selectOrganization }}
+            legacy={readsAllowed
+              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />
+              : <p role="status" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>}
+          />
+          {topologyAssetId && (
+            <AssetDetailModal
+              open={!!topologyAssetId}
+              asset={topologyAsset}
+              loading={topologyAssetLoading}
+              onClose={() => setTopologyAssetId(null)}
+            />
+          )}
+        </>
+      )}
+
+      {activeTab === 'changes' && (readsAllowed || keepViewWhileResolving) && (
+        <NetworkChangesPanel
+          currentOrgId={currentOrgId}
+          siteOptions={siteOptions}
+          siteId={siteFromHash.scope.status === 'pending' ? siteFromHash.scope.siteId : siteFromHash.siteId}
+          onSiteChange={handleChangesSite}
+          readsHeld={!readsAllowed}
+        />
+      )}
+
+      {activeTab === 'baselines' && readsAllowed && (
+        // `#baselines/site/<id>` opens the tab on one site (#14522); the panel's
+        // own site dropdown still lets a user pick one when creating a baseline.
+        // "Changes" of a baseline opens the Changes tab on that baseline, on the same site when one is set.
+        <NetworkBaselinesPanel
+          currentOrgId={currentOrgId}
+          currentSiteId={siteFromHash.siteId ?? null}
+          siteOptions={siteOptions}
+        />
+      )}
+      </div>
+        </>
+      )}
+
+      {isProfileModalOpen && (
+        <Dialog
+          open
+          onClose={handleCloseProfileModal}
+          title={editingProfile ? t('discoveryPage.modal.editTitle') : t('discoveryPage.modal.newTitle')}
+          maxWidth="5xl"
+          className="p-6"
+          dismissOnBackdrop={false}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">
+                {editingProfile ? t('discoveryPage.modal.editTitle') : t('discoveryPage.modal.newTitle')}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('discoveryPage.modal.description')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseProfileModal}
+              className="flex h-8 w-8 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground"
+              disabled={savingProfile}
+              aria-label={t('discoveryPage.modal.closeAria')}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 max-h-[calc(100vh-12rem)] overflow-y-auto pr-1">
+            <DiscoveryProfileForm
+              initialValues={formInitialValues}
+              stored={storedFacts}
+              sites={siteOptions}
+              onSubmit={handleSubmitProfile}
+              onCancel={handleCloseProfileModal}
+              submitLabel={editingProfile
+                ? (savingProfile ? t('discoveryPage.modal.updating') : t('discoveryPage.modal.updateProfile'))
+                : (savingProfile ? t('discoveryPage.modal.creating') : t('discoveryPage.modal.createProfile'))}
+              disabled={savingProfile}
+              error={profileFormError}
+              loadMovableAssetCount={editingProfile ? loadMovableAssetCount : undefined}
+              loadSiteAgents={loadSiteAgents}
+              onDirtyChange={setProfileDirty}
+            />
+          </div>
+        </Dialog>
+      )}
+
+      <ConfirmDialog
+        open={askDiscard}
+        onClose={() => setAskDiscard(false)}
+        onConfirm={closeProfileForm}
+        title={t('discoveryPage.modal.unsaved.title')}
+        message={editingProfile ? t('discoveryPage.modal.unsaved.message', { name: editingProfile.name }) : t('discoveryPage.modal.unsaved.messageNew')}
+        confirmLabel={t('discoveryPage.modal.unsaved.discard')}
+        cancelLabel={t('discoveryPage.modal.unsaved.keep')}
+        variant="warning"
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteProfile !== null}
+        onClose={() => { if (!deletingProfile) setPendingDeleteProfile(null); }}
+        onConfirm={() => void confirmDeleteProfile()}
+        title={t('discoveryProfileList.actions.deleteProfile')}
+        message={pendingDeleteProfile
+          ? t('discoveryPage.confirmDeleteProfile', { name: pendingDeleteProfile.name })
+          : ''}
+        confirmLabel={t('discoveryProfileList.actions.deleteProfile')}
+        variant="destructive"
+        isLoading={deletingProfile}
+        confirmTestId="discovery-profile-delete-confirm"
+      />
+    </div>
+  );
+}

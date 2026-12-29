@@ -1,0 +1,68 @@
+{
+  "spec": "5.2 never_accepted",
+  "why": "already disowned in an earlier request: a re-send for that request may still arrive",
+  "store": {
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "lineage": [
+      "c2a7e8d4-3b16-4f09-9a5d-6e4c1b8f7022"
+    ],
+    "degraded": false,
+    "disownFails": false,
+    "commands": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "state": "disowned",
+        "disownedFor": "1c2b3a49-5867-4f0e-9d1c-2b3a49586777"
+      }
+    ]
+  },
+  "request": {
+    "type": "reconcile_request",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "commands": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory"
+      }
+    ]
+  },
+  "answer": {
+    "type": "reconcile_answer",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "answers": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "state": "indeterminate"
+      }
+    ]
+  },
+  "replays": [],
+  "storeAfter": [
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+      "state": "disowned",
+      "disownedFor": "1c2b3a49-5867-4f0e-9d1c-2b3a49586777"
+    }
+  ],
+  "then": [
+    {
+      "command": {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory",
+        "redeliveryOf": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+      },
+      "runs": false,
+      "why": "5.2: the id is not disowned for this request"
+    },
+    {
+      "command": {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory",
+        "redeliveryOf": "1c2b3a49-5867-4f0e-9d1c-2b3a49586777"
+      },
+      "runs": true,
+      "why": "5.2: the re-send for the request it was disowned in"
+    }
+  ]
+}

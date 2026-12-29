@@ -1,0 +1,306 @@
+---
+title: TLS & Reverse Proxy
+description: Configure TLS and reverse proxying for Breeze RMM with Caddy or Nginx, including certificates, WebSocket proxying, and security headers.
+sidebar:
+  order: 3
+  label: "TLS & Reverse Proxy"
+---
+
+import { Tabs, TabItem, Aside, Steps } from '@astrojs/starlight/components';
+
+## Caddy (Default)
+
+Breeze ships with Caddy as the default reverse proxy. It automatically provisions TLS certificates from Let's Encrypt.
+
+### Production Caddyfile
+
+Caddy's configuration lives in one canonical file, `docker/Caddyfile.prod`, which every Breeze compose file mounts read-only into the container (`./docker/Caddyfile.prod:/etc/caddy/Caddyfile:ro`) — there is no separate config generated inline, and no other Caddyfile to keep in sync. Edit that file directly if you need to add a route.
+
+Routing is more than a two-way split between `web` and `api`. In match order, the file routes:
+
+| Path | Destination | Notes |
+|---|---|---|
+| `/api/v1/mcp/sse`, `/api/v1/helper/chat/sessions/*/messages`, `/api/v1/ai/sessions/*/stream` | `api:3001` | SSE/streaming — no compression, no buffering |
+| `/api/v1/auth/billing-init` | `billing:3002` | Billing auth init |
+| `/activate/complete`, `/activate/*` (with a `status` query) | `web:4321` | Account-activation pages |
+| `/oauth/consent`, `/oauth/consent/*` | `web:4321` | OAuth consent UI — matched before the API's `/oauth/*` block |
+| `/oauth/*`, the OAuth `.well-known` endpoints | `api:3001` | OAuth provider (authorize, token, registration, discovery) |
+| `/billing/invoices*`, `/billing/quotes*`, `/billing/autopay*` | `web:4321` | MSP invoicing, quotes and automatic-payment UI — matched before the billing sidecar |
+| `/billing`, `/billing/*` | `billing:3002` | Hosted billing UI sidecar |
+| `/portal`, `/portal/*` | `portal:4322` | Customer portal |
+| `/api/*`, `/s/*`, `/health*`, `/ready`, `/metrics/*`, `/i/*` | `api:3001` | General API traffic. Also normalizes the client-certificate assertion headers used by agent mTLS — see [Certificate Pinning & mTLS](/security/mtls/) |
+| everything else | `web:4321` | Dashboard (catch-all) |
+
+The same security headers shown below are set globally on every response.
+
+### How It Works
+
+1. Set `BREEZE_DOMAIN` and `ACME_EMAIL` in your `.env.prod`
+2. Ensure port 80 and 443 are open and DNS points to your server
+3. Caddy requests a certificate from Let's Encrypt on first start
+4. Certificates auto-renew 30 days before expiry
+
+### Internal CA for domains Let's Encrypt cannot reach
+
+If your Breeze domain is an internal name that only resolves on your LAN or VPN, or a host whose ports 80 and 443 are not open to the internet, Let's Encrypt cannot validate it. Left alone, the failed certificate order aborts the TLS handshake and the browser reports `ERR_SSL_PROTOCOL_ERROR` with nothing to click through — which reads like a broken deployment rather than a certificate problem.
+
+Set `CADDY_LOCAL_CERTS` to the literal value `local_certs` and Caddy issues from its own internal certificate authority instead of trying Let's Encrypt:
+
+```bash
+# .env.prod
+CADDY_LOCAL_CERTS=local_certs
+```
+
+Browsers will warn on the self-issued certificate until you trust the internal root on each client machine. Export it with:
+
+```bash
+docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt
+```
+
+Leave the variable empty for any internet-reachable deployment. You do not need it for `localhost` or a bare IP address, which Caddy already self-signs.
+
+### Trusting the internal CA on agents
+
+Browsers are not the only clients that must trust a self-issued certificate. The Breeze agent, the Windows install one-liner and the MSI all verify the server certificate against the operating system's trust store, exactly like a browser. Until the endpoint trusts your internal root, every install fails before the agent enrolls:
+
+| Install path | What you see |
+|---|---|
+| Windows MSI | *"There is a problem with this Windows Installer package. A program run as part of the setup did not finish as expected."* The agent's own message, which names the certificate problem, is in `C:\ProgramData\Breeze\logs\enroll-last-error.txt` and in the Windows Application event log (source `BreezeAgent`) |
+| Windows PowerShell one-liner | `Breeze: this machine rejected the TLS certificate of … (… UntrustedRoot)`. The text in parentheses is the reason Windows gave: `UntrustedRoot` means the CA is not trusted, while `RemoteCertificateNameMismatch` means the server URL does not match a name on the certificate. Older copies of the one-liner show `Could not establish trust relationship for the SSL/TLS secure channel` instead |
+| macOS / Linux one-liner | `curl: (60) SSL certificate problem: self-signed certificate` or `unable to get local issuer certificate` |
+| `breeze-agent enroll` | `Enrollment failed: the TLS certificate presented by … is not trusted by this machine` |
+
+The fix is to trust the CA on each endpoint, not to turn verification off. Breeze has no option to skip certificate verification, and none is planned. An agent that accepts any certificate would hand its enrollment secret and device token to anyone who can intercept the connection.
+
+<Steps>
+1. Export the root certificate from the server. Trust the root, not the site certificate: Caddy renews the site certificate and its intermediate often, but the root stays the same.
+
+   ```bash
+   docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt > breeze-root.crt
+   ```
+
+   The same file covers a bare IP address or `localhost`, which Caddy also signs from its internal CA. If you front Breeze with your own proxy and a certificate from your organization's CA, use that CA's root instead.
+
+2. Install it into the **machine** trust store on every endpoint, before you run the installer. The agent runs as `SYSTEM` or `root`, so a per-user store does not work.
+
+   <Tabs>
+     <TabItem label="Windows">
+       ```powershell
+       # Elevated PowerShell
+       Import-Certificate -FilePath .\breeze-root.crt -CertStoreLocation Cert:\LocalMachine\Root
+       ```
+       To reach a whole fleet, deploy the certificate with Group Policy (**Computer Configuration → Policies → Windows Settings → Security Settings → Public Key Policies → Trusted Root Certification Authorities**) or an Intune trusted-certificate profile.
+     </TabItem>
+     <TabItem label="macOS">
+       ```bash
+       sudo security add-trusted-cert -d -r trustRoot \
+         -k /Library/Keychains/System.keychain breeze-root.crt
+       ```
+       For managed Macs, push the certificate in an MDM configuration profile.
+     </TabItem>
+     <TabItem label="Linux">
+       ```bash
+       # Debian / Ubuntu
+       sudo cp breeze-root.crt /usr/local/share/ca-certificates/breeze-root.crt
+       sudo update-ca-certificates
+
+       # RHEL / Fedora / Rocky / Alma
+       sudo cp breeze-root.crt /etc/pki/ca-trust/source/anchors/breeze-root.crt
+       sudo update-ca-trust
+       ```
+     </TabItem>
+   </Tabs>
+
+3. Run the installer again.
+</Steps>
+
+<Aside type="caution" title="Keep the Caddy data volume">
+  Caddy generates its internal root once and stores it in its data volume. If that volume is deleted, Caddy creates a new root on the next start, and every enrolled agent loses its connection until you distribute the new root. Back up the volume with the rest of the deployment. A publicly trusted certificate (Let's Encrypt, or a commercial CA with a DNS challenge for internal names) avoids this step completely.
+</Aside>
+
+### WebSocket Proxying
+
+Caddy automatically handles WebSocket upgrade for:
+- Agent connections at `/api/v1/agent-ws/:id/ws`
+- Remote desktop / terminal sessions at `/api/v1/remote/sessions/:id/ws`, `/api/v1/desktop-ws/*`, and `/api/v1/tunnel-ws/*`
+- The one-time-ticket event stream at `/api/v1/events/ws`
+
+It also disables buffering (but does not upgrade the connection) for the SSE endpoints used by MCP and streaming AI chat: `/api/v1/mcp/sse`, `/api/v1/helper/chat/sessions/*/messages`, and `/api/v1/ai/sessions/*/stream`.
+
+No additional configuration needed.
+
+### Troubleshooting: remote tools time out / event socket returns 400 behind your own proxy
+
+With `FORCE_HTTPS=true`, a request that reaches the API looking like plain `http` with a `Host` other than the one in `PUBLIC_API_URL` is rejected with `400` and the body `{"error":"FORCE_HTTPS_NON_CANONICAL_HOST"}`. The API request log shows the same thing as `reason=force_https_non_canonical_host` on the `-->` line. Browsers hide the status and body of a failed WebSocket upgrade, so from the page it only reads as "failed to connect".
+
+Check that your proxy:
+
+- forwards `X-Forwarded-Proto: https` on WebSocket upgrade requests, not just plain requests;
+- preserves the original `Host` header on upgrades (nginx: `proxy_set_header Host $host;`);
+- has its IP in `TRUSTED_PROXY_CIDRS`, otherwise the API ignores the forwarded headers.
+
+The API also logs a rate-limited `[force-https]` warning on this path with the values it saw.
+
+### Troubleshooting: occasional 502 on saves behind your own proxy
+
+The API keeps an idle HTTP connection open for 130 seconds (v0.132.1; earlier versions closed it after 5 seconds). A proxy that keeps idle upstream connections longer than the API can send a request on a connection the API has just closed. A `POST` or other request with a body sent at that moment is answered `502`, because a proxy cannot replay a request body on a connection that closed under it.
+
+If you reuse upstream connections in your own proxy or load balancer, keep its idle upstream timeout below 130 seconds. The bundled Caddy keeps idle upstream connections for 2 minutes, which is within it.
+
+### Customer portal pages fail with `FORCE_HTTPS_NON_CANONICAL_HOST`
+
+The portal (and the web app) render pages on the server by calling the API over the private Docker network at `INTERNAL_API_URL` (`http://api:3001` by default). That hop is plain HTTP by design. The API lets it through `FORCE_HTTPS` only when all of these hold:
+
+- the connection's source address is inside `INTERNAL_SERVICE_CIDRS`. The bundled compose files set this to the Docker network (`BREEZE_DOCKER_SUBNET`). The API checks the socket address, not a header;
+- the source is not one of your `TRUSTED_PROXY_CIDRS`, so a request relayed through Caddy never qualifies;
+- the request carries no `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header. Proxies add these, so relayed traffic never qualifies even if `TRUSTED_PROXY_CIDRS` is stale;
+- the `Host` is listed in `INTERNAL_API_HOSTS` (default `api:3001`).
+
+If portal pages return this error, check that `INTERNAL_SERVICE_CIDRS` covers the network the portal runs on and that `INTERNAL_API_HOSTS` matches the host and port in `INTERNAL_API_URL`. Do not add the portal to `TRUSTED_PROXY_CIDRS` instead: a trusted proxy can set the client IP, scheme and host the API sees, and an application container must not have that power. `INTERNAL_SERVICE_CIDRS` takes only ranges that sit entirely inside a private network. Setting it to an empty value turns the exemption off.
+
+### Rate limits for customer portal pages
+
+The API's global rate limit charges each request to the client's address: the shared bucket allows 600 requests a minute per address, and some paths (sessions, public pages, webhooks) have their own buckets with other limits. The portal's server-side calls come from the portal container, so on that hop the API cannot see the browser's address by itself. On each server-side call the portal sends the address of the peer that connected to it and the `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP` values that request carried, renamed under `X-Breeze-Ssr-*` headers. The API uses them only when all of these hold:
+
+- the connection's source address is the portal's. `PORTAL_SSR_RELAY_HOSTS` names the portal: exact IP addresses, or host names that the API resolves to the portal container's current address. Ranges are ignored. An address a name resolves to counts only if it lies in the subnet of one of the API's own network interfaces. The bundled compose files set it to `portal`, the portal's service name, when it is unset in `.env`;
+- that source is not one of your `TRUSTED_PROXY_CIDRS`;
+- the request carries no `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header.
+
+For the forwarded values, the API also requires `TRUST_PROXY_HEADERS=true` and the peer that connected to the portal to be in `TRUSTED_PROXY_CIDRS`. Otherwise it charges the call to that peer's address. A call from any other source (another container, the Docker network gateway, your proxy) is charged as its own request, and its `X-Breeze-Ssr-*` headers are ignored. The relayed address is used for rate limiting only, not for audit logs or IP allowlists.
+
+The API looks a name up the first time the portal relays an address, and again after a minute. When a call comes from an address the last answer does not contain (for example, after the portal container is recreated), the API looks the name up again as soon as 10 seconds have passed since the previous lookup. A call waits at most one second for a lookup, and only while the API has no answer that matches it. When a lookup fails because no resolver answers, the API keeps using the last good answer for up to 5 minutes; when a lookup says the name no longer exists, the API stops accepting the old address at once. Requests that carry no `X-Breeze-Ssr-*` header never wait for a lookup.
+
+When the API has no `PORTAL_SSR_RELAY_HOSTS` value, or the value is empty, or its names do not resolve, the API accepts no relayed address, and every server-side portal call on the stack shares one rate-limit bucket. With the bundled compose files, leaving the variable unset in `.env` gives `portal`; to turn the relay off, set `PORTAL_SSR_RELAY_HOSTS=` (an empty value) in `.env`.
+
+If you run your own compose file, set `PORTAL_SSR_RELAY_HOSTS` on the API to the portal's service name. In Kubernetes, use a name that resolves to the portal pods' own addresses (a headless service), not a cluster IP. If the portal is reached through a proxy other than the one in `TRUSTED_PROXY_CIDRS`, calls are charged to that proxy's address. The bundled `Caddyfile.prod` strips any client-supplied `X-Breeze-Ssr-*` header at the edge; add the same `request_header -X-Breeze-Ssr-...` lines if you run your own proxy in front of the portal.
+
+## Nginx (Alternative)
+
+If you prefer nginx, here's an equivalent configuration.
+
+`X-Forwarded-For` is set to `$remote_addr`, so nginx replaces whatever the client sent. Do not use `$proxy_add_x_forwarded_for` here: it appends to the client's value, and the API reads the first address in the list. If another proxy or CDN sits in front of nginx, use `set_real_ip_from` and `real_ip_header` so that `$remote_addr` is the real client.
+
+<Aside type="caution" title="The upstream ports below are not published by default">
+  The shipped `docker-compose.yml` publishes host ports for **Caddy only** (`80` and `443`). The `api` (3001), `web` (4321) and `portal` (4322) containers are reachable on the compose network but not from the host, so an nginx (or Nginx Proxy Manager) upstream of `127.0.0.1:4322` returns **502** until you either:
+
+  - **Front Caddy instead** (recommended) — point nginx at `http://127.0.0.1:80` as a single upstream with WebSocket support, and set `CADDY_SITE_ADDRESS=:80` in `.env` so Caddy stays in plain-HTTP mode behind your TLS terminator. Caddy already routes `/api/*`, `/portal/*` and the dashboard, and it is the configuration tested every release. This is the same arrangement as [Cloudflare Tunnel, Option A](/deploy/cloudflare-tunnel/).
+  - **Publish the ports** — add a `docker-compose.override.yml` with `ports:` entries for `api` (`3001:3001`), `web` (`4321:4321`) **and** `portal` (`4322:4322`), then use the per-path config below. If you publish only api and web, everything works except `/portal`, which 502s.
+</Aside>
+
+<Tabs>
+  <TabItem label="nginx + certbot">
+    ```nginx
+    server {
+        listen 80;
+        server_name breeze.yourdomain.com;
+        return 301 https://$host$request_uri;
+    }
+
+    server {
+        listen 443 ssl http2;
+        server_name breeze.yourdomain.com;
+
+        ssl_certificate /etc/letsencrypt/live/breeze.yourdomain.com/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/breeze.yourdomain.com/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        # Security headers
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+        # API routes
+        location /api/ {
+            proxy_pass http://127.0.0.1:3001;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+
+            # WebSocket support
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_read_timeout 86400s;
+        }
+
+        location /health {
+            proxy_pass http://127.0.0.1:3001;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Customer portal (Astro SSR on :4322 under the /portal base path). This
+        # mirrors Caddy's `path /portal /portal/*`: an exact match for /portal
+        # plus a prefix match for everything under it (so it can't also grab an
+        # unrelated path like /portalX). The portal emits /portal-prefixed URLs,
+        # so keep the prefix — no trailing slash on proxy_pass. Its API calls
+        # stay on the /api/ block above.
+        location = /portal {
+            proxy_pass http://127.0.0.1:4322;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /portal/ {
+            proxy_pass http://127.0.0.1:4322;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Web dashboard
+        location / {
+            proxy_pass http://127.0.0.1:4321;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  When using nginx instead of Caddy, remove the `caddy` service from `docker-compose.yml` and set `TRUST_PROXY_HEADERS=true` in your `.env`.
+</Aside>
+
+<Aside type="caution" title="Trust Center embeds and proxy-added framing headers">
+  The server-level `add_header X-Frame-Options "DENY" always;` above also lands on `/portal/trust/embed/` responses, the one portal path that may be framed by the websites a [Trust Center embed](/security/trust-center-embed/) allows. A proxy that adds its own `Content-Security-Policy` to those responses always breaks embedding, because a second, restrictive CSP is enforced alongside the portal's. A proxy-added `X-Frame-Options` is ignored by modern browsers when the portal's `frame-ancestors` is present, but it still blocks the embed in older browsers. Exclude `location /portal/trust/embed/` from both, for example with its own `location` block that sets only the headers you need (nginx does not inherit server-level `add_header` into a block that declares its own).
+</Aside>
+
+### Software package uploads behind your own proxy
+
+Uploading a file to the software catalog is sent in pieces. The dashboard opens an upload session, sends the file as a series of `PUT` requests of up to 8 MB each (`/api/v1/software/catalog/<id>/versions/uploads/<upload>/chunks`), then makes one final `POST` to `…/complete`. The browser waits up to 5 minutes for each chunk and up to 10 minutes for the final request.
+
+The final request does the server-side work (assembling and hashing the file and storing it), so on a large package it can run for minutes with no bytes moving. Your proxy must allow both:
+
+- a request body limit of at least 8 MB on the upload routes, and
+- a response timeout on the `…/complete` route that is longer than the time the largest package takes to finish, ideally at least the browser's 10 minutes.
+
+If a limit is hit, the proxy answers with its own error page (typically `413`, `502`, `504` or a proxy-specific timeout status) rather than a Breeze error. The dashboard reports the failing step and the HTTP status, for example "Uploading the file failed (HTTP 413)", which points at the proxy rather than at Breeze. Check your proxy's body-size and timeout settings for those routes first.
+
+With one `api` container, which is the default, nothing more is needed. If you run [several API containers](/deploy/scaling/#several-api-containers), your proxy must send everything to the bundled Caddy and not to the API containers themselves. The shipped files give the API containers a shared folder for uploads. Without it, an upload that is spread over several API containers fails with the `upload_instance_mismatch` message in the dashboard.
+
+## Security Headers
+
+Both configurations include these security headers:
+
+| Header | Value | Purpose |
+|---|---|---|
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains; preload` | Force HTTPS for 1 year |
+| `X-Content-Type-Options` | `nosniff` | Prevent MIME sniffing |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Control referrer information. From v0.124.0 the bundled `Caddyfile.prod` sets it as a default only (`?Referrer-Policy`), so the stricter `no-referrer` the application sends on capability URLs (verification pages, public invoices, unsubscribe links) is kept rather than overwritten. If you front Breeze with your own proxy, do not add a `Referrer-Policy` header on those paths. |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` | Turn off browser features Breeze never uses. Since v0.125.0 the bundled `Caddyfile.prod` sets it as a default (`?Permissions-Policy`), so static assets that the web application does not handle get it too. |
+| `Cross-Origin-Resource-Policy` | `same-site` | Stop other sites from loading Breeze pages and assets (v0.125.0+, Caddy only). Set as a default on every path **except** `/api/*`, `/s/*`, `/i/*`, `/activate/*`, `/health*`, `/ready`, `/metrics/*`, `/oauth/*` and `/.well-known/*`, so the public Trust Center badge and branding images stay embeddable on customers' own sites. |
+
+Since v0.125.0 the bundled `Caddyfile.prod` sets `Strict-Transport-Security` and `X-Content-Type-Options` with Caddy's `>` (replace) form, so a response that already carries one from the application is not sent with the header twice. If you maintain your own copy of `Caddyfile.prod`, carry over the `>` form, the `?Permissions-Policy` default and the `Cross-Origin-Resource-Policy` block with its path exclusions.
+
+The web application adds its own headers on top of the proxy's. From v0.125.0 HTML pages are sent with `Cache-Control: no-store`, and the `Content-Security-Policy` `connect-src` list is built per request from your configured API and WebSocket hosts, with no plaintext `ws:` in production. If a page needs to reach another origin, add it with `CSP_CONNECT_HOSTS` on the `web` service. See [HTTP Security Headers](/security/overview/#http-security-headers).
