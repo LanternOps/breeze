@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryJobList from './DiscoveryJobList';
 import { fetchWithAuth } from '../../stores/auth';
+import { DISCOVERY_LEGACY_KEYS } from '../networkAssets/legacyAssetKeys';
+import { networkAssetSupports } from '../networkAssets/networkAssetSource';
+import { translateLegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
+import { parseListHash } from '../shared/list/useListHashState';
 import { showToast } from '../shared/Toast';
+import { parseDiscoveryHash } from './discoveryHash';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -75,7 +80,15 @@ describe('DiscoveryJobList: how far a scan came', () => {
 describe('DiscoveryJobList: where a job leads', () => {
   it('the assets and the profile name are links to that profile', async () => {
     await show();
-    expect(table().getByRole('link', { name: 'Assets' })).toHaveAttribute('href', '#assets&assets.profile=p-1');
+    const href = table().getByRole('link', { name: 'Assets' }).getAttribute('href') ?? '';
+    // Read with the readers of the page the link opens: its tab, and the filter of its list.
+    expect(parseDiscoveryHash(href)).toEqual({ tab: 'assets', siteId: null });
+    const { filter, unreadableFilter } = parseListHash(href, { hashPrefix: 'assets' });
+    expect(unreadableFilter).toBeUndefined();
+    expect(filter).toEqual({ operator: 'AND', conditions: [{ field: 'profile', operator: 'equals', value: 'p-1' }] });
+    expect(networkAssetSupports(filter!)).toEqual({ ok: true });
+    // Today's form: the page has nothing to rewrite.
+    expect(translateLegacyFilterKeys(href, { hashPrefix: 'assets', legacyKeys: DISCOVERY_LEGACY_KEYS })).toBe(href);
     expect(table().getByRole('link', { name: 'HQ sweep' })).toHaveAttribute('href', '#profiles&profiles.profile=p-1');
   });
 

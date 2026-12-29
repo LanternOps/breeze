@@ -14,10 +14,18 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import HashLink from '../shared/HashLink';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { MissingValue } from '../shared/states';
 import { formatDiscoveryHash } from './discoveryHash';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
+
+/** The Assets tab on what one profile found, as a filter of its list. */
+const assetsOfProfileHash = (profileId: string): string =>
+  formatDiscoveryHash({
+    tab: 'assets',
+    filters: { filters: encodeListFilter({ operator: 'AND', conditions: [{ field: 'profile', operator: 'equals', value: profileId }] }) },
+  });
 
 export type DiscoveryJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'pending';
 
@@ -397,7 +405,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
       )}
       {job.status === 'completed' && (job.hostsDiscovered ?? 0) > 0 && job.profileId && (
         <HashLink
-          hash={formatDiscoveryHash({ tab: 'assets', filters: { profile: job.profileId } })}
+          hash={assetsOfProfileHash(job.profileId)}
           title={t('discoveryJobList.actions.viewDiscoveredAssets')}
           className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10"
         >
