@@ -52,6 +52,7 @@ import {
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
 import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
 import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
 import {
@@ -644,6 +645,7 @@ updateRingRoutes.patch(
     const cancelled = data.enabled === false
       ? await cancelQueuedRingPatchWork(id, 'ring_disabled')
       : null;
+    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,
@@ -702,6 +704,7 @@ updateRingRoutes.delete(
     // Cancel the ring's not-yet-dispatched patch work (#8909) — after the
     // write, in this same transaction (see updateRingQueuedWork.ts).
     const cancelled = await cancelQueuedRingPatchWork(id, 'ring_deleted');
+    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,

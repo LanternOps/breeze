@@ -53,6 +53,7 @@ import {
 } from '../db/schema';
 import { and, eq, desc, or, isNull, isNotNull, sql, inArray, notInArray, asc, getTableColumns, SQL } from 'drizzle-orm';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from './partnerWideAccess';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 import { policyAccessCondition, policyReadCondition } from './configPolicyReadScope';
 import { appliesToOrgCondition, notAppliedCondition } from './configPolicyListFilters';
 import { buildRoleOsFilterConditions } from './featureConfigResolver';
@@ -1294,6 +1295,7 @@ export async function updateConfigPolicy(
     scheduleComplianceAlertReconcile({ configPolicyId: id }, 'policy-status');
     // A switched-on/off policy carrying vendor updates changes its devices' winning link (#11242).
     scheduleOemPolicySideRefresh({ configPolicyId: id, onlyIfOemLinked: true }, 'policy-status');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: id, onlyIfPatchLinked: true });
     // Only an active config policy's Peripheral Control link governs devices
     // (#9619); a no-op when the policy carries no peripheral link.
     schedulePeripheralLinkReconcile({ configPolicyId: id, standalone: true }, 'policy-status');
@@ -1352,6 +1354,7 @@ export async function deleteConfigPolicy(id: string, auth: AuthContext, options:
       : existing.partnerId ? { partnerId: existing.partnerId } : null;
     if (deleted && owner) scheduleComplianceAlertReconcile(owner, 'policy-delete');
     if (deleted && owner) scheduleOemPolicySideRefresh(owner, 'policy-delete');
+    if (deleted && owner) schedulePatchComplianceMarks({ kind: 'policy-owner', owner });
     if (deleted && peripheralScope) {
       schedulePeripheralLinkReconcile({ ...peripheralScope, standalone: true }, 'policy-delete');
     }
@@ -3083,6 +3086,9 @@ export async function addFeatureLink(
   if (added && featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-add');
   }
+  if (added && featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
+  }
   // #9619: a Peripheral Control link is authoritative for which devices get the
   // linked peripheral policy; linking moves devices in/out of it.
   if (added && featureType === 'peripheral_control' && added.featurePolicyId) {
@@ -3442,6 +3448,7 @@ export async function updateFeatureLink(
     }
     if (existing.featureType === 'compliance') updatedComplianceOf = existing.configPolicyId;
     if (existing.featureType === 'oem_updates') updatedOemUpdatesOf = existing.configPolicyId;
+    if (existing.featureType === 'patch') schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: existing.configPolicyId });
     if (existing.featureType === 'peripheral_control' && updates.featurePolicyId !== undefined) {
       // Re-pointing the link moves devices out of the old policy and into the new one.
       peripheralLinkChange = {
@@ -3504,6 +3511,9 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string, 
   // The policy no longer carries the link, but its devices still need recomputing (#11242).
   if (removed?.featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-remove');
+  }
+  if (removed?.featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
   }
   // Unlinking returns the peripheral policy to its own targeting (#9619). A
   // `kept` row stayed live, so nothing changed for it.
@@ -3708,6 +3718,7 @@ export async function assignPolicy(
   if (assignment) {
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-add');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-add');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     // A new assignment brings a linked peripheral policy to the target's devices (#9619).
     schedulePeripheralLinkReconcile({ configPolicyId, assignments: [{ level, targetId }] }, 'assignment-add');
   }
@@ -3814,6 +3825,7 @@ export async function updateAssignment(
   await noteConfigPolicyChanged(executor, [configPolicyId]);
   scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-update');
   scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-update');
+  schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
   schedulePeripheralLinkReconcile(
     { configPolicyId, assignments: [{ level: updated.level, targetId: updated.targetId }] },
     'assignment-update',
@@ -4244,6 +4256,7 @@ export async function unassignPolicy(assignmentId: string, configPolicyId: strin
     await noteConfigPolicyChanged(db, [configPolicyId]);
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-remove');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-remove');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     schedulePeripheralLinkReconcile(
       { configPolicyId, assignments: [{ level: deleted.level, targetId: deleted.targetId }] },
       'assignment-remove',

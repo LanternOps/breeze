@@ -5,6 +5,7 @@ import { organizations, patchApprovals, patchPolicies } from '../../db/schema';
 import { writeRouteAudit, type AuthContext } from '../../services/auditEvents';
 import type { AuthContext as MiddlewareAuthContext } from '../../middleware/auth';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from '../../services/partnerWideAccess';
+import { schedulePatchComplianceMarks } from '../../services/patchCompliance/marks';
 
 // Max rows a patches list endpoint will return in a single page. Raised from
 // 100 to 200 so the web patches table's "200" page-size option is actually
@@ -121,6 +122,7 @@ export async function upsertPatchApproval(values: {
       END,
       notes = EXCLUDED.notes, updated_at = NOW()
   `);
+  schedulePatchComplianceMarks({ kind: 'decision', partnerId: values.partnerId, patchId: values.patchId });
 }
 
 // Declines a patch across EVERY ring approval row for the partner, not just
