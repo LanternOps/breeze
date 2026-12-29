@@ -1575,9 +1575,6 @@ importers:
 
   packages/shared:
     dependencies:
-      disposable-email-domains:
-        specifier: ^1.0.62
-        version: 1.0.62
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -7970,9 +7967,6 @@ packages:
   direction@2.0.1:
     resolution: {integrity: sha512-9S6m9Sukh1cZNknO1CWAr2QAWsbKLafQiyM5gZ7VgXHeuaoUwffKN4q6NC4A/Mf9iiPlOXQEKW/Mv/mh9/3YFA==}
     hasBin: true
-
-  disposable-email-domains@1.0.62:
-    resolution: {integrity: sha512-LBQvhRw7mznQTPoyZbsmYeNOZt1pN5aCsx4BAU/3siVFuiM9f2oyKzUaB8v1jbxFjE3aYqYiMo63kAL4pHgfWQ==}
 
   dnssd-advertise@1.1.6:
     resolution: {integrity: sha512-Ndrrf6BMPalkQPd/zubL+4YghH2J9NspapQ09uDXwYbvOPkP0oaqf5CkcwJ0b50kS2O3ul6yVu+jz+RY62Cejg==}
@@ -20088,8 +20082,6 @@ snapshots:
   dijkstrajs@1.0.3: {}
 
   direction@2.0.1: {}
-
-  disposable-email-domains@1.0.62: {}
 
   dnssd-advertise@1.1.6: {}
 
