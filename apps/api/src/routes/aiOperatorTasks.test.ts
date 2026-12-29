@@ -297,6 +297,64 @@ describe('GET /ai/operator/tasks (org-wide keyset list)', () => {
     });
   });
 
+  describe('wait reason and search', () => {
+    /** The predicate the list was read with, as SQL and params. */
+    const predicateOf = async (query: string, auth: Record<string, unknown> = {}) => {
+      let captured: unknown;
+      selectMock.mockReturnValueOnce(selectChain([taskRow()], (p) => { captured = p; }));
+      const res = await buildApp(auth).request(`/ai/operator/tasks${query}`);
+      expect(res.status).toBe(200);
+      return dialect.sqlToQuery(captured as SQL);
+    };
+    const FINISHED = ['completed', 'partial', 'handed_off', 'cancelled', 'failed', 'expired'];
+
+    it('finds the unfinished tasks that wait for one of the named reasons', async () => {
+      const q = await predicateOf('?waitReason=approval,information');
+      expect(q.sql).toMatch(/"ai_operator_tasks"\."wait_reason" in \(\$\d+, \$\d+\)/);
+      expect(q.sql).toMatch(/"ai_operator_tasks"\."state" not in \(/);
+      expect(q.params).toEqual(['approval', 'information', ...FINISHED]);
+    });
+
+    it('finds the unfinished tasks a person must act on: an approval, or information that no run of the task owes', async () => {
+      const q = await predicateOf('?needsPerson=true');
+      expect(q.sql).toMatch(/"wait_reason" = \$1 or \("ai_operator_tasks"\."wait_reason" = \$2 and \("ai_operator_tasks"\."wait_dependency_kind" is null or "ai_operator_tasks"\."wait_dependency_kind" <> \$3\)\)/);
+      expect(q.params).toEqual(['approval', 'information', 'run', ...FINISHED]);
+    });
+
+    it('searches the objective and the name of the target, with the wildcards of the text escaped', async () => {
+      const q = await predicateOf(`?search=${encodeURIComponent(' 50%_a\\b ')}`);
+      expect(q.sql).toMatch(/\("ai_operator_tasks"\."objective" ilike \$1 or "ai_operator_tasks"\."target_label" ilike \$2\)/);
+      expect(q.params).toEqual(['%50\\%\\_a\\\\b%', '%50\\%\\_a\\\\b%']);
+    });
+
+    it('stands beside every other condition of the read, the site limit and the cursor included', async () => {
+      const siteId = '99999999-9999-4999-8999-999999999999';
+      const scopeMarker = '77777777-7777-4777-8777-777777777777';
+      const cursor = Buffer.from(JSON.stringify({ v: 1, c: '2026-09-01T00:00:00.000000Z', id: TASK_ID })).toString('base64url');
+      const q = await predicateOf(
+        `?waitReason=approval&search=spooler&orgId=${ORG_ID}&deviceId=${DEVICE_ID}&state=waiting&cursor=${cursor}`,
+        { allowedSiteIds: [siteId], orgCondition: (col: never) => sqlEq(col, scopeMarker) },
+      );
+      expect(q.params).toEqual(expect.arrayContaining([scopeMarker, siteId, ORG_ID, DEVICE_ID, 'waiting', 'approval', '%spooler%', TASK_ID]));
+      // One AND of all of them: the only ORs are the site rule and the two searched columns, each in its own brackets.
+      expect(q.sql.match(/ or /g)).toHaveLength(2);
+    });
+
+    it.each(['needsPerson=false', 'needsPerson=', 'waitReason=bogus', 'waitReason=approval,bogus', 'waitReason=', `search=${'x'.repeat(201)}`, 'search=a%00b'])(
+      'refuses ?%s with 400 before any query', async (query) => {
+        const res = await buildApp().request(`/ai/operator/tasks?${query}`);
+        expect(res.status).toBe(400);
+        expect(selectMock).not.toHaveBeenCalled();
+      });
+
+    it('a blank search asks for nothing', async () => {
+      let captured: unknown = 'untouched';
+      selectMock.mockReturnValueOnce(selectChain([taskRow()], (p) => { captured = p; }));
+      expect((await buildApp().request('/ai/operator/tasks?search=%20')).status).toBe(200);
+      expect(captured).toBeUndefined();
+    });
+  });
+
   it('never leaks a tripwire key on any list-item DTO', async () => {
     selectMock.mockReturnValueOnce(selectChain([taskRow()]));
     const res = await buildApp().request('/ai/operator/tasks');
