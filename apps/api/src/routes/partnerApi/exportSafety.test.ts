@@ -588,7 +588,30 @@ describe('masked export (#15102)', () => {
     expect(maskSecretLikeText(`a!b$${SECRET}#tail9 end`)).toBe(`${PARTNER_EXPORT_MASK} end`);
     expect(maskSecretLikeText(`https://bob:pw9@example.com/${SECRET}`)).toBe(PARTNER_EXPORT_MASK);
     expect(maskSecretLikeText(`https://${'Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5'}.example.com/x`)).toBe(PARTNER_EXPORT_MASK);
-    expect(maskSecretLikeText(`${SECRET}\n${SECRET}\nq9Zk==\nRegards`)).toBe(`${PARTNER_EXPORT_MASK}\n${PARTNER_EXPORT_MASK}\nRegards`);
+    expect(maskSecretLikeText(`${SECRET}\n${SECRET}\nq9Zk==\nRegards`)).toBe(`${PARTNER_EXPORT_MASK}\nRegards`);
+  });
+
+  it.each([
+    ['plain', (lines: string[]) => lines.join('\n')],
+    ['Windows line breaks', (lines: string[]) => lines.join('\r\n')],
+    ['indented', (lines: string[]) => lines.join('\n    ')],
+    ['quoted in a reply', (lines: string[]) => lines.join('\n> ')],
+    ['spaces at the line ends', (lines: string[]) => lines.join('  \n')],
+    ['line breaks turned into spaces', (lines: string[]) => lines.join(' ')],
+  ])('masks every line of a wrapped key: %s', (_name, wrap) => {
+    // The first line has too many delimiters to be flagged by itself; the last is short and has letters only.
+    const lines = [
+      'PlfezUB+oPWpCf3ViZ/bOjz8aJFBdf/ZIyvfAA+VgHRjhHbO/27IQOAGpT14Ixi2',
+      'Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5tRk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE',
+      'vDyZmEiVRVhoAeFw',
+    ];
+    expect(maskSecretLikeText(`Key: ${wrap(lines)}.\nServer01 is down`)).toBe(`Key: ${PARTNER_EXPORT_MASK}\nServer01 is down`);
+    expect(maskSecretLikeText(`${wrap(lines)}\n\nThanks, Jane`)).toBe(`${PARTNER_EXPORT_MASK}\n\nThanks, Jane`);
+  });
+
+  it('keeps what stands next to a secret but is not a line of it', () => {
+    expect(maskSecretLikeText(`Ticket-12345\n${SECRET}\nServer01 is down`)).toBe(`Ticket-12345\n${PARTNER_EXPORT_MASK}\nServer01 is down`);
+    expect(maskSecretLikeText(`${REWRITTEN}\nPC-0042`)).toBe(`https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}\nPC-0042`);
   });
 
   it('keeps the text around a link in HTML', () => {
@@ -604,7 +627,7 @@ describe('masked export (#15102)', () => {
 
   it('stays linear at the maximum size', () => {
     const started = performance.now();
-    for (const text of ['a'.repeat(12_288), `${'x\n'.repeat(6_000)}`, `${SECRET}\n1`.repeat(280), 'http://a'.repeat(1_500)]) maskSecretLikeText(text);
+    for (const text of ['a'.repeat(12_288), `${'x\n'.repeat(6_000)}`, `${SECRET}\n1`.repeat(280), 'http://a'.repeat(1_500), `${SECRET}${'a'.repeat(12_000)}! x`, `${SECRET} ${'a'.repeat(12_000)}! ${SECRET}`]) maskSecretLikeText(text);
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

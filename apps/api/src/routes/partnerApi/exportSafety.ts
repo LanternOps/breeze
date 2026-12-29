@@ -435,8 +435,42 @@ export function safelyExportDefinition<T>(
 export const PARTNER_EXPORT_MASK = '[masked by Breeze]';
 
 const LINK_ORIGIN_PATTERN = /https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?=[/?#])/iu;
-// The short last line of a wrapped base64 block: alone on its line, and not a plain word.
-const MASKED_BLOCK_TAIL_PATTERN = /(?<!\/)(\[masked by Breeze\])(?:\r?\n(?=[^\r\n]*[0-9+/=])[A-Za-z0-9+/_=-]+(?=\r?\n|$))+/gu;
+// A key that ends in base64 text, and a piece of such text with the punctuation after it.
+const BASE64_END_PATTERN = /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_=-]{32,}$/u;
+const BASE64_PIECE_PATTERN = /^([A-Za-z0-9+/_=-]+)[.,;:!?)\]}']*$/u;
+const PLAIN_WORD_PATTERN = /^(?:[A-Z]?[a-z]+|[A-Z]+)$/u;
+/** The line lengths of PEM and MIME, which also give a block away whose line breaks became spaces. */
+const BASE64_LINE_LENGTHS = new Set([64, 76]);
+
+interface TextRun { text: string; start: number; end: number; masked: boolean }
+
+/**
+ * Masks the other lines of a wrapped base64 block of which one line was
+ * flagged: a line can be too short, or hold too many delimiters, to be flagged
+ * by itself. Lines may be indented, quoted with `>` or end in spaces.
+ */
+function maskWrappedBlocks(value: string, runs: TextRun[]): void {
+  const gap = (index: number) => value.slice(runs[index]!.end, runs[index + 1]?.start ?? value.length);
+  const endsLine = (index: number) => index === runs.length - 1 || /[\r\n]/u.test(gap(index));
+  const joined = (index: number, lineLength: number) => /^[\s>]*$/u.test(gap(index))
+    && (/[\r\n]/u.test(gap(index)) || BASE64_LINE_LENGTHS.has(lineLength));
+
+  // Down: full lines, then one shorter line, which ends the block.
+  for (let index = 0; index + 1 < runs.length; index += 1) {
+    if (!runs[index]!.masked || LINK_ORIGIN_PATTERN.test(runs[index]!.text)) continue;
+    const lineLength = BASE64_END_PATTERN.exec(runs[index]!.text)?.[0].length ?? 0;
+    const next = runs[index + 1]!;
+    const piece = BASE64_PIECE_PATTERN.exec(next.text)?.[1];
+    if (lineLength === 0 || next.masked || !piece || piece.length > lineLength || PLAIN_WORD_PATTERN.test(piece)) continue;
+    if (joined(index, lineLength) && (endsLine(index + 1) || BASE64_LINE_LENGTHS.has(lineLength))) next.masked = true;
+  }
+  // Up: only full lines, as long as the one below or longer.
+  for (let index = runs.length - 2; index >= 0; index -= 1) {
+    const lineLength = BASE64_END_PATTERN.exec(runs[index]!.text)?.[0].length ?? 0;
+    const below = BASE64_PIECE_PATTERN.exec(runs[index + 1]!.text)?.[1];
+    if (runs[index + 1]!.masked && below && lineLength >= below.length && joined(index, lineLength)) runs[index]!.masked = true;
+  }
+}
 
 /**
  * Replace every run of text that the structural check flags (#15102). The
@@ -446,13 +480,34 @@ const MASKED_BLOCK_TAIL_PATTERN = /(?<!\/)(\[masked by Breeze\])(?:\r?\n(?=[^\r\
  */
 export function maskSecretLikeText(value: string): string {
   if (value.length > PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH) return value;
-  return value
-    .replace(/[^\s<>"`]+/gu, (run) => {
-      if (!windowContainsHighEntropyToken(run)) return run;
-      const origin = LINK_ORIGIN_PATTERN.exec(run)?.[0];
-      return origin && !windowContainsHighEntropyToken(origin) ? `${origin}/${PARTNER_EXPORT_MASK}` : PARTNER_EXPORT_MASK;
-    })
-    .replace(MASKED_BLOCK_TAIL_PATTERN, '$1');
+  const runs: TextRun[] = [...value.matchAll(/[^\s<>"`]+/gu)].map((match) => ({
+    text: match[0], start: match.index, end: match.index + match[0].length, masked: windowContainsHighEntropyToken(match[0]),
+  }));
+  if (!runs.some((run) => run.masked)) return value;
+  maskWrappedBlocks(value, runs);
+
+  let result = '';
+  let position = 0;
+  let previousWasBlock = false;
+  for (const run of runs) {
+    const between = value.slice(position, run.start);
+    position = run.end;
+    if (!run.masked) {
+      result += between + run.text;
+      previousWasBlock = false;
+      continue;
+    }
+    const origin = LINK_ORIGIN_PATTERN.exec(run.text)?.[0];
+    if (origin && !windowContainsHighEntropyToken(origin)) {
+      result += `${between}${origin}/${PARTNER_EXPORT_MASK}`;
+      previousWasBlock = false;
+    } else {
+      // One mask for the lines of one block.
+      if (!(previousWasBlock && /^[\s>]*$/u.test(between))) result += between + PARTNER_EXPORT_MASK;
+      previousWasBlock = true;
+    }
+  }
+  return result + value.slice(position);
 }
 
 /**
