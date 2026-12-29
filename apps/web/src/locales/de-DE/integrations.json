@@ -559,7 +559,8 @@
     "viewNameDocumentation": "{{name}} Dokumentation ansehen",
     "tdSYNNEXPriceFile": "TD SYNNEX SFTP",
     "backup": "Backup",
-    "edrProviders": "EDR-Anbieter"
+    "edrProviders": "EDR-Anbieter",
+    "documentation": "Documentation"
   },
   "backupProviders": {
     "title": "Backup-Anbieter",
@@ -1642,5 +1643,46 @@
     "newSinceSync_other": "{{count}} neu seit der letzten Synchronisierung",
     "bulkMapped_one": "{{count}} Unternehmen kartiert",
     "bulkMapped_other": "{{count}} Unternehmen kartiert"
+  },
+  "documentation": {
+    "connection": {
+      "title": "Weavestream documentation connection",
+      "description": "Connect Breeze to Weavestream for client documentation, passwords, and knowledge bases. The API key is encrypted at rest.",
+      "baseUrl": "Weavestream base URL",
+      "apiKey": "Weavestream API key",
+      "apiKeySaved": "Saved (leave blank to keep)",
+      "active": "Enable documentation integration",
+      "save": "Save connection",
+      "test": "Test connection",
+      "testOk": "Connected. Found {{count}} companies.",
+      "testFailed": "Connection test failed."
+    },
+    "sync": {
+      "syncNow": "Sync companies",
+      "synced": "Synced {{count}} companies.",
+      "lastSync": "Last sync: {{at}}"
+    },
+    "mapper": {
+      "title": "Client mapper",
+      "description": "Map Breeze organizations to Weavestream companies. If a client is not in Weavestream yet, create it here and Breeze will map it automatically.",
+      "createName": "New client name",
+      "createPlaceholder": "e.g. Acme Manufacturing",
+      "createOrg": "Breeze organization ID (optional)",
+      "createOrgPlaceholder": "Leave blank to create without an org mapping",
+      "create": "Create client in Weavestream",
+      "unmapped": "Unmapped companies",
+      "mapped": "Mapped companies",
+      "mapToPartner": "Map to partner",
+      "org": "Mapped to an organization",
+      "unassigned": "No organization assigned"
+    },
+    "sections": {
+      "title": "Documentation sections",
+      "articles": "Articles",
+      "passwords": "Passwords",
+      "security": "Security",
+      "backup": "Backup",
+      "kbs": "Knowledge bases"
+    }
   }
 }

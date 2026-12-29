@@ -7,6 +7,7 @@ import WebhooksPage from "../webhooks/WebhooksPage";
 import PsaConnectionsPage from "../psa/PsaConnectionsPage";
 import SecurityIntegration from "./SecurityIntegration";
 import { CippIntegration } from "./CippIntegration";
+import { DocumentationIntegration } from "./DocumentationIntegration";
 import HuntressIntegration from "./HuntressIntegration";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import M365TenantSection from "./M365TenantSection";
@@ -59,7 +60,8 @@ type TabId =
   | "distributors"
   | "accounting"
   | "unifi"
-  | "backup";
+  | "backup"
+  | "documentation";
 type SecuritySubTab = "sentinelone" | "huntress" | "edr" | "cipp";
 type CloudTenantsSubTab = "google" | "m365";
 type DistributorSubTab = "pax8" | "tdsynnex" | "tdsynnex-ec" | "tdsynnex-sftp";
@@ -74,6 +76,7 @@ const tabs: { id: TabId; labelKey: string }[] = [
   { id: "cloud-tenants", labelKey: "integrationsPage.cloudTenants" },
   { id: "backup", labelKey: "integrationsPage.backup" },
   { id: "unifi", labelKey: "integrationsPage.unifi" },
+  { id: "documentation", labelKey: "integrationsPage.documentation" },
   { id: "distributors", labelKey: "integrationsPage.distributors" },
   { id: "accounting", labelKey: "integrationsPage.accounting" },
   { id: "webhooks", labelKey: "integrationsPage.webhooks" },
@@ -91,6 +94,7 @@ const tabScope: Record<TabId, "org" | "partner" | null> = {
   accounting: "partner",
   unifi: "partner",
   backup: "partner",
+  documentation: "partner",
 };
 
 const securitySubTabs: { id: SecuritySubTab; labelKey: string }[] = [
@@ -138,6 +142,7 @@ const tabDocsPaths: Record<TabId, string> = {
   accounting: "/features/accounting-integrations/",
   unifi: "/features/unifi-integration/",
   backup: "/features/backup-provider-integrations/",
+  documentation: "/features/integrations/",
 };
 
 // Parse the URL hash into the tab — and, for a sub-tab hash like #huntress, its
@@ -943,6 +948,7 @@ export default function IntegrationsPage({
           {/* The panel owns its own partner-scope gate, so no isOrgScoped branch is
               needed here — see BackupProvidersIntegration. */}
           {activeTab === "backup" && <BackupProvidersIntegration />}
+          {activeTab === "documentation" && <DocumentationIntegration />}
         </div>
       </div>
     </div>

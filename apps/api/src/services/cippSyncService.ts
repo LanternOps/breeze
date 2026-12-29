@@ -1,8 +1,9 @@
-import { asc, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   cippIntegrations,
   cippTenantMappings,
+  m365Connections,
 } from '../db/schema';
 import {
   cippUrl,
@@ -48,6 +49,32 @@ async function loadMappings(integrationId: string, partnerId: string) {
     ),
   );
   return rowsOf(rows);
+}
+
+/**
+ * Whether the org already has a live direct M365 Graph (customer-graph-read)
+ * connection. When it does, the CIPP user import is redundant for that org —
+ * CIPP still syncs the deep data (groups, licenses, devices, MFA).
+ * `active`/`degraded` are the live set; `pending-consent`/`verifying` rows
+ * exist before anyone has actually consented.
+ */
+async function hasDirectM365Connection(orgId: string): Promise<boolean> {
+  const rows = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: m365Connections.id })
+        .from(m365Connections)
+        .where(
+          and(
+            eq(m365Connections.orgId, orgId),
+            eq(m365Connections.profile, 'customer-graph-read'),
+            inArray(m365Connections.status, ['active', 'degraded']),
+          ),
+        )
+        .limit(1),
+    ),
+  );
+  return rows.length > 0;
 }
 
 async function importUsersForTenant(
@@ -98,10 +125,21 @@ async function importUsersForTenant(
     let contactId: string | null = null;
     if (linkRows.length > 0) {
       contactId = linkRows[0].contact_id as string;
+    } else if (email) {
+      // Fallback: match an existing contact by email (case-insensitive)
+      // before creating a duplicate. The link insert below then pins the
+      // UPN -> contact mapping for next runs.
+      const emailRows = rowsOf(
+        await db.execute(sql`SELECT id FROM contacts WHERE org_id = ${orgId} AND lower(email) = lower(${email}) LIMIT 1`),
+      );
+      if (emailRows.length > 0) contactId = emailRows[0]?.id as string;
+    }
+    if (contactId) {
       await db.execute(sql`UPDATE contacts SET name = ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, email = ${email}, department = ${values.department}, company = ${values.company},
             office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, title = ${values.title},
             employee_type = ${values.employee_type}, employee_id = ${values.employee_id}, hire_date = ${hireDate}, active = ${values.active}, licensed = ${values.licensed},
             privileged = ${values.privileged}, updated_at = now()${photoUrl ? `, photo_url = ${photoUrl}` : ''} WHERE id = ${contactId}`);
+      await db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${contactId}) ON CONFLICT DO NOTHING`);
     } else {
       const inserted = rowsOf(
         await db.execute(sql`INSERT INTO contacts (org_id, name, email, department, company, office_location,
@@ -328,7 +366,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
           is_admin = EXCLUDED.is_admin, methods = EXCLUDED.methods, synced_at = now()`);
     }
 
-    if (integration.import_contacts) {
+    if (integration.import_contacts && !(await hasDirectM365Connection(orgId))) {
       const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, mfaByUpn);
       result.usersSeen += userResult.usersSeen;
       result.usersImported += userResult.usersImported;

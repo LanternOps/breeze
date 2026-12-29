@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { users } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
-import { API_VERSION } from '../version';
+import { API_VERSION, BUILD_STAMP } from '../version';
 import { semverCompare } from '@breeze/shared';
 import { getLatestVersion } from '../services/latestVersion';
 import { getBinariesVersion } from '../services/binarySource';
@@ -18,6 +18,8 @@ systemRoutes.get('/version', async (c) => {
   const isStale = cmp !== null && cmp < 0;
   return c.json({
     version: API_VERSION,
+    // Build stamp: `DT-YYYYMMDDHHMM-<short sha>`; empty when not baked.
+    buildStamp: BUILD_STAMP,
     // The agent-binaries release this server serves; differs from `version`
     // only on a server-only release image.
     binariesVersion: getBinariesVersion(),

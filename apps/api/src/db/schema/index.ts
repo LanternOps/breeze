@@ -280,3 +280,4 @@ export * from './orgJobRequests';
 export * from './patchOutcomes';
 export * from './patchAdvisories';
 export * from './signedFeedCursors';
+export * from './weavestream';

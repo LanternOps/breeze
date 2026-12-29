@@ -88,7 +88,7 @@ import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
 import { MAX_NAV_PINS } from '../../lib/navPins';
-import { WEB_VERSION } from '../../lib/version';
+import { BUILD_STAMP, WEB_VERSION } from '../../lib/version';
 import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/shared';
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
@@ -260,7 +260,7 @@ type NavItem = {
 };
 
 // In-section group headings. A heading is a label, never a link or a page.
-type NavHeadingId = 'workers' | 'manage' | 'run' | 'respond' | 'protect' | 'comply' | 'records';
+type NavHeadingId = 'workers' | 'manage' | 'run' | 'respond' | 'protect' | 'comply' | 'records' | 'cipp';
 type NavHeading = { label: string; labelKey: string };
 
 // ---------------------------------------------------------------------------
@@ -335,7 +335,7 @@ export const navSections: NavSection[] = [
     headings: {
       manage: { label: 'Manage', labelKey: 'nav.headingManage' },
       run: { label: 'Run', labelKey: 'nav.headingRun' },
-
+      cipp: { label: 'CIPP', labelKey: 'nav.headingCipp' },
     },
     items: [
       { name: 'Device Groups', labelKey: 'nav.deviceGroups', href: '/devices/groups', icon: LayoutGrid, requiredPermission: { resource: 'devices', action: 'read' } },
@@ -365,7 +365,17 @@ export const navSections: NavSection[] = [
       { name: 'Remote Access', labelKey: 'nav.remoteAccess', href: '/remote', heading: 'run', icon: Terminal, requiredPermission: { resource: 'remote', action: 'access' } },
       // Messages sent to people at their devices and their delivery history (#8742).
       { name: 'Messages', labelKey: 'nav.endpointMessages', href: '/endpoint-messages', heading: 'run', icon: MessageSquare, requiredPermission: { resource: 'endpoint_messages', action: 'read' }, feature: 'endpoint_messages' },
-
+      // CIPP workspace: main-menu entries, shown only when the CIPP
+      // connection is configured and active (requiresCipp). The full
+      // mirrored CIPP menu lives inside /cipp; these are the data views.
+      { name: 'CIPP Dashboard', labelKey: 'nav.cippDashboard', href: '/cipp', heading: 'cipp', icon: LayoutDashboard, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Users', labelKey: 'nav.cippUsers', href: '/cipp/users', heading: 'cipp', icon: Users, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Groups', labelKey: 'nav.cippGroups', href: '/cipp/groups', heading: 'cipp', icon: LayoutGrid, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Licenses', labelKey: 'nav.cippLicenses', href: '/cipp/licenses', heading: 'cipp', icon: CreditCard, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Devices', labelKey: 'nav.cippDevices', href: '/cipp/devices', heading: 'cipp', icon: Monitor, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP MFA', labelKey: 'nav.cippMfa', href: '/cipp/mfa', heading: 'cipp', icon: KeyRound, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Domains', labelKey: 'nav.cippDomains', href: '/cipp/domains', heading: 'cipp', icon: Globe, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+      { name: 'CIPP Tenants', labelKey: 'nav.cippTenants', href: '/cipp/tenants', heading: 'cipp', icon: Building2, requiresCipp: true, requiredPermission: { resource: 'organizations', action: 'read' } },
     ],
   },
   {
@@ -876,6 +886,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   const [apiVersion, setApiVersion] = useState<string | null>(null);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  // Build stamp from /system/version (the API's BUILD_STAMP); falls back to
+  // the web's baked stamp when the API has none.
+  const [apiBuildStamp, setApiBuildStamp] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     fetchWithAuth('/system/version')
@@ -883,10 +896,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
-      .then((data: { version: string; latest: string | null }) => {
+      .then((data: { version: string; latest: string | null; buildStamp?: string }) => {
         if (cancelled) return;
         setApiVersion(data.version);
         setLatestVersion(data.latest);
+        if (typeof data.buildStamp === 'string' && data.buildStamp) setApiBuildStamp(data.buildStamp);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -1756,6 +1770,12 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             )}
             {apiVersion === 'unavailable' && ' · API unavailable'}
           </p>
+          {/* Build stamp: `DT-YYYYMMDDHHMM-<short sha>` — the API's stamp
+              from /system/version, falling back to the web's baked stamp.
+              Hidden (never invented) when neither image was stamped. */}
+          {(apiBuildStamp || BUILD_STAMP) && (
+            <p data-testid="sidebar-build-stamp">{apiBuildStamp || BUILD_STAMP}</p>
+          )}
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event(REOPEN_EVENT))}

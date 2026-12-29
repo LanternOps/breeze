@@ -50,6 +50,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ARG APP_VERSION=0.2.0
 ENV APP_VERSION=${APP_VERSION}
+# Build stamp: `DT-YYYYMMDDHHMM-<short sha>` (UTC build time + commit); read by
+# version.ts and served from /system/version. Empty when not baked.
+ARG BUILD_STAMP=""
+ENV BUILD_STAMP=${BUILD_STAMP}
 # Server-only release images bake the binaries release they pair with (empty
 # for full releases); read by services/binarySource.ts. Never set via compose.
 ARG BREEZE_BINARIES_VERSION=""

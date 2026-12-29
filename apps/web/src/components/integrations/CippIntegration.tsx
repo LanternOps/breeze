@@ -515,7 +515,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
         {status && <p className="mt-3 text-sm" data-cipp-status>{status}</p>}
         {connection?.connected && (
           <p className="mt-3 text-xs text-white/60">
-            Last sync: {connection.lastSyncAt ? new Date(connection.lastSyncAt).toLocaleString() : 'never'} ({connection.lastSyncStatus ?? 'unknown'})
+            Last sync: {connection.last_sync_at ? new Date(connection.last_sync_at).toLocaleString() : 'never'} ({connection.last_sync_status ?? 'unknown'}){connection.last_sync_error && connection.last_sync_status !== 'ok' ? ` — ${connection.last_sync_error}` : ''}
           </p>
         )}
       </div>

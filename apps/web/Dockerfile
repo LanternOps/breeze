@@ -40,6 +40,10 @@ WORKDIR /app
 ARG NODE_ENV=production
 ARG PUBLIC_API_URL=
 ARG PUBLIC_APP_VERSION=0.1.0
+# Build stamp: `DT-YYYYMMDDHHMM-<short sha>` (UTC build time + commit); read by
+# lib/version.ts. Empty when not baked.
+ARG PUBLIC_BUILD_STAMP=
+ENV PUBLIC_BUILD_STAMP=${PUBLIC_BUILD_STAMP}
 # Build-time UI feature flags (empty → off; see apps/web/src/lib/featureFlags.ts)
 ARG PUBLIC_ENABLE_NETWORK_DEVICES_IN_LIST=
 ARG PUBLIC_ENABLE_ENDPOINT_MESSAGING=

@@ -16,6 +16,8 @@ services:
       args:
         # Baked into the image; Compose never overrides APP_VERSION (#7024).
         APP_VERSION: ${BREEZE_VERSION:-dev}
+        # Optional: DT-YYYYMMDDHHMM-<short sha>, e.g. set in .env for local builds.
+        BUILD_STAMP: ${BUILD_STAMP:-}
     environment:
       BINARY_SOURCE: local
       ENROLLMENT_KEY_PEPPER: ${ENROLLMENT_KEY_PEPPER:?Set ENROLLMENT_KEY_PEPPER in .env}
@@ -43,6 +45,8 @@ services:
       args:
         PUBLIC_API_URL: ""
         PUBLIC_APP_VERSION: ${BREEZE_VERSION:-dev}
+        # Optional: DT-YYYYMMDDHHMM-<short sha>, e.g. set in .env for local builds.
+        PUBLIC_BUILD_STAMP: ${PUBLIC_BUILD_STAMP:-}
     healthcheck:
       test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:4321/']
       interval: 30s

@@ -58,7 +58,7 @@ const connectionSchema = z.object({
 
 async function fetchConnection(partnerId: string) {
   const rows = await db.execute(
-    sql`SELECT id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts
+    sql`SELECT id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts, last_sync_at, last_sync_status, last_sync_error
       FROM cipp_integrations WHERE partner_id = ${partnerId}`,
   );
   const row = (rows as unknown as Array<Record<string, unknown>>)[0];
@@ -192,6 +192,15 @@ cippRoutes.post(
       const result = await syncCippIntegration(String((conn as Record<string, unknown>).id), tenantId);
       return c.json(result);
     } catch (err) {
+      // Record the attempt so the connection card stops showing a stale
+      // 'ok' (or 'never') after a failed sync.
+      try {
+        await db.execute(
+          sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${err instanceof Error ? err.message : String(err)}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
+        );
+      } catch {
+        // best-effort: the 502 below is what the caller needs
+      }
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
     }
   },
