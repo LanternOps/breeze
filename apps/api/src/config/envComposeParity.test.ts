@@ -534,3 +534,28 @@ describe('IOC sweep limits env plumbing (#10050)', () => {
     expect(isReferencedInCompose(name, PROD_COMPOSE)).toBe(true);
   });
 });
+
+/**
+ * AUTO_MIGRATE (#15841). The parity guard above walks only vars that
+ * `deploy/.env.example` documents as `NAME=` lines. AUTO_MIGRATE was mentioned
+ * there only in prose, so the guard never saw it and the production compose
+ * file shipped without the mapping: AUTO_MIGRATE=false in .env was silently
+ * ignored. Pin it on both axes here, so a future edit cannot drop it again.
+ */
+describe('AUTO_MIGRATE env plumbing (#15841)', () => {
+  const ROOT_COMPOSE = readFileSync(path.join(REPO_ROOT, 'docker-compose.yml'), 'utf8');
+  const PROD_COMPOSE = readFileSync(path.join(REPO_ROOT, 'deploy/docker-compose.prod.yml'), 'utf8');
+
+  it('is documented in deploy/.env.example', () => {
+    expect(documentedEnvExampleVars('deploy/.env.example')).toContain('AUTO_MIGRATE');
+  });
+
+  it('reaches the api container in docker-compose.yml', () => {
+    expect(isReferencedInCompose('AUTO_MIGRATE', ROOT_COMPOSE)).toBe(true);
+  });
+
+  it('reaches the api container in deploy/docker-compose.prod.yml', () => {
+    expect(isReferencedInCompose('AUTO_MIGRATE', PROD_COMPOSE)).toBe(true);
+    expect(PROD_COMPOSE).toContain('AUTO_MIGRATE: ${AUTO_MIGRATE:-}');
+  });
+});

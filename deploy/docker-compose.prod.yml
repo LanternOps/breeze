@@ -27,6 +27,9 @@ x-api-env: &api-env
   DATABASE_URL_APP: ${DATABASE_URL_APP:-}
   BREEZE_APP_DB_PASSWORD: ${BREEZE_APP_DB_PASSWORD:-}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+  # Boot-time migrations. Unmapped, AUTO_MIGRATE=false in .env was silently
+  # ignored and the API kept migrating (#15841).
+  AUTO_MIGRATE: ${AUTO_MIGRATE:-}
   # Pool-health watchdog (#3214). Threaded because deploy/environment.mdx
   # documents these as working knobs, and an unmapped var set in .env is
   # silently inert — the IS_HOSTED / #570 failure mode. All optional: an
