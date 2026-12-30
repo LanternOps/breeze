@@ -119,7 +119,20 @@ Logs are sent in **batches** using the standard bulk-ingest format. Each forward
 | **message** | The event text |
 | **raw data** | The original underlying event payload, when available |
 
-Each document is given a deterministic ID derived from its content, so re-sending a batch overwrites rather than duplicates -- retries are safe and will not create duplicate entries in the destination. Batches hitting transient errors (rate limiting, server errors) are retried with backoff; permanent rejections (bad credentials, a malformed mapping) are dropped and reported rather than retried forever.
+Each document has the ID of the event in Breeze, or an ID derived from its content when the device sent no event ID with it, and the date of its index is the day Breeze received the event, so re-sending a batch overwrites rather than duplicating.
+
+### When the destination does not take the logs
+
+Breeze remembers for each organization how far its logs have been forwarded, and continues from there. While the destination is unreachable, limits the rate or refuses the credentials, Breeze tries again after 1, 2, 5 and 10 minutes, and then every 15 minutes. Once it works again, everything that was collected meanwhile follows in order.
+
+- Events that have waited for more than **3 days** are not forwarded any more. They stay searchable in Breeze for as long as your event log retention keeps them.
+- An event that the destination rejects (for example because of a mapping conflict) is skipped and reported, and the others are forwarded. So are the events of one device that it rejects while it takes those of other devices. If it rejects every event, or refuses them for lack of access, Breeze treats it as away and tries again.
+- The metric `breeze_log_forwarding_oldest_waiting_seconds` says how long the oldest event has been waiting. After two days Breeze also reports it in the server log, a day before the first events are left out.
+- Turning forwarding on starts with the events that arrive from then on. Events that arrived while it was off are not sent later.
+
+### When a device changes its organization
+
+The destination of an organization receives the events that a device reported while it belonged to that organization, and no others. When a device moves, or two organizations are merged, the event logs in Breeze move along, but the new organization forwards only what the device reports from then on. Events that were still waiting at that moment are not forwarded.
 
 ---
 
@@ -180,7 +193,7 @@ Confirm forwarding is enabled, the endpoint URL is correct and uses HTTPS, and t
 The partner has enabled centralized event log shipping and locked those fields. The org-level screen will show a **"Managed by partner"** label. Change the configuration at the partner level instead.
 
 **Logs are delayed.**
-Forwarding runs on a recurring schedule, not in real time per event. A short delay between an event occurring on a device and it appearing in the destination is expected.
+Devices collect their event logs every 15 minutes by default (**Collection interval** in the Event Logs policy). Breeze forwards them two to three minutes after it has received them. With the default interval, expect up to about 20 minutes between an event on a device and its arrival in the destination.
 
 **Am I sending agent diagnostics to my SIEM?**
 No. Event Log Forwarding sends managed-device event logs only. The agent's own diagnostic logs are handled separately by the Log Shipping feature and are sent to Breeze, not to your SIEM.

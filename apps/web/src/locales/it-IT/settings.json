@@ -8334,6 +8334,12 @@
       "removeOrg": "Rimuovi {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "E-mail non inviata",
+    "notSentHint": "L’e-mail di invito non è partita. Invia di nuovo l’invito.",
+    "pending": "Invio e-mail in corso",
+    "pendingHint": "L’e-mail di invito è in partenza o verrà ritentata a breve."
+  },
   "userList": {
     "title": "Utenti",
     "description": "Gestisci accessi e ruoli.",

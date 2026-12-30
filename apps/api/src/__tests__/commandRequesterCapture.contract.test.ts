@@ -50,7 +50,7 @@ const DEVICES_EXECUTE: readonly string[] = [
   'services/aiToolsMssql.ts',
   'services/aiToolsSoftwareInventory.ts',
   'services/bareMetalRebuildCommand.ts',
-  'services/drExecutionService.ts',
+  'services/drRunDispatch.ts',
   'services/fixMemory/builtinActions.ts', // and scripts:execute
   'services/fleetFindings/dispatch.ts',
   'services/networkIsolation/service.ts',
