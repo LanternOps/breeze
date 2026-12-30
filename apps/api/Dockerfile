@@ -120,7 +120,7 @@ RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client &
 # Set production environment
 ENV NODE_ENV=production
 ENV API_PORT=3001
-ARG APP_VERSION=0.2.0
+ARG APP_VERSION=0.1.0
 ENV APP_VERSION=${APP_VERSION}
 # Build stamp: `DT-YYYYMMDDHHMM-<short sha>` (UTC build time + commit); read by
 # version.ts and served from /system/version. Empty when not baked.

@@ -26,7 +26,7 @@ const bare = (raw: string | undefined): string => (raw ?? '').trim().replace(/^v
 
 /**
  * Non-null only when BOTH sides are release versions and they differ. A dev
- * image, the unversioned `0.2.0` build placeholder, or an unset BREEZE_VERSION
+ * image, the unversioned `0.1.0` build placeholder, or an unset BREEZE_VERSION
  * says nothing about which release is deployed, so it is not a mismatch.
  */
 export function getVersionMismatch(env: VersionEnv = process.env): VersionMismatch | null {

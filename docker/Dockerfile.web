@@ -22,10 +22,11 @@ COPY --from=deps /app/packages/document-ui/node_modules ./packages/document-ui/n
 COPY --from=deps /app/packages/remote-desktop-ui/node_modules ./packages/remote-desktop-ui/node_modules
 COPY . .
 ARG PUBLIC_API_URL=""
-# Empty by default: an un-versioned build renders the neutral 'dev' sentinel in
-# the sidebar footer (lib/version.ts) instead of a misleading fake-old version
-# the staleness check would flag red. The stamp build-arg overrides when set.
-ARG PUBLIC_APP_VERSION=""
+# Source version by default (0.1.0, matching package.json) so a plain build
+# reports the real version instead of a unique stamp. The stamp build-arg
+# overrides when set; an un-versioned build falls back to the neutral 'dev'
+# sentinel in the sidebar footer (lib/version.ts).
+ARG PUBLIC_APP_VERSION="0.1.0"
 # Build stamp: `DT-YYYYMMDDHHMM-<short sha>` (UTC build time + commit); read by
 # lib/version.ts. Empty when not baked.
 ARG PUBLIC_BUILD_STAMP=""

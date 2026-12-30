@@ -70,7 +70,7 @@ describe('normalizeReleaseVersion', () => {
     expect(normalizeReleaseVersion('release-build-check')).toBeNull();
     expect(normalizeReleaseVersion('workspace-local')).toBeNull();
     // The Dockerfile ARG default / src/version.ts fallback, not a release.
-    expect(normalizeReleaseVersion('0.2.0')).toBeNull();
+    expect(normalizeReleaseVersion('0.1.0')).toBeNull();
   });
 });
 
