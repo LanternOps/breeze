@@ -37,7 +37,7 @@ function missedTexts(source: string, file = 'x.tsx'): string[] {
       if (key !== '') keys.push(`'${text}'`);
       else if (ts.isTemplateHead(node) || ts.isBinaryExpression(node.parent)) used.add(ns); // 'devices:' + key, and not startsWith('ai:')
       // const PREFIX = 'devices:', and then t(PREFIX + key) or t(`${PREFIX}list.title`)
-      else if (ts.isVariableDeclaration(node.parent) && new RegExp(`\\b(t|exists)\\(\\s*(\`\\$\\{)?${node.parent.name.getText()}\\b`).test(source)) unclear.push(node.parent.getText());
+      else if (ts.isVariableDeclaration(node.parent) && new RegExp(`\\b(t|exists)\\((?:\\s|/\\*.*?\\*/)*(\`\\$\\{)?${node.parent.name.getText()}\\b`).test(source)) unclear.push(node.parent.getText());
     }
     // `${NS}:list.title`: the name is in a constant of this file, or it is a key we cannot read.
     if (ts.isTemplateExpression(node) && node.head.text === '' && /^:(\w|$)/.test(node.templateSpans[0]!.literal.text)) {
@@ -88,7 +88,7 @@ describe('the English texts a module brings', () => {
     expect(missedTexts(part)).toEqual([]);
     expect(missedTexts(`${part} i18n.getFixedT(getLang(), 'settings')('profilePage.title')`)).toEqual([]);
     expect(missedTexts(`${part} const NS = 'settings'; t(\`\${NS}:profilePage.title\`)`)).toEqual(['settings']);
-    expect(missedTexts("const P = 'devices:'; t(P + key)")).toEqual(["not a literal: P = 'devices:'"]);
+    expect(missedTexts("const P = 'devices:'; t(/* i18n-dynamic */ P + key)")).toEqual(["not a literal: P = 'devices:'"]);
     expect(missedTexts('t(`${scope}:${key}`)')).toEqual(['not a literal: `${scope}:${key}`']);
     expect(missedTexts('const k = `${NS}:a.b`')).toEqual(['not a literal: `${NS}:a.b`']);
     expect(missedTexts("const P = 'monitoring:'; id.startsWith(P); can('ai:read'); fetch(`${host}:${port}`)")).toEqual([]);

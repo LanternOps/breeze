@@ -55,6 +55,7 @@ export function englishTextsOf(file) {
     if (start === '') whole.add(ns);
     else (starts[ns] ??= []).push(start);
   }
+  /** @type {Record<string, object>} */
   const some = {};
   for (const [ns, list] of Object.entries(starts)) {
     if (whole.has(ns) || ns === 'common' || ns === 'pages') continue;
