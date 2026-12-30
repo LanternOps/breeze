@@ -344,7 +344,23 @@
       "loading": "Chargement du rapport...",
       "notFound": "Rapport non trouvé",
       "reportsBreadcrumb": "Rapports",
-      "title": "Modifier le rapport"
+      "title": "Modifier le rapport",
+      "runs": {
+        "title": "Dernières exécutions",
+        "description": "« Générer maintenant » utilise la dernière version enregistrée, pas les modifications ci-dessous.",
+        "open": "Ouvrir l’exécution"
+      }
+    },
+    "reportActions": {
+      "menu": "Actions pour {{name}}",
+      "deleteTitle": "Supprimer le rapport ?",
+      "deleteMessage": "« {{name}} » est supprimé avec toutes ses exécutions. Cette action est irréversible.",
+      "locked": {
+        "aiSchedule": "La planification de l’IA gère ce rapport.",
+        "portal": "Les clients le voient dans le portail client. Il ne peut pas être modifié tant que Rapports est activé dans les paramètres du portail de l’organisation.",
+        "series": "Cette copie appartient à un rapport multi-organisations. Excluez plutôt l’organisation de ce rapport.",
+        "permission": "Votre rôle n’a pas l’autorisation nécessaire."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Rapport de mise à jour"
       },
       "addRecipient": "Ajouter le destinataire",
+      "blocked": {
+        "options": "L’une des options ci-dessus n’est pas valide. Corrigez-la pour continuer.",
+        "period": "La période n’est pas valide. Corrigez-la pour continuer."
+      },
       "dayOfMonth": "Jour du mois",
+      "lastDayOfMonth": "Dernier jour du mois",
       "dayOfWeek": "Jour de la semaine",
       "emailDistributionList": "Liste de distribution par courriel",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Contacts de l’organisation",
+        "whenSaved": "Votre choix est enregistré avec le rapport, pas avant.",
         "legacy": "Anciennes adresses courriel",
         "convert": "Convertir en contact",
-        "added": "Destinataire du rapport ajouté",
-        "removed": "Destinataire du rapport supprimé",
         "converted": "Adresse courriel convertie en contact",
         "updateFailed": "Impossible de mettre à jour les destinataires du rapport",
+        "partFailed": "Le rapport a été enregistré, mais ces contacts n’ont pas pu être modifiés : {{names}}. {{reason}}",
         "convertFailed": "Impossible de convertir cette adresse courriel",
         "mfaRequired": "La conversion d’un destinataire exige l’authentification multifacteur. Activez la MFA dans votre profil, puis réessayez.",
         "loadFailed": "Impossible de charger les destinataires du rapport",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Durée de fonctionnement",
+      "runTimeZone": {
+        "org": "L’heure est celle du fuseau horaire de l’organisation.",
+        "series": "L’heure est celle du fuseau horaire de chaque organisation.",
+        "partner": "L’heure est celle du fuseau horaire de votre entreprise."
+      },
       "schedule": "Calendrier",
       "scheduleDetail": {
         "day": "Jour {{date}}",

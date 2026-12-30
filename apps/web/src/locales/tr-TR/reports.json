@@ -344,7 +344,23 @@
       "loading": "Rapor yükleniyor...",
       "notFound": "Rapor bulunamadı",
       "reportsBreadcrumb": "Raporlar",
-      "title": "Raporu Düzenle"
+      "title": "Raporu Düzenle",
+      "runs": {
+        "title": "Son çalıştırmalar",
+        "description": "“Şimdi oluştur” son kaydedilen sürümü kullanır, aşağıdaki değişiklikleri değil.",
+        "open": "Çalıştırmayı aç"
+      }
+    },
+    "reportActions": {
+      "menu": "{{name}} için işlemler",
+      "deleteTitle": "Rapor silinsin mi?",
+      "deleteMessage": "\"{{name}}\" tüm çalıştırmalarıyla birlikte silinir. Bu işlem geri alınamaz.",
+      "locked": {
+        "aiSchedule": "Bu raporu yapay zeka zamanlaması yönetir.",
+        "portal": "Müşteriler bu raporu müşteri portalında görür. Kuruluşun portal ayarlarında Raporlar açıkken değiştirilemez.",
+        "series": "Bu kopya çok kuruluşlu bir rapora aittir. Bunun yerine kuruluşu o rapordan hariç tutun.",
+        "permission": "Rolünüzün bunun için izni yok."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Raporu güncelle"
       },
       "addRecipient": "Alıcı ekle",
+      "blocked": {
+        "options": "Yukarıdaki seçeneklerden biri geçerli değil. Devam etmek için düzeltin.",
+        "period": "Dönem geçerli değil. Devam etmek için düzeltin."
+      },
       "dayOfMonth": "Ayın günü",
+      "lastDayOfMonth": "Ayın son günü",
       "dayOfWeek": "Haftanın günü",
       "emailDistributionList": "E-posta dağıtım listesi",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Kuruluş kişileri",
+        "whenSaved": "Seçiminiz rapor kaydedilirken kaydedilir, daha önce değil.",
         "legacy": "Eski e-posta adresleri",
         "convert": "Kişiye dönüştür",
-        "added": "Rapor alıcısı eklendi",
-        "removed": "Rapor alıcısı kaldırıldı",
         "converted": "E-posta adresi kişiye dönüştürüldü",
         "updateFailed": "Rapor alıcıları güncellenemedi",
+        "partFailed": "Rapor kaydedildi, ancak şu kişiler değiştirilemedi: {{names}}. {{reason}}",
         "convertFailed": "Bu e-posta adresi dönüştürülemedi",
         "mfaRequired": "Bir alıcıyı dönüştürmek için çok faktörlü kimlik doğrulama gerekir. Profilinizde MFA'yı etkinleştirin ve tekrar deneyin.",
         "loadFailed": "Rapor alıcıları yüklenemedi",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Çalıştırma zamanı",
+      "runTimeZone": {
+        "org": "Çalışma saati kuruluşun saat dilimindedir.",
+        "series": "Çalışma saati her kuruluşun kendi saat dilimindedir.",
+        "partner": "Çalışma saati şirketinizin saat dilimindedir."
+      },
       "schedule": "Program",
       "scheduleDetail": {
         "day": "Gün {{date}}",

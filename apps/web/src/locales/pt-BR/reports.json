@@ -344,7 +344,23 @@
       "loading": "Carregando relatório...",
       "notFound": "Relatório não encontrado",
       "reportsBreadcrumb": "Relatórios",
-      "title": "Editar Relatório"
+      "title": "Editar Relatório",
+      "runs": {
+        "title": "Últimas execuções",
+        "description": "“Gerar agora” usa a última versão salva, não as alterações abaixo.",
+        "open": "Abrir execução"
+      }
+    },
+    "reportActions": {
+      "menu": "Ações de {{name}}",
+      "deleteTitle": "Excluir o relatório?",
+      "deleteMessage": "“{{name}}” é excluído com todas as suas execuções. Esta ação não pode ser desfeita.",
+      "locked": {
+        "aiSchedule": "O agendamento de IA gerencia este relatório.",
+        "portal": "Os clientes o veem no portal do cliente. Ele não pode ser alterado enquanto Relatórios estiver ativado nas configurações do portal da organização.",
+        "series": "Esta cópia pertence a um relatório de várias organizações. Exclua a organização por lá.",
+        "permission": "Sua função não tem a permissão necessária."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Atualizar relatório"
       },
       "addRecipient": "Adicionar destinatario",
+      "blocked": {
+        "options": "Uma das opções acima não é válida. Corrija-a para continuar.",
+        "period": "O período não é válido. Corrija-o para continuar."
+      },
       "dayOfMonth": "Dia do mes",
+      "lastDayOfMonth": "Último dia do mês",
       "dayOfWeek": "Dia da semana",
       "emailDistributionList": "Lista de distribuicao de e-mail",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Contatos da organização",
+        "whenSaved": "Sua escolha é salva com o relatório, não antes.",
         "legacy": "Endereços de e-mail legados",
         "convert": "Converter em contato",
-        "added": "Destinatário do relatório adicionado",
-        "removed": "Destinatário do relatório removido",
         "converted": "Endereço de e-mail convertido em contato",
         "updateFailed": "Não foi possível atualizar os destinatários do relatório",
+        "partFailed": "O relatório foi salvo, mas não foi possível alterar estes contatos: {{names}}. {{reason}}",
         "convertFailed": "Não foi possível converter este endereço de e-mail",
         "mfaRequired": "A conversão de um destinatário exige autenticação multifator. Ative o MFA no seu perfil e tente novamente.",
         "loadFailed": "Não foi possível carregar os destinatários do relatório",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Horário de execução",
+      "runTimeZone": {
+        "org": "O horário segue o fuso horário da organização.",
+        "series": "O horário segue o fuso horário de cada organização.",
+        "partner": "O horário segue o fuso horário da sua empresa."
+      },
       "schedule": "Agenda",
       "scheduleDetail": {
         "day": "Dia {{date}}",

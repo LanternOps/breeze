@@ -72,6 +72,7 @@ import {
   type ReportType as SharedReportType
 } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { isSystemManagedReportType } from './systemManagedReports';
 import { replaceUrl } from '../../lib/replaceUrl';
 
 const UNREAD: LoadError = { kind: 'error', retryable: true };
@@ -84,20 +85,7 @@ const UNREAD: LoadError = { kind: 'error', retryable: true };
 // files.
 export type ReportType = SharedReportType;
 
-/**
- * Report types the API owns end to end: the AI schedule creates the definition,
- * fires the run, and stores the snapshot, so every mutating route
- * (create/update/delete/generate/reauthorize) answers
- * `409 { error: 'system_managed_report' }`. Offering Generate/Edit/Delete on
- * such a row could only ever produce that 409, so the list shows a single read
- * action instead. Mirrors `isSystemManagedReportDefinition` in
- * `apps/api/src/routes/reports/helpers.ts` — keep the two in sync.
- */
-const SYSTEM_MANAGED_REPORT_TYPES = new Set<ReportType>(['ai_org_narrative', 'ai_fleet_design']);
-
-export function isSystemManagedReportType(type: ReportType): boolean {
-  return SYSTEM_MANAGED_REPORT_TYPES.has(type);
-}
+export { isSystemManagedReportType };
 
 export type ReportSchedule = 'one_time' | 'daily' | 'weekly' | 'monthly';
 

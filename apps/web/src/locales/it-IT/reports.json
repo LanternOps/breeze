@@ -344,7 +344,23 @@
       "loading": "Caricamento report...",
       "notFound": "Report non trovato",
       "reportsBreadcrumb": "Report",
-      "title": "Modifica report"
+      "title": "Modifica report",
+      "runs": {
+        "title": "Ultime esecuzioni",
+        "description": "«Genera ora» usa l'ultima versione salvata, non le modifiche qui sotto.",
+        "open": "Apri esecuzione"
+      }
+    },
+    "reportActions": {
+      "menu": "Azioni per {{name}}",
+      "deleteTitle": "Eliminare il report?",
+      "deleteMessage": "\"{{name}}\" viene eliminato con tutte le sue esecuzioni. L'operazione non può essere annullata.",
+      "locked": {
+        "aiSchedule": "Questo report è gestito dalla pianificazione IA.",
+        "portal": "I clienti lo vedono nel portale clienti. Non può essere modificato finché Report è attivo nelle impostazioni del portale dell'organizzazione.",
+        "series": "Questa copia appartiene a un report per più organizzazioni. Escludi lì l'organizzazione.",
+        "permission": "Il tuo ruolo non ha l'autorizzazione necessaria."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Aggiorna report"
       },
       "addRecipient": "Aggiungi destinatario",
+      "blocked": {
+        "options": "Una delle opzioni qui sopra non è valida. Correggila per continuare.",
+        "period": "Il periodo non è valido. Correggilo per continuare."
+      },
       "dayOfMonth": "Giorno del mese",
+      "lastDayOfMonth": "Ultimo giorno del mese",
       "dayOfWeek": "Giorno della settimana",
       "emailDistributionList": "Lista di distribuzione email",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Contatti dell'organizzazione",
+        "whenSaved": "La scelta viene salvata insieme al report, non prima.",
         "legacy": "Indirizzi email precedenti",
         "convert": "Converti in contatto",
-        "added": "Destinatario del report aggiunto",
-        "removed": "Destinatario del report rimosso",
         "converted": "Indirizzo email convertito in contatto",
         "updateFailed": "Impossibile aggiornare i destinatari del report",
+        "partFailed": "Il report è stato salvato, ma non è stato possibile modificare questi contatti: {{names}}. {{reason}}",
         "convertFailed": "Impossibile convertire questo indirizzo email",
         "mfaRequired": "La conversione di un destinatario richiede l’autenticazione a più fattori. Abilita l’MFA nel tuo profilo e riprova.",
         "loadFailed": "Impossibile caricare i destinatari del report",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Ora di esecuzione",
+      "runTimeZone": {
+        "org": "L'orario è nel fuso orario dell'organizzazione.",
+        "series": "L'orario è nel fuso orario di ciascuna organizzazione.",
+        "partner": "L'orario è nel fuso orario della tua azienda."
+      },
       "schedule": "Pianificazione",
       "scheduleDetail": {
         "day": "Giorno {{date}}",

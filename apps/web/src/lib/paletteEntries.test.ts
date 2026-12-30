@@ -142,7 +142,7 @@ describe('every address the palette can open', () => {
     ['a tab that the page does not read', { href: '/patches#approvals', parent: '/patches', gate: {} }, 'reads no tab'],
     ['a tab in a form that the page does not read', { href: '/operator#library', parent: '/operator', gate: {} }, 'reads no tab'],
     ['a page behind a feature flag', { href: '/devices/compare', parent: '/devices', gate: {} }, 'behind device_compare'],
-    ['a page whose area has a gate', { href: '/reports/builder', gate: {} }, 'has a gate'],
+    ['a page whose area has a gate', { href: '/reports/new', gate: {} }, 'has a gate'],
     ['a platform admin page', { href: '/admin/trust-queue', gate: {} }, 'platform admin'],
     ['an old address', { href: '/alerts/rules', parent: '/alerts', gate: {} }, 'only redirects'],
   ])('is refused for %s', (_what, entry, problem) => {

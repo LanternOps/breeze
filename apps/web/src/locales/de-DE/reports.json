@@ -344,7 +344,23 @@
       "loading": "Bericht wird geladen...",
       "notFound": "Bericht nicht gefunden",
       "reportsBreadcrumb": "Berichte",
-      "title": "Bericht bearbeiten"
+      "title": "Bericht bearbeiten",
+      "runs": {
+        "title": "Letzte Ausführungen",
+        "description": "„Jetzt generieren“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
+        "open": "Ausführung öffnen"
+      }
+    },
+    "reportActions": {
+      "menu": "Aktionen für {{name}}",
+      "deleteTitle": "Bericht löschen?",
+      "deleteMessage": "„{{name}}“ wird mit allen Ausführungen gelöscht. Das lässt sich nicht rückgängig machen.",
+      "locked": {
+        "aiSchedule": "Der KI-Zeitplan verwaltet diesen Bericht.",
+        "portal": "Kunden sehen ihn im Kundenportal. Er lässt sich nicht ändern, solange „Berichte“ in den Portaleinstellungen der Organisation eingeschaltet ist.",
+        "series": "Diese Ausgabe gehört zu einem Bericht für mehrere Organisationen. Schließen Sie stattdessen dort die Organisation aus.",
+        "permission": "Ihre Rolle hat dafür keine Berechtigung."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Bericht aktualisieren"
       },
       "addRecipient": "Empfänger hinzufügen",
+      "blocked": {
+        "options": "Eine der Optionen oben ist ungültig. Korrigieren Sie sie, um fortzufahren.",
+        "period": "Der Zeitraum ist ungültig. Korrigieren Sie ihn, um fortzufahren."
+      },
       "dayOfMonth": "Tag des Monats",
+      "lastDayOfMonth": "Letzter Tag des Monats",
       "dayOfWeek": "Wochentag",
       "emailDistributionList": "E-Mail-Verteilerliste",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Organisationskontakte",
+        "whenSaved": "Ihre Auswahl wird mit dem Bericht gespeichert, nicht vorher.",
         "legacy": "Ältere E-Mail-Adressen",
         "convert": "In Kontakt umwandeln",
-        "added": "Berichtsempfänger hinzugefügt",
-        "removed": "Berichtsempfänger entfernt",
         "converted": "E-Mail-Adresse in einen Kontakt umgewandelt",
         "updateFailed": "Die Berichtsempfänger konnten nicht aktualisiert werden",
+        "partFailed": "Der Bericht wurde gespeichert, aber diese Kontakte konnten nicht geändert werden: {{names}}. {{reason}}",
         "convertFailed": "Diese E-Mail-Adresse konnte nicht umgewandelt werden",
         "mfaRequired": "Das Umwandeln eines Empfängers erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihrem Profil und versuchen Sie es erneut.",
         "loadFailed": "Die Berichtsempfänger konnten nicht geladen werden",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Laufzeit",
+      "runTimeZone": {
+        "org": "Die Uhrzeit gilt in der Zeitzone der Organisation.",
+        "series": "Die Uhrzeit gilt jeweils in der Zeitzone der einzelnen Organisation.",
+        "partner": "Die Uhrzeit gilt in der Zeitzone Ihres Unternehmens."
+      },
       "schedule": "Zeitplan",
       "scheduleDetail": {
         "day": "Tag {{date}}",

@@ -21,12 +21,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { OrgPickerField, useReportTargetOrg } from './OrgPickerField';
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { ReportDeviceScopeField, reportTypeHasGroupScope } from './ReportDeviceScopeField';
 import { useTranslation } from 'react-i18next';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { isBusinessReportType } from './businessReportAccess';
 import { hasTemplateOptionsForm } from './templateReportTypes';
 import { BUSINESS_REFUSED_CONFIG_KEYS, isSelectorlessOrgReportType, omitConfigKeys } from './businessReportConfig';
@@ -54,13 +54,8 @@ import { ReportDateRangeField, dateRangeIssue } from './ReportDateRangeField';
 import { FixedFiltersLine } from './FixedFiltersLine';
 import { ReportLivePreview } from './ReportLivePreview';
 import { refusalReason, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { ContactRecipientsField, useContactRecipients, type ContactOption } from './contactRecipients';
 import { UnappliedRulesNotice, ruleFieldSection } from './UnappliedRulesNotice';
-
-type ContactOption = {
-  id: string;
-  name: string | null;
-  email: string;
-};
 
 export type ReportBuilderFormValues = {
   name?: string;
@@ -175,6 +170,8 @@ const weekDays = [
 const PERFORMANCE_DEFAULT_DAYS = 30;
 
 const monthDays = Array.from({ length: 28 }, (_, index) => String(index + 1));
+/** The schedule runs on the last day of a month that has no 31st. */
+const LAST_DAY_OF_MONTH = '31';
 
 // A loaded schedule is kept as it is, one_time included: saving must never
 // change a report's cadence the user did not touch. Only a missing one
@@ -199,9 +196,6 @@ export default function ReportBuilder({
   cancelRef
 }: ReportBuilderProps) {
   const { t } = useTranslation('reports');
-  // Effects use the stable translator so a locale change does not re-run them
-  // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
-  const stableT = useStableT(t);
   const { currentOrgId } = useOrgStore();
   // Multi-org series W01 (spec §3.7): create/builder/adhoc need an org; edit
   // never re-homes a report, and a partner-owned report has no org at all.
@@ -256,8 +250,6 @@ export default function ReportBuilder({
   const [scheduleDate, setScheduleDate] = useState(defaultValues?.scheduleDate ?? '1');
   const [format, setFormat] = useState<ReportFormat>(defaultValues?.format ?? 'pdf');
   const [emailRecipients, setEmailRecipients] = useState<string[]>(defaultValues?.emailRecipients ?? []);
-  const [contacts, setContacts] = useState<ContactOption[]>([]);
-  const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set());
   // Contact recipients are refused by the API for every business report type
   // (409 `report_type_partner_only_delivery`, org-owned included) and for any
   // partner-owned report (409 `partner_owned_report`: contact recipients hang
@@ -290,40 +282,19 @@ export default function ReportBuilder({
   const [rulesRemoved, setRulesRemoved] = useState(false);
   const [userPickedOrg, setUserPickedOrg] = useState<string | null>(null);
 
-  // The report's own org, never the header switcher's: under All
+  // Of a saved report its own org, never the header switcher's: under All
   // organizations the switcher names none, and under another org it names the
   // wrong one. `currentOrgId` only for a caller that does not say.
-  const contactsOrgId = reportOrgId ?? currentOrgId;
-  useEffect(() => {
-    if (!contactsOrgId || !reportId || schedule === 'one_time' || contactRecipientsRefused) return;
-
-    void Promise.all([
-      fetchWithAuth(`/orgs/organizations/${contactsOrgId}/contacts`, { orgIdOverride: contactsOrgId }),
-      fetchWithAuth(`/reports/${reportId}/recipients`)
-    ]).then(async ([contactsResponse, recipientsResponse]) => {
-      if (!contactsResponse.ok || !recipientsResponse.ok) {
-        throw new Error('Could not load report recipients');
-      }
-
-      const contactsPayload = await contactsResponse.json();
-      setContacts(
-        (contactsPayload.data ?? []).filter(
-          (contact: ContactOption) => Boolean(contact.email)
-        )
-      );
-
-      const recipientsPayload = await recipientsResponse.json();
-      setSelectedContactIds(
-        new Set(
-          (recipientsPayload.data ?? []).map(
-            (recipient: { contactId: string }) => recipient.contactId
-          )
-        )
-      );
-    }).catch(() => {
-      setError(stableT('reports.reportBuilder.recipients.loadFailed'));
-    });
-  }, [contactsOrgId, reportId, schedule, contactRecipientsRefused, stableT]);
+  const recipients = useContactRecipients({
+    orgId: reportId ? (reportOrgId ?? currentOrgId) : targetOrgId,
+    reportId,
+    enabled: mode !== 'adhoc' && covers.mode === 'org' && schedule !== 'one_time' && !contactRecipientsRefused
+  });
+  // The server asks for `reports:export` (and MFA) to add someone who receives a report.
+  const { permissions, can } = usePermissions();
+  const recipientsLocked = permissions !== undefined && !can('reports', 'export');
+  /** What the last save already stored, when the part after it failed. */
+  const savedPart = useRef<string | null>(null);
 
   // Group scope applies only to the report types whose generator reads it. A
   // new series drops the ids the partner picker does not list (organization
@@ -406,8 +377,7 @@ export default function ReportBuilder({
         : undefined;
 
   // SF9: leaving with unsaved edits asks first. Of the organization only the
-  // user's own choice counts: a default can arrive after the form opened. Contact
-  // recipients are not in here: each click on one is saved at once.
+  // user's own choice counts: a default can arrive after the form opened.
   const formState = JSON.stringify([
     reportName, reportType, period, groupIds, format, schedule, scheduleTime, scheduleDay, scheduleDate,
     emailInput, baseConfig ?? null, covers, userPickedOrg, rulesRemoved
@@ -418,13 +388,14 @@ export default function ReportBuilder({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const dirty =
     mode !== 'adhoc' && !leaving
-    && (formState !== initialFormState || JSON.stringify(emailRecipients) !== JSON.stringify(savedRecipients));
+    && (formState !== initialFormState || JSON.stringify(emailRecipients) !== JSON.stringify(savedRecipients) || recipients.dirty);
   useUnsavedGuard(dirty, t('reports.reportBuilder.unsaved.leave'));
   /** Saved or discarded: the navigation that follows must not ask again. */
   const releaseGuard = () => flushSync(() => setLeaving(true));
+  const cancel = onCancel ?? (() => void navigateTo('/reports'));
   const requestCancel = () => {
     if (dirty) setConfirmingDiscard(true);
-    else onCancel?.();
+    else cancel();
   };
   useEffect(() => {
     if (!cancelRef) return;
@@ -461,39 +432,6 @@ export default function ReportBuilder({
     setEmailRecipients(prev => prev.filter(item => item !== email));
   };
 
-  async function toggleContact(contactId: string): Promise<void> {
-    if (!reportId) return;
-    const selected = selectedContactIds.has(contactId);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(
-          selected
-            ? `/reports/${reportId}/recipients/${contactId}`
-            : `/reports/${reportId}/recipients`,
-          {
-            method: selected ? 'DELETE' : 'POST',
-            body: selected ? undefined : JSON.stringify({ contactId })
-          }
-        ),
-        successMessage: selected
-          ? t('reports.reportBuilder.recipients.removed')
-          : t('reports.reportBuilder.recipients.added'),
-        errorFallback: t('reports.reportBuilder.recipients.updateFailed')
-      });
-      setSelectedContactIds(current => {
-        const next = new Set(current);
-        if (selected) next.delete(contactId);
-        else next.add(contactId);
-        return next;
-      });
-    } catch (actionError) {
-      if (actionError instanceof ActionError && actionError.status === 401) return;
-      if (!(actionError instanceof ActionError)) {
-        setError(t('reports.reportBuilder.recipients.updateFailed'));
-      }
-    }
-  }
-
   async function convertLegacyRecipient(email: string): Promise<void> {
     if (!reportId) return;
     try {
@@ -515,11 +453,7 @@ export default function ReportBuilder({
         current.filter(value => value.toLowerCase() !== email.toLowerCase());
       setEmailRecipients(withoutConverted);
       setSavedRecipients(withoutConverted);
-      setContacts(current => [
-        ...current.filter(contact => contact.id !== data.data.id),
-        data.data
-      ]);
-      setSelectedContactIds(current => new Set([...current, data.data.id]));
+      recipients.addSaved(data.data);
     } catch (actionError) {
       if (actionError instanceof ActionError && actionError.status === 401) return;
       if (!(actionError instanceof ActionError)) {
@@ -559,9 +493,6 @@ export default function ReportBuilder({
       setPreviewing(false);
     }
   };
-
-  /** What the last save already stored, when the part after it failed. */
-  const savedPart = useRef<string | null>(null);
 
   type SeriesSubmitPayload = {
     name: string;
@@ -686,26 +617,57 @@ export default function ReportBuilder({
       } else {
         const isEdit = mode === 'edit' && Boolean(reportId);
 
-        await runAction({
-          request: () =>
-            isEdit
-              ? fetchWithAuth(`/reports/${reportId}`, {
-                  method: 'PUT',
-                  body: JSON.stringify(payload)
-                })
-              : fetchWithAuth('/reports', {
-                  method: 'POST',
-                  body: JSON.stringify(payload)
-                }),
-          errorFallback: t('reports.reportBuilder.errors.saveReport'),
-          successMessage: isEdit
-            ? t('reports.reportBuilder.success.updated', { name: payload.name })
-            : t('reports.reportBuilder.success.created', { name: payload.name }),
-          onUnauthorized: () => {
-            void navigateTo('/login', { replace: true });
+        const said = isEdit
+          ? t('reports.reportBuilder.success.updated', { name: payload.name })
+          : t('reports.reportBuilder.success.created', { name: payload.name });
+        const onUnauthorized = () => {
+          void navigateTo('/login', { replace: true });
+        };
+        // "Saved" is said after the contacts, and the next try after a failure repeats only what is missing.
+        const payloadKey = JSON.stringify(payload);
+        let savedId = reportId;
+        if (savedPart.current !== payloadKey) {
+          const saved = await runAction<{ id?: string } | null>({
+            request: () =>
+              isEdit
+                ? fetchWithAuth(`/reports/${reportId}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload)
+                  })
+                : fetchWithAuth('/reports', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                  }),
+            errorFallback: t('reports.reportBuilder.errors.saveReport'),
+            onUnauthorized
+          });
+          if (isEdit) {
+            savedPart.current = payloadKey;
+            setSavedRecipients(emailRecipients);
+          } else {
+            savedId = saved?.id;
           }
-        });
+        }
 
+        const failed = !recipients.dirty
+          ? null
+          : savedId
+            ? await recipients.save(savedId)
+            : { names: '', reason: t('reports.reportBuilder.recipients.updateFailed') };
+        if (failed) {
+          const message = t('reports.reportBuilder.recipients.partFailed', failed);
+          showToast({ type: 'error', message });
+          if (isEdit) {
+            setError(message);
+            return;
+          }
+          // The report exists: its own page is where the rest is done, a second Save here would make another one.
+          releaseGuard();
+          void navigateTo(savedId ? `/reports/${savedId}/edit` : '/reports');
+          return;
+        }
+
+        showToast({ type: 'success', message: said });
         releaseGuard();
         if (onSubmit) {
           await onSubmit();
@@ -728,8 +690,17 @@ export default function ReportBuilder({
     schedule === 'weekly'
       ? getWeekDayLabel(scheduleDay)
       : schedule === 'monthly'
-        ? t('reports.reportBuilder.scheduleDetail.day', { date: scheduleDate })
+        ? scheduleDate === LAST_DAY_OF_MONTH
+          ? t('reports.reportBuilder.lastDayOfMonth')
+          : t('reports.reportBuilder.scheduleDetail.day', { date: scheduleDate })
         : t('reports.reportBuilder.scheduleDetail.everyDay');
+
+  /** Why the submit button is disabled. */
+  const blockedReason = submitBlocked
+    ? t('reports.reportBuilder.blocked.options')
+    : periodIssue
+      ? t('reports.reportBuilder.blocked.period')
+      : null;
 
   const adhoc = mode === 'adhoc';
   const showDelivery = !adhoc;
@@ -744,7 +715,7 @@ export default function ReportBuilder({
     >
       <div className="min-w-0 space-y-6">
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" data-testid="report-builder-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         )}
@@ -937,6 +908,7 @@ export default function ReportBuilder({
                   <input
                     id="report-builder-run-time"
                     type="time"
+                    aria-describedby="report-builder-run-time-zone"
                     value={scheduleTime}
                     onChange={event => setScheduleTime(event.target.value)}
                     className="h-9 w-full rounded-md border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -977,10 +949,24 @@ export default function ReportBuilder({
                           {day}
                         </option>
                       ))}
+                      {/* Stored by an earlier form: kept until another day is chosen. */}
+                      {scheduleDate !== LAST_DAY_OF_MONTH && !monthDays.includes(scheduleDate) && (
+                        <option value={scheduleDate}>{scheduleDate}</option>
+                      )}
+                      <option value={LAST_DAY_OF_MONTH}>{t('reports.reportBuilder.lastDayOfMonth')}</option>
                     </select>
                   </div>
                 )}
               </div>
+              )}
+              {schedule !== 'one_time' && (
+                <p id="report-builder-run-time-zone" className="text-xs text-muted-foreground">
+                  {seriesMode
+                    ? t('reports.reportBuilder.runTimeZone.series')
+                    : partnerOwned || covers.mode === 'combined'
+                      ? t('reports.reportBuilder.runTimeZone.partner')
+                      : t('reports.reportBuilder.runTimeZone.org')}
+                </p>
               )}
             </div>
 
@@ -1036,34 +1022,7 @@ export default function ReportBuilder({
                       {t('reports.reportBuilder.recipients.oneTimeNotEmailed')}
                     </p>
                   ) : (
-                  <>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {t('reports.reportBuilder.recipients.contacts')}
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    {contacts.map(contact => (
-                      <label
-                        key={contact.id}
-                        data-testid={`report-recipient-contact-${contact.id}`}
-                        className="flex items-center gap-2 rounded-md border p-3 text-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedContactIds.has(contact.id)}
-                          onChange={() => void toggleContact(contact.id)}
-                        />
-                        <span className="min-w-0 break-all">
-                          {contact.name || contact.email}
-                          {contact.name && (
-                            <span className="block text-xs text-muted-foreground">
-                              {contact.email}
-                            </span>
-                          )}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  </>
+                    <ContactRecipientsField recipients={recipients} locked={recipientsLocked} />
                   )}
 
                   {emailRecipients.length > 0 && (
@@ -1077,7 +1036,7 @@ export default function ReportBuilder({
                         <div key={email} className="flex items-center justify-between gap-3 py-2">
                           <span className="text-sm">{email}</span>
                           <div className="flex items-center gap-2">
-                            {reportId && !contactRecipientsRefused && (
+                            {reportId && !contactRecipientsRefused && savedRecipients.includes(email) && (
                               <button
                                 type="button"
                                 data-testid={`report-recipient-convert-${email}`}
@@ -1105,6 +1064,7 @@ export default function ReportBuilder({
                   <input
                     type="email"
                     value={emailInput}
+                    disabled={recipientsLocked}
                     onChange={event => setEmailInput(event.target.value)}
                     onKeyDown={event => {
                       if (event.key === 'Enter') {
@@ -1118,11 +1078,17 @@ export default function ReportBuilder({
                   <button
                     type="button"
                     onClick={addEmailRecipient}
-                    className="h-9 rounded-md border px-3 text-xs font-medium hover:bg-muted"
+                    disabled={recipientsLocked}
+                    className="h-9 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-60"
                   >
                     {t('reports.reportBuilder.addRecipient')}
                   </button>
                 </div>
+                {recipientsLocked && (
+                  <p data-testid="report-recipients-locked" className="text-xs text-muted-foreground">
+                    {t('reports.series.errors.recipientsNeedExportAndMfa')}
+                  </p>
+                )}
                 {emailError && <p className="text-xs text-destructive">{emailError}</p>}
                 </>
               )}
@@ -1130,8 +1096,13 @@ export default function ReportBuilder({
           </div>
         )}
 
+        {blockedReason && (
+          <p id="report-builder-blocked" data-testid="report-builder-blocked" className="text-sm text-destructive sm:text-right">
+            {blockedReason}
+          </p>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          {onCancel && (
+          {(onCancel || mode !== 'adhoc') && (
             <button
               type="button"
               data-testid="report-builder-cancel"
@@ -1158,6 +1129,7 @@ export default function ReportBuilder({
           <button
             data-testid="report-builder-submit"
             type="submit"
+            aria-describedby={blockedReason ? 'report-builder-blocked' : undefined}
             disabled={saving || submitBlocked || periodIssue !== null}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60 sm:w-auto sm:px-6"
           >
@@ -1203,7 +1175,7 @@ export default function ReportBuilder({
       onConfirm={() => {
         setConfirmingDiscard(false);
         releaseGuard();
-        onCancel?.();
+        cancel();
       }}
       variant="warning"
       title={t('reports.reportBuilder.unsaved.title')}

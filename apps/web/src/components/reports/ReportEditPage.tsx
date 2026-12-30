@@ -1,9 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { Loader2, Play } from 'lucide-react';
 import BackupStatusPreviewPanel from './BackupStatusPreviewPanel';
 import HardwareLifecyclePreviewPanel from './HardwareLifecyclePreviewPanel';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
-import type { Report, ReportType } from './ReportsList';
+import type { Report, ReportRun, ReportType } from './ReportsList';
+import { ReportRecentRuns } from './ReportRecentRuns';
+import { useReportActions } from './reportActions';
+import { ActionMenu } from '../shared/ActionMenu';
+import { PageHeader } from '../shared/PageHeader';
+import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
@@ -128,10 +134,13 @@ type ReportEditPageProps = {
   reportId: string;
 };
 
+/** `GET /reports/:id` brings the last five runs along. */
+type LoadedReport = Report & { recentRuns?: ReportRun[] };
+
 export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   const { t } = useTranslation('reports');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<LoadedReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
@@ -169,7 +178,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
       if (!response.ok) {
         throw new Error(stableT('reports.reportEditPage.errors.fetchReport'));
       }
-      const data = await response.json() as Report;
+      const data = await response.json() as LoadedReport;
       setReport(data);
       const config = data.config as Record<string, unknown>;
       setBackupRequired(config.backupRequired !== false);
@@ -207,7 +216,34 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     void navigateTo('/reports');
   }, []);
 
+  // Only the runs: the form below keeps what was typed.
+  const runReads = useRef(0);
+  const refreshRuns = async () => {
+    const read = ++runReads.current;
+    try {
+      const response = await fetchWithAuth(`/reports/${reportId}`);
+      if (!response.ok) throw new Error(`GET /reports/${reportId} answered ${response.status}`);
+      const { recentRuns } = (await response.json()) as LoadedReport;
+      if (read === runReads.current) setReport((shown) => shown && { ...shown, recentRuns });
+    } catch (err) {
+      console.error('[ReportEditPage] the runs could not be read again', err);
+      if (read === runReads.current) showToast({ type: 'error', message: t('reports.reportsList.errors.fetchRuns') });
+    }
+  };
+  const [deleted, setDeleted] = useState(false);
+  const actions = useReportActions<LoadedReport>({
+    onGenerated: () => void refreshRuns(),
+    onGenerateFailed: () => void refreshRuns(),
+    onDeleted: () => {
+      // The form goes first: its unsaved edits are of a report that is gone, and must not hold the page.
+      flushSync(() => setDeleted(true));
+      void navigateTo('/reports');
+    },
+  });
+
   usePageItemName(report?.name);
+
+  if (deleted) return null;
 
   if (loading) {
     return (
@@ -223,16 +259,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   if (error || !report) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <a
-            href="/reports"
-            className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('reports.reportEditPage.backToReports')}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </a>
-          <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-        </div>
+        <PageHeader title={t('reports.reportEditPage.title')} />
 
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
           <p
@@ -253,6 +280,30 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     );
   }
 
+  const generateReason = actions.writeReason(report);
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        data-testid="report-edit-generate"
+        onClick={() => void actions.generate(report)}
+        disabled={generateReason !== null || actions.isBusy(report)}
+        title={generateReason ?? undefined}
+        className="inline-flex h-10 items-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
+      >
+        {actions.isBusy(report) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+        {t('reports.reportsList.actions.generateNow')}
+      </button>
+      <ActionMenu
+        label={t('reports.reportActions.menu', { name: report.name })}
+        items={[actions.deleteItem(report)]}
+        testId="report-edit-more"
+        triggerClassName="inline-flex h-10 items-center justify-center rounded-md border bg-background px-3 hover:bg-muted"
+      />
+    </>
+  );
+  const runsCard = <ReportRecentRuns reportId={report.id} runs={report.recentRuns ?? []} />;
+
   // A multi-org series child (W02 `seriesId`): shared fields are locked; only
   // the org's recipient overrides and (for the MSP) Detach are offered.
   if (report.seriesId) {
@@ -262,20 +313,10 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
           { label: t('reports.reportEditPage.reportsBreadcrumb'), href: '/reports' },
           { label: report.name || t('reports.reportEditPage.title') }
         ]} />
-        <div className="flex items-center gap-4">
-          <a
-            href="/reports"
-            className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('reports.reportEditPage.backToReports')}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </a>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-            <p className="text-muted-foreground">{report.name}</p>
-          </div>
-        </div>
+        <PageHeader title={t('reports.reportEditPage.title')} description={report.name} actions={headerActions} />
+        {runsCard}
         <SeriesChildView report={report} onChanged={fetchReport} />
+        {actions.dialog}
       </div>
     );
   }
@@ -380,21 +421,19 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
         { label: t('reports.reportEditPage.reportsBreadcrumb'), href: '/reports' },
         { label: report.name || t('reports.reportEditPage.title') }
       ]} />
-      <div className="flex items-center gap-4">
-        <a
-          href="/reports"
-          className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-          aria-label={t('reports.reportEditPage.backToReports')}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </a>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('reports.reportEditPage.description', { name: report.name })}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title={t('reports.reportEditPage.title')}
+        description={t('reports.reportEditPage.description', { name: report.name })}
+        actions={headerActions}
+      />
+
+      {actions.lockReason(report) && (
+        <p data-testid="report-edit-locked" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
+          {actions.lockReason(report)}
+        </p>
+      )}
+
+      {runsCard}
 
       {isPosture && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -506,6 +545,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
         onSubmit={handleSubmit}
         onCancel={handleCancel}
       />
+      {actions.dialog}
     </div>
   );
 }

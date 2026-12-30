@@ -344,7 +344,23 @@
       "loading": "Cargando informe...",
       "notFound": "Informe no encontrado",
       "reportsBreadcrumb": "Informes",
-      "title": "Editar informe"
+      "title": "Editar informe",
+      "runs": {
+        "title": "Últimas ejecuciones",
+        "description": "«Generar ahora» usa la última versión guardada, no los cambios de abajo.",
+        "open": "Abrir ejecución"
+      }
+    },
+    "reportActions": {
+      "menu": "Acciones de {{name}}",
+      "deleteTitle": "¿Eliminar el informe?",
+      "deleteMessage": "«{{name}}» se elimina con todas sus ejecuciones. Esta acción no se puede deshacer.",
+      "locked": {
+        "aiSchedule": "La programación de IA administra este informe.",
+        "portal": "Los clientes lo ven en el portal de clientes. No se puede cambiar mientras Informes esté activado en la configuración del portal de la organización.",
+        "series": "Esta copia pertenece a un informe de varias organizaciones. Excluya allí la organización.",
+        "permission": "Su rol no tiene el permiso necesario."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Informe de actualización"
       },
       "addRecipient": "Agregar destinatario",
+      "blocked": {
+        "options": "Una de las opciones de arriba no es válida. Corríjala para continuar.",
+        "period": "El período no es válido. Corríjalo para continuar."
+      },
       "dayOfMonth": "Día del mes",
+      "lastDayOfMonth": "Último día del mes",
       "dayOfWeek": "dia de la semana",
       "emailDistributionList": "Lista de distribución de correo electrónico",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Contactos de la organización",
+        "whenSaved": "Su selección se guarda con el informe, no antes.",
         "legacy": "Direcciones de correo electrónico heredadas",
         "convert": "Convertir en contacto",
-        "added": "Destinatario del informe agregado",
-        "removed": "Destinatario del informe eliminado",
         "converted": "Dirección de correo electrónico convertida en contacto",
         "updateFailed": "No se pudieron actualizar los destinatarios del informe",
+        "partFailed": "El informe se guardó, pero no se pudieron cambiar estos contactos: {{names}}. {{reason}}",
         "convertFailed": "No se pudo convertir esta dirección de correo electrónico",
         "mfaRequired": "La conversión de un destinatario requiere autenticación multifactor. Activa MFA en tu perfil y vuelve a intentarlo.",
         "loadFailed": "No se pudieron cargar los destinatarios del informe",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "tiempo de ejecución",
+      "runTimeZone": {
+        "org": "La hora es la de la zona horaria de la organización.",
+        "series": "La hora es la de la zona horaria de cada organización.",
+        "partner": "La hora es la de la zona horaria de su empresa."
+      },
       "schedule": "Cronograma",
       "scheduleDetail": {
         "day": "Día {{date}}",

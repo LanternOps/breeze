@@ -344,7 +344,23 @@
       "loading": "Loading report...",
       "notFound": "Report not found",
       "reportsBreadcrumb": "Reports",
-      "title": "Edit Report"
+      "title": "Edit Report",
+      "runs": {
+        "title": "Last runs",
+        "description": "Generate now uses the last saved version, not the changes below.",
+        "open": "Open run"
+      }
+    },
+    "reportActions": {
+      "menu": "Actions for {{name}}",
+      "deleteTitle": "Delete report?",
+      "deleteMessage": "\"{{name}}\" is deleted with all its runs. This can't be undone.",
+      "locked": {
+        "aiSchedule": "The AI schedule manages this report.",
+        "portal": "Customers see it in the customer portal. It can't be changed while Reports is on in the organization's portal settings.",
+        "series": "This copy belongs to a multi-org report. Exclude the organization there instead.",
+        "permission": "Your role doesn't have the permission for this."
+      }
     },
     "reportPreview": {
       "charts": {
@@ -653,7 +669,12 @@
         "updateReport": "Update report"
       },
       "addRecipient": "Add recipient",
+      "blocked": {
+        "options": "One of the options above is not valid. Correct it to go on.",
+        "period": "The period is not valid. Correct it to go on."
+      },
       "dayOfMonth": "Day of month",
+      "lastDayOfMonth": "Last day of the month",
       "dayOfWeek": "Day of week",
       "emailDistributionList": "Email distribution list",
       "errors": {
@@ -761,12 +782,12 @@
       },
       "recipients": {
         "contacts": "Organization contacts",
+        "whenSaved": "Your choice is saved with the report, not before.",
         "legacy": "Legacy email addresses",
         "convert": "Convert to contact",
-        "added": "Report recipient added",
-        "removed": "Report recipient removed",
         "converted": "Email address converted to a contact",
         "updateFailed": "Could not update the report recipients",
+        "partFailed": "The report was saved, but these contacts could not be changed: {{names}}. {{reason}}",
         "convertFailed": "Could not convert this email address",
         "mfaRequired": "Converting a recipient requires multi-factor authentication. Enable MFA in your profile and try again.",
         "loadFailed": "Could not load the report recipients",
@@ -798,6 +819,11 @@
         }
       },
       "runTime": "Run time",
+      "runTimeZone": {
+        "org": "The run time is in the time zone of the organization.",
+        "series": "The run time is in the time zone of each organization.",
+        "partner": "The run time is in the time zone of your company."
+      },
       "schedule": "Schedule",
       "scheduleDetail": {
         "day": "Day {{date}}",
