@@ -35,8 +35,8 @@ const query = { scope: {}, class: 'agent', page: 1, pageSize: 50 } as never;
 const tile = (key: string, field: string, operator: string, value: unknown) =>
   ({ key, filter: { operator: 'AND', conditions: [{ field, operator, value }] } }) as never;
 const TILES = [
-  tile('policy', 'securityStatus.passwordPolicyCompliant', 'equals', false),
-  tile('admins', 'securityStatus.adminAccounts', 'greaterThan', 2),
+  tile('notMounted', 'onedrive.mountedCount', 'equals', 0),
+  tile('drift', 'onedrive.driftCount', 'greaterThan', 2),
   tile('firewall', 'securityStatus.firewallEnabled', 'equals', false),
 ];
 const laterals = (text: string) => text.split('LEFT JOIN LATERAL').length - 1;
@@ -46,7 +46,7 @@ describe('tile counts of device facts (#15690)', () => {
 
   it('two tiles that test facts of one read join it once', async () => {
     const { counts } = await readDeviceListCounts(auth, undefined as never, query, TILES);
-    expect(counts).toEqual({ policy: 1, admins: 2, firewall: 3 });
+    expect(counts).toEqual({ notMounted: 1, drift: 2, firewall: 3 });
     await readDeviceListCounts(auth, undefined as never, query, [TILES[0]!]);
     expect(sent).toHaveLength(2);
     // The same joins whether one tile or two test it, beside the devices and not in a tile's own condition.
@@ -58,7 +58,7 @@ describe('tile counts of device facts (#15690)', () => {
 
   it('the same statement as with the projection', async () => {
     await readDeviceListCounts(auth, undefined as never, query, TILES);
-    await readDeviceListCounts(auth, undefined as never, { ...(query as object), include: [{ name: 'securityStatus' }] } as never, TILES);
+    await readDeviceListCounts(auth, undefined as never, { ...(query as object), include: [{ name: 'securityStatus' }, { name: 'onedrive' }] } as never, TILES);
     expect(sent[0]).toBe(sent[1]);
   });
 });

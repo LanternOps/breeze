@@ -40,7 +40,6 @@ import {
 } from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { buildOrgAccessClosures } from '../../middleware/auth';
-import { deviceFactCompiler } from '../../services/deviceFacts';
 import { readDeviceListCounts } from '../../services/deviceListQuery/counts';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
@@ -282,6 +281,7 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.status', 'notEquals', 'protected'],
   ['securityStatus.status', 'equals', 'offline'],
   ['securityStatus.riskLevel', 'in', ['high', 'critical']],
+  ['securityStatus.antivirusStatus', 'equals', 'protected'],
   ['securityStatus.provider', 'equals', 'sophos'],
   ['securityStatus.provider', 'equals', 'other'],
   ['securityStatus.realTimeProtection', 'equals', false],
@@ -349,63 +349,48 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
     expect(misses).toEqual([]);
   }, 180_000);
 
-  /** Every fact of the family: one condition per field and kind of comparison, and "is unknown" of the counts. */
-  const FACT_FILTERS = [
-    ...FILTERS.filter(([field]) => deviceFactField(field) !== undefined),
-    ['securityStatus.adminAccounts', 'isNotNull', undefined] as const,
-  ];
+  /** Every fact of the family, one condition per kind of comparison. */
+  const FACT_FILTERS = FILTERS.filter(([field]) => deviceFactField(field) !== undefined);
   const conditionOf = ([field, operator, value]: (typeof FACT_FILTERS)[number]) => ({ field, operator, ...(value === undefined ? {} : { value }) });
-  /** All of them at once: the reports' lists are walked for the method, the policy and the counts. */
-  const ALL_LISTS = ALL * 3;
 
   runDb('a fact without its projection reads each report once', async () => {
     const f = await seed();
     expect(new Set(FACT_FILTERS.map(([field]) => field)).size).toBe(DEVICE_FACTS.security.fields.length);
     const misses: string[] = [];
-    const measure = async (name: string, filter: unknown, bounds: { reports: number; keys: number; lists: number }) => {
+    const measure = async (name: string, filter: unknown, bounds: { reports: number; keys: number }) => {
       const { result, page, count } = await listPlans(f, { filter, include: undefined });
       expect(result.pagination.total, name).toBeGreaterThan(0);
       for (const [kind, plan] of [['page', page], ['count', count]] as const) {
         misses.push(...over(`${name} ${kind} reports`, rowsRead(plan, 'security_status'), bounds.reports));
         misses.push(...over(`${name} ${kind} keys`, rowsRead(plan, 'device_recovery_keys'), bounds.keys));
-        misses.push(...over(`${name} ${kind} lists`, listWalks(plan), bounds.lists));
+        // A fact stands on plain columns: no list of the report is walked.
+        expect(listWalks(plan), name).toBe(0);
         // Its values are read by the filter alone: no projection runs, not for the page either.
         expect(projectionRuns(plan), name).toBe(0);
       }
-      return { page, count };
     };
     for (const filter of FACT_FILTERS) {
       const [field] = filter;
       const keys = field === 'securityStatus.recoveryKeyEscrowed';
-      const { count } = await measure(JSON.stringify(filter), { operator: 'AND', conditions: [conditionOf(filter)] },
-        { reports: keys ? 0 : ALL, keys: keys ? ESCROWED : 0, lists: LISTS[field] ?? 0 });
-      if (LISTS[field]) expect(listWalks(count), field).toBeGreaterThan(0);
+      await measure(JSON.stringify(filter), { operator: 'AND', conditions: [conditionOf(filter)] }, { reports: keys ? 0 : ALL, keys: keys ? ESCROWED : 0 });
     }
-    // However many conditions test the JSON values, in an AND or an OR, a device's report is read for them once.
-    const json = FACT_FILTERS.filter(([field]) => deviceFactCompiler(field)!.sharedRead).map(conditionOf);
-    expect(json.length).toBeGreaterThan(5);
-    await measure('any of the JSON facts', { operator: 'OR', conditions: json }, { reports: ALL, keys: 0, lists: ALL_LISTS });
-    await measure('nested', { operator: 'AND', conditions: [json[0]!, { operator: 'OR', conditions: json.slice(1) }] }, { reports: ALL, keys: 0, lists: ALL_LISTS });
     expect(misses).toEqual([]);
   }, 180_000);
 
   runDb("a group's rule reads each report once", async () => {
     const f = await seed();
     const misses: string[] = [];
-    const json = FACT_FILTERS.filter(([field]) => deviceFactCompiler(field)!.sharedRead);
-    const rules: Array<[string, unknown, number, number]> = [
-      ...json.map((filter): [string, unknown, number, number] => [JSON.stringify(filter), { operator: 'AND', conditions: [conditionOf(filter)] }, ALL, LISTS[filter[0]] ?? 0]),
-      ['any of the JSON facts', { operator: 'OR', conditions: json.map(conditionOf) }, ALL, ALL_LISTS],
-      // The firewall is a condition of its own, on a plain column: its look at the report comes beside the shared read.
-      ['with a plain fact', { operator: 'AND', conditions: [conditionOf(['securityStatus.firewallEnabled', 'equals', true]), ...json.slice(-3).map(conditionOf)] }, 2 * ALL, ALL_LISTS],
-    ];
-    for (const [name, rule, reports, lists] of rules) {
+    for (const filter of FACT_FILTERS) {
+      const name = JSON.stringify(filter);
+      const keys = filter[0] === 'securityStatus.recoveryKeyEscrowed';
+      const rule = { operator: 'AND', conditions: [conditionOf(filter)] } as FilterConditionGroup;
       const { value, plans } = await withDbAccessContext(partner(f).context, () => plansOf(
-        () => evaluateFilterInOrgs(rule as FilterConditionGroup, { orgIds: [f.p1.orgA, f.p1.orgB] }), /from "devices"/));
+        () => evaluateFilterInOrgs(rule, { orgIds: [f.p1.orgA, f.p1.orgB] }), /from "devices"/));
       expect(plans, name).toHaveLength(1);
       expect(value.totalCount, name).toBeGreaterThan(0);
-      misses.push(...over(`${name} reports`, rowsRead(plans[0]!, 'security_status'), reports));
-      misses.push(...over(`${name} lists`, listWalks(plans[0]!), lists));
+      misses.push(...over(`${name} reports`, rowsRead(plans[0]!, 'security_status'), keys ? 0 : ALL));
+      misses.push(...over(`${name} keys`, rowsRead(plans[0]!, 'device_recovery_keys'), keys ? ESCROWED : 0));
+      expect(listWalks(plans[0]!), name).toBe(0);
     }
     expect(misses).toEqual([]);
   }, 120_000);

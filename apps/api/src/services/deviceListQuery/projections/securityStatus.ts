@@ -24,7 +24,8 @@
  *   status order is protected, offline, at risk, unprotected, then not reported.
  * - A filter field is the device fact of the same name, compiled by its one
  *   function (`services/deviceFacts/security.ts`, which says what an unknown
- *   value and a device with no row match). `status` and `riskLevel` are no
+ *   value and a device with no row match), or one of the five fields on the
+ *   report's JSON, compiled there too. `status` and `riskLevel` are no
  *   facts, for they also depend on whether the device is online; they are
  *   compiled here, by the same rules.
  *
@@ -40,7 +41,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DEVICE_FACTS, type DeviceListSecurityStatusProjection } from '@breeze/shared';
 import { deviceRecoveryKeys, devices, securityStatus } from '../../../db/schema';
-import { onReport, securityFacts, textComparison, type Comparison } from '../../deviceFacts/security';
+import { onReport, securityFacts, securityListFields, textComparison, type Comparison } from '../../deviceFacts/security';
 import { LIST_CANDIDATES } from '../candidates';
 import { natural } from '../sort';
 import type { DeviceListProjection, DeviceListProjectionFilterField } from './index';
@@ -257,10 +258,10 @@ const POSTURE_FIELDS: Record<string, DeviceListProjectionFilterField['compile']>
   'securityStatus.riskLevel': (operator, value) => onPosture('riskLevel', textComparison('securityStatus.riskLevel', operator, value, RISK_LEVEL_ORDER)),
 };
 
-/** Every field is device-reported. A fact is compiled by its own function, the one every other list and a group's rule use. */
+/** Every field is device-reported. A fact and a field on the report's JSON are compiled by one function, for a fact the one every other list and a group's rule use. */
 const filterFields: Record<string, DeviceListProjectionFilterField> = Object.fromEntries([
   ...Object.entries(POSTURE_FIELDS).map(([key, compile]) => [key, { deviceReported: true, compile }] as const),
-  ...Object.entries(securityFacts.compilers).map(([key, { compile, sharedRead }]) =>
+  ...Object.entries({ ...securityFacts.compilers, ...securityListFields.compilers }).map(([key, { compile, sharedRead }]) =>
     [key, { deviceReported: true, compile, ...(sharedRead ? { sharedRead: true as const } : {}) }] as const),
 ]);
 
@@ -276,12 +277,13 @@ export const securityStatusProjection: DeviceListProjection = {
   empty: Object.freeze({ ...empty }),
   candidateSortKeys: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, value])),
   sortKeyTypes: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
-  filterRead: () => securityFacts.read!(),
+  filterRead: securityListFields.read,
   filterFields,
-  // Every fact but the two known for every device, whose cells are never empty.
-  exportEmpty: Object.freeze(Object.fromEntries(DEVICE_FACTS.security.fields
-    .filter(({ alwaysKnown }) => !alwaysKnown)
-    .map(({ key }) => [key.slice(key.indexOf('.') + 1), missing]))),
+  // Every fact but the two known for every device, whose cells are never empty, and the fields on the report's JSON.
+  exportEmpty: Object.freeze(Object.fromEntries([
+    ...DEVICE_FACTS.security.fields.flatMap(({ key, alwaysKnown }) => (alwaysKnown ? [] : [key])),
+    ...Object.keys(securityListFields.compilers),
+  ].map((key) => [key.slice(key.indexOf('.') + 1), missing]))),
   exportCell: Object.freeze({
     // Stored as 0 also where a report has no count, so 0 does not say that there are none.
     threatsDetected: (values: RowValues) => {

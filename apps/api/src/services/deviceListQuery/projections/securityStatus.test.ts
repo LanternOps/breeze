@@ -14,7 +14,8 @@ vi.mock('../../../db', () => ({
 import { compileDeviceListProjections } from './compile';
 import { ANTIVIRUS_STATE_ORDER, securityStatusProjection } from './securityStatus';
 import { PROVIDER_IDS, THRESHOLD_CHECKS } from './securityStatusValues';
-import { deviceFactCompiler, deviceFactRead } from '../../deviceFacts';
+import { deviceFactCompiler } from '../../deviceFacts';
+import { securityListFields } from '../../deviceFacts/security';
 import { FilterValueError } from '../../filterSqlBase';
 import { parsePasswordPolicySummary } from '../../../routes/security/helpers';
 import { providerCatalog } from '../../../routes/security/schemas';
@@ -143,14 +144,18 @@ const LIST_FIELDS = ['securityStatus.encryptionStatus', 'securityStatus.encrypti
 describe('securityStatus filter fields', () => {
   it("the projection uses the fact's own compile function", () => {
     const facts = DEVICE_FACTS.security.fields.map(({ key }) => key);
-    expect(Object.keys(fields).sort()).toEqual([...facts, 'securityStatus.status', 'securityStatus.riskLevel'].sort());
+    expect(Object.keys(fields).sort()).toEqual([...facts, ...LIST_FIELDS, 'securityStatus.status', 'securityStatus.riskLevel'].sort());
     for (const key of facts) {
       expect(fields[key]!.compile, key).toBe(deviceFactCompiler(key)!.compile);
-      expect(Boolean(fields[key]!.sharedRead), key).toBe(Boolean(deviceFactCompiler(key)!.sharedRead));
+      expect(fields[key]!.sharedRead, key).toBeUndefined();
+    }
+    for (const key of LIST_FIELDS) {
+      expect(fields[key]!.compile, key).toBe(securityListFields.compilers[key]!.compile);
+      expect(fields[key]!.sharedRead, key).toBe(true);
     }
     // The list and the tile counts remove a read named twice by identity.
-    expect(securityStatusProjection.filterRead!({})).toBe(deviceFactRead('security'));
-    expect(new Set(compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads.values())).toEqual(new Set([deviceFactRead('security')]));
+    expect(securityStatusProjection.filterRead!({})).toBe(securityListFields.read());
+    expect(new Set(compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads.values())).toEqual(new Set([securityListFields.read()]));
   });
 
   it('every field is device-reported, reported included', () => {

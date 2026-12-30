@@ -11,13 +11,28 @@ import { compileDeviceListFilter, validateDeviceListFilter } from '../deviceList
 import { compileDeviceListProjections } from '../deviceListQuery/projections/compile';
 import { FilterValueError } from '../filterSqlBase';
 import { deviceFactRead } from './index';
-import { securityFacts } from './security';
+import { securityFacts, securityListFields } from './security';
 
 const FACTS = DEVICE_FACTS.security.fields;
+const COMPILERS = { ...securityFacts.compilers, ...securityListFields.compilers };
+const IS = ['equals', 'notEquals'];
+const KNOWN = ['isNull', 'isNotNull'];
+const NUMBER = [...IS, 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals'];
+/** The page fields on the report's JSON: what each takes, and a value of it. */
+const LIST_FIELDS: Array<[string, string[], unknown]> = [
+  ['securityStatus.encryptionStatus', [...IS, 'in', 'notIn'], 'partial'],
+  ['securityStatus.encryptionMethod', [...IS, 'in', 'notIn'], 'bitlocker'],
+  ['securityStatus.passwordPolicyCompliant', [...IS, ...KNOWN], true],
+  ['securityStatus.localAccounts', [...NUMBER, ...KNOWN], 3],
+  ['securityStatus.adminAccounts', [...NUMBER, ...KNOWN], 3],
+];
+/** Every field compiled here, with the operators it is to take. */
+const ALL_FIELDS: Array<[string, readonly string[]]> = [...FACTS.map(({ key, operators }) => [key, operators] as [string, readonly string[]]),
+  ...LIST_FIELDS.map(([key, operators]) => [key, operators] as [string, readonly string[]])];
 const dialect = new PgDialect();
 const render = (part: SQL) => dialect.sqlToQuery(part);
 const compile = (key: string, operator: string, value?: unknown) =>
-  render(securityFacts.compilers[`securityStatus.${key}`]!.compile(operator, value));
+  render(COMPILERS[`securityStatus.${key}`]!.compile(operator, value));
 
 /** Every operator of the filter contract. */
 const OPERATORS = [
@@ -27,8 +42,9 @@ const OPERATORS = [
 
 /** A value `operator` takes for the fact, were the fact to take the operator. */
 function sample(key: string, operator: string): unknown {
-  const { type, values } = deviceFactField(key)!;
-  const one = { boolean: true, number: 3, string: 'bitlocker', enum: values?.[0], datetime: '2026-12-01' }[type];
+  const fact = deviceFactField(key);
+  const one = fact ? { boolean: true, number: 3, string: 'text', enum: fact.values?.[0], datetime: '2026-12-01' }[fact.type]
+    : LIST_FIELDS.find(([field]) => field === key)![2];
   return ['in', 'notIn', 'hasAny', 'hasAll'].includes(operator) ? [one] : one;
 }
 
@@ -37,11 +53,18 @@ describe('the security facts', () => {
     expect(Object.keys(securityFacts.compilers).sort()).toEqual(FACTS.map(({ key }) => key).sort());
   });
 
-  it('takes exactly the operators of the shared definition', () => {
-    for (const { key, operators } of FACTS) {
+  it('the five page fields on the report\'s JSON are no facts', () => {
+    expect(Object.keys(securityListFields.compilers).sort()).toEqual(LIST_FIELDS.map(([key]) => key).sort());
+    for (const [key] of LIST_FIELDS) expect(deviceFactField(key), key).toBeUndefined();
+    expect(Object.values(securityFacts.compilers).some(({ sharedRead }) => sharedRead)).toBe(false);
+    expect(deviceFactRead('security')).toBeUndefined();
+  });
+
+  it('takes exactly the operators of the shared definition, and a page field its own', () => {
+    for (const [key, operators] of ALL_FIELDS) {
       const taken = OPERATORS.filter((operator) => {
         try {
-          securityFacts.compilers[key]!.compile(operator, sample(key, operator));
+          COMPILERS[key]!.compile(operator, sample(key, operator));
           return true;
         } catch (error) {
           expect(error, `${key} ${operator}`).toBeInstanceOf(FilterValueError);
@@ -52,7 +75,7 @@ describe('the security facts', () => {
     }
   });
 
-  it('a list takes and refuses the same conditions with the projection and without it, whatever the operator', () => {
+  it('a list takes and refuses the same conditions on a fact with the projection and without it, whatever the operator', () => {
     const projection = compileDeviceListProjections([{ name: 'securityStatus' }]);
     const answer = (condition: { field: string; operator: string; value?: unknown }, included: boolean) => {
       const { filterFields, filterReads } = included ? projection : compileDeviceListProjections(undefined);
@@ -64,12 +87,14 @@ describe('the security facts', () => {
         return 'refused';
       }
     };
-    for (const { key, operators } of FACTS) {
+    for (const [key, operators] of ALL_FIELDS) {
+      const fact = deviceFactField(key) !== undefined;
       for (const operator of OPERATORS) {
         const condition = { field: key, operator, value: sample(key, operator) };
         const [without, included] = [answer(condition, false), answer(condition, true)];
-        expect(included, `${key} ${operator}`).toEqual(without);
-        expect(without !== 'refused', `${key} ${operator}`).toBe(operators.includes(operator));
+        expect(included !== 'refused', `${key} ${operator}`).toBe(operators.includes(operator));
+        // A page field needs its projection, whatever the operator.
+        expect(without, `${key} ${operator}`).toEqual(fact ? included : 'refused');
       }
     }
   });
@@ -80,8 +105,13 @@ describe('the security facts', () => {
     for (const other of ['Microsoft Defender', 'constructor', '']) expect(() => compile('provider', 'equals', other), other).toThrow(FilterValueError);
   });
 
+  it('the encryption state takes its four words only', () => {
+    for (const word of ['encrypted', 'partial', 'unencrypted', 'unknown']) expect(() => compile('encryptionStatus', 'equals', word), word).not.toThrow();
+    expect(() => compile('encryptionStatus', 'in', ['encrypted', 'encripted'])).toThrow(new FilterValueError('securityStatus.encryptionStatus takes one of: encrypted, partial, unencrypted, unknown'));
+  });
+
   it('a choice takes its shared values only', () => {
-    for (const { key, type, values } of FACTS.filter((field) => field.key !== 'securityStatus.encryptionMethod' && field.type === 'enum')) {
+    for (const { key, type, values } of FACTS.filter((field) => field.type === 'enum')) {
       for (const value of values!) expect(() => securityFacts.compilers[key]!.compile('in', [value]), `${key} ${type} ${value}`).not.toThrow();
       expect(() => securityFacts.compilers[key]!.compile('in', [values![0], 'other-word']), key).toThrow(FilterValueError);
     }
@@ -117,19 +147,18 @@ describe('the security facts', () => {
 
   it('every read is of the listed device and its organization', () => {
     const device = (alias: string) => `${alias}.device_id = "devices"."id" AND ${alias}.org_id = "devices"."org_id"`;
-    for (const { key, operators } of FACTS) {
-      const { compile: build, sharedRead } = securityFacts.compilers[key]!;
+    for (const [key, operators] of ALL_FIELDS) {
+      const { compile: build, sharedRead } = COMPILERS[key]!;
       for (const operator of operators) {
         const text = render(build(operator, sample(key, operator))).sql.replace(/\s+/g, ' ');
         if (sharedRead) expect(text, `${key} ${operator}`).not.toMatch(/SELECT/);
         else expect(text, `${key} ${operator}`).toContain(device(key === 'securityStatus.recoveryKeyEscrowed' ? 'k' : 'sf'));
       }
     }
-    expect(render(deviceFactRead('security')!).sql).toContain(device('sf'));
+    expect(render(securityListFields.read()).sql).toContain(device('sf'));
   });
 
   it('the shared read is one object, whoever asks for it', () => {
-    expect(securityFacts.read!()).toBe(securityFacts.read!());
-    expect(deviceFactRead('security')).toBe(securityFacts.read!());
+    expect(securityListFields.read()).toBe(securityListFields.read());
   });
 });

@@ -28,13 +28,8 @@ describe('device facts', () => {
         'securityStatus.antivirusStatus',
         'securityStatus.realTimeProtection',
         'securityStatus.firewallEnabled',
-        'securityStatus.passwordPolicyCompliant',
         'securityStatus.threatsDetected',
-        'securityStatus.encryptionStatus',
-        'securityStatus.encryptionMethod',
         'securityStatus.recoveryKeyEscrowed',
-        'securityStatus.localAccounts',
-        'securityStatus.adminAccounts',
       ],
       onedrive: [
         'onedrive.reported',
@@ -62,13 +57,8 @@ describe('device facts', () => {
       'securityStatus.antivirusStatus': ['enum', ENUM],
       'securityStatus.realTimeProtection': ['boolean', [...IS, ...KNOWN]],
       'securityStatus.firewallEnabled': ['boolean', [...IS, ...KNOWN]],
-      'securityStatus.passwordPolicyCompliant': ['boolean', [...IS, ...KNOWN]],
       'securityStatus.threatsDetected': ['number', NUMBER],
-      'securityStatus.encryptionStatus': ['enum', ENUM],
-      'securityStatus.encryptionMethod': ['string', ENUM],
       'securityStatus.recoveryKeyEscrowed': ['boolean', IS],
-      'securityStatus.localAccounts': ['number', [...NUMBER, ...KNOWN]],
-      'securityStatus.adminAccounts': ['number', [...NUMBER, ...KNOWN]],
       'onedrive.reported': ['boolean', IS],
       'onedrive.signedIn': ['boolean', IS],
       'onedrive.filesOnDemandOn': ['boolean', IS],
@@ -86,8 +76,6 @@ describe('device facts', () => {
   it('marks as new exactly the operators that servers before this release refuse', () => {
     const marked = allFields.filter((field) => field.newOperators);
     expect(marked.map((field) => field.key)).toEqual([
-      'securityStatus.localAccounts',
-      'securityStatus.adminAccounts',
       'onedrive.kfmProtected',
       'onedrive.kfmFolders',
       'onedrive.kfmRedirected',
@@ -118,7 +106,6 @@ describe('device facts', () => {
       }
     }
     expect(deviceFactField('securityStatus.antivirusStatus')?.values).toEqual(['protected', 'unprotected', 'unknown']);
-    expect(deviceFactField('securityStatus.encryptionStatus')?.values).toEqual(['encrypted', 'partial', 'unencrypted', 'unknown']);
   });
 
   it("every group operator is one of the field's operators", () => {

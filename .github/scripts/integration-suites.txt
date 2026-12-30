@@ -246,6 +246,7 @@ suite device sources apps/api/src/services/patchInstallAttemptSql.ts
 # deviceFactGroupSql: every reader of a rule's SQL, and every route that takes a rule (#15690)
 suite device sources apps/api/src/routes/automations.ts
 suite device sources apps/api/src/routes/software.ts
+suite device sources apps/api/src/services/contractEstimateSql.ts
 suite device sources apps/api/src/services/contractService.ts
 suite device sources apps/api/src/services/flows/fleetFilterGroupGate.ts
 

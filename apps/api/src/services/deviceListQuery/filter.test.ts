@@ -441,19 +441,19 @@ describe('a device fact in the list (#15690)', () => {
   };
   const condition = (field: string, operator: string, value: unknown) => ({ field, operator, value });
   const of = (conditions: unknown[], operator: 'AND' | 'OR' = 'AND') => group(conditions as FilterConditionGroup['conditions'], operator);
-  const POLICY = condition('securityStatus.passwordPolicyCompliant', 'equals', false);
+  const NOT_MOUNTED = condition('onedrive.mountedCount', 'equals', 0);
   const FIREWALL = condition('securityStatus.firewallEnabled', 'equals', false);
   const OS = condition('osType', 'equals', 'windows');
   const FILTERS = {
-    shared: of([POLICY]),
+    shared: of([NOT_MOUNTED]),
     plain: of([FIREWALL, OS]),
-    and: of([POLICY, OS, condition('securityStatus.adminAccounts', 'greaterThan', 2), FIREWALL]),
-    or: of([POLICY, FIREWALL, OS], 'OR'),
-    nested: of([OS, of([POLICY, of([condition('securityStatus.encryptionStatus', 'in', ['partial']), OS])], 'OR')]),
+    and: of([NOT_MOUNTED, OS, condition('onedrive.driftCount', 'greaterThan', 2), FIREWALL]),
+    or: of([NOT_MOUNTED, FIREWALL, OS], 'OR'),
+    nested: of([OS, of([NOT_MOUNTED, of([condition('onedrive.entitledCount', 'greaterThan', 0), OS])], 'OR')]),
   };
 
   it('a fact without its projection compiles to the same condition as with it', () => {
-    const projection = compileDeviceListProjections([{ name: 'securityStatus' }]);
+    const projection = compileDeviceListProjections([{ name: 'securityStatus' }, { name: 'onedrive' }]);
     for (const [name, filter] of Object.entries(FILTERS)) {
       const withIt = compileDeviceListFilter(validateDeviceListFilter(filter, new Set(projection.filterFields.keys())), projection.filterFields, projection.filterReads);
       const without = compileDeviceListFilter(validateDeviceListFilter(filter));
@@ -465,10 +465,10 @@ describe('a device fact in the list (#15690)', () => {
 
   it('beside another projection too, and a page field still needs its projection', () => {
     const { filterFields, filterReads } = compileDeviceListProjections([{ name: 'onedrive' }]);
-    const filter = of([condition('onedrive.driftCount', 'greaterThan', 0), POLICY]);
+    const filter = of([condition('onedrive.driftCount', 'greaterThan', 0), NOT_MOUNTED, FIREWALL]);
     const { statement } = render(compileDeviceListFilter(validateDeviceListFilter(filter, new Set(filterFields.keys())), filterFields, filterReads));
     expect(statement.split('FROM (SELECT 1) filter_row').length - 1).toBe(1);
-    for (const field of ['securityStatus.status', 'securityStatus.riskLevel']) {
+    for (const field of ['securityStatus.status', 'securityStatus.riskLevel', 'securityStatus.encryptionStatus', 'securityStatus.adminAccounts']) {
       expect(() => validateDeviceListFilter(of([condition(field, 'equals', 'protected')]))).toThrow(`Unknown filter field: ${field}`);
     }
   });

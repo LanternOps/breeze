@@ -39,8 +39,8 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 
 const OS = is('osType', 'windows');
 const HOST = is('hostname', 'pc', 'contains');
-const POLICY = is('securityStatus.passwordPolicyCompliant', false);
-const ACCOUNTS = is('securityStatus.adminAccounts', 2, 'greaterThan');
+const FOLDERS = is('onedrive.kfmProtected', false);
+const MOUNTED = is('onedrive.mountedCount', 2, 'greaterThan');
 const REPORTED = is('securityStatus.reported', true);
 const DRIFT = is('onedrive.driftCount', 0, 'greaterThan');
 
@@ -49,49 +49,51 @@ const reads = (text: string) => count(text, `LEFT JOIN LATERAL`);
 describe('one read per device', () => {
   it('two conditions share one read, inside OR and nested groups too', () => {
     const rules = {
-      and: group('AND', POLICY, ACCOUNTS),
-      or: group('OR', POLICY, ACCOUNTS),
-      nested: group('OR', HOST, group('AND', POLICY, group('OR', ACCOUNTS, OS))),
-      twice: group('AND', group('AND', POLICY), group('OR', POLICY, group('AND', ACCOUNTS, POLICY))),
+      and: group('AND', FOLDERS, MOUNTED),
+      or: group('OR', FOLDERS, MOUNTED),
+      nested: group('OR', HOST, group('AND', FOLDERS, group('OR', MOUNTED, OS))),
+      twice: group('AND', group('AND', FOLDERS), group('OR', FOLDERS, group('AND', MOUNTED, FOLDERS))),
     };
     for (const [name, rule] of Object.entries(rules)) {
       const { text } = render(buildGroupSQL(rule));
       expect(count(text, 'FROM (SELECT 1) filter_row'), name).toBe(1);
-      expect(reads(text), name).toBe(reads(render(buildGroupSQL(group('AND', POLICY))).text));
+      expect(reads(text), name).toBe(reads(render(buildGroupSQL(group('AND', FOLDERS))).text));
     }
   });
 
   it('a plain condition stays outside the read', () => {
-    const { text, params } = render(buildGroupSQL(group('AND', POLICY, OS, group('AND', HOST, ACCOUNTS))));
+    const { text, params } = render(buildGroupSQL(group('AND', FOLDERS, OS, group('AND', HOST, MOUNTED))));
     expect(text).toMatch(/^"devices"\."os_type" = \$1 AND "devices"\."hostname" ILIKE \$2 AND \(SELECT /);
     expect(params.slice(0, 2)).toEqual(['windows', '%pc%']);
     // A fact that reads nothing shared stands on `devices` as well.
-    expect(render(buildGroupSQL(group('AND', POLICY, REPORTED))).text).toMatch(new RegExp(`^${escaped(render(buildConditionSQL(REPORTED)).text)} AND \\(SELECT `));
+    expect(render(buildGroupSQL(group('AND', FOLDERS, REPORTED))).text).toMatch(new RegExp(`^${escaped(render(buildConditionSQL(REPORTED)).text)} AND \\(SELECT `));
     expect(render(buildGroupSQL(group('AND', REPORTED, OS))).text).not.toContain('filter_row');
   });
 
   it('an OR with a shared fact goes in whole, and a TRUE group keeps its place', () => {
-    expect(render(buildGroupSQL(group('AND', OS, group('OR', HOST, POLICY)))).text)
+    expect(render(buildGroupSQL(group('AND', OS, group('OR', HOST, FOLDERS)))).text)
       .toMatch(/^"devices"\."os_type" = \$1 AND \(SELECT \("devices"\."hostname" ILIKE \$2 OR /);
-    expect(render(buildGroupSQL(group('OR', group('AND'), POLICY))).text).toMatch(/^\(SELECT \(TRUE OR /);
+    expect(render(buildGroupSQL(group('OR', group('AND'), FOLDERS))).text).toMatch(/^\(SELECT \(TRUE OR /);
   });
 
   it('each family is read once, and only the families the rule names', () => {
-    const both = render(buildGroupSQL(group('OR', POLICY, DRIFT, ACCOUNTS))).text;
     const one = (rule: FilterCondition) => reads(render(buildGroupSQL(group('AND', rule))).text);
-    expect(reads(both)).toBe(one(POLICY) + one(DRIFT));
+    expect(one(DRIFT)).toBeGreaterThan(0);
+    // The security facts stand on `devices`: beside them only the other family is read.
+    expect(one(REPORTED)).toBe(0);
+    expect(reads(render(buildGroupSQL(group('OR', FOLDERS, REPORTED, DRIFT, MOUNTED))).text)).toBe(one(DRIFT));
   });
 
   it('one condition alone brings its read with it', () => {
-    const alone = render(buildConditionSQL(POLICY));
-    expect(alone).toEqual(render(buildGroupSQL(group('AND', POLICY))));
+    const alone = render(buildConditionSQL(FOLDERS));
+    expect(alone).toEqual(render(buildGroupSQL(group('AND', FOLDERS))));
     expect(alone.text).toMatch(/^\(SELECT .* FROM \(SELECT 1\) filter_row LEFT JOIN LATERAL /);
     expect(render(buildConditionSQL(REPORTED)).text).not.toContain('filter_row');
   });
 
   it('a value the fact cannot take is refused as the engine refuses a value', () => {
     expect(() => buildGroupSQL(group('AND', OS, group('OR', is('securityStatus.firewallEnabled', 'yes'))))).toThrow(FilterValueError);
-    expect(() => buildConditionSQL(is('securityStatus.adminAccounts', 1.5))).toThrow(FilterValueError);
+    expect(() => buildConditionSQL(is('onedrive.mountedCount', 1.5))).toThrow(FilterValueError);
   });
 
   it('a fact whose family has no read is a fault of ours, not a rule that matches nothing', () => {
@@ -99,7 +101,7 @@ describe('one read per device', () => {
     const whole = facts.registry;
     facts.registry = broken;
     try {
-      expect(() => buildGroupSQL(group('AND', POLICY))).toThrow(/shares a read/);
+      expect(() => buildGroupSQL(group('AND', FOLDERS))).toThrow(/shares a read/);
     } finally {
       facts.registry = whole;
     }
@@ -108,10 +110,10 @@ describe('one read per device', () => {
 
 describe('execution targets', () => {
   it('every fact is refused for execution targets', () => {
-    expect(DEVICE_FACT_KEYS.length).toBeGreaterThan(20);
+    expect(DEVICE_FACT_KEYS.length).toBeGreaterThan(15);
     expect(getExecutionRefusedFieldsUsed(DEVICE_FACT_KEYS)).toEqual(DEVICE_FACT_KEYS);
     expect(isExecutionRefusedFilterField('osType')).toBe(false);
-    expect(inlineFilterHasExecutionRefusedFields(group('AND', OS, group('OR', HOST, POLICY)))).toEqual(['hostname', 'securityStatus.passwordPolicyCompliant']);
+    expect(inlineFilterHasExecutionRefusedFields(group('AND', OS, group('OR', HOST, FOLDERS)))).toEqual(['hostname', 'onedrive.kfmProtected']);
   });
 });
 

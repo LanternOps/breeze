@@ -5,6 +5,11 @@
  * (`deviceListQuery/projections/securityStatus.ts`, which holds the values and
  * the sorts) all compile a fact here.
  *
+ * Five filter fields of that projection are compiled here too and are no facts
+ * (`securityListFields`): encryption state and method, password compliance and
+ * the account counts, which are made from the report's JSON. A list takes them
+ * in a request that includes the projection; no rule does.
+ *
  * - A condition on a value of the report is one `EXISTS` on the device's own
  *   `security_status` row, pinned to the device and to its organization, under
  *   the caller's row security. A device with no row matches no such condition:
@@ -15,8 +20,7 @@
  * - `reported` alone selects the devices with no row (`equals false`).
  *   `recoveryKeyEscrowed` is read from the escrowed keys, not from the report,
  *   and is tested on every device.
- * - A condition on a value made from the report's JSON (encryption state and
- *   method, password compliance, account counts) tests one read of the row
+ * - A condition on a value made from the report's JSON tests one read of the row
  *   (`read`), made once per device however many conditions test it, and
  *   whatever the plan: a condition inside the `EXISTS` can run on every report
  *   a scan passes, for every device, so it may only read plain columns.
@@ -181,9 +185,12 @@ const ROW_FACTS: Record<string, FactCompiler> = {
   },
 };
 
-/** Facts that test the shared read. */
-const LIST_FACTS: Record<string, FactCompiler> = {
-  encryptionStatus: (key, operator, value) => onListValue('encryption_state', choice(key, operator, value)),
+/** `readEncryptionState`'s words, in the order a refusal names them. */
+const ENCRYPTION_STATES = ['encrypted', 'partial', 'unencrypted', 'unknown'] as const;
+
+/** Page fields that test the shared read. */
+const LIST_FIELDS: Record<string, FactCompiler> = {
+  encryptionStatus: (key, operator, value) => onListValue('encryption_state', textComparison(key, operator, value, ENCRYPTION_STATES)),
   // Compared as written, with any text: an old link can hold a word that is no choice.
   encryptionMethod: (key, operator, value) => onListValue('encryption_method', textComparison(key, operator, value)),
   passwordPolicyCompliant: (key, operator, value) => onListValue('compliant', booleanComparison(key, operator, value, true)),
@@ -198,6 +205,11 @@ const compilers = (facts: Record<string, FactCompiler>, sharedRead: boolean): Re
   }));
 
 export const securityFacts: DeviceFactFamilyApi = {
-  compilers: { ...compilers(ROW_FACTS, false), ...compilers(LIST_FACTS, true) },
-  read: listValuesRead,
+  compilers: compilers(ROW_FACTS, false),
 };
+
+/** The projection's filter fields on the report's JSON, and the one read they share. */
+export const securityListFields = {
+  compilers: compilers(LIST_FIELDS, true),
+  read: listValuesRead,
+} satisfies DeviceFactFamilyApi;
