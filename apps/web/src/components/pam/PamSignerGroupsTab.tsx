@@ -9,15 +9,17 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import HashLink from '@/components/shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
-import { ReadRegion } from '../shared/states';
+import { ReadRegion, StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
-import { useLiveRead } from './useLiveRead';
-import { type PamSignerGroup } from './types';
+import { useLiveRead, type OnRead } from './useLiveRead';
+import { type PamRule, type PamSignerGroup } from './types';
 import {
   DialogHeader,
   EmptyState,
   ErrorAlert,
+  actionsClass,
   btnGhostClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
@@ -26,7 +28,9 @@ import {
   tableClass,
   tableWrapClass,
   tbodyClass,
+  tdActionsClass,
   tdClass,
+  thActionsClass,
   thClass,
   theadClass,
   theadRowClass,
@@ -38,7 +42,7 @@ import {
  * list of Authenticode signer (subject CN) patterns referenced from PAM rules
  * via matchSignerGroupId. Manage vendors once, reference everywhere.
  */
-export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number }) {
+export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
@@ -55,7 +59,16 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
     },
     (list) => list.length > 0,
     liveTick,
+    onRead,
   );
+
+  // The server refuses the deletion of a group that a rule uses: the question names those rules first.
+  const rulesRead = useRead(deleteTarget && canManage ? '/pam/rules' : null, async (url, signal) => {
+    const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
+    if (!Array.isArray(body.rules)) throw new Error('No list of rules in the answer');
+    return body.rules;
+  });
+  const usedBy = (rulesRead.data ?? []).filter((rule) => rule.matchSignerGroupId === deleteTarget?.id);
 
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return;
@@ -74,9 +87,14 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       read.reload();
+      setDeleteTarget(null);
     } catch (err) {
-      // A 409 ("used by N rule(s)") is surfaced by runAction's toast — just
-      // don't re-toast it here.
+      // A rule began to use the group meanwhile (runAction said so): the question stays and names it.
+      if (err instanceof ActionError && err.status === 409) {
+        rulesRead.reload();
+        return;
+      }
+      setDeleteTarget(null);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -88,7 +106,6 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
       }
     } finally {
       setDeleting(false);
-      setDeleteTarget(null);
     }
   };
 
@@ -149,7 +166,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.name', { defaultValue: 'Name' })}</th>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.signers', { defaultValue: 'Signers' })}</th>
-                <th className={thClass} />
+                <th className={thActionsClass} />
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -186,8 +203,8 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
                       </span>
                     )}
                   </td>
-                  <td className={`${tdClass} whitespace-nowrap text-right`}>
-                    <div className="inline-flex items-center gap-1.5">
+                  <td className={tdActionsClass}>
+                    <div className={actionsClass}>
                       {canManage && (
                         <button
                           type="button"
@@ -225,16 +242,37 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void confirmDelete()}
         title={t('pamPamSignerGroupsTab.deleteDialog.title', { defaultValue: 'Delete signer group' })}
-        message={t('pamPamSignerGroupsTab.deleteDialog.message', {
-          defaultValue:
-            'Delete signer group "{{name}}"? Rules referencing it must be updated first.',
-          name: deleteTarget?.name ?? '',
-        })}
+        message={t('pamPamSignerGroupsTab.deleteDialog.question', { name: deleteTarget?.name ?? '' })}
+        confirmDisabled={rulesRead.loading || usedBy.length > 0}
         confirmLabel={t('pamPamSignerGroupsTab.deleteDialog.confirm', { defaultValue: 'Delete group' })}
         variant="destructive"
         isLoading={deleting}
         confirmTestId="pam-signer-group-delete-confirm"
-      />
+      >
+        <StateRegion label={t('pamPamPage.tabs.rules')}>
+          {rulesRead.error ? (
+            <ReadFailed
+              message={t('pamPamSignerGroupsTab.deleteDialog.rulesFailed')}
+              onRetry={rulesRead.reload}
+              testId="pam-signer-group-rules-failed"
+            />
+          ) : rulesRead.loading ? (
+            <p role="status" className="text-sm text-muted-foreground">{t('pamPamSignerGroupsTab.deleteDialog.checking')}</p>
+          ) : usedBy.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('pamPamSignerGroupsTab.deleteDialog.unused')}</p>
+          ) : (
+            <div className="space-y-2 text-sm">
+              <p>{t('pamPamSignerGroupsTab.deleteDialog.usedBy', { count: usedBy.length })}</p>
+              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 [overflow-wrap:anywhere]" data-testid="pam-signer-group-used-by">
+                {usedBy.map((rule) => <li key={rule.id}>{rule.name}</li>)}
+              </ul>
+              <HashLink hash="rules" className="font-medium text-primary underline underline-offset-2">
+                {t('pamPamSignerGroupsTab.deleteDialog.openRules')}
+              </HashLink>
+            </div>
+          )}
+        </StateRegion>
+      </ConfirmDialog>
 
       {(creating || editing) && (
         <PamSignerGroupModal

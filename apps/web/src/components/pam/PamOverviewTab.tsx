@@ -4,7 +4,11 @@ import { History, ShieldCheck, Timer, Inbox } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import PamRevokeModal, { type RevokeAnswer } from './PamRevokeModal';
+import { openCleanupLabel } from './openCleanupLabel';
+import type { OnRead } from './useLiveRead';
 import {
+  ACTIVE_STATUSES,
   type ElevationRequest,
   type ElevationStatus,
   FLOW_LABELS,
@@ -16,16 +20,22 @@ import {
   ErrorAlert,
   StatusBadge,
   TableSkeleton,
+  actionsClass,
+  btnOutlineDestructiveClass,
   tableClass,
   tableWrapClass,
   tbodyClass,
   tdClass,
+  tdActionsClass,
   thClass,
+  thActionsClass,
   theadClass,
   theadRowClass,
   rowClass,
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '../../lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
 import { ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
@@ -78,17 +88,22 @@ function newestDecided(decided: DecidedRows): ElevationRequest[] {
   return [...unique.values()].sort((a, b) => decidedAt(b) - decidedAt(a)).slice(0, RECENT_MAX);
 }
 
-export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
+export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const canRevoke = usePermissions().can('pam', 'approve');
+  const [revoking, setRevoking] = useState<ElevationRequest | null>(null);
+  const tell = useRef(onRead);
+  tell.current = onRead;
 
   const readSeq = useRef(0);
   const fetchOverview = useCallback(async (signal?: AbortSignal) => {
     const mine = ++readSeq.current;
     setError(null);
+    let refused = false;
     try {
       const [activeRes, pendingRes, ...decidedReads] = await Promise.all([
         fetchWithAuth('/pam/active', { signal }),
@@ -106,6 +121,7 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
             void navigateTo('/login', { replace: true });
             return;
           }
+          refused = res.status === 403;
           throw new Error(
             stableT('pamPamOverviewTab.errors.loadWithStatus', {
               defaultValue: 'Failed to load overview (HTTP {{status}})',
@@ -129,8 +145,10 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
         ),
         decidedFailed: decidedReads.includes('failed'),
       }));
+      tell.current?.(new Date());
     } catch (err) {
       if (mine !== readSeq.current || (err instanceof Error && err.name === 'AbortError')) return;
+      tell.current?.(refused ? 'refused' : 'failed');
       setError(
         err instanceof Error
           ? err.message
@@ -146,6 +164,30 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
     void fetchOverview(controller.signal);
     return () => controller.abort();
   }, [fetchOverview, liveTick]);
+
+  /**
+   * The row moves to the decisions with what the server answered, so that it is right also when
+   * the page cannot be read again now. The new read also overtakes one that began before the answer.
+   */
+  const revoked = (request: ElevationRequest, answer?: RevokeAnswer) => {
+    setRevoking(null);
+    if (answer) {
+      const now = new Date().toISOString();
+      const row: ElevationRequest = {
+        ...request,
+        status: 'revoked',
+        revokedAt: now,
+        updatedAt: now,
+        cleanupState: answer.enforcementStatus === 'cleanup_pending' ? 'trying' : null,
+      };
+      setData((prev) => prev && {
+        ...prev,
+        active: prev.active.filter((r) => r.id !== request.id),
+        decided: { ...prev.decided, revoked: [row, ...(prev.decided.revoked ?? [])] },
+      });
+    }
+    void fetchOverview();
+  };
 
   if (loading) {
     return (
@@ -270,6 +312,7 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
                       <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.status', { defaultValue: 'Status' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.expires', { defaultValue: 'Expires' })}</th>
+                      {canRevoke && <th className={thActionsClass} />}
                     </tr>
                   </thead>
                   <tbody className={tbodyClass}>
@@ -289,6 +332,22 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
                         <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
                           {r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}
                         </td>
+                        {canRevoke && (
+                          <td className={tdActionsClass}>
+                            {ACTIVE_STATUSES.includes(r.status) && (
+                              <div className={actionsClass}>
+                                <button
+                                  type="button"
+                                  onClick={() => setRevoking(r)}
+                                  data-testid={`pam-active-revoke-${r.id}`}
+                                  className={btnOutlineDestructiveClass}
+                                >
+                                  {t('pamPamRequestsTab.actions.revoke')}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -321,24 +380,33 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
               <ul className="divide-y rounded-lg border bg-card shadow-xs">
                 {recent.map((r) => {
                   const attribution = decisionAttribution(r);
+                  const openCleanup = openCleanupLabel(t, r);
                   return (
                     <li
                       key={r.id}
                       data-testid={`pam-decision-${r.id}`}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-sm transition-colors hover:bg-muted/40"
                     >
-                      <span className="min-w-0 flex-1 truncate" title={requestTarget(r)}>
-                        <span className="font-medium">{deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)}</span>
-                        <span className="text-muted-foreground"> · {r.subjectUsername} · </span>
-                        <span className="text-muted-foreground">{requestTarget(r)}</span>
-                      </span>
+                      <div className="flex min-w-0 flex-1 basis-64 items-center gap-1.5">
+                        <span className="min-w-0 max-w-[50%] shrink-0 truncate font-medium">
+                          <EntityLink kind="device" id={r.deviceId} name={deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)} />
+                        </span>
+                        <span className="min-w-0 truncate text-muted-foreground" title={requestTarget(r)}>
+                          · {r.subjectUsername} · {requestTarget(r)}
+                        </span>
+                      </div>
                       {attribution && (
                         <span
-                          className="shrink-0 text-xs text-muted-foreground"
+                          className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
                           data-testid={`pam-decided-by-${r.id}`}
                           title={attribution}
                         >
                           {attribution}
+                        </span>
+                      )}
+                      {openCleanup && (
+                        <span className="text-xs text-destructive" data-testid={`pam-open-cleanup-${r.id}`}>
+                          {openCleanup}
                         </span>
                       )}
                       <StatusBadge status={r.status} />
@@ -349,6 +417,14 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
             )}
           </section>
         </>
+      )}
+
+      {revoking && (
+        <PamRevokeModal
+          request={revoking}
+          onClose={() => setRevoking(null)}
+          onActioned={(answer) => revoked(revoking, answer)}
+        />
       )}
     </div>
   );

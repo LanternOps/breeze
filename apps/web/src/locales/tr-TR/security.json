@@ -1291,7 +1291,9 @@
     "description": "Filo genelinde yükseklik talepleri, onay kuralları ve denetim geçmişi.",
     "liveStatus": {
       "live": "Canlı",
-      "offline": "Çevrimdışı"
+      "offline": "Çevrimdışı",
+      "polling": "Her {{seconds}} saniyede bir yenilenir",
+      "lastRead": "son okuma: {{time}}"
     },
     "tabs": {
       "overview": "Genel Bakış",
@@ -1309,12 +1311,21 @@
       "status": "Durum",
       "allStatuses": "Tüm durumlar",
       "flow": "Akış",
-      "allFlows": "Tüm akışlar"
+      "allFlows": "Tüm akışlar",
+      "search": "Kullanıcı, cihaz veya program ara",
+      "organization": "Organizasyon",
+      "allOrganizations": "Tüm organizasyonlar",
+      "device": "Cihaz: {{value}}",
+      "allDevices": "tümü",
+      "oneDevice": "bir cihaz",
+      "clearDevice": "Tüm cihazları göster"
     },
     "summary": {
       "requestCount": "{{count}} istekler",
       "requestCount_one": "{{count}} isteği",
-      "requestCount_other": "{{count}} istekler"
+      "requestCount_other": "{{count}} istekler",
+      "onPage": "{{shown}} / {{loaded}}",
+      "pageOnly": "Arama ve organizasyon filtresi yalnızca bu sayfadaki isteklere bakar. Diğer filtrelere {{total}} istek uyuyor."
     },
     "empty": {
       "title": "Yükseltme isteği yok",
@@ -1424,13 +1435,13 @@
   },
   "pamPamRuleModal": {
     "days": {
-      "sun": "Güneş",
-      "mon": "Pazartesi",
-      "tue": "Salı",
+      "sun": "Paz",
+      "mon": "Pzt",
+      "tue": "Sal",
       "wed": "Çar",
       "thu": "Per",
-      "fri": "Cuma",
-      "sat": "Cumartesi"
+      "fri": "Cum",
+      "sat": "Cmt"
     },
     "notices": {
       "siteScopeReset": "Orijinal istekteki site seçilen kuruluşta kullanılamıyor — kapsam kuruluş geneline sıfırlandı."
@@ -1572,6 +1583,58 @@
       "enabled": "Etkin",
       "orgWide": "Kuruluş çapında"
     },
+    "criteria": {
+      "signer": {
+        "is": "İmzalayan: {{value}}",
+        "not": "İmzalayan şu değil: {{value}}"
+      },
+      "thumbprint": {
+        "is": "İmza sertifikası: {{value}}",
+        "not": "İmza sertifikası şu değil: {{value}}"
+      },
+      "signerGroup": {
+        "is": "Şu gruptan biri imzalamış:",
+        "not": "Şu gruptan hiç kimse imzalamamış:"
+      },
+      "hash": {
+        "is": "Dosya karması: {{value}}",
+        "not": "Dosya karması şu değil: {{value}}"
+      },
+      "path": {
+        "is": "Yol şununla eşleşir: {{value}}",
+        "not": "Yol şununla eşleşmez: {{value}}"
+      },
+      "parent": {
+        "is": "Başlatan: {{value}}",
+        "not": "Başlatan şu değil: {{value}}"
+      },
+      "commandLine": {
+        "is": "Komut satırı şunu içerir: {{value}}",
+        "not": "Komut satırı şunu içermez: {{value}}"
+      },
+      "user": {
+        "is": "Kullanıcı: {{value}}",
+        "not": "Kullanıcı şu değil: {{value}}"
+      },
+      "adGroup": {
+        "is": "Kullanıcı şu AD grubunda: {{value}}",
+        "not": "Kullanıcı şu AD grubunda değil: {{value}}"
+      },
+      "tool": {
+        "is": "Yapay zekâ aracı: {{value}}",
+        "not": "Yapay zekâ aracı şu değil: {{value}}"
+      },
+      "riskTier": {
+        "is": "Risk katmanı: {{value}}",
+        "not": "Risk katmanı şu değil: {{value}}"
+      },
+      "window": "{{start}} ile {{end}} arasında ({{timezone}})"
+    },
+    "names": {
+      "unread": "Ad okunamadı",
+      "unreadWithId": "Ad okunamadı ({{id}})",
+      "failed": "Bazı site veya imzalayan grubu adları okunamadı."
+    },
     "deleteDialog": {
       "title": "PAM kuralını sil",
       "message": "\"{{name}}\" kuralı silinsin mi? Yükseklik istekleri artık bununla eşleşmeyecek.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "İmzalayan grubunu sil",
-      "message": "\"{{name}}\" imzalayan grubu silinsin mi? Öncelikle buna atıfta bulunan kuralların güncellenmesi gerekir.",
+      "question": "\"{{name}}\" imzalayan grubu silinsin mi?",
+      "checking": "Onu kullanan kurallar aranıyor…",
+      "unused": "Onu kullanan kural yok.",
+      "usedBy": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_one": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_other": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "rulesFailed": "Onu kullanan kurallar okunamadı. Bir kuralın kullandığı grup silinmez.",
+      "openRules": "Kuralları aç",
       "confirm": "Grubu sil"
     },
     "modal": {

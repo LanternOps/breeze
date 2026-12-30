@@ -1291,7 +1291,9 @@
     "description": "Demandes d’élévation, règles d’approbation et historique d’audit à travers la flotte.",
     "liveStatus": {
       "live": "En direct",
-      "offline": "Hors ligne"
+      "offline": "Hors ligne",
+      "polling": "Actualisation toutes les {{seconds}} secondes",
+      "lastRead": "dernière lecture : {{time}}"
     },
     "tabs": {
       "overview": "Aperçu",
@@ -1309,12 +1311,21 @@
       "status": "Statut",
       "allStatuses": "Tous les statuts",
       "flow": "Flux",
-      "allFlows": "Tous les flux"
+      "allFlows": "Tous les flux",
+      "search": "Rechercher un utilisateur, un appareil ou un programme",
+      "organization": "Organisation",
+      "allOrganizations": "Toutes les organisations",
+      "device": "Appareil : {{value}}",
+      "allDevices": "tous",
+      "oneDevice": "un appareil",
+      "clearDevice": "Afficher tous les appareils"
     },
     "summary": {
       "requestCount": "{{count}} demandes",
       "requestCount_one": "{{count}} demande",
-      "requestCount_other": "{{count}} demandes"
+      "requestCount_other": "{{count}} demandes",
+      "onPage": "{{shown}} sur {{loaded}}",
+      "pageOnly": "La recherche et le filtre par organisation ne portent que sur les demandes de cette page. {{total}} demandes correspondent aux autres filtres."
     },
     "empty": {
       "title": "Aucune demande d’élévation",
@@ -1572,6 +1583,58 @@
       "enabled": "Activé",
       "orgWide": "À l’échelle de l’organisation"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signé par {{value}}",
+        "not": "Non signé par {{value}}"
+      },
+      "thumbprint": {
+        "is": "Le certificat de signature est {{value}}",
+        "not": "Le certificat de signature n’est pas {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signé par un membre du groupe",
+        "not": "Non signé par un membre du groupe"
+      },
+      "hash": {
+        "is": "Le hachage du fichier est {{value}}",
+        "not": "Le hachage du fichier n’est pas {{value}}"
+      },
+      "path": {
+        "is": "Le chemin correspond à {{value}}",
+        "not": "Le chemin ne correspond pas à {{value}}"
+      },
+      "parent": {
+        "is": "Lancé par {{value}}",
+        "not": "Non lancé par {{value}}"
+      },
+      "commandLine": {
+        "is": "La ligne de commande contient {{value}}",
+        "not": "La ligne de commande ne contient pas {{value}}"
+      },
+      "user": {
+        "is": "L’utilisateur est {{value}}",
+        "not": "L’utilisateur n’est pas {{value}}"
+      },
+      "adGroup": {
+        "is": "L’utilisateur est dans le groupe AD {{value}}",
+        "not": "L’utilisateur n’est pas dans le groupe AD {{value}}"
+      },
+      "tool": {
+        "is": "L’outil d’IA est {{value}}",
+        "not": "L’outil d’IA n’est pas {{value}}"
+      },
+      "riskTier": {
+        "is": "Le niveau de risque est {{value}}",
+        "not": "Le niveau de risque n’est pas {{value}}"
+      },
+      "window": "Entre {{start}} et {{end}} ({{timezone}})"
+    },
+    "names": {
+      "unread": "Le nom n’a pas pu être lu",
+      "unreadWithId": "Le nom n’a pas pu être lu ({{id}})",
+      "failed": "Certains noms de sites ou de groupes de signataires n’ont pas pu être lus."
+    },
     "deleteDialog": {
       "title": "Supprimer la règle PAM",
       "message": "Supprimer la règle « {{name}} » ? Les demandes d’élévation ne correspondront plus.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "Supprimer le groupe de signataires",
-      "message": "Supprimer le groupe de signataires « {{name}} » ? Les règles qui y font référence doivent d’abord être mises à jour.",
+      "question": "Supprimer le groupe de signataires « {{name}} » ?",
+      "checking": "Recherche des règles qui l’utilisent…",
+      "unused": "Aucune règle ne l’utilise.",
+      "usedBy": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",
+      "usedBy_one": "{{count}} règle l’utilise et doit d’abord être modifiée :",
+      "usedBy_other": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",
+      "rulesFailed": "Les règles qui l’utilisent n’ont pas pu être lues. Un groupe utilisé par une règle ne sera pas supprimé.",
+      "openRules": "Ouvrir les règles",
       "confirm": "Supprimer le groupe"
     },
     "modal": {

@@ -10,6 +10,10 @@ export interface LiveRead<T> extends Read<T> {
   stale: boolean;
 }
 
+/** What became of a read: when its data arrived, or that it brought none. A refusal is an answer, not a failure. */
+export type ReadOutcome = Date | 'failed' | 'refused';
+export type OnRead = (outcome: ReadOutcome) => void;
+
 interface Settled<T> { key: string; value: T }
 
 /**
@@ -23,6 +27,7 @@ export function useLiveRead<T>(
   load: (key: string, signal: AbortSignal) => Promise<T>,
   hasRows: (data: T) => boolean,
   liveTick: number,
+  onRead?: OnRead,
 ): LiveRead<T> {
   const kept = useRef<Settled<T> | null>(null);
   // A failure stays on screen while a tick reads again; only the user's Retry takes it away.
@@ -40,6 +45,14 @@ export function useLiveRead<T>(
       throw err;
     }
   });
+
+  const tell = useRef(onRead);
+  tell.current = onRead;
+  const { loadedAt, error: failure } = read;
+  useEffect(() => {
+    if (failure) tell.current?.(failure.kind === 'forbidden' ? 'refused' : 'failed');
+    else if (loadedAt) tell.current?.(loadedAt);
+  }, [loadedAt, failure]);
 
   const shown = useRef(read);
   shown.current = read;
@@ -68,7 +81,7 @@ export interface RequestsPage {
 }
 
 /** One page of the elevation requests that `filters` (a query string) asks for. */
-export function useElevationRequests(filters: string, page: number, goToPage: (page: number) => void, liveTick: number) {
+export function useElevationRequests(filters: string, page: number, goToPage: (page: number) => void, liveTick: number, onRead?: OnRead) {
   const answer = useLiveRead<RequestsPage>(
     `/pam/elevation-requests?${filters}${filters ? '&' : ''}page=${page}&limit=50`,
     async (url, signal) => {
@@ -77,6 +90,7 @@ export function useElevationRequests(filters: string, page: number, goToPage: (p
     },
     (data) => data.requests.length > 0,
     liveTick,
+    onRead,
   );
   return useListPaging(answer, {
     listKey: filters,

@@ -1291,7 +1291,9 @@
     "description": "Solicitações de elevação, regras de aprovação e histórico de auditoria em toda a frota.",
     "liveStatus": {
       "live": "Ao vivo",
-      "offline": "Offline"
+      "offline": "Offline",
+      "polling": "Atualiza a cada {{seconds}} segundos",
+      "lastRead": "última leitura: {{time}}"
     },
     "tabs": {
       "overview": "Visão geral",
@@ -1309,12 +1311,21 @@
       "status": "Status",
       "allStatuses": "Todos os status",
       "flow": "Fluxo",
-      "allFlows": "Todos os fluxos"
+      "allFlows": "Todos os fluxos",
+      "search": "Buscar usuário, dispositivo ou programa",
+      "organization": "Organização",
+      "allOrganizations": "Todas as organizações",
+      "device": "Dispositivo: {{value}}",
+      "allDevices": "todos",
+      "oneDevice": "um dispositivo",
+      "clearDevice": "Mostrar todos os dispositivos"
     },
     "summary": {
       "requestCount": "{{count}} solicitações",
       "requestCount_one": "{{count}} solicitação",
-      "requestCount_other": "{{count}} solicitações"
+      "requestCount_other": "{{count}} solicitações",
+      "onPage": "{{shown}} de {{loaded}}",
+      "pageOnly": "A busca e o filtro de organização consideram apenas as solicitações desta página. {{total}} solicitações atendem aos outros filtros."
     },
     "empty": {
       "title": "Nenhuma solicitação de elevação",
@@ -1572,6 +1583,58 @@
       "enabled": "Ativada",
       "orgWide": "Toda a organização"
     },
+    "criteria": {
+      "signer": {
+        "is": "Assinado por {{value}}",
+        "not": "Não assinado por {{value}}"
+      },
+      "thumbprint": {
+        "is": "O certificado de assinatura é {{value}}",
+        "not": "O certificado de assinatura não é {{value}}"
+      },
+      "signerGroup": {
+        "is": "Assinado por um membro do grupo",
+        "not": "Não assinado por nenhum membro do grupo"
+      },
+      "hash": {
+        "is": "O hash do arquivo é {{value}}",
+        "not": "O hash do arquivo não é {{value}}"
+      },
+      "path": {
+        "is": "O caminho corresponde a {{value}}",
+        "not": "O caminho não corresponde a {{value}}"
+      },
+      "parent": {
+        "is": "Iniciado por {{value}}",
+        "not": "Não iniciado por {{value}}"
+      },
+      "commandLine": {
+        "is": "A linha de comando contém {{value}}",
+        "not": "A linha de comando não contém {{value}}"
+      },
+      "user": {
+        "is": "O usuário é {{value}}",
+        "not": "O usuário não é {{value}}"
+      },
+      "adGroup": {
+        "is": "O usuário está no grupo do AD {{value}}",
+        "not": "O usuário não está no grupo do AD {{value}}"
+      },
+      "tool": {
+        "is": "A ferramenta de IA é {{value}}",
+        "not": "A ferramenta de IA não é {{value}}"
+      },
+      "riskTier": {
+        "is": "A camada de risco é {{value}}",
+        "not": "A camada de risco não é {{value}}"
+      },
+      "window": "Entre {{start}} e {{end}} ({{timezone}})"
+    },
+    "names": {
+      "unread": "Não foi possível ler o nome",
+      "unreadWithId": "Não foi possível ler o nome ({{id}})",
+      "failed": "Não foi possível ler alguns nomes de sites ou grupos de signatários."
+    },
     "deleteDialog": {
       "title": "Excluir regra PAM",
       "message": "Excluir a regra \"{{name}}\"? Solicitações de elevação não corresponderão mais a ela.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "Excluir grupo de signatários",
-      "message": "Excluir o grupo de signatários \"{{name}}\"? Regras que fazem referência a ele devem ser atualizadas primeiro.",
+      "question": "Excluir o grupo de signatários \"{{name}}\"?",
+      "checking": "Procurando regras que o usam…",
+      "unused": "Nenhuma regra o usa.",
+      "usedBy": "{{count}} regras o usam e precisam ser alteradas primeiro:",
+      "usedBy_one": "{{count}} regra o usa e precisa ser alterada primeiro:",
+      "usedBy_other": "{{count}} regras o usam e precisam ser alteradas primeiro:",
+      "rulesFailed": "Não foi possível ler as regras que o usam. Um grupo usado por uma regra não será excluído.",
+      "openRules": "Abrir as regras",
       "confirm": "Excluir grupo"
     },
     "modal": {

@@ -650,7 +650,9 @@ export default function PamRuleModal({
                   ? sitesRead.error || waitsForOrgs ? '—' : t('common:states.loading')
                   : t('pamPamRuleModal.form.orgWideAllSites', { defaultValue: 'Org-wide (all sites)' })}
               </option>
-              {siteId && !sites?.some((s) => s.id === siteId) && <option value={siteId}>{siteId}</option>}
+              {siteId && !sites?.some((s) => s.id === siteId) && (
+                <option value={siteId}>{sitesRead.loading ? siteId : t('pamPamRulesTab.names.unreadWithId', { id: siteId })}</option>
+              )}
               {(sites ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -766,7 +768,9 @@ export default function PamRuleModal({
                 >
                   <option value="">{t('pamPamRuleModal.form.none', { defaultValue: '— none —' })}</option>
                   {matchSignerGroupId && !signerGroups.some((g) => g.id === matchSignerGroupId) && (
-                    <option value={matchSignerGroupId}>{matchSignerGroupId}</option>
+                    <option value={matchSignerGroupId}>
+                      {groupsRead.loading ? matchSignerGroupId : t('pamPamRulesTab.names.unreadWithId', { id: matchSignerGroupId })}
+                    </option>
                   )}
                   {signerGroups.map((g) => (
                     <option key={g.id} value={g.id}>

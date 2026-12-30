@@ -1291,7 +1291,9 @@
     "description": "Elevation requests, approval rules, and audit history across the fleet.",
     "liveStatus": {
       "live": "Live",
-      "offline": "Offline"
+      "offline": "Offline",
+      "polling": "Refreshes every {{seconds}} seconds",
+      "lastRead": "last read {{time}}"
     },
     "tabs": {
       "overview": "Overview",
@@ -1309,12 +1311,21 @@
       "status": "Status",
       "allStatuses": "All statuses",
       "flow": "Flow",
-      "allFlows": "All flows"
+      "allFlows": "All flows",
+      "search": "Search user, device or program",
+      "organization": "Organization",
+      "allOrganizations": "All organizations",
+      "device": "Device: {{value}}",
+      "allDevices": "all",
+      "oneDevice": "one device",
+      "clearDevice": "Show all devices"
     },
     "summary": {
       "requestCount": "{{count}} requests",
       "requestCount_one": "{{count}} request",
-      "requestCount_other": "{{count}} requests"
+      "requestCount_other": "{{count}} requests",
+      "onPage": "{{shown}} of {{loaded}}",
+      "pageOnly": "Search and the organization filter only look at the requests on this page. {{total}} requests fit the other filters."
     },
     "empty": {
       "title": "No elevation requests",
@@ -1572,6 +1583,58 @@
       "enabled": "Enabled",
       "orgWide": "Org-wide"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signed by {{value}}",
+        "not": "Not signed by {{value}}"
+      },
+      "thumbprint": {
+        "is": "Signing certificate is {{value}}",
+        "not": "Signing certificate is not {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signed by one of the group",
+        "not": "Not signed by any of the group"
+      },
+      "hash": {
+        "is": "File hash is {{value}}",
+        "not": "File hash is not {{value}}"
+      },
+      "path": {
+        "is": "Path matches {{value}}",
+        "not": "Path does not match {{value}}"
+      },
+      "parent": {
+        "is": "Started by {{value}}",
+        "not": "Not started by {{value}}"
+      },
+      "commandLine": {
+        "is": "Command line contains {{value}}",
+        "not": "Command line does not contain {{value}}"
+      },
+      "user": {
+        "is": "User is {{value}}",
+        "not": "User is not {{value}}"
+      },
+      "adGroup": {
+        "is": "User is in the AD group {{value}}",
+        "not": "User is not in the AD group {{value}}"
+      },
+      "tool": {
+        "is": "AI tool is {{value}}",
+        "not": "AI tool is not {{value}}"
+      },
+      "riskTier": {
+        "is": "Risk tier is {{value}}",
+        "not": "Risk tier is not {{value}}"
+      },
+      "window": "Between {{start}} and {{end}} ({{timezone}})"
+    },
+    "names": {
+      "unread": "Name could not be read",
+      "unreadWithId": "Name could not be read ({{id}})",
+      "failed": "Some names of sites or signer groups could not be read."
+    },
     "deleteDialog": {
       "title": "Delete PAM rule",
       "message": "Delete rule \"{{name}}\"? Elevation requests will no longer match it.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "Delete signer group",
-      "message": "Delete signer group \"{{name}}\"? Rules referencing it must be updated first.",
+      "question": "Delete signer group \"{{name}}\"?",
+      "checking": "Looking for rules that use it…",
+      "unused": "No rule uses it.",
+      "usedBy": "{{count}} rules use it and must be changed first:",
+      "usedBy_one": "{{count}} rule uses it and must be changed first:",
+      "usedBy_other": "{{count}} rules use it and must be changed first:",
+      "rulesFailed": "The rules that use it could not be read. A group that a rule uses will not be deleted.",
+      "openRules": "Open the rules",
       "confirm": "Delete group"
     },
     "modal": {

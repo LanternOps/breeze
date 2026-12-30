@@ -11,15 +11,17 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import ReadFailed from '../shared/ReadFailed';
-import { ErrorState, OrgRequiredState, ReadRegion } from '../shared/states';
+import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
-import { useLiveRead } from './useLiveRead';
+import { useLiveRead, type OnRead } from './useLiveRead';
+import RuleCriteria, { NamedById, type Names } from './RuleCriteria';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import PamRuleModal from './PamRuleModal';
 import { type PamRule, type PamUnmatchedVerdict, VERDICT_LABELS } from './types';
 import {
   EmptyState,
   Switch,
+  actionsClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   btnPrimaryClass,
@@ -27,7 +29,9 @@ import {
   tableClass,
   tableWrapClass,
   tbodyClass,
+  tdActionsClass,
   tdClass,
+  thActionsClass,
   thClass,
   theadClass,
   theadRowClass,
@@ -35,25 +39,9 @@ import {
 } from './ui';
 import { asList } from '@/lib/asList';
 
-function ruleCriteriaSummary(rule: PamRule, signerGroupNames: Record<string, string> = {}): string {
-  const parts: string[] = [];
-  if (rule.matchSigner) parts.push(`signer=${rule.matchSigner}`);
-  if (rule.matchSignerGroupId)
-    parts.push(`signer group=${signerGroupNames[rule.matchSignerGroupId] ?? rule.matchSignerGroupId}`);
-  if (rule.matchHash) parts.push(`hash=${rule.matchHash.slice(0, 12)}…`);
-  if (rule.matchPathGlob) parts.push(`path=${rule.matchPathGlob}`);
-  if (rule.matchParentImage) parts.push(`parent=${rule.matchParentImage}`);
-  if (rule.matchCommandLine) parts.push(`cmdline=${rule.matchCommandLine}`);
-  if (rule.matchUser) parts.push(`user=${rule.matchUser}`);
-  if (rule.matchAdGroup) parts.push(`group=${rule.matchAdGroup}`);
-  if (rule.matchToolName) parts.push(`tool=${rule.matchToolName}`);
-  if (rule.matchRiskTier !== null && rule.matchRiskTier !== undefined)
-    parts.push(`tier=${rule.matchRiskTier}`);
-  if (rule.timeWindow) parts.push(`window=${rule.timeWindow.start}-${rule.timeWindow.end}`);
-  return parts.join(' · ');
-}
+const namesOf = (list: { id: string; name: string }[]): Names => new Map(list.map((one) => [one.id, one.name]));
 
-export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
+export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
@@ -61,12 +49,11 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamRule | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // siteId → name, resolved once for the Scope column (GET /pam/rules returns
-  // only siteId; no per-row lookups).
-  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
-  // signerGroupId → name, resolved once so the Criteria cell can show a group's
-  // name instead of a bare uuid (GET /pam/rules returns only the id).
-  const [signerGroupNames, setSignerGroupNames] = useState<Record<string, string>>({});
+  // GET /pam/rules returns only the ids of a site and a signer group; the names are read once.
+  const siteNames = useRead<Names>('/orgs/sites', async (url, signal) =>
+    namesOf(await fetchAllSites<{ id: string; name: string }>(url, { signal })));
+  const groupNames = useRead<Names>('/pam/signer-groups', async (url, signal) =>
+    namesOf(rowsIn((await readListBody<{ signerGroups?: { id: string; name: string }[] }>(await fetchWithAuth(url, { signal }))).signerGroups)));
   // Org default verdict for an elevation matching no policy and no rule. Shown
   // only once it was read: until then, and after a failed read, it is null.
   const [defaultVerdict, setDefaultVerdict] = useState<PamUnmatchedVerdict | null>(null);
@@ -82,25 +69,6 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
   const verdictKeyRef = useRef(verdictKey);
   verdictKeyRef.current = verdictKey;
   const [savingDefault, setSavingDefault] = useState(false);
-
-  useEffect(() => {
-    fetchAllSites<{ id: string; name: string }>('/orgs/sites')
-      .then((list) => {
-        setSiteNames(Object.fromEntries(list.map((s) => [s.id, s.name])));
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetchWithAuth('/pam/signer-groups')
-      .then(async (res) => {
-        if (!res.ok) return;
-        const body = await res.json();
-        const list = (body.signerGroups ?? []) as Array<{ id: string; name: string }>;
-        setSignerGroupNames(Object.fromEntries(list.map((g) => [g.id, g.name])));
-      })
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     setDefaultVerdict(null);
@@ -176,6 +144,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
     },
     (list) => list.length > 0,
     liveTick,
+    onRead,
   );
 
   const toggleEnabled = async (rule: PamRule) => {
@@ -352,8 +321,23 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         layout="rows"
         testId="pam-rules"
       >
-        {(rules) => (
+        {(rules) => {
+          // Only a name that a rule needs is missed.
+          const failedNames = [
+            ...(rules.some((rule) => rule.siteId) ? [siteNames] : []),
+            ...(rules.some((rule) => rule.matchSignerGroupId) ? [groupNames] : []),
+          ].filter((names) => names.error);
+          return (
       <div className="space-y-4">
+      {failedNames.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamRulesTab.names.failed')}
+          onRetry={() => failedNames.forEach((names) => names.reload())}
+          testId="pam-rules-names"
+          retryTestId="pam-rules-names-retry"
+        />
+      )}
       {read.stale && (
         <ReadFailed
           variant="warning"
@@ -384,7 +368,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                 <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
-                <th className={thClass} />
+                <th className={thActionsClass} />
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -401,11 +385,9 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                       </div>
                     )}
                   </td>
-                  <td className={`${tdClass} max-w-[320px] text-xs text-muted-foreground`}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate" title={ruleCriteriaSummary(rule, signerGroupNames)}>
-                        {ruleCriteriaSummary(rule, signerGroupNames) || '—'}
-                      </span>
+                  <td className={`${tdClass} min-w-[220px] max-w-[320px] text-xs text-muted-foreground`} data-testid={`pam-rule-criteria-${rule.id}`}>
+                    <div className="flex items-start gap-1.5">
+                      <RuleCriteria rule={rule} groupNames={groupNames} />
                       {rule.matchRiskTierStale && (
                         <span
                           data-testid={`pam-rule-stale-tier-${rule.id}`}
@@ -432,11 +414,11 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                     </div>
                   </td>
                   <td
-                    className={`${tdClass} whitespace-nowrap text-xs text-muted-foreground`}
+                    className={`${tdClass} max-w-[240px] text-xs text-muted-foreground`}
                     data-testid={`pam-rule-scope-${rule.id}`}
                   >
                     {rule.siteId
-                      ? siteNames[rule.siteId] ?? rule.siteId
+                      ? <NamedById id={rule.siteId} read={siteNames} />
                       : t('pamPamRulesTab.table.orgWide', { defaultValue: 'Org-wide' })}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
@@ -466,8 +448,8 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                       testId={`pam-rule-toggle-${rule.id}`}
                     />
                   </td>
-                  <td className={`${tdClass} whitespace-nowrap text-right`}>
-                    <div className="inline-flex items-center gap-1.5">
+                  <td className={tdActionsClass}>
+                    <div className={actionsClass}>
                       {rule.suspendedVerdict && canManage && (
                         <button
                           type="button"
@@ -507,7 +489,8 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         </div>
       )}
       </div>
-        )}
+          );
+        }}
       </ReadRegion>
 
       <ConfirmDialog

@@ -183,6 +183,8 @@ export interface PamRule {
   enabled: boolean;
   priority: number;
   matchSigner?: string | null;
+  /** SHA-256 of the signing certificate; set through the API only. */
+  matchSignerThumbprint?: string | null;
   matchSignerGroupId?: string | null;
   matchHash?: string | null;
   matchPathGlob?: string | null;

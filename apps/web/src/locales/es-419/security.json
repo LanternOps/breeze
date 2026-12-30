@@ -1291,7 +1291,9 @@
     "description": "Solicitudes de elevación, reglas de aprobación e historial de auditorías en toda la flota.",
     "liveStatus": {
       "live": "En vivo",
-      "offline": "Desconectado"
+      "offline": "Desconectado",
+      "polling": "Se actualiza cada {{seconds}} segundos",
+      "lastRead": "última lectura: {{time}}"
     },
     "tabs": {
       "overview": "Descripción general",
@@ -1309,12 +1311,21 @@
       "status": "Estado",
       "allStatuses": "Todos los estados",
       "flow": "Flujo",
-      "allFlows": "Todos los flujos"
+      "allFlows": "Todos los flujos",
+      "search": "Buscar usuario, dispositivo o programa",
+      "organization": "Organización",
+      "allOrganizations": "Todas las organizaciones",
+      "device": "Dispositivo: {{value}}",
+      "allDevices": "todos",
+      "oneDevice": "un dispositivo",
+      "clearDevice": "Mostrar todos los dispositivos"
     },
     "summary": {
       "requestCount": "solicitudes {{count}}",
       "requestCount_one": "solicitud {{count}}",
-      "requestCount_other": "solicitudes {{count}}"
+      "requestCount_other": "solicitudes {{count}}",
+      "onPage": "{{shown}} de {{loaded}}",
+      "pageOnly": "La búsqueda y el filtro de organización solo revisan las solicitudes de esta página. {{total}} solicitudes cumplen los demás filtros."
     },
     "empty": {
       "title": "No hay solicitudes de elevación",
@@ -1572,6 +1583,58 @@
       "enabled": "Activado",
       "orgWide": "En toda la organización"
     },
+    "criteria": {
+      "signer": {
+        "is": "Firmado por {{value}}",
+        "not": "No firmado por {{value}}"
+      },
+      "thumbprint": {
+        "is": "El certificado de firma es {{value}}",
+        "not": "El certificado de firma no es {{value}}"
+      },
+      "signerGroup": {
+        "is": "Firmado por un miembro del grupo",
+        "not": "No firmado por ningún miembro del grupo"
+      },
+      "hash": {
+        "is": "El hash del archivo es {{value}}",
+        "not": "El hash del archivo no es {{value}}"
+      },
+      "path": {
+        "is": "La ruta coincide con {{value}}",
+        "not": "La ruta no coincide con {{value}}"
+      },
+      "parent": {
+        "is": "Iniciado por {{value}}",
+        "not": "No iniciado por {{value}}"
+      },
+      "commandLine": {
+        "is": "La línea de comandos contiene {{value}}",
+        "not": "La línea de comandos no contiene {{value}}"
+      },
+      "user": {
+        "is": "El usuario es {{value}}",
+        "not": "El usuario no es {{value}}"
+      },
+      "adGroup": {
+        "is": "El usuario está en el grupo de AD {{value}}",
+        "not": "El usuario no está en el grupo de AD {{value}}"
+      },
+      "tool": {
+        "is": "La herramienta de IA es {{value}}",
+        "not": "La herramienta de IA no es {{value}}"
+      },
+      "riskTier": {
+        "is": "El nivel de riesgo es {{value}}",
+        "not": "El nivel de riesgo no es {{value}}"
+      },
+      "window": "Entre las {{start}} y las {{end}} ({{timezone}})"
+    },
+    "names": {
+      "unread": "No se pudo leer el nombre",
+      "unreadWithId": "No se pudo leer el nombre ({{id}})",
+      "failed": "No se pudieron leer algunos nombres de sitios o grupos de firmantes."
+    },
     "deleteDialog": {
       "title": "Eliminar regla PAM",
       "message": "¿Eliminar la regla \"{{name}}\"? Las solicitudes de elevación ya no coincidirán con él.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "Eliminar grupo de firmantes",
-      "message": "¿Eliminar el grupo de firmantes \"{{name}}\"? Las reglas que hacen referencia a él deben actualizarse primero.",
+      "question": "¿Eliminar el grupo de firmantes \"{{name}}\"?",
+      "checking": "Buscando reglas que lo usan…",
+      "unused": "Ninguna regla lo usa.",
+      "usedBy": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "usedBy_one": "{{count}} regla lo usa y debe cambiarse primero:",
+      "usedBy_other": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "rulesFailed": "No se pudieron leer las reglas que lo usan. Un grupo que usa una regla no se eliminará.",
+      "openRules": "Abrir las reglas",
       "confirm": "Eliminar grupo"
     },
     "modal": {

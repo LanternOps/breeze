@@ -1290,8 +1290,10 @@
     "heading": "Privilegierter Zugriff",
     "description": "Rechteerhöhungsanfragen, Genehmigungsregeln und Auditverlauf für die gesamte Geräteflotte.",
     "liveStatus": {
-      "live": "Lebe",
-      "offline": "Offline"
+      "live": "Live",
+      "offline": "Offline",
+      "polling": "Aktualisiert alle {{seconds}} Sekunden",
+      "lastRead": "zuletzt gelesen {{time}}"
     },
     "tabs": {
       "overview": "Übersicht",
@@ -1309,12 +1311,21 @@
       "status": "Status",
       "allStatuses": "Alle Status",
       "flow": "Fließen",
-      "allFlows": "Alles fließt"
+      "allFlows": "Alles fließt",
+      "search": "Benutzer, Gerät oder Programm suchen",
+      "organization": "Organisation",
+      "allOrganizations": "Alle Organisationen",
+      "device": "Gerät: {{value}}",
+      "allDevices": "alle",
+      "oneDevice": "ein Gerät",
+      "clearDevice": "Alle Geräte anzeigen"
     },
     "summary": {
       "requestCount": "{{count}} Anfragen",
       "requestCount_one": "{{count}} Anfrage",
-      "requestCount_other": "{{count}} Anfragen"
+      "requestCount_other": "{{count}} Anfragen",
+      "onPage": "{{shown}} von {{loaded}}",
+      "pageOnly": "Suche und Organisationsfilter sehen nur die Anfragen auf dieser Seite an. Zu den anderen Filtern passen {{total}} Anfragen."
     },
     "empty": {
       "title": "Keine Rechteerhöhungsanfragen",
@@ -1572,6 +1583,58 @@
       "enabled": "Aktiviert",
       "orgWide": "Organisationsweit"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signiert von {{value}}",
+        "not": "Nicht signiert von {{value}}"
+      },
+      "thumbprint": {
+        "is": "Signaturzertifikat ist {{value}}",
+        "not": "Signaturzertifikat ist nicht {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signiert von einem Mitglied der Gruppe",
+        "not": "Nicht signiert von einem Mitglied der Gruppe"
+      },
+      "hash": {
+        "is": "Datei-Hash ist {{value}}",
+        "not": "Datei-Hash ist nicht {{value}}"
+      },
+      "path": {
+        "is": "Pfad entspricht {{value}}",
+        "not": "Pfad entspricht nicht {{value}}"
+      },
+      "parent": {
+        "is": "Gestartet von {{value}}",
+        "not": "Nicht gestartet von {{value}}"
+      },
+      "commandLine": {
+        "is": "Befehlszeile enthält {{value}}",
+        "not": "Befehlszeile enthält nicht {{value}}"
+      },
+      "user": {
+        "is": "Benutzer ist {{value}}",
+        "not": "Benutzer ist nicht {{value}}"
+      },
+      "adGroup": {
+        "is": "Benutzer ist in der AD-Gruppe {{value}}",
+        "not": "Benutzer ist nicht in der AD-Gruppe {{value}}"
+      },
+      "tool": {
+        "is": "KI-Werkzeug ist {{value}}",
+        "not": "KI-Werkzeug ist nicht {{value}}"
+      },
+      "riskTier": {
+        "is": "Risikostufe ist {{value}}",
+        "not": "Risikostufe ist nicht {{value}}"
+      },
+      "window": "Zwischen {{start}} und {{end}} ({{timezone}})"
+    },
+    "names": {
+      "unread": "Name konnte nicht gelesen werden",
+      "unreadWithId": "Name konnte nicht gelesen werden ({{id}})",
+      "failed": "Einige Namen von Standorten oder Unterzeichnergruppen konnten nicht gelesen werden."
+    },
     "deleteDialog": {
       "title": "PAM-Regel löschen",
       "message": "Regel „{{name}}“ löschen? Rechteerhöhungsanfragen werden dieser Regel nicht mehr zugeordnet.",
@@ -1609,7 +1672,14 @@
     },
     "deleteDialog": {
       "title": "Unterzeichnergruppe löschen",
-      "message": "Unterzeichnergruppe „{{name}}“ löschen? Regeln, die darauf verweisen, müssen zuerst aktualisiert werden.",
+      "question": "Unterzeichnergruppe „{{name}}“ löschen?",
+      "checking": "Regeln, die sie verwenden, werden gesucht…",
+      "unused": "Keine Regel verwendet sie.",
+      "usedBy": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
+      "usedBy_one": "{{count}} Regel verwendet sie und muss zuerst geändert werden:",
+      "usedBy_other": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
+      "rulesFailed": "Die Regeln, die sie verwenden, konnten nicht gelesen werden. Eine Gruppe, die eine Regel verwendet, wird nicht gelöscht.",
+      "openRules": "Regeln öffnen",
       "confirm": "Gruppe löschen"
     },
     "modal": {
