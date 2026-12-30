@@ -8,8 +8,8 @@ import (
 )
 
 // DefaultSessionPolicy returns the baseline policy used by every decoder:
-// clipboard permissive in both directions, lifetime timers unset (caller layers
-// explicit limits on top). Centralizing this prevents the IPC decoder
+// clipboard permissive in both directions, sound not allowed, lifetime timers
+// unset (caller layers explicit limits on top). Centralizing this prevents the IPC decoder
 // (ResolveSessionPolicyFromIPC) and the map-payload decoder
 // (parseDesktopSessionPolicy) from disagreeing on defaults.
 //
@@ -72,6 +72,8 @@ func shouldStopForLifetime(now, startWall, lastActivity time.Time, policy Sessio
 //
 //   - nil *bool clipboard fields resolve to the permissive default (true);
 //     an explicit false disables that direction.
+//   - a nil AudioHostToViewer resolves to NOT allowed; only an explicit true
+//     allows sound.
 //   - idleTimeoutMinutes <= 0 means "idle timeout disabled".
 //   - maxSessionDurationHours 0 or > 12 resolves to the 12h cap (this REPLACES
 //     the old "0 = unlimited" reading; see clampMaxDuration).
@@ -86,6 +88,9 @@ func ResolveSessionPolicyFromIPC(r ipc.DesktopStartRequest) SessionPolicy {
 	}
 	if r.ClipboardViewerToHost != nil {
 		p.ClipboardViewerToHost = *r.ClipboardViewerToHost
+	}
+	if r.AudioHostToViewer != nil {
+		p.AudioHostToViewer = *r.AudioHostToViewer
 	}
 	if r.IdleTimeoutMinutes > 0 {
 		p.IdleTimeout = time.Duration(r.IdleTimeoutMinutes) * time.Minute

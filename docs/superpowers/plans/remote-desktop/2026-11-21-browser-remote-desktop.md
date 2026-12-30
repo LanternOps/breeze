@@ -264,10 +264,12 @@ Spec §8, D3 (a), §12 W2c. **Outcome:** the rendered strings are unchanged. Nat
 
 Spec §5.10, §12 W3. The spec's finding is *inferred* from code reading: the offer has no audio transceiver (`webrtc.ts:227`, verified still true), and the audio `ontrack` wrapper is installed after the answer is applied (`transports/webrtc.ts:94-111`, `webrtc.ts:447`). This wave confirms the finding before changing anything.
 
+**Result (2026-12): confirmed in the lab** with the released v0.133.0 and a Windows device: no entry on the Windows and macOS viewers, no audio section in the offer, and a track event that comes before `setRemoteDescription` returns. Sound from a 44.1 kHz device also came 8.8 % too high, so W3 changed the agent as well (Task 1b).
+
 ### Step 0: confirm on the shipped native viewer (no build, no code)
 
-- [ ] On the current released Windows viewer and macOS viewer, connect to a **Windows device in service mode that is playing sound** (a video or a test tone in the signed-in user's session).
-- [ ] **Observable:** the toolbar's audio toggle renders only when an audio track reached the viewer (`ViewerToolbar.tsx:831`, `capabilities?.audio && hasAudioTrack`). Record whether the toggle is present. If it is present, turn it on and record whether sound plays.
+- [x] On the current released Windows viewer and macOS viewer, connect to a **Windows device in service mode that is playing sound** (a video or a test tone in the signed-in user's session).
+- [x] **Observable:** the toolbar's audio toggle renders only when an audio track reached the viewer (`ViewerToolbar.tsx:831`, `capabilities?.audio && hasAudioTrack`). Record whether the toggle is present. If it is present, turn it on and record whether sound plays.
 - [ ] Repeat on the WebSocket transport as a control: audio is WebRTC-only there, so no toggle is expected.
 - [ ] Post the result on #9557 with viewer and agent versions.
 
@@ -285,29 +287,49 @@ Spec §5.10, §12 W3. The spec's finding is *inferred* from code reading: the of
 - Modify: `packages/remote-desktop-ui/src/webrtc.ts` (offer: add `pc.addTransceiver('audio', { direction: 'recvonly' })` **after** the video transceiver so video keeps the first m-line; `createWebRTCSession` gains `onAudioTrack?: (track: MediaStreamTrack) => void`, called from the `pc.ontrack` set before `setLocalDescription`)
 - Modify: `packages/remote-desktop-ui/src/transports/webrtc.ts:94-111` (drop the after-the-fact `ontrack` wrap; build the `Audio` element from `onAudioTrack`)
 - Test: `webrtc.test.ts`, `transports/webrtc.test.ts`
-- Create: `agent/internal/remote/desktop/session_webrtc_audio_test.go` (test only)
+- Create: `packages/remote-desktop-ui/src/remoteAudio.ts` (`RemoteAudio`: the operator's choice outlives a connection; the element and what the agent was told belong to one)
+- Modify: `packages/remote-desktop-ui/src/components/DesktopViewer.tsx` (attach the element only when the attempt is adopted; stop it when the attempt is stale or failed)
+- Create: `agent/internal/remote/desktop/session_webrtc_audio_test.go`
 
-- [ ] **Step 1: Write the failing tests.**
+**Where the code turned out different:**
+- The hook fires before the attempt is adopted, so the transport hands over a muted element and the component decides.
+- The audio section is optional: when it cannot be created, the session goes on with video only. The viewer adds it only when `RTCRtpReceiver.getCapabilities('audio')` lists PCMU, because released agents end the session for an audio section without it.
+- A browser may refuse `play()` without a click. For sound that comes back by itself the entry is then off and the choice stays, so the next click plays. A click that is refused itself is forgotten.
+- `bundlePolicy` stays at the browser's default. The browser then gathers one full set of candidates for each section, so three instead of two. The shipped relay configurations therefore allow 9 allocations for each user (3 sections, and UDP, TCP and TLS). `max-bundle` as Chromium writes it works with every pion version the agent was released with. The form with `a=bundle-only` and port 0, which other engines may write, leaves the control channel closed on agents with pion 4.2.9 to 4.2.15.
+
+- [x] **Step 1: Write the failing tests.**
   - `offer has a recvonly audio m-line after video`: parse the offer SDP from the mocked pc; the first `m=` is `video`, and an `m=audio` with `a=recvonly` follows.
   - `audio track delivered when ontrack fires inside setRemoteDescription`: the mock pc fires `ontrack({ track: { kind: 'audio' } })` synchronously inside `setRemoteDescription`; expect `onAudioTrack` to have been called once.
   - `video ontrack still wires the video element and jitterBufferTarget` (regression).
   - Go: `TestAnswerCarriesAudioWhenOffered` builds the agent's peer connection with the PCMU track, applies an offer with recvonly video and recvonly audio, and asserts the answer has `m=audio` with `a=sendonly` and `PCMU/8000`. Also `TestAnswerWithoutAudioOfferStillHasVideo`, the legacy offer from old viewers.
-- [ ] **Step 2: Run and see them fail.** `cd packages/remote-desktop-ui && npx vitest run src/webrtc.test.ts src/transports/webrtc.test.ts` and `cd agent && go test -race ./internal/remote/desktop/ -run 'TestAnswer(CarriesAudio|WithoutAudioOffer)'` (the second Go test passes today; it is a guard).
-- [ ] **Step 3: Implement.** **3b** (alone, if Step 0 found audio working natively but the browser misses it): only the early handler change.
-- [ ] **Step 4: Run and see them pass.** Full package suite.
+- [x] **Step 2: Run and see them fail.** `cd packages/remote-desktop-ui && npx vitest run src/webrtc.test.ts src/transports/webrtc.test.ts` and `cd agent && go test -race ./internal/remote/desktop/ -run 'TestAnswer(CarriesAudio|WithoutAudioOffer)'` (the second Go test passes today; it is a guard).
+- [x] **Step 3: Implement.** **3b** (alone, if Step 0 found audio working natively but the browser misses it): only the early handler change.
+- [x] **Step 4: Run and see them pass.** Full package suite.
 - [ ] **Step 5: Lab matrix** (every row must keep video working; audio expected only where marked):
 
   | Viewer | Agent | Expect |
   |---|---|---|
   | Windows, macOS | Windows service mode, current release | toggle + sound |
-  | Windows, macOS | Windows service mode, previous release (N-1) | toggle + sound (the agent always adds its PCMU track) |
-  | Windows, macOS | macOS agent | video works; toggle silent or absent; no error |
-  | Windows, macOS | Linux agent (X11) | video works; no error |
+  | Windows, macOS | Windows service mode, previous release (N-1) | toggle + sound, up to 8.8 % too high at 44.1 kHz (the pitch fix is in the agent) |
+  | Windows, macOS | macOS agent | video works; no toggle with this release's agent, a silent toggle with an older one; no error |
+  | Windows, macOS | Linux agent (X11) | video works; no toggle with this release's agent, a silent toggle with an older one; no error |
+  | Windows, macOS | Windows Server without a playback device | video works; the toggle switches itself off with a notice |
   | Linux viewer | macOS agent (WebSocket) | unchanged (no audio on WebSocket) |
 
-- [ ] **Step 6: Commit.** `fix(viewer): negotiate the agent's audio track and catch it during setRemoteDescription (Refs #9557)`. The release note names the native audio fix.
+- [x] **Step 6: Commit.** `fix(remote): play the sound of a Windows device in the viewer`. The release note names the native audio fix.
 
-**Rollback:** revert. Old agents never relied on an audio m-line, so the revert restores today's offer. Full release.
+### Task 1b: the agent's side
+
+**Files:** `audio_pcmu.go` (conversion), `audio_offer.go` (offer and track), `audio_capture.go` (order of the capture's steps), `session_audio.go` (frames, `audio_status`), `audio.go`, `audio_windows.go`, `audio_other.go`, `session_webrtc.go`, all in `agent/internal/remote/desktop/`.
+
+- [x] Pitch: the conversion to 8 kHz mono keeps the fraction, for all device rates from 8 to 192 kHz, and silence takes the same path as sound.
+- [x] The track exists only where sound can be captured (`audioCaptureSupported`). Elsewhere the agent refuses the audio section, because pion answers `sendonly` even without a track.
+- [x] No fault of the audio section ends the session (`audio_offer.go`): the agent takes PCMU from the first audio section and refuses every other one before pion reads the offer.
+- [x] The RTP time goes on while nothing is sent. Measured in Chromium: without it, a pause of 1 to 1.5 seconds delays the sound by up to 0.9 seconds, for more than 20 seconds.
+- [x] The whole life of the Windows capture is on one goroutine and one thread (`audio_capture.go`, tested with a fake device on every platform).
+- [x] No playback device, or a capture that ends: `{"type":"audio_status","available":false}` when sound is on or switched on. The viewer switches the entry off and shows a short notice. It forgets the remembered choice when this answers a click, and keeps it otherwise.
+
+**Rollback:** revert. Old agents never relied on an audio m-line, and an older viewer ignores `audio_status`. Full release.
 
 ---
 

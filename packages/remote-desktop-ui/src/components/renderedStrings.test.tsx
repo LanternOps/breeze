@@ -480,6 +480,14 @@ const noticeScenarios: Record<string, Scenario> = {
     await act(async () => { fireEvent.compositionStart(screen.getByTestId('ime-capture')); });
     await receive(s.peers[0], { type: 'input_capabilities', typeText: false });
   }),
+  'remote audio: the device has none': notice(async (s) => {
+    const sound = { muted: true, srcObject: null, pause: () => {}, play: async () => {} };
+    await act(async () => { s.peers[0].callbacks.onAudioTrack(sound as unknown as HTMLAudioElement); });
+    await click(screen.getByTitle(catalog.moreOptions));
+    await click(screen.getByText(catalog.remoteAudio));
+    await receive(s.peers[0], { type: 'audio_status', available: false });
+    await click(screen.getByTitle(catalog.moreOptions));
+  }),
   'block remote input: failed': notice((s) =>
     receive(s.peers[0], { type: 'block_local_input_result', supported: true, blocked: false, ok: false })),
   'block remote input: failed, with the reason of the agent': notice((s) =>

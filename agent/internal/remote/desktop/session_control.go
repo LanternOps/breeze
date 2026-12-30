@@ -601,9 +601,7 @@ func (s *Session) handleControlMessage(data []byte) {
 	case "type_text":
 		s.handleTypeText(data)
 	case "toggle_audio":
-		enabled := msg.Value != 0
-		s.audioEnabled.Store(enabled)
-		slog.Info("Audio toggled", "session", s.id, "enabled", enabled)
+		s.setAudioEnabled(msg.Value != 0)
 	case "set_cursor_stream":
 		enabled := msg.Value != 0
 		s.cursorStreamEnabled.Store(enabled)

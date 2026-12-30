@@ -49,6 +49,8 @@ const (
 	// helper -> agent, once per desktop session at teardown: what crossed the
 	// clipboard channel, for the central audit log (#1012).
 	TypeDesktopClipboardSummary = "desktop_clipboard_summary"
+	// TypeDesktopSessionAudio: a session's sound went on or off (helper to service).
+	TypeDesktopSessionAudio = "desktop_session_audio"
 	// Clipboard read through the user helper (#8393). A desktop session hosted
 	// by the Windows system helper runs as SYSTEM, which cannot read registered
 	// clipboard formats (PNG, JFIF) the logged-on user copied. The helper asks
@@ -545,8 +547,11 @@ type DesktopStartRequest struct {
 	// Agent-enforced session policy (findings #2, #7). Clipboard direction gates
 	// are pointers so an older service that doesn't set them leaves the helper at
 	// permissive defaults (preserve existing behavior). Timeouts of 0 = disabled.
-	ClipboardHostToViewer   *bool `json:"clipboardHostToViewer,omitempty"`
-	ClipboardViewerToHost   *bool `json:"clipboardViewerToHost,omitempty"`
+	ClipboardHostToViewer *bool `json:"clipboardHostToViewer,omitempty"`
+	ClipboardViewerToHost *bool `json:"clipboardViewerToHost,omitempty"`
+	// AudioHostToViewer allows the viewer to hear this computer. Unlike the
+	// clipboard fields, nil means NOT allowed.
+	AudioHostToViewer       *bool `json:"audioHostToViewer,omitempty"`
 	IdleTimeoutMinutes      int   `json:"idleTimeoutMinutes,omitempty"`
 	MaxSessionDurationHours int   `json:"maxSessionDurationHours,omitempty"`
 	// RevocationLease is the server-issued lease this session must keep alive.
@@ -698,6 +703,22 @@ type ClipboardTransferCount struct {
 type DesktopClipboardSummaryNotice struct {
 	SessionID string           `json:"sessionId"`
 	Clipboard ClipboardSummary `json:"clipboard"`
+}
+
+// SessionAudio is one change of "the viewer can hear this computer". SegmentID
+// names the agent Session, as in ClipboardSummary. Ended is the last report of
+// a segment; Enabled is then false.
+type SessionAudio struct {
+	SegmentID string `json:"segmentId"`
+	Enabled   bool   `json:"enabled"`
+	Ended     bool   `json:"ended,omitempty"`
+}
+
+// DesktopSessionAudioNotice carries a SessionAudio from the user helper to the
+// service, which updates the on-screen notice and reports it to the API.
+type DesktopSessionAudioNotice struct {
+	SessionID string       `json:"sessionId"`
+	Audio     SessionAudio `json:"audio"`
 }
 
 // DesktopClipboardReadRequest asks the service to read the clipboard through

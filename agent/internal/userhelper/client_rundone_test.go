@@ -151,6 +151,9 @@ func TestRunTearsDownPerRunGoroutinesWhenTheConnectionDrops(t *testing.T) {
 	if kind := <-gotKind; kind != ipc.HelperBinaryDesktopHelper {
 		t.Fatalf("TCC loop got binaryKind %q, want %q", kind, ipc.HelperBinaryDesktopHelper)
 	}
+	if client.desktopMgr.mgr.OnSessionAudio == nil {
+		t.Fatal("Run must connect the sound of the desktop sessions to the service")
+	}
 }
 
 // #10190 W04: Run hands the TCC loop what this connection's auth response

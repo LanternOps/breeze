@@ -64,11 +64,18 @@ type bannerTracker struct {
 	shown map[string]*shownBanner
 	// pending: desktop session id -> hide still being re-sent.
 	pending map[string]*pendingBannerHide
+	shows   int // shows so far
 }
 
 type shownBanner struct {
 	target string // the Windows session it was shown in ("" = untargeted)
 	misses int    // consecutive sweeps that found its session gone
+	// What a relabel needs (sound_notice.go).
+	prompt      *ipc.DesktopPrompt
+	startedAtMs int64
+	order       int                    // rises with each show
+	label       string                 // the text a helper took last ("" = none yet)
+	helper      *sessionbroker.Session // the helper that took it
 }
 
 type pendingBannerHide struct {
@@ -103,18 +110,13 @@ func (h *Heartbeat) sendBannerShow(sessionID string, prompt *ipc.DesktopPrompt, 
 	if b.shown == nil {
 		b.shown = make(map[string]*shownBanner)
 	}
-	b.shown[sessionID] = &shownBanner{target: targetWinSession}
+	b.shows++
+	rec := &shownBanner{target: targetWinSession, prompt: prompt, startedAtMs: time.Now().UnixMilli(), order: b.shows}
+	b.shown[sessionID] = rec
 	// Shown again: re-sends owed to an earlier end of this id would now
 	// take down the live banner.
 	delete(b.pending, sessionID)
-	req := ipc.BannerShowRequest{
-		SessionID:       sessionID,
-		Label:           bannerLabel(prompt),
-		StartedAtUnixMs: time.Now().UnixMilli(),
-	}
-	if err := session.SendNotify("banner-show-"+sessionID, ipc.TypeBannerShow, req); err != nil {
-		log.Warn("failed to send banner show", "sessionId", sessionID, "error", err.Error())
-	}
+	h.sendBannerLabelLocked(sessionID, rec, session, h.sound.anyOn())
 }
 
 // sendBannerHide tells the consent-UI helper to remove the session banner. A
@@ -269,8 +271,10 @@ func (h *Heartbeat) desktopSessionLive(sessionID string) bool {
 // sweepSessionBanners hides every recorded banner whose desktop session has
 // been gone for bannerSweepMissesToHide sweeps in a row. Liveness is read
 // without h.banners.mu held: the session managers' stop paths end in
-// sendBannerHide, which takes it.
+// sendBannerHide, which takes it. It also corrects a notice whose text could
+// not be updated before.
 func (h *Heartbeat) sweepSessionBanners() {
+	h.relabelNotices()
 	b := &h.banners
 	b.mu.Lock()
 	ids := make([]string, 0, len(b.shown))

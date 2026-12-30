@@ -23,6 +23,7 @@ func TestShouldForwardUnsolicitedHelperMessage(t *testing.T) {
 		{ipc.TypeSASRequest, true},
 		{ipc.TypeDesktopPeerDisconnected, true},
 		{ipc.TypeDesktopClipboardSummary, true},
+		{ipc.TypeDesktopSessionAudio, true},
 		{ipc.TypeNotifyResult, false},
 		{ipc.TypeClipboardData, false},
 		{ipc.TypeCommandResult, false},
@@ -154,6 +155,14 @@ func TestClipboardSummaryNeedsDesktopScope(t *testing.T) {
 	session := &Session{AllowedScopes: []string{"tray"}}
 	if shouldForwardUnsolicitedHelperMessage(session, &ipc.Envelope{Type: ipc.TypeDesktopClipboardSummary}) {
 		t.Fatal("a helper without the desktop scope must not report desktop clipboard summaries")
+	}
+}
+
+func TestSessionAudioNeedsDesktopScope(t *testing.T) {
+	t.Parallel()
+	session := &Session{AllowedScopes: []string{"tray", "notify"}}
+	if shouldForwardUnsolicitedHelperMessage(session, &ipc.Envelope{Type: ipc.TypeDesktopSessionAudio}) {
+		t.Fatal("a helper without the desktop scope must not report the sound of a desktop session")
 	}
 }
 

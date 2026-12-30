@@ -367,6 +367,95 @@ describe('createWebRTCSession — video track hook (#12358)', () => {
   });
 });
 
+describe('createWebRTCSession — the device\'s sound (#12354)', () => {
+  const auth = { sessionId: 's', apiUrl: 'https://api.example.com', accessToken: 't' };
+
+  const listing = (...mimeTypes: string[]) => ({
+    getCapabilities: (kind: string) => (kind === 'audio' ? { codecs: mimeTypes.map((mimeType) => ({ mimeType })) } : null),
+  });
+
+  /** A peer that fires its tracks synchronously while the answer is applied. */
+  function stubPeer({ refuseAudio = false, tracks = ['video', 'audio'], receiver = listing('audio/opus', 'audio/PCMU') as unknown } = {}) {
+    vi.stubGlobal('RTCRtpReceiver', receiver);
+    const kinds: string[] = [];
+    const sections: string[] = [];
+    vi.stubGlobal('RTCSessionDescription', class {});
+    vi.stubGlobal('RTCPeerConnection', class {
+      iceGatheringState = 'complete';
+      connectionState = 'connecting';
+      localDescription: { type: string; sdp: string } | null = null;
+      ontrack: (e: unknown) => void = () => { throw new Error('no handler yet'); };
+      addTransceiver(kind: string, init: { direction: string }) {
+        kinds.push(kind);
+        if (kind === 'audio' && refuseAudio) throw new Error('no audio here');
+        sections.push(`m=${kind} 9 UDP/TLS/RTP/SAVPF 0\r\na=${init.direction}\r\n`);
+      }
+      createDataChannel() { return { close() {} }; }
+      async createOffer() { return { type: 'offer', sdp: `v=0\r\n${sections.join('')}m=application 9 x\r\n` }; }
+      async setLocalDescription(d: { type: string; sdp: string }) { this.localDescription = d; }
+      async setRemoteDescription() {
+        for (const kind of tracks) this.ontrack({ track: { kind }, streams: [{}], receiver: {} });
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    });
+    const offers: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.body) offers.push(JSON.parse(String(init.body)).offer);
+      const body = { iceServers: [], webrtcAnswer: 'v=0 answer', agentIceCandidates: [{ seq: 0, complete: true }] };
+      return { ok: true, status: 200, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) };
+    }));
+    return { kinds, offers };
+  }
+
+  it('offers a receive-only audio section after the video one', async () => {
+    const { offers } = stubPeer();
+    const session = await createWebRTCSession(auth, document.createElement('video'));
+    expect(offers[0].match(/^(m=\w+|a=\w+)/gm)).toEqual(['m=video', 'a=recvonly', 'm=audio', 'a=recvonly', 'm=application']);
+    session.close();
+  });
+
+  it.each([
+    ['does not list PCMU', listing('audio/opus', 'audio/G722')],
+    ['answers null', { getCapabilities: () => null }],
+    ['has no getCapabilities', {}],
+    ['has no RTCRtpReceiver', null],
+    ['throws', { getCapabilities: () => { throw new Error('no'); } }],
+  ])('offers no audio section when the browser %s', async (name, receiver) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { kinds, offers } = stubPeer({ receiver, tracks: ['video'] });
+    const session = await createWebRTCSession(auth, document.createElement('video'));
+    expect(kinds).toEqual(['video']);
+    expect(offers).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(name === 'throws' ? 1 : 0);
+    session.close();
+  });
+
+  it('delivers a track that comes while the answer is being applied, once', async () => {
+    stubPeer();
+    const onAudioTrack = vi.fn();
+    const video = document.createElement('video');
+    const session = await createWebRTCSession(auth, video, undefined, undefined, { onAudioTrack });
+    expect(onAudioTrack.mock.calls).toEqual([[{ kind: 'audio' }]]);
+    expect(video.srcObject).toBeTruthy();
+    session.close();
+  });
+
+  it('goes on with video only when the audio transceiver cannot be created', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { kinds, offers } = stubPeer({ refuseAudio: true, tracks: ['video'] });
+    const onVideoTrack = vi.fn();
+    const session = await createWebRTCSession(auth, document.createElement('video'), undefined, undefined, { onVideoTrack });
+    // One peer connection: the failure did not send it to the STUN-only retry.
+    expect(kinds).toEqual(['video', 'audio']);
+    expect(offers[0]).not.toContain('m=audio');
+    expect(onVideoTrack).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    session.close();
+  });
+});
+
 describe('createWebRTCSession — isolated device relay policy', () => {
   const params: AuthenticatedConnectionParams = {
     sessionId: 'isolated-session',

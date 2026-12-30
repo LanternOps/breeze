@@ -223,7 +223,7 @@ func bannerMeasureLabel(hwnd uintptr, label []uint16) int32 {
 }
 
 // bannerDesiredWidth computes the pill width for a label: dot + gaps + label +
-// room for the elapsed clock, clamped to [min, 60% of screen].
+// room for the elapsed clock, clamped to [min, 90% of screen].
 func bannerDesiredWidth(hwnd uintptr, label []uint16) int32 {
 	pad := bannerScale(16)
 	dot := bannerScale(8)
@@ -235,7 +235,7 @@ func bannerDesiredWidth(hwnd uintptr, label []uint16) int32 {
 		w = minW
 	}
 	screenW, _, _ := procGetSystemMetrics.Call(bsmCxScreen)
-	maxW := int32(screenW) * 6 / 10
+	maxW := int32(screenW) * 9 / 10 // room for noticetext.MaxColumns, also at 200% scaling
 	if maxW > 0 && w > maxW {
 		w = maxW
 	}

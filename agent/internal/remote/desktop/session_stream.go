@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
@@ -83,31 +82,8 @@ func (s *Session) startStreaming() {
 			}
 		}
 
-		// Initialize audio capture (WASAPI loopback on Windows).
 		// Audio is muted by default — the viewer sends toggle_audio to unmute.
-		if s.audioTrack != nil {
-			ac := NewAudioCapturer()
-			if ac != nil {
-				s.audioCapturer = ac
-				audioTrack := s.audioTrack
-				err := ac.Start(func(frame []byte) {
-					if !s.audioEnabled.Load() {
-						return // muted — skip sending to save bandwidth
-					}
-					_ = audioTrack.WriteSample(media.Sample{
-						Data:     frame,
-						Duration: 20 * time.Millisecond,
-					})
-				})
-				if err != nil {
-					slog.Warn("Failed to start audio capture", "session", s.id, "error", err.Error())
-					ac.Stop() // release partially-initialized COM resources
-					s.audioCapturer = nil
-				} else {
-					slog.Info("Audio capture started (WASAPI loopback)", "session", s.id)
-				}
-			}
-		}
+		s.startAudio(NewAudioCapturer())
 
 		w, h, _ := s.capturer.GetScreenBounds()
 		slog.Info("Desktop WebRTC session started",

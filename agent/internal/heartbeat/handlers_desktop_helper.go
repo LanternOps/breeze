@@ -298,6 +298,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 
 	clipHostToViewer := policy.ClipboardHostToViewer
 	clipViewerToHost := policy.ClipboardViewerToHost
+	audioHostToViewer := policy.AudioHostToViewer
 	req := ipc.DesktopStartRequest{
 		SessionID: sessionID,
 		// The helper runs its own fence, so it needs the generation
@@ -312,6 +313,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 		GPUVendor:               gpuVendor,
 		ClipboardHostToViewer:   &clipHostToViewer,
 		ClipboardViewerToHost:   &clipViewerToHost,
+		AudioHostToViewer:       &audioHostToViewer,
 		IdleTimeoutMinutes:      int(policy.IdleTimeout / time.Minute),
 		MaxSessionDurationHours: int(policy.MaxDuration / time.Hour),
 		RevocationLease:         desktop.RevocationLeaseToIPC(policy.RevocationLease),

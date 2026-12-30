@@ -29,7 +29,11 @@ type SessionPolicy struct {
 	RelayOnly             bool
 	ClipboardHostToViewer bool
 	ClipboardViewerToHost bool
-	IdleTimeout           time.Duration // 0 = disabled
+	// AudioHostToViewer allows the viewer to hear this computer. False unless
+	// the server says true: a missing value never allows sound, unlike the
+	// clipboard fields.
+	AudioHostToViewer bool
+	IdleTimeout       time.Duration // 0 = disabled
 	// MaxDuration is clamped to MaxSessionDurationCap (12h) by both decoders
 	// and again by shouldStopForLifetime. 0 means the cap, NOT "unlimited".
 	MaxDuration time.Duration
@@ -38,6 +42,43 @@ type SessionPolicy struct {
 	// ErrRevocationLeaseRequired, because the API is not in the peer-to-peer
 	// data path and the lease is its only way to end a live session.
 	RevocationLease *RevocationLease
+}
+
+// newDesktopAPI returns the pion API for the agent's side of a session. se has
+// the ICE timeout tuning (keep NAT bindings alive, detect failures faster) and
+// pion's logs routed into the agent log (#9182).
+func newDesktopAPI(se webrtc.SettingEngine) (*webrtc.API, error) {
+	// Register playout-delay RTP header extension for low-latency screen sharing.
+	// This signals to Chrome that frames should be rendered immediately rather than
+	// buffered in a jitter buffer designed for video calls.
+	mediaEngine := &webrtc.MediaEngine{}
+	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
+		return nil, fmt.Errorf("failed to register default codecs: %w", err)
+	}
+	const playoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+	if regErr := mediaEngine.RegisterHeaderExtension(
+		webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI},
+		webrtc.RTPCodecTypeVideo,
+	); regErr != nil {
+		slog.Warn("Failed to register playout-delay extension (non-fatal)", "error", regErr.Error())
+	}
+
+	return webrtc.NewAPI(
+		webrtc.WithMediaEngine(mediaEngine),
+		webrtc.WithSettingEngine(se),
+	), nil
+}
+
+// createAnswer applies the viewer's offer and returns the answer to it.
+func createAnswer(pc *webrtc.PeerConnection, offer string) (webrtc.SessionDescription, error) {
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
+		return webrtc.SessionDescription{}, fmt.Errorf("failed to set remote description: %w", err)
+	}
+	answer, err := pc.CreateAnswer(nil)
+	if err != nil {
+		return webrtc.SessionDescription{}, fmt.Errorf("failed to create answer: %w", err)
+	}
+	return answer, nil
 }
 
 // StartSession creates and starts a new remote desktop session.
@@ -85,29 +126,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		slog.Info("ICE server configured", "session", sessionID, "urls", s.URLs, "hasCreds", hasCreds)
 	}
 
-	// Register playout-delay RTP header extension for low-latency screen sharing.
-	// This signals to Chrome that frames should be rendered immediately rather than
-	// buffered in a jitter buffer designed for video calls.
-	mediaEngine := &webrtc.MediaEngine{}
-	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
-		return "", fmt.Errorf("failed to register default codecs: %w", err)
+	api, err := newDesktopAPI(sessionSettings())
+	if err != nil {
+		return "", err
 	}
-	const playoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
-	if regErr := mediaEngine.RegisterHeaderExtension(
-		webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI},
-		webrtc.RTPCodecTypeVideo,
-	); regErr != nil {
-		slog.Warn("Failed to register playout-delay extension (non-fatal)", "error", regErr.Error())
-	}
-
-	// ICE timeout tuning (keep NAT bindings alive, detect failures faster)
-	// and pion's logs routed into the agent log (#9182).
-	se := newDesktopSettingEngine()
-
-	api := webrtc.NewAPI(
-		webrtc.WithMediaEngine(mediaEngine),
-		webrtc.WithSettingEngine(se),
-	)
 
 	// Create peer connection with custom API (playout-delay + ICE tuning)
 	peerConn, err := api.NewPeerConnection(config)
@@ -148,6 +170,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		sasHandler:   m.OnSASRequest,
 
 		onClipboardSummary: m.OnClipboardSummary,
+		onSessionAudio:     m.OnSessionAudio,
 		trickle:            newICETrickle(),
 
 		// Keep the display on for the session's whole life and wake it
@@ -508,26 +531,11 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		session.cursorDC = cursorDC
 	}
 
-	// Create PCMU audio track for system audio forwarding (loopback capture).
-	// The viewer can mute/unmute; the track is always present in the SDP.
-	audioTrack, err := webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{
-			MimeType:  webrtc.MimeTypePCMU,
-			ClockRate: 8000,
-			Channels:  1,
-		},
-		"audio",
-		"desktop-audio",
-	)
-	if err != nil {
-		slog.Warn("Failed to create audio track", "session", sessionID, "error", err.Error())
-	} else {
-		if _, addErr := peerConn.AddTrack(audioTrack); addErr != nil {
-			slog.Warn("Failed to add audio track", "session", sessionID, "error", addErr.Error())
-		} else {
-			session.audioTrack = audioTrack
-		}
-	}
+	// The track for the device's sound. The viewer switches it on and off.
+	// Without the policy's permission there is no track, so nothing captures
+	// and toggle_audio is refused, as on a device that cannot capture.
+	offer, audioTrack := negotiateAudio(peerConn, offer, policy.AudioHostToViewer && canCaptureAudio())
+	session.audioTrack = audioTrack
 
 	// pion runs every callback below on a goroutine of its own. rtcguard makes a
 	// panic there end a helper process as a crash, not as a rejected helper; a
@@ -762,20 +770,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		}
 	}))
 
-	// Set remote description (offer from viewer)
-	if err := peerConn.SetRemoteDescription(webrtc.SessionDescription{
-		Type: webrtc.SDPTypeOffer,
-		SDP:  offer,
-	}); err != nil {
-		session.doCleanup()
-		return "", fmt.Errorf("failed to set remote description: %w", err)
-	}
-
-	// Create answer
-	pcAnswer, err := peerConn.CreateAnswer(nil)
+	pcAnswer, err := createAnswer(peerConn, offer)
 	if err != nil {
 		session.doCleanup()
-		return "", fmt.Errorf("failed to create answer: %w", err)
+		return "", err
 	}
 
 	// Set local description

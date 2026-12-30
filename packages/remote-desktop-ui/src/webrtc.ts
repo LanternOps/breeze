@@ -193,6 +193,11 @@ export interface WebRTCSessionHooks {
   onAwaitingUserApproval?: () => void;
   /** Every video track, after it was put on the video element (#12358). */
   onVideoTrack?: (peer: { pc: RTCPeerConnection; controlChannel: RTCDataChannel }) => void;
+  /**
+   * Every audio track. It arrives while the answer is being applied, so before
+   * the session is returned, and the attempt can still fail after it.
+   */
+  onAudioTrack?: (track: MediaStreamTrack) => void;
 }
 export const ANSWER_POLL_MAX_INTERVAL_MS = 500;
 const ANSWER_POLL_BACKOFF_FACTOR = 1.5;
@@ -203,6 +208,16 @@ export function nextAnswerPollInterval(currentMs: number): number {
     Math.round(currentMs * ANSWER_POLL_BACKOFF_FACTOR),
     ANSWER_POLL_MAX_INTERVAL_MS,
   );
+}
+
+/**
+ * Whether the browser lists PCMU, the only codec an agent sends sound in. An
+ * agent from before #12354 ends the whole session when an offer has an audio
+ * section without it, so a browser that does not say gets no section.
+ */
+function receivesPcmu(): boolean {
+  const codecs = globalThis.RTCRtpReceiver?.getCapabilities?.('audio')?.codecs;
+  return codecs?.some((codec) => codec.mimeType.toLowerCase() === 'audio/pcmu') ?? false;
 }
 
 /**
@@ -220,6 +235,13 @@ function buildPeerConnection(iceServers: RTCIceServer[], relayOnly: boolean): {
 
     // Receive-only video transceiver (agent sends H264 video track)
     pc.addTransceiver('video', { direction: 'recvonly' });
+    // The device's sound, after the video so that video keeps the first section.
+    // Sound must never cost a picture.
+    try {
+      if (receivesPcmu()) pc.addTransceiver('audio', { direction: 'recvonly' });
+    } catch (err) {
+      console.warn('No remote audio in this session: the audio section could not be created:', err);
+    }
 
     // DataChannels for input events and control messages.
     // Input uses ordered + unreliable delivery: ordered ensures mouse_down →
@@ -300,7 +322,7 @@ function createPeerConnection(iceServers: RTCIceServer[], relayOnly: boolean): {
  * Create a WebRTC session with the remote agent.
  *
  * Flow:
- * 1. Create RTCPeerConnection + recvonly video transceiver
+ * 1. Create RTCPeerConnection + recvonly video and audio transceivers
  * 2. Create input/control DataChannels
  * 3. Generate offer, wait for ICE gathering
  * 4. POST offer to API (triggers start_desktop command to agent)
@@ -373,7 +395,7 @@ export async function createWebRTCSession(
   };
 
   try {
-    // Wire incoming video track to the <video> element
+    // Set before the offer: the events come while the answer is being applied.
     pc.ontrack = (event) => {
       if (event.track.kind === 'video' && event.streams[0]) {
         videoEl.srcObject = event.streams[0];
@@ -385,6 +407,8 @@ export async function createWebRTCSession(
           (receiver as any).jitterBufferTarget = 0;
         }
         hooks.onVideoTrack?.({ pc, controlChannel });
+      } else if (event.track.kind === 'audio') {
+        hooks.onAudioTrack?.(event.track);
       }
     };
 

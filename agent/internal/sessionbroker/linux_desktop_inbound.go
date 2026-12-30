@@ -231,6 +231,9 @@ func checkLinuxDesktopInbound(env *ipc.Envelope, frameSize int, pendingCmd strin
 		// The stock helper reports this at every session teardown. Root does
 		// not accept clipboard data here, but the report is not a violation.
 		return st.quietLocked("clipboard summary is not accepted from a Linux desktop helper")
+	case ipc.TypeDesktopSessionAudio:
+		// Nothing captures sound on Linux; not a violation either.
+		return st.quietLocked("sound state is not accepted from a Linux desktop helper")
 	default:
 		return st.strikeLocked("message type %q is not accepted from a Linux desktop helper", env.Type)
 	}

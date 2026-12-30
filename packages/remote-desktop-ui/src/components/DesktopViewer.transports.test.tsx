@@ -184,6 +184,40 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     expect(s.track).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: '', accessToken: 'tun-2-token' }));
   });
 
+  it('sound that was on stops with the switch to VNC and comes back with WebRTC (#12354)', async () => {
+    const s = await desktop('macos');
+    stubVnc();
+    const sound = () => ({ muted: true, srcObject: { getTracks: () => [] } as unknown, pause: vi.fn(), play: vi.fn(async () => {}) });
+    const arrives = (i: number, el: ReturnType<typeof sound>) => act(async () => {
+      s.peers[i].callbacks.onAudioTrack(el as unknown as HTMLAudioElement);
+    });
+    const entry = () => {
+      if (!screen.queryByText('Session options')) fireEvent.click(screen.getByTitle('More options'));
+      return screen.queryByText('Remote audio')?.closest('button') ?? null;
+    };
+    const first = sound();
+    await arrives(0, first);
+    const item = entry()!;
+    await act(async () => { fireEvent.click(item); });
+    expect(first.muted).toBe(false);
+
+    serve({ 'downgrade-to-vnc': GRANT_VNC, 'upgrade-to-webrtc': GRANT_WEBRTC });
+    await pick('VNC');
+    await settle();
+    expect(first.pause).toHaveBeenCalled();
+    expect(first.srcObject).toBeNull();
+    expect(entry()).toBeNull();
+
+    await pick('WebRTC');
+    await settle();
+    await connected(s.peers[1]);
+    const second = sound();
+    await arrives(1, second);
+    expect(entry()!.getAttribute('aria-checked')).toBe('true');
+    expect(second.muted).toBe(false);
+    expect(s.peers[1].control.sent).toContainEqual({ type: 'toggle_audio', value: 1 });
+  });
+
   it.each([
     ['Session closed', UPGRADE_CLOSED],
     ['Failed to create desktop session', UPGRADE_FAILED],

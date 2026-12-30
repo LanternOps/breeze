@@ -31,24 +31,28 @@ const supportIndicatorPoll = time.Second
 type supportIndicator struct {
 	active func() bool
 	viewer func() string
-	show   func(label string, startedAtMs int64) bool // reports whether the pill is up
-	hide   func()
-	say    func(string)
-	now    func() time.Time
-	kick   chan struct{} // capacity 1: a pending "look again"
+	// hearing: the technician can hear this computer.
+	hearing func() bool
+	show    func(label string, startedAtMs int64) bool // reports whether the pill is up
+	hide    func()
+	say     func(string)
+	now     func() time.Time
+	kick    chan struct{} // capacity 1: a pending "look again"
 
 	// Owned by the goroutine calling reconcile/run.
 	announced bool   // the console said viewing started, and not yet that it ended
 	pillUp    bool   // the pill is on screen
 	pillLabel string // what the pill says
+	heard     bool   // the console said the technician can hear this computer
 	warned    bool   // a failed pill was logged for this viewing
 	startedMs int64
 }
 
 func newSupportIndicator(hb *heartbeat.Heartbeat) *supportIndicator {
 	return &supportIndicator{
-		active: hb.SupportDesktopActive,
-		viewer: hb.SupportViewer,
+		active:  hb.SupportDesktopActive,
+		viewer:  hb.SupportViewer,
+		hearing: hb.SupportSoundOn,
 		show: func(label string, startedAtMs int64) bool {
 			return userhelper.ShowSessionBanner(supportIndicatorSessionID, label, startedAtMs)
 		},
@@ -68,23 +72,21 @@ func (i *supportIndicator) poke() {
 	}
 }
 
-// supportViewingSuffix ends every indicator label.
-const supportViewingSuffix = " is viewing your screen"
-
-func supportViewerName(viewer string) string {
-	if viewer == "" {
-		return "A technician"
-	}
-	return viewer
-}
+// What the indicator says after the technician's name.
+const (
+	supportViewingSentence = " is viewing your screen"
+	supportHearingSentence = " is viewing your screen and can hear this computer"
+)
 
 // supportViewingLabel is the pill and console text for viewer. The name comes
 // from the server: control and bidirectional formatting characters are
 // removed, and a long name is shortened (on a character boundary) so the
-// sentence always fits the banner's label limit whole.
-func supportViewingLabel(viewer string) string {
-	name := userhelper.DisplayNameWithin(viewer, userhelper.MaxBannerLabelBytes-len(supportViewingSuffix))
-	return supportViewerName(name) + supportViewingSuffix
+// sentence is always whole.
+func supportViewingLabel(viewer string, hearing bool) string {
+	if hearing {
+		return userhelper.BannerSentence(viewer, supportHearingSentence)
+	}
+	return userhelper.BannerSentence(viewer, supportViewingSentence)
 }
 
 // reconcile makes the indicator match the current facts. The console line
@@ -101,16 +103,26 @@ func (i *supportIndicator) reconcile() {
 		if i.announced {
 			i.announced = false
 			i.warned = false
+			if i.heard {
+				i.heard = false
+				i.say("\nYour technician can no longer hear this computer.")
+			}
 			i.say("\nYour technician is no longer viewing your screen.")
 		}
 		return
 	}
-	label := supportViewingLabel(i.viewer())
+	hearing := i.hearing()
+	label := supportViewingLabel(i.viewer(), hearing)
 	if !i.announced {
 		i.startedMs = i.now().UnixMilli()
 		i.announced = true
 		i.say("\n" + label + ".\nTo stop sharing, close this window or press Ctrl+C.")
+	} else if hearing && !i.heard {
+		i.say("\n" + label + ".")
+	} else if i.heard && !hearing {
+		i.say("\nYour technician can no longer hear this computer.")
 	}
+	i.heard = hearing
 	if i.pillUp && label == i.pillLabel {
 		return
 	}
