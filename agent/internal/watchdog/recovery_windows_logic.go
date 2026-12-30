@@ -118,7 +118,38 @@ const (
 	// windowsDozeGap is a pause between two polls long enough to mean the
 	// process was not running (Windows Modern Standby), not that SCM was slow.
 	windowsDozeGap = 30 * time.Second
+	// windowsMaxDozeRestarts bounds how often one wait starts its timeout over.
+	// Repeated short maintenance wakes would otherwise keep the main loop
+	// blocked in that wait for hours.
+	windowsMaxDozeRestarts = 3
 )
+
+// dozeDeadline is a timeout that starts over when the process was evidently not
+// running between two polls, at most windowsMaxDozeRestarts times.
+type dozeDeadline struct {
+	timeout  time.Duration
+	at       time.Time
+	lastPoll time.Time
+	restarts int
+}
+
+func newDozeDeadline(now time.Time, timeout time.Duration) *dozeDeadline {
+	return &dozeDeadline{timeout: timeout, at: now.Add(timeout), lastPoll: now}
+}
+
+// poll records a poll at now and reports whether the timeout was started over.
+func (d *dozeDeadline) poll(now time.Time) bool {
+	gap := now.Sub(d.lastPoll)
+	d.lastPoll = now
+	if gap <= windowsDozeGap || d.restarts >= windowsMaxDozeRestarts {
+		return false
+	}
+	d.restarts++
+	d.at = now.Add(d.timeout)
+	return true
+}
+
+func (d *dozeDeadline) expired(now time.Time) bool { return !now.Before(d.at) }
 
 // errUnexpectedTerminalState means SCM settled in a definite state that is not
 // the one we asked for. It is distinct from a timeout: we have a firm answer,
@@ -516,18 +547,14 @@ func (c *windowsRecoveryController) verifyNewProcess(result RecoveryResult, conf
 // specific outcome: after a termination either Stopped (we start it) or Running
 // (SCM already did) is legitimate, and the caller decides.
 func (c *windowsRecoveryController) waitForSettled(req RecoveryRequest, timeout time.Duration) (serviceSnapshot, error) {
-	deadline := c.clk.Now().Add(timeout)
-	lastPoll := c.clk.Now()
+	deadline := newDozeDeadline(c.clk.Now(), timeout)
 	var last serviceSnapshot
 	for {
 		if err := req.Context.Err(); err != nil {
 			return last, err
 		}
-		// Time spent dozing is not time SCM had to finish: restart the window.
-		if now := c.clk.Now(); now.Sub(lastPoll) > windowsDozeGap {
-			deadline = now.Add(timeout)
-		}
-		lastPoll = c.clk.Now()
+		// Time spent dozing is not time SCM had to finish.
+		deadline.poll(c.clk.Now())
 		snapshot, err := c.backend.Query()
 		if err != nil {
 			return last, fmt.Errorf("%w: %w", errSettleQueryFailed, err)
@@ -536,7 +563,7 @@ func (c *windowsRecoveryController) waitForSettled(req RecoveryRequest, timeout 
 		if !isPendingState(snapshot.State) {
 			return snapshot, nil
 		}
-		if !c.clk.Now().Before(deadline) {
+		if deadline.expired(c.clk.Now()) {
 			return snapshot, fmt.Errorf("timed out after %s waiting for the service to settle (last state %s)", timeout, snapshot.State)
 		}
 		if err := c.clk.Sleep(req.Context, c.pollInterval); err != nil {
@@ -614,12 +641,13 @@ func (c *windowsRecoveryController) observeTransition(result RecoveryResult, req
 	result.FinalState = string(snapshot.State)
 
 	last := snapshot
-	deadline := c.clk.Now().Add(c.observeTimeout)
+	deadline := newDozeDeadline(c.clk.Now(), c.observeTimeout)
 	for isPendingState(last.State) {
 		if err := req.Context.Err(); err != nil {
 			return result, &RecoveryError{Class: RecoveryFailureCanceled, Phase: "observe_transition", State: string(last.State), PID: last.PID, Err: err}
 		}
-		if !c.clk.Now().Before(deadline) {
+		deadline.poll(c.clk.Now())
+		if deadline.expired(c.clk.Now()) {
 			return result, &RecoveryError{
 				Class: RecoveryFailureTransitionTimeout,
 				Phase: "observe_transition",
@@ -769,20 +797,17 @@ func (c *windowsRecoveryController) control(
 // persists past ackGrace.
 func (c *windowsRecoveryController) waitForState(req RecoveryRequest, want serviceState, timeout time.Duration) (serviceSnapshot, error) {
 	start := c.clk.Now()
-	deadline := start.Add(timeout)
+	deadline := newDozeDeadline(start, timeout)
 	ackDeadline := start.Add(c.ackGrace)
-	lastPoll := start
 	var last serviceSnapshot
 	for {
 		if err := req.Context.Err(); err != nil {
 			return last, err
 		}
 		// Time spent dozing is not time SCM had to act: restart both windows.
-		if now := c.clk.Now(); now.Sub(lastPoll) > windowsDozeGap {
-			deadline = now.Add(timeout)
+		if now := c.clk.Now(); deadline.poll(now) {
 			ackDeadline = now.Add(c.ackGrace)
 		}
-		lastPoll = c.clk.Now()
 		snapshot, err := c.backend.Query()
 		if err != nil {
 			return last, err
@@ -794,7 +819,7 @@ func (c *windowsRecoveryController) waitForState(req RecoveryRequest, want servi
 		if !isPendingState(snapshot.State) && !c.clk.Now().Before(ackDeadline) {
 			return snapshot, fmt.Errorf("%w: %s while waiting for %s", errUnexpectedTerminalState, snapshot.State, want)
 		}
-		if !c.clk.Now().Before(deadline) {
+		if deadline.expired(c.clk.Now()) {
 			return snapshot, fmt.Errorf("timed out after %s waiting for %s (last state %s)", timeout, want, snapshot.State)
 		}
 		if err := c.clk.Sleep(req.Context, c.pollInterval); err != nil {

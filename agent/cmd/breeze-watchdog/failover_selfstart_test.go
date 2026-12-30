@@ -11,26 +11,43 @@ func serviceIn(state watchdog.AgentServiceState) func() watchdog.AgentServiceSta
 	return func() watchdog.AgentServiceStatus { return watchdog.AgentServiceStatus{State: state} }
 }
 
+// watch polls a stopped service every failoverQueryInterval over (from, to] and
+// returns the first time a start was due, or the zero time.
+func watch(f *failoverSelfStart, from, to time.Time) time.Time {
+	for at := from.Add(failoverQueryInterval); !at.After(to); at = at.Add(failoverQueryInterval) {
+		if f.due(at, serviceIn(watchdog.AgentServiceStopped)) {
+			return at
+		}
+	}
+	return time.Time{}
+}
+
 func TestFailoverSelfStart_StartsAServiceThatStaysStopped(t *testing.T) {
 	var f failoverSelfStart
 	now := time.Date(2026, 12, 29, 20, 31, 0, 0, time.UTC)
-	stopped := serviceIn(watchdog.AgentServiceStopped)
-
-	if f.due(now, stopped) {
+	if f.due(now, serviceIn(watchdog.AgentServiceStopped)) {
 		t.Fatal("started on the first sighting; an update may be mid-swap")
 	}
-	if f.due(now.Add(failoverStoppedGrace-time.Second), stopped) {
-		t.Fatal("started inside the grace period")
+	first := watch(&f, now, now.Add(time.Hour))
+	if got := first.Sub(now); got != failoverStoppedGrace {
+		t.Fatalf("first start after %s, want %s", got, failoverStoppedGrace)
 	}
-	at := now.Add(failoverStoppedGrace + time.Minute)
-	if !f.due(at, stopped) {
-		t.Fatal("never started a service that stayed stopped")
+	second := watch(&f, first, first.Add(time.Hour))
+	if got := second.Sub(first); got != failoverStartRetry {
+		t.Fatalf("retry after %s, want %s", got, failoverStartRetry)
 	}
-	if f.due(at.Add(time.Minute), stopped) {
-		t.Fatal("retried before the retry spacing elapsed")
+}
+
+func TestFailoverSelfStart_DozeStartsTheGraceOver(t *testing.T) {
+	var f failoverSelfStart
+	now := time.Date(2026, 12, 29, 19, 5, 0, 0, time.UTC)
+	f.due(now, serviceIn(watchdog.AgentServiceStopped))
+	woke := now.Add(28 * time.Minute)
+	if f.due(woke, serviceIn(watchdog.AgentServiceStopped)) {
+		t.Fatal("started straight after a doze; an update may be mid-copy")
 	}
-	if !f.due(at.Add(failoverStartRetry+time.Second), stopped) {
-		t.Fatal("did not retry after the retry spacing")
+	if got := watch(&f, woke, woke.Add(time.Hour)).Sub(woke); got != failoverStoppedGrace {
+		t.Fatalf("start %s after waking, want %s", got, failoverStoppedGrace)
 	}
 }
 

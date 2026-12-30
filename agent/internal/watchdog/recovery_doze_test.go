@@ -46,3 +46,29 @@ func TestWaitForSettled_DozeIsNotATimeout(t *testing.T) {
 		t.Fatalf("doze counted against the settle timeout: state=%s err=%v", got.State, err)
 	}
 }
+
+func TestDozeDeadline_RestartsAreLimited(t *testing.T) {
+	now := time.Unix(0, 0)
+	d := newDozeDeadline(now, windowsStopTimeout)
+	for i := 0; i < windowsMaxDozeRestarts; i++ {
+		now = now.Add(time.Hour)
+		if !d.poll(now) || d.expired(now) {
+			t.Fatalf("doze %d counted against the timeout", i+1)
+		}
+	}
+	now = now.Add(time.Hour)
+	if d.poll(now) || !d.expired(now) {
+		t.Fatal("the timeout kept starting over past the limit")
+	}
+}
+
+func TestObserveTransition_DozeIsNotATimeout(t *testing.T) {
+	stopping := serviceSnapshot{State: serviceStopPending, PID: 1}
+	backend := newFakeWindowsBackend(stopping, serviceSnapshot{State: serviceStopped})
+	c := newWindowsRecoveryController(backend, &dozingClock{now: time.Unix(0, 0), length: 28 * time.Minute})
+
+	got, err := c.observeTransition(RecoveryResult{}, RecoveryRequest{Context: context.Background()}, stopping)
+	if err != nil || got.FinalState != string(serviceStopped) {
+		t.Fatalf("doze counted against the observe timeout: state=%s err=%v", got.FinalState, err)
+	}
+}

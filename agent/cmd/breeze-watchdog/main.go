@@ -659,13 +659,15 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	var lastStandbyHoldLog time.Time
 
 	var selfStart failoverSelfStart
+	// Every select case below that keeps running calls noteStall first: after a
+	// doze any channel may be the one served, and the next pass loses the gap.
 	// noteStall gives the agent the same grace after an unannounced doze as
 	// after a resume event, which Modern Standby never sends.
 	noteStall := func(beforeWait time.Time) {
 		if now := time.Now(); loopStalled(beforeWait, now) {
 			healthChecker.NoteResume(now)
 			journal.Log(watchdog.LevelInfo, "power.stall_detected", map[string]any{
-				"seconds": int(now.Sub(beforeWait).Seconds()),
+				"seconds": int(now.Round(0).Sub(beforeWait.Round(0)).Seconds()),
 			})
 		}
 	}
@@ -785,6 +787,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			return
 
 		case n := <-powerCh:
+			noteStall(beforeWait)
 			applyPowerNotice(n, healthChecker, journal)
 
 		case <-processTicker.C:
@@ -936,6 +939,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case env := <-ipcMessages:
+			noteStall(beforeWait)
 			tokenBefore := tokenStore.Reveal()
 			intent := handleIPCMessage(env, wd, journal, cfg, tokenStore, healthChecker)
 			applyFailoverTokenUpdate(failoverClient, failoverAuthMon, tokenBefore, tokenStore.Reveal())
@@ -957,6 +961,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case <-failoverTicker.C:
+			noteStall(beforeWait)
 			// Only poll in FAILOVER state.
 			if wd.State() != watchdog.StateFailover || failoverClient == nil {
 				continue
