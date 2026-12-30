@@ -345,6 +345,41 @@ cippRoutes.post(
 );
 
 cippRoutes.get(
+  '/tenants/mappings/validate',
+  authMiddleware,
+  requireScope('system', 'partner', 'organization'),
+  requireMfa(),
+  async (c) => {
+    const partnerId = readPartner(c as never);
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(partnerId));
+    if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
+    const integrationId = String((conn as Record<string, unknown>).id);
+    const entraEnabled = Boolean((conn as Record<string, unknown>).entra_enabled);
+    const mappings = await listCippTenantMappings(integrationId, partnerId);
+    const mapped = mappings.filter((m) => m.orgId && !m.ignored);
+    const results: Array<{
+      cippTenantId: string;
+      orgId: string | null;
+      hasM365Connection: boolean;
+      tenantId: string | null;
+    }> = [];
+    for (const m of mapped) {
+      const connRows = await withAuthDbAccessContext(readAuth(c), () => db.execute(
+        sql`SELECT tenant_id FROM m365_connections WHERE org_id = ${m.orgId} AND profile = 'customer-graph-read' LIMIT 1`,
+      ));
+      const connRow = (connRows as unknown as Array<Record<string, unknown>>)[0];
+      results.push({
+        cippTenantId: String(m.cippTenantId),
+        orgId: m.orgId ?? null,
+        hasM365Connection: Boolean(connRow),
+        tenantId: connRow ? String(connRow.tenant_id ?? '') : null,
+      });
+    }
+    return c.json({ entraEnabled, total: mapped.length, withConnections: results.filter((r) => r.hasM365Connection).length, results });
+  },
+);
+
+cippRoutes.get(
   '/tenants/counts',
   authMiddleware,
   requireScope('system', 'partner', 'organization'),

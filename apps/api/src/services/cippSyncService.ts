@@ -7,6 +7,7 @@ import {
 } from '../db/schema';
 import {
   cippUrl,
+  decryptCippSecret,
   fetchCippList,
   fetchJson,
   getCippToken,
@@ -32,7 +33,7 @@ async function loadIntegration(integrationId: string) {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
       db.execute(sql`SELECT id, partner_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, user_import_filter, is_active, import_contacts,
-            auto_confirm_contacts, auto_confirm_domains
+            auto_confirm_contacts, auto_confirm_domains, entra_client_id, entra_client_secret_encrypted, entra_tenant_id, entra_enabled
         FROM cipp_integrations WHERE id = ${integrationId}`),
     ),
   );
@@ -45,6 +46,10 @@ async function loadIntegration(integrationId: string) {
     import_contacts: boolean;
     auto_confirm_contacts: boolean;
     auto_confirm_domains: boolean;
+    entra_client_id: string | null;
+    entra_client_secret_encrypted: string | null;
+    entra_tenant_id: string | null;
+    entra_enabled: boolean;
   };
 }
 
@@ -319,6 +324,20 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
       ON CONFLICT (integration_id, cipp_tenant_id)
       DO UPDATE SET cipp_tenant_domain = EXCLUDED.cipp_tenant_domain, cipp_tenant_name = EXCLUDED.cipp_tenant_name, last_seen_at = now(),
         cipp_delegated_privilege_status = EXCLUDED.cipp_delegated_privilege_status, cipp_excluded = EXCLUDED.cipp_excluded`);
+
+    // CIPP Entra App integration: when enabled and the mapping has an org,
+    // populate m365_connections so the native Graph code can read from that tenant.
+    if (integration.entra_enabled && orgId && integration.entra_client_id && integration.entra_client_secret_encrypted) {
+      const decryptedSecret = decryptCippSecret(integration.entra_client_secret_encrypted);
+      if (decryptedSecret) {
+        await db.execute(sql`INSERT INTO m365_connections
+            (org_id, tenant_id, client_id, client_secret, profile, auth_mode, credential_domain, status, created_at, updated_at)
+          VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, ${decryptedSecret}, 'customer-graph-read', 'client-credentials', 'customer-graph-read', 'active', now(), now())
+          ON CONFLICT (org_id, profile)
+          DO UPDATE SET tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
+            status = 'active', updated_at = now()`);
+      }
+    }
     if (orgId) {
       // Org domains from ListTenants: default + initial domain + any listed domains.
       const domainSet = new Set<string>();
