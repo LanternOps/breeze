@@ -204,12 +204,18 @@ export function buildOrgSuggestions<TPeer>(input: {
   claimedOrgIds: ReadonlySet<string>;
   orgs: readonly AutoMapOrgRow[];
   describeRecord: (recordId: string) => TPeer;
+  /**
+   * Default 'one_to_one' (Pax8 companies, backup customers). UniFi sites pass
+   * 'many_to_one': several sites of one customer may map to the same org, so
+   * two sites reaching one org are not contested.
+   */
+  cardinality?: 'one_to_one' | 'many_to_one';
 }): Map<string, OrgSuggestion<TPeer>> {
   const orgName = new Map(input.orgs.map((o) => [o.id, o.name]));
   const nameOf = (id: string) => orgName.get(id) ?? '';
 
   const matches = matchExternalRecordsToOrgs(input.records, input.orgs, {
-    cardinality: 'one_to_one',
+    cardinality: input.cardinality ?? 'one_to_one',
     excludedOrgIds: input.claimedOrgIds,
   });
 

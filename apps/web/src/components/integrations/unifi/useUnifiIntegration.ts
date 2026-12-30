@@ -43,6 +43,7 @@ import {
   type HostKeyOutcome,
   type UnifiConnectionType,
   type UnifiHostOption,
+  type UnifiSiteSuggestion,
   type UnifiStatus,
 } from "./unifiTypes";
 
@@ -124,6 +125,10 @@ export function useUnifiIntegration() {
   // be short (#11808). Per-key outcomes drive the "via <label>" chips.
   const [hostsComplete, setHostsComplete] = useState(true);
   const [hostKeys, setHostKeys] = useState<HostKeyOutcome[]>([]);
+  // Name-match suggestions for the unmapped live sites (same vein as the Pax8
+  // company chips), keyed by mapKey(host, site). Empty when the API is older
+  // or nothing matched.
+  const [siteSuggestions, setSiteSuggestions] = useState<ReadonlyMap<string, UnifiSiteSuggestion>>(new Map());
   const [savedMappings, setSavedMappings] = useState<SavedMapping[]>([]);
   // `error` = the stored mappings were not read, so the pickers would show
   // "Not mapped" for mapped sites: the card then draws no picker and no Save.
@@ -272,6 +277,7 @@ export function useUnifiIntegration() {
       setHosts(parsed.hosts);
       setHostsComplete(parsed.complete);
       setHostKeys(parsed.keys);
+      setSiteSuggestions(new Map(Object.entries(parsed.suggestions ?? {})));
     } catch {
       setHosts(null);
       setHostsError(t("unifiIntegration.couldNotReachUniFi"));
@@ -1001,6 +1007,44 @@ export function useUnifiIntegration() {
   const needsReauth = isConnected && status?.status === "reauth_required";
   const hasError = isConnected && status?.status === "error";
 
+  // One-click accept for a site suggestion (same vein as the Pax8 company
+  // chip): map the suggested site onto the first Breeze site of the suggested
+  // org through the existing PUT /unifi/mappings upsert path, then reload the
+  // mappings and the hosts (so the suggestion list recomputes without it).
+  const acceptSiteSuggestion = useCallback(async (key: string, orgId: string) => {
+    const sep = key.indexOf("::");
+    if (sep < 0) return;
+    const hostId = key.slice(0, sep);
+    const siteId = key.slice(sep + 2);
+    const group = sitesByOrg.find((g) => g.id === orgId);
+    const site = group?.sites[0];
+    if (!site) return;
+    const host = hosts?.find((h) => h.id === hostId);
+    const unifiSite = host?.sites.find((s) => s.id === siteId);
+    setSavingMappings(true);
+    try {
+      const res = await fetchWithAuth("/unifi/mappings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mappings: [{
+            unifiHostId: hostId,
+            unifiSiteId: siteId,
+            unifiHostName: host?.name,
+            unifiSiteName: unifiSite?.name,
+            siteId: site.id,
+          }],
+        }),
+      });
+      if (res.ok) {
+        await loadDetails();
+        await loadHosts();
+      }
+    } finally {
+      setSavingMappings(false);
+    }
+  }, [sitesByOrg, hosts, loadDetails, loadHosts]);
+
   return {
     isOrgScoped,
     status,
@@ -1021,6 +1065,8 @@ export function useUnifiIntegration() {
     hostsRejectedKeys,
     hostsComplete,
     hostKeys,
+    siteSuggestions,
+    acceptSiteSuggestion,
     savedMappings,
     mappingsState,
     loadDetails,

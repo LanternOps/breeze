@@ -11,6 +11,7 @@ import type {
   SyncRunKeyResult,
   UnifiHostOption,
   UnifiKeySummary,
+  UnifiSiteSuggestion,
   UnifiStatus,
 } from "./unifiTypes";
 
@@ -57,7 +58,21 @@ export function parseHostsResponse(json: unknown): HostsResponse {
       return outcome;
     });
   // An older API (no `complete`) read everything it could see: treat as complete.
-  return { hosts, keys, complete: raw.complete !== false };
+  // `suggestions`/`summary` are additive (name-match for unmapped sites); an
+  // older API omits them and the panel simply shows no chips.
+  const suggestions = isObj(raw.suggestions)
+    ? (raw.suggestions as unknown as Record<string, UnifiSiteSuggestion>)
+    : undefined;
+  const summary = isObj(raw.summary)
+    ? (raw.summary as unknown as { unmapped: number; suggested: number })
+    : undefined;
+  return {
+    hosts,
+    keys,
+    complete: raw.complete !== false,
+    ...(suggestions ? { suggestions } : {}),
+    ...(summary ? { summary } : {}),
+  };
 }
 
 export function parseSyncRuns(json: unknown): SyncRun[] {

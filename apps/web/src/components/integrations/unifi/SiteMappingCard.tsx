@@ -12,12 +12,14 @@ import { scrollWithinNearest } from "@/lib/scrollWithin";
 import { ErrorState } from "../../shared/states/ErrorState";
 import { StateRegion } from "../../shared/states/StateRegion";
 import RestrictedKeyNotice from "./RestrictedKeyNotice";
+import { SuggestionChip } from "@/components/integrations/matching/SuggestionChip";
 import { mapKey } from "./unifiTypes";
 import type {
   ControllerSite,
   HostKeyOutcome,
   SiteGroup,
   UnifiHostOption,
+  UnifiSiteSuggestion,
 } from "./unifiTypes";
 
 interface SavedMappingsRead {
@@ -38,6 +40,10 @@ type SiteMappingCardProps = SavedMappingsRead & (
       // False when a key failed during the live read (#11808).
       hostsComplete?: boolean;
       hostKeys?: HostKeyOutcome[];
+      // Name-match suggestions for the unmapped live sites (same vein as the
+      // Pax8 company chips), keyed by mapKey(host, site).
+      siteSuggestions?: ReadonlyMap<string, UnifiSiteSuggestion>;
+      onAcceptSuggestion?: (key: string, orgId: string) => void;
       selection: Record<string, string>;
       setSelection: Dispatch<SetStateAction<Record<string, string>>>;
       sitesByOrg: SiteGroup[];
@@ -201,6 +207,8 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
     savingMappings,
     hostsComplete = true,
     hostKeys = [],
+    siteSuggestions,
+    onAcceptSuggestion,
   } = props;
   const keyLabel = (id: string) =>
     hostKeys.find((k) => k.id === id)?.label ?? id;
@@ -361,6 +369,41 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                               </optgroup>
                             ))}
                           </select>
+                          {(() => {
+                            const sug = siteSuggestions?.get(key);
+                            if (!sug || selection[key]) return null;
+                            if (sug.status === "match") {
+                              return (
+                                <div className="mt-1" data-testid="unifi-mapping-suggestion">
+                                  <SuggestionChip
+                                    label={t("externalMatch.suggested", { target: sug.orgName })}
+                                    detail={t("externalMatch.matchedOn", { key: sug.matchKey })}
+                                    onAccept={
+                                      onAcceptSuggestion
+                                        ? () => onAcceptSuggestion(key, sug.orgId)
+                                        : undefined
+                                    }
+                                    disabled={savingMappings}
+                                    testId="unifi-mapping-suggestion-chip"
+                                  />
+                                </div>
+                              );
+                            }
+                            if (sug.status === "ambiguous") {
+                              return (
+                                <div className="mt-1" data-testid="unifi-mapping-suggestion-ambiguous">
+                                  <SuggestionChip
+                                    label={t("externalMatch.possibleMatches", {
+                                      count: sug.candidates.length,
+                                    })}
+                                    detail={sug.candidates.map((c) => c.orgName).join(", ")}
+                                    testId="unifi-mapping-suggestion-chip"
+                                  />
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
                         </td>
                       </tr>
                     );
