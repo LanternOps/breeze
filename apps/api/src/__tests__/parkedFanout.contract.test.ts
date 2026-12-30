@@ -389,6 +389,7 @@ const EXEMPT: Record<string, string> = {
   'services/aiToolsTicketing.ts': 'identity match pinned to the ticket\'s own org',
   'services/auditFallbackOrg.ts': 'request path: reads the org of the one device the request URL named, to file its audit row; not a selector',
   'services/restorePointRequest.ts': 'reads the org/OS of the ONE device a claimed command already targets (by id) to re-stamp its restore-point snapshot at delivery; selects no targets',
+  'services/filesystemAutomaticScan.ts': 'reads the scan facts of the ONE device whose heartbeat is being handled (by id) and decides; the caller, routes/agents/helpers.ts, checks isParkedDevice first and writes the command',
   'services/filesystemScanGenerationRelease.ts': 'reads the osType of the ONE device a timed-out/failed filesystem_analysis command already names (by id) to release that command\'s own scan-generation registration; selects no targets and never queues work',
   'services/securityAgents/coverageRead.ts': 'request-path coverage read model (#6960 W03): joins only the device a visible status row already names, inside the caller\'s RLS/org/site scope; selects no targets and dispatches no work',
   'services/securityAgents/vendorEndpointSources.ts': 'derived (#6960 W03): reads devices only inside the org the coverage fan-out chose (plus that partner\'s device hostnames) to match vendor agents; selects no targets and dispatches no work',

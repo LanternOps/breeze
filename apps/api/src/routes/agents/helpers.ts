@@ -2217,10 +2217,11 @@ export async function handleFilesystemAnalysisCommandResult(
       lastBaselineCompletedAt: baselineCompleted
         ? new Date()
         : currentState?.lastBaselineCompletedAt ?? null,
-      // A complete scan without a figure stores none: an older scan's figure
-      // would later be compared as if it were this one's.
-      lastDiskUsedPercent: currentDiskUsedPercent
-        ?? (baselineCompleted ? null : currentState?.lastDiskUsedPercent ?? null),
+      // The figure belongs to the last COMPLETE scan, which is what later ones
+      // are compared with. A short or unfinished scan must not move it, or a
+      // disk that fills slowly never looks changed; a complete one without a
+      // figure stores none rather than keep an older scan's.
+      lastDiskUsedPercent: baselineCompleted ? currentDiskUsedPercent : currentState?.lastDiskUsedPercent ?? null,
       checkpoint: hasCheckpoint ? { pendingDirs } : {},
       aggregate: scanMode === 'baseline' && !baselineCompleted ? mergedPayload : {},
       hotDirectories: mergedHotDirectories,

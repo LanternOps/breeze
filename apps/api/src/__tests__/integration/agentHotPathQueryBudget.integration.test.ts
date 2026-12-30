@@ -1040,8 +1040,6 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     }
   });
 
-  // Learned networks (#12369 W01b, P8): an unchanged report only folds its confirmation into the beat's own device
-  // UPDATE. It must cost exactly what a beat without the field costs, and never touch a learned table.
   // #15467: a nearly full disk stays nearly full, so almost every beat of such a
   // device only learns that no automatic scan is due.
   runDb('a nearly full disk inside its scan interval costs two reads, then none for five minutes', async () => {
@@ -1072,6 +1070,8 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     expect(reads(await beat())).toBe(2);
   });
 
+  // Learned networks (#12369 W01b, P8): an unchanged report only folds its confirmation into the beat's own device
+  // UPDATE. It must cost exactly what a beat without the field costs, and never touch a learned table.
   runDb('a steady-state beat with an unchanged networkAttachmentsV1 report costs the same statements as one without it', async () => {
     const report = (sequence: number) => ({
       epoch: '9f2c1e7ab4d04c11', sequence, capturedAt: new Date().toISOString(), complete: true,

@@ -148,7 +148,7 @@ const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
 /** A device that never had a scan. */
 function scanFacts(over: Partial<AutomaticScanFacts> = {}): AutomaticScanFacts {
   return {
-    lastSnapshotAt: null, scanInFlight: false, recentCommands: [], volumeSnapshotAt: null, hasCheckpoint: false,
+    lastSnapshotAt: null, scanInFlight: false, lastCommandAt: null, lastCommandEndedAt: null, volumeRuns: [], volumeSnapshotAt: null, hasCheckpoint: false,
     lastBaselineCompletedAt: null, lastAppliedCommandId: null, lastDiskUsedPercent: null, disks: [], ...over,
   };
 }
@@ -158,7 +158,7 @@ function unfinishedFacts(hours: number, resumeAttempt: unknown): AutomaticScanFa
   const at = ago(hours);
   return scanFacts({
     lastSnapshotAt: at, volumeSnapshotAt: at, hasCheckpoint: true, lastAppliedCommandId: 'run',
-    recentCommands: [{ id: 'run', path: 'C:\\', resumeAttempt, createdAtMs: at.getTime(), completedAtMs: at.getTime() }],
+    lastCommandAt: at, lastCommandEndedAt: at, volumeRuns: [{ id: 'run', resumeAttempt }],
   });
 }
 
@@ -662,7 +662,7 @@ describe('filesystem analysis for a device whose tenant is not active', () => {
 
     const recentCommandDevice = { id: '00000000-0000-4000-8000-0000000002a2', osType: 'windows', orgId: ORG_ID } as never;
     vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({
-      recentCommands: [{ id: 'command-1', path: 'C:\\', resumeAttempt: 0, createdAtMs: ago(1).getTime(), completedAtMs: null }],
+      lastCommandAt: ago(1), lastCommandEndedAt: ago(1), volumeRuns: [{ id: 'command-1', resumeAttempt: 0 }],
     }));
     await expect(maybeQueueThresholdFilesystemAnalysis(recentCommandDevice, 99)).resolves.toEqual({ queued: false });
 
@@ -974,6 +974,22 @@ describe('automatic disk scans hold back while little changes (#15467)', () => {
     } as never;
     await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
     expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toMatchObject({ workers: expected });
+  });
+
+  it.each([
+    ['a short scan', 'incremental', []],
+    ['an unfinished full scan', 'baseline', PENDING],
+  ])('%s leaves the figure of the last complete scan alone', async (_label, scanMode, pending) => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue(pending);
+    vi.mocked(getFilesystemScanState).mockResolvedValue({ lastDiskUsedPercent: 86, lastBaselineCompletedAt: ago(5) } as never);
+    selectQueue.push([{ osType: 'linux' }], [{ mountPoint: '/', usedPercent: 88.5 }]);
+    const command = {
+      id: '00000000-0000-4000-8000-0000000000cc', deviceId: DEVICE_ID, createdBy: null,
+      payload: { scanMode, trigger: 'on_demand', autoContinue: false, path: '/' },
+    } as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(upsertFilesystemScanState).mock.calls[0]![3].lastDiskUsedPercent).toBe(86);
   });
 
   it('a complete scan without a disk figure does not keep the figure of an older one', async () => {

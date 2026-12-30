@@ -193,6 +193,27 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
     });
   });
 
+  runDb('scans of another volume in between do not stop the continuation', async () => {
+    const fx = await makeDevice();
+    expect(await beat(fx)).toBe(true);
+    await answer(fx, 'completed', scanned(10, ['C:\\Users']));
+    await answer(fx, 'failed');
+    await hoursPass(fx, 1);
+    for (let i = 0; i < 3; i += 1) {
+      await getTestDb().insert(deviceCommands).values({
+        deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'completed', completedAt: new Date(),
+        payload: { path: 'D:\\', trigger: 'on_demand', scanMode: 'baseline', resumeAttempt: 200 },
+      });
+    }
+    await hoursPass(fx, 1);
+    expect(await beat(fx)).toBe(false);
+    await hoursPass(fx, 2);
+    expect(await beat(fx)).toBe(true);
+    expect((await commands(fx)).at(-1)!.payload).toMatchObject({
+      path: 'C:\\', resumeAttempt: 2, checkpoint: { pendingDirs: [{ path: 'C:\\Users', depth: 1 }] },
+    });
+  });
+
   runDb('starts new when the checkpoint is older than seven days, without the old sums', async () => {
     const fx = await makeDevice();
     expect(await beat(fx)).toBe(true);

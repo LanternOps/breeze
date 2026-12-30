@@ -50,14 +50,12 @@ export interface AutomaticScanFacts {
   lastSnapshotAt: Date | null;
   /** A scan of the device is waiting for it or running on it, any volume. */
   scanInFlight: boolean;
-  /** The two newest scan commands of the device, any volume, newest first. Times in ms. */
-  recentCommands: Array<{
-    id: string;
-    path: string | null;
-    resumeAttempt: unknown;
-    createdAtMs: number;
-    completedAtMs: number | null;
-  }>;
+  /** When the newest scan command of the device was queued, any volume. */
+  lastCommandAt: Date | null;
+  /** When the last scan command of the device ended, any volume (queued, if it has no end). */
+  lastCommandEndedAt: Date | null;
+  /** The two newest scan commands of the scanned volume, newest first. */
+  volumeRuns: Array<{ id: string; resumeAttempt: unknown }>;
   /**
    * Newest snapshot of the scanned volume. A result writes it together with the
    * checkpoint, so it is the checkpoint's age. The state row's updated_at is
@@ -92,30 +90,25 @@ export function decideAutomaticScan(
     && facts.volumeSnapshotAt !== null
     && now - facts.volumeSnapshotAt.getTime() <= CHECKPOINT_MAX_AGE_MS;
 
-  const lastSnapshotMs = facts.lastSnapshotAt?.getTime() ?? 0;
-  const lastStartMs = Math.max(lastSnapshotMs, ...facts.recentCommands.map((c) => c.createdAtMs));
+  const lastStartMs = Math.max(facts.lastSnapshotAt?.getTime() ?? 0, facts.lastCommandAt?.getTime() ?? 0);
   if (now - lastStartMs > intervalMs) {
     // The interval is over: a scan is due whatever happened before, and a chain
     // that had used up its runs gets a new allowance.
     return { due: true, resume: resumable, resumeAttempt: 0 };
   }
 
-  const lastEndMs = Math.max(lastStartMs, ...facts.recentCommands.map((c) => c.completedAtMs ?? 0));
+  const lastEndMs = Math.max(lastStartMs, facts.lastCommandEndedAt?.getTime() ?? 0);
   if (now - lastEndMs < EARLY_SCAN_MIN_QUIET_MS) return NOT_DUE;
 
   // A run that failed, or completed without a usable result, leaves no snapshot
   // and does not become the applied command. One such run is tried again; after
   // two in a row the device waits for the interval, so a scan that always fails
-  // is not repeated every two hours. Scans of other volumes count too, which
-  // only ever means waiting longer.
-  if (!facts.recentCommands.some((c) => c.id === facts.lastAppliedCommandId)) return NOT_DUE;
+  // is not repeated every two hours.
+  if (!facts.volumeRuns.some((run) => run.id === facts.lastAppliedCommandId)) return NOT_DUE;
 
   if (facts.hasCheckpoint) {
     if (!resumable) return NOT_DUE;
-    const lastRun = facts.recentCommands.find(
-      (c) => c.id === facts.lastAppliedCommandId || (c.path !== null && normalizeScanPath(osType, c.path) === scanPath),
-    );
-    const lastAttempt = Math.max(0, Math.trunc(Number(lastRun?.resumeAttempt)) || 0);
+    const lastAttempt = Math.max(0, Math.trunc(Number(facts.volumeRuns[0]?.resumeAttempt)) || 0);
     // The run limit is used up: wait for the interval.
     if (lastAttempt >= maxResumeRuns) return NOT_DUE;
     return { due: true, resume: true, resumeAttempt: lastAttempt + 1 };
@@ -149,18 +142,30 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
         WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
           AND c.status IN ('pending', 'sent')
       )`,
-      // LIMIT before the payload is opened: a continuation carries a long list.
-      recentCommands: sql<AutomaticScanFacts['recentCommands']>`(
-        SELECT coalesce(jsonb_agg(jsonb_build_object(
-          'id', c.id, 'path', c.payload->>'path', 'resumeAttempt', c.payload->'resumeAttempt',
-          'createdAtMs', extract(epoch FROM c.created_at) * 1000,
-          'completedAtMs', extract(epoch FROM c.completed_at) * 1000
-        ) ORDER BY c.created_at DESC), '[]'::jsonb)
+      lastCommandAt: sql<Date | null>`(
+        SELECT max(c.created_at) FROM ${deviceCommands} c
+        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
+      )`.mapWith(deviceCommands.createdAt),
+      lastCommandEndedAt: sql<Date | null>`(
+        SELECT max(coalesce(c.completed_at, c.created_at)) FROM ${deviceCommands} c
+        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
+      )`.mapWith(deviceCommands.createdAt),
+      // Sort first, then open payloads newest first until two match: a
+      // continuation carries a long list of folders, so not every payload may be
+      // read. The inner LIMIT bounds it for a device with a long chain of
+      // another volume; its system volume then waits for the interval.
+      volumeRuns: sql<AutomaticScanFacts['volumeRuns']>`(
+        SELECT coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'resumeAttempt', v.payload->'resumeAttempt')
+          ORDER BY v.created_at DESC), '[]'::jsonb)
         FROM (
-          SELECT id, payload, created_at, completed_at FROM ${deviceCommands}
-          WHERE device_id = ${deviceId} AND type = ${CommandTypes.FILESYSTEM_ANALYSIS}
-          ORDER BY created_at DESC LIMIT 2
-        ) c
+          SELECT n.id, n.payload, n.created_at FROM (
+            SELECT id, payload, created_at FROM ${deviceCommands}
+            WHERE device_id = ${deviceId} AND type = ${CommandTypes.FILESYSTEM_ANALYSIS}
+            ORDER BY created_at DESC LIMIT 50
+          ) n
+          WHERE n.payload->>'path' = ${scanPath}
+          ORDER BY n.created_at DESC LIMIT 2
+        ) v
       )`,
       hasCheckpoint: sql<boolean>`CASE
         WHEN jsonb_typeof(${deviceFilesystemScanState.checkpoint}->'pendingDirs') = 'array'
@@ -188,6 +193,7 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
  * Lets one heartbeat at a time queue an automatic scan of a device, until its
  * transaction ends. False: another one is doing it now, so this one has nothing
  * to add. Read the facts again after a true: the other may just have finished.
+ * It orders heartbeats only; the scan route and the assistant do not take it.
  */
 export async function lockAutomaticScan(deviceId: string): Promise<boolean> {
   const rows = await db.execute<{ locked: boolean }>(

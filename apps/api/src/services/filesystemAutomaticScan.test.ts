@@ -9,16 +9,25 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const run = (id: string, hoursAgo: number, over: Partial<AutomaticScanFacts['recentCommands'][number]> = {}) => ({
-  id, path: 'C:\\', resumeAttempt: 0, createdAtMs: NOW - hoursAgo * HOUR, completedAtMs: NOW - hoursAgo * HOUR, ...over,
-});
+type Run = { id: string; hoursAgo: number; endedHoursAgo?: number; resumeAttempt?: unknown; volume?: string };
+const run = (id: string, hoursAgo: number, over: Partial<Run> = {}): Run => ({ id, hoursAgo, resumeAttempt: 0, ...over });
+
+/** The device's scan commands, newest first, as the facts tell them. */
+function runs(...list: Run[]): Pick<AutomaticScanFacts, 'lastCommandAt' | 'lastCommandEndedAt' | 'volumeRuns'> {
+  const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR);
+  return {
+    lastCommandAt: at(Math.min(...list.map((r) => r.hoursAgo))),
+    lastCommandEndedAt: at(Math.min(...list.map((r) => r.endedHoursAgo ?? r.hoursAgo))),
+    volumeRuns: list.filter((r) => !r.volume).slice(0, 2).map(({ id, resumeAttempt }) => ({ id, resumeAttempt })),
+  };
+}
 
 /** A complete automatic scan of C: at 90 %, `hours` ago. */
 function complete(hours: number, over: Partial<AutomaticScanFacts> = {}): AutomaticScanFacts {
   const at = new Date(NOW - hours * HOUR);
   return {
     lastSnapshotAt: at, volumeSnapshotAt: at, scanInFlight: false, hasCheckpoint: false,
-    recentCommands: [run('applied', hours)], lastAppliedCommandId: 'applied',
+    ...runs(run('applied', hours)), lastAppliedCommandId: 'applied',
     lastBaselineCompletedAt: at, lastDiskUsedPercent: 90,
     disks: [{ mountPoint: 'D:\\', usedPercent: 10 }, { mountPoint: 'c:', usedPercent: 90 }],
     ...over,
@@ -37,7 +46,8 @@ const FRESH = { due: true, resume: false, resumeAttempt: 0 };
 describe('interval', () => {
   it('a device never scanned is due', () => {
     expect(decide({
-      lastSnapshotAt: null, volumeSnapshotAt: null, scanInFlight: false, hasCheckpoint: false, recentCommands: [],
+      lastSnapshotAt: null, volumeSnapshotAt: null, scanInFlight: false, hasCheckpoint: false,
+      lastCommandAt: null, lastCommandEndedAt: null, volumeRuns: [],
       lastAppliedCommandId: null, lastBaselineCompletedAt: null, lastDiskUsedPercent: null, disks: [],
     })).toEqual(FRESH);
   });
@@ -50,7 +60,7 @@ describe('interval', () => {
 
   it('a snapshot alone or a command alone holds the interval', () => {
     expect(decide(complete(30, { lastSnapshotAt: new Date(NOW - 5 * HOUR) }))).toEqual(NO);
-    expect(decide(complete(30, { recentCommands: [run('failed', 5), run('applied', 30)] }))).toEqual(NO);
+    expect(decide(complete(30, runs(run('failed', 5), run('applied', 30))))).toEqual(NO);
   });
 
   it('nothing starts while a scan of the device is queued or running, also after the interval', () => {
@@ -61,32 +71,31 @@ describe('interval', () => {
 
 describe('unfinished scan', () => {
   it('is continued as the next run, not sooner than two hours after the last one', () => {
-    const facts = (hours: number) => unfinished(hours, { recentCommands: [run('applied', hours, { resumeAttempt: 4 })] });
+    const facts = (hours: number) => unfinished(hours, runs(run('applied', hours, { resumeAttempt: 4 })));
     expect(decide(facts(2 - 1 / 60))).toEqual(NO);
     expect(decide(facts(2))).toEqual({ due: true, resume: true, resumeAttempt: 5 });
   });
 
   it('counts the two hours from the end of the last run', () => {
-    const recentCommands = [run('applied', 5, { completedAtMs: NOW - HOUR })];
-    expect(decide(unfinished(5, { recentCommands }))).toEqual(NO);
+    expect(decide(unfinished(5, runs(run('applied', 5, { endedHoursAgo: 1 }))))).toEqual(NO);
   });
 
   it('waits the whole interval when the chain used up its runs, then gets new ones', () => {
-    const facts = (hours: number) => unfinished(hours, { recentCommands: [run('applied', hours, { resumeAttempt: 200 })] });
+    const facts = (hours: number) => unfinished(hours, runs(run('applied', hours, { resumeAttempt: 200 })));
     expect(decide(facts(3))).toEqual(NO);
     expect(decide(facts(23))).toEqual(NO);
     expect(decide(facts(25))).toEqual({ due: true, resume: true, resumeAttempt: 0 });
-    expect(decide(unfinished(3, { recentCommands: [run('applied', 3, { resumeAttempt: 199 })] })))
+    expect(decide(unfinished(3, runs(run('applied', 3, { resumeAttempt: 199 })))))
       .toEqual({ due: true, resume: true, resumeAttempt: 200 });
   });
 
   it('a checkpoint older than seven days is dropped, also when failed runs since then were newer', () => {
-    const facts = (days: number) => unfinished(days * 24, { recentCommands: [run('f2', 25), run('f1', 50)] });
+    const facts = (days: number) => unfinished(days * 24, runs(run('f2', 25), run('f1', 50)));
     expect(decide(facts(7))).toEqual({ due: true, resume: true, resumeAttempt: 0 });
     expect(decide(facts(7.01))).toEqual(FRESH);
     // Too old to continue early, and not a complete scan either.
     expect(decide(unfinished(24 * 8, {
-      recentCommands: [run('failed', 3), run('applied', 24 * 8)], lastBaselineCompletedAt: new Date(NOW - 9 * DAY), ...usedNow(99),
+      ...runs(run('failed', 3), run('applied', 24 * 8)), lastBaselineCompletedAt: new Date(NOW - 9 * DAY), ...usedNow(99),
     }))).toEqual(NO);
   });
 
@@ -95,13 +104,16 @@ describe('unfinished scan', () => {
   });
 
   it('a person\'s unfinished scan is continued too, from its own run number', () => {
-    expect(decide(unfinished(3, { recentCommands: [run('applied', 3, { resumeAttempt: undefined, path: 'c:/' })] })))
+    expect(decide(unfinished(3, runs(run('applied', 3, { resumeAttempt: undefined })))))
       .toEqual({ due: true, resume: true, resumeAttempt: 1 });
   });
 
-  it('takes the run number from the scanned volume, not from a scan of another one', () => {
-    const recentCommands = [run('other', 3, { path: 'D:\\', resumeAttempt: 200 }), run('applied', 4, { resumeAttempt: 7 })];
-    expect(decide(unfinished(4, { recentCommands }))).toEqual({ due: true, resume: true, resumeAttempt: 8 });
+  it('scans of another volume are no failed runs of this one, but the two hours count from them', () => {
+    const facts = (d: number) => unfinished(9, runs(
+      run('d3', d, { volume: 'D:\\', resumeAttempt: 200 }), run('d2', 5, { volume: 'D:\\' }), run('applied', 9, { resumeAttempt: 7 }),
+    ));
+    expect(decide(facts(1))).toEqual(NO);
+    expect(decide(facts(3))).toEqual({ due: true, resume: true, resumeAttempt: 8 });
   });
 });
 
@@ -111,16 +123,16 @@ describe('failed runs', () => {
     ['early scan', (hours: number, over: Partial<AutomaticScanFacts>) => complete(hours, { ...usedNow(95), ...over }), FRESH],
   ])('%s: one failure is tried again after two hours, two in a row wait for the interval', (_label, facts, again) => {
     const failed = (id: string, hours: number) => run(id, hours, { resumeAttempt: 3 });
-    expect(decide(facts(6, { recentCommands: [failed('f1', 1), run('applied', 6)] }))).toEqual(NO);
-    expect(decide(facts(6, { recentCommands: [failed('f1', 3), run('applied', 6)] }))).toEqual(again);
-    expect(decide(facts(6, { recentCommands: [failed('f2', 3), failed('f1', 5)] }))).toEqual(NO);
-    expect(decide(facts(30, { recentCommands: [failed('f2', 25), failed('f1', 28)] }))).toMatchObject({ due: true });
+    expect(decide(facts(6, runs(failed('f1', 1), run('applied', 6))))).toEqual(NO);
+    expect(decide(facts(6, runs(failed('f1', 3), run('applied', 6))))).toEqual(again);
+    expect(decide(facts(6, runs(failed('f2', 3), failed('f1', 5))))).toEqual(NO);
+    expect(decide(facts(30, runs(failed('f2', 25), failed('f1', 28))))).toMatchObject({ due: true });
   });
 
   it('a device whose scans never gave a result is tried once per interval', () => {
     const never = { lastSnapshotAt: null, volumeSnapshotAt: null, lastAppliedCommandId: null, lastBaselineCompletedAt: null, lastDiskUsedPercent: null };
-    expect(decide(complete(0, { ...never, recentCommands: [run('f1', 3)] }))).toEqual(NO);
-    expect(decide(complete(0, { ...never, recentCommands: [run('f1', 25)] }))).toEqual(FRESH);
+    expect(decide(complete(0, { ...never, ...runs(run('f1', 3)) }))).toEqual(NO);
+    expect(decide(complete(0, { ...never, ...runs(run('f1', 25)) }))).toEqual(FRESH);
   });
 });
 
@@ -145,6 +157,10 @@ describe('disk moved since the last complete scan', () => {
     expect(decide(complete(3, usedNow(null)))).toEqual(NO);
     expect(decide(complete(3, { disks: [] }))).toEqual(NO);
     expect(decide(complete(3, { lastDiskUsedPercent: null, ...usedNow(99) }))).toEqual(NO);
+  });
+
+  it('a volume that never had a complete scan gets no early one', () => {
+    expect(decide(complete(3, { lastBaselineCompletedAt: null, ...usedNow(99) }))).toEqual(NO);
   });
 
   it('another volume does not count', () => {
