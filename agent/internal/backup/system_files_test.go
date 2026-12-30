@@ -146,6 +146,28 @@ func TestRunsLeaveOutWindowsSystemFiles(t *testing.T) {
 	}
 }
 
+// With nothing else in it the folder is an empty one, and keeps its entry.
+func TestFolderWithOnlyShadowStorageStays(t *testing.T) {
+	skipOnWindows(t)
+	for _, pass := range eachFilePass {
+		t.Run(pass, func(t *testing.T) {
+			bareDriveMachine(t)
+			t.Setenv("BREEZE_BACKUP_FILE_PASS", pass)
+			settledFile(t, mkdirs(t, `C:\/System Volume Information`), diffArea, "system")
+			store := newMockProvider()
+			job, err := NewBackupManager(BackupConfig{Provider: store, Paths: []string{`C:\`}, StagingDir: t.TempDir(), AgentID: "agent"}).RunBackupContext(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files := storedManifest(t, store, job).Files; !slices.ContainsFunc(files, func(f SnapshotFile) bool {
+				return f.Kind == KindDir && journalEntryKey(f) == `C:\/System Volume Information`
+			}) {
+				t.Errorf("the folder is missing from %+v", files)
+			}
+		})
+	}
+}
+
 // The last backup of an earlier agent holds a page file that could be read.
 func TestIncrementalDropsSystemFilesOfTheBase(t *testing.T) {
 	skipOnWindows(t)
