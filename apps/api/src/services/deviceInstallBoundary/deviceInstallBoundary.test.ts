@@ -6,19 +6,29 @@
  * installBoundary.integration.test.ts.
  */
 import { getTableColumns } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { DEVICE_FACTS } from '@breeze/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '../../db';
 import { devices } from '../../db/schema';
+import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
 import {
   BOUNDARY_HANDLER_IDS,
   INSTALL_BOUNDARY_HANDLERS,
   runInstallIncarnationBoundary,
 } from './index';
 import { INSTALL_BOUNDARY_RESET_COLUMNS } from './handlers/deviceRow';
+import { installStateHandler } from './handlers/installState';
 import {
   classifiedTablesByHandler,
   FK_LESS_DEVICE_REFERENCES,
   INSTALL_BOUNDARY_CLASSIFICATION,
 } from './classification';
+
+vi.mock('../../jobs/deviceGroupJobs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../jobs/deviceGroupJobs')>()),
+  requestDeviceGroupReevaluationAfterCommit: vi.fn(),
+}));
 
 describe('install boundary handlers', () => {
   it('runs every handler once, the device row first and the commands second', () => {
@@ -86,5 +96,35 @@ describe('device row reset (§5.5 capability columns)', () => {
       expect(columns[key], key).toBeDefined();
       if (value === null) expect(columns[key]!.notNull, `${key} is reset to NULL`).toBe(false);
     }
+  });
+});
+
+describe('the OneDrive state of the old install (#15690)', () => {
+  const ctx = {
+    deviceId: '00000000-0000-0000-0000-000000000001', orgId: '00000000-0000-0000-0000-000000000002',
+    ownershipEpoch: 1, previousIncarnation: 1, newIncarnation: 2, at: new Date(), actorUserId: null,
+  };
+  /** Runs the handler; each statement on `table` returns one row, every other none. */
+  async function runWithRowsIn(table: string | null) {
+    const execute = vi.spyOn(db, 'execute').mockImplementation((async (query: never) =>
+      (table && new PgDialect().sqlToQuery(query).sql.includes(`DELETE FROM ${table} `) ? [{ device_id: ctx.deviceId }] : [])) as never);
+    try { return await installStateHandler.run(ctx); } finally { execute.mockRestore(); }
+  }
+  beforeEach(() => { vi.mocked(requestDeviceGroupReevaluationAfterCommit).mockClear(); });
+
+  it('a reinstall that removes the state announces every OneDrive fact', async () => {
+    expect(await runWithRowsIn('onedrive_device_state')).toMatchObject({ 'onedrive_device_state.deleted': 1 });
+    expect(requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledTimes(1);
+    expect(requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledWith({
+      deviceId: ctx.deviceId, orgId: ctx.orgId, eventType: 'device.updated',
+      changedFields: DEVICE_FACTS.onedrive.fields.map(({ key }) => key), reason: 'onedrive_state_removed',
+    });
+  });
+
+  it('without a state it announces none', async () => {
+    for (const table of [null, 'device_time_status']) {
+      expect(await runWithRowsIn(table)).toMatchObject({ 'onedrive_device_state.deleted': 0 });
+    }
+    expect(requestDeviceGroupReevaluationAfterCommit).not.toHaveBeenCalled();
   });
 });

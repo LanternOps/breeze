@@ -29,7 +29,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { DeviceListOneDriveProjection } from '@breeze/shared';
+import { DEVICE_FACTS, type DeviceListOneDriveProjection } from '@breeze/shared';
 import { devices, onedriveDeviceState } from '../../db/schema';
 import { countValue, FilterValueError } from '../filterSqlBase';
 import type { DeviceFactCompiler, DeviceFactFamilyApi } from './types';
@@ -263,3 +263,15 @@ export const onedriveFacts: DeviceFactFamilyApi = {
   // One object, built on first use: whoever joins it, by this family or by the projection, joins the same one.
   read: () => (filterRead ??= stateRead(ONEDRIVE_FILTER_ALIAS)),
 };
+
+/** The names of the facts in `onedriveValuesRead`, as a writer of the state reads them. */
+export const ONEDRIVE_FACT_NAMES: readonly string[] = DEVICE_FACTS.onedrive.fields.map(({ key }) => key.slice('onedrive.'.length));
+
+/**
+ * What a report announces of the facts it changed. Every report changes its
+ * own time, so that one is announced only with a first report: a group's rule
+ * on it compares it with now, which the time sweep works out.
+ */
+export function announcedOnedriveFacts(changed: readonly string[]): string[] {
+  return changed.includes('onedrive.reported') ? [...changed] : changed.filter((key) => key !== 'onedrive.lastReportedAt');
+}

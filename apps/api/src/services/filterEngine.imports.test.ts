@@ -13,6 +13,8 @@ const FIRST: Record<string, () => Promise<unknown>> = {
   filterFieldCatalog: () => import('./filterFieldCatalog'),
   filterEngine: () => import('./filterEngine'),
   deviceFacts: () => import('./deviceFacts'),
+  'deviceFacts/onedrive': () => import('./deviceFacts/onedrive'),
+  'projections/onedrive': () => import('./deviceListQuery/projections/onedrive'),
   projections: () => import('./deviceListQuery/projections'),
   'deviceListQuery/filter': () => import('./deviceListQuery/filter'),
 };

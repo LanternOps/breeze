@@ -26,7 +26,8 @@
  *     - `device_filesystem_scan_state`: the scan mode, resume frontier and hot
  *       directories of the old OS;
  *     - `onedrive_device_state`: the old install's signed-in UPNs drive
- *       library tagging in config delivery;
+ *       library tagging in config delivery. The groups that use a OneDrive
+ *       fact are worked out again once the boundary is committed;
  *     - `software_compliance_status`: remediation in flight for the old
  *       install blocks auto-remediation; the worker re-derives the rest.
  *     - `device_broken_installs` (#14129): the old install's broken third-party
@@ -48,8 +49,10 @@
  * does today, and a key older than `incarnation_started_at` belonged to an
  * earlier install.
  */
+import { DEVICE_FACTS } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { db } from '../../../db';
+import { requestDeviceGroupReevaluationAfterCommit } from '../../../jobs/deviceGroupJobs';
 import { INSTALL_BOUNDARY_REASON, rowCount, type BoundaryHandler } from '../types';
 
 export const installStateHandler: BoundaryHandler = {
@@ -112,6 +115,15 @@ export const installStateHandler: BoundaryHandler = {
       DELETE FROM device_filesystem_scan_state WHERE device_id = ${d}::uuid RETURNING device_id`));
     const onedrive = rowCount(await db.execute(sql`
       DELETE FROM onedrive_device_state WHERE device_id = ${d}::uuid RETURNING device_id`));
+    if (onedrive > 0) {
+      requestDeviceGroupReevaluationAfterCommit({
+        deviceId: d,
+        orgId: ctx.orgId,
+        eventType: 'device.updated',
+        changedFields: DEVICE_FACTS.onedrive.fields.map(({ key }) => key),
+        reason: 'onedrive_state_removed',
+      });
+    }
     const compliance = rowCount(await db.execute(sql`
       DELETE FROM software_compliance_status WHERE device_id = ${d}::uuid RETURNING id`));
 

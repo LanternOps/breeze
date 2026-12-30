@@ -437,6 +437,7 @@ vi.mock('../metrics', () => ({
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestDeviceGroupReevaluationAfterCommit: vi.fn(),
   requestStatusTransitionReevaluation: vi.fn(),
 }));
 

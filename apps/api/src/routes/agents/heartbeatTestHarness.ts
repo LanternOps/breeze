@@ -156,6 +156,7 @@ vi.mock('../../db/schema', () => ({
     devicesFailed: 'script_execution_batches.devices_failed',
   },
   agentLogs: { deviceId: 'agent_logs.device_id' },
+  onedriveDeviceState: { deviceId: 'onedrive_device_state.device_id' },
   agentVersions: {
     platform: 'agent_versions.platform',
     architecture: 'agent_versions.architecture',
@@ -426,8 +427,10 @@ vi.mock('../metrics', async (importOriginal) => ({
 }));
 
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
+const requestDeviceGroupReevaluationAfterCommitMock = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestDeviceGroupReevaluationAfterCommit: requestDeviceGroupReevaluationAfterCommitMock,
   requestStatusTransitionReevaluation: vi.fn(),
   previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
@@ -566,4 +569,7 @@ export async function beat(extra: Record<string, unknown> = {}, agentOverrides: 
   });
 }
 
-export { recordPromptHostObservationMock, recordWorkstationCapabilitiesMock, claimPendingCommandsForDeviceMock };
+export {
+  recordPromptHostObservationMock, recordWorkstationCapabilitiesMock, claimPendingCommandsForDeviceMock,
+  requestDeviceGroupReevaluationAfterCommitMock, insertMock, selectMock,
+};

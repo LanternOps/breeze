@@ -97,7 +97,11 @@ import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCol
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
 import { withAssistPortalDefault } from '../../services/helperSettings';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../../services/deviceIpHistory';
-import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
+import {
+  requestDeviceGroupReevaluation, requestDeviceGroupReevaluationAfterCommit, requestStatusTransitionReevaluation,
+} from '../../jobs/deviceGroupJobs';
+import { changedFactFields, readFactValues } from '../../services/deviceFacts/changes';
+import { announcedOnedriveFacts, ONEDRIVE_FACT_NAMES, onedriveValuesRead } from '../../services/deviceFacts/onedrive';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
 import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
@@ -2209,19 +2213,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       driftEntries: jsonOrUnknown(s.driftEntries),
     };
     try {
-      await withDbTransaction(() => db.insert(onedriveDeviceState).values({
-        deviceId: device.id,
-        orgId: device.orgId,
-        signedIn: s.signedIn,
-        oneDriveVersion: s.oneDriveVersion ?? null,
-        filesOnDemandOn: s.filesOnDemandOn,
-        ...lists,
-        signedInUpns: s.signedInUpns,
-        lastReportedAt: new Date(),
-        updatedAt: new Date(),
-      }).onConflictDoUpdate({
-        target: onedriveDeviceState.deviceId,
-        set: {
+      const changedFields = await withDbTransaction(async () => {
+        // Reports of one device follow each other: each compares with the state the one before it left.
+        await db.select({ deviceId: onedriveDeviceState.deviceId }).from(onedriveDeviceState)
+          .where(eq(onedriveDeviceState.deviceId, device.id)).for('update');
+        const before = await readFactValues(onedriveValuesRead, ONEDRIVE_FACT_NAMES, device.id);
+        await db.insert(onedriveDeviceState).values({
+          deviceId: device.id,
+          orgId: device.orgId,
           signedIn: s.signedIn,
           oneDriveVersion: s.oneDriveVersion ?? null,
           filesOnDemandOn: s.filesOnDemandOn,
@@ -2229,8 +2228,31 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
           signedInUpns: s.signedInUpns,
           lastReportedAt: new Date(),
           updatedAt: new Date(),
-        },
-      }));
+        }).onConflictDoUpdate({
+          target: onedriveDeviceState.deviceId,
+          set: {
+            signedIn: s.signedIn,
+            oneDriveVersion: s.oneDriveVersion ?? null,
+            filesOnDemandOn: s.filesOnDemandOn,
+            ...lists,
+            signedInUpns: s.signedInUpns,
+            lastReportedAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+        const after = await readFactValues(onedriveValuesRead, ONEDRIVE_FACT_NAMES, device.id);
+        return announcedOnedriveFacts(changedFactFields(before, after));
+      });
+      // The transaction above is a savepoint of the heartbeat's own, so its end is not yet the commit.
+      if (changedFields.length > 0) {
+        requestDeviceGroupReevaluationAfterCommit({
+          deviceId: device.id,
+          orgId: device.orgId,
+          eventType: 'device.updated',
+          changedFields,
+          reason: 'onedrive_state_change',
+        });
+      }
     } catch (err) {
       // Drizzle query errors serialize the bound params — including the
       // signedInUpns jsonb (end-user PII) — into their message. Log/report
