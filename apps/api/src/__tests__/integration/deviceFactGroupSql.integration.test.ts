@@ -16,9 +16,9 @@
  *   npx vitest run --config vitest.integration.config.ts src/__tests__/integration/deviceFactGroupSql.integration.test.ts
  */
 import './setup';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { FilterConditionGroup } from '@breeze/shared';
 import type { deviceFactTestRegistry } from '../../services/deviceFactTestFamily';
@@ -35,7 +35,7 @@ vi.mock('../../services/deviceFacts/open', () => ({
 }));
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { automations, contractLines, contracts, deployments, deviceGroups, devices, savedFilters, securityStatus, softwareCatalog, softwareDeployments, softwareVersions } from '../../db/schema';
+import { apiKeys, automations, contractLines, contracts, deployments, deviceGroups, devices, onedriveDeviceState, savedFilters, securityStatus, softwareCatalog, softwareDeployments, softwareVersions } from '../../db/schema';
 import { alertRoutes } from '../../routes/alerts';
 import { automationRoutes } from '../../routes/automations';
 import { deploymentRoutes } from '../../routes/deployments';
@@ -224,6 +224,24 @@ describe('each user of buildGroupSQL reads the same devices', () => {
   });
 });
 
+// The assistant's words for these conditions (`deviceGroupRuleValues.ts`) say which devices they leave out.
+runDb('a report without the value: "is not" on a yes/no finds it, on a number and on "all folders protected" it does not', async () => {
+  const f = await seedTwoPartners();
+  const { orgA: orgId, siteA1: siteId } = f.p1;
+  const [partial, silent] = await insertDevices([{ orgId, siteId }, { orgId, siteId }]) as [string, string];
+  await getTestDb().insert(securityStatus).values({ deviceId: partial, orgId, provider: 'windows_defender' });
+  await getTestDb().insert(onedriveDeviceState).values({ deviceId: partial, orgId, signedIn: true, kfmFolderStates: sql`'null'::jsonb` as never });
+  const matches = async (field: string, value: unknown) => {
+    const { deviceIds } = await withDbAccessContext(partnerContext(f), () => evaluateFilter(all(is(field, value, 'notEquals')), { orgId }));
+    expect(deviceIds).not.toContain(silent);
+    return deviceIds.includes(partial);
+  };
+  expect(await matches('securityStatus.passwordPolicyCompliant', true)).toBe(true);
+  expect(await matches('securityStatus.firewallEnabled', true)).toBe(true);
+  expect(await matches('securityStatus.adminAccounts', 3)).toBe(false);
+  expect(await matches('onedrive.kfmProtected', true)).toBe(false);
+});
+
 describe('who asks decides the devices of a rule on facts', () => {
   const RULE = any(WEAK, ADMINS);
   const preview = (actor: Actor, orgId?: string) => call(actor, 'POST', `/filters/preview${orgId ? `?orgId=${orgId}` : ''}`, { conditions: RULE, idsOnly: true });
@@ -303,11 +321,28 @@ describe('who asks decides the devices of a rule on facts', () => {
     }
     expect(await previewed(reader)).toEqual(inA);
 
-    // An API key is answered the same with a fact in the filter as without one.
-    const asKey = async (filter?: unknown) => (await app.request('/devices/query', {
-      method: 'POST', headers: { 'X-API-Key': 'brz_not_a_session', 'Content-Type': 'application/json' }, body: JSON.stringify(listQuery(filter ? { filter } : {})),
-    })).status;
-    expect(await asKey(RULE)).toBe(await asKey());
+    // A live API key is no sign-in for the device list, with a fact in the filter as without one.
+    const rawKey = `brz_${randomBytes(24).toString('hex')}`;
+    await getTestDb().insert(apiKeys).values({
+      orgId: orgA, createdBy: partner.userId, name: unique('key'), keyHash: createHash('sha256').update(rawKey).digest('hex'),
+      keyPrefix: rawKey.slice(0, 12), scopes: ['devices:read'], status: 'active',
+    });
+    for (const filter of [undefined, RULE]) {
+      const res = await app.request('/devices/query', {
+        method: 'POST', headers: { 'X-API-Key': rawKey, 'Content-Type': 'application/json' }, body: JSON.stringify(listQuery(filter ? { filter } : {})),
+      });
+      expect(res.status).toBe(401);
+    }
+  });
+
+  runDb('"all matching" of a list filtered by a fact names it as reported by the device', async () => {
+    const f = await seedTwoPartners();
+    const fleet = await seedFleet(f);
+    const actor = await partnerActor(f.p1.id);
+    const targets = await json<{ eligibleIds: string[]; deviceReportedFields: string[] }>(await call(actor, 'POST', '/devices/query/targets',
+      { query: listQuery({ scope: { orgIds: [f.p1.orgA] }, filter: all(WINDOWS, WEAK) }), action: 'reboot', excluded: [] }));
+    expect(targets.eligibleIds).toEqual([fleet.weakWindows]);
+    expect(targets.deviceReportedFields).toEqual(['securityStatus.passwordPolicyCompliant']);
   });
 
   runDb("the assistant's group tool keeps to its caller's organization and sites", async () => {
