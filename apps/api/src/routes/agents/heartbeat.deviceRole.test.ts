@@ -53,6 +53,18 @@ describe('POST /agents/:id/heartbeat — agent-reported device role', () => {
     expect(withheldRows()).toHaveLength(0);
   });
 
+  it.each(['workstation', 'server'])('a %s whose agent reports unknown keeps its role, and nothing is recorded', async (stored) => {
+    await beatAs({ deviceRole: stored, deviceRoleSource: 'auto' }, 'unknown');
+    expect(deviceUpdateSets().some((set) => 'deviceRole' in set)).toBe(false);
+    await flushAggregatedRefusals();
+    expect(withheldRows()).toHaveLength(0);
+  });
+
+  it('a device still on unknown takes the role its agent reports', async () => {
+    await beatAs({ deviceRole: 'unknown', deviceRoleSource: 'auto' }, 'workstation');
+    expect(deviceUpdateSets().some((set) => set.deviceRole === 'workstation')).toBe(true);
+  });
+
   it('the same withheld report over many heartbeats leaves one audit row; a different one leaves a second', async () => {
     for (let interval = 0; interval < 4; interval++) {
       for (let i = 0; i < 3; i++) await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'workstation');
@@ -77,14 +89,14 @@ describe('POST /agents/:id/heartbeat — agent-reported device role', () => {
 
   it('two different withheld reports within one interval leave a row each, and their repeats none', async () => {
     await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'workstation');
-    await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'unknown');
+    await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'nas');
     await flushAggregatedRefusals();
     expect(withheldRows().map((row) => [row.resourceId, row.details.sample])).toEqual([
       [DEVICE_ID, { from: 'server', reported: 'workstation' }],
-      [DEVICE_ID, { from: 'server', reported: 'unknown' }],
+      [DEVICE_ID, { from: 'server', reported: 'nas' }],
     ]);
     await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'workstation');
-    await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'unknown');
+    await beatAs({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'nas');
     await flushAggregatedRefusals();
     expect(withheldRows()).toHaveLength(2);
   });

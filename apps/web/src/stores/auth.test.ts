@@ -1595,7 +1595,7 @@ describe('auth API helpers', () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error('network down'));
     vi.stubGlobal('fetch', fetchMock);
 
-    const outcome = await apiLogout();
+    const outcome = await apiLogout('user_request');
 
     expect(outcome.kind).toBe('partial');
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -1608,7 +1608,7 @@ describe('auth API helpers', () => {
     const fetchMock = vi.fn().mockResolvedValue(makeResponse({ error: 'postgres unavailable' }, false, 500));
     vi.stubGlobal('fetch', fetchMock);
 
-    const outcome = await apiLogout();
+    const outcome = await apiLogout('user_request');
 
     expect(outcome).toMatchObject({ kind: 'partial' });
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -1619,11 +1619,25 @@ describe('auth API helpers', () => {
     expect(headers.get('x-breeze-auth-transition')).toBe('v1');
   });
 
+  it.each([
+    ['apiLogout', apiLogout, 'user_request'],
+    ['apiLogout', apiLogout, 'inactivity'],
+    ['apiPrepareCfTerminalLogout', apiPrepareCfTerminalLogout, 'user_request'],
+  ] as const)('%s tells the server who asked: %s', async (_name, signOut, trigger) => {
+    useAuthStore.getState().login(baseUser, baseTokens);
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse({ success: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await signOut(trigger);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ trigger });
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+  });
+
   it('apiLogout reports complete only after a successful terminal response', async () => {
     useAuthStore.getState().login(baseUser, baseTokens);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeResponse({ success: true })));
 
-    await expect(apiLogout()).resolves.toEqual({ kind: 'complete' });
+    await expect(apiLogout('user_request')).resolves.toEqual({ kind: 'complete' });
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
@@ -1631,7 +1645,7 @@ describe('auth API helpers', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(apiLogout()).resolves.toMatchObject({ kind: 'partial' });
+    await expect(apiLogout('user_request')).resolves.toMatchObject({ kind: 'partial' });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     expect(useAuthStore.getState().tokens).toBeNull();
@@ -1645,7 +1659,7 @@ describe('auth API helpers', () => {
     useAuthStore.getState().login(baseUser, baseTokens);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeResponse(body)));
 
-    await expect(apiLogout()).resolves.toMatchObject({ kind: 'partial' });
+    await expect(apiLogout('user_request')).resolves.toMatchObject({ kind: 'partial' });
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
@@ -1677,7 +1691,7 @@ describe('auth API helpers', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const outcome = await apiPrepareCfTerminalLogout();
+    const outcome = await apiPrepareCfTerminalLogout('user_request');
 
     expect(outcome).toEqual({
       kind: 'ready', navigationUrl: '/api/v1/auth/cf-access-logout?ticket=signed.ticket',
@@ -1699,7 +1713,7 @@ describe('auth API helpers', () => {
     ]) {
       useAuthStore.getState().login(baseUser, baseTokens);
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
-      await expect(apiPrepareCfTerminalLogout()).resolves.toMatchObject({ kind: 'partial' });
+      await expect(apiPrepareCfTerminalLogout('user_request')).resolves.toMatchObject({ kind: 'partial' });
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
     }
   });
@@ -1713,9 +1727,9 @@ describe('auth API helpers', () => {
       }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(apiPrepareCfTerminalLogout()).resolves.toMatchObject({ kind: 'partial' });
+    await expect(apiPrepareCfTerminalLogout('user_request')).resolves.toMatchObject({ kind: 'partial' });
     expect(useAuthStore.getState().tokens).toBeNull();
-    await expect(apiPrepareCfTerminalLogout('access-old')).resolves.toEqual({
+    await expect(apiPrepareCfTerminalLogout('user_request', 'access-old')).resolves.toEqual({
       kind: 'ready', navigationUrl: '/api/v1/auth/cf-access-logout?ticket=retry.ticket',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -1728,13 +1742,13 @@ describe('auth API helpers', () => {
       .mockResolvedValueOnce(makeResponse({ success: true }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(apiLogout()).resolves.toMatchObject({ kind: 'partial' });
-    await expect(apiLogout('access-old')).resolves.toEqual({ kind: 'complete' });
+    await expect(apiLogout('user_request')).resolves.toMatchObject({ kind: 'partial' });
+    await expect(apiLogout('user_request', 'access-old')).resolves.toEqual({ kind: 'complete' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('apiLogout resolves on its own 8s timeout when the logout request never settles', async () => {
-    // The idle-logout path awaits apiLogout() BEFORE handleSessionExpired('idle'):
+    // The idle-logout path awaits apiLogout('inactivity') BEFORE handleSessionExpired('idle'):
     // AdminSessionManager sets idleLogoutInFlightRef + "Signing you out…" first,
     // so a hung /auth/logout would strand that modal forever and permanently
     // gate the heartbeat and the countdown tick. The server-side revoke is
@@ -1755,7 +1769,7 @@ describe('auth API helpers', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       let settled = false;
-      const pending = apiLogout().then(() => {
+      const pending = apiLogout('inactivity').then(() => {
         settled = true;
       });
 

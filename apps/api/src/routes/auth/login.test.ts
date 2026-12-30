@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
+import { fakeMailLinks, resetFakeMailLinks } from '../../testUtils/fakeMailLinkStore';
 
 // Mutable flag so the "MFA enrollment enforcement" describe block below can
 // flip ENABLE_2FA to true for its tests while every other describe block in
@@ -29,6 +30,8 @@ vi.mock('../../services/authLifecycle', () => ({
   // mock shape consistent with what login.ts imports.
   advanceUserEpochs: vi.fn(async () => ({ authEpoch: 1, mfaEpoch: 1, emailEpoch: 1, passwordResetEpoch: 2 })),
 }));
+
+vi.mock('../../services/mailLinks/store', async () => (await import('../../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
 
 vi.mock('../../db/schema', () => ({
   users: {
@@ -186,6 +189,16 @@ vi.mock('../../services/terminalLogout', () => ({
     if (terminalLogoutState.error) throw terminalLogoutState.error;
     return { replacement: terminalLogoutState.replacement, cleanupOk: true };
   }),
+}));
+
+const deliberateSignOutState = vi.hoisted(() => ({ ended: [] as string[], late: [] as unknown[][], lateNew: true }));
+
+vi.mock('../../services/deliberateSignOut', () => ({
+  endSignedOutDesktops: (userId: string) => { deliberateSignOutState.ended.push(userId); },
+  recordLateDeliberateSignOut: async (...args: unknown[]) => {
+    deliberateSignOutState.late.push(args);
+    return deliberateSignOutState.lateNew;
+  },
 }));
 
 vi.mock('../../services/anomalyMetrics', () => ({
@@ -1741,6 +1754,35 @@ describe('POST /refresh — rejection reason on the request log line', () => {
     expect(await refreshReason()).toEqual({ status: 401, reason: 'reuse_detected' });
   });
 
+  it.each([
+    ['the grace marker shows up on the second look', () => {
+      vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    }],
+    ['the winner has updated the family row meanwhile', () => {
+      vi.mocked(getRefreshFamily).mockResolvedValueOnce({ revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000) });
+    }],
+  ])('refresh_raced, and nothing revoked, when %s', async (_label, arrange) => {
+    vi.mocked(getRefreshFamily).mockResolvedValueOnce({
+      revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000), presentedAgain: true,
+    });
+    arrange();
+    expect(await refreshReason()).toEqual({ status: 401, reason: 'refresh_raced' });
+    expect(revokeFamily).not.toHaveBeenCalled();
+    expect(clearRefreshTokenCookie).not.toHaveBeenCalled();
+  });
+
+  it('reuse_detected when only the family row still knows that the token was exchanged', async () => {
+    // Both looks: the first read and the one after a moment.
+    const family = { revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000), presentedAgain: true as const };
+    vi.mocked(getRefreshFamily).mockResolvedValueOnce(family).mockResolvedValueOnce(family);
+    vi.mocked(revokeFamily).mockResolvedValueOnce({ redis: 'failed', database: 'confirmed' });
+    expect(await refreshReason()).toEqual({ status: 401, reason: 'reuse_detected' });
+    expect(getRefreshFamily).toHaveBeenCalledWith('family-42', { jti: 'jti-current', iat: undefined });
+    expect(revokeFamily).toHaveBeenCalledWith('family-42', 'reuse-detected');
+    expect(clearRefreshTokenCookie).toHaveBeenCalledTimes(1);
+    expect(issueUserSession).not.toHaveBeenCalled();
+  });
+
   it('family_revoked when the family sentinel or the durable row is revoked', async () => {
     vi.mocked(isFamilyRevoked).mockResolvedValueOnce(true);
     expect(await refreshReason()).toEqual({ status: 401, reason: 'family_revoked' });
@@ -2253,9 +2295,10 @@ describe('POST /refresh — per-family rate limiting (#3696)', () => {
 // the DB FIRST, then do the same Redis cleanup it always did, and only report
 // success when the durable revoke actually committed.
 describe('POST /logout', () => {
-  async function postLogout(headers: Record<string, string> = {}) {
+  async function postLogout(headers: Record<string, string> = {}, body?: string) {
     return loginRoutes.request('/logout', {
       method: 'POST',
+      ...(body === undefined ? {} : { body }),
       headers: {
         cookie: 'breeze_csrf_token=csrf-token; breeze_auth_binding=c1',
         'x-breeze-csrf': 'csrf-token',
@@ -2270,7 +2313,47 @@ describe('POST /logout', () => {
     vi.clearAllMocks();
     terminalLogoutState.error = null;
     terminalLogoutState.calls = [];
+    Object.assign(deliberateSignOutState, { ended: [], late: [], lateNew: true });
     vi.mocked(resolveRefreshToken).mockReturnValue(null);
+  });
+
+  it.each([
+    ['the person asked', '{"trigger":"user_request"}', true, 'user_request'],
+    ['inactivity', '{"trigger":"inactivity"}', false, 'inactivity'],
+    ['an older app that sends nothing', undefined, false, 'not_stated'],
+    ['a value that only looks right', '{"trigger":["user_request"]}', false, 'not_stated'],
+    ['a body of null', 'null', false, 'not_stated'],
+  ])('%s: ends the desktops only on a clear request, and the audit row says which', async (_label, body, deliberate, signOut) => {
+    expect((await postLogout({}, body)).status).toBe(200);
+    expect(terminalLogoutState.calls).toEqual([expect.objectContaining({ deliberate })]);
+    expect(deliberateSignOutState).toMatchObject({ ended: deliberate ? ['user-1'] : [], late: [] });
+    expect(createAuditLogAsync).toHaveBeenCalledTimes(1);
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'user.logout', actorId: 'user-1', orgId: 'org-1', result: 'success', details: { signOut },
+    }));
+  });
+
+  it.each([
+    ['another sign-out was first', true, ['user-1']],
+    ['the sign-in is in fact still current', false, []],
+  ])('a failed sign-out of the person, when %s', async (_label, lateNew, ended) => {
+    terminalLogoutState.error = new Error('binding is logout pending');
+    deliberateSignOutState.lateNew = lateNew;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await postLogout({}, '{"trigger":"user_request"}')).status).toBe(500);
+    expect(deliberateSignOutState).toMatchObject({ late: [['user-1', 4]], ended });
+    expect(createAuditLogAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      result: 'failure', details: { signOut: 'user_request', reason: 'durable_revocation_failed' },
+    }));
+    errSpy.mockRestore();
+  });
+
+  it('a failed sign-out for inactivity records nothing', async () => {
+    terminalLogoutState.error = new Error('postgres unavailable');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await postLogout({}, '{"trigger":"inactivity"}')).status).toBe(500);
+    expect(deliberateSignOutState).toMatchObject({ late: [], ended: [] });
+    errSpy.mockRestore();
   });
 
   it('requires strict cookie/header CSRF before invoking terminal logout', async () => {
@@ -2523,20 +2606,20 @@ describe('POST /login — SR2-23: a locked account is publicly indistinguishable
     expect(releaseAccountAttempt).not.toHaveBeenCalled();
   });
 
-  it('stores the lockout reset grant sealed by the API, not as a bare JSON envelope', async () => {
+  it('keeps the reset link of the lockout notice as a stored mail link, not in Redis', async () => {
+    resetFakeMailLinks();
     vi.mocked(db.select).mockReturnValue(selectChain([lockedUserRow]) as any);
     vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: true, count: 5, reachesLimit: true });
     vi.mocked(verifyPassword).mockResolvedValue(false);
-    const setexMock = vi.fn(async (_key: string, _ttlSeconds: number, _value: string) => 'OK');
+    const setexMock = vi.fn(async () => 'OK');
     vi.mocked(getRedis).mockReturnValue({ setex: setexMock } as any);
 
     await postLogin({ email: 'admin@msp.com', password: 'nope' });
 
     await vi.waitFor(() => {
-      expect(setexMock).toHaveBeenCalledWith(expect.stringMatching(/^reset:sealed:[0-9a-f]{64}$/), 3600, expect.any(String));
+      expect(fakeMailLinks).toEqual([expect.objectContaining({ purpose: 'password_reset', subject: 'admin@msp.com' })]);
     });
-    const call = setexMock.mock.calls.find(([key]) => key.startsWith('reset:'))!;
-    expect(() => JSON.parse(call[2])).toThrow();
+    expect(setexMock).not.toHaveBeenCalled();
   });
 
   it('gives the reserved attempt back after a correct password', async () => {

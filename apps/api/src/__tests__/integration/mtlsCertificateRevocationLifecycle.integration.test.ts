@@ -29,6 +29,7 @@ import { eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceMtlsCertificates, devices } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
+import { jobState, leaveFailedJob } from './helpers/failedJob';
 import { closeRedis } from '../../services/redis';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -51,6 +52,7 @@ vi.mock('../../services/cloudflareMtls', async (importOriginal) => {
 
 import {
   attemptCertificateRevocation,
+  MTLS_CERTIFICATE_REVOCATION_QUEUE,
   __resetMtlsCertificateRevocationQueueForTests,
 } from '../../services/deviceMtlsCertificateLifecycle';
 import { sweepDueMtlsCertificateRevocations } from '../../jobs/mtlsCertificateRevocation';
@@ -288,4 +290,19 @@ describe('sweepDueMtlsCertificateRevocations due-retry convergence (real Postgre
       void sweep3;
     },
   );
+});
+
+describe('sweepDueMtlsCertificateRevocations after a job that failed (real Postgres + real Redis)', () => {
+  runDb('queues a due certificate again although the queue still has the failed job', async () => {
+    const { org, device, unique } = await seedDevice();
+    const row = await insertPendingRevocationRow(org.id, device.id, unique, {
+      nextRevokeAttemptAt: new Date(Date.now() - 1_000),
+    });
+    const jobId = `mtls-revoke-${row.id}`;
+    await leaveFailedJob(MTLS_CERTIFICATE_REVOCATION_QUEUE, 'revoke', jobId, { certificateId: row.id });
+
+    await sweepDueMtlsCertificateRevocations();
+
+    expect(await jobState(MTLS_CERTIFICATE_REVOCATION_QUEUE, jobId)).toBe('waiting');
+  });
 });
