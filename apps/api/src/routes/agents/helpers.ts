@@ -103,6 +103,7 @@ import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { MONITOR_KIND_SPECS, applyOverrides } from '../../services/monitors/kinds';
 import { monitorDefinitions } from '../../db/schema/monitorDefinitions';
+import { withSecurityFactChanges } from '../../services/deviceFacts/securityChanges';
 import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
 import {
   resolveAgentUpdateConfig,
@@ -426,7 +427,8 @@ export function getSecurityStatusFromResult(
 /**
  * Upsert the device's single security_status row. Returns the normalized
  * `provider` and `threatCount` it wrote so the ingest route can tell a real
- * change from a re-report (#4340).
+ * change from a re-report (#4340). The facts the write changed are announced
+ * to the device's groups once the caller's transaction has committed.
  */
 export async function upsertSecurityStatusForDevice(
   deviceId: string,
@@ -457,7 +459,7 @@ export async function upsertSecurityStatusForDevice(
       : normalizedProvider;
   const threatCount = payload.threatCount ?? 0;
 
-  await db
+  await withSecurityFactChanges(deviceId, orgId, () => db
     .insert(securityStatus)
     .values({
       deviceId,
@@ -499,7 +501,7 @@ export async function upsertSecurityStatusForDevice(
         gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
         updatedAt: new Date()
       }
-    });
+    }));
 
   return { provider, threatCount };
 }
