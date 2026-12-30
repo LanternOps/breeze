@@ -2091,13 +2091,17 @@ export default function ApprovalsInbox() {
         />
       )}
 
-      {headerOrg && !loading && !loadError && approvals.length > 0 && orgFilter !== headerOrg.id && (
+      {headerOrg && !loading && !loadError && approvals.length > 0 && orgFilter === '' && (
         <p className="text-sm text-muted-foreground" data-testid="approvals-all-organizations">
           {t('filters.everyOrganization', { name: headerOrg.name })}{' '}
           {orgOptions.some((option) => option.key === headerOrg.id) && (
             <button
               type="button"
-              onClick={() => setOrgFilter(headerOrg.id)}
+              onClick={() => {
+                setOrgFilter(headerOrg.id);
+                // This line goes away; the filter that was set is the place to go on.
+                document.getElementById('approvals-filter-org')?.focus();
+              }}
               className="font-medium underline underline-offset-4 hover:text-foreground"
             >
               {t('filters.onlyOrganization', { name: headerOrg.name })}

@@ -113,6 +113,14 @@ describe('ApprovalsInbox: whose requests are listed', () => {
     expect(screen.getByTestId('approvals-filter-org')).toHaveValue('org-1');
     expect(screen.queryAllByTestId(/^approval-row-/)).toHaveLength(13);
     expect(screen.queryByTestId('approvals-all-organizations')).toBeNull();
+    expect(screen.getByTestId('approvals-filter-org')).toHaveFocus();
+  });
+
+  it('does not say so while only a third organization is listed', async () => {
+    pickOrg('org-1');
+    await show();
+    fireEvent.change(screen.getByTestId('approvals-filter-org'), { target: { value: 'org-2' } });
+    expect(screen.queryByTestId('approvals-all-organizations')).toBeNull();
   });
 
   it('an organization without a loaded request is not offered as a filter', async () => {

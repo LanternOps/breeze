@@ -68,7 +68,7 @@
     "noMatches": {
       "title": "Ninguna aprobación coincide con tus filtros",
       "description": "Prueba con otra organización o término de búsqueda, o borra tus filtros.",
-      "descriptionLoaded": "Ninguna de las {{loaded}} solicitudes cargadas coincide. Hay más en espera: cargue más para revisarlas también."
+      "descriptionLoaded": "Ninguna de las {{loaded}} solicitudes cargadas coincide. Hay más en espera: carga más para revisarlas también."
     }
   },
   "risk": {
