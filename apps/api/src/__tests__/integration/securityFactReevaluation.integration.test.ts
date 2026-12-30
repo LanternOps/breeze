@@ -32,9 +32,9 @@ vi.mock('../../services/filterEngine', async (original) => {
     for (const { key, filter } of filters.filter((entry) => onFacts(entry.filter))) {
       const conditions = filter.conditions.map((condition) => {
         const { field, operator, value } = condition as { field: string; operator: string; value: unknown };
-        return securityStatusProjection.filterFields![field]!.compile(operator, value) as SQL;
+        return securityStatusProjection.filterFields![field]!.compile(operator, value, {}) as SQL;
       });
-      const rows = await db.execute(sql`SELECT ${devices.id} FROM ${devices} ${securityStatusProjection.filterRead!()} WHERE ${and(eq(devices.id, deviceId), ...conditions)}`);
+      const rows = await db.execute(sql`SELECT ${devices.id} FROM ${devices} ${securityStatusProjection.filterRead!({})} WHERE ${and(eq(devices.id, deviceId), ...conditions)}`);
       if (rows.length > 0) result.matched.add(key);
     }
     return result;
