@@ -11,8 +11,9 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
+import { writeRouteAudit } from '../services/auditEvents';
 import { cippIntegrations } from '../db/schema';
 import {
   computeTenantCounts,
@@ -23,9 +24,11 @@ import {
 } from '../services/cippSyncService';
 import { buildCippTenantSuggestions, mapCippTenant } from '../services/cippCompanyMapping';
 import { cippUrl, encryptCippSecret, fetchCippList, getCippToken, type CippConnection } from '../services/cippClient';
+import { safeFetch } from '../services/urlSafety';
 
 export const cippRoutes = new Hono();
 
+const readAuth = (c: { get: (key: string) => unknown }) => c.get('auth') as AuthContext;
 const readPartner = (c: { get: (key: string) => unknown }) => (c.get('auth') as { partnerId: string }).partnerId;
 const readOrg = (c: { get: (key: string) => unknown }) => (c.get('auth') as { orgId: string }).orgId;
 
@@ -75,7 +78,8 @@ cippRoutes.get(
   requireScope('system', 'partner', 'organization'),
   requireMfa(),
   async (c) => {
-    const conn = await fetchConnection(readPartner(c as never));
+    const auth = readAuth(c);
+    const conn = await withAuthDbAccessContext(auth, () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ connected: false });
     const { client_secret_encrypted: _secret, ...safe } = conn as Record<string, unknown>;
     // api_scope is always api://<client_id>/.default (CIPP docs) — derive it
@@ -95,9 +99,10 @@ cippRoutes.put(
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   zValidator('json', connectionSchema),
   async (c) => {
+    const auth = readAuth(c);
     const partnerId = readPartner(c as never);
     const body = c.req.valid('json');
-    const existing = await fetchConnection(partnerId);
+    const existing = await withAuthDbAccessContext(auth, () => fetchConnection(partnerId));
     const existingRow = existing as Record<string, unknown> | undefined;
     const hasExisting = Boolean(existingRow);
     const required = [
@@ -124,7 +129,7 @@ cippRoutes.put(
     const tenantId = body.tenantId ?? (existingRow?.tenant_id as string | undefined);
     const apiScope = clientId ? `api://${clientId}/.default` : (existingRow?.api_scope as string | undefined);
     const syncIntervalMinutes = body.syncIntervalMinutes ?? (existingRow?.sync_interval_minutes as number | undefined) ?? 60;
-  const importContacts = body.importContacts ?? (existingRow?.import_contacts as boolean | undefined) ?? false;
+    const importContacts = body.importContacts ?? (existingRow?.import_contacts as boolean | undefined) ?? false;
     const autoConfirmContacts = body.autoConfirmContacts ?? (existingRow?.auto_confirm_contacts as boolean | undefined) ?? true;
     const autoConfirmDomains = body.autoConfirmDomains ?? (existingRow?.auto_confirm_domains as boolean | undefined) ?? true;
     const graphOverride = body.graphOverride ?? (existingRow?.graph_override as boolean | undefined) ?? false;
@@ -140,7 +145,7 @@ cippRoutes.put(
       return c.json({ error: 'clientSecret is required' }, 400);
     }
     const name = body.name ?? (existingRow?.name as string | undefined) ?? 'CIPP';
-    await db.execute(sql`  INSERT INTO cipp_integrations (partner_id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
+    await withAuthDbAccessContext(auth, () => db.execute(sql`  INSERT INTO cipp_integrations (partner_id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
           auto_confirm_contacts, auto_confirm_domains, graph_override)
       VALUES (${partnerId}, ${name}, ${baseUrl}, ${clientId}, ${clientSecretEncrypted}, ${tenantId}, ${apiScope}, ${syncIntervalMinutes}, ${JSON.stringify(userImportFilter)}, ${isActive}, ${importContacts},
         ${autoConfirmContacts}, ${autoConfirmDomains}, ${graphOverride})
@@ -149,7 +154,13 @@ cippRoutes.put(
         api_scope = EXCLUDED.api_scope, sync_interval_minutes = EXCLUDED.sync_interval_minutes, import_contacts = EXCLUDED.import_contacts,
         user_import_filter = EXCLUDED.user_import_filter, is_active = EXCLUDED.is_active,
         auto_confirm_contacts = EXCLUDED.auto_confirm_contacts, auto_confirm_domains = EXCLUDED.auto_confirm_domains,
-        graph_override = EXCLUDED.graph_override, updated_at = now()`);
+        graph_override = EXCLUDED.graph_override, updated_at = now()`));
+    writeRouteAudit(c, {
+      action: 'cipp.connection.update',
+      resource: 'cipp_integration',
+      resourceType: 'integration',
+      details: { partnerId, hasExisting },
+    });
     return c.json({ ok: true });
   },
 );
@@ -161,27 +172,34 @@ cippRoutes.post(
   requireMfa(),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   async (c) => {
-    const conn = await fetchConnection(readPartner(c as never));
+    const auth = readAuth(c);
+    const conn = await withAuthDbAccessContext(auth, () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     try {
       const token = await getCippToken(conn as unknown as CippConnection);
       const tenants = await fetchCippList(conn as { base_url: string }, '/api/ListTenants', token);
       // Record the attempt so the connection card shows the test result.
       try {
-        await db.execute(
+        await withAuthDbAccessContext(auth, () => db.execute(
           sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'ok', last_sync_error = null, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
-        );
+        ));
       } catch {
         // best-effort: the 200 below is what the caller needs
       }
+      writeRouteAudit(c, {
+        action: 'cipp.connection.test',
+        resource: 'cipp_integration',
+        resourceType: 'integration',
+        details: { tenantCount: tenants.length },
+      });
       return c.json({ ok: true, tenants: tenants.length });
     } catch (err) {
       // Record the attempt so the connection card stops showing a stale
       // 'ok' (or 'never') after a failed test.
       try {
-        await db.execute(
+        await withAuthDbAccessContext(auth, () => db.execute(
           sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${err instanceof Error ? err.message : String(err)}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
-        );
+        ));
       } catch {
         // best-effort: the 502 below is what the caller needs
       }
@@ -208,7 +226,8 @@ cippRoutes.post(
   requireMfa(),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   async (c) => {
-    const conn = await fetchConnection(readPartner(c as never));
+    const auth = readAuth(c);
+    const conn = await withAuthDbAccessContext(auth, () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     if (!(conn as Record<string, unknown>).is_active) return c.json({ error: 'CIPP connection is disabled' }, 409);
     let tenantId: string | undefined;
@@ -218,6 +237,12 @@ cippRoutes.post(
     } catch { /* no body: sync all tenants */ }
     try {
       const result = await syncCippIntegration(String((conn as Record<string, unknown>).id), tenantId);
+      writeRouteAudit(c, {
+        action: 'cipp.sync',
+        resource: 'cipp_integration',
+        resourceType: 'integration',
+        details: { tenantId: tenantId ?? 'all', result },
+      });
       return c.json(result);
     } catch (err) {
       // Record the attempt so the connection card stops showing a stale
@@ -229,9 +254,9 @@ cippRoutes.post(
         cur = (cur as { cause?: unknown }).cause;
       }
       try {
-        await db.execute(
+        await withAuthDbAccessContext(auth, () => db.execute(
           sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${causeChain.join(' | ')}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
-        );
+        ));
       } catch {
         // best-effort: the 502 below is what the caller needs
       }
@@ -246,7 +271,7 @@ cippRoutes.get(
   requireScope('system', 'partner', 'organization'),
   requireMfa(),
   async (c) => {
-    const conn = await fetchConnection(readPartner(c as never));
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     const mappings = await listCippTenantMappings(String((conn as Record<string, unknown>).id), readPartner(c as never));
     return c.json({ mappings });
@@ -259,7 +284,7 @@ cippRoutes.post(
   requireScope('system', 'partner', 'organization'),
   requireMfa(),
   async (c) => {
-    const conn = await fetchConnection(readPartner(c as never));
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     const { suggestions, tenants, orgs } = await buildCippTenantSuggestions(
       String((conn as Record<string, unknown>).id),
@@ -277,7 +302,7 @@ cippRoutes.post(
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   async (c) => {
     const body = (await c.req.json()) as { cippTenantId?: string; orgId?: string | null; ignored?: boolean };
-    const conn = await fetchConnection(readPartner(c as never));
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     if (!body.cippTenantId) return c.json({ error: 'cippTenantId required' }, 400);
     await mapCippTenant(
@@ -287,6 +312,12 @@ cippRoutes.post(
       body.orgId ?? null,
       body.ignored ?? false,
     );
+    writeRouteAudit(c, {
+      action: 'cipp.tenant.mapping',
+      resource: 'cipp_tenant_mapping',
+      resourceType: 'mapping',
+      details: { cippTenantId: body.cippTenantId, orgId: body.orgId, ignored: body.ignored ?? false },
+    });
     return c.json({ ok: true });
   },
 );
@@ -298,7 +329,7 @@ cippRoutes.get(
   requireMfa(),
   async (c) => {
     const partnerId = readPartner(c as never);
-    const conn = await fetchConnection(partnerId);
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(partnerId));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     // Preview a filter change without saving: ?preset=... or ?mode=custom
     // with the five custom flags. No params uses the saved connection filter.
@@ -353,7 +384,7 @@ cippRoutes.post(
   async (c) => {
     const partnerId = readPartner(c as never);
     const cippTenantId = c.req.param('cippTenantId');
-    const conn = await fetchConnection(partnerId);
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(partnerId));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     let body: { userImportFilter?: unknown } = {};
     try {
@@ -382,14 +413,15 @@ cippRoutes.get(
   requireScope('system', 'partner', 'organization'),
   requireMfa(),
   async (c) => {
+    const auth = readAuth(c);
     const orgId = c.req.param('orgId');
-    const [groups, licenses, devices, mfa, users] = await Promise.all([
+    const [groups, licenses, devices, mfa, users] = await withAuthDbAccessContext(auth, () => Promise.all([
       db.execute(sql`SELECT * FROM cipp_groups WHERE org_id = ${orgId}`),
       db.execute(sql`SELECT * FROM cipp_licenses WHERE org_id = ${orgId}`),
       db.execute(sql`SELECT * FROM cipp_devices WHERE org_id = ${orgId}`),
       db.execute(sql`SELECT * FROM cipp_mfa WHERE org_id = ${orgId}`),
       db.execute(sql`SELECT c.* FROM contacts c JOIN contact_external_links l ON l.contact_id = c.id WHERE c.org_id = ${orgId} AND l.system = 'cipp' ORDER BY c.name`),
-    ]);
+    ]));
     return c.json({ groups, licenses, devices, mfa, users });
   },
 );
@@ -400,13 +432,14 @@ cippRoutes.get(
   requireScope('system', 'partner', 'organization'),
   requireMfa(),
   async (c) => {
+    const auth = readAuth(c);
     const partnerId = readPartner(c as never);
     const orgId = c.req.param('orgId');
-    const conn = await fetchConnection(partnerId);
+    const conn = await withAuthDbAccessContext(auth, () => fetchConnection(partnerId));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
-    const mappingRows = await db.execute(
+    const mappingRows = await withAuthDbAccessContext(auth, () => db.execute(
       sql`SELECT cipp_tenant_id, cipp_tenant_domain FROM cipp_tenant_mappings WHERE partner_id = ${partnerId} AND org_id = ${orgId} AND ignored = false`,
-    );
+    ));
     const mapping = (mappingRows as unknown as Array<Record<string, unknown>>)[0];
     if (!mapping) return c.json({ error: 'No CIPP tenant mapped to this client' }, 404);
     const tenantFilter = String(mapping.cipp_tenant_domain ?? mapping.cipp_tenant_id);
@@ -427,17 +460,18 @@ cippRoutes.post(
   requireMfa(),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   async (c) => {
+    const auth = readAuth(c);
     const body = (await c.req.json()) as { command?: string; tenantId?: string; orgId?: string; params?: Record<string, unknown> };
     if (!body.command) return c.json({ error: 'command required' }, 400);
     const partnerId = readPartner(c as never);
-    const conn = await fetchConnection(partnerId);
+    const conn = await withAuthDbAccessContext(auth, () => fetchConnection(partnerId));
     if (!conn) return c.json({ error: 'No CIPP connection' }, 404);
     let tenantFilter = body.tenantId;
     const orgId = body.orgId ?? readOrg(c as never);
     if (!tenantFilter) {
-      const mappingRows = await db.execute(
+      const mappingRows = await withAuthDbAccessContext(auth, () => db.execute(
         sql`SELECT cipp_tenant_id, cipp_tenant_domain FROM cipp_tenant_mappings WHERE partner_id = ${partnerId} AND org_id = ${orgId} AND ignored = false`,
-      );
+      ));
       const mapping = (mappingRows as unknown as Array<Record<string, unknown>>)[0];
       if (!mapping) return c.json({ error: 'No CIPP tenant mapped to this client' }, 404);
       tenantFilter = String(mapping.cipp_tenant_domain ?? mapping.cipp_tenant_id);
@@ -446,17 +480,23 @@ cippRoutes.post(
       const token = await getCippToken(conn as unknown as CippConnection);
       const payload = { ...(body.params ?? {}) };
       if (payload.tenantFilter === undefined) payload.tenantFilter = tenantFilter;
-      const res = await fetch(cippUrl(conn.base_url as string, `/api/${body.command}`), {
+      const res = await safeFetch(cippUrl(conn.base_url as string, `/api/${body.command}`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (!res.ok) return c.json({ ok: false, error: `CIPP ${res.status}`, status: res.status }, 502);
       const result = await res.json();
-      await db.execute(
+      await withAuthDbAccessContext(auth, () => db.execute(
         sql`INSERT INTO cipp_tech_commands (integration_id, org_id, tenant_id, command, status, finished_at)
           VALUES (${String((conn as Record<string, unknown>).id)}, ${orgId}, ${tenantFilter}, ${body.command}, 'success', now())`,
-      );
+      ));
+      writeRouteAudit(c, {
+        action: 'cipp.control.execute',
+        resource: 'cipp_tech_command',
+        resourceType: 'command',
+        details: { command: body.command, tenantId: tenantFilter, orgId },
+      });
       return c.json({ ok: true, command: body.command, tenantId: tenantFilter, result });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);

@@ -1,5 +1,11 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { fetchJson, retryAfterMs } from './cippClient';
+import { safeFetch } from './urlSafety';
+
+vi.mock('./urlSafety', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./urlSafety')>();
+  return { ...actual, safeFetch: vi.fn() };
+});
 
 describe('retryAfterMs', () => {
   it('parses seconds', () => {
@@ -28,8 +34,13 @@ describe('retryAfterMs', () => {
 });
 
 describe('fetchJson 429 handling', () => {
+  const mockedSafeFetch = vi.mocked(safeFetch);
+
+  beforeEach(() => {
+    mockedSafeFetch.mockReset();
+  });
+
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -48,45 +59,41 @@ describe('fetchJson 429 handling', () => {
   });
 
   it('retries on 429 and returns the eventual success', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(rateLimitedResponse())
-      .mockResolvedValueOnce(okResponse([{ id: '1' }]));
-    vi.stubGlobal('fetch', fetchMock);
+    mockedSafeFetch
+      .mockResolvedValueOnce(rateLimitedResponse() as never)
+      .mockResolvedValueOnce(okResponse([{ id: '1' }]) as never);
     vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => {
       fn();
       return 0 as unknown as number;
     }) as never);
 
-    const result = await fetchJson('https://example.test/api/ListTenants', 'tok');
+    const result = await fetchJson('https://example.test/api/ListTenants', 'tok', undefined, { deadlineMs: 5000 });
     expect(result).toEqual([{ id: '1' }]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(mockedSafeFetch).toHaveBeenCalledTimes(2);
   });
 
   it('throws after the retry budget is exhausted', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(rateLimitedResponse());
-    vi.stubGlobal('fetch', fetchMock);
+    mockedSafeFetch.mockResolvedValue(rateLimitedResponse() as never);
     vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => {
       fn();
       return 0 as unknown as number;
     }) as never);
 
-    await expect(fetchJson('https://example.test/api/ListTenants', 'tok')).rejects.toThrow(
+    await expect(fetchJson('https://example.test/api/ListTenants', 'tok', undefined, { deadlineMs: 5000 })).rejects.toThrow(
       'CIPP https://example.test/api/ListTenants -> 429',
     );
-    expect(fetchMock).toHaveBeenCalledTimes(4); // initial + 3 retries
+    expect(mockedSafeFetch).toHaveBeenCalledTimes(4); // initial + 3 retries
   });
 
   it('throws immediately on a non-429 failure', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
+    mockedSafeFetch.mockResolvedValue({
       ok: false,
       status: 500,
       headers: new Headers(),
       json: async () => ({}),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    } as never);
 
-    await expect(fetchJson('https://example.test/api/ListTenants', 'tok')).rejects.toThrow('-> 500');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(fetchJson('https://example.test/api/ListTenants', 'tok', undefined, { deadlineMs: 5000 })).rejects.toThrow('-> 500');
+    expect(mockedSafeFetch).toHaveBeenCalledTimes(1);
   });
 });

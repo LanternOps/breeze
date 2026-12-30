@@ -194,6 +194,7 @@ export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   { table: 'partner_ai_connections', column: 'api_key_encrypted', kind: 'text', aadBinding: 'row', aadTag: 'partner_llm_configs.api_key_encrypted', description: 'Per-partner AI connection key (#7600) — legacy AAD tag (id-preserving copy), bound to the row id' },
   { table: 'huntress_integrations', column: 'api_key_encrypted', kind: 'text', readersPassBinding: false, description: 'Huntress API key' },
   { table: 'huntress_integrations', column: 'webhook_secret_encrypted', kind: 'text', readersPassBinding: true, description: 'Huntress webhook secret' },
+  { table: 'cipp_integrations', column: 'client_secret_encrypted', kind: 'text', readersPassBinding: true, description: 'CIPP API client secret' },
   { table: 'pax8_integrations', column: 'client_id_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 OAuth client id' },
   { table: 'pax8_integrations', column: 'client_secret_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 OAuth client secret' },
   { table: 'pax8_integrations', column: 'access_token_encrypted', kind: 'text', readersPassBinding: true, description: 'Pax8 OAuth access token cache' },

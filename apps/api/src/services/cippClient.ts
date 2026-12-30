@@ -1,4 +1,5 @@
 import { decryptForColumn, encryptSecret } from './secretCrypto';
+import { safeFetch } from './urlSafety';
 
 export type CippConnection = {
   base_url: string;
@@ -49,10 +50,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const MAX_429_RETRIES = 3;
 const MAX_429_WAIT_MS = 30_000;
 
-export async function fetchJson(url: string, token: string, signal?: AbortSignal): Promise<unknown> {
+export async function fetchJson(url: string, token: string, signal?: AbortSignal, init?: { deadlineMs?: number }): Promise<unknown> {
   let waitMs = 1000;
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal });
+    const res = await safeFetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal, deadlineMs: init?.deadlineMs });
     if (res.status === 429 && attempt < MAX_429_RETRIES) {
       const hinted = retryAfterMs(res.headers.get('retry-after'));
       const wait = Math.min(hinted ?? waitMs, MAX_429_WAIT_MS);
@@ -101,7 +102,7 @@ export async function getCippToken(conn: CippConnection): Promise<string> {
   if (!conn.client_id || !conn.tenant_id || !apiScope || !secret) {
     throw new Error('cipp connection incomplete (client_id / tenant_id / api_scope / client_secret)');
   }
-  const res = await fetch(`https://login.microsoftonline.com/${conn.tenant_id}/oauth2/v2.0/token`, {
+  const res = await safeFetch(`https://login.microsoftonline.com/${conn.tenant_id}/oauth2/v2.0/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({

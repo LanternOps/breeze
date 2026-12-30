@@ -662,6 +662,13 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   ai_credit_debits: { kind: 'repoint' }, // #9451: undelivered/failed credit debits are obligations, so they follow the survivor (leave-for-erasure would delete them unbilled with the loser shell). idempotency_key is GLOBALLY unique, so a repoint can never collide; no composite FKs. Merges are same-partner, so the billed partner is unchanged.
   ai_budget_reservations: { kind: 'repoint-dedupe', key: ['idempotency_key'] }, // verified: ai_budget_reservations_org_idempotency_uidx (org_id, idempotency_key). Its composite (session_id, org_id) FK to ai_sessions is DEFERRABLE INITIALLY IMMEDIATE so the merge can re-point ai_sessions and this table in separate statements.
   client_ai_usage: { kind: 'repoint-dedupe', key: ['client_user_id', 'period', 'period_key'] }, // verified: client_ai_usage_bucket_uniq (org_id, client_user_id, period, period_key)
+  cipp_devices: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_groups: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_licenses: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_mfa: { kind: 'repoint' }, // derived state, rebuilt on next sync
+  cipp_sync_runs: { kind: 'repoint' }, // log table, follows the survivor org
+  cipp_tech_commands: { kind: 'repoint' }, // command log, follows the survivor org
+  cipp_tenant_mappings: { kind: 'repoint-dedupe', key: ['integration_id', 'cipp_tenant_id'] }, // verified: uq_cipp_tenant_mappings_tenant (integration_id, cipp_tenant_id)
   contact_external_links: { kind: 'repoint-dedupe', key: ['system', 'external_id'] }, // verified: contact_external_links_uniq (org_id, system, external_id)
   contact_roles: { kind: 'repoint' }, // exact assignment uniqueness includes contact/scope ids; V1 has no per-scope primary unique
   // deliverable_template_sets_org_name_uq (org_id, name) WHERE org_id IS NOT NULL
