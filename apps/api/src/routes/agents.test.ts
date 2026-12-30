@@ -1634,11 +1634,11 @@ describe('agent routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(devicePatchInsertValues).toHaveBeenCalledWith(
+      expect(devicePatchInsertValues).toHaveBeenCalledWith([
         expect.objectContaining({
           installedAt: null
         })
-      );
+      ]);
     });
   });
 
