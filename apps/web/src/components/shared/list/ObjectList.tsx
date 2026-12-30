@@ -584,7 +584,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   // Memoized rows take these as props: each stays the same function and reads the latest render.
   const latest = useRef({ toggleRow: selection.toggleRow, drawnRows, getRowFacts });
-  latest.current = { toggleRow: selection.toggleRow, drawnRows, getRowFacts };
+  useIsomorphicLayoutEffect(() => {
+    latest.current = { toggleRow: selection.toggleRow, drawnRows, getRowFacts };
+  });
   const onToggleRow = useCallback(
     (row: Row, shiftKey: boolean) => latest.current.toggleRow(row, { shiftKey, pageRows: latest.current.drawnRows }),
     [],

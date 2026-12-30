@@ -4,7 +4,7 @@
  * draw every row again.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '../../../lib/i18n';
 import { shownDeviceStatus } from '../../../lib/maintenanceResource';
@@ -59,12 +59,18 @@ async function renderView() {
 }
 
 beforeEach(() => {
+  // A new minute draws every row again, so the clock stands still.
+  vi.useFakeTimers({ toFake: ['Date'] });
   window.history.replaceState(null, '', '/devices');
   window.localStorage.clear();
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
   } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('DeviceListView draws only the rows that changed', () => {
