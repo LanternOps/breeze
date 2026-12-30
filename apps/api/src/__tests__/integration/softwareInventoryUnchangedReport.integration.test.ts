@@ -7,6 +7,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { LegacySoftwareInventoryReport, SoftwareInventoryObservationV2 } from '@breeze/shared';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
@@ -14,10 +15,15 @@ import {
   deviceSoftwareInventoryState, deviceVulnerabilities, softwareInventory, softwareInventoryObservations,
   softwareRemovalRuns, softwareRemovalRunTargets, vulnerabilities,
 } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
+import { deviceRoutes } from '../../routes/devices';
+import { softwareInventoryRoutes } from '../../routes/softwareInventory';
+import { executeTool } from '../../services/aiTools';
 import { softwareInventoryDevicePage, softwareInventorySummary } from '../../services/portal/softwareInventoryReadModel';
 import { ingestSoftwareInventoryReport, SOFTWARE_INVENTORY_FULL_WRITE_INTERVAL_MS } from '../../services/softwareInventoryObservations';
 import { correlateOrg } from '../../services/vulnerabilityCorrelation';
-import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { createDevice, createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
+import { listQuery } from './deviceListQuery.fixtures';
 import { getTestDb } from './setup';
 
 const START = new Date('2026-08-24T12:00:00.000Z');
@@ -95,16 +101,45 @@ describe('unchanged software inventory report', () => {
     expect(await storedRows(device)).toEqual(rows);
   });
 
-  it('still advances the last seen time that readers show', async () => {
-    const device = await seedDevice();
+  it('still advances the last seen time on every screen that shows it', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const device = await seedDevice(env.organization.id);
+    const lastReport = SOFTWARE_INVENTORY_FULL_WRITE_INTERVAL_MS / 60_000 - 60;
     await ingest(device, 0);
-    await ingest(device, 15);
-    const args = { page: 1, limit: 50, now: at(16) };
+    await ingest(device, lastReport);
+    expect((await storedRows(device)).every((row) => row.lastSeen?.getTime() === START.getTime())).toBe(true);
+
+    const app = new Hono().route('/devices', deviceRoutes).route('/software-inventory', softwareInventoryRoutes);
+    const http = async (path: string, body?: unknown) => {
+      const res = await app.request(path, {
+        method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+        headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+      });
+      expect(res.status, path).toBe(200);
+      return (await res.json() as { data: any[] }).data;
+    };
+    const args = { page: 1, limit: 50, now: at(lastReport + 1) };
     const context = { scope: 'organization' as const, orgId: device.orgId, accessibleOrgIds: [device.orgId], accessiblePartnerIds: [], userId: null };
-    const page = await withDbAccessContext(context, () => softwareInventoryDevicePage(device.orgId, device.id, args));
-    const summary = await withDbAccessContext(context, () => softwareInventorySummary(device.orgId, args));
-    expect(page!.data.map((row) => row.lastSeen)).toEqual(Array(3).fill(at(15).toISOString()));
-    expect(summary.data.map((row) => row.lastSeen)).toEqual(Array(2).fill(at(15).toISOString()));
+    const auth = {
+      user: { id: env.user.id }, scope: 'organization', orgId: device.orgId, accessibleOrgIds: [device.orgId],
+      orgCondition: (column: any) => eq(column, device.orgId), canAccessOrg: (id: string) => id === device.orgId, canAccessSite: () => true,
+    } as unknown as AuthContext;
+    const name = ITEMS[0]!.name;
+    // The software list returns its UTC time without a zone.
+    const lastSeen = (rows: any[]) => rows.map(({ lastSeen: time }) => new Date(/^[\d-]+ [\d:.]+$/.test(time) ? `${time}Z` : time).toISOString());
+    const tool = JSON.parse(await withDbAccessContext(context, () => executeTool('get_device_software', { deviceId: device.id, search: name }, auth)));
+
+    expect({
+      devicePage: lastSeen(await http(`/devices/${device.id}/software`)),
+      softwareList: lastSeen(await http(`/software-inventory?search=${encodeURIComponent(name)}`)),
+      softwareDevices: lastSeen(await http(`/software-inventory/${encodeURIComponent(name)}/devices`)),
+      deviceList: lastSeen((await http('/devices/query', listQuery({ include: [{ name: 'software', args: { name } }] }))).map((row) => row.projections.software)),
+      portalDevice: lastSeen((await withDbAccessContext(context, () => softwareInventoryDevicePage(device.orgId, device.id, args)))!.data),
+      portalSummary: lastSeen((await withDbAccessContext(context, () => softwareInventorySummary(device.orgId, args))).data),
+      aiTool: lastSeen(tool.software),
+    }).toEqual(Object.fromEntries([
+      ['devicePage', 3], ['softwareList', 1], ['softwareDevices', 1], ['deviceList', 1], ['portalDevice', 3], ['portalSummary', 2], ['aiTool', 1],
+    ].map(([screen, rows]) => [screen, Array(rows as number).fill(at(lastReport).toISOString())])));
   });
 
   it('resolves an absent vulnerability detected between the full write and the confirmation', async () => {
@@ -224,12 +259,29 @@ describe('unchanged software inventory report', () => {
     expect(await storedRows(device)).toHaveLength(3);
   });
 
-  it('keeps the newest content when reports from one device arrive together', async () => {
+  it('keeps the newest content when an older report waited for its lock', async () => {
     const device = await seedDevice();
     await ingest(device, 0);
-    const changed = report([ITEMS[0]!]);
-    await Promise.all([ingest(device, 15), ingest(device, 16), ingest(device, 17), ingest(device, 18, changed)]);
-    expect((await storedRows(device)).map((row) => row.observationId)).toEqual([changed.observationId]);
+    const newer = report([ITEMS[0]!]);
+    const older = report([ITEMS[1]!]);
+    let arrivals: ReturnType<typeof ingest>[] = [];
+    // Hold the state row so both reports queue on it, the newer one first.
+    await getTestDb().transaction(async (tx) => {
+      const waiting = async (count: number) => {
+        for (const deadline = Date.now() + 4000; Date.now() < deadline;) {
+          const [row] = await tx.execute<{ n: number }>(sql`SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted`);
+          if (row!.n === count) return;
+        }
+        throw new Error(`expected ${count} waiting reports`);
+      };
+      await tx.execute(sql`SELECT 1 FROM device_software_inventory_state WHERE device_id = ${device.id}::uuid FOR UPDATE`);
+      arrivals = [ingest(device, 18, newer)];
+      await waiting(1);
+      arrivals.push(ingest(device, 15, older));
+      await waiting(2);
+    });
+    expect((await Promise.all(arrivals)).map((result) => result.reasonCode)).toEqual(['accepted_complete', 'rejected_out_of_order']);
+    expect((await storedRows(device)).map((row) => row.observationId)).toEqual([newer.observationId]);
     expect((await stateOf(device)).visibleItemCount).toBe(1);
   });
 
