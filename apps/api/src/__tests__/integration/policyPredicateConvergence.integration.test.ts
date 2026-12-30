@@ -1588,10 +1588,12 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket and device vulnerability tables', () => {
+  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket, device vulnerability and device detail tables', () => {
     const REAL_NAMES = [
-      'alerts', 'device_custom_field_values', 'device_patches', 'device_vulnerabilities', 'discovered_assets',
-      'discovery_jobs', 'discovery_profiles', 'network_monitors', 'organizations', 'sites', 'snmp_devices', 'tickets',
+      'alerts', 'device_custom_field_values', 'device_group_memberships', 'device_hardware', 'device_network',
+      'device_patches', 'device_reliability', 'device_vulnerabilities', 'discovered_assets', 'discovery_jobs',
+      'discovery_profiles', 'network_monitors', 'organizations', 'remote_sessions', 'script_executions',
+      'security_status', 'sites', 'snmp_devices', 'tickets',
     ];
     const REAL = REAL_NAMES.map((n) => `public.${n}`);
     // Four policies on each table call the helper, on network_monitors one.
