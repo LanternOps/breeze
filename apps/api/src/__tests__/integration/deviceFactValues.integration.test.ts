@@ -65,16 +65,17 @@ describe('device facts read around a write', () => {
       first: await changedBy('security', device!, send(report)),
       same: await changedBy('security', device!, send(report)),
       firewall: await changedBy('security', device!, send({ ...report, firewallEnabled: false })),
-      accounts: await changedBy('security', device!, send({ ...report, firewallEnabled: false, localAdminSummary: undefined })),
+      threats: await changedBy('security', device!, send({ ...report, firewallEnabled: false, threatCount: 2 })),
     }));
     // The firewall reading is missing and still named: the device now matches "is unknown".
     expect(changes.first).toEqual(keysOf('security').filter((key) => key !== 'securityStatus.recoveryKeyEscrowed'));
     expect(changes.same).toEqual([]);
     expect(changes.firewall).toEqual(['securityStatus.firewallEnabled']);
-    expect(changes.accounts).toEqual(['securityStatus.localAccounts', 'securityStatus.adminAccounts']);
+    // An unanswered threat is the antivirus status's business too.
+    expect(changes.threats).toEqual(['securityStatus.antivirusStatus', 'securityStatus.threatsDetected']);
 
     const values = await withDbAccessContext(orgContext(f.p1.orgA), () => readAll('security', device!));
-    expect(values).toMatchObject({ 'securityStatus.encryptionMethod': 'bitlocker', 'securityStatus.adminAccounts': null });
+    expect(values).toMatchObject({ 'securityStatus.antivirusStatus': 'unprotected', 'securityStatus.threatsDetected': 2 });
     expect(values).toEqual(await listed(f.p1.id, 'security', device!));
   });
 

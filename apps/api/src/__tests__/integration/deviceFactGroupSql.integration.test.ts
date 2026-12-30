@@ -71,8 +71,8 @@ const is = (field: string, value: unknown, operator = 'equals') => ({ field, ope
 const all = (...conditions: Node[]) => ({ operator: 'AND', conditions }) as FilterConditionGroup;
 const any = (...conditions: Node[]) => ({ operator: 'OR', conditions }) as FilterConditionGroup;
 
-const WEAK = is('securityStatus.passwordPolicyCompliant', false);
-const ADMINS = is('securityStatus.adminAccounts', 2, 'greaterThan');
+const NOT_MOUNTED = is('onedrive.mountedCount', 0);
+const DRIFTED = is('onedrive.driftCount', 2, 'greaterThan');
 const FIREWALL_OFF = is('securityStatus.firewallEnabled', false);
 const WINDOWS = is('osType', 'windows');
 
@@ -81,29 +81,30 @@ interface Fleet { [name: string]: string }
 /** Devices of the first partner's two organizations and of the other partner's one, each known by what it reported. */
 async function seedFleet(f: TwoPartners): Promise<Fleet> {
   const rows = [
-    { name: 'weakWindows', orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows', weak: true, admins: 1, firewall: true },
-    { name: 'weakLinux', orgId: f.p1.orgA, siteId: f.p1.siteA2, osType: 'linux', weak: true, admins: 5, firewall: false },
-    { name: 'adminsWindows', orgId: f.p1.orgA, siteId: f.p1.siteA2, osType: 'windows', weak: false, admins: 4, firewall: false },
-    { name: 'goodWindows', orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows', weak: false, admins: 1, firewall: true },
+    { name: 'outWindows', orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows', out: true, drift: 1, firewall: true },
+    { name: 'outLinux', orgId: f.p1.orgA, siteId: f.p1.siteA2, osType: 'linux', out: true, drift: 5, firewall: false },
+    { name: 'driftedWindows', orgId: f.p1.orgA, siteId: f.p1.siteA2, osType: 'windows', out: false, drift: 4, firewall: false },
+    { name: 'goodWindows', orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows', out: false, drift: 1, firewall: true },
     { name: 'silentWindows', orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows' },
-    { name: 'weakOrgB', orgId: f.p1.orgB, siteId: f.p1.siteB1, osType: 'windows', weak: true, admins: 5, firewall: false },
-    { name: 'weakOrgC', orgId: f.p2.orgC, siteId: f.p2.siteC1, osType: 'windows', weak: true, admins: 5, firewall: false },
+    { name: 'outOrgB', orgId: f.p1.orgB, siteId: f.p1.siteB1, osType: 'windows', out: true, drift: 5, firewall: false },
+    { name: 'outOrgC', orgId: f.p2.orgC, siteId: f.p2.siteC1, osType: 'windows', out: true, drift: 5, firewall: false },
   ] as const;
   const ids = await insertDevices(rows.map(({ orgId, siteId, osType, name }) => ({ orgId, siteId, osType, hostname: name })));
-  await getTestDb().insert(securityStatus).values(rows.flatMap((row, i) => ('weak' in row ? [{
+  await getTestDb().insert(securityStatus).values(rows.flatMap((row, i) => ('out' in row ? [{
     deviceId: ids[i]!, orgId: row.orgId, provider: 'windows_defender' as const, firewallEnabled: row.firewall,
-    passwordPolicySummary: { checks: [{ key: 'length', pass: !row.weak }] },
-    localAdminSummary: { adminCount: row.admins, localAccountCount: 6 },
+  }] : [])));
+  await getTestDb().insert(onedriveDeviceState).values(rows.flatMap((row, i) => ('out' in row ? [{
+    deviceId: ids[i]!, orgId: row.orgId, signedIn: true, mountedLibraries: (row.out ? [] : [{ libraryId: 'mounted' }]) as never, driftEntries: Array.from({ length: row.drift }, (_, n) => ({ libraryId: `library-${n}` })) as never,
   }] : [])));
   return Object.fromEntries(rows.map((row, i) => [row.name, ids[i]!]));
 }
 
 const RULES: Array<{ name: string; rule: FilterConditionGroup; expected: string[] }> = [
-  { name: 'AND', rule: all(WEAK, ADMINS), expected: ['weakLinux'] },
-  { name: 'AND with a plain field', rule: all(WINDOWS, WEAK), expected: ['weakWindows'] },
-  { name: 'OR', rule: any(WEAK, ADMINS), expected: ['weakWindows', 'weakLinux', 'adminsWindows'] },
-  { name: 'nested', rule: all(WINDOWS, any(WEAK, all(ADMINS, FIREWALL_OFF))), expected: ['weakWindows', 'adminsWindows'] },
-  { name: 'nested in OR', rule: any(all(WEAK, FIREWALL_OFF), all(WINDOWS, is('securityStatus.reported', false))), expected: ['weakLinux', 'silentWindows'] },
+  { name: 'AND', rule: all(NOT_MOUNTED, DRIFTED), expected: ['outLinux'] },
+  { name: 'AND with a plain field', rule: all(WINDOWS, NOT_MOUNTED), expected: ['outWindows'] },
+  { name: 'OR', rule: any(NOT_MOUNTED, DRIFTED), expected: ['outWindows', 'outLinux', 'driftedWindows'] },
+  { name: 'nested', rule: all(WINDOWS, any(NOT_MOUNTED, all(DRIFTED, FIREWALL_OFF))), expected: ['outWindows', 'driftedWindows'] },
+  { name: 'nested in OR', rule: any(all(NOT_MOUNTED, FIREWALL_OFF), all(WINDOWS, is('securityStatus.reported', false))), expected: ['outLinux', 'silentWindows'] },
 ];
 
 const app = new Hono()
@@ -208,7 +209,7 @@ describe('each user of buildGroupSQL reads the same devices', () => {
   runDb('a rule without a fact, through the fleet statistics and a flow', async () => {
     const f = await seedTwoPartners();
     const fleet = await seedFleet(f);
-    const want = ['weakWindows', 'adminsWindows', 'goodWindows', 'silentWindows'].map((name) => fleet[name]!).sort();
+    const want = ['outWindows', 'driftedWindows', 'goodWindows', 'silentWindows'].map((name) => fleet[name]!).sort();
     const g = await group({ orgId: f.p1.orgA }, all(WINDOWS), { fields: ['osType'] });
     await withDbAccessContext(partnerContext(f), () => withFilterStatementTimeout(async (tx) => {
       const scope = eq(devices.orgId, f.p1.orgA);
@@ -236,9 +237,9 @@ runDb('a report without the value: "is not" on a yes/no finds it, on a number an
     expect(deviceIds).not.toContain(silent);
     return deviceIds.includes(partial);
   };
-  expect(await matches('securityStatus.passwordPolicyCompliant', true)).toBe(true);
+  expect(await matches('securityStatus.realTimeProtection', true)).toBe(true);
   expect(await matches('securityStatus.firewallEnabled', true)).toBe(true);
-  expect(await matches('securityStatus.adminAccounts', 3)).toBe(false);
+  expect(await matches('onedrive.kfmFolders', 3)).toBe(false);
   expect(await matches('onedrive.kfmProtected', true)).toBe(false);
 });
 
@@ -272,7 +273,7 @@ runDb('a device that never sent a state matches through the plain half of an OR,
 });
 
 describe('who asks decides the devices of a rule on facts', () => {
-  const RULE = any(WEAK, ADMINS);
+  const RULE = any(NOT_MOUNTED, DRIFTED);
   const preview = (actor: Actor, orgId?: string) => call(actor, 'POST', `/filters/preview${orgId ? `?orgId=${orgId}` : ''}`, { conditions: RULE, idsOnly: true });
   const previewed = async (actor: Actor, orgId?: string) => {
     const { data } = await json<{ data: { totalCount: number; deviceIds: string[] } }>(await preview(actor, orgId));
@@ -301,37 +302,37 @@ describe('who asks decides the devices of a rule on facts', () => {
     const fleet = await seedFleet(f);
     const { orgA, orgB, siteA1, siteA2 } = f.p1;
     const ids = (...names: string[]) => names.map((name) => fleet[name]!).sort();
-    const inA = ids('weakWindows', 'weakLinux', 'adminsWindows');
+    const inA = ids('outWindows', 'outLinux', 'driftedWindows');
 
     // A partner user of every organization.
     const partner = await partnerActor(f.p1.id);
-    expect(await previewed(partner)).toEqual(ids('weakWindows', 'weakLinux', 'adminsWindows', 'weakOrgB'));
+    expect(await previewed(partner)).toEqual(ids('outWindows', 'outLinux', 'driftedWindows', 'outOrgB'));
     expect(await previewed(partner, orgA)).toEqual(inA);
     expect(await createdMembers(partner, { orgId: orgA })).toEqual(inA);
 
     // A partner user limited to one organization.
     const limited = await partnerActor(f.p1.id, { orgIds: [orgB] });
-    expect(await previewed(limited)).toEqual(ids('weakOrgB'));
-    expect(await listed(limited)).toEqual(ids('weakOrgB'));
+    expect(await previewed(limited)).toEqual(ids('outOrgB'));
+    expect(await listed(limited)).toEqual(ids('outOrgB'));
     expect((await preview(limited, orgA)).status).toBe(403);
     expect((await create(limited, { orgId: orgA })).status).toBe(403);
-    expect(await createdMembers(limited, { orgId: orgB })).toEqual(ids('weakOrgB'));
+    expect(await createdMembers(limited, { orgId: orgB })).toEqual(ids('outOrgB'));
 
     // A user of another organization.
     const other = await orgActor(f.p2.id, f.p2.orgC);
-    expect(await previewed(other)).toEqual(ids('weakOrgC'));
-    expect(await listed(other)).toEqual(ids('weakOrgC'));
+    expect(await previewed(other)).toEqual(ids('outOrgC'));
+    expect(await listed(other)).toEqual(ids('outOrgC'));
     expect((await preview(other, orgA)).status).toBe(403);
     // An organization user's groups are their own organization's, whatever the body names.
-    expect(await createdMembers(other, { orgId: orgA })).toEqual(ids('weakOrgC'));
+    expect(await createdMembers(other, { orgId: orgA })).toEqual(ids('outOrgC'));
 
     // A user limited to one site.
     const site = await orgActor(f.p1.id, orgA, { siteIds: [siteA1] });
-    expect(await previewed(site)).toEqual(ids('weakWindows'));
-    expect(await listed(site)).toEqual(ids('weakWindows'));
+    expect(await previewed(site)).toEqual(ids('outWindows'));
+    expect(await listed(site)).toEqual(ids('outWindows'));
     expect((await create(site, {})).status).toBe(403);
     expect((await create(site, { siteId: siteA2 })).status).toBe(403);
-    expect(await createdMembers(site, { siteId: siteA1 })).toEqual(ids('weakWindows'));
+    expect(await createdMembers(site, { siteId: siteA1 })).toEqual(ids('outWindows'));
 
     // A user limited to no site.
     const nowhere = await orgActor(f.p1.id, orgA, { siteIds: [] });
@@ -369,9 +370,9 @@ describe('who asks decides the devices of a rule on facts', () => {
     const fleet = await seedFleet(f);
     const actor = await partnerActor(f.p1.id);
     const targets = await json<{ eligibleIds: string[]; deviceReportedFields: string[] }>(await call(actor, 'POST', '/devices/query/targets',
-      { query: listQuery({ scope: { orgIds: [f.p1.orgA] }, filter: all(WINDOWS, WEAK) }), action: 'reboot', excluded: [] }));
-    expect(targets.eligibleIds).toEqual([fleet.weakWindows]);
-    expect(targets.deviceReportedFields).toEqual(['securityStatus.passwordPolicyCompliant']);
+      { query: listQuery({ scope: { orgIds: [f.p1.orgA] }, filter: all(WINDOWS, NOT_MOUNTED) }), action: 'reboot', excluded: [] }));
+    expect(targets.eligibleIds).toEqual([fleet.outWindows]);
+    expect(targets.deviceReportedFields).toEqual(['onedrive.mountedCount']);
   });
 
   runDb("the assistant's group tool keeps to its caller's organization and sites", async () => {
@@ -381,13 +382,11 @@ describe('who asks decides the devices of a rule on facts', () => {
     const [near, away] = await insertDevices([
       { orgId: env.organization.id, siteId: env.site.id }, { orgId: env.organization.id, siteId: far.id },
     ]) as [string, string];
-    await getTestDb().insert(securityStatus).values([near, away].map((deviceId) => ({
-      deviceId, orgId: env.organization.id, provider: 'windows_defender' as const, passwordPolicySummary: { checks: [{ key: 'length', pass: false }] },
-    })));
+    await getTestDb().insert(onedriveDeviceState).values([near, away].map((deviceId) => ({ deviceId, orgId: env.organization.id, signedIn: true, mountedLibraries: [] as never })));
     const other = await seedTwoPartners();
     await seedFleet(other);
     const seen = async (auth: Parameters<typeof runTool>[0]) => {
-      const out = await runTool(auth, { action: 'preview', filterConditions: all(WEAK) });
+      const out = await runTool(auth, { action: 'preview', filterConditions: all(NOT_MOUNTED) });
       expect(out.error, JSON.stringify(out)).toBeUndefined();
       return (out.preview.devices as Array<{ id: string }>).map((d) => d.id).sort();
     };
@@ -401,7 +400,7 @@ describe('who asks decides the devices of a rule on facts', () => {
 });
 
 describe('while groups are closed, no rule may hold a fact', () => {
-  const RULE = all(WINDOWS, WEAK);
+  const RULE = all(WINDOWS, NOT_MOUNTED);
   let client: IntegrationTestClient;
   let orgId: string;
   let device: string;
@@ -412,7 +411,7 @@ describe('while groups are closed, no rule may hold a fact', () => {
     orgId = client.env.organization.id;
     const site = await createSite({ orgId });
     [device] = await insertDevices([{ orgId, siteId: site.id, osType: 'windows' }]) as [string];
-    await getTestDb().insert(securityStatus).values({ deviceId: device, orgId, provider: 'windows_defender', passwordPolicySummary: { checks: [{ key: 'length', pass: false }] } });
+    await getTestDb().insert(onedriveDeviceState).values({ deviceId: device, orgId, signedIn: true, mountedLibraries: [] as never });
     state.open = false;
   });
 
@@ -507,7 +506,7 @@ describe('while groups are closed, no rule may hold a fact', () => {
     state.open = true;
     const resolved = await withSystemDbAccessContext(() => resolveDeploymentTargetsWithWarnings({ orgId, targetConfig: target as never }));
     expect(resolved).toMatchObject({ deviceIds: [], filterRefused: true });
-    expect(resolved.warnings.join(' ')).toContain('securityStatus.passwordPolicyCompliant');
+    expect(resolved.warnings.join(' ')).toContain('onedrive.mountedCount');
   });
 
   runDb('the alert list', async () => {

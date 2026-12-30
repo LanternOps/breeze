@@ -13,9 +13,9 @@ describe('device facts in the filter catalog', () => {
 
   it('a ready fact has a definition, an unready one is unknown', () => {
     ready.add('security');
-    expect(getFieldDefinition('securityStatus.encryptionStatus')).toEqual({
-      key: 'securityStatus.encryptionStatus', label: 'Encryption', category: 'computed', type: 'enum',
-      operators: ['equals', 'notEquals', 'in', 'notIn'], enumValues: ['encrypted', 'partial', 'unencrypted', 'unknown'],
+    expect(getFieldDefinition('securityStatus.antivirusStatus')).toEqual({
+      key: 'securityStatus.antivirusStatus', label: 'Antivirus status', category: 'computed', type: 'enum',
+      operators: ['equals', 'notEquals', 'in', 'notIn'], enumValues: ['protected', 'unprotected', 'unknown'],
     });
     expect(getFieldDefinition('securityStatus.firewallEnabled')).toEqual({
       key: 'securityStatus.firewallEnabled', label: 'Firewall', category: 'computed', type: 'boolean',
@@ -39,7 +39,7 @@ describe('device facts in the filter catalog', () => {
   it('a fact never takes the key of a built-in field, and a page field is no fact', () => {
     ready.add('security').add('onedrive');
     expect(FILTER_FIELDS.filter((field) => deviceFactField(field.key))).toEqual([]);
-    for (const key of ['securityStatus.status', 'securityStatus.riskLevel', 'securityStatus.lastScanAt', 'securityStatus.definitionsUpdatedAt', 'onedrive.kfmShare']) {
+    for (const key of ['securityStatus.status', 'securityStatus.riskLevel', 'securityStatus.lastScanAt', 'securityStatus.definitionsUpdatedAt', 'securityStatus.encryptionStatus', 'onedrive.kfmShare']) {
       expect(getFieldDefinition(key), key).toBeUndefined();
     }
   });

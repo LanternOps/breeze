@@ -270,15 +270,15 @@ describe('a device fact in a rule (#15690)', () => {
   const BAD_VALUES: Array<[string, FilterCondition['operator'], unknown]> = [
     ['securityStatus.firewallEnabled', 'equals', 'yes'],
     ['securityStatus.firewallEnabled', 'equals', 1],
-    ['securityStatus.encryptionStatus', 'equals', 'encripted'],
-    ['securityStatus.encryptionStatus', 'in', ['encrypted', 'nope']],
-    ['securityStatus.encryptionStatus', 'in', []],
+    ['securityStatus.antivirusStatus', 'equals', 'protekted'],
+    ['securityStatus.antivirusStatus', 'in', ['protected', 'nope']],
+    ['securityStatus.antivirusStatus', 'in', []],
     ['securityStatus.threatsDetected', 'greaterThan', 1.5],
     ['securityStatus.threatsDetected', 'greaterThan', -1],
     ['securityStatus.threatsDetected', 'equals', '3'],
     ['securityStatus.threatsDetected', 'equals', 2 ** 31],
-    ['securityStatus.encryptionMethod', 'equals', ''],
-    ['securityStatus.encryptionMethod', 'equals', 'x'.repeat(101)],
+    ['securityStatus.provider', 'equals', ''],
+    ['securityStatus.provider', 'equals', 'x'.repeat(101)],
     ['onedrive.lastReportedAt', 'withinLast', { amount: 0, unit: 'days' }],
     ['onedrive.lastReportedAt', 'withinLast', { amount: 7, unit: 'years' }],
     ['onedrive.lastReportedAt', 'withinLast', 7],
@@ -308,7 +308,7 @@ describe('a device fact in a rule (#15690)', () => {
 
   it('every rule it takes compiles, and is stored as sent', () => {
     facts.groupUse = true;
-    const taken = and(FIREWALL, cond('securityStatus.threatsDetected', 'greaterThan', 0), cond('securityStatus.encryptionStatus', 'notIn', ['encrypted']),
+    const taken = and(FIREWALL, cond('securityStatus.threatsDetected', 'greaterThan', 0), cond('securityStatus.antivirusStatus', 'notIn', ['protected']),
       { operator: 'OR', conditions: [cond('onedrive.signedIn', 'notEquals', true), cond('onedrive.lastReportedAt', 'notWithinLast', { amount: 7, unit: 'days' })] } as never);
     expect(checkRequestRule(taken)).toEqual({ ok: true, filter: taken, unchanged: false });
     expect(() => buildGroupSQL(taken)).not.toThrow();

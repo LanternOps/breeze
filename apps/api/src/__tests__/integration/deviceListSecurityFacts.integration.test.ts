@@ -3,7 +3,8 @@
  * `breeze_app`, through the real routes:
  *
  * - a fact finds the same devices whether or not the request includes the
- *   `securityStatus` projection, and those whose own value answers it;
+ *   `securityStatus` projection, and those whose own value answers it; a page
+ *   field finds those too, and is refused without the projection;
  * - a device without a report, one whose report leaves a value out, and a 0
  *   stay three answers;
  * - class `all` sorts by every sort key of the projection, network and manual
@@ -21,7 +22,6 @@ import { describe, expect, it } from 'vitest';
 import {
   DEVICE_FACTS,
   DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
-  type DeviceFactField,
   type DeviceListSecurityStatusProjection,
 } from '@breeze/shared';
 import { apiKeys, deviceRecoveryKeys, securityStatus } from '../../db/schema';
@@ -33,9 +33,20 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 type Value = DeviceListSecurityStatusProjection;
 type Report = Omit<typeof securityStatus.$inferInsert, 'deviceId' | 'orgId' | 'provider'> & { provider?: typeof securityStatus.$inferInsert.provider };
+type Field = { key: string; type: string; operators: readonly string[]; alwaysKnown?: true };
 type Row = { id: string; class: string; hostname: string; projections?: { securityStatus: Value } };
 
 const FACTS = DEVICE_FACTS.security.fields;
+/** Page fields on the report's JSON, which are no facts: a request names the projection to filter by one. */
+const COUNT = ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals', 'isNull', 'isNotNull'];
+const PAGE_FIELDS: Field[] = [
+  { key: 'securityStatus.encryptionStatus', type: 'enum', operators: ['equals', 'notEquals', 'in', 'notIn'] },
+  { key: 'securityStatus.encryptionMethod', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'] },
+  { key: 'securityStatus.passwordPolicyCompliant', type: 'boolean', operators: ['equals', 'notEquals', 'isNull', 'isNotNull'] },
+  { key: 'securityStatus.localAccounts', type: 'number', operators: COUNT },
+  { key: 'securityStatus.adminAccounts', type: 'number', operators: COUNT },
+];
+const FIELDS: Field[] = [...FACTS, ...PAGE_FIELDS];
 const PROJECTION = [{ name: 'securityStatus' }];
 const nameOf = (key: string) => key.slice('securityStatus.'.length) as keyof Value;
 
@@ -99,7 +110,7 @@ const one = (field: string, operator: string, value?: unknown) =>
   ({ filter: { operator: 'AND', conditions: [value === undefined ? { field, operator } : { field, operator, value }] } });
 
 /** Whether a device's own value answers the condition; the words of §4.2, not the server's code. */
-function answers(field: DeviceFactField, row: Row, operator: string, wanted: unknown): boolean {
+function answers(field: Field, row: Row, operator: string, wanted: unknown): boolean {
   const values = row.projections!.securityStatus;
   if (!values.reported && !field.alwaysKnown) return false;
   const raw = values[nameOf(field.key)];
@@ -119,7 +130,7 @@ function answers(field: DeviceFactField, row: Row, operator: string, wanted: unk
   }
 }
 
-function valuesFor(field: DeviceFactField, operator: string): unknown[] {
+function valuesFor(field: Field, operator: string): unknown[] {
   if (operator === 'isNull' || operator === 'isNotNull') return [undefined];
   const single = field.type === 'boolean' ? [true, false]
     : field.type === 'number' ? [0, 1, 3]
@@ -128,7 +139,7 @@ function valuesFor(field: DeviceFactField, operator: string): unknown[] {
 }
 
 describe('what a security fact finds', () => {
-  runDb('each field finds the same devices with and without the projection', async () => {
+  runDb('each fact finds the same devices with and without the projection, a page field those with it', async () => {
     const f = await seedTwoPartners();
     await seedReports(f.p1.orgA, f.p1.siteA1);
     const actor = await partnerActor(f.p1.id);
@@ -136,16 +147,18 @@ describe('what a security fact finds', () => {
     expect(names(fleet)).toEqual(Object.keys(REPORTS).sort());
 
     let conditions = 0;
-    for (const field of FACTS) {
+    for (const field of FIELDS) {
+      const isFact = !PAGE_FIELDS.includes(field);
       const found = new Set<string>();
       for (const operator of field.operators) {
         for (const value of valuesFor(field, operator)) {
           const label = `${field.key} ${operator} ${JSON.stringify(value)}`;
           const request = one(field.key, operator, value);
-          const plain = names(await rows(actor, request));
-          expect(plain, label).toEqual(names(fleet.filter((row) => answers(field, row, operator, value))));
-          expect(names(await rows(actor, { ...request, include: PROJECTION })), label).toEqual(plain);
-          found.add(plain.join());
+          const included = names(await rows(actor, { ...request, include: PROJECTION }));
+          expect(included, label).toEqual(names(fleet.filter((row) => answers(field, row, operator, value))));
+          if (isFact) expect(names(await rows(actor, request)), label).toEqual(included);
+          else expect((await post(actor, '/query', listQuery(request))).status, label).toBe(400);
+          found.add(included.join());
           conditions += 1;
         }
       }
@@ -176,19 +189,19 @@ describe('what a security fact finds', () => {
       localAccounts: { unknown: ['isNull'], zero: ['equals', 0, ['zero']] },
       adminAccounts: { unknown: ['isNull'], zero: ['equals', 0, ['zero']] },
     };
-    expect(Object.keys(cases).sort()).toEqual(FACTS.map(({ key }) => nameOf(key)).sort());
+    expect(Object.keys(cases).sort()).toEqual(FIELDS.map(({ key }) => nameOf(key)).sort());
 
     for (const [name, { unknown, zero }] of Object.entries(cases)) {
       const key = `securityStatus.${name}`;
       const [operator, value, expected] = zero;
-      expect(names(await rows(actor, one(key, operator, value))), `${name} zero`).toEqual([...expected].sort());
-      if (unknown) expect(names(await rows(actor, one(key, ...unknown))), `${name} unknown`).toEqual(['without-values']);
+      expect(names(await rows(actor, { ...one(key, operator, value), include: PROJECTION })), `${name} zero`).toEqual([...expected].sort());
+      if (unknown) expect(names(await rows(actor, { ...one(key, ...unknown), include: PROJECTION })), `${name} unknown`).toEqual(['without-values']);
       // A device without a report answers no condition on a value, "is not" included.
       if (name !== 'reported' && name !== 'recoveryKeyEscrowed') {
         const other = typeof value === 'boolean' ? !value : typeof value === 'number' ? 99 : 'sophos';
         const negative = name === 'encryptionStatus' ? 'partial' : name === 'antivirusStatus' ? 'protected' : other;
         const counts = name === 'localAccounts' || name === 'adminAccounts';
-        const found = names(await rows(actor, one(key, 'notEquals', negative)));
+        const found = names(await rows(actor, { ...one(key, 'notEquals', negative), include: PROJECTION }));
         for (const silent of ['silent', 'silent-with-key']) expect(found, `${name} is not`).not.toContain(silent);
         // "Is not" finds an unknown yes/no or word, and leaves an unknown count out.
         expect(found.includes('without-values'), `${name} is not`).toBe(!counts);
@@ -196,12 +209,12 @@ describe('what a security fact finds', () => {
     }
 
     // The same three answers in the file.
-    const columns = FACTS.map(({ key }) => ({ header: nameOf(key), projection: 'securityStatus', field: nameOf(key) }));
+    const columns = FIELDS.map(({ key }) => ({ header: nameOf(key), projection: 'securityStatus', field: nameOf(key) }));
     const res = await post(actor, '/query/export', { query: listQuery({ include: PROJECTION }), columns: ['hostname'], projectionColumns: columns });
     expect(res.status).toBe(200);
     const [header, ...lines] = (await res.text()).split('\n').map((line) => line.slice(1, -1).split('","'));
     const cell = (host: string, name: string) => lines.find((line) => line[1] === host)![header!.indexOf(name)];
-    for (const { key, alwaysKnown } of FACTS) {
+    for (const { key, alwaysKnown } of FIELDS) {
       const name = nameOf(key);
       if (alwaysKnown) continue;
       expect(cell('silent', name), name).toBe('Not reported');
@@ -212,15 +225,13 @@ describe('what a security fact finds', () => {
     expect(reported.map((host) => cell(host, 'reported'))).toEqual(['Yes', 'Yes', 'Yes', 'Yes']);
   }, 60_000);
 
-  runDb('a text with a NUL character is a refusal that names the field, on the list and in a rule', async () => {
+  runDb('a text with a NUL character is a refusal that names the field', async () => {
     const f = await seedTwoPartners();
     await seedReports(f.p1.orgA, f.p1.siteA1, ['healthy']);
     const actor = await partnerActor(f.p1.id);
     const wrong = one('securityStatus.encryptionMethod', 'equals', 'luks\u0000');
-    for (const include of [undefined, PROJECTION]) {
-      const res = await post(actor, '/query', listQuery({ ...wrong, ...(include ? { include } : {}) }));
-      expect([res.status, (await res.json() as { error: string }).error]).toEqual([400, 'securityStatus.encryptionMethod takes text without a NUL character']);
-    }
+    const res = await post(actor, '/query', listQuery({ ...wrong, include: PROJECTION }));
+    expect([res.status, (await res.json() as { error: string }).error]).toEqual([400, 'securityStatus.encryptionMethod takes text without a NUL character']);
   });
 });
 
@@ -232,7 +243,7 @@ describe('sorting class all by a security field', () => {
     await insertManualAssets([{ orgId: f.p1.orgB, siteId: f.p1.siteB1, name: 'a-manual' }]);
     const actor = await partnerActor(f.p1.id);
     // The four that are no facts as well: the server names class all as sortable only when every key is.
-    const facts = FACTS.flatMap(({ sortKey }) => sortKey ?? []);
+    const facts = FACTS.flatMap(({ sortKey }): string[] => (sortKey ? [sortKey] : []));
     expect(DEVICE_LIST_SECURITY_STATUS_SORT_KEYS.filter((key) => !facts.includes(key)))
       .toEqual(expect.arrayContaining(['securityStatus.status', 'securityStatus.riskLevel', 'securityStatus.lastScanAt', 'securityStatus.definitionsUpdatedAt']));
     expect(facts.every((key) => (DEVICE_LIST_SECURITY_STATUS_SORT_KEYS as readonly string[]).includes(key))).toBe(true);
@@ -264,11 +275,11 @@ describe('sorting class all by a security field', () => {
 });
 
 describe('who sees which devices by a security fact', () => {
-  /** Two facts, one of them read from the report's JSON, and no projection. */
+  /** Three facts and no projection. */
   const RISKY = { operator: 'AND', conditions: [
     { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false },
-    { field: 'securityStatus.passwordPolicyCompliant', operator: 'equals', value: false },
-    { field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 1 },
+    { field: 'securityStatus.antivirusStatus', operator: 'notEquals', value: 'protected' },
+    { field: 'securityStatus.threatsDetected', operator: 'greaterThan', value: 1 },
   ] };
   const COLUMN = { header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' };
 

@@ -11,6 +11,10 @@ const PROVIDERS = [
  * The security report and the escrowed recovery key. The sort keys stay in
  * `constants/deviceListSecurityStatus.ts`, beside those of the page fields
  * (status, risk level, last scan, definitions date) that are no facts.
+ *
+ * Encryption state and method, password policy and the two account counts are
+ * no facts: they stay filter fields of the `securityStatus` projection, for a
+ * request that includes it.
  */
 export const SECURITY_FACTS: DeviceFactFamilyDefinition = {
   family: 'security',
@@ -31,29 +35,12 @@ export const SECURITY_FACTS: DeviceFactFamilyDefinition = {
       key: 'securityStatus.firewallEnabled', label: 'Firewall', type: 'boolean',
       operators: [...FACT_IS, ...FACT_KNOWN], sortKey: 'securityStatus.firewallEnabled',
     },
-    {
-      key: 'securityStatus.passwordPolicyCompliant', label: 'Password policy', type: 'boolean',
-      operators: [...FACT_IS, ...FACT_KNOWN], sortKey: 'securityStatus.passwordPolicyCompliant',
-    },
     // Stored as 0 when a report has no count, so it is never unknown on a device that reported.
     { key: 'securityStatus.threatsDetected', label: 'Threats', type: 'number', operators: FACT_NUMBER, sortKey: 'securityStatus.threatsDetected' },
-    {
-      key: 'securityStatus.encryptionStatus', label: 'Encryption', type: 'enum', operators: FACT_ENUM,
-      values: ['encrypted', 'partial', 'unencrypted', 'unknown'], sortKey: 'securityStatus.encryptionStatus',
-    },
-    { key: 'securityStatus.encryptionMethod', label: 'Encryption method', type: 'string', operators: FACT_ENUM, sortKey: 'securityStatus.encryptionMethod' },
     // Read from the escrowed keys, not from the report.
     {
       key: 'securityStatus.recoveryKeyEscrowed', label: 'Recovery key', type: 'boolean', operators: FACT_IS,
       sortKey: 'securityStatus.recoveryKeyEscrowed', alwaysKnown: true,
-    },
-    {
-      key: 'securityStatus.localAccounts', label: 'Local accounts', type: 'number',
-      operators: [...FACT_NUMBER, ...FACT_KNOWN], newOperators: FACT_KNOWN, sortKey: 'securityStatus.localAccounts',
-    },
-    {
-      key: 'securityStatus.adminAccounts', label: 'Admin accounts', type: 'number',
-      operators: [...FACT_NUMBER, ...FACT_KNOWN], newOperators: FACT_KNOWN, sortKey: 'securityStatus.adminAccounts',
     },
   ],
 };

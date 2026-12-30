@@ -270,7 +270,11 @@ describe('the Status cell', () => {
 });
 
 describe('the security facts in the file (#15690)', () => {
-  const NAMES = DEVICE_FACTS.security.fields.map(({ key }) => key.slice('securityStatus.'.length));
+  const NAMES = [
+    ...DEVICE_FACTS.security.fields.map(({ key }) => key.slice('securityStatus.'.length)),
+    // The page fields on the report's JSON say the same.
+    'encryptionStatus', 'encryptionMethod', 'passwordPolicyCompliant', 'localAccounts', 'adminAccounts',
+  ];
   /** The cells of one row whose report is `over`, by fact. */
   function cells(over: Record<string, unknown>, cls: DeviceSummary['class'] = 'agent'): Record<string, string> {
     const values = { ...DEVICE_LIST_PROJECTIONS.securityStatus!.empty, ...over };

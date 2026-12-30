@@ -628,17 +628,17 @@ describe('device facts (#15690)', () => {
     expect(text('securityStatus.firewallEnabled', 'notEquals', true)).toBe(`Firewall is not true${NO_REPORT}`);
     expect(text('securityStatus.firewallEnabled', 'isNull')).toBe(`Firewall is unknown${NO_REPORT}`);
     expect(text('securityStatus.firewallEnabled', 'isNotNull')).toBe('Firewall is known');
-    expect(text('securityStatus.encryptionStatus', 'notIn', ['encrypted', 'partial'])).toBe(`Encryption is not one of ["encrypted", "partial"]${NO_REPORT}`);
+    expect(text('securityStatus.antivirusStatus', 'notIn', ['protected', 'unknown'])).toBe(`Antivirus status is not one of ["protected", "unknown"]${NO_REPORT}`);
     expect(text('onedrive.lastReportedAt', 'notWithinLast', { amount: 7, unit: 'days' })).toBe(`OneDrive last report is not within the last 7 days${NO_REPORT}`);
     expect(text('securityStatus.recoveryKeyEscrowed', 'notEquals', true)).toBe('Recovery key is not true');
     // "Is not 3" leaves out a device whose report has no count.
-    expect(text('securityStatus.adminAccounts', 'notEquals', 3)).toBe('Admin accounts is not 3 (a device that sent no report, or a report without this value, does not match)');
+    expect(text('onedrive.driftCount', 'notEquals', 3)).toBe('Library drift is not 3 (a device that sent no report, or a report without this value, does not match)');
     expect(text('securityStatus.threatsDetected', 'notEquals', 3)).toBe(`Threats is not 3${NO_REPORT}`);
   });
 
   it('refuses a value the fact cannot take, and an operator only a list offers', () => {
     for (const [field, operator, value] of [
-      ['securityStatus.firewallEnabled', 'equals', 'yes'], ['securityStatus.encryptionStatus', 'equals', 'encripted'],
+      ['securityStatus.firewallEnabled', 'equals', 'yes'], ['securityStatus.antivirusStatus', 'equals', 'protekted'],
       ['securityStatus.threatsDetected', 'greaterThan', 1.5], ['securityStatus.threatsDetected', 'greaterThan', -1], ['onedrive.driftCount', 'equals', 2 ** 31],
       ['onedrive.lastReportedAt', 'before', '2026-12-01'], ['onedrive.lastReportedAt', 'isNull', undefined], ['securityStatus.status', 'equals', 'protected'],
     ] as const) {
