@@ -5911,6 +5911,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Impossible d’importer l’image de ce URL. Réessayez.",
     "couldNotRemoveTheImageRetry": "Impossible de supprimer l’image. Réessayez.",
     "bundleComponentsCouldNotBeSavedRetry": "Les composants du bundle n’ont pas pu être sauvés. Réessayez.",
+    "bundleRefused": {
+      "nested": "Un composant de paquet ne peut pas être lui-même un paquet.",
+      "selfReference": "Un paquet ne peut pas se contenir lui-même.",
+      "crossPartner": "Les composants doivent appartenir à votre catalogue.",
+      "notFound": "Un ou plusieurs composants n'existent plus.",
+      "duplicate": "Chaque composant ne peut être ajouté qu'une seule fois.",
+      "notABundle": "Cet élément n'est pas un paquet."
+    },
+    "saveFailedRetry": "Échec de l'enregistrement. Réessayez.",
     "updateFailedRetry": "Mise à jour échouée. Réessayez.",
     "itemCreationFailedRetry": "Échec de création d’élément. Réessayez.",
     "editItem": "Modifier l’élément",

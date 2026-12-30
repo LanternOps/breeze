@@ -5921,6 +5921,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Could not import the image from that URL. Retry.",
     "couldNotRemoveTheImageRetry": "Could not remove the image. Retry.",
     "bundleComponentsCouldNotBeSavedRetry": "Bundle components could not be saved. Retry.",
+    "bundleRefused": {
+      "nested": "A bundle component cannot itself be a bundle.",
+      "selfReference": "A bundle cannot contain itself.",
+      "crossPartner": "Components must belong to your catalog.",
+      "notFound": "One or more components no longer exist.",
+      "duplicate": "Each component can only be added once.",
+      "notABundle": "This item is not a bundle."
+    },
+    "saveFailedRetry": "Save failed. Retry.",
     "updateFailedRetry": "Update failed. Retry.",
     "itemCreationFailedRetry": "Item creation failed. Retry.",
     "editItem": "Edit item",

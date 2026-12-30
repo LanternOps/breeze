@@ -5921,6 +5921,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Bu URL'den resim içe aktarılamadı. Tekrar dene.",
     "couldNotRemoveTheImageRetry": "Resim kaldırılamadı. Tekrar dene.",
     "bundleComponentsCouldNotBeSavedRetry": "Paket bileşenleri kaydedilemedi. Tekrar dene.",
+    "bundleRefused": {
+      "nested": "Bir paket bileşeni kendisi paket olamaz.",
+      "selfReference": "Bir paket kendisini içeremez.",
+      "crossPartner": "Bileşenler kataloğunuza ait olmalıdır.",
+      "notFound": "Bir veya daha fazla bileşen artık mevcut değil.",
+      "duplicate": "Her bileşen yalnızca bir kez eklenebilir.",
+      "notABundle": "Bu öğe bir paket değil."
+    },
+    "saveFailedRetry": "Kaydedilemedi. Tekrar dene.",
     "updateFailedRetry": "Güncelleme başarısız oldu. Tekrar dene.",
     "itemCreationFailedRetry": "Öğe oluşturma işlemi başarısız oldu. Tekrar dene.",
     "editItem": "Öğeyi düzenle",

@@ -5921,6 +5921,15 @@
     "couldNotImportTheImageFromThatURLRetry": "No se pudo importar la imagen desde ese URL. Reintentar.",
     "couldNotRemoveTheImageRetry": "No se pudo eliminar la imagen. Reintentar.",
     "bundleComponentsCouldNotBeSavedRetry": "No se pudieron guardar los componentes del paquete. Reintentar.",
+    "bundleRefused": {
+      "nested": "Un componente de un paquete no puede ser otro paquete.",
+      "selfReference": "Un paquete no puede contenerse a sí mismo.",
+      "crossPartner": "Los componentes deben pertenecer a tu catálogo.",
+      "notFound": "Uno o más componentes ya no existen.",
+      "duplicate": "Cada componente solo se puede agregar una vez.",
+      "notABundle": "Este artículo no es un paquete."
+    },
+    "saveFailedRetry": "No se pudo guardar. Reintentar.",
     "updateFailedRetry": "La actualización falló. Reintentar.",
     "itemCreationFailedRetry": "Error al crear el artículo. Reintentar.",
     "editItem": "Editar elemento",

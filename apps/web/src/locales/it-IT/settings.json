@@ -5911,6 +5911,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Impossibile importare l'immagine da quell'URL. Riprova.",
     "couldNotRemoveTheImageRetry": "Impossibile rimuovere l'immagine. Riprova.",
     "bundleComponentsCouldNotBeSavedRetry": "Impossibile salvare i componenti del bundle. Riprova.",
+    "bundleRefused": {
+      "nested": "Un componente di un bundle non può essere a sua volta un bundle.",
+      "selfReference": "Un bundle non può contenere sé stesso.",
+      "crossPartner": "I componenti devono appartenere al tuo catalogo.",
+      "notFound": "Uno o più componenti non esistono più.",
+      "duplicate": "Ogni componente può essere aggiunto una sola volta.",
+      "notABundle": "Questo articolo non è un bundle."
+    },
+    "saveFailedRetry": "Salvataggio non riuscito. Riprova.",
     "updateFailedRetry": "Aggiornamento non riuscito. Riprova.",
     "itemCreationFailedRetry": "Creazione articolo non riuscita. Riprova.",
     "editItem": "Modifica articolo",

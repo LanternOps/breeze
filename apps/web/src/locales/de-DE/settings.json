@@ -5921,6 +5921,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Das Bild von diesem URL konnte nicht importiert werden. Wiederholen.",
     "couldNotRemoveTheImageRetry": "Das Bild konnte nicht entfernt werden. Wiederholen.",
     "bundleComponentsCouldNotBeSavedRetry": "Bundle-Komponenten konnten nicht gespeichert werden. Wiederholen.",
+    "bundleRefused": {
+      "nested": "Eine Bundle-Komponente kann nicht selbst ein Bundle sein.",
+      "selfReference": "Ein Bundle kann sich nicht selbst enthalten.",
+      "crossPartner": "Komponenten müssen zu Ihrem Katalog gehören.",
+      "notFound": "Eine oder mehrere Komponenten existieren nicht mehr.",
+      "duplicate": "Jede Komponente kann nur einmal hinzugefügt werden.",
+      "notABundle": "Dieser Artikel ist kein Bundle."
+    },
+    "saveFailedRetry": "Speichern fehlgeschlagen. Versuchen Sie es erneut.",
     "updateFailedRetry": "Update fehlgeschlagen. Wiederholen.",
     "itemCreationFailedRetry": "Die Artikelerstellung ist fehlgeschlagen. Wiederholen.",
     "editItem": "Artikel bearbeiten",

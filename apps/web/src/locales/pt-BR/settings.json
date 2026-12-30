@@ -5921,6 +5921,15 @@
     "couldNotImportTheImageFromThatURLRetry": "Não foi possível importar a imagem desse URL. Tente novamente.",
     "couldNotRemoveTheImageRetry": "Não foi possível remover a imagem. Tente novamente.",
     "bundleComponentsCouldNotBeSavedRetry": "Não foi possível salvar os componentes do pacote configurável. Tente novamente.",
+    "bundleRefused": {
+      "nested": "Um componente de um pacote não pode ser outro pacote.",
+      "selfReference": "Um pacote não pode conter a si mesmo.",
+      "crossPartner": "Os componentes devem pertencer ao seu catálogo.",
+      "notFound": "Um ou mais componentes não existem mais.",
+      "duplicate": "Cada componente só pode ser adicionado uma vez.",
+      "notABundle": "Este item não é um pacote."
+    },
+    "saveFailedRetry": "Falha ao salvar. Tente novamente.",
     "updateFailedRetry": "Falha na atualização. Tente novamente.",
     "itemCreationFailedRetry": "Falha na criação do item. Tente novamente.",
     "editItem": "Editar item",
