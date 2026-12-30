@@ -68,7 +68,7 @@
       "no_site": "Aucun fuseau horaire attendu (aucun site n’est attribué)",
       "unmapped": "Aucun fuseau horaire attendu (le fuseau du site n’a pas de correspondance Windows)"
     },
-    "noFindings": "Aucun constat horaire dans ce rapport.",
+    "noFindings": "Aucune anomalie horaire dans ce rapport.",
     "events": "Événements horaires récents ({{count}})",
     "noEvents": "Aucun événement horaire récent.",
     "eventHeading": "Événement {{id}} · Niveau {{level}}",
@@ -112,7 +112,7 @@
       "unknown": "Inconnu",
       "provider_api": "API du fournisseur Windows",
       "w32tm_tokens": "Jetons d’état de l’heure Windows",
-      "events": "Événements Time-Service",
+      "events": "Événements du service de temps",
       "unavailable": "Indisponible",
       "none": "Non joint",
       "workplace": "Inscrit à l’espace de travail",
@@ -259,7 +259,7 @@
   },
   "aiActivity": {
     "title": "Activité de l'IA",
-    "count": "{{count}} actions envoyées au cours des {{days}} derniers jours",
+    "count": "Actions envoyées ces {{days}} derniers jours : {{count}}",
     "tooltip": "Comptabilise les scripts et commandes envoyés par l'IA enregistrés sur cet appareil. Une annulation compte comme une action distincte. Enregistré de façon raisonnable, sans garantie d'exhaustivité."
   },
   "deviceChangeHistoryTab": {
@@ -348,7 +348,7 @@
     "retry": "Réessayer",
     "multiFactorAuthenticationIsRequiredTo2": "L’authentification multifactorielle est nécessaire pour générer des installateurs.",
     "installerDownloadedRunItOn": "Programme d’installation téléchargé. Exécutez-le sur",
-    "theTargetDevice": "Le dispositif cible",
+    "theTargetDevice": "L’appareil cible",
     "toEnroll": "pour s’inscrire.",
     "installTheBreezeAgentOnYour": "Installez l’agent Breeze sur votre appareil via la ligne de commande. Utilisez le jeton d’installation et les commandes ci-dessous.",
     "step1CopyYourInstallationToken": "Étape 1 — Copiez votre jeton d’installation",
@@ -563,7 +563,7 @@
     "clearSessions": "Effacer les sessions",
     "moveOrg": "Déplacer vers une organisation",
     "sendAWakeOnLanPacket": "Envoyez un paquet Wake-on-LAN via un agent pair en ligne sur le LAN de l’appareil",
-    "power": "Puissance",
+    "power": "Alimentation",
     "editDetails": "Modifier les détails",
     "installHomebrew": "Installer Homebrew",
     "restartAgent": "Redémarrer l’agent",
@@ -789,11 +789,11 @@
       "network": "Réseau",
       "manual": "Manuel"
     },
-    "filterByDeviceClass": "Filtrer par classe de dispositif"
+    "filterByDeviceClass": "Filtrer par classe d’appareil"
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Impossible de charger les détails de l’appareil",
-    "deviceComparison": "Comparaison des dispositifs",
+    "deviceComparison": "Comparaison des appareils",
     "exportPdf": "Exporter au format PDF",
     "pdfWindowBlocked": "Le navigateur a bloqué la fenêtre contenant le PDF. Autorisez les fenêtres contextuelles pour ce site, puis exportez à nouveau.",
     "exportCsv": "Exporter au format CSV",
@@ -803,7 +803,7 @@
     "selectDevices24": "Sélectionner des appareils (2 à 4)",
     "chooseTheDevicesYouWantTo": "Choisissez les appareils que vous souhaitez comparer. Les URL partageables se mettent à jour automatiquement.",
     "limitReached": "Limite atteinte",
-    "selectedDevices": "Dispositifs sélectionnés",
+    "selectedDevices": "Appareils sélectionnés",
     "clearAll": "Tout effacer",
     "selectAtLeastTwoDevicesTo": "Sélectionnez au moins deux appareils pour commencer à comparer.",
     "selectAtLeastTwoDevicesTo2": "Sélectionnez au moins deux appareils pour débloquer des vues comparatives.",
@@ -835,11 +835,11 @@
     "readyToCompare": "Prêt à comparer les appareils {{count}}.",
     "readyToCompare_one": "Prêt à comparer l’appareil {{count}}.",
     "readyToCompare_other": "Prêt à comparer les appareils {{count}}.",
-    "deviceCount": "{{count}} dispositifs",
-    "deviceCount_one": "dispositif {{count}}",
-    "deviceCount_other": "{{count}} dispositifs",
+    "deviceCount": "{{count}} appareils",
+    "deviceCount_one": "appareil {{count}}",
+    "deviceCount_other": "{{count}} appareils",
     "values": {
-      "device": "Dispositif"
+      "device": "Appareil"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -915,7 +915,7 @@
     "permanentDeleteCancelled": "Suppression permanente annulée",
     "failedToQueueScript": "Impossible de mettre en file d’attente le script",
     "backToDevices": "Retour aux appareils",
-    "devices": "Dispositifs",
+    "devices": "Appareils",
     "devicesCrumbOtherOrg": "Ouvre l’onglet Appareils de {{deviceOrg}} ; votre organisation de travail reste {{workingOrg}}",
     "devicesCrumbOtherOrgUnnamed": "Ouvre l’onglet Appareils de {{deviceOrg}} ; votre organisation de travail ne change pas",
     "switchOrgFailed": "Impossible de changer d’organisation. Réessayez.",
@@ -957,7 +957,7 @@
     "cvesDetectedOnThisDevice": "Les CVE détectés sur cet appareil",
     "peripherals": "Périphériques",
     "usbBluetoothAndConnectedDevices": "USB, Bluetooth et appareils connectés",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "scriptExecutionHistory": "Historique d’exécution des scripts",
     "management": "Gestion",
     "agentSettingsAndDeviceManagement": "Paramètres de l’agent et gestion des appareils",
@@ -1022,10 +1022,10 @@
     }
   },
   "deviceEdrPanel": {
-    "failedToIsolateDevice": "Impossible d’isoler le dispositif",
+    "failedToIsolateDevice": "Impossible d’isoler l’appareil",
     "failedToRemoveIsolation": "Impossible de retirer l’isolation",
     "endpointProtectionEdr": "Protection des terminaux (EDR)",
-    "isolateDevice": "Dispositif d’isolement",
+    "isolateDevice": "Appareil d’isolement",
     "removeIsolation": "Lever l’isolement",
     "s1StatusUnknown": "Impossible de vérifier l’isolement SentinelOne pour cet appareil",
     "sentineloneThreats": "SentinelOne Menaces",
@@ -1410,11 +1410,11 @@
     "incremental": "Incrémentalement",
     "baseline": "Référence",
     "scanPath": "Chemin de balayage",
-    "scannedDataInPath": "Données numérisées (dans le chemin)",
+    "scannedDataInPath": "Données analysées (dans le chemin)",
     "cleanupCandidates": "Candidats au nettoyage",
     "scanSummary": "Résumé du scan",
-    "filesScanned": "Fichiers numérisés",
-    "directoriesScanned": "Annuaires numérisés",
+    "filesScanned": "Fichiers analysés",
+    "directoriesScanned": "Dossiers analysés",
     "maxDepthReached": "Profondeur maximale atteinte",
     "permissionDenials": "Refus d’autorisation",
     "collectedSignals": "Signaux collectés",
@@ -1569,9 +1569,9 @@
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
     "failedToUpdateGroupMembership": "Impossible de mettre à jour les membres du groupe",
-    "loadingDeviceGroups": "Groupes de dispositifs de chargement...",
+    "loadingDeviceGroups": "Groupes d’appareils de chargement...",
     "tryAgain": "Réessayer",
-    "deviceGroups2": "Groupes de dispositifs",
+    "deviceGroups2": "Groupes d’appareils",
     "organizeDevicesIntoStaticAndDynamic": "Organisez les appareils en groupes statiques et dynamiques pour des actions ciblées.",
     "createGroup": "Créer un groupe",
     "selected": "Sélectionné",
@@ -1589,8 +1589,8 @@
     "delete": "Supprimer",
     "autoMembershipRules": "Règles d’adhésion automatique",
     "noRulesDefined": "Aucune règle définie.",
-    "devices": "Dispositifs",
-    "dragDevicesBetweenGroups": "Dispositifs de traînage entre groupes",
+    "devices": "Appareils",
+    "dragDevicesBetweenGroups": "Appareils de traînage entre groupes",
     "dropDevicesHereOrAssignThem": "Laissez tomber les appareils ici ou assignez-les dans l’éditeur de groupes.",
     "members": {
       "showing_one": "Affichage de {{shown}} sur {{count}} appareil.",
@@ -1609,7 +1609,7 @@
     "groupType": "Type de groupe",
     "autoMembershipFilter": "Filtre d’adhésion automatique",
     "devicesMatchingTheseConditionsWillAutomatically": "Les appareils correspondant à ces conditions rejoindront automatiquement le groupe.",
-    "manualDeviceAssignment": "Attribution manuelle des dispositifs",
+    "manualDeviceAssignment": "Attribution manuelle des appareils",
     "selectDevicesThatShouldBelongTo": "Sélectionnez les appareils qui doivent appartenir à ce groupe.",
     "searchDevicesByHostnameOrTag": "Rechercher des appareils par nom, nom d’hôte ou tag",
     "noDevicesMatchYourSearch": "Aucun appareil ne correspond à votre recherche.",
@@ -1827,7 +1827,7 @@
     "yes": "Oui",
     "no": "Non",
     "select": "Sélectionner...",
-    "loadingDeviceDetails": "Détails du chargement du dispositif de chargement...",
+    "loadingDeviceDetails": "Détails du chargement de l’appareil de chargement...",
     "retry": "Réessayer",
     "system": "Système",
     "hostname": "Nom d’hôte",
@@ -1867,13 +1867,13 @@
     "osBuild": "Build du système d’exploitation",
     "architecture": "Architecture",
     "hardwareSummary": "Résumé matériel",
-    "cpuModel": "CPU Modèle",
-    "coresThreads": "Cœurs / Fils de fil",
+    "cpuModel": "Modèle de processeur",
+    "coresThreads": "Cœurs / Threads",
     "ramTotal": "RAM totale",
     "diskTotal": "Total du disque",
     "motherboard": "Carte mère",
     "biosVersion": "Version du BIOS",
-    "power": "Puissance",
+    "power": "Alimentation",
     "batteryCharge": "Charge de batterie",
     "chargingState": "État de charge",
     "powerSource": "Source d’alimentation",
@@ -2055,7 +2055,7 @@
     "tableColumns": {
       "class": "Classe",
       "type": "Type",
-      "device": "Dispositif",
+      "device": "Appareil",
       "organization": "Organisation",
       "site": "Site",
       "os": "OS",
@@ -2101,11 +2101,11 @@
     "text": "—",
     "nA": "N/A",
     "improving": "Amélioration",
-    "stable": "Écurie",
+    "stable": "Stable",
     "degrading": "Dégradation",
     "pluggedInAc": "Branché (AC)",
     "onBatteryPower": "Sur batterie",
-    "networkDiscoveredDevice": "Dispositif découvert en réseau",
+    "networkDiscoveredDevice": "Appareil découvert en réseau",
     "agentManagedEndpoint": "Terminal géré par l’agent",
     "network": "Réseau",
     "agent": "Agent",
@@ -2317,14 +2317,14 @@
       "installOsPatches": "Installer les correctifs du système d’exploitation en attente ({{count}})",
       "installThirdPartyPatches": "Installer des correctifs tiers ({{count}})",
       "lastScan": "Dernier scan : {{label}}",
-      "managePatches": "Gérer les patches",
+      "managePatches": "Gérer les correctifs",
       "managedByPolicy": "Géré par la politique :",
       "pendingApprovalCount": "({{count}} en attente d’approbation)",
       "polling": "Sondages...",
       "refreshPatchData": "Actualiser les données des correctifs",
       "runOsPatchScan": "Lancer un scan de correctifs du système d’exploitation",
       "runThirdPartyScan": "Lancer un scan tiers",
-      "title": "Contrôles de patch"
+      "title": "Contrôles de correctif"
     },
     "copy": {
       "linux": {
@@ -2370,13 +2370,13 @@
     "notDownloadedTitle": "Pas encore téléchargé — l’installation prendra plus de temps",
     "notices": {
       "installCommandEnded": "La commande d’installation s’est terminée ({{status}}) avant que l’appareil ne signale un résultat. Consultez l’historique des commandes de l’appareil pour plus de détails.",
-      "installFinishedWithIssues": "Installation terminée. Installés : {{installed}}, en échec : {{failed}}, en attente de redémarrage : {{awaitingRestart}}, pas encore confirmés : {{unresolved}}. Consultez les lignes des patchs pour plus de détails.",
+      "installFinishedWithIssues": "Installation terminée. Installés : {{installed}}, en échec : {{failed}}, en attente de redémarrage : {{awaitingRestart}}, pas encore confirmés : {{unresolved}}. Consultez les lignes des correctifs pour plus de détails.",
       "installLongerThanExpected": "L’installation prend plus de temps que prévu. macOS les mises à jour peuvent prendre 30+ minutes. Rafraîchir la page plus tard pour vérifier le statut.",
       "installPatchFailed": "Impossible d’installer {{name}}",
       "installPatchQueued": "L’installation était en file d’attente pour « {{name}} »",
       "installPatchQueuedDetail": "Installation mise en file pour « {{name}} »{{dispatchSuffix}}.",
-      "installQueuedForPatches": "{{label}} en file d’attente pour {{count}} patches{{commandSuffix}}{{dispatchSuffix}}.",
-      "installStatusUnavailable": "Impossible de vérifier l’état de l’installation : la liste des patchs n’a pas pu être chargée. Rafraîchissez la page pour voir l’état le plus récent.",
+      "installQueuedForPatches": "{{label}} en file d’attente pour {{count}} correctifs{{commandSuffix}}{{dispatchSuffix}}.",
+      "installStatusUnavailable": "Impossible de vérifier l’état de l’installation : la liste des correctifs n’a pas pu être chargée. Rafraîchissez la page pour voir l’état le plus récent.",
       "installingPolling": "Installation de correctifs... Sondage pour des mises à jour.",
       "noPendingForLabel": "Aucun correctif en attente n’est disponible pour {{label}}.",
       "pendingApprovalSuffix": " (certains correctifs peuvent encore être en attente d’approbation - approuvez-les d’abord ou rafraîchissez-les)",
@@ -2565,7 +2565,7 @@
     },
     "table": {
       "action": "Action",
-      "deviceClass": "Classe de dispositifs",
+      "deviceClass": "Classe d’appareils",
       "event": "Événement",
       "name": "Nom",
       "occurredAt": "A eu lieu à",
@@ -2611,7 +2611,7 @@
     "unknownPlaybook": "Manuels inconnus"
   },
   "deviceReliabilityPanel": {
-    "askAi": "Demandez à l’IA la fiabilité",
+    "askAi": "Analyser la fiabilité avec l’IA",
     "atRisk": "À risque",
     "atRiskTooltip": "Affiché lorsque le score de fiabilité est ≤ 70.",
     "atRiskTooltipWithDrag": "Affiché lorsque le score de fiabilité est ≤ 70. Le plus gros problème : {{drag}}.",
@@ -2648,7 +2648,7 @@
       "topServices": "Services principaux"
     },
     "points": "{{earned}} / {{weight}} pts",
-    "score": "Partition",
+    "score": "Score",
     "scoreBands": {
       "critical": "Critique",
       "fair": "D’accord",
@@ -2667,13 +2667,13 @@
       "info": "Information",
       "warning": "Avertissement"
     },
-    "showOffenders": "Montrer les services et composants fautifs",
+    "showOffenders": "Afficher les services et composants en erreur",
     "title": "Fiabilité",
     "trend": "Tendance",
     "trends": {
       "degrading": "Dégradation",
       "improving": "Amélioration",
-      "stable": "Écurie"
+      "stable": "Stable"
     },
     "updated": "Mise à jour {{date}}",
     "uptimeWindow": "{{days}}d temps de fonctionnement",
@@ -2696,7 +2696,7 @@
       "historyLoadError": "Impossible de charger l'historique des marqueurs.",
       "retry": "Réessayer",
       "cleared": "Désactivé",
-      "markWorkDone": "Marquer le travail effectué",
+      "markWorkDone": "Marquer comme traité",
       "dialogTitle": "Marquer le travail effectué sur cet appareil",
       "dialogDescription": "L’évaluation de fiabilité repart de ce moment : les plantages et défaillances antérieurs au travail ne comptent plus. L’évaluation reste provisoire jusqu’à ce que 14 jours de données soient remontés.",
       "reasonLabel": "Travail effectué",
@@ -2730,7 +2730,7 @@
   "deviceScriptHistory": {
     "copyToClipboard": "Copie dans le presse-papiers",
     "detailsTitle": "Détails de l’exécution",
-    "empty": "Aucune exécution de scénario n’a été signalée.",
+    "empty": "Aucune exécution de script n’a été signalée.",
     "emptyOutputBadge": "(vide)",
     "loading": "Chargement de l’historique des scripts...",
     "metadata": {
@@ -2831,7 +2831,7 @@
     "filters": {
       "allPublishers": "Tous les éditeurs ({{count}})",
       "apple": "Apple",
-      "thirdParty": "Troisième parti"
+      "thirdParty": "Logiciels tiers"
     },
     "loading": "Chargement de l’inventaire logiciel...",
     "pagination": {
@@ -2928,10 +2928,10 @@
       "mitigationNote": "Note d’atténuation",
       "reason": "Raison"
     },
-    "noPatchAvailable": "Aucun patch disponible",
+    "noPatchAvailable": "Aucun correctif disponible",
     "noneShown": "Aucune vulnérabilité ne correspond au nombre choisi.",
     "patch": "Correctif",
-    "patchAvailable": "Patch disponible",
+    "patchAvailable": "Correctif disponible",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -2945,7 +2945,7 @@
       "accepted": "Accepté",
       "kev": "Exploitée connue",
       "mitigated": "Atténué",
-      "open": "Ouvrir",
+      "open": "Ouvertes",
       "patchReady": "Prêt à la mise à jour",
       "patched": "Patché",
       "total": "Total",
@@ -2954,7 +2954,7 @@
     "status": {
       "accepted": "Accepté",
       "mitigated": "Atténué",
-      "open": "Ouvrir",
+      "open": "Ouverte",
       "patched": "Patché",
       "unknown": "Inconnu"
     },
@@ -3068,11 +3068,11 @@
     "refresh": "Actualiser",
     "selectedOrganization": "L’organisation sélectionnée",
     "subtitle": "Gérez et surveillez votre flotte.",
-    "title": "Dispositifs et actifs",
+    "title": "Appareils et actifs",
     "toasts": {
       "actionFailed": "Échec de {{action}} sur {{hostname}}",
-      "agentOnlyAction": "Cette action s’applique uniquement aux dispositifs agents. Les appareils réseau n’ont pas d’agent et ont été ignorés.",
-      "agentOnlyActionManual": "Cette action s’applique uniquement aux dispositifs agents. Les actifs manuels n’ont pas d’agent.",
+      "agentOnlyAction": "Cette action s’applique uniquement aux appareils agents. Les appareils réseau n’ont pas d’agent et ont été ignorés.",
+      "agentOnlyActionManual": "Cette action s’applique uniquement aux appareils agents. Les actifs manuels n’ont pas d’agent.",
       "alreadyPendingTail": ", {{count}} déjà en attente",
       "rebootAlreadyWaiting": "Un redémarrage est déjà en attente pour {{hostname}}. Vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
       "rebootAlreadyWaitingFor_one": "Un redémarrage est déjà en attente pour {{count}} appareil ; vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
@@ -3323,7 +3323,7 @@
       "lastSeenIp": "Dernière fois vu IP",
       "orgId": "Organisation",
       "siteId": "Site",
-      "groupId": "Groupe de dispositifs",
+      "groupId": "Groupe d’appareils",
       "daysSinceLastSeen": "Jours depuis le dernier contact",
       "daysSinceEnrolled": "Jours depuis son inscription",
       "patches": {
@@ -3339,7 +3339,7 @@
         "manufacturer": "Fabricant",
         "model": "Modèle",
         "serialNumber": "Numéro de série",
-        "cpuModel": "CPU Modèle",
+        "cpuModel": "Modèle de processeur",
         "cpuCores": "Cœurs de processeur",
         "ramTotalMb": "RAM (MB)",
         "diskTotalGb": "Taille du disque (GB)",
@@ -4072,7 +4072,7 @@
   },
   "scriptPickerModal": {
     "allCategories": "Toutes les catégories",
-    "backToList": "Retour à la liste des scénarios",
+    "backToList": "Retour à la liste des scripts",
     "configureParameters": "Configurez les paramètres",
     "empty": "Aucun script disponible",
     "emptySearch": "Aucun script ne correspond à votre recherche",
@@ -5994,7 +5994,7 @@
       "organizationHidden": "Masquée, car une seule organisation est sélectionnée"
     },
     "classes": {
-      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe de dispositif est affichée."
+      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe d’appareil est affichée."
     },
     "matching": {
       "title": "{{action}} : tous les appareils correspondants",

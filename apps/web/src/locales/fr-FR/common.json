@@ -15,7 +15,7 @@
   "nav": {
     "fleetPosture": "Posture du parc",
     "dashboard": "Tableau de bord",
-    "devices": "Dispositifs et actifs",
+    "devices": "Appareils et actifs",
     "alerts": "Alertes",
     "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
@@ -30,7 +30,7 @@
     "tickets": "Tickets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "patches": "Correctifs",
     "vulnerabilities": "Vulnérabilités",
     "oneDrive": "OneDrive",
@@ -45,7 +45,7 @@
     "monitoring": "Supervision",
     "networkDiscovery": "Découverte du réseau",
     "edr": "EDR",
-    "dnsSecurity": "DNS Sécurité",
+    "dnsSecurity": "Sécurité DNS",
     "pam": "PAM",
     "userRisk": "Risque utilisateur",
     "sensitiveData": "Données sensibles",
@@ -84,7 +84,7 @@
     "accessReviews": "Avis d’accès",
     "enrollmentKeys": "Clés d’inscription",
     "deletionRequests": "Demandes de suppression",
-    "quarantinedDevices": "Dispositifs en quarantaine",
+    "quarantinedDevices": "Appareils en quarantaine",
     "thirdPartyCatalog": "Catalogue tiers",
     "connectedAppsAdmin": "Applications connectées",
     "sectionSecurity": "Sécurité",
@@ -217,7 +217,7 @@
     "type": "Type",
     "organization": "Organisation",
     "site": "Site",
-    "device": "Dispositif",
+    "device": "Appareil",
     "user": "Utilisateur",
     "createdAt": "Création",
     "updatedAt": "Mise à jour",
@@ -336,7 +336,7 @@
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
       "description": "Inscrivez votre premier appareil pour commencer à surveiller votre flotte.",
-      "add": "Ajouter un dispositif"
+      "add": "Ajouter un appareil"
     },
     "fleetStatus": {
       "title": "Statut de la flotte",
@@ -419,13 +419,13 @@
       "severityFilter": "Filtre de gravité",
       "chartType": "Type de classement",
       "timeRange": "Plage de temps",
-      "showTrend": "Afficher la ligne de tendance des dispositifs",
+      "showTrend": "Afficher la ligne de tendance des appareils",
       "showLegend": "Légende de la série",
       "removeWidget": "Supprimer le widget",
       "selectWidget": "Sélectionnez un widget pour configurer ses paramètres.",
       "summary": "Widgets : {{widgets}} · Partagé avec : {{shared}}",
       "preview": {
-        "devices": "{{count}} dispositifs",
+        "devices": "{{count}} appareils",
         "online": "{{percent}} % en ligne",
         "activeAlerts": "{{count}} alertes actives",
         "filter": "Filtre : {{filter}}",
@@ -471,7 +471,7 @@
       "title": "Conformité des correctifs",
       "installed": "Installés",
       "failed": "Échoués",
-      "devicesCompliant": "{{compliant}} appareils analysés sur {{total}} entièrement corrigés",
+      "devicesCompliant": "Appareils entièrement corrigés : {{compliant}} sur {{total}} analysés",
       "criticalPending": "{{count}} correctifs critiques en attente",
       "criticalPending_one": "{{count}} correctif critique en attente",
       "criticalPending_other": "{{count}} correctifs critiques en attente",
@@ -543,7 +543,7 @@
       "modes": {
         "all": "Tous les appareils",
         "manual": "Appareils sélectionnés",
-        "groups": "Groupes de dispositifs",
+        "groups": "Groupes d’appareils",
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
@@ -589,11 +589,11 @@
       }
     },
     "preview": {
-      "title": "Dispositifs de correspondance",
-      "addConditions": "Ajouter des conditions de filtre pour voir les dispositifs correspondants",
-      "matchCount": "Les dispositifs correspondent",
-      "matchCount_one": "Correspondance de dispositifs",
-      "matchCount_other": "Les dispositifs correspondent",
+      "title": "Appareils de correspondance",
+      "addConditions": "Ajouter des conditions de filtre pour voir les appareils correspondants",
+      "matchCount": "Les appareils correspondent",
+      "matchCount_one": "Correspondance d’appareils",
+      "matchCount_other": "Les appareils correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
       "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
       "loadFailed": "Impossible de charger les appareils correspondants",
@@ -772,7 +772,7 @@
       "onlyDeviceTitle": "C’est votre seul appareil fiable.",
       "onlyDeviceDescription": "Tant que vous ne vous réappairez pas depuis une nouvelle connexion, vous ne pourrez rien approuver depuis votre téléphone.",
       "reasonPlaceholder": "Téléphone perdu, appareil remplacé, ...",
-      "revokeAction": "Révoquer le dispositif"
+      "revokeAction": "Révoquer l’appareil"
     },
     "apps": {
       "title": "Applications connectées",
@@ -870,7 +870,7 @@
       "mfaEnabled": "2FA activé",
       "account": "Compte",
       "profile": "Profil",
-      "apiKeys": "API Clés",
+      "apiKeys": "Clés API",
       "partnerServicePrincipals": "Principaux de service",
       "billingSupport": "Facturation et support",
       "opening": "Ouverture...",
@@ -899,20 +899,20 @@
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
-        "devices": "Dispositifs",
-        "scripts": "Scénarios",
+        "devices": "Appareils",
+        "scripts": "Scripts",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
         "users": "Utilisateurs",
         "settings": "Paramètres",
-        "recent-devices": "Dispositifs récents",
+        "recent-devices": "Appareils récents",
         "recent-pages": "Consultés récemment"
       },
       "actions": {
-        "newDevice": "Nouveau dispositif",
-        "newDeviceDescription": "Ajouter un dispositif à votre parc",
+        "newDevice": "Nouvel appareil",
+        "newDeviceDescription": "Ajouter un appareil à votre parc",
         "runScript": "Exécuter un script",
-        "runScriptDescription": "Exécuter un script sur des dispositifs",
+        "runScriptDescription": "Exécuter un script sur des appareils",
         "alertRules": "Règles d'alerte",
         "alertRulesDescription": "Gérer les alertes dans les politiques de configuration",
         "keyboardShortcuts": "Raccourcis clavier",
@@ -962,7 +962,7 @@
       "types": {
         "alert": "Alerte",
         "device": "Appareil",
-        "script": "Scénario",
+        "script": "Script",
         "automation": "Automatisation",
         "system": "Système",
         "user": "Utilisateur",
@@ -1628,7 +1628,7 @@
           },
           "scriptCompleted": {
             "description": "Déclenché à la fin d’un script.",
-            "label": "Scénario terminé"
+            "label": "Script terminé"
           },
           "ticketCreated": {
             "description": "Déclenché lors de la création d’un ticket.",
@@ -2351,13 +2351,13 @@
           "shown": "Sans filtres"
         },
         "assets": "Actifs",
-        "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",
+        "assetsDescription": "Vue unifiée des interrogations SNMP et des vérifications réseau par actif découvert.",
         "search": "Rechercher un nom ou une adresse IP",
         "allTypes": "Tous les types",
         "allStates": "Tous les états",
         "table": {
           "asset": "Actif",
-          "overall": "Globalisation",
+          "overall": "État global",
           "reachability": "Joignabilité",
           "collection": "Collecte"
         },
@@ -2447,7 +2447,7 @@
           "results": "Résultats"
         },
         "title": "Réseau",
-        "description": "Actifs, modèles SNMP et résultats des vérifications réseau. Les vérifications sont créées comme moniteurs sous Alertes.",
+        "description": "Actifs, modèles SNMP et résultats des vérifications réseau. Les vérifications sont créées en tant que moniteurs dans Alertes.",
         "newCheck": "Nouvelle vérification"
       }
     },
@@ -2479,7 +2479,7 @@
           "alertOverview": "Aperçu de l’alerte",
           "maintenanceWindows": "Fenêtres de maintenance",
           "runAutomations": "Exécuter des automatisations",
-          "deviceGroups": "Groupes de dispositifs",
+          "deviceGroups": "Groupes d’appareils",
           "generateReport": "Générer un rapport"
         },
         "deploymentStatus": "Statut du déploiement",
@@ -3076,9 +3076,9 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
+          "none": "Aucun appareil ciblé dans cette suggestion",
           "one": "appareil {{id}}",
-          "many": "{{count}} dispositifs : {{ids}}"
+          "many": "{{count}} appareils : {{ids}}"
         },
         "errors": {
           "loadFailed": "Impossible de charger les solutions suggérées",
@@ -3734,6 +3734,6 @@
     "search": "Rechercher des appareils",
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
-    "label": "Dispositif"
+    "label": "Appareil"
   }
 }

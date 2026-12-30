@@ -9,7 +9,7 @@
     "actions": {
       "approve": {
         "label": "Approuver",
-        "description": "Autorisez ce patch à être déployé automatiquement ou lors de la prochaine fenêtre de maintenance."
+        "description": "Autorisez ce correctif à être déployé automatiquement ou lors de la prochaine fenêtre de maintenance."
       },
       "decline": {
         "label": "Refuser",
@@ -77,7 +77,7 @@
     "summary": {
       "compliantPercent": "{{percent}} % conforme",
       "devices": "{{compliant}} appareils analysés sur {{total}}",
-      "pendingDevices": "{{count}} ont des correctifs en attente",
+      "pendingDevices": "Avec des correctifs en attente : {{count}}",
       "approved": "{{count}} approuvé",
       "pendingApproval": "{{count}} en attente d’approbation",
       "failedInstalls_one": "{{count}} installation échouée",
@@ -96,7 +96,7 @@
       "pendingApproval": "En attente d’approbation",
       "failed": "Échecs",
       "osPatches": "Correctifs OS",
-      "thirdParty": "Troisième Parti",
+      "thirdParty": "Logiciels tiers",
       "critical": "Critique",
       "lastActivity": "Dernière activité",
       "lastInstalled": "Dernière installation de correctifs",
@@ -125,7 +125,7 @@
       "neverHint": "Aucune installation de correctif datée enregistrée",
       "noActivity": "Aucune activité enregistrée",
       "installed": "Installé {{time}}",
-      "scanned": "Numérisé {{time}}",
+      "scanned": "Analysé {{time}}",
       "lastScanned": "Dernier scin {{time}}",
       "lastInstalled": "Dernière installation {{time}}",
       "noScan": "Aucun scan enregistré",
@@ -133,7 +133,7 @@
     },
     "confirm": {
       "title": "Confirmez l’action de la flotte",
-      "scanAction": "Scanner pour des patchs",
+      "scanAction": "Scanner pour des correctifs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
@@ -195,8 +195,8 @@
     }
   },
   "patchInstallHistory": {
-    "title": "Historique des opérations Patch",
-    "empty": "Aucune opération de patch trouvée.",
+    "title": "Historique des opérations Correctif",
+    "empty": "Aucune opération de correctif trouvée.",
     "emptyValue": "--",
     "unknownPatch": "Correctif inconnu",
     "operationCountOne": "{{count}} opération",
@@ -253,15 +253,15 @@
       "installed": "Installé",
       "failed": "Échec",
       "pending": "En attente",
-      "scanned": "Numérisé",
+      "scanned": "Analysé",
       "rebootRequired": "Redémarrage requis",
       "yes": "Oui",
       "started": "Démarré",
       "completed": "Terminée le",
       "error": "Erreur",
-      "patchResults": "Résultats des patchs",
+      "patchResults": "Résultats des correctifs",
       "reboot": "Redémarrage",
-      "empty": "Aucun résultat détaillé des patchs n’est disponible.",
+      "empty": "Aucun résultat détaillé des correctifs n’est disponible.",
       "table": {
         "patch": "Correctif",
         "kb": "KB",
@@ -272,7 +272,7 @@
   },
   "patchList": {
     "title": "Correctifs",
-    "summary": "{{shown}} de {{total}} patchs",
+    "summary": "{{shown}} de {{total}} correctifs",
     "loading": "Chargement des correctifs...",
     "emptyTitle": "Aucun correctif pour le moment",
     "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
@@ -444,8 +444,8 @@
       "heldVersions": "Versions suspendues"
     },
     "actions": {
-      "runScan": "Lancer Scan",
-      "scanning": "En train de scanner...",
+      "runScan": "Lancer une analyse",
+      "scanning": "Analyse en cours…",
       "newRing": "Nouvel anneau",
       "scan": "Analyser",
       "saving": "Enregistrement...",
@@ -460,8 +460,8 @@
       "approvePatches": "Impossible d’approuver les correctifs",
       "approveCountOne": "Impossible d’approuver {{count}} correctif",
       "approveCountMany": "Impossible d’approuver {{count}} correctifs",
-      "loadDevicesForScan": "Impossible de charger les appareils pour le scan",
-      "noDevicesForScan": "Aucun appareil disponible pour la balayage",
+      "loadDevicesForScan": "Impossible de charger les appareils à analyser",
+      "noDevicesForScan": "Aucun appareil disponible pour l’analyse",
       "updateRing": "Impossible de mettre à jour l’anneau",
       "createRing": "Impossible de créer un anneau de mise à jour",
       "deleteRing": "Impossible de supprimer l’anneau",
@@ -483,21 +483,21 @@
       "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
-      "confirmTitle": "Confirmez le scan du patch",
+      "confirmTitle": "Confirmer l’analyse des correctifs",
       "selectedOrganization": "L’organisation sélectionnée",
-      "confirmMessageOne": "Scanner les patchs sur un appareil {{count}} dans {{org}} ?",
-      "confirmMessageMany": "Scanner les correctifs sur {{count}} appareils dans {{org}} ?",
+      "confirmMessageOne": "Rechercher des correctifs sur {{count}} appareil de {{org}} ?",
+      "confirmMessageMany": "Rechercher des correctifs sur {{count}} appareils de {{org}} ?",
       "confirmMessageMultiOrg": "Scanner les correctifs sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
-      "failedFallback": "Échec du scan des correctifs",
-      "deviceOne": "Dispositif",
-      "deviceMany": "Dispositifs",
-      "failedToQueue": "{{count}} n’a pas réussi à faire la queue",
-      "skipped": "{{count}} sauté (pas d’accès / non trouvé)",
-      "failedZero": "Échec du scan de la mise en boucle : 0 de {{requested}} {{noun}} en file d’attente.",
-      "failedZeroWithShortfall": "Échec du balayage de patch : 0 de {{requested}} {{noun}} en file d’attente ({{shortfall}}).",
-      "queuedPartial": "Scan de patch en file d’attente pour {{queued}} de {{requested}} {{noun}} — {{shortfall}}.",
+      "failedFallback": "Échec de l’analyse des correctifs",
+      "deviceOne": "appareil",
+      "deviceMany": "appareils",
+      "failedToQueue": "Échecs de mise en file d’attente : {{count}}",
+      "skipped": "Ignorés (accès refusé ou introuvables) : {{count}}",
+      "failedZero": "Échec de l’analyse des correctifs : 0 {{noun}} sur {{requested}} mis en file d’attente.",
+      "failedZeroWithShortfall": "Échec du balayage de correctif : 0 de {{requested}} {{noun}} en file d’attente ({{shortfall}}).",
+      "queuedPartial": "Scan de correctif en file d’attente pour {{queued}} de {{requested}} {{noun}} — {{shortfall}}.",
       "dispatchedSuffix": ", {{count}} envoyé immédiatement",
-      "queuedSuccess": "Scan de patch en file d’attente pour {{queued}} {{noun}}{{dispatchSuffix}}."
+      "queuedSuccess": "Scan de correctif en file d’attente pour {{queued}} {{noun}}{{dispatchSuffix}}."
     },
     "ringModal": {
       "editTitle": "Modifier l’anneau de mise à jour",
@@ -689,7 +689,7 @@
     },
     "approvalPolicy": {
       "title": "Politique d’approbation",
-      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps il faut conserver un patch après sa sortie chez le fabricant. Le principe par défaut s’applique à toutes les catégories ; Ajoutez une dérogation pour traiter un autre type différemment.",
+      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps il faut conserver un correctif après sa sortie chez le fabricant. Le principe par défaut s’applique à toutes les catégories ; Ajoutez une dérogation pour traiter un autre type différemment.",
       "allCategories": "Toutes les catégories",
       "default": "Par défaut",
       "severityNote": "Les sévérités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par sévérité.",
@@ -748,7 +748,7 @@
       "ring": "Anneau",
       "deferral": "Report",
       "deadline": "Échéance",
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "updated": "Mise à jour",
       "actions": "Actions",
       "autoApprove": "Approbation auto",

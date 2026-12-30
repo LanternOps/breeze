@@ -260,9 +260,9 @@
     "headingWithCount_one": "{{heading}} — {{count}} constat",
     "headingWithCount_other": "{{heading}} — {{count}} constats",
     "counts": {
-      "devices": "{{count}} dispositifs",
+      "devices": "{{count}} appareils",
       "devices_one": "{{count}} appareil",
-      "devices_other": "{{count}} dispositifs",
+      "devices_other": "{{count}} appareils",
       "findings": "{{count}} constats",
       "findings_one": "{{count}} constat",
       "findings_other": "{{count}} constats"
@@ -299,9 +299,9 @@
     },
     "unscanned": {
       "title": "Aucun constat de vulnérabilité pour le moment",
-      "description": "Breeze vérifie l’inventaire logiciel et OS de chaque appareil par rapport aux CVE connus et met en file tout ce qui nécessite des correctifs, des mitigations ou une acceptation de risque ici.",
-      "setupHint": "Le balayage est désactivé par défaut — activez-la dans l’onglet Vulnérabilité d’une politique de configuration.",
-      "setupAction": "Configurez l’analyse des vulnérabilités"
+      "description": "Breeze compare l’inventaire logiciel et système de chaque appareil aux CVE connues et liste ici tout ce qui demande un correctif, une mesure d’atténuation ou l’acceptation du risque.",
+      "setupHint": "L’analyse est désactivée par défaut : activez-la dans l’onglet Vulnérabilité d’une politique de configuration.",
+      "setupAction": "Configurer l’analyse des vulnérabilités"
     },
     "unknown": {
       "message": "Aucune vulnérabilité à montrer."
@@ -309,22 +309,22 @@
   },
   "vulnFilterBar": {
     "searchPlaceholder": {
-      "software": "Rechercher un logiciel ou une CVE...",
+      "software": "Logiciel ou CVE…",
       "cves": "Rechercher un identifiant CVE..."
     },
     "labels": {
       "severity": "Gravité"
     },
     "statusOptions": {
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "accepted": "Accepté",
       "mitigated": "Atténué",
-      "patched": "Patché",
+      "patched": "Corrigé",
       "all": "Tous les statuts"
     },
     "filters": {
       "kevOnly": "KEV uniquement",
-      "patchAvailable": "Patch disponible"
+      "patchAvailable": "Correctif disponible"
     },
     "expiring": {
       "clearAria": "Effacer le filtre d’expiration dans {{count}} jours",
@@ -347,12 +347,12 @@
       "loadFailed": "Impossible de charger les totaux des vulnérabilités.",
       "kev": {
         "label": "Exposition aux KEV",
-        "detail": "{{count}} CVE connus et exploités · {{deviceText}}",
-        "detail_one": "{{count}} CVE connue comme exploitée · {{deviceText}}",
-        "detail_other": "{{count}} CVE connus et exploités · {{deviceText}}",
-        "devices": "{{count}} dispositifs",
-        "devices_one": "dispositif {{count}}",
-        "devices_other": "{{count}} dispositifs"
+        "detail": "CVE exploitées connues : {{count}} · {{deviceText}}",
+        "detail_one": "{{count}} CVE exploitée connue · {{deviceText}}",
+        "detail_other": "{{count}} CVE exploitées connues · {{deviceText}}",
+        "devices": "{{count}} appareils",
+        "devices_one": "{{count}} appareil",
+        "devices_other": "{{count}} appareils"
       },
       "patchReady": {
         "label": "Correctif disponible",

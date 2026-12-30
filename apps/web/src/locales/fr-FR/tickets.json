@@ -209,14 +209,14 @@
     "system": {
       "systemAuthor": "Système",
       "technicianAuthor": "Technicien",
-      "statusChanged": "{{author}} changement de statut : {{from}} en {{to}}",
-      "assigned": "{{author}} attribué à ce ticket",
-      "unassigned": "{{author}} ce ticket non attribué",
-      "loggedTime": "{{author}} temps enregistré",
+      "statusChanged": "{{author}} a changé le statut : {{from}} → {{to}}",
+      "assigned": "{{author}} a attribué ce ticket",
+      "unassigned": "{{author}} a retiré l’attribution de ce ticket",
+      "loggedTime": "{{author}} a saisi du temps",
       "systemEvent": "Événement système",
-      "collapsed": "{{count}} change. Émission",
-      "collapsed_one": "{{count}} change. Émission",
-      "collapsed_other": "{{count}} change. Émission"
+      "collapsed": "Modifications : {{count}}. Afficher",
+      "collapsed_one": "{{count}} modification. Afficher",
+      "collapsed_other": "{{count}} modifications. Afficher"
     },
     "status": {
       "new": "Nouveau",
@@ -239,7 +239,7 @@
     "mergedFromUnknown": "d'un ticket fusionné"
   },
   "ticketPartsCard": {
-    "title": "Parties",
+    "title": "Pièces",
     "loadFailed": "Impossible de charger les pièces.",
     "refreshFailed": "Impossible d’actualiser les pièces. La liste n’est peut-être plus à jour.",
     "empty": "Aucune pièce.",
@@ -348,7 +348,7 @@
     "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes."
   },
   "inboundReviewQueue": {
-    "title": "File d’attente pour les révisions",
+    "title": "File de révision",
     "description": "Quarantaine (expéditeur inconnu) et e-mails entrants échoués. Convertissez en contravention ou rejetez.",
     "loading": "Chargement.",
     "loadFailed": "La file d’attente de revue n’a pas réussi à se charger.",
@@ -468,13 +468,13 @@
     "title": "Tickets",
     "siteDevicesTitle": "Tickets des appareils de cet emplacement",
     "createTicket": "Créer un ticket",
-    "reviewQueue": "File d’attente pour les révisions",
-    "archived": "Archivé",
+    "reviewQueue": "File de révision",
+    "archived": "Archivés",
     "searchPlaceholder": "Rechercher des tickets",
     "assigneeLockedTitle": "Cet onglet filtre déjà par assigné",
     "sortTickets": "Trier les tickets",
     "loadFailed": "Les tickets n’ont pas été chargés.",
-    "selectAll": "Sélectionner les {{count}} affichés",
+    "selectAll": "Tout sélectionner ({{count}})",
     "notOnThisPage_one": "{{count}} n’est pas sur cette page",
     "notOnThisPage_other": "{{count}} ne sont pas sur cette page",
     "someNotOnPage_one": "{{count}} d’entre eux n’est pas sur cette page.",
@@ -492,24 +492,24 @@
       "message": "{{status}} — désormais sous {{tab}}",
       "view": "Voir dans {{tab}}"
     },
-    "ticketingSettings": "Paramètres de ticketterie",
+    "ticketingSettings": "Paramètres des tickets",
     "assignFailed": "Assignation échouée. Réessayez.",
     "assignedToYou": "Le ticket {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Ticket rétabli",
     "tabs": {
       "mine": "Mes tickets",
-      "unassigned": "Non attribué",
-      "open": "Tout est ouvert",
-      "breaching": "Brèche bientôt",
-      "closed": "Fermé"
+      "unassigned": "Non attribués",
+      "open": "Ouverts",
+      "breaching": "SLA bientôt dépassé",
+      "closed": "Fermés"
     },
     "sort": {
-      "triage": "Ordre de triage",
-      "newest": "Les dernières premières",
+      "triage": "Ordre de priorité",
+      "newest": "Les plus récents d’abord",
       "oldest": "Les plus anciens d’abord",
       "updated": "Mis à jour récemment",
-      "due": "Date d’accouchement"
+      "due": "Date d’échéance"
     },
     "priority": {
       "urgent": "Urgent",
@@ -609,7 +609,7 @@
     "assigneeValue": "Responsable : {{assignee}}",
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
-    "dueDate": "Date d’accouchement",
+    "dueDate": "Date d’échéance",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",
