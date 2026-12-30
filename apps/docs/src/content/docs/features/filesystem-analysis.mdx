@@ -122,16 +122,26 @@ Scan state is keyed by **(device, scan path)**. Scanning `D:\` no longer resets 
 
 ### Automatic scans
 
-When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. It does so at most once a day: a device that has had a scan of any kind in the last 24 hours gets no automatic one. A person can start a scan at any time.
+When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. Normally that happens once a day: a scan of any kind in the last 24 hours, of any volume, is enough. A person can start a scan at any time.
 
-Self-hosted servers can change both values on the API:
+Two things start an automatic scan sooner, but never less than two hours after the last scan of the device ended:
+
+- **The last scan of the system volume is not finished.** The automatic scan continues from its checkpoint instead of starting again, also when a person started it. If the scan has used up its continuations in a row, it waits for the interval and then goes on. A checkpoint older than seven days is dropped and the scan starts new.
+- **The disk changed.** The used share of the system volume moved by 3 points or more, up or down, since the last complete scan. The API compares the figures of that volume in the device's disk inventory; if one is missing, it waits for the interval.
+
+If a scan fails, it is tried once more after two hours. After two failures in a row the device waits for the interval. While any scan of the device is queued or running, no automatic one is added.
+
+Automatic scans are always full scans, never `incremental`, so the page keeps showing the whole volume. They use 2 workers to stay out of the user's way, which makes them slower than a scan you start yourself.
+
+Self-hosted servers can change these values in `.env`:
 
 | Variable | Default | Range | Description |
 |----------|---------|-------|-------------|
 | `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | 50–100 | Disk usage in percent from which automatic scans start. |
-| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | Minutes without any scan before an automatic one starts. |
+| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | The interval: minutes without any scan after which an automatic one starts in any case. |
+| `FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS` | `200` | 1–5000 | How many times in a row an unfinished scan is continued by itself. |
 
-A value outside its range is ignored and the default applies.
+An empty value, or one outside its range, is ignored and the default applies. Recreate the API container after a change.
 
 ### Resumable state
 

@@ -1,0 +1,197 @@
+/**
+ * When an automatic disk scan of a nearly full device may start (#15467).
+ *
+ * One complete scan is enough while little changes, so inside the interval
+ * only two things start another one: a scan that stopped at a checkpoint is
+ * continued, and a complete scan is repeated when the used share of the volume
+ * moved. `loadAutomaticScanFacts` reads everything the answer needs in ONE
+ * statement, because it runs on heartbeats; `decideAutomaticScan` is pure.
+ */
+import { and, eq, sql } from 'drizzle-orm';
+import { normalizeScanPath } from '@breeze/shared';
+import { db } from '../db';
+import {
+  deviceCommands, deviceDisks, deviceFilesystemScanState, deviceFilesystemSnapshots, devices,
+} from '../db/schema';
+import { CommandTypes } from './commandTypes';
+
+/** Automatic scans run beside the user's work; a scan a person starts keeps its own number. */
+export const AUTOMATIC_SCAN_WORKERS = 2;
+
+/** Change of a volume's used share, in points, from which its last full scan no longer describes it. */
+export const FULL_RESCAN_DELTA_PERCENT = 3;
+
+/** Least time after the end of the last scan before one starts inside the interval. */
+export const EARLY_SCAN_MIN_QUIET_MS = 2 * 60 * 60 * 1000;
+
+/** Age from which a checkpoint no longer describes the disk and is dropped. */
+export const CHECKPOINT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+type DiskUsage = { mountPoint: string; usedPercent: number | null };
+
+/**
+ * The used share of the scanned volume from the device's own `device_disks`
+ * rows. No match means no figure: another disk's is never taken instead.
+ */
+export function volumeUsedPercent(osType: unknown, scanPath: string, disks: readonly DiskUsage[]): number | null {
+  const disk = disks.find((row) => normalizeScanPath(osType, row.mountPoint) === scanPath);
+  return typeof disk?.usedPercent === 'number' ? disk.usedPercent : null;
+}
+
+/** True when both figures exist and differ by `points` or more. */
+function movedByAtLeast(current: number | null, baseline: number | null, points: number): boolean {
+  if (current === null || baseline === null) return false;
+  // Both are `real` columns: 64.02 - 61.02 is a hair under 3 in floating point.
+  return Math.round(Math.abs(current - baseline) * 100) / 100 >= points;
+}
+
+export interface AutomaticScanFacts {
+  /** Newest snapshot of the device, any volume. */
+  lastSnapshotAt: Date | null;
+  /** A scan of the device is waiting for it or running on it, any volume. */
+  scanInFlight: boolean;
+  /** The two newest scan commands of the device, any volume, newest first. Times in ms. */
+  recentCommands: Array<{
+    id: string;
+    path: string | null;
+    resumeAttempt: unknown;
+    createdAtMs: number;
+    completedAtMs: number | null;
+  }>;
+  /**
+   * Newest snapshot of the scanned volume. A result writes it together with the
+   * checkpoint, so it is the checkpoint's age. The state row's updated_at is
+   * not: queueing a scan moves it, also when that scan then fails.
+   */
+  volumeSnapshotAt: Date | null;
+  hasCheckpoint: boolean;
+  lastBaselineCompletedAt: Date | null;
+  lastAppliedCommandId: string | null;
+  lastDiskUsedPercent: number | null;
+  disks: DiskUsage[];
+}
+
+export type AutomaticScanDecision =
+  | { due: false }
+  /** `resume`: continue from the stored checkpoint. Otherwise start at the root. */
+  | { due: true; resume: boolean; resumeAttempt: number };
+
+const NOT_DUE: AutomaticScanDecision = { due: false };
+
+export function decideAutomaticScan(
+  facts: AutomaticScanFacts,
+  options: { osType: unknown; scanPath: string; now: number; intervalMs: number; maxResumeRuns: number },
+): AutomaticScanDecision {
+  const { osType, scanPath, now, intervalMs, maxResumeRuns } = options;
+
+  // Somebody's scan is queued or running: the agent runs one at a time, and a
+  // new command would make that scan's result look superseded.
+  if (facts.scanInFlight) return NOT_DUE;
+
+  const resumable = facts.hasCheckpoint
+    && facts.volumeSnapshotAt !== null
+    && now - facts.volumeSnapshotAt.getTime() <= CHECKPOINT_MAX_AGE_MS;
+
+  const lastSnapshotMs = facts.lastSnapshotAt?.getTime() ?? 0;
+  const lastStartMs = Math.max(lastSnapshotMs, ...facts.recentCommands.map((c) => c.createdAtMs));
+  if (now - lastStartMs > intervalMs) {
+    // The interval is over: a scan is due whatever happened before, and a chain
+    // that had used up its runs gets a new allowance.
+    return { due: true, resume: resumable, resumeAttempt: 0 };
+  }
+
+  const lastEndMs = Math.max(lastStartMs, ...facts.recentCommands.map((c) => c.completedAtMs ?? 0));
+  if (now - lastEndMs < EARLY_SCAN_MIN_QUIET_MS) return NOT_DUE;
+
+  // A run that failed, or completed without a usable result, leaves no snapshot
+  // and does not become the applied command. One such run is tried again; after
+  // two in a row the device waits for the interval, so a scan that always fails
+  // is not repeated every two hours. Scans of other volumes count too, which
+  // only ever means waiting longer.
+  if (!facts.recentCommands.some((c) => c.id === facts.lastAppliedCommandId)) return NOT_DUE;
+
+  if (facts.hasCheckpoint) {
+    if (!resumable) return NOT_DUE;
+    const lastRun = facts.recentCommands.find(
+      (c) => c.id === facts.lastAppliedCommandId || (c.path !== null && normalizeScanPath(osType, c.path) === scanPath),
+    );
+    const lastAttempt = Math.max(0, Math.trunc(Number(lastRun?.resumeAttempt)) || 0);
+    // The run limit is used up: wait for the interval.
+    if (lastAttempt >= maxResumeRuns) return NOT_DUE;
+    return { due: true, resume: true, resumeAttempt: lastAttempt + 1 };
+  }
+
+  // The stored figure and the current one both come from the volume's own
+  // device_disks row. The heartbeat's percentage is not used: it can be computed
+  // differently and can be of another volume.
+  if (
+    facts.lastBaselineCompletedAt !== null
+    && movedByAtLeast(volumeUsedPercent(osType, scanPath, facts.disks), facts.lastDiskUsedPercent, FULL_RESCAN_DELTA_PERCENT)
+  ) {
+    return { due: true, resume: false, resumeAttempt: 0 };
+  }
+  return NOT_DUE;
+}
+
+/** Null when the device row is gone. */
+export async function loadAutomaticScanFacts(deviceId: string, scanPath: string): Promise<AutomaticScanFacts | null> {
+  const [row] = await db
+    .select({
+      lastSnapshotAt: sql<Date | null>`(
+        SELECT max(s.captured_at) FROM ${deviceFilesystemSnapshots} s WHERE s.device_id = ${deviceId}
+      )`.mapWith(deviceFilesystemSnapshots.capturedAt),
+      volumeSnapshotAt: sql<Date | null>`(
+        SELECT max(s.captured_at) FROM ${deviceFilesystemSnapshots} s
+        WHERE s.device_id = ${deviceId} AND s.scan_path = ${scanPath}
+      )`.mapWith(deviceFilesystemSnapshots.capturedAt),
+      scanInFlight: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${deviceCommands} c
+        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
+          AND c.status IN ('pending', 'sent')
+      )`,
+      // LIMIT before the payload is opened: a continuation carries a long list.
+      recentCommands: sql<AutomaticScanFacts['recentCommands']>`(
+        SELECT coalesce(jsonb_agg(jsonb_build_object(
+          'id', c.id, 'path', c.payload->>'path', 'resumeAttempt', c.payload->'resumeAttempt',
+          'createdAtMs', extract(epoch FROM c.created_at) * 1000,
+          'completedAtMs', extract(epoch FROM c.completed_at) * 1000
+        ) ORDER BY c.created_at DESC), '[]'::jsonb)
+        FROM (
+          SELECT id, payload, created_at, completed_at FROM ${deviceCommands}
+          WHERE device_id = ${deviceId} AND type = ${CommandTypes.FILESYSTEM_ANALYSIS}
+          ORDER BY created_at DESC LIMIT 2
+        ) c
+      )`,
+      hasCheckpoint: sql<boolean>`CASE
+        WHEN jsonb_typeof(${deviceFilesystemScanState.checkpoint}->'pendingDirs') = 'array'
+        THEN jsonb_array_length(${deviceFilesystemScanState.checkpoint}->'pendingDirs') > 0
+        ELSE false END`,
+      lastBaselineCompletedAt: deviceFilesystemScanState.lastBaselineCompletedAt,
+      lastAppliedCommandId: deviceFilesystemScanState.lastAppliedCommandId,
+      lastDiskUsedPercent: deviceFilesystemScanState.lastDiskUsedPercent,
+      disks: sql<DiskUsage[]>`(
+        SELECT coalesce(jsonb_agg(jsonb_build_object('mountPoint', d.mount_point, 'usedPercent', d.used_percent)), '[]'::jsonb)
+        FROM ${deviceDisks} d WHERE d.device_id = ${deviceId}
+      )`,
+    })
+    .from(devices)
+    .leftJoin(deviceFilesystemScanState, and(
+      eq(deviceFilesystemScanState.deviceId, devices.id),
+      eq(deviceFilesystemScanState.scanPath, scanPath),
+    ))
+    .where(eq(devices.id, deviceId))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Lets one heartbeat at a time queue an automatic scan of a device, until its
+ * transaction ends. False: another one is doing it now, so this one has nothing
+ * to add. Read the facts again after a true: the other may just have finished.
+ */
+export async function lockAutomaticScan(deviceId: string): Promise<boolean> {
+  const rows = await db.execute<{ locked: boolean }>(
+    sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${`filesystem-automatic-scan:${deviceId}`}, 0)) AS locked`,
+  );
+  return (rows as unknown as Array<{ locked: boolean }>)[0]?.locked === true;
+}
