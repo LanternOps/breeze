@@ -69,13 +69,13 @@ export interface HostsResponse {
 // Mirrors the API's OrgSuggestion union; `contested` should never appear for
 // sites (many_to_one cardinality) but is typed for completeness.
 export type UnifiSiteSuggestion =
-  | { status: 'match'; orgId: string; orgName: string; tier: string; matchKey: string }
-  | { status: 'ambiguous'; candidates: Array<{ orgId: string; orgName: string }>; tier: string; matchKey: string }
+  | { status: 'match'; orgId: string; orgName: string; tier: 'exact' | 'normalized' | 'code'; matchKey: string }
+  | { status: 'ambiguous'; candidates: Array<{ orgId: string; orgName: string }>; tier: 'exact' | 'normalized' | 'code'; matchKey: string }
   | {
       status: 'contested';
       orgId: string;
       orgName: string;
-      tier: string;
+      tier: 'exact' | 'normalized' | 'code';
       matchKey: string;
       contestedWith: Array<{ unifiHostId: string; unifiSiteId: string; unifiSiteName: string }>;
     };

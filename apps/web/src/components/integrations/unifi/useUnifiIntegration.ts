@@ -129,6 +129,9 @@ export function useUnifiIntegration() {
   // company chips), keyed by mapKey(host, site). Empty when the API is older
   // or nothing matched.
   const [siteSuggestions, setSiteSuggestions] = useState<ReadonlyMap<string, UnifiSiteSuggestion>>(new Map());
+  // {unmapped, suggested} counts for the card's summary line; null when the
+  // API is older or the read failed.
+  const [hostsSummary, setHostsSummary] = useState<{ unmapped: number; suggested: number } | null>(null);
   const [savedMappings, setSavedMappings] = useState<SavedMapping[]>([]);
   // `error` = the stored mappings were not read, so the pickers would show
   // "Not mapped" for mapped sites: the card then draws no picker and no Save.
@@ -260,6 +263,7 @@ export function useUnifiIntegration() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setHosts(null);
+        setHostsSummary(null);
         // Never show the API's raw message on its own ("unauthorized" tells the
         // user nothing). An auth failure names the keys; anything else is generic.
         setHostsRejectedKeys(rejectedKeyLabels(json));
@@ -278,8 +282,10 @@ export function useUnifiIntegration() {
       setHostsComplete(parsed.complete);
       setHostKeys(parsed.keys);
       setSiteSuggestions(new Map(Object.entries(parsed.suggestions ?? {})));
+      setHostsSummary(parsed.summary ?? null);
     } catch {
       setHosts(null);
+      setHostsSummary(null);
       setHostsError(t("unifiIntegration.couldNotReachUniFi"));
     } finally {
       setHostsLoading(false);
@@ -1011,30 +1017,34 @@ export function useUnifiIntegration() {
   // chip): map the suggested site onto the first Breeze site of the suggested
   // org through the existing PUT /unifi/mappings upsert path, then reload the
   // mappings and the hosts (so the suggestion list recomputes without it).
-  const acceptSiteSuggestion = useCallback(async (key: string, orgId: string) => {
-    const sep = key.indexOf("::");
-    if (sep < 0) return;
-    const hostId = key.slice(0, sep);
-    const siteId = key.slice(sep + 2);
-    const group = sitesByOrg.find((g) => g.id === orgId);
-    const site = group?.sites[0];
-    if (!site) return;
-    const host = hosts?.find((h) => h.id === hostId);
-    const unifiSite = host?.sites.find((s) => s.id === siteId);
+  // Shared with the review modal's bulk confirm: one PUT for many sites, one
+  // reload. A key whose org has no site is skipped, never half-written.
+  const upsertSiteMappings = useCallback(async (entries: ReadonlyArray<{ key: string; orgId: string }>) => {
+    const mappings = entries.flatMap(({ key, orgId }) => {
+      const sep = key.indexOf("::");
+      if (sep < 0) return [];
+      const hostId = key.slice(0, sep);
+      const siteId = key.slice(sep + 2);
+      const group = sitesByOrg.find((g) => g.id === orgId);
+      const site = group?.sites[0];
+      if (!site) return [];
+      const host = hosts?.find((h) => h.id === hostId);
+      const unifiSite = host?.sites.find((s) => s.id === siteId);
+      return [{
+        unifiHostId: hostId,
+        unifiSiteId: siteId,
+        unifiHostName: host?.name,
+        unifiSiteName: unifiSite?.name,
+        siteId: site.id,
+      }];
+    });
+    if (mappings.length === 0) return;
     setSavingMappings(true);
     try {
       const res = await fetchWithAuth("/unifi/mappings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mappings: [{
-            unifiHostId: hostId,
-            unifiSiteId: siteId,
-            unifiHostName: host?.name,
-            unifiSiteName: unifiSite?.name,
-            siteId: site.id,
-          }],
-        }),
+        body: JSON.stringify({ mappings }),
       });
       if (res.ok) {
         await loadDetails();
@@ -1044,6 +1054,21 @@ export function useUnifiIntegration() {
       setSavingMappings(false);
     }
   }, [sitesByOrg, hosts, loadDetails, loadHosts]);
+
+  const acceptSiteSuggestion = useCallback(async (key: string, orgId: string) => {
+    await upsertSiteMappings([{ key, orgId }]);
+  }, [upsertSiteMappings]);
+
+  // Bulk confirm from the review modal: every checked site's suggested org,
+  // resolved from the live suggestion map. Rows that stopped being plain
+  // matches (someone mapped them meanwhile) are skipped, never forced.
+  const acceptSiteSuggestions = useCallback(async (keys: readonly string[]) => {
+    const entries = keys.flatMap((key) => {
+      const s = siteSuggestions.get(key);
+      return s && s.status === "match" ? [{ key, orgId: s.orgId }] : [];
+    });
+    await upsertSiteMappings(entries);
+  }, [siteSuggestions, upsertSiteMappings]);
 
   return {
     isOrgScoped,
@@ -1066,7 +1091,9 @@ export function useUnifiIntegration() {
     hostsComplete,
     hostKeys,
     siteSuggestions,
+    hostsSummary,
     acceptSiteSuggestion,
+    acceptSiteSuggestions,
     savedMappings,
     mappingsState,
     loadDetails,

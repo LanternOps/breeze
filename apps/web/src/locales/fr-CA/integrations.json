@@ -1636,6 +1636,7 @@
     "resolveInTable": "À résoudre dans le tableau",
     "tierExact": "Même nom",
     "tierNormalized": "Même nom, sans les suffixes",
+    "tierCode": "Même code court",
     "summary": "{{unmapped}} non associés · {{suggested}} suggérés",
     "staleReview": "Certaines lignes ont changé depuis l’ouverture de cet examen. La liste a été rechargée.",
     "newSinceSync_one": "{{count}} nouveau depuis la dernière synchronisation",
