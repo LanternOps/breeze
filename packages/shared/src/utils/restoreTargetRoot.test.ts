@@ -44,6 +44,21 @@ describe('isVolumeRootRestoreTarget (#12638)', () => {
   });
 });
 
+// #12747: on a device known to run Linux the macOS reading does not count.
+describe('isVolumeRootRestoreTarget with the OS of the device (#12747)', () => {
+  it.each([['linux', false], ['macos', true], ['windows', true], ['', true], [null, true], [undefined, true]])(
+    '/Volumes/restore on %j', (osType, expected) => {
+      for (const target of ['/Volumes/restore', '/volumes/restore/', '/System/Volumes/Data']) {
+        expect(isVolumeRootRestoreTarget(target, osType)).toBe(expected);
+      }
+    },
+  );
+
+  it.each(['/', '//./', '/home/..', '/proc/1/root', 'C:\\', '//server/share', '\\\\?\\C:\\'])('%j needs it on Linux too', (target) => {
+    expect(isVolumeRootRestoreTarget(target, 'linux')).toBe(true);
+  });
+});
+
 // Strix on #12654: the trailing dot/space trim was an end-anchored regex that
 // retried at every offset, quadratic on a long run followed by another character.
 describe('isVolumeRootRestoreTarget cost (#12654)', () => {
