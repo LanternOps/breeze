@@ -27,6 +27,7 @@ vi.mock('../shared/Toast', () => ({
   showToast: showToastMock,
 }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import ApproverDevicesSection from './ApproverDevicesSection';
 
 const okResponse = (): Response =>
@@ -597,5 +598,32 @@ describe('ApproverDevicesSection', () => {
 
     await waitFor(() => expect(revokeApproverDeviceMock).toHaveBeenCalledWith('dev-1'));
     await waitFor(() => expect(listApproverDevicesMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('names the device in the question, and Escape or Cancel revokes nothing', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Revoke Front-desk laptop?');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByTestId('approver-device-revoke-dev-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(revokeApproverDeviceMock).not.toHaveBeenCalled();
+  });
+
+  it('calls a device without a name so in the language of the reader, and does not offer that text as its name', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      listApproverDevicesMock.mockResolvedValue([deviceFixture({ label: null as unknown as string })]);
+      render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+      expect(await screen.findByTestId('approver-device-label-dev-1')).toHaveTextContent('Unbenanntes Gerät');
+      fireEvent.click(screen.getByTestId('approver-device-rename-dev-1'));
+      expect(screen.getByTestId('approver-device-rename-save-dev-1')).toBeDisabled();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

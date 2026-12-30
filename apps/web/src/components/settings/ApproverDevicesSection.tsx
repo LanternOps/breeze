@@ -2,7 +2,7 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, ShieldCheck, X } from 'lucide-react';
+import { Loader2, ShieldCheck } from 'lucide-react';
 import {
   listApproverDevices,
   registerApproverDevice,
@@ -12,6 +12,7 @@ import {
   type RegisterReauth,
 } from '../../stores/authenticator';
 import { runAction, ActionError } from '../../lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 import StepUpPrompt, { pickRegisterReauthTier, type RegisterReauthTier } from './StepUpPrompt';
@@ -41,7 +42,7 @@ type ConfirmState = {
 
 function deviceTitle(d: ApproverDevice): string {
   if (d.label && d.label.trim().length > 0) return d.label;
-  return 'Unnamed device';
+  return i18n.t('settings:approverDevicesSection.unnamedDevice');
 }
 
 /**
@@ -106,7 +107,7 @@ export default function ApproverDevicesSection({
   const editingDevice = devices.find((device) => device.id === editingId);
   // The trip to the identity provider is a step of adding this device: it does not ask.
   useUnsavedForm((label.trim() !== '' && !isStartingSsoReauth)
-    || (editingDevice !== undefined && editingLabel.trim() !== deviceTitle(editingDevice).trim()));
+    || (editingDevice !== undefined && editingLabel.trim() !== (editingDevice.label ?? '').trim()));
   const tier: RegisterReauthTier = pickRegisterReauthTier(passkeyCount, mfaMethod, totpEnrolled, hasPassword);
   // #9007: the IdP trip is a full-page navigation that puts the user back at
   // the top of a long settings page. Bring the register form to them once, and
@@ -452,7 +453,7 @@ export default function ApproverDevicesSection({
                           type="button"
                           onClick={() => {
                             setEditingId(device.id);
-                            setEditingLabel(deviceTitle(device));
+                            setEditingLabel(device.label ?? '');
                           }}
                           disabled={!!mutatingId}
                           data-testid={`approver-device-rename-${device.id}`}
@@ -513,71 +514,17 @@ export default function ApproverDevicesSection({
       </div>
 
       {confirm && (
-        <RevokeConfirmDialog
-          device={confirm.device}
-          revoking={mutatingId === confirm.device.id}
-          onCancel={() => (mutatingId ? null : setConfirm(null))}
+        <ConfirmDialog
+          open
+          onClose={() => { if (!mutatingId) setConfirm(null); }}
           onConfirm={() => void handleRevokeConfirm()}
+          title={t('approverDevicesSection.revokeConfirmTitle', { device: deviceTitle(confirm.device) })}
+          message={t('approverDevicesSection.thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan')}
+          confirmLabel={t('approverDevicesSection.revokeDevice')}
+          isLoading={mutatingId === confirm.device.id}
+          confirmTestId="approver-device-revoke-confirm"
         />
       )}
-    </div>
-  );
-}
-
-function RevokeConfirmDialog({
-  device,
-  revoking,
-  onCancel,
-  onConfirm,
-}: {
-  device: ApproverDevice;
-  revoking: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10">
-              <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden />
-            </div>
-            <h2 className="text-lg font-semibold">{i18n.t('settings:approverDevicesSection.revokeConfirmTitle', { device: deviceTitle(device) })}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={revoking}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed"
-            aria-label={i18n.t('settings:approverDevicesSection.close')}
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-
-        <p className="mt-4 text-sm text-muted-foreground">
-          {i18n.t('settings:approverDevicesSection.thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan')}</p>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={revoking}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {i18n.t('settings:approverDevicesSection.cancel')}</button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={revoking}
-            data-testid="approver-device-revoke-confirm"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {revoking ? i18n.t('settings:approverDevicesSection.revoking') : i18n.t('settings:approverDevicesSection.revokeDevice')}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
