@@ -438,6 +438,10 @@
     "latestBackupJob": "Último trabajo de copia de seguridad",
     "oneOrMoreVssWritersAreNotStable": "Uno o más escritores VSS no son estables. Revise los estados del escritor más reciente antes de la siguiente ejecución.",
     "vssUnprotectedVolumes": "Se leyó del volumen activo, no de una instantánea VSS: {{volumes}}. Los archivos en uso en estos volúmenes pueden haberse omitido o capturado en un estado inconsistente.",
+    "shadowSpace": "Espacio para instantáneas",
+    "shadowSpaceDrive": "{{drive}} (guardadas en {{storage}})",
+    "shadowSpaceLine": "{{drive}} límite {{limit}}, último uso {{used}}, máximo {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} sin límite, último uso {{used}}, máximo {{highest}}",
     "lastBackupFailed": "La última copia de seguridad falló",
     "lastBackupFailedWithCategory": "La última copia de seguridad falló: {{category}}",
     "lastBackupCompletedWithWarnings": "La última copia de seguridad se completó con advertencias",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "Breeze dejó de recibir señales del dispositivo durante la ejecución."
+    },
+    "shadow_copy_lost": {
+      "label": "Se perdió la instantánea",
+      "hint": "Windows eliminó la instantánea antes de que la copia de seguridad leyera todos los archivos, por lo que la ejecución se detuvo. El mensaje completo indica el motivo y qué hacer antes de la próxima copia de seguridad."
     },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
