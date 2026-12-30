@@ -7,7 +7,7 @@ export interface MatchReviewItem {
   key: string;
   externalName: string;
   targetLabel: string;
-  tier: "exact" | "normalized";
+  tier: "exact" | "normalized" | "code";
   matchKey: string;
 }
 export interface MatchReviewBlockedItem {
@@ -88,7 +88,7 @@ export function SuggestedMatchReviewModal(p: {
                     {i.externalName} → {i.targetLabel}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    {i.tier === "exact" ? t("externalMatch.tierExact") : t("externalMatch.tierNormalized")}
+                    {i.tier === "exact" ? t("externalMatch.tierExact") : i.tier === "normalized" ? t("externalMatch.tierNormalized") : t("externalMatch.tierCode")}
                     {" · "}
                     {t("externalMatch.matchedOn", { key: i.matchKey })}
                   </span>

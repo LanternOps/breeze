@@ -35,7 +35,9 @@ export default function UnifiIntegration() {
     hostsComplete,
     hostKeys,
     siteSuggestions,
+    hostsSummary,
     acceptSiteSuggestion,
+    acceptSiteSuggestions,
     savedMappings,
     mappingsState,
     loadDetails,
@@ -241,7 +243,9 @@ export default function UnifiIntegration() {
           hostsComplete={hostsComplete}
           hostKeys={hostKeys}
           siteSuggestions={siteSuggestions}
+          hostsSummary={hostsSummary}
           onAcceptSuggestion={acceptSiteSuggestion}
+          onAcceptSuggestions={acceptSiteSuggestions}
           selection={selection}
           setSelection={setSelection}
           sitesByOrg={sitesByOrg}

@@ -1638,6 +1638,7 @@
     "resolveInTable": "Resolve these in the table",
     "tierExact": "Same name",
     "tierNormalized": "Same name, ignoring suffixes",
+    "tierCode": "Same short code",
     "summary": "{{unmapped}} unmapped · {{suggested}} suggested",
     "staleReview": "Some rows changed since you opened this review. The list has been reloaded.",
     "newSinceSync_one": "{{count}} new since last sync",

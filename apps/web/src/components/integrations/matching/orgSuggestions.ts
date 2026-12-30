@@ -7,18 +7,18 @@ import type { MatchReviewBlockedItem, MatchReviewItem } from "./SuggestedMatchRe
  * contested match in the integration's own terms.
  */
 export type OrgSuggestion<TPeer> =
-  | { status: "match"; orgId: string; orgName: string; tier: "exact" | "normalized"; matchKey: string }
+  | { status: "match"; orgId: string; orgName: string; tier: "exact" | "normalized" | "code"; matchKey: string }
   | {
       status: "ambiguous";
       candidates: Array<{ orgId: string; orgName: string }>;
-      tier: "exact" | "normalized";
+      tier: "exact" | "normalized" | "code";
       matchKey: string;
     }
   | {
       status: "contested";
       orgId: string;
       orgName: string;
-      tier: "exact" | "normalized";
+      tier: "exact" | "normalized" | "code";
       matchKey: string;
       contestedWith: TPeer[];
     };
