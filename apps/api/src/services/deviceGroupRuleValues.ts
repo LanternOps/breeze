@@ -199,8 +199,8 @@ const HARDWARE_NEGATIVE_NOTE = ' (a device with no value for this field, or with
 const HARDWARE_IS_NULL_NOTE = ' (a device with no hardware report does not match)';
 /** Of a device fact, "is unknown" included: a report without the value is "is not", unlike the fields above. */
 const FACT_NOTE = ' (a device that sent no report does not match)';
-/** Of a number a report can leave out: "is not 3" leaves such a report out as well. */
-const FACT_NUMBER_NOTE = ' (a device that sent no report, or a report without this value, does not match)';
+/** Of a fact whose "is not" leaves out a report without the value as well (`leavesOutUnknown`). */
+const FACT_UNKNOWN_NOTE = ' (a device that sent no report, or a report without this value, does not match)';
 
 /** Fields whose column holds whole numbers (Postgres `integer`). */
 const INTEGER_FIELDS: ReadonlySet<string> = new Set(['uptimeSeconds', 'hardware.cpuCores', 'hardware.ramTotalMb', 'hardware.diskTotalGb']);
@@ -213,10 +213,14 @@ export function ruleFieldKind(field: string): RuleFieldKind | null {
   return fact ? (fact.type === 'string' ? 'text' : fact.type) : null;
 }
 
+/** A number a report can leave out ("is not 3"), and the one yes/no made from two such numbers. */
+const leavesOutUnknown = (fact: DeviceFactField): boolean =>
+  fact.key === 'onedrive.kfmProtected' || (fact.type === 'number' && fact.operators.includes('isNull'));
+
 /** What a negative condition on a fact says of the devices it leaves out. */
 function factNegativeNote(fact: DeviceFactField): string {
   if (fact.alwaysKnown) return '';
-  return fact.type === 'number' && fact.operators.includes('isNull') ? FACT_NUMBER_NOTE : FACT_NOTE;
+  return leavesOutUnknown(fact) ? FACT_UNKNOWN_NOTE : FACT_NOTE;
 }
 
 /* ------------------------------------------------------------------ values */

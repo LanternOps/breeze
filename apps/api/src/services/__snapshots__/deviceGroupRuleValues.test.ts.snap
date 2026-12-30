@@ -63,7 +63,7 @@ exports[`device facts (#15690) > every fact and operator reads as words 1`] = `
   "Files On-Demand is true",
   "Files On-Demand is not true (a device that sent no report does not match)",
   "All folders protected is true",
-  "All folders protected is not true (a device that sent no report does not match)",
+  "All folders protected is not true (a device that sent no report, or a report without this value, does not match)",
   "All folders protected is unknown (a device that sent no report does not match)",
   "All folders protected is known",
   "Folders found is 3",
