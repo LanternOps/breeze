@@ -11,6 +11,7 @@ import {
   type ApproverDevice,
   type RegisterReauth,
 } from '../../stores/authenticator';
+import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
@@ -285,6 +286,7 @@ export default function ApproverDevicesSection({
         request: () => revokeApproverDevice(id),
         errorFallback: t('approverDevicesSection.failedToRevokeDevice'),
         successMessage: t('approverDevicesSection.deviceRevoked'),
+        onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       setConfirm(null);
       await load();

@@ -330,7 +330,7 @@ Breeze compares the issuer as an exact string. A provider whose configured `issu
 
 When a provider auto-creates users on first sign-in, the **default role** it assigns is a standing delegation: every future new user inherits it. Breeze verifies that the administrator configuring that default role is actually entitled to grant it -- both when the role is saved and again, against that administrator's **current** permissions, each time a brand-new user is about to be provisioned. A delegation can no longer outlive the authority of the person who set it.
 
-A consequence for existing deployments: a provider that was configured **before this gate existed**, or whose configuring administrator has since been deactivated, stops provisioning **brand-new** users until an entitled administrator re-saves the default role (which re-anchors the check to a live account). **Existing users are unaffected** -- this only governs first-time creation, never sign-ins for users who already have an account.
+A consequence for existing deployments: a provider that was configured **before this gate existed**, or whose configuring administrator has since been deactivated, stops provisioning **brand-new** users until an entitled administrator re-saves the default role (which re-anchors the check to a live account). To do that, edit the provider and tick **Save this role again, with me as its administrator** below the default role. Saving other settings does not change who stands behind the role. **Existing users are unaffected** -- this only governs first-time creation, never sign-ins for users who already have an account.
 
 ### Discovery Protected Against Unsafe Endpoints
 

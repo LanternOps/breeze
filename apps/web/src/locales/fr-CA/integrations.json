@@ -1540,7 +1540,7 @@
       "moveMessage": "Les terminaux synchronisés de ce locataire sont supprimés de {{from}}, et ses détections y restent comme historique détaché. Les terminaux et les détections sont resynchronisés sous {{to}}.",
       "moveConfirm": "Déplacer le locataire",
       "unmapTitle": "Dissocier {{tenant}}?",
-      "unmapMessage": "Les terminaux synchronisés de ce locataire sont supprimés de {{from}}, et ses détections y restent comme historique détaché. Rien n'est attribué à un client tant que le locataire n'est pas associé de nouveau.",
+      "unmapMessage": "Les terminaux synchronisés de ce locataire sont supprimés de {{from}}, et ses détections y restent comme historique détaché. Les données d'installation que Breeze a stockées pour ce locataire sont supprimées. Rien n'est attribué à un client tant que le locataire n'est pas associé de nouveau. Une nouvelle synchronisation ne rétablit alors que ce que ce fournisseur propose.",
       "unmapConfirm": "Dissocier le locataire"
     },
     "createdToast": "Connexion ajoutée",

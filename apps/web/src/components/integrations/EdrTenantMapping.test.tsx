@@ -68,6 +68,8 @@ describe("EdrTenantMapping", () => {
     expect(dialog).toHaveTextContent("Unmap Acme North?");
     expect(dialog).toHaveTextContent("removed from Acme");
     expect(dialog).toHaveTextContent("until the tenant is mapped again");
+    expect(dialog).toHaveTextContent(/installer data.*deleted/);
+    expect(dialog).toHaveTextContent(/new sync.*only what this provider offers/);
     expect(puts()).toHaveLength(0);
     confirmRemap();
     await waitFor(() => expect(puts()).toHaveLength(1));

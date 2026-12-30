@@ -1519,7 +1519,7 @@
       "moveMessage": "This tenant's synced endpoints are removed from {{from}}, and its detections stay there as detached history. Endpoints and detections are synced again under {{to}}.",
       "moveConfirm": "Move tenant",
       "unmapTitle": "Unmap {{tenant}}?",
-      "unmapMessage": "This tenant's synced endpoints are removed from {{from}}, and its detections stay there as detached history. Nothing is assigned to a customer until the tenant is mapped again.",
+      "unmapMessage": "This tenant's synced endpoints are removed from {{from}}, and its detections stay there as detached history. The installer data that Breeze stored for this tenant is deleted. Nothing is assigned to a customer until the tenant is mapped again. A new sync then brings back only what this provider offers.",
       "unmapConfirm": "Unmap tenant"
     },
     "createdToast": "Connection added",

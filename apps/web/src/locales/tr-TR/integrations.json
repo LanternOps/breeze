@@ -1540,7 +1540,7 @@
       "moveMessage": "Bu kiracının eşitlenmiş uç noktaları {{from}} kurumundan kaldırılır, algılamaları orada bağlantısı kesilmiş geçmiş olarak kalır. Uç noktalar ve algılamalar {{to}} altında yeniden eşitlenir.",
       "moveConfirm": "Kiracıyı taşı",
       "unmapTitle": "{{tenant}} eşlemesi kaldırılsın mı?",
-      "unmapMessage": "Bu kiracının eşitlenmiş uç noktaları {{from}} kurumundan kaldırılır, algılamaları orada bağlantısı kesilmiş geçmiş olarak kalır. Kiracı yeniden eşlenene kadar hiçbir şey bir müşteriye atanmaz.",
+      "unmapMessage": "Bu kiracının eşitlenmiş uç noktaları {{from}} kurumundan kaldırılır, algılamaları orada bağlantısı kesilmiş geçmiş olarak kalır. Breeze’in bu kiracı için sakladığı yükleyici verileri silinir. Kiracı yeniden eşlenene kadar hiçbir şey bir müşteriye atanmaz. Ardından yeni bir eşitleme yalnızca bu sağlayıcının sunduklarını geri getirir.",
       "unmapConfirm": "Eşlemeyi kaldır"
     },
     "createdToast": "Bağlantı eklendi",
