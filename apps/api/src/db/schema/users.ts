@@ -67,6 +67,10 @@ export const users = pgTable('users', {
   // mfa_epoch; a stale claim is rejected in authMiddleware / on /refresh.
   authEpoch: integer('auth_epoch').notNull().default(1),
   mfaEpoch: integer('mfa_epoch').notNull().default(1),
+  // The newest auth_epoch this person ended by signing out themselves; NULL =
+  // never recorded. Direct remote desktops opened from a sign-in up to this one
+  // end. See services/deliberateSignOut.ts.
+  signedOutAuthEpoch: integer('signed_out_auth_epoch'),
   emailEpoch: integer('email_epoch').notNull().default(1),
   // Advanced ONLY by events that change or void the user's sign-in
   // credential (password change/reset, invite acceptance, admin status

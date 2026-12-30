@@ -43,6 +43,17 @@ describe('OrgPortalUsersEditor', () => {
     expect(screen.queryByTestId('portal-user-badge-entra-pu-2')).toBeNull();
   });
 
+  it('says when the invitation mail did not go out', async () => {
+    const invited = { name: null, status: 'invited', effectiveStatus: 'pending_setup', lastLoginAt: null, invitedAt: null, browserAccess: 'granted', identityProviders: [] };
+    fetchWithAuth.mockResolvedValue(ok({ data: [
+      { ...invited, id: 'pu-1', email: 'a@acme.example', inviteMail: 'not_sent' },
+      { ...invited, id: 'pu-2', email: 'b@acme.example', inviteMail: 'sent' },
+    ] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await waitFor(() => expect(screen.getByTestId('portal-user-invite-mail-pu-1')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('portal-user-invite-mail-pu-2')).toBeNull();
+  });
+
   // W4 (#11381): MSP grants browser access to an add-in account (no epoch bump server-side).
   it('grant browser access calls the route and reloads', async () => {
     const addin = { id: 'pu-1', email: 'a@acme.example', name: 'A', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, browserAccess: 'none', identityProviders: ['entra'] };

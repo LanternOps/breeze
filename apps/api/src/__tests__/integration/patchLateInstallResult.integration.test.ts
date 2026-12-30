@@ -18,6 +18,7 @@ import { reapStaleDeviceCommands, runStaleCommandReaperCycle } from '../../jobs/
 import { agentRoutes } from '../../routes/agents';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
+import { RUN_STOPPED_BEFORE_DEVICE } from '../../services/patchJobFinalizer';
 import { closeSettledPatchInstalls } from '../../services/patchSettledInstalls';
 import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
@@ -268,6 +269,60 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
     await getTestDb().update(deviceCommands).set({ completedAt: ago(2 * 60 * MINUTE) }).where(eq(deviceCommands.id, commandId));
     expect(await sweep()).toBe(1);
     expect((await state(s, j.jobId)).job).toMatchObject({ status: 'completed', devicesQueued: 0 });
+  });
+});
+
+describe('a job with a device recorded as not sent, and one whose rows still wait', () => {
+  /** The run ended without the first device (it is counted as failed); the second one's install ended three days ago. */
+  async function halfRecorded() {
+    const s = await seed();
+    const j = await waitingJob(s, ago(6 * DAY));
+    await getTestDb().update(patchJobs).set({ devicesCompleted: 0, devicesFailed: 1 }).where(eq(patchJobs.id, j.jobId));
+    await getTestDb().update(patchJobResults).set({ patchId: null, status: 'failed', errorMessage: RUN_STOPPED_BEFORE_DEVICE })
+      .where(and(eq(patchJobResults.jobId, j.jobId), eq(patchJobResults.deviceId, s.onTime.id)));
+    const endedAt = ago(3 * DAY);
+    await installCommand(s.late.id, j, { status: 'completed', createdAt: ago(6 * DAY), completedAt: endedAt, result: summary(j, true) });
+    const sentAfterAll = await installCommand(s.onTime.id, j, { createdAt: ago(6 * DAY) });
+    const answer = () => post(s.onTime, sentAfterAll, summary(j, true));
+    const job = async () => (await state(s, j.jobId)).job;
+    return { s, j, endedAt, answer, job };
+  }
+  const allDone = { status: 'completed', devicesCompleted: 2, devicesFailed: 0, devicesQueued: 0, devicesPending: 0 };
+
+  runDb('the pass closes the job at the end of its last install; a real result of the other device completes it, once', async () => {
+    const { answer, job, endedAt } = await halfRecorded();
+    expect(await sweep()).toBe(1);
+    expect(await job()).toMatchObject({ ...allDone, status: 'failed', devicesCompleted: 1, devicesFailed: 1, completedAt: endedAt });
+
+    expect((await answer()).status).toBe(200);
+    const done = await job();
+    expect(done).toMatchObject(allDone);
+    expect(done.completedAt!.getTime()).toBeGreaterThan(endedAt.getTime());
+    expect((await answer()).status).toBe(200);
+    expect(await sweep()).toBe(0);
+    expect(await job()).toEqual(done);
+  });
+
+  runDb('a real result of a device that moved away since writes nothing: its organization cannot see the job', async () => {
+    const { s, j, answer, job } = await halfRecorded();
+    const org = await createOrganization({ partnerId: s.partnerId });
+    const site = await createSite({ orgId: org.id });
+    await getTestDb().update(devices).set({ orgId: org.id, siteId: site.id }).where(eq(devices.id, s.onTime.id));
+    const row = () => getTestDb().select().from(patchJobResults)
+      .where(and(eq(patchJobResults.jobId, j.jobId), eq(patchJobResults.deviceId, s.onTime.id)));
+    const before = [await row(), await job()];
+    const warn = vi.spyOn(console, 'warn');
+    expect((await answer()).status).toBe(200);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('closed no patch result row'), expect.objectContaining({ reason: 'job_not_found' }));
+    expect([await row(), await job()]).toEqual(before);
+  });
+
+  runDb('a real result first leaves the job open for the device that waits; the pass then completes it', async () => {
+    const { answer, job, endedAt } = await halfRecorded();
+    expect((await answer()).status).toBe(200);
+    expect(await job()).toMatchObject({ status: 'running', devicesCompleted: 1, devicesFailed: 0, devicesQueued: 1 });
+    expect(await sweep()).toBe(1);
+    expect(await job()).toMatchObject({ ...allDone, completedAt: endedAt });
   });
 });
 

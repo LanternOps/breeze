@@ -250,7 +250,7 @@
     "invalidUuid": "{{name}} debe ser un ID válido.",
     "inputsInvalid": "Algunas entradas no son válidas:",
     "notEnabled": "Este flujo no está activado, por lo que no se puede ejecutar.",
-    "delegationScopeRestricted": "Su acceso está limitado a algunos sitios, por lo que no puede ejecutar un flujo que opera en toda la organización.",
+    "delegationScopeRestricted": "Su acceso está limitado a algunos sitios, por lo que no puede ejecutar, detener ni desactivar un flujo que opera en toda la organización.",
     "interactiveUserRequired": "Solo una persona con sesión iniciada puede iniciar una ejecución manual. Inicie sesión en la aplicación web e inténtelo de nuevo.",
     "orgForbidden": "No tiene acceso a esa organización.",
     "notManual": "Este flujo no se ejecuta manualmente. Se inicia con su disparador."

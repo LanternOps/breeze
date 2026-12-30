@@ -20,7 +20,7 @@ import { eq, and, desc, sql, gte, lte, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import type { AiTool } from './aiTools';
-import { schedulePolicySync } from '../jobs/dnsSyncJob';
+import { syncDnsPolicyAfterCommit } from './dnsPolicySync';
 import { pendingRemovalsAfterEdit } from './dnsPolicyPendingRemovals';
 import { canMutateOrgWideGovernance } from './siteCeilingAccess';
 import {
@@ -629,28 +629,21 @@ export function registerDnsTools(aiTools: Map<string, AiTool>): void {
         }
       }
 
-      await db
-        .update(dnsPolicies)
-        .set({
-          domains: Array.from(domainMap.values()),
-          // The sync removes from the provider only what this record lists.
-          pendingRemovals: pendingRemovalsAfterEdit({ removed, added }),
-          syncStatus: 'pending',
-          syncError: null,
-          updatedAt: new Date()
-        })
-        .where(eq(dnsPolicies.id, policy.id));
-
-      let syncScheduled = false;
-      let warning: string | undefined;
-      if (added.length > 0 || removed.length > 0) {
-        try {
-          await schedulePolicySync(policy.id, { add: added });
-          syncScheduled = true;
-        } catch (error) {
-          console.error('[AiTools] Failed to schedule DNS policy sync:', error);
-          warning = 'Policy changes were saved, but provider sync could not be scheduled';
-        }
+      // An edit that changes nothing has nothing to send, and leaves the policy as it is.
+      const syncScheduled = added.length > 0 || removed.length > 0;
+      if (syncScheduled) {
+        await db
+          .update(dnsPolicies)
+          .set({
+            domains: Array.from(domainMap.values()),
+            // The sync removes from the provider only what this record lists.
+            pendingRemovals: pendingRemovalsAfterEdit({ removed, added }),
+            syncStatus: 'pending',
+            syncError: null,
+            updatedAt: new Date()
+          })
+          .where(eq(dnsPolicies.id, policy.id));
+        syncDnsPolicyAfterCommit(policy.id, added);
       }
 
       return JSON.stringify({
@@ -661,8 +654,7 @@ export function registerDnsTools(aiTools: Map<string, AiTool>): void {
         requested: uniqueDomains.length,
         added: added.length,
         removed: removed.length,
-        syncScheduled,
-        warning
+        syncScheduled
       });
     }
   });
