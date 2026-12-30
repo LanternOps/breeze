@@ -739,7 +739,11 @@ describe.each(['first backup', 'later'] as const)('after a %s series closed with
     const {t} = await closed();
     const first = await nextJob(t);
     await ordinary(t, first);
+    // A dispatch that sent nothing gives the job back, as releaseDispatchClaim does.
+    const giveBack = () => getTestDb().update(backupJobs).set({dispatchClaimedAt: null}).where(eq(backupJobs.id, first));
+    await giveBack();
     await ordinary(t, first);
+    await giveBack();
     // Started by hand while the scheduled one waits.
     await inParts(t, await nextJob(t));
     await ordinary(t, first);
