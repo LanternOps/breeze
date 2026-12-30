@@ -246,8 +246,24 @@ describe('unifiClient', () => {
       ] }));
       const client = createUnifiClient({ baseUrl: 'https://api.ui.com', apiKey: 'k', fetchImpl });
       const sites = await client.listSites();
-      expect(sites).toEqual([{ id: 'site-abc', hostId: 'h1', name: 'Default' }]);
+      // desc is the friendly name and wins over the internal meta.name (#15048).
+      expect(sites).toEqual([{ id: 'site-abc', hostId: 'h1', name: 'Main' }]);
       expect(fetchImpl.mock.calls[0]![0]).toBe('https://api.ui.com/v1/sites?pageSize=100');
+    });
+
+    it('prefers the friendly meta.desc, falls back to meta.name, then the siteId (#15048)', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ data: [
+        { siteId: 'site-a', hostId: 'h1', meta: { name: 'Default', desc: 'Main Campus' } },
+        { siteId: 'site-b', hostId: 'h1', meta: { name: 'Branch' } }, // no desc → internal name
+        { siteId: 'site-c', hostId: 'h1', meta: { name: '', desc: '' } }, // both empty → siteId
+      ] }));
+      const client = createUnifiClient({ baseUrl: 'https://api.ui.com', apiKey: 'k', fetchImpl });
+      const sites = await client.listSites();
+      expect(sites).toEqual([
+        { id: 'site-a', hostId: 'h1', name: 'Main Campus' },
+        { id: 'site-b', hostId: 'h1', name: 'Branch' },
+        { id: 'site-c', hostId: 'h1', name: 'site-c' },
+      ]);
     });
 
     it('never emits an "undefined"/empty site id, dropping malformed rows', async () => {

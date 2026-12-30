@@ -123,7 +123,10 @@ function parseSites(rows: Array<Record<string, unknown>>): Awaited<ReturnType<Un
       // its name under `meta.name`. The old String(s.id) parse is what wrote
       // unifi_site_id="undefined" and 404'd every downstream sync call.
       const id = str(s.siteId) ?? str(s.id) ?? '';
-      const name = str(obj(s.meta).name) ?? str(s.name) ?? id;
+      // UniFi keeps the friendly site name in `meta.desc` and the internal one
+      // (`default` or a short code) in `meta.name` (#15048). Prefer the friendly
+      // name; fall back to the internal name, then the top-level name, then the id.
+      const name = str(obj(s.meta).desc) ?? str(obj(s.meta).name) ?? str(s.name) ?? id;
       const hostId = String(s.hostId ?? s.host_id ?? '');
       if (!hostId) rowsWithoutHostId += 1;
       return { id, hostId, name };
