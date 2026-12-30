@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Edit multi-org report",
         "description": "Changes apply to every organization's copy of “{{name}}”.",
+        "orgsTitle": "Organizations",
+        "orgsDescription": "How each organization's copy stands. Run now uses the last saved version, not the changes below.",
         "breadcrumb": "Reports",
         "back": "Back to Reports",
         "loading": "Loading multi-org report…",

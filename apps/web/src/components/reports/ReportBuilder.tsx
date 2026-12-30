@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ElementType, FormEvent, MutableRefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -22,6 +22,7 @@ import { OrgPickerField, useReportTargetOrg } from './OrgPickerField';
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { ReportDeviceScopeField, reportTypeHasGroupScope } from './ReportDeviceScopeField';
 import { useTranslation } from 'react-i18next';
@@ -559,6 +560,9 @@ export default function ReportBuilder({
     }
   };
 
+  /** What the last save already stored, when the part after it failed. */
+  const savedPart = useRef<string | null>(null);
+
   type SeriesSubmitPayload = {
     name: string;
     type: string;
@@ -588,16 +592,23 @@ export default function ReportBuilder({
     try {
       if (series) {
         const id = series.series.id;
-        await updateSeries(
-          id,
-          { name: payload.name, format: payload.format, schedule: payload.schedule, config, recipientRule: covers.recipientRule, internalCc: covers.internalCc },
-          { errorFallback: t('reports.series.builder.saveFailed'), successMessage: t('reports.series.builder.saved', { name: payload.name }) },
-        );
-        // Only when changed: PUT /targets bumps the revision and reconciles.
-        // A failure here throws past the navigation (Review Focus 4).
-        if (!sameTargets(targets, { targetMode: series.series.targetMode, orgIds: series.targets })) {
-          await replaceSeriesTargets(id, targets, { errorFallback: t('reports.series.builder.targetsFailed') });
+        const definition = { name: payload.name, format: payload.format, schedule: payload.schedule, config, recipientRule: covers.recipientRule, internalCc: covers.internalCc };
+        // Two requests: "saved" is said after both, and the next try after a failure repeats only what is missing.
+        const definitionKey = JSON.stringify(definition);
+        if (savedPart.current !== definitionKey) {
+          await updateSeries(id, definition, { errorFallback: t('reports.series.builder.saveFailed') });
+          savedPart.current = definitionKey;
         }
+        // Only when changed: PUT /targets bumps the revision and reconciles.
+        if (!sameTargets(targets, { targetMode: series.series.targetMode, orgIds: series.targets })) {
+          try {
+            await replaceSeriesTargets(id, targets, { errorFallback: t('reports.series.builder.targetsFailed') });
+          } catch (err) {
+            setError(t('reports.series.builder.targetsFailed'));
+            throw err;
+          }
+        }
+        showToast({ type: 'success', message: t('reports.series.builder.saved', { name: payload.name }) });
         releaseGuard();
         void navigateTo(`/reports#series/${id}`);
         return;
@@ -612,7 +623,7 @@ export default function ReportBuilder({
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
-        setError(err instanceof Error ? err.message : t('reports.series.builder.saveFailed'));
+        setError((shown) => shown ?? (err instanceof Error ? err.message : t('reports.series.builder.saveFailed')));
       }
     } finally {
       setSaving(false);

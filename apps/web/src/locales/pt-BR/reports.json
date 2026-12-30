@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Editar relatório multiorganização",
         "description": "As alterações valem para a cópia de cada organização de “{{name}}”.",
+        "orgsTitle": "Organizações",
+        "orgsDescription": "A situação da cópia de cada organização. “Executar agora” usa a última versão salva, não as alterações abaixo.",
         "breadcrumb": "Relatórios",
         "back": "Voltar para Relatórios",
         "loading": "Carregando relatório multiorganização…",

@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Modifica report multi-organizzazione",
         "description": "Le modifiche si applicano alla copia di ogni organizzazione di “{{name}}”.",
+        "orgsTitle": "Organizzazioni",
+        "orgsDescription": "Lo stato della copia di ogni organizzazione. «Esegui ora» usa l'ultima versione salvata, non le modifiche qui sotto.",
         "breadcrumb": "Report",
         "back": "Torna a Report",
         "loading": "Caricamento del report multi-organizzazione…",

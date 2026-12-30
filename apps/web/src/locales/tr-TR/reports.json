@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Çok kuruluşlu raporu düzenle",
         "description": "Değişiklikler “{{name}}” raporunun her kuruluştaki kopyasına uygulanır.",
+        "orgsTitle": "Kuruluşlar",
+        "orgsDescription": "Her kuruluşun kopyasının durumu. “Şimdi çalıştır” son kaydedilen sürümü kullanır, aşağıdaki değişiklikleri değil.",
         "breadcrumb": "Raporlar",
         "back": "Raporlara dön",
         "loading": "Çok kuruluşlu rapor yükleniyor…",

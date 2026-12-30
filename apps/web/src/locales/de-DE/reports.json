@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Multi-Organisations-Bericht bearbeiten",
         "description": "Änderungen gelten für die Kopie jeder Organisation von „{{name}}“.",
+        "orgsTitle": "Organisationen",
+        "orgsDescription": "Der Stand der Ausgabe jeder Organisation. „Jetzt ausführen“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
         "breadcrumb": "Berichte",
         "back": "Zurück zu den Berichten",
         "loading": "Multi-Organisations-Bericht wird geladen…",

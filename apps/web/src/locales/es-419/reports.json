@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Editar informe multiorganización",
         "description": "Los cambios se aplican a la copia de cada organización de “{{name}}”.",
+        "orgsTitle": "Organizaciones",
+        "orgsDescription": "El estado de la copia de cada organización. «Ejecutar ahora» usa la última versión guardada, no los cambios de abajo.",
         "breadcrumb": "Informes",
         "back": "Volver a Informes",
         "loading": "Cargando informe multiorganización…",

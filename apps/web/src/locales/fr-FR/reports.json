@@ -1412,6 +1412,8 @@
       "editPage": {
         "title": "Modifier le rapport multi-organisation",
         "description": "Les modifications s’appliquent à la copie de chaque organisation de « {{name}} ».",
+        "orgsTitle": "Organisations",
+        "orgsDescription": "L’état de la copie de chaque organisation. « Exécuter maintenant » utilise la dernière version enregistrée, pas les modifications ci-dessous.",
         "breadcrumb": "Rapports",
         "back": "Retour aux rapports",
         "loading": "Chargement du rapport multi-organisation…",
