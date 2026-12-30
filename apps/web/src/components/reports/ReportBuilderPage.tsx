@@ -143,6 +143,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
       <div className="flex items-center gap-4">
         <a
           href="/reports"
+          aria-label={t('reports.reportEditPage.backToReports')}
           className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
         >
           <ArrowLeft className="h-4 w-4" />
