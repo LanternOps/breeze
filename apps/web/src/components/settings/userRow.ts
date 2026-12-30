@@ -22,5 +22,6 @@ export function toUserRow(u: Record<string, unknown>, formatLastLogin: (at: stri
     // #7034 — present only on partner-scope rows.
     orgAccess: u.orgAccess as User['orgAccess'],
     orgIds: (u.orgIds as string[] | null | undefined) ?? null,
+    inviteMail: u.inviteMail as User['inviteMail'],
   };
 }

@@ -18,6 +18,7 @@ vi.mock('../../middleware/auth', () => ({
     c.set('permissions',{permissions:h.grants});
     return next();
   },
+  requireScope: (...scopes: string[]) => async (c: any,next: any) => scopes.includes(c.get('auth').scope) ? next() : c.json({error:'Insufficient permissions'},403),
   requirePermission: () => async (c: any,next: any) => c.req.header('x-deny') ? c.json({error:'Forbidden'},403) : next(),
   isInteractiveUserSession: (auth: any) => auth.principal?.kind === 'user_session',
   hasSatisfiedMfa: (auth: any) => auth.token?.mfa === true,
@@ -36,21 +37,29 @@ const orgId='33333333-3333-4333-8333-333333333333';
 const headers={authorization:'Bearer test','content-type':'application/json'};
 const grant='90000000-0000-4000-8000-000000000009';
 describe('MSP autopay routes',()=>{
-  beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.consume.mockResolvedValue(true); h.list.mockResolvedValue([{orgId,status:'not_requested',enrollment:null,method:null}]); h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
+  beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.scope='partner'; h.consume.mockResolvedValue(true); h.list.mockResolvedValue([{orgId,status:'not_requested',enrollment:null,method:null}]); h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
   it('authenticates and enforces billing manage and feature switch',async()=>{
     expect((await app.request('/billing/autopay')).status).toBe(401);
     expect((await app.request('/billing/autopay',{headers:{...headers,'x-deny':'1'}})).status).toBe(403);
     expect((await app.request('/billing/autopay',{headers:{...headers,'x-disabled':'1'}})).status).toBe(404);
     expect(h.list).not.toHaveBeenCalled();
   });
+  it.each([
+    ['GET','/billing/autopay',undefined],
+    ['POST','/billing/autopay/requests',{orgIds:[orgId]}],
+    ['GET',`/orgs/${orgId}/autopay`,undefined],
+    ['PATCH',`/orgs/${orgId}/autopay`,{action:'pause'}],
+  ])('%s %s is for partner and system scope, as the other billing routes',async(method,path,body)=>{
+    h.request.mockResolvedValue({results:[]});
+    const send=()=>app.request(path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
+    h.scope='organization';
+    expect((await send()).status).toBe(403);
+    for(const fn of [h.list,h.request,h.pause]) expect(fn).not.toHaveBeenCalled();
+    for(const scope of ['partner','system']) { h.scope=scope; expect((await send()).status).toBe(200); }
+  });
   it('counts clients with no enrollment',async()=>{
     const res=await app.request('/billing/autopay',{headers});
     expect(await res.json()).toMatchObject({notRequestedCount:1,data:[{status:'not_requested'}]});
-  });
-  it('names no invoice to a scope that has no invoice page',async()=>{
-    h.grants=[{resource:'invoices',action:'read'}]; h.scope='organization'; h.list.mockResolvedValue([]);
-    try { await app.request('/billing/autopay',{headers:{authorization:'x'}}); } finally { h.scope='partner'; }
-    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),undefined,{canReadInvoices:false});
   });
   it.each([[[{resource:'invoices',action:'read'}],true],[[],false]])('asks for the invoice of the last charge with grants %j = %s',async(grants,canReadInvoices)=>{
     h.grants=grants;
@@ -168,7 +177,7 @@ it('passes explicit reauthorization mode and rejects unknown modes',async()=>{
 
 describe('sending the authorization link to another address',()=>{
     const second='44444444-4444-4444-8444-444444444444';
-    beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.consume.mockResolvedValue(true);
+    beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.scope='partner'; h.consume.mockResolvedValue(true);
       h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
     const post=(body:unknown)=>app.request('/billing/autopay/requests',{method:'POST',headers,body:JSON.stringify(body)});
     it('asks for a step-up naming the exact orgs, recipient and mode, and sends nothing',async()=>{

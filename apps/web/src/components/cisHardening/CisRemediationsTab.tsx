@@ -36,6 +36,24 @@ type Remediation = {
   beforeState?: Record<string, unknown> | null;
   afterState?: Record<string, unknown> | null;
   rollbackHint?: string | null;
+  details?: Record<string, unknown> | null;
+};
+
+/** What the dispatch writes as `details.returnedForReapprovalReason` (jobs/cisJobs.ts, API). */
+const RETURN_REASONS = ['approval_expired', 'approver_lacks_execute'] as const;
+
+/** Why an approved action went back for a new approval, while it waits for one. */
+const returnReason = (rem: Remediation) =>
+  RETURN_REASONS.find((reason) => rem.status === 'pending_approval' && rem.details?.returnedForReapprovalReason === reason) ?? null;
+
+/** The device moved before the change was sent. The only reason without a text of its own in `details.error`. */
+const movedBeforeDispatch = (rem: Remediation) =>
+  rem.status === 'cancelled' && rem.details?.cancelledReason === 'device_org_changed_before_dispatch';
+
+/** What the server, the device or the queue says about an action that ended without its change. */
+const endText = (rem: Remediation) => {
+  const text = rem.status === 'failed' || rem.status === 'cancelled' ? rem.details?.error ?? rem.details?.queueError : null;
+  return typeof text === 'string' && text.trim() ? text : null;
 };
 
 const deviceLabel = (rem: Remediation) => rem.deviceDisplayName || rem.deviceHostname;
@@ -253,6 +271,16 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   defaultValue: rem.status.replace(/_/g, ' '),
                 })}
               </span>
+              {movedBeforeDispatch(rem) && (
+                <p data-testid={`cis-remediation-cancelled-${rem.id}`} className="mt-1 max-w-56 text-xs text-muted-foreground">
+                  {t('cisHardeningCisRemediationsTab.cancelled.device_org_changed_before_dispatch')}
+                </p>
+              )}
+              {endText(rem) && (
+                <p data-testid={`cis-remediation-end-${rem.id}`} title={endText(rem)!} className="mt-1 line-clamp-2 max-w-56 text-xs text-muted-foreground">
+                  {endText(rem)}
+                </p>
+              )}
             </td>
             <td className="px-4 py-3">
               <span
@@ -265,6 +293,11 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   defaultValue: rem.approvalStatus.replace(/_/g, ' '),
                 })}
               </span>
+              {returnReason(rem) && (
+                <p data-testid={`cis-remediation-returned-${rem.id}`} className="mt-1 max-w-56 text-xs text-muted-foreground">
+                  {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.returned.${returnReason(rem)}`)}
+                </p>
+              )}
             </td>
             <td className="px-4 py-3 text-xs text-muted-foreground">
               {formatRelativeTime(new Date(rem.createdAt))}

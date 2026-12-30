@@ -6,11 +6,10 @@ const shared = vi.hoisted(() => ({
   closeMock: vi.fn(),
   workerProcessor: undefined as undefined | ((job: any) => Promise<unknown>),
   reconcileMock: vi.fn(),
-  dispatchPendingMock: vi.fn(),
   now: 1_900_000_000_000,
   // Order-tracking spy for the pool-double-hold regression test: records
-  // when the ambient system context is open/closed relative to when
-  // dispatchDrPendingWork runs.
+  // when the ambient system context is open/closed relative to when the
+  // commands of the tick are sent.
   events: [] as string[],
 }));
 
@@ -52,15 +51,16 @@ vi.mock('../db', () => ({
 
 vi.mock('../services/drExecutionService', () => ({
   reconcileDrExecution: shared.reconcileMock,
-  dispatchDrPendingWork: shared.dispatchPendingMock,
 }));
 
 import {
   enqueueDrExecutionReconcile,
+  offerDrExecutionReconcile,
   processDrExecutionReconcileJob,
   shutdownDrExecutionWorker,
 } from './drExecutionWorker';
 import { DelayedError } from 'bullmq';
+import { z } from 'zod';
 
 describe('dr execution queueing', () => {
   beforeEach(async () => {
@@ -69,10 +69,6 @@ describe('dr execution queueing', () => {
     shared.addMock.mockResolvedValue({ id: 'queue-job-1' });
     shared.workerProcessor = undefined;
     shared.reconcileMock.mockReset();
-    shared.dispatchPendingMock.mockReset();
-    shared.dispatchPendingMock.mockImplementation(async () => {
-      shared.events.push('dispatchDrPendingWork');
-    });
     shared.events = [];
     vi.spyOn(Date, 'now').mockReturnValue(shared.now);
     await shutdownDrExecutionWorker();
@@ -87,6 +83,7 @@ describe('dr execution queueing', () => {
         type: 'reconcile-execution',
         executionId: 'exec-1',
         meta: expect.objectContaining({ actorType: 'system' }),
+        limits: 1,
       }),
       expect.objectContaining({
         jobId: 'dr-execution-exec-1',
@@ -124,12 +121,60 @@ describe('dr execution queueing', () => {
     expect(shared.addMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['active', false], ['delayed', false], ['waiting', false], ['failed', true], ['completed', true],
+  ])('the sweep leaves a job that is %s alone, or replaces it: %s', async (state, replaced) => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const changeDelay = vi.fn();
+    shared.getJobMock.mockResolvedValue({ id: 'existing-job', getState: vi.fn().mockResolvedValue(state), remove, changeDelay, data: { limits: 1 } });
+    await offerDrExecutionReconcile('exec-1');
+    expect(remove).toHaveBeenCalledTimes(replaced ? 1 : 0);
+    expect(changeDelay).not.toHaveBeenCalled();
+    expect(shared.addMock).toHaveBeenCalledTimes(replaced ? 1 : 0);
+    if (replaced) {
+      expect(shared.addMock).toHaveBeenCalledWith(
+        'reconcile-execution', expect.objectContaining({ executionId: 'exec-1' }), expect.objectContaining({ jobId: 'dr-execution-exec-1', attempts: 3 }),
+      );
+    }
+  });
+
+  // v0.134.0 takes this shape and nothing else, and it starts a step however late it is.
+  const V0_134_SCHEMA = z.object({ type: z.literal('reconcile-execution'), executionId: z.string().min(1), meta: z.any().optional() }).strict();
+
+  it('queues an entry that a worker without the time limits of a run refuses', async () => {
+    await enqueueDrExecutionReconcile('exec-1');
+    await offerDrExecutionReconcile('exec-1');
+    expect(shared.addMock).toHaveBeenCalledTimes(2);
+    for (const [, data] of shared.addMock.mock.calls) expect(V0_134_SCHEMA.safeParse(data).success).toBe(false);
+  });
+
+  it.each(['delayed', 'waiting', 'active'])('the sweep marks an entry of the earlier version that is %s', async (state) => {
+    const updateData = vi.fn();
+    const data = { type: 'reconcile-execution', executionId: 'exec-1' };
+    shared.getJobMock.mockResolvedValue({ id: 'existing-job', getState: vi.fn().mockResolvedValue(state), data, updateData });
+    await offerDrExecutionReconcile('exec-1');
+    expect(updateData).toHaveBeenCalledExactlyOnceWith({ ...data, limits: 1 });
+    expect(shared.addMock).not.toHaveBeenCalled();
+  });
+
+  it('takes an entry of the earlier version and marks it before it waits for the next turn', async () => {
+    const order: string[] = [];
+    const data = { type: 'reconcile-execution', executionId: 'exec-1' };
+    shared.reconcileMock.mockResolvedValue({ execution: { id: 'exec-1', status: 'running' }, nextDelayMs: 10_000, deliveries: [] });
+    await expect(processDrExecutionReconcileJob({
+      id: 'dr-execution-exec-1', name: 'reconcile-execution', token: 'worker-token', data,
+      updateData: async (next: unknown) => { order.push('mark'); expect(next).toEqual({ ...data, limits: 1 }); },
+      moveToDelayed: async () => { order.push('delay'); },
+    } as any)).rejects.toBeInstanceOf(DelayedError);
+    expect(order).toEqual(['mark', 'delay']);
+  });
+
   it('moves its active stable job to delayed only after reconcile commits', async () => {
     const moveToDelayed = vi.fn().mockResolvedValue(undefined);
     shared.reconcileMock.mockResolvedValue({
       execution: { id: 'exec-1', status: 'running' },
       nextDelayMs: 10_000,
-      pending: [],
+      deliveries: [],
     });
     await expect(processDrExecutionReconcileJob({
       id: 'dr-execution-exec-1',
@@ -141,6 +186,7 @@ describe('dr execution queueing', () => {
         meta: { actorType: 'system', actorId: null, source: 'test' },
       },
       moveToDelayed,
+      updateData: vi.fn(),
     } as any)).rejects.toBeInstanceOf(DelayedError);
 
     expect(shared.reconcileMock).toHaveBeenCalledWith('exec-1');
@@ -152,7 +198,7 @@ describe('dr execution queueing', () => {
     shared.reconcileMock.mockResolvedValue({
       execution: { id: 'exec-1', status: 'failed', authorizationState: 'denied' },
       nextDelayMs: null,
-      pending: [],
+      deliveries: [],
     });
     await expect(processDrExecutionReconcileJob({
       id: 'dr-execution-exec-1',
@@ -164,6 +210,7 @@ describe('dr execution queueing', () => {
         meta: { actorType: 'system', actorId: null, source: 'test' },
       },
       moveToDelayed,
+      updateData: vi.fn(),
     } as any)).resolves.toEqual({ executionId: 'exec-1', status: 'failed' });
 
     expect(moveToDelayed).not.toHaveBeenCalled();
@@ -177,12 +224,12 @@ describe('dr execution queueing', () => {
   // #242 pool-double-hold regression: dispatch must never run while the
   // reconcile tick's ambient system context is still open — that shape held
   // two pooled connections at once and produced #2417 and #6671.
-  it('dispatches pending work only after the reconcile transaction has closed', async () => {
+  it('sends the commands of a tick only after its transaction has closed', async () => {
     const moveToDelayed = vi.fn().mockResolvedValue(undefined);
     shared.reconcileMock.mockResolvedValue({
       execution: { id: 'exec-1', status: 'running' },
       nextDelayMs: 10_000,
-      pending: [{ kind: 'command', groupId: 'g1', groupName: 'Tier 1', deviceId: 'device-1', commandType: 'vm_restore_from_backup', payload: {}, expectedOrgId: 'org-1' }],
+      deliveries: ['device-1', 'device-2'].map((device) => async () => { shared.events.push(`send:${device}`); }),
     });
 
     await expect(processDrExecutionReconcileJob({
@@ -195,20 +242,18 @@ describe('dr execution queueing', () => {
         meta: { actorType: 'system', actorId: null, source: 'test' },
       },
       moveToDelayed,
+      updateData: vi.fn(),
     } as any)).rejects.toBeInstanceOf(DelayedError);
 
-    expect(shared.events).toEqual(['ctx:enter', 'ctx:exit', 'dispatchDrPendingWork']);
-    expect(shared.dispatchPendingMock).toHaveBeenCalledWith('exec-1', [
-      expect.objectContaining({ deviceId: 'device-1' }),
-    ]);
+    expect(shared.events).toEqual(['ctx:enter', 'ctx:exit', 'send:device-1', 'send:device-2']);
   });
 
-  it('dispatches nothing when the tick recorded no pending work (e.g. a rolled-back/lost CAS tick)', async () => {
+  it('sends nothing when the tick wrote no command', async () => {
     const moveToDelayed = vi.fn().mockResolvedValue(undefined);
     shared.reconcileMock.mockResolvedValue({
       execution: { id: 'exec-1', status: 'running' },
       nextDelayMs: 2_000,
-      pending: [],
+      deliveries: [],
     });
 
     await expect(processDrExecutionReconcileJob({
@@ -221,8 +266,9 @@ describe('dr execution queueing', () => {
         meta: { actorType: 'system', actorId: null, source: 'test' },
       },
       moveToDelayed,
+      updateData: vi.fn(),
     } as any)).rejects.toBeInstanceOf(DelayedError);
 
-    expect(shared.dispatchPendingMock).not.toHaveBeenCalled();
+    expect(shared.events).toEqual(['ctx:enter', 'ctx:exit']);
   });
 });
