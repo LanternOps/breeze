@@ -213,8 +213,8 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
  * wait for Redis when it records the commands it claimed. It cannot end sooner:
  * the queued command is not visible to anyone else before the commit, so a
  * heartbeat that got the lock earlier would queue a second scan. An own
- * transaction for the insert would take a second connection and commit a scan
- * that the heartbeat may still roll back. The long hold makes nobody wait: the
+ * transaction for the insert would take a second connection, and its scan would
+ * stay when the heartbeat rolls back. The long hold makes nobody wait: the
  * lock is only tried, nothing else takes it, and a heartbeat already keeps its
  * device's row locked for the same time (`selectOwnDeviceRowForUpdate`).
  */
