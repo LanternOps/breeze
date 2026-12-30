@@ -250,7 +250,7 @@
     "invalidUuid": "{{name}} doit être un identifiant valide.",
     "inputsInvalid": "Certaines entrées ne sont pas valides :",
     "notEnabled": "Ce flux n’est pas activé et ne peut donc pas être exécuté.",
-    "delegationScopeRestricted": "Votre accès est limité à certains sites ; vous ne pouvez donc pas exécuter un flux qui s’applique à toute l’organisation.",
+    "delegationScopeRestricted": "Votre accès est limité à certains sites ; vous ne pouvez donc pas exécuter, arrêter ni désactiver un flux qui s’applique à toute l’organisation.",
     "interactiveUserRequired": "Seule une personne connectée peut lancer une exécution manuelle. Connectez-vous à l’application web et réessayez.",
     "orgForbidden": "Vous n’avez pas accès à cette organisation.",
     "notManual": "Ce flux ne s’exécute pas manuellement. Il démarre à partir de son déclencheur."

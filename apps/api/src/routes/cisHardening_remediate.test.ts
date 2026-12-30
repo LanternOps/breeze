@@ -319,7 +319,7 @@ describe('CIS hardening routes', () => {
       // Update approved
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(undefined),
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: ACTION_ID }]) }),
         }),
       } as any);
       vi.mocked(scheduleCisRemediationWithResult).mockResolvedValueOnce({
@@ -375,7 +375,7 @@ describe('CIS hardening routes', () => {
         }),
       } as any);
       vi.mocked(db.update).mockReturnValueOnce({
-        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: ACTION_ID }]) }) }),
       } as any);
 
       const res = await app.request('/cis/remediate/approve', {
@@ -398,7 +398,7 @@ describe('CIS hardening routes', () => {
       } as any);
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(undefined),
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: ACTION_ID }]) }),
         }),
       } as any);
 
@@ -459,6 +459,24 @@ describe('CIS hardening routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.error).toContain('No pending');
+    });
+
+    it.each([true, false])('decides nothing that has ended since it was read (approved: %s)', async (approved) => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: ACTION_ID, orgId: ORG_ID, status: 'pending_approval', approvalStatus: 'pending', requestedBy: 'user-2' }]),
+        }),
+      } as any);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) }),
+      } as any);
+      const res = await app.request('/cis/remediate/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ actionIds: [ACTION_ID], approved }),
+      });
+      expect(res.status).toBe(400);
+      expect(scheduleCisRemediationWithResult).not.toHaveBeenCalled();
     });
 
     it('rejects empty actionIds', async () => {
@@ -534,7 +552,7 @@ describe('CIS hardening routes', () => {
       ({ id, orgId: ORG_ID, action, status: 'pending_approval', approvalStatus: 'pending', ...extra });
     const decide = (actions: any[], approved: boolean) => {
       vi.mocked(db.select).mockReset().mockReturnValueOnce(rows(actions));
-      vi.mocked(db.update).mockReset().mockReturnValue({ set: () => ({ where: async () => undefined }) } as any);
+      vi.mocked(db.update).mockReset().mockReturnValue({ set: () => ({ where: () => ({ returning: async () => actions.map(({ id }) => ({ id })) }) }) } as any);
       vi.mocked(scheduleCisRemediationWithResult).mockReset().mockResolvedValue({ queuedActionIds: [ACTION_ID], failedActionIds: [] });
       return post('/cis/remediate/approve', { actionIds: actions.map((a) => a.id), approved });
     };

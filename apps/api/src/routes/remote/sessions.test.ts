@@ -139,6 +139,7 @@ vi.mock('../../middleware/auth', () => ({
     const restrict = c.req.header('x-restrict-site');
     c.set('auth', {
       user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
+      token: { sub: 'user-1', type: 'access', aep: 4, mep: 2 },
       scope: 'organization',
       partnerId: null,
       orgId: 'org-111',
@@ -1070,7 +1071,8 @@ describe('remote sessions — site-scope enforcement', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ permissionsEpoch: 1 }]),
+            // A sign-out that committed after the request was admitted.
+            limit: vi.fn().mockResolvedValue([{ permissionsEpoch: 1, authEpoch: 5, mfaEpoch: 2 }]),
           }),
         }),
       } as never);
@@ -1097,6 +1099,9 @@ describe('remote sessions — site-scope enforcement', () => {
       });
 
       expect(res.status).toBe(201);
+      // The row records the sign-in of the access token, not the newer live one.
+      const { values } = vi.mocked(db.insert as any).mock.results[0]!.value as { values: ReturnType<typeof vi.fn> };
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ authEpochSnapshot: 4, mfaEpochSnapshot: 2 }));
       // Wiring: the swept terminal-intent rows must be handed to the
       // agent-stop teardown. Dropping this reintroduces the "stale row left a
       // live stream running" hole.
