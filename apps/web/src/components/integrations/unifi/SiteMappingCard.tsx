@@ -98,13 +98,15 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
     const cloud = props.variant === "cloud" ? props : null;
     if (!cloud || !cloud.hosts) return { items: [], blocked: [] };
     const rows = cloud.hosts.flatMap((h) =>
-      h.sites.map((s) => ({ key: mapKey(h.id, s.id), name: s.name })),
+      h.sites.map((s) => ({ key: mapKey(h.id, s.id), name: s.name, hostName: h.name })),
     );
-    return buildSuggestionReviewLists(rows, (r) => ({
-      key: r.key,
-      externalName: r.name,
-      suggestion: cloud.siteSuggestions?.get(r.key) ?? null,
-    }));
+    return buildSuggestionReviewLists(rows, (r) => {
+      const suggestion = cloud.siteSuggestions?.get(r.key) ?? null;
+      // When the host name produced the match, show it instead of the generic
+      // site name ("Default") — the host name is the meaningful signal.
+      const externalName = suggestion?.matchedOn === "host" && r.hostName ? r.hostName : r.name;
+      return { key: r.key, externalName, suggestion };
+    });
   }, [props]);
 
   if (props.variant === "self_hosted") {

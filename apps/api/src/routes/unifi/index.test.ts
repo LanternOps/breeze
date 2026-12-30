@@ -144,6 +144,10 @@ vi.mock('../../jobs/unifiWorker', () => ({
   enqueueUnifiSync: vi.fn(async () => undefined),
 }));
 
+vi.mock('../../services/mappableOrgs', () => ({
+  loadMappableOrgs: vi.fn(async () => []),
+}));
+
 vi.mock('../../services/topology/unifiAuthority', () => ({
   snapshotUnifiMappings: vi.fn(async () => [{ id: 'before-mapping' }]),
   revokeUnifiMappingDrift: vi.fn(async () => 0),
@@ -185,6 +189,11 @@ describe('unifi routes', () => {
     // Reset db mock queues so a previous test's mockReturnValueOnce doesn't leak
     vi.mocked(db.select).mockReset();
     vi.mocked(db.insert).mockReset();
+    // Default chainable for the /hosts suggestions query (db.select().from().where()).
+    // Tests that need a different shape override with mockReturnValueOnce.
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({ where: () => Promise.resolve([]) }),
+    } as unknown as ReturnType<typeof db.select>);
     // Reset service mock implementations so mockResolvedValue from a previous
     // test doesn't persist (clearAllMocks only clears call history, not impls)
     vi.mocked(svc.getConnection).mockReset();

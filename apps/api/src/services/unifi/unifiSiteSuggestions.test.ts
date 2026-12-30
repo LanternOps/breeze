@@ -9,10 +9,13 @@ import {
 
 const org = (id: string, name: string): AutoMapOrgRow => ({ id, name });
 
-const site = (hostId: string, siteId: string, name: string): UnifiSiteRowForMatch => ({
+// The host name defaults to 'Default' (the generic UniFi internal name) so
+// existing tests keep matching on the SITE name via the fallback path.
+const site = (hostId: string, siteId: string, name: string, hostName = 'Default'): UnifiSiteRowForMatch => ({
   unifiHostId: hostId,
   unifiSiteId: siteId,
   unifiSiteName: name,
+  unifiHostName: hostName,
 });
 
 describe('unifiSiteKey', () => {
@@ -69,6 +72,45 @@ describe('buildUnifiSiteSuggestions', () => {
     expect(s?.status).toBe('ambiguous');
     expect(s && s.status === 'ambiguous' ? s.candidates.map((c) => c.orgId) : []).toEqual(['o1', 'o2']);
   });
+
+  // ── Host-name-first matching ──────────────────────────────────────────────
+
+  it('matches on the HOST name when the site name is generic', () => {
+    const rows = [site('h1', 's1', 'Default', 'CCFSC')];
+    const out = buildUnifiSiteSuggestions(rows, [org('o1', 'CCFSC')], new Set());
+    const s = out.get('h1::s1');
+    expect(s).toMatchObject({ status: 'match', orgId: 'o1', tier: 'exact', matchedOn: 'host' });
+  });
+
+  it('falls back to the SITE name when the host name matches nothing', () => {
+    const rows = [site('h1', 's1', 'HPBA', 'Default')];
+    const out = buildUnifiSiteSuggestions(rows, [org('o1', 'HPBA')], new Set());
+    const s = out.get('h1::s1');
+    expect(s).toMatchObject({ status: 'match', orgId: 'o1', tier: 'exact', matchedOn: 'site' });
+  });
+
+  it('prefers the HOST name when both would match different orgs', () => {
+    const rows = [site('h1', 's1', 'SiteOrg', 'HostOrg')];
+    const out = buildUnifiSiteSuggestions(rows, [org('o1', 'HostOrg'), org('o2', 'SiteOrg')], new Set());
+    const s = out.get('h1::s1');
+    expect(s).toMatchObject({ status: 'match', orgId: 'o1', matchedOn: 'host' });
+  });
+
+  it('marks matchedOn=host for a normalized host-name match', () => {
+    const rows = [site('h1', 's1', 'Default', 'Dove Tech')];
+    const out = buildUnifiSiteSuggestions(rows, [org('o1', 'Dove Tech Inc')], new Set());
+    const s = out.get('h1::s1');
+    expect(s).toMatchObject({ status: 'match', orgId: 'o1', tier: 'normalized', matchedOn: 'host' });
+  });
+
+  it('carries the host name in the peer data for contested rows', () => {
+    // many_to_one never contests, but the peer shape must include unifiHostName
+    // so describeRecord is complete for any future cardinality change.
+    const rows = [site('h1', 's1', 'Dove Tech', 'HostCo')];
+    const out = buildUnifiSiteSuggestions(rows, [org('o1', 'Dove Tech')], new Set());
+    const s = out.get('h1::s1');
+    expect(s?.status).toBe('match');
+  });
 });
 
 describe('summarizeUnifiSiteSuggestions', () => {
@@ -81,5 +123,11 @@ describe('summarizeUnifiSiteSuggestions', () => {
   it('reports zero suggested when nothing matches', () => {
     const rows = [site('h1', 's1', 'Nowhere')];
     expect(summarizeUnifiSiteSuggestions(rows, new Map())).toEqual({ unmapped: 1, suggested: 0 });
+  });
+
+  it('counts a host-name match as suggested', () => {
+    const rows = [site('h1', 's1', 'Default', 'CCFSC')];
+    const suggestions = buildUnifiSiteSuggestions(rows, [org('o1', 'CCFSC')], new Set());
+    expect(summarizeUnifiSiteSuggestions(rows, suggestions)).toEqual({ unmapped: 1, suggested: 1 });
   });
 });

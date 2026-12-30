@@ -295,7 +295,7 @@ unifiRoutes.get('/hosts', partnerScopes, readPerm, async (c) => {
     const mappedKeys = new Set(mappedRows.map((m) => unifiSiteKey(m)));
     const claimedOrgIds = new Set(mappedRows.map((m) => m.orgId));
     const liveRows = list.hosts
-      .flatMap((h) => h.sites.map((s) => ({ unifiHostId: h.id, unifiSiteId: s.id, unifiSiteName: s.name })))
+      .flatMap((h) => h.sites.map((s) => ({ unifiHostId: h.id, unifiSiteId: s.id, unifiSiteName: s.name, unifiHostName: h.name })))
       .filter((r) => !mappedKeys.has(unifiSiteKey(r)));
     const suggestions = restrictSuggestionsToOrgs(
       buildUnifiSiteSuggestions(liveRows, orgs, claimedOrgIds),
