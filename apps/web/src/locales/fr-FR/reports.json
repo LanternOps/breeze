@@ -535,7 +535,6 @@
         "managedBySchedule": "Géré par la planification IA",
         "openLatest": "Ouvrir le plus récent"
       },
-      "confirmDelete": "Voulez-vous vraiment supprimer « {{name}} » ?",
       "createReport": "Créer un rapport",
       "description": "Générez et planifiez des rapports pour votre infrastructure.",
       "download": "Télécharger",
@@ -562,6 +561,10 @@
         "pdf": "PDF"
       },
       "loading": "Chargement des rapports...",
+      "search": "Rechercher par nom ou organisation",
+      "allTypes": "Tous les types",
+      "allSchedules": "Toutes les planifications",
+      "objects": "rapports",
       "never": "Jamais",
       "notGeneratedYet": "Pas encore généré",
       "success": {
@@ -652,7 +655,7 @@
       "nextZoneUnknown": "La prochaine exécution n'est pas affichée : son fuseau horaire ne vous est pas accessible.",
       "shownOfTotal": "{{shown}} affichés sur {{total}}.",
       "loadMore": "Charger plus",
-      "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
+      "filterOnShown": "La recherche, le tri et le filtre « Afficher » ne portent que sur les rapports affichés.",
       "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut.",
       "oneReport": {
         "note": "Uniquement les exécutions d’un rapport.",
@@ -1318,7 +1321,6 @@
           "single": "Organisation unique",
           "combined": "Combiné"
         },
-        "noMatches": "Aucun rapport ne correspond à ce filtre.",
         "loadFailed": "Impossible de charger les rapports multi-organisation. Les autres rapports sont affichés.",
         "multiOrgBadge": "Multi-organisation",
         "multiOrgBadgeTitle": "Fait partie du rapport multi-organisation « {{name}} »",

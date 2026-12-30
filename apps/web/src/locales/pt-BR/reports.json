@@ -535,7 +535,6 @@
         "managedBySchedule": "Gerenciado pela programação de IA",
         "openLatest": "Abrir a mais recente"
       },
-      "confirmDelete": "Tem certeza de que deseja excluir \"{{name}}\"?",
       "createReport": "Criar Relatório",
       "description": "Gere e agende relatórios para sua infraestrutura.",
       "download": "Baixar",
@@ -562,6 +561,10 @@
         "pdf": "PDF"
       },
       "loading": "Carregando relatórios...",
+      "search": "Pesquisar por nome ou organização",
+      "allTypes": "Todos os tipos",
+      "allSchedules": "Todos os agendamentos",
+      "objects": "relatórios",
       "never": "Nunca",
       "notGeneratedYet": "Ainda não gerado",
       "success": {
@@ -652,7 +655,7 @@
       "nextZoneUnknown": "A próxima execução não é mostrada: o fuso horário dela não está disponível para você.",
       "shownOfTotal": "Mostrando {{shown}} de {{total}}.",
       "loadMore": "Carregar mais",
-      "filterOnShown": "O filtro procura apenas nos relatórios mostrados.",
+      "filterOnShown": "A pesquisa, a ordenação e o filtro “Mostrar” consideram apenas os relatórios exibidos.",
       "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo.",
       "oneReport": {
         "note": "Somente as execuções de um relatório.",
@@ -1318,7 +1321,6 @@
           "single": "Organização única",
           "combined": "Combinado"
         },
-        "noMatches": "Nenhum relatório corresponde a este filtro.",
         "loadFailed": "Não foi possível carregar os relatórios multiorganização. Os demais relatórios são exibidos.",
         "multiOrgBadge": "Multiorganização",
         "multiOrgBadgeTitle": "Parte do relatório multiorganização “{{name}}”",

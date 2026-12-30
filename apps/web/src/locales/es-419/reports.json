@@ -535,7 +535,6 @@
         "managedBySchedule": "Gestionado por la programación de IA",
         "openLatest": "Abrir el más reciente"
       },
-      "confirmDelete": "¿Está seguro de que desea eliminar \"{{name}}\"?",
       "createReport": "Crear informe",
       "description": "Genere y programe informes para su infraestructura.",
       "download": "Descargar",
@@ -562,6 +561,10 @@
         "pdf": "PDF"
       },
       "loading": "Cargando informes...",
+      "search": "Buscar por nombre u organización",
+      "allTypes": "Todos los tipos",
+      "allSchedules": "Todas las programaciones",
+      "objects": "informes",
       "never": "Nunca",
       "notGeneratedYet": "Aún no generado",
       "success": {
@@ -652,7 +655,7 @@
       "nextZoneUnknown": "No se muestra la próxima ejecución: su zona horaria no está disponible para usted.",
       "shownOfTotal": "Se muestran {{shown}} de {{total}}.",
       "loadMore": "Cargar más",
-      "filterOnShown": "El filtro solo busca en los informes mostrados.",
+      "filterOnShown": "La búsqueda, el orden y el filtro «Mostrar» solo miran los informes mostrados.",
       "runsAllOrganizations": "Ejecuciones de todas las organizaciones, no solo de la seleccionada en la parte superior.",
       "oneReport": {
         "note": "Solo las ejecuciones de un informe.",
@@ -1318,7 +1321,6 @@
           "single": "Una organización",
           "combined": "Combinado"
         },
-        "noMatches": "Ningún informe coincide con este filtro.",
         "loadFailed": "No se pudieron cargar los informes multiorganización. Se muestran los demás informes.",
         "multiOrgBadge": "Multiorganización",
         "multiOrgBadgeTitle": "Parte del informe multiorganización “{{name}}”",

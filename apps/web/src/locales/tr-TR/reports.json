@@ -535,7 +535,6 @@
         "managedBySchedule": "Yapay zeka programı tarafından yönetiliyor",
         "openLatest": "En sonuncuyu aç"
       },
-      "confirmDelete": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz?",
       "createReport": "Rapor Oluştur",
       "description": "Altyapınız için raporlar oluşturun ve planlayın.",
       "download": "İndir",
@@ -562,6 +561,10 @@
         "pdf": "PDF"
       },
       "loading": "Raporlar yükleniyor...",
+      "search": "Ada veya kuruluşa göre ara",
+      "allTypes": "Tüm türler",
+      "allSchedules": "Tüm zamanlamalar",
+      "objects": "rapor",
       "never": "Hiçbir zaman",
       "notGeneratedYet": "Henüz oluşturulmadı",
       "success": {
@@ -652,7 +655,7 @@
       "nextZoneUnknown": "Sonraki çalıştırma gösterilmiyor: saat dilimi bilgisine erişiminiz yok.",
       "shownOfTotal": "{{total}} kayıttan {{shown}} tanesi gösteriliyor.",
       "loadMore": "Daha fazla yükle",
-      "filterOnShown": "Filtre yalnızca gösterilen raporlarda arama yapar.",
+      "filterOnShown": "Arama, sıralama ve “Göster” filtresi yalnızca gösterilen raporlara bakar.",
       "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları.",
       "oneReport": {
         "note": "Yalnızca bir raporun çalıştırmaları.",
@@ -1318,7 +1321,6 @@
           "single": "Tek kuruluşlu",
           "combined": "Birleşik"
         },
-        "noMatches": "Bu filtreyle eşleşen rapor yok.",
         "loadFailed": "Çok kuruluşlu raporlar yüklenemedi. Diğer raporlar gösteriliyor.",
         "multiOrgBadge": "Çok kuruluşlu",
         "multiOrgBadgeTitle": "“{{name}}” çok kuruluşlu raporunun parçası",

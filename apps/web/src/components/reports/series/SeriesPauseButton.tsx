@@ -8,9 +8,9 @@ import type { SeriesDetail } from './types';
 /**
  * Pause / Resume a whole series (coordinator ruling): PATCH { enabled }. W02
  * reconciles on the change and its worker gate skips every child of a disabled
- * series. Used on the list row and in the drill-down header.
+ * series. Used in the menu of the list row and in the drill-down header.
  */
-export function SeriesPauseButton({ detail, onChanged, testId }: { detail: SeriesDetail; onChanged: () => void; testId: string }) {
+export function useSeriesPause(detail: SeriesDetail, onChanged: () => void) {
   const { t } = useTranslation('reports');
   const [busy, setBusy] = useState(false);
   const { series } = detail;
@@ -34,6 +34,11 @@ export function SeriesPauseButton({ detail, onChanged, testId }: { detail: Serie
   };
 
   const label = enabled ? t('reports.series.list.actions.pause') : t('reports.series.list.actions.resume');
+  return { enabled, busy, toggle, label };
+}
+
+export function SeriesPauseButton({ detail, onChanged, testId }: { detail: SeriesDetail; onChanged: () => void; testId: string }) {
+  const { enabled, busy, toggle, label } = useSeriesPause(detail, onChanged);
   return (
     <button
       type="button"

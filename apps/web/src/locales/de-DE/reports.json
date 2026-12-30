@@ -535,7 +535,6 @@
         "managedBySchedule": "Vom KI-Zeitplan verwaltet",
         "openLatest": "Neuesten öffnen"
       },
-      "confirmDelete": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten?",
       "createReport": "Bericht erstellen",
       "description": "Erstellen und planen Sie Berichte für Ihre Infrastruktur.",
       "download": "Herunterladen",
@@ -562,6 +561,10 @@
         "pdf": "PDF"
       },
       "loading": "Berichte werden geladen...",
+      "search": "Nach Name oder Organisation suchen",
+      "allTypes": "Alle Typen",
+      "allSchedules": "Alle Zeitpläne",
+      "objects": "Berichte",
       "never": "Niemals",
       "notGeneratedYet": "Noch nicht erstellt",
       "success": {
@@ -652,7 +655,7 @@
       "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: deren Zeitzone ist für Sie nicht verfügbar.",
       "shownOfTotal": "{{shown}} von {{total}} werden angezeigt.",
       "loadMore": "Mehr laden",
-      "filterOnShown": "Der Filter durchsucht nur die angezeigten Berichte.",
+      "filterOnShown": "Die Suche, die Sortierung und der Filter „Anzeigen“ berücksichtigen nur die angezeigten Berichte.",
       "runsAllOrganizations": "Ausführungen aller Organisationen, nicht nur der oben ausgewählten.",
       "oneReport": {
         "note": "Nur die Ausführungen eines Berichts.",
@@ -1318,7 +1321,6 @@
           "single": "Einzelne Organisation",
           "combined": "Zusammengefasst"
         },
-        "noMatches": "Keine Berichte entsprechen diesem Filter.",
         "loadFailed": "Multi-Organisations-Berichte konnten nicht geladen werden. Andere Berichte werden angezeigt.",
         "multiOrgBadge": "Multi-Organisation",
         "multiOrgBadgeTitle": "Teil des Multi-Organisations-Berichts „{{name}}“",
