@@ -17,6 +17,7 @@ import {
 } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { deviceRoutes } from '../../routes/devices';
+import { softwareRoutes } from '../../routes/software';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { executeTool } from '../../services/aiTools';
 import { softwareInventoryDevicePage, softwareInventorySummary } from '../../services/portal/softwareInventoryReadModel';
@@ -109,7 +110,7 @@ describe('unchanged software inventory report', () => {
     await ingest(device, lastReport);
     expect((await storedRows(device)).every((row) => row.lastSeen?.getTime() === START.getTime())).toBe(true);
 
-    const app = new Hono().route('/devices', deviceRoutes).route('/software-inventory', softwareInventoryRoutes);
+    const app = new Hono().route('/devices', deviceRoutes).route('/software-inventory', softwareInventoryRoutes).route('/software', softwareRoutes);
     const http = async (path: string, body?: unknown) => {
       const res = await app.request(path, {
         method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
@@ -133,12 +134,14 @@ describe('unchanged software inventory report', () => {
       devicePage: lastSeen(await http(`/devices/${device.id}/software`)),
       softwareList: lastSeen(await http(`/software-inventory?search=${encodeURIComponent(name)}`)),
       softwareDevices: lastSeen(await http(`/software-inventory/${encodeURIComponent(name)}/devices`)),
+      inventory: lastSeen(await http('/software/inventory')),
+      deviceInventory: lastSeen(await http(`/software/inventory/${device.id}`)),
       deviceList: lastSeen((await http('/devices/query', listQuery({ include: [{ name: 'software', args: { name } }] }))).map((row) => row.projections.software)),
       portalDevice: lastSeen((await withDbAccessContext(context, () => softwareInventoryDevicePage(device.orgId, device.id, args)))!.data),
       portalSummary: lastSeen((await withDbAccessContext(context, () => softwareInventorySummary(device.orgId, args))).data),
       aiTool: lastSeen(tool.software),
     }).toEqual(Object.fromEntries([
-      ['devicePage', 3], ['softwareList', 1], ['softwareDevices', 1], ['deviceList', 1], ['portalDevice', 3], ['portalSummary', 2], ['aiTool', 1],
+      ['devicePage', 3], ['softwareList', 1], ['softwareDevices', 1], ['inventory', 3], ['deviceInventory', 3], ['deviceList', 1], ['portalDevice', 3], ['portalSummary', 2], ['aiTool', 1],
     ].map(([screen, rows]) => [screen, Array(rows as number).fill(at(lastReport).toISOString())])));
   });
 

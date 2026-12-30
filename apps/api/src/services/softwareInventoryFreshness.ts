@@ -17,7 +17,10 @@ export const softwareLastSeen = () => sql<Date | null>`GREATEST(${softwareInvent
 
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-/** Everything a report would store except its identity and times. Item order does not count, duplicates do. */
+/**
+ * Everything a report would store except its identity and times. Item order does not count, duplicates do.
+ * Raw values: a change to `resolveInventoryVersion` or `sanitizeDate` reaches an unchanged device at its next full write.
+ */
 export function softwareReportContentDigest(
   device: { orgId: string; agentVersion: string | null },
   report: LegacySoftwareInventoryReport | SoftwareInventoryObservationV2,
