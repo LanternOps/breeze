@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, userMoveOrgStepUpResource } from './schemas';
+import { forgotPasswordSchema, registerPartnerSchema, mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, userMoveOrgStepUpResource } from './schemas';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 
 // SR2-09: mfaVerifySchema must accept a 6-digit TOTP/SMS code OR the
@@ -428,5 +428,17 @@ describe('recovery secret step-ups', () => {
     expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_media', snapshotId: mints[0].snapshotId }).success).toBe(false);
     expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_token', recoveryId: mints[2].recoveryId }).success).toBe(false);
     expect(recoveryCredentialMintStepUpResource.safeParse({ ...mints[0], extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('address length', () => {
+  const long = `${'a'.repeat(250)}@example.test`;
+
+  it.each([
+    ['forgotPasswordSchema', forgotPasswordSchema, { email: long }],
+    ['registerPartnerSchema', registerPartnerSchema, { companyName: 'Acme', email: long, password: 'long-enough-1', name: 'Dana', acceptTerms: true }],
+  ])('%s refuses a longer address in plain words', (_name, schema, input) => {
+    const result = schema.safeParse(input);
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual(['Use an email address of at most 255 characters.']);
   });
 });

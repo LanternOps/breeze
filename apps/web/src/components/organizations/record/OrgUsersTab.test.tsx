@@ -365,6 +365,8 @@ describe('OrgUsersTab — resend invite', () => {
     expect(writes().map(([url]) => url)).toEqual([`${USERS}/u-ivo/resend-invite`]);
     release(json({ success: true, inviteEmailSent: true }));
     await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'success' })]));
+    // The mail state of the row is the present one.
+    await waitFor(() => expect(listReads()).toBe(2));
   });
 
   it.each([

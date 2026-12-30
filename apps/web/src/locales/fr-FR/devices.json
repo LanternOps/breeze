@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Tous les statuts sauf ignorées",
+    "anySeverity": "Toutes les gravités",
+    "severityNotAllowed": "Le lien demande une seule gravité. Votre rôle ne permet pas de filtrer par gravité ; toutes sont donc affichées.",
     "failedToFetchAlertHistory": "Impossible de récupérer l’historique des alertes",
     "from": "Du",
     "loadingAlertHistory": "Historique d’alertes de chargement...",
@@ -791,21 +793,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Impossible de charger les détails de l’appareil",
-    "loadingDevices": "Chargement des dispositifs...",
     "deviceComparison": "Comparaison des dispositifs",
     "exportPdf": "Exporter au format PDF",
     "pdfWindowBlocked": "Le navigateur a bloqué la fenêtre contenant le PDF. Autorisez les fenêtres contextuelles pour ce site, puis exportez à nouveau.",
     "exportCsv": "Exporter au format CSV",
     "linkCopied": "Lien copié",
     "shareLink": "Partager le lien",
-    "failedToLoadDevices2": "Impossible de charger les appareils.",
     "retry": "Réessayer",
     "selectDevices24": "Sélectionner des appareils (2 à 4)",
     "chooseTheDevicesYouWantTo": "Choisissez les appareils que vous souhaitez comparer. Les URL partageables se mettent à jour automatiquement.",
-    "searchByHostname": "Rechercher par nom d’hôte",
-    "noDevicesMatchYourSearch": "Aucun appareil ne correspond à votre recherche.",
     "limitReached": "Limite atteinte",
-    "add": "Ajouter",
     "selectedDevices": "Dispositifs sélectionnés",
     "clearAll": "Tout effacer",
     "selectAtLeastTwoDevicesTo": "Sélectionnez au moins deux appareils pour commencer à comparer.",
@@ -2478,6 +2475,7 @@
       "writeOps": "Opérations d’écriture"
     },
     "loading": "Chargement des graphiques de performance...",
+    "loadError": "Impossible de charger les données de performance.",
     "metrics": {
       "cpu": "Processeur",
       "disk": "Disque",
@@ -2489,12 +2487,26 @@
     },
     "networkBandwidth": "Bande passante réseau",
     "title": "Graphiques de performance",
-    "noSamples": "Aucun échantillon sur les dernières {{range}}",
+    "noSamples": {
+      "24h": "Aucun échantillon sur les dernières 24 heures",
+      "7d": "Aucun échantillon sur les 7 derniers jours",
+      "30d": "Aucun échantillon sur les 30 derniers jours"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 jours",
+      "30d": "30 jours"
+    },
     "offlineSince": "Appareil hors ligne · vu pour la dernière fois {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Stockage",
     "rangeAll": "Tout",
+    "range": {
+      "30d": "30 jours",
+      "90d": "90 jours",
+      "1y": "1 an"
+    },
     "rangeAria": "Plage de l’historique de stockage",
     "usedFree": "{{used}} utilisés · {{free}} libres",
     "usedFreeAsOf": "{{used}} utilisés · {{free}} libres · au {{date}}",
@@ -4532,11 +4544,14 @@
     "refresh": "Actualiser",
     "batchGone_one": "{{count}} des appareils choisis n’attend plus d’attribution.",
     "batchGone_other": "{{count}} des appareils choisis n’attendent plus d’attribution.",
+    "onlyOfKey": "Seuls les appareils inscrits avec la clé « {{name}} » sont affichés.",
+    "showAll": "Afficher tous les appareils",
     "bulkAssign": "Attribuer la sélection ({{count}})",
     "reportedCaption": "Le nom d'hôte, le système d'exploitation, le numéro de série, l'adresse MAC et le modèle sont déclarés par chaque appareil et ne sont pas vérifiés.",
     "loading": "Chargement des appareils…",
     "loadFailed": "Impossible de charger les appareils non attribués.",
     "empty": "Aucun appareil n'attend d'attribution.",
+    "noneOfKey": "Aucun appareil inscrit avec la clé « {{name}} » n’attend d’attribution.",
     "emptyNext": "Un appareil apparaît ici lorsqu'il s'inscrit avec une clé de déploiement. Créez une clé, placez-la dans une image de machine, puis attribuez les appareils qui arrivent.",
     "emptyNextTechnician": "Un appareil apparaît ici lorsqu'il s'inscrit avec l'une des clés de déploiement de votre partenaire. Un administrateur partenaire complet gère les clés.",
     "openDeployKeys": "Ouvrir les clés de déploiement",
@@ -4573,6 +4588,8 @@
     "loadFailed": "Impossible de charger les clés de déploiement.",
     "onlyNamed": "Seules les clés nommées « {{name}} » sont affichées.",
     "showAll": "Afficher toutes les clés",
+    "showParked_one": "Afficher {{count}} appareil en attente inscrit avec « {{name}} »",
+    "showParked_other": "Afficher les {{count}} appareils en attente inscrits avec « {{name}} »",
     "rotatedSuccessor": "Successeur de rotation",
     "neverUsed": "Jamais utilisée",
     "anySource": "Tout réseau",

@@ -4,8 +4,8 @@
  * against real Postgres as the unprivileged `breeze_app` role (org-axis RLS
  * genuinely enforced; the site axis and the partner-wide gate are app-layer).
  *
- * Tools: manage_software_policy, manage_browser_policy,
- * manage_peripheral_policy, remediate_sensitive_data,
+ * Tools: manage_software_policy, manage_peripheral_policy,
+ * remediate_sensitive_data,
  * remediate_software_violation, assign_security_training,
  * configure_network_baseline, acknowledge_network_device.
  *
@@ -24,9 +24,7 @@
  *   partnerSel    partner scope, orgAccess "selected" (org A only; NOT partner-wide)
  *
  * Partner-wide rows (org_id NULL, partner_id set) exist for software and
- * peripheral policies. `browser_policies.org_id` is NOT NULL, so browser
- * policies have no partner-wide shape: that tool's cross-org / site axes are
- * covered instead.
+ * peripheral policies.
  *
  * Only the BullMQ schedulers (`scheduleSoftwareComplianceCheck`,
  * `scheduleSoftwareRemediation`, `schedulePeripheralPolicyDevices`), the device
@@ -78,7 +76,6 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 import type { DbAccessContext } from '../../db';
 import { withDbAccessContext } from '../../db';
 import {
-  browserPolicies,
   devices,
   networkBaselines,
   networkChangeEvents,
@@ -153,9 +150,6 @@ interface Fixture {
   perA: string;
   perB: string;
   perWide: string;
-  brSiteA: string;
-  brSiteB: string;
-  brOther: string;
   findA: string;
   findB: string;
   findOther: string;
@@ -215,12 +209,6 @@ async function seedFixture(): Promise<Fixture> {
       targetType: 'organization',
       ...v,
     }).returning({ id: peripheralPolicies.id });
-    return row!.id;
-  };
-  const browser = async (orgId: string, name: string, targetType: string, targetIds: string[]) => {
-    const [row] = await testDb.insert(browserPolicies).values({
-      orgId, name, targetType, targetIds, allowedExtensions: [], blockedExtensions: [], requiredExtensions: [],
-    }).returning({ id: browserPolicies.id });
     return row!.id;
   };
 
@@ -286,9 +274,6 @@ async function seedFixture(): Promise<Fixture> {
     perA: await peripheral({ orgId: orgA.id, name: 'per A' }),
     perB: await peripheral({ orgId: orgB.id, name: 'per B' }),
     perWide: await peripheral({ partnerId: partner.id, orgId: null, name: 'per partner-wide' }),
-    brSiteA: await browser(orgA.id, 'br site A', 'site', [siteA.id]),
-    brSiteB: await browser(orgA.id, 'br site B', 'site', [siteB.id]),
-    brOther: await browser(orgB.id, 'br other', 'org', []),
     findA: await finding(orgA.id, devA),
     findB: await finding(orgA.id, devB),
     findOther: await finding(orgB.id, devOther),
@@ -330,7 +315,6 @@ async function run(f: Fixture, who: Who, tool: string, input: Record<string, unk
 const db = () => getTestDb();
 const swName = async (id: string) => (await db().select().from(softwarePolicies).where(eq(softwarePolicies.id, id)))[0]!;
 const perRow = async (id: string) => (await db().select().from(peripheralPolicies).where(eq(peripheralPolicies.id, id)))[0]!;
-const brRow = async (id: string) => (await db().select().from(browserPolicies).where(eq(browserPolicies.id, id)))[0]!;
 const findingRow = async (id: string) => (await db().select().from(sensitiveDataFindings).where(eq(sensitiveDataFindings.id, id)))[0]!;
 const baselineRow = async (id: string) => (await db().select().from(networkBaselines).where(eq(networkBaselines.id, id)))[0]!;
 const eventRow = async (id: string) => (await db().select().from(networkChangeEvents).where(eq(networkChangeEvents.id, id)))[0]!;
@@ -463,56 +447,6 @@ describe('W04 policy / remediation / training / network write tools — scope (r
     runDb('a site-restricted caller may not mutate peripheral policy at all', async () => {
       expect(await run(f, 'restricted', 'manage_peripheral_policy', rename(f.perA))).toEqual({ error: SITE_CEILING });
       expect((await perRow(f.perA)).name).toBe('per A');
-    });
-  });
-
-  describe('manage_browser_policy', () => {
-    const rename = (policyId: string) => ({ action: 'update', policyId, name: 'renamed' });
-
-    runDb('cross-org policies are not found for update and apply, in both directions', async () => {
-      expect(await run(f, 'orgAdmin', 'manage_browser_policy', rename(f.brOther))).toEqual({ error: POLICY_DENIED });
-      expect(await run(f, 'orgAdmin', 'manage_browser_policy', { action: 'apply', policyId: f.brOther, deviceIds: [f.devA] }))
-        .toEqual({ error: POLICY_DENIED });
-      expect(await run(f, 'otherOrg', 'manage_browser_policy', rename(f.brSiteA))).toEqual({ error: POLICY_DENIED });
-      expect((await brRow(f.brOther)).name).toBe('br other');
-      expect(mocks.aiDispatchDeviceCommand).not.toHaveBeenCalled();
-    });
-
-    runDb('an org caller cannot create a policy in another org', async () => {
-      const create = await run(f, 'orgAdmin', 'manage_browser_policy', {
-        action: 'create', orgId: f.orgB, name: 'x-org', targetType: 'org',
-      });
-      expect(create.error).toBe('Cannot access another organization');
-      expect(await db().select({ id: browserPolicies.id }).from(browserPolicies).where(eq(browserPolicies.name, 'x-org'))).toHaveLength(0);
-    });
-
-    runDb('apply with out-of-site deviceIds is refused by the central gate; in-site deviceIds dispatch', async () => {
-      const denied = await run(f, 'restricted', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteA, deviceIds: [f.devB] });
-      expect(denied).toEqual({ error: DEVICE_DENIED });
-      // in-site id FIRST: the gate must still refuse the out-of-site id after it
-      expect(await run(f, 'restricted', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteA, deviceIds: [f.devA, f.devB] }))
-        .toEqual({ error: DEVICE_DENIED });
-      expect(await run(f, 'restricted', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteA, deviceIds: [f.devOther] }))
-        .toEqual({ error: DEVICE_DENIED });
-      expect(mocks.aiDispatchDeviceCommand).not.toHaveBeenCalled();
-
-      const ok = await run(f, 'restricted', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteA, deviceIds: [f.devA] });
-      expect(ok.error).toBeUndefined();
-      expect(ok.queuedCommands).toBe(1);
-      expect(mocks.aiDispatchDeviceCommand).toHaveBeenCalledTimes(1);
-      expect((mocks.aiDispatchDeviceCommand.mock.calls[0]![2] as { deviceId: string }).deviceId).toBe(f.devA);
-    });
-
-    runDb('a site-restricted caller cannot update or apply a policy targeted at another site; unrestricted can', async () => {
-      const msg = 'Access denied: policy is outside your site scope';
-      expect(await run(f, 'restricted', 'manage_browser_policy', rename(f.brSiteB))).toEqual({ error: msg });
-      expect(await run(f, 'restricted', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteB, deviceIds: [f.devA] })).toEqual({ error: msg });
-      expect((await brRow(f.brSiteB)).name).toBe('br site B');
-      expect(mocks.aiDispatchDeviceCommand).not.toHaveBeenCalled();
-
-      const wide = await run(f, 'orgAdmin', 'manage_browser_policy', { action: 'apply', policyId: f.brSiteB, deviceIds: [f.devB] });
-      expect(wide.error).toBeUndefined();
-      expect(wide.queuedCommands).toBe(1);
     });
   });
 

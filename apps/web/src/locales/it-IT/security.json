@@ -141,6 +141,7 @@
       "completed": "Completato",
       "failed": "Non riuscito",
       "rejected": "Negato",
+      "refused": "Interrotto",
       "expired": "Scaduta",
       "cancelled": "Annullata"
     },
@@ -182,6 +183,8 @@
     "error": "Errore",
     "failed": "Fallito",
     "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
+    "noMatch": "Nessuna voce corrisponde alla ricerca.",
+    "titlesIncomplete": "Non tutti i titoli delle conversazioni sono noti, quindi potrebbe mancare una voce.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",
@@ -811,6 +814,12 @@
     "activeScans": "Scansioni attive",
     "allScanRequestsFailed": "Tutte le {{count}} richieste di scansione sono fallite",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annullare la scansione su {{device}}?",
+    "cancelMessage": "1 dispositivo: la scansione non è ancora iniziata e non verrà eseguita. Se il dispositivo la avvia prima, la porta a termine e Breeze te lo segnala.",
+    "keepScan": "Mantieni la scansione",
+    "scanAlreadyEnded": "La scansione è già terminata.",
+    "scanOfSweep": "Questa scansione fa parte di una scansione di massa. Annulla invece la scansione di massa.",
+    "partOfSweep": "Parte di una scansione di massa",
     "customPath": "Percorso personalizzato",
     "customScan": "Scansione personalizzata",
     "device": "Dispositivo",
@@ -1128,8 +1137,11 @@
     "device": "Dispositivo",
     "loadFailed": "Impossibile caricare le minacce",
     "malware": "Malware",
+    "matchingFilters": "In base ai filtri",
     "next": "Avanti",
     "noThreatsFound": "Nessuna minaccia trovata.",
+    "notCountedForDevice": "Non conteggiato per un solo dispositivo",
+    "openThreat": "Apri minaccia",
     "pageOfTotal": "Pagina {{page}} di {{totalPages}} ({{total}} totali)",
     "previous": "Indietro",
     "pup": "PUP",
@@ -1148,18 +1160,25 @@
     "vulnerabilities": "Minacce",
     "quarantineSent": "Quarantena inviata, non ancora confermata dal dispositivo",
     "removalSent": "Rimozione inviata, non ancora confermata dal dispositivo",
+    "restoreSent": "Ripristino inviato, non ancora confermato dal dispositivo",
     "quarantineSentCount_one": "Quarantena inviata per {{count}} minaccia. È in attesa del dispositivo.",
     "quarantineSentCount_other": "Quarantena inviata per {{count}} minacce. Ognuna è in attesa del proprio dispositivo.",
     "removalSentCount_one": "Rimozione inviata per {{count}} minaccia. È in attesa del dispositivo.",
     "removalSentCount_other": "Rimozione inviata per {{count}} minacce. Ognuna è in attesa del proprio dispositivo.",
     "requestFailed": "Impossibile inviare la richiesta",
+    "requestFailedFor": "La richiesta per “{{name}}” non è riuscita. Motivo: {{reason}}",
     "requestsFailed_one": "{{count}} richiesta non riuscita: la minaccia resta selezionata. Motivo: {{reason}}",
     "requestsFailed_other": "{{count}} richieste non riuscite: le minacce restano selezionate. Ultimo motivo: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rifiutata: registro della decisione del dispositivo non disponibile",
+    "endedWithAnother": "Terminata in anticipo: un’altra elevazione su questo dispositivo doveva terminare.",
+    "notConfirmed": "Non confermato dal dispositivo.",
+    "notDispatchedInTime": "Non inviata in tempo. Non verrà avviata.",
+    "userDecisionPending": "Nessuna risposta sul dispositivo",
     "userDeclined": "Rifiutata sul dispositivo",
-    "userDecisionPending": "Nessuna risposta sul dispositivo"
+    "waitingForDevice": "Non ancora confermato dal dispositivo. Breeze continua a riprovare.",
+    "waitingForOther": "In attesa della fine di un’altra elevazione su questo dispositivo."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utente ha ritirato questa richiesta sul dispositivo."
@@ -2011,6 +2030,11 @@
       "title": "Nessuna integrazione DNS configurata",
       "description": "Connetti un provider supportato per iniziare a importare i log delle query DNS."
     },
+    "coverage": {
+      "with": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}",
+      "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
+      "without": "Organizzazioni senza un’integrazione DNS attiva: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provider",
@@ -2393,6 +2417,13 @@
       "pending": "In sospeso",
       "approved": "Approvata",
       "rejected": "Rifiutata"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Il dispositivo è passato a un’altra organizzazione prima dell’invio della modifica."
+    },
+    "returned": {
+      "approval_expired": "L’approvazione è scaduta prima dell’invio della modifica. Approvala di nuovo.",
+      "approver_lacks_execute": "Chi l’ha approvata non può più farlo. Approvala di nuovo."
     },
     "actions": {
       "apply": "applica",
@@ -2849,6 +2880,17 @@
       "busy_same_sweep": "Una scansione di massa identica è ancora attiva su questi dispositivi.",
       "rule_set_not_eligible": "Il sistema operativo o l'organizzazione del dispositivo è fuori dalla portata del set di regole."
     },
+    "cancelDialog": {
+      "title_one": "Annullare questa scansione di massa su {{count}} dispositivo?",
+      "title_other": "Annullare questa scansione di massa su {{count}} dispositivi?",
+      "titleMany_one": "Annullare {{count}} scansione di massa?",
+      "titleMany_other": "Annullare {{count}} scansioni di massa?",
+      "message": "I dispositivi che non hanno ancora ricevuto la scansione, ad esempio quelli offline, non vengono analizzati. Un dispositivo che ha già ricevuto la sua scansione la porta a termine e segnala comunque ciò che trova. Una scansione di massa annullata non può essere ripresa.",
+      "progress": "In attesa: {{queued}} · Assegnate o in esecuzione: {{running}}",
+      "confirm": "Annulla scansione di massa",
+      "confirmMany": "Annulla tutte le scansioni di massa",
+      "keep": "Lascia proseguire"
+    },
     "dialog": {
       "title": "Cerca corrispondenze IOC sui dispositivi",
       "ruleSets": "Set di regole: {{names}}",
@@ -2915,11 +2957,13 @@
     },
     "panel": {
       "empty": "Nessuna scansione di massa IOC finora. Avviane una da un set di regole di rilevamento.",
+      "loadFailed": "Impossibile caricare le scansioni di massa",
       "refreshFailed": "Impossibile aggiornare l'elenco. Quanto vedi potrebbe non essere aggiornato.",
       "allSweeps": "Tutte le scansioni di massa",
       "openGroup": "Apri gruppo",
       "cancel": "Annulla",
       "cancelAll": "Annulla tutto",
+      "groupCancelRefused": "Non è stato annullato nulla. Un gruppo si annulla solo per intero e non puoi annullare tutte le sue scansioni di massa. Puoi annullare le altre una alla volta.",
       "resweep": "Ripeti con le regole attuali",
       "rulesChanged": "Regole modificate dall'avvio di questa scansione",
       "queued": "In coda: {{queued}}",
@@ -2976,6 +3020,11 @@
       "builtin": "Breeze (integrato)",
       "allOrgs": "Tutte le organizzazioni",
       "organization": "Organizzazione"
+    },
+    "filters": {
+      "searchScope": "Cerca set di regole per nome o descrizione",
+      "notHere": "I set di regole non possono essere filtrati in base a questo",
+      "ownerNotKnown": "Organizzazione sconosciuta"
     },
     "badges": {
       "builtin": "Integrato",
@@ -3056,10 +3105,12 @@
         "import": "Importa IOC",
         "test": "Prova un file"
       },
-      "rename": "Rinomina set di regole",
+      "editDetails": "Modifica nome e descrizione",
       "enabled": "Attivo",
       "autoQuarantine": "Quarantena automatica",
       "autoQuarantineHelp": "Sposta in quarantena i file corrispondenti su ogni dispositivo che esegue la scansione con questo set.",
+      "autoQuarantineOn": "La quarantena automatica è attiva.",
+      "autoQuarantineOff": "La quarantena automatica non è attiva.",
       "deleteSet": "Elimina",
       "deleteSetTitle": "Eliminare questo set di regole?",
       "deleteSetMessage": "Vengono eliminate anche le sue regole. I criteri che lo includono ancora lo segnaleranno come non trovato alla prossima scansione.",
@@ -3080,6 +3131,9 @@
       "errorLine": "Riga {{line}}:",
       "publishedVersion": "Versione pubblicata {{version}}",
       "readOnlyBuiltin": "Il set di regole integrato è di sola lettura. Le sue regole si aggiornano con le versioni di Breeze.",
+      "readOnlyPermission": "Non disponi dell’autorizzazione per modificare i set di regole.",
+      "readOnlyPartnerWide": "Questo set di regole vale per tutte le organizzazioni. Non hai accesso per modificarlo.",
+      "rulesNeedExecute": "La quarantena automatica è attiva per questo set di regole. Per modificarne le regole serve l'autorizzazione devices:execute.",
       "refreshFailed": "La modifica è stata inviata, ma non è stato possibile ricaricare il set di regole. Ciò che vedi potrebbe non essere aggiornato."
     },
     "dialog": {
