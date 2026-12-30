@@ -89,6 +89,13 @@ export type DispatchDeviceCommandInput = {
    */
   deferDelivery?: boolean;
   /**
+   * How long a `reject` row may wait to be claimed after the push. Without it
+   * such a row waits for the execution timeout of its type, which is a day for
+   * a whole-machine restore. For work that must start now or not at all. An
+   * offline device is still refused; a `queue` policy has its own deadline.
+   */
+  deliverWithinMs?: number;
+  /**
    * #5137 — is `userId` a person acting in their own session right now? Then
    * the claim re-checks their permission before delivery
    * (services/commandAuthorizationCapture.ts). Omitted: yes, unless the command
@@ -125,7 +132,7 @@ export type DispatchDeviceCommandResult =
       delivery: 'delivered' | 'indeterminate' | 'queued_offline' | 'queued_live' | 'cancelled';
       /** Present only when `delivery` is `cancelled`: `device_commands.result.reason`. */
       cancelReason?: string;
-      /** NULL for a `reject` policy: those rows stay on the legacy execution clock. */
+      /** NULL for a `reject` policy without `deliverWithinMs`: those rows stay on the legacy execution clock. */
       deliverBy: Date | null;
       /**
        * #7187 — present only for a `deferDelivery` dispatch to a device with a
@@ -392,7 +399,8 @@ async function prepareDeviceCommand(
   }
   const bitlockerSuspend = bitlocker.kind === 'suspend';
 
-  const deliverBy = deliverByFor(policy);
+  const deliverBy = deliverByFor(policy)
+    ?? (input.deliverWithinMs !== undefined ? new Date(Date.now() + input.deliverWithinMs) : null);
   const requester = requesterToRecheck(input, policy, input.requesterScope ?? getCurrentDbAccessContext()?.scope);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
     ...(input.commandId ? { commandId: input.commandId } : {}),
@@ -401,6 +409,7 @@ async function prepareDeviceCommand(
     ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
     ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
     ...(requester ? { requester } : {}),
+    ...(input.deferDelivery ? { auditAfterCommit: true } : {}),
   });
 
   return {

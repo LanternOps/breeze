@@ -241,7 +241,7 @@ export function FlowRunDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-testid="flow-run-cancel" aria-disabled={submitting} onClick={close}>
+          <button type="button" className="rounded border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="flow-run-cancel" disabled={submitting} onClick={close}>
             {t('actions.cancel')}
           </button>
           <button

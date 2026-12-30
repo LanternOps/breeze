@@ -62,7 +62,6 @@ import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { hypervRoutes } from '../../routes/backup/hyperv';
 import { mssqlRoutes } from '../../routes/backup/mssql';
-import { recordDispatchedExpectation } from '../../services/agentWorkExpectation';
 import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
 import { LEGACY_FLAT_ROOT } from '../../services/backupKeyLayout';
 import { reserveNewSnapshotId } from '../../services/backupSnapshotIdReservations';
@@ -223,13 +222,14 @@ async function commandFor(fx: Fixture, kind: Kind, jobId: string) {
 
 /** A policy's backup as the worker sends it, under the job's own id, with the queued result job. */
 async function byPolicyDirect(fx: Fixture, jobId: string, output: Output) {
-  await recordDispatchedExpectation('backup', fx.deviceId, jobId);
   await getBackupQueue().drain();
   await deliver(fx, 'websocket', jobId, output);
-  const queued = (await getBackupQueue().getJobs(['waiting', 'delayed', 'prioritized']))
-    .filter((q) => (q.data as { jobId?: string }).jobId === jobId);
-  expect(queued).toHaveLength(1);
-  await withSystemDbAccessContext(() => __testOnly.processResults(queued[0]!.data as never));
+  await vi.waitFor(async () => {
+    const queued = (await getBackupQueue().getJobs(['waiting', 'delayed', 'prioritized']))
+      .filter((q) => (q.data as { jobId?: string }).jobId === jobId);
+    expect(queued).toHaveLength(1);
+  });
+  await __testOnly.recordStoredResult(jobId);
 }
 
 /** What a device's backups left behind, without the ids and clocks that differ between two runs. */
@@ -248,7 +248,10 @@ async function rowsOf(fx: Fixture) {
     // A label carries the time of the backup.
     return JSON.parse(text.replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?(\.\d+)?Z?/g, '<time>')) as Array<Record<string, unknown>>;
   };
-  return { jobs: plain(jobs), snapshots: plain(snapshots), chains: plain(chains) };
+  // Only a result that waits in the queue is stored first (services/backupReceivedResult.ts); none may be left over.
+  expect(jobs.map((job) => job.receivedResult)).toEqual(jobs.map(() => null));
+  const comparable = jobs.map(({ resultReceivedAt: _arrived, resultTries: _tries, resultNextTryAt: _next, ...job }) => job);
+  return { jobs: plain(comparable), snapshots: plain(snapshots), chains: plain(chains) };
 }
 
 async function expectRestorePoints(fx: Fixture, kind: Kind, count: number) {

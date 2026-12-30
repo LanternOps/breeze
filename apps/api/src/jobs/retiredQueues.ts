@@ -25,6 +25,10 @@ export const RETIRED_QUEUES: ReadonlyArray<{ name: string; reason: string }> = [
     name: 'portal-identity-reconcile',
     reason: 'portal registration W10 (#11387, plan D4): the daily drift report read portal_users.entra_*, which release C drops',
   },
+  {
+    name: 'browser-policy-evaluation',
+    reason: 'the browser security API, its AI tools and this worker were removed (#13524)',
+  },
   ...['invoice-events', 'quote-events', 'catalog-events', 'time-entry-events', 'agreement-events'].map((name) => ({
     name,
     reason: 'written for a later reader that was never built, so every job stayed in Redis (services/invoiceEvents.ts)',

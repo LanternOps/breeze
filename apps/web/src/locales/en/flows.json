@@ -249,7 +249,7 @@
     "invalidUuid": "{{name}} must be a valid ID.",
     "inputsInvalid": "Some inputs are not valid:",
     "notEnabled": "This flow is not enabled, so it cannot be run.",
-    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run a flow that works across the whole organization.",
+    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run, stop or disable a flow that works across the whole organization.",
     "interactiveUserRequired": "Only a signed-in person can start a manual run. Sign in to the web app and try again.",
     "orgForbidden": "You do not have access to that organization.",
     "notManual": "This flow does not run manually. It starts from its trigger."

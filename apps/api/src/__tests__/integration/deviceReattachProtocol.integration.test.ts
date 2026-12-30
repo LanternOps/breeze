@@ -109,6 +109,7 @@ import {
   targetVersionOf,
 } from './deviceReattachFixtures';
 import { getTestDb } from './setup';
+import { recordPublishedEvents } from './helpers/publishedEvents';
 import { disconnectGeneration } from '../../services/agentRouting';
 
 // Redis down for one test: every getRedis() caller sees "not configured".
@@ -231,6 +232,8 @@ async function clearCredentialUseMarker(deviceId: string): Promise<void> {
 }
 
 useDeploymentSigningKey();
+const published = recordPublishedEvents();
+
 beforeEach(() => {
   redisSeam.down = false;
 });
@@ -388,14 +391,9 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
     expect(audits.map((a) => a.orgId).sort()).toEqual([tenant.orgA.orgId, tenant.pool.orgId].sort());
     expect(audits.every((a) => a.actorId === tenant.admin.id)).toBe(true);
     // The event is published after the answer (not awaited): poll for it.
-    let reinstalled: Array<{ type: string; id: string; payload: Record<string, unknown> }> = [];
-    for (let attempt = 0; attempt < 50 && reinstalled.length === 0; attempt += 1) {
-      const stream = await getRedis()!.xrange(`breeze:events:${tenant.orgA.orgId}`, '-', '+');
-      reinstalled = stream
-        .map(([, fields]) => JSON.parse(fields[1]!) as { type: string; id: string; payload: Record<string, unknown> })
-        .filter((e) => e.type === 'device.reinstalled');
-      if (reinstalled.length === 0) await sleep(50);
-    }
+    const reinstalledEvents = () => published.of(tenant.orgA.orgId).filter((e) => e.type === 'device.reinstalled');
+    for (let attempt = 0; attempt < 50 && reinstalledEvents().length === 0; attempt += 1) await sleep(50);
+    const reinstalled = reinstalledEvents();
     expect(reinstalled).toHaveLength(1);
     expect(reinstalled[0]!.id).toBe(ledger!.id);
     expect(reinstalled[0]!.payload).toMatchObject({
