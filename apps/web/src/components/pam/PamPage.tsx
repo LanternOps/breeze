@@ -129,7 +129,7 @@ export default function PamPage() {
         description={t('pamPamPage.description')}
         actions={
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+            className={`inline-flex max-w-full items-center gap-1.5 rounded-2xl border px-2.5 py-1 text-xs font-medium ${
               live
                 ? 'border-success/30 bg-success/10 text-success-ink'
                 : offline ? 'border-warning/40 bg-warning/10 text-warning-ink' : 'border-border bg-muted text-muted-foreground'
@@ -144,16 +144,20 @@ export default function PamPage() {
                 className={`relative inline-flex h-1.5 w-1.5 rounded-full ${live ? 'bg-success' : offline ? 'bg-warning' : 'bg-muted-foreground'}`}
               />
             </span>
-            {live
-              ? t('pamPamPage.liveStatus.live')
-              : offline
-                ? t('pamPamPage.liveStatus.offline')
-                : t('pamPamPage.liveStatus.polling', { seconds: DISCONNECTED_REFRESH_MS / 1000 })}
-            {!live && ownRead?.at && (
-              <time dateTime={ownRead.at.toISOString()} className="font-normal">
-                {t('pamPamPage.liveStatus.lastRead', { time: formatDateTime(ownRead.at) })}
-              </time>
-            )}
+            <span className="flex min-w-0 flex-wrap gap-x-1.5">
+              <span>
+                {live
+                  ? t('pamPamPage.liveStatus.live')
+                  : offline
+                    ? t('pamPamPage.liveStatus.offline')
+                    : t('pamPamPage.liveStatus.polling', { seconds: DISCONNECTED_REFRESH_MS / 1000 })}
+              </span>
+              {!live && ownRead?.at && (
+                <time dateTime={ownRead.at.toISOString()} className="font-normal">
+                  {t('pamPamPage.liveStatus.lastRead', { time: formatDateTime(ownRead.at) })}
+                </time>
+              )}
+            </span>
           </span>
         }
       />

@@ -322,7 +322,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                         <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                       </td>
                         <td className={tdClass}>{r.subjectUsername}</td>
-                        <td className={`${tdClass} max-w-[280px] truncate`} title={requestTarget(r)}>
+                        <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(r)}>
                           {requestTarget(r)}
                         </td>
                         <td className={`${tdClass} whitespace-nowrap`}>{FLOW_LABELS[r.flowType]}</td>

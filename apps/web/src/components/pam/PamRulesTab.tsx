@@ -367,8 +367,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                 <th className={thClass}>{t('pamPamRulesTab.table.criteria', { defaultValue: 'Criteria' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
-                <th className={thClass}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
-                <th className={thActionsClass} />
+                <th className={`${thActionsClass} text-right`}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -441,15 +440,13 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                       )}
                     </div>
                   </td>
-                  <td className={tdClass}>
-                    <Switch
-                      checked={rule.enabled}
-                      onToggle={() => void toggleEnabled(rule)}
-                      testId={`pam-rule-toggle-${rule.id}`}
-                    />
-                  </td>
                   <td className={tdActionsClass}>
                     <div className={actionsClass}>
+                      <Switch
+                        checked={rule.enabled}
+                        onToggle={() => void toggleEnabled(rule)}
+                        testId={`pam-rule-toggle-${rule.id}`}
+                      />
                       {rule.suspendedVerdict && canManage && (
                         <button
                           type="button"

@@ -264,14 +264,14 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                   r.decisionSource === 'human' || r.decisionSource == null;
                 return (
                   <tr key={r.id} className={`${rowClass} align-top`} data-testid={`pam-request-row-${r.id}`}>
-                    <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                    <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                       {formatDateTime(r.requestedAt)}
                     </td>
                     <td className={`${tdClass} font-medium`}>
                     <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname, orgId: r.orgId, orgName: orgNames.get(r.orgId) }} showOrg={severalOrgs} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
-                    <td className={`${tdClass} max-w-[260px]`}>
+                    <td className={`${tdClass} max-w-[200px] 2xl:max-w-[260px]`}>
                       <div className="flex items-center gap-1.5">
                         <span className="truncate" title={requestTarget(r)}>
                           {requestTarget(r)}
