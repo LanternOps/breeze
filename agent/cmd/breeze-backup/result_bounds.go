@@ -113,7 +113,7 @@ const (
 	// maxResultTextBytes. So a composed warning can never exceed the generic
 	// free-text cap, and no other clamp in this file can bite it and take the
 	// notes with it. Left as slack instead, the arithmetic would silently stop
-	// holding the day someone raised a cap or added a fifth note.
+	// holding the day someone raised a cap or added more notes.
 	maxResultWarningTextBytes = maxResultTextBytes - maxResultNotesBytes -
 		2*maxTruncationSuffixBytes - len(resultNoteMarker)
 )
@@ -716,15 +716,20 @@ func dropBulkFields(obj map[string]json.RawMessage, limit deliveryLimit, keep ma
 // noteAttestationDropped records in `warning` what losing the attestation
 // means for the operator: the server only hands out a base it could verify, so
 // the next run cannot build on this snapshot. An earlier verified snapshot can
-// still serve, which only the server knows. SQL Server and Hyper-V results
-// (the ones with a backupType) never build on a snapshot, so they get no note.
+// still serve, which only the server knows. A part of a larger backup (the
+// ones with a seedCoverageKind) is discarded and made again instead. SQL Server
+// and Hyper-V results (the ones with a backupType) never build on a snapshot,
+// so they get no note.
 func noteAttestationDropped(obj map[string]json.RawMessage, limit deliveryLimit) {
 	if _, other := obj["backupType"]; other {
 		return
 	}
+	consequence := "the next backup will be a full backup (unless an earlier verified backup can be its base), because the verification data of this one did not fit"
+	if _, part := obj["seedCoverageKind"]; part {
+		consequence = "this part of the backup will be made again, because its verification data did not fit"
+	}
 	obj["warning"] = mustRawString(appendResultWarning(obj["warning"], fmt.Sprintf(
-		"the next backup will be a full backup (unless an earlier verified backup can be its base), because the verification data of this one did not fit: the result exceeded the %s",
-		limit.describe())))
+		"%s: the result exceeded the %s", consequence, limit.describe())))
 }
 
 // isJSONContainer reports whether raw encodes a JSON array or object — the only

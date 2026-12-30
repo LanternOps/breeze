@@ -238,3 +238,20 @@ func TestResultWithoutABaseToLoseSaysNothingAboutFullBackups(t *testing.T) {
 		}
 	}
 }
+
+// A part of a larger backup is not followed by a full backup: the server
+// discards a part it cannot verify and the device makes that part again.
+func TestPartWithoutItsAttestationIsMadeAgain(t *testing.T) {
+	padding := strings.Repeat("x", serverResultBudget)
+	for _, kind := range []string{"seed_checkpoint", "selection_complete"} {
+		raw := ok(`{"seedCoverageKind":"` + kind + `","attestation":{"statement":"{}"},"snapshot":{"id":"snap-1","detail":"` + padding + `"}}`)
+		fitted, notes := fitBackupResultForDelivery(raw)
+		if !strings.Contains(notes, "summary scalars only") || strings.Contains(fitted.Stdout, `"attestation":`) {
+			t.Fatalf("%s: wrong tier, notes %q", kind, notes)
+		}
+		if strings.Contains(fitted.Stdout, nextBackupFull) ||
+			strings.Count(fitted.Stdout, "this part of the backup will be made again, because its verification data did not fit: the result exceeded the ") != 1 {
+			t.Errorf("%s: %s", kind, fitted.Stdout)
+		}
+	}
+}
