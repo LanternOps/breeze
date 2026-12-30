@@ -222,14 +222,20 @@ cippRoutes.post(
     } catch (err) {
       // Record the attempt so the connection card stops showing a stale
       // 'ok' (or 'never') after a failed sync.
+      const causeChain: string[] = [];
+      let cur: unknown = err;
+      while (cur instanceof Error && causeChain.length < 5) {
+        causeChain.push(cur.message);
+        cur = (cur as { cause?: unknown }).cause;
+      }
       try {
         await db.execute(
-          sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${err instanceof Error ? err.message : String(err)}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
+          sql`UPDATE cipp_integrations SET last_sync_at = now(), last_sync_status = 'error', last_sync_error = ${causeChain.join(' | ')}, updated_at = now() WHERE id = ${String((conn as Record<string, unknown>).id)}`,
         );
       } catch {
         // best-effort: the 502 below is what the caller needs
       }
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
+      return c.json({ error: err instanceof Error ? err.message : String(err), cause: causeChain }, 502);
     }
   },
 );
