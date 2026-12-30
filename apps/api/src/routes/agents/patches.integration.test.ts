@@ -11,10 +11,10 @@
  * `patchesRoutes` handlers against the test DB, in the org-scoped contexts the
  * routes open for themselves (#13958).
  */
-import '../../__tests__/integration/setup';
+import { getTestDb } from '../../__tests__/integration/setup';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like, ne, sql } from 'drizzle-orm';
 import { PostgresJsSession } from 'drizzle-orm/postgres-js/session';
 import { db, withSystemDbAccessContext } from '../../db';
 import { devices, patches, devicePatches } from '../../db/schema';
@@ -878,8 +878,8 @@ describe('patch ingest — a report is stored with few statements (real Postgres
     const env = await setupTestEnvironment({ scope: 'organization' });
     const dev = await insertDevice(env.organization.id, env.site.id);
     const app = mountRoutes(env.organization.id, dev.agentId);
-    const put = async (kind: 'pending' | 'installed', items: unknown[]) => {
-      const res = await putJson(app, `/agents/${dev.agentId}/patches/${kind}`, { [kind === 'pending' ? 'patches' : 'installed']: items });
+    const put = async (kind: 'pending' | 'installed', items: unknown[], scan: object = {}) => {
+      const res = await putJson(app, `/agents/${dev.agentId}/patches/${kind}`, { [kind === 'pending' ? 'patches' : 'installed']: items, ...scan });
       expect(res.status, await res.clone().text()).toBe(200);
       expect(await res.json()).toMatchObject({ [kind]: items.length });
     };
@@ -941,5 +941,98 @@ describe('patch ingest — a report is stored with few statements (real Postgres
     // The first entry reached the target; the second finds an installed row.
     expect(await getDevicePatchRow(dev.id, reached!.externalId)).toMatchObject({ status: 'installed', installedVersion: '2.0' });
     expect(await getDevicePatchRow(dev.id, waiting!.externalId)).toMatchObject({ status: 'pending', installedVersion: '2.0' });
+  });
+
+  /** Resolves once `count` sessions of this database wait for a lock. */
+  const lockWaiters = (count: number) => vi.waitFor(async () => {
+    const [row] = await getTestDb().execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+    expect(row?.n).toBe(count);
+  }, { timeout: 10_000, interval: 25 });
+
+  /**
+   * Overlaps two reports of one device. `first` has written its rows but cannot
+   * commit, because its last statement needs `gateId`'s row, which this test
+   * holds; `second` then runs until it waits for `first`.
+   */
+  async function overlap(gateId: string, first: () => Promise<void>, second: () => Promise<void>): Promise<Date> {
+    let running: Promise<unknown> = Promise.resolve();
+    let between: Date | undefined;
+    try {
+      await getTestDb().transaction(async (gate) => {
+        await gate.select().from(devicePatches).where(eq(devicePatches.id, gateId)).for('update');
+        const firstDone = first();
+        running = firstDone;
+        await lockWaiters(1);
+        const [clock] = await getTestDb().execute<{ now: string }>(sql`SELECT clock_timestamp()::text AS now`);
+        between = new Date(clock!.now);
+        running = Promise.all([firstDone, second()]);
+        await lockWaiters(2);
+      });
+    } finally {
+      await running;
+    }
+    return between!;
+  }
+
+  const rowsOf = async (deviceId: string) => withSystemDbAccessContext(() => db
+    .select({ id: devicePatches.id, externalId: patches.externalId, status: devicePatches.status, availableVersion: devicePatches.availableVersion, installedVersion: devicePatches.installedVersion, pendingSince: devicePatches.pendingSince })
+    .from(devicePatches).innerJoin(patches, eq(devicePatches.patchId, patches.id)).where(eq(devicePatches.deviceId, deviceId)));
+
+  runDb.each([
+    ['patches the device already has', true],
+    ['patches new to the device', false],
+  ])('an installed report that overlaps a pending one leaves its updates pending: %s', async (_name, known) => {
+    const { dev, put } = await setup();
+    const tag = uniq('race');
+    const app = (i: number, version: string) => ({ name: `App ${i}`, source: 'third_party', externalId: `${tag}-${i}`, version });
+    const report = (version: string) => Array.from({ length: 20 }, (_, i) => app(i, version));
+    await put('pending', [...report('1.0'), app(99, '1.0')]);
+    const stored = await rowsOf(dev.id);
+    // The gate: a stale tombstone, which the pending report prunes last.
+    const gate = stored.find((row) => row.externalId === `${tag}-99`)!;
+    await withSystemDbAccessContext(async () => {
+      await db.update(devicePatches).set({ status: 'missing', updatedAt: new Date('2020-01-01') }).where(eq(devicePatches.id, gate.id));
+      if (known) return;
+      // Known to the catalog, at a version the installed one meets.
+      await db.update(patches).set({ version: '0.5' }).where(like(patches.externalId, `${tag}-%`));
+      await db.delete(devicePatches).where(and(eq(devicePatches.deviceId, dev.id), ne(devicePatches.id, gate.id)));
+    });
+
+    await overlap(gate.id, () => put('pending', report('2.0')), () => put('installed', report('1.0')));
+
+    const rows = await rowsOf(dev.id);
+    expect(rows).toHaveLength(20);
+    expect(rows.filter((row) => row.status !== 'pending')).toEqual([]);
+    expect(rows.every((row) => row.availableVersion === '2.0' && row.installedVersion === '1.0' && row.pendingSince)).toBe(true);
+  });
+
+  runDb('an installed report that overlaps another does not restart the pending clock a second time', async () => {
+    const { dev, put } = await setup();
+    const tag = uniq('clock');
+    const app = (i: number, version: string) => ({ name: `App ${i}`, source: 'third_party', externalId: `${tag}-${i}`, version });
+    const report = (version: string) => Array.from({ length: 20 }, (_, i) => app(i, version));
+    await put('installed', [app(99, '1.0')]);
+    await put('pending', report('3.0'));
+    await put('installed', report('1.0'));
+    const before = await rowsOf(dev.id);
+    // The gate: an installed row the complete report no longer lists, swept last.
+    const gate = before.find((row) => row.externalId === `${tag}-99`)!;
+
+    const between = await overlap(
+      gate.id,
+      () => put('installed', report('2.0'), { full: true, coveredSources: ['third_party'] }),
+      () => put('installed', report('2.0')),
+    );
+
+    const started = new Map(before.map((row) => [row.id, row.pendingSince]));
+    const rows = (await rowsOf(dev.id)).filter((row) => row.id !== gate.id);
+    expect(rows).toHaveLength(20);
+    for (const row of rows) {
+      expect(row).toMatchObject({ status: 'pending', installedVersion: '2.0' });
+      // The first report saw the update and started the clock; the second saw nothing new.
+      expect(row.pendingSince!.getTime()).toBeGreaterThan(started.get(row.id)!.getTime());
+      expect(row.pendingSince!.getTime()).toBeLessThan(between.getTime());
+    }
   });
 });
