@@ -1192,8 +1192,13 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Abgelehnt: Entscheidungsprotokoll des Geräts nicht verfügbar",
+    "endedWithAnother": "Vorzeitig beendet: Eine andere Rechteerhöhung auf diesem Gerät musste beendet werden.",
+    "notConfirmed": "Vom Gerät nicht bestätigt.",
+    "notDispatchedInTime": "Nicht rechtzeitig gesendet. Startet nicht mehr.",
+    "userDecisionPending": "Keine Antwort auf dem Gerät",
     "userDeclined": "Auf dem Gerät abgelehnt",
-    "userDecisionPending": "Keine Antwort auf dem Gerät"
+    "waitingForDevice": "Vom Gerät noch nicht bestätigt. Breeze versucht es weiter.",
+    "waitingForOther": "Wartet, bis eine andere Rechteerhöhung auf diesem Gerät endet."
   },
   "pamRespond": {
     "withdrawnConflict": "Der Benutzer hat diese Anfrage auf dem Gerät zurückgezogen."
@@ -2432,6 +2437,13 @@
       "pending": "Ausstehend",
       "approved": "Genehmigt",
       "rejected": "Abgelehnt"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Das Gerät wurde in eine andere Organisation verschoben, bevor die Änderung gesendet wurde."
+    },
+    "returned": {
+      "approval_expired": "Die Genehmigung ist abgelaufen, bevor die Änderung gesendet wurde. Bitte erneut genehmigen.",
+      "approver_lacks_execute": "Die genehmigende Person ist dazu nicht mehr berechtigt. Bitte erneut genehmigen."
     },
     "actions": {
       "apply": "anwenden",

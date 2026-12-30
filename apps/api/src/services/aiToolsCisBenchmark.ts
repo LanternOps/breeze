@@ -7,7 +7,7 @@
  * - apply_cis_remediation (Tier 3): Queue CIS remediation actions
  */
 
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import {
   devices,
@@ -562,73 +562,20 @@ registerTool({
       });
 
     const actionIds = inserted.map((row) => row.id);
-    const checkByActionId = new Map(inserted.map((row) => [row.id, row.checkId] as const));
-
-    let queueResult;
-    try {
-      queueResult = await scheduleCisRemediationWithResult(actionIds);
-    } catch (error) {
-      console.error('[aiTools] Failed to enqueue CIS remediation actions:', error);
-      await db
-        .update(cisRemediationActions)
-        .set({
-          status: 'failed',
-          details: {
-            source: 'ai_tool',
-            queueError: error instanceof Error ? error.message : 'Queue unavailable',
-            queueFailedAt: new Date().toISOString(),
-          },
-        })
-        .where(inArray(cisRemediationActions.id, actionIds));
-
-      return JSON.stringify({
-        error: 'Failed to queue CIS remediation actions',
-        deviceId,
-        baselineId,
-        baselineResultId,
-        failedActionIds: actionIds,
-      });
-    }
-
-    if (queueResult.failedActionIds.length > 0) {
-      await db
-        .update(cisRemediationActions)
-        .set({
-          status: 'failed',
-          details: {
-            source: 'ai_tool',
-            queueError: 'Failed to enqueue remediation job',
-            queueFailedAt: new Date().toISOString(),
-          },
-        })
-        .where(inArray(cisRemediationActions.id, queueResult.failedActionIds));
-    }
-
-    if (queueResult.queuedActionIds.length === 0) {
-      return JSON.stringify({
-        error: 'Failed to queue CIS remediation actions',
-        deviceId,
-        baselineId,
-        baselineResultId,
-        failedActionIds: queueResult.failedActionIds,
-      });
-    }
+    // Once this call has committed: the worker reads the actions on its own
+    // connection. One that cannot be queued then is queued by the hourly CIS tick
+    // while its approval is good, and goes back for a new approval after that.
+    runAfterDbContextCommit('ai.cis_remediation.queue', () => scheduleCisRemediationWithResult(actionIds));
 
     return JSON.stringify({
-      message: `Queued ${queueResult.queuedActionIds.length} CIS remediation action(s)`,
+      message: `${actionIds.length} CIS remediation action(s) approved. They are sent to the device in the background.`,
       deviceId,
       baselineId,
       baseline: baseline.name,
       baselineResultId,
-      queued: queueResult.queuedActionIds.length,
-      actionIds: queueResult.queuedActionIds,
-      checks: queueResult.queuedActionIds
-        .map((actionId) => checkByActionId.get(actionId))
-        .filter((checkId): checkId is string => typeof checkId === 'string'),
-      failedActionIds: queueResult.failedActionIds,
-      failedChecks: queueResult.failedActionIds
-        .map((actionId) => checkByActionId.get(actionId))
-        .filter((checkId): checkId is string => typeof checkId === 'string'),
+      queued: actionIds.length,
+      actionIds,
+      checks: inserted.map((row) => row.checkId),
     });
   },
 });

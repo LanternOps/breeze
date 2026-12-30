@@ -44,6 +44,9 @@ export const tunnelSessions = pgTable('tunnel_sessions', {
   // no activity yet. Drives the server-computed idleSeconds the client polls
   // instead of comparing a server timestamp against the browser clock.
   lastActivityAt: timestamp('last_activity_at', { withTimezone: true }),
+  // The sign-in that opened this tunnel; see remote_sessions.auth_epoch_snapshot.
+  authEpochSnapshot: integer('auth_epoch_snapshot'),
+  mfaEpochSnapshot: integer('mfa_epoch_snapshot'),
 }, (t) => [
   // GET /remote/devices/:deviceId/active-sessions reads a device's live VNC rows.
   // Created CONCURRENTLY by 2026-12-05-100000-device-live-session-indexes.sql.

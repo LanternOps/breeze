@@ -9,6 +9,9 @@
  *  - `bitlocker_suspend_failed`: the agent reported (heartbeat event `failed`)
  *    that it could not suspend BitLocker for the job's restart and did not
  *    restart. The event's own audit row already records that.
+ *  - `install_recorded_late`: the install ended long before its result was
+ *    recorded, so its restart was not sent any more
+ *    (`RESTART_AFTER_INSTALL_LIMIT_MS`).
  *
  * The reason is set only when the row has none, so the first one stays and a
  * second finalize of the same device and job writes no second audit entry.
@@ -22,7 +25,7 @@ import { auditLogs, deviceCommands, patchJobResults, patchJobs } from '../db/sch
 import { buildAuditLogParams, requestLikeFromSnapshot } from './auditEvents';
 import { markRequestAuditWritten } from './auditRequestTracking';
 
-export type PatchRestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed';
+export type PatchRestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed' | 'install_recorded_late';
 
 export const BITLOCKER_AGENT_TOO_OLD_AUDIT_ACTION = 'device.reboot.bitlocker_agent_too_old';
 
