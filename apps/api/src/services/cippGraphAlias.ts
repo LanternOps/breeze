@@ -199,8 +199,51 @@ export async function cippAliasRead(
         const skus = await list(override, `/api/ListLicenses?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
         return collection(skus.map((s) => project(s, fields)));
       }
+      case 'm365.user.mailboxes': {
+        const mailboxes = await list(override, `/api/ListMailboxes?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
+        const key = (action as { userId: string }).userId.toLowerCase();
+        const mb = mailboxes.find((x) => String(x.id ?? '').toLowerCase() === key || String(x.userPrincipalName ?? '').toLowerCase() === key);
+        if (!mb) return notFound;
+        return resource(project(mb, fields));
+      }
+      case 'm365.signins.list': {
+        const signins = await list(override, `/api/ListSignIns?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
+        const a = action as { userPrincipalName?: string; sinceHours?: number; pageSize?: number };
+        let items = signins.map((x) => project(x, fields));
+        if (a.userPrincipalName) {
+          const upn = a.userPrincipalName.toLowerCase();
+          items = items.filter((x) => String(x.userPrincipalName ?? '').toLowerCase() === upn);
+        }
+        if (a.pageSize) items = items.slice(0, a.pageSize);
+        return collection(items);
+      }
+      case 'm365.sites.list': {
+        const sites = await list(override, `/api/ListSites?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
+        let items = sites.map((s) => project(s, fields));
+        const a = action as { search?: string };
+        if (a.search) {
+          const s = a.search.toLowerCase();
+          items = items.filter((x) => String(x.displayName ?? '').toLowerCase().includes(s) || String(x.name ?? '').toLowerCase().includes(s));
+        }
+        return collection(items);
+      }
+      case 'm365.site.get': {
+        const sites = await list(override, `/api/ListSites?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
+        const key = (action as { siteId: string }).siteId.toLowerCase();
+        const site = sites.find((x) => String(x.id ?? '').toLowerCase() === key);
+        if (!site) return notFound;
+        return resource(project(site, fields));
+      }
+      case 'm365.group.members.list': {
+        const members = await list(override, `/api/ListGroupMembers?${new URLSearchParams({ tenantFilter: override.cippTenantId })}`);
+        const key = (action as { groupId: string }).groupId.toLowerCase();
+        let items = members.filter((x) => String(x.groupId ?? '').toLowerCase() === key).map((x) => project(x, fields));
+        const a = action as { pageSize?: number };
+        if (a.pageSize) items = items.slice(0, a.pageSize);
+        return collection(items);
+      }
       default:
-        return null; // mailboxes, sign-ins, sites, sync walks: native Graph
+        return null; // sync walks: native Graph
     }
   } catch {
     return { success: false, errorCode: 'graph_transport_failed' };
@@ -235,6 +278,21 @@ function directToolToReadAction(
     }
     case 'list_groups':
       return { type: 'm365.group.list' };
+    case 'get_user_signin_activity': {
+      const userId = String(parameters.userId ?? '').trim();
+      if (!userId) return null;
+      return { type: 'm365.signins.list', userPrincipalName: userId };
+    }
+    case 'get_group_members': {
+      const groupId = String(parameters.groupId ?? '').trim();
+      if (!groupId) return null;
+      return { type: 'm365.group.members.list', groupId };
+    }
+    case 'get_user_mailboxes': {
+      const userId = String(parameters.userId ?? '').trim();
+      if (!userId) return null;
+      return { type: 'm365.user.mailboxes', userId };
+    }
     default:
       return null;
   }

@@ -86,10 +86,42 @@ describe('cippAliasReadForDirectTool', () => {
   });
 
   it('falls through (null) for tools CIPP cannot answer', async () => {
-    expect(await cippAliasReadForDirectTool(ORG, 'get_group_members', { groupId: 'g1' })).toBeNull();
-    expect(await cippAliasReadForDirectTool(ORG, 'get_user_signin_activity', { userId: 'u1' })).toBeNull();
-    expect(await cippAliasReadForDirectTool(ORG, 'get_user_mailboxes', { userId: 'u1' })).toBeNull();
+    expect(await cippAliasReadForDirectTool(ORG, 'disable_user', { userId: 'u1' })).toBeNull();
+    expect(await cippAliasReadForDirectTool(ORG, 'reset_user_password', { userId: 'u1' })).toBeNull();
     expect(chain.limit).not.toHaveBeenCalled();
+  });
+
+  it('serves get_user_signin_activity from CIPP ListSignIns', async () => {
+    mockedFetch.mockResolvedValueOnce([
+      { id: 'si1', userPrincipalName: 'alice@client.test', appDisplayName: 'Outlook', ipAddress: '1.2.3.4' },
+    ] as never);
+
+    const result = await cippAliasReadForDirectTool(ORG, 'get_user_signin_activity', { userId: 'alice@client.test' });
+
+    expect(result).toEqual({ kind: 'ok', data: [expect.objectContaining({ id: 'si1', userPrincipalName: 'alice@client.test' })] });
+    expect(mockedFetch.mock.calls[0][1]).toContain('/api/ListSignIns');
+  });
+
+  it('serves get_group_members from CIPP ListGroupMembers', async () => {
+    mockedFetch.mockResolvedValueOnce([
+      { id: 'm1', groupId: 'g1', displayName: 'Alice', userPrincipalName: 'alice@client.test' },
+    ] as never);
+
+    const result = await cippAliasReadForDirectTool(ORG, 'get_group_members', { groupId: 'g1' });
+
+    expect(result).toEqual({ kind: 'ok', data: [expect.objectContaining({ id: 'm1', displayName: 'Alice', userPrincipalName: 'alice@client.test' })] });
+    expect(mockedFetch.mock.calls[0][1]).toContain('/api/ListGroupMembers');
+  });
+
+  it('serves get_user_mailboxes from CIPP ListMailboxes', async () => {
+    mockedFetch.mockResolvedValueOnce([
+      { id: 'u1', userPrincipalName: 'alice@client.test', mail: 'alice@client.test', proxyAddresses: ['smtp:alice@client.test'] },
+    ] as never);
+
+    const result = await cippAliasReadForDirectTool(ORG, 'get_user_mailboxes', { userId: 'u1' });
+
+    expect(result).toEqual({ kind: 'ok', data: expect.objectContaining({ id: 'u1', mail: 'alice@client.test' }) });
+    expect(mockedFetch.mock.calls[0][1]).toContain('/api/ListMailboxes');
   });
 
   it('falls through for writes — the alias layer is read-only', async () => {
