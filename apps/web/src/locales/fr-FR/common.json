@@ -2597,6 +2597,20 @@
           "device_reliability": "Fiabilité de l'appareil"
         }
       },
+      "FindingEvidence": {
+        "devices": "Appareils",
+        "metric": "Métrique",
+        "pattern": "Motif",
+        "highestScore": "Score le plus élevé",
+        "occurrences": "Nombre d’apparitions",
+        "belowScore": "Listés en dessous d’un score de",
+        "sampleOccurrences_one": "{{formatted}} apparition",
+        "sampleOccurrences_other": "{{formatted}} apparitions",
+        "sampleScore": "score de {{score}}",
+        "sampleObserved": "{{observed}} (habituellement {{usual}})",
+        "examples": "{{shown}} appareils sur {{total}} en exemple",
+        "showRaw": "Afficher les éléments bruts"
+      },
       "FixPicker": {
         "title": "Remédier au constat",
         "actions": {
@@ -2652,6 +2666,7 @@
         "counts": "{{succeeded}} réussies, {{failed}} en échec, {{skipped}} ignorées sur {{targets}} ciblées",
         "polling": "Actualisation tant que l'exécution est active…",
         "targetsEmpty": "Aucun appareil de cette exécution ne vous est visible.",
+        "wholeResult": "Afficher le résultat en entier",
         "targetStatuses": {
           "pending": "En attente",
           "queued": "En file d'attente",

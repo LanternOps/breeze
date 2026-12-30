@@ -2597,6 +2597,20 @@
           "device_reliability": "Device reliability"
         }
       },
+      "FindingEvidence": {
+        "devices": "Devices",
+        "metric": "Metric",
+        "pattern": "Pattern",
+        "highestScore": "Highest score",
+        "occurrences": "Occurrences",
+        "belowScore": "Listed below a score of",
+        "sampleOccurrences_one": "{{formatted}} occurrence",
+        "sampleOccurrences_other": "{{formatted}} occurrences",
+        "sampleScore": "score {{score}}",
+        "sampleObserved": "{{observed}} (usual {{usual}})",
+        "examples": "{{shown}} of {{total}} devices as examples",
+        "showRaw": "Show the raw evidence"
+      },
       "FixPicker": {
         "title": "Remediate finding",
         "actions": {
@@ -2652,6 +2666,7 @@
         "counts": "{{succeeded}} succeeded, {{failed}} failed, {{skipped}} skipped of {{targets}} targeted",
         "polling": "Refreshing while the run is active…",
         "targetsEmpty": "No devices on this run are visible to you.",
+        "wholeResult": "Show the whole result",
         "targetStatuses": {
           "pending": "Pending",
           "queued": "Queued",
