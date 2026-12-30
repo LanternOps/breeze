@@ -492,24 +492,60 @@ function buildListWhere(
   return filterWhere ? and(filterWhere, searchCond) : searchCond;
 }
 
+function agentIdOf(log: DbRow['log']): string | null {
+  const rawActorId = log.actorType === 'agent' ? (log.details as Record<string, unknown> | null)?.rawActorId : null;
+  return typeof rawActorId === 'string' ? rawActorId : null;
+}
+
+/**
+ * Adds the device names of agent rows, in the caller's own database context.
+ * Not a join: under row security `details->>'rawActorId'` (not leakproof) cannot
+ * drive the agent_id index, so a join scans every device for each audit row.
+ */
+async function withDeviceNames(rows: Pick<DbRow, 'log' | 'userName'>[]): Promise<DbRow[]> {
+  const agentIds = [...new Set(rows.map((row) => agentIdOf(row.log)).filter((id) => id !== null))];
+  const found = agentIds.length === 0 ? [] : await db
+    .select({ agentId: devices.agentId, hostname: devices.hostname, displayName: devices.displayName })
+    .from(devices)
+    .where(inArray(devices.agentId, agentIds));
+  const byAgentId = new Map(found.map((device) => [device.agentId, device]));
+  return rows.map((row) => {
+    const device = byAgentId.get(agentIdOf(row.log) ?? '');
+    return { ...row, deviceHostname: device?.hostname ?? null, deviceDisplayName: device?.displayName ?? null };
+  });
+}
+
 async function queryRows(where: SQL | undefined, limit: number, offset: number): Promise<DbRow[]> {
-  return db
-    .select({
-      log: auditLogsTable,
-      userName: users.name,
-      deviceHostname: devices.hostname,
-      deviceDisplayName: devices.displayName,
-    })
+  return withDeviceNames(await db
+    .select({ log: auditLogsTable, userName: users.name })
     .from(auditLogsTable)
     .leftJoin(users, eq(auditLogsTable.actorId, users.id))
-    .leftJoin(
-      devices,
-      sql`${devices.agentId} = ${auditLogsTable.details}->>'rawActorId' AND ${auditLogsTable.actorType} = 'agent'`
-    )
     .where(where)
     .orderBy(desc(auditLogsTable.timestamp), desc(auditLogsTable.id))
     .limit(limit)
-    .offset(offset);
+    .offset(offset));
+}
+
+/** Hours back from the newest entry wanted: few steps, since a small account tries them all. */
+const NEWEST_ENTRIES_WINDOWS_H = [1, 24, 512];
+/** Up to this depth the windows are tried: a window that is too short holds fewer entries than this. */
+const NEWEST_ENTRIES_MAX_DEPTH = 1_000;
+
+/**
+ * `queryRows` for an unfiltered page across several organizations. No index gives
+ * their entries in time order, so the plain query reads and sorts all of them.
+ * A full page from a window that only has a lower bound is the same page, and
+ * (org_id, timestamp) serves the window. Otherwise the plain query answers.
+ */
+async function queryNewestRows(where: SQL | undefined, limit: number, offset: number, to?: string): Promise<DbRow[]> {
+  if (offset + limit <= NEWEST_ENTRIES_MAX_DEPTH) {
+    const end = Math.min(Date.now(), to ? new Date(to).getTime() : Infinity);
+    for (const hours of NEWEST_ENTRIES_WINDOWS_H) {
+      const rows = await queryRows(and(where, gte(auditLogsTable.timestamp, new Date(end - hours * 3_600_000))), limit, offset);
+      if (rows.length === limit) return rows;
+    }
+  }
+  return queryRows(where, limit, offset);
 }
 
 // Fast path for the dashboard widget (RecentActivity): the RLS CASE in
@@ -537,8 +573,6 @@ interface LateralAuditRow extends Record<string, unknown> {
   checksum: string | null;
   initiated_by: string | null;
   user_name: string | null;
-  device_hostname: string | null;
-  device_display_name: string | null;
 }
 
 async function queryLatestPerOrg(
@@ -576,9 +610,7 @@ async function queryLatestPerOrg(
       al.actor_email, al.action, al.resource_type, al.resource_id,
       al.resource_name, al.details, al.ip_address, al.user_agent,
       al.result, al.error_message, al.checksum, al.initiated_by,
-      u.name AS user_name,
-      d.hostname AS device_hostname,
-      d.display_name AS device_display_name
+      u.name AS user_name
     FROM (
       SELECT per_org.* FROM unnest(ARRAY[${orgIdsSql}]::uuid[]) AS o(org_id)
       CROSS JOIN LATERAL (
@@ -589,13 +621,10 @@ async function queryLatestPerOrg(
       ) per_org${partnerBranch}
     ) al
     LEFT JOIN users u ON al.actor_id = u.id
-    LEFT JOIN devices d
-      ON al.actor_type = 'agent'
-      AND d.agent_id = al.details->>'rawActorId'
-    ORDER BY al.timestamp DESC
+    ORDER BY al.timestamp DESC, al.id DESC
     LIMIT ${limit}
   `);
-  return rows.map((r) => ({
+  return withDeviceNames(rows.map((r) => ({
     log: {
       id: r.id,
       orgId: r.org_id,
@@ -617,9 +646,7 @@ async function queryLatestPerOrg(
       initiatedBy: r.initiated_by,
     } as DbRow['log'],
     userName: r.user_name ?? null,
-    deviceHostname: r.device_hostname ?? null,
-    deviceDisplayName: r.device_display_name ?? null,
-  }));
+  })));
 }
 
 async function countRows(where: SQL | undefined): Promise<number> {
@@ -872,11 +899,17 @@ function paginatedListHandler(
       fastPathOrgIds !== null &&
       fastPathOrgIds.length > 0;
     const fastPathPartnerId = query.orgId ? null : auditPartnerScopeId(auth);
+    // One organization is already read in time order from its index, and a filter
+    // can leave every window short, so both keep the plain query.
+    const unfilteredAcrossOrgs = (fastPathOrgIds?.length ?? 0) > 1 && excludeActions.length === 0
+      && !(query.userId || query.user || query.action || query.resource || query.result || query.from);
     const [total, rows] = await Promise.all([
       skipCount ? Promise.resolve(-1) : countRows(where),
       canUseFastPath
         ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId, auditPartnerReadCondition(auth))
-        : queryRows(where, limit, offset)
+        : unfilteredAcrossOrgs
+          ? queryNewestRows(where, limit, offset, query.to)
+          : queryRows(where, limit, offset)
     ]);
 
     const corrections = await correctionsFor(rows);
