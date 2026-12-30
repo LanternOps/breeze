@@ -84,6 +84,32 @@ describe('one read per device', () => {
     expect(reads(render(buildGroupSQL(group('OR', FOLDERS, REPORTED, DRIFT, MOUNTED))).text)).toBe(one(DRIFT));
   });
 
+  it("two families that each have a read bring their own, whatever the order", () => {
+    // No second ready family has a read: a security fact stands in, compiled on the projection's own read.
+    const whole = facts.registry;
+    const onReport = DEVICE_LIST_PROJECTIONS.securityStatus!.filterFields!['securityStatus.adminAccounts']!;
+    facts.registry = {
+      ...whole,
+      deviceFactCompiler: (key) => (key === 'securityStatus.threatsDetected'
+        ? { family: 'security', sharedRead: true, compile: (operator, value) => onReport.compile(operator, value, {}) }
+        : whole.deviceFactCompiler(key)),
+    };
+    try {
+      const THREATS = is('securityStatus.threatsDetected', 2, 'greaterThan');
+      const alone = (rule: FilterCondition) => render(buildGroupSQL(group('AND', rule))).text;
+      expect(alone(THREATS)).toContain('"security_status"');
+      expect(alone(DRIFT)).not.toContain('"security_status"');
+      for (const conditions of [[THREATS, DRIFT, FOLDERS, THREATS], [DRIFT, THREATS]]) {
+        const { text } = render(buildGroupSQL(group('OR', ...conditions)));
+        expect(reads(text)).toBe(reads(alone(THREATS)) + reads(alone(DRIFT)));
+        expect(count(text, 'FROM "security_status"') + count(text, 'JOIN "security_status"')).toBe(1);
+        expect(count(text, 'FROM (SELECT 1) filter_row')).toBe(1);
+      }
+    } finally {
+      facts.registry = whole;
+    }
+  });
+
   it('one condition alone brings its read with it', () => {
     const alone = render(buildConditionSQL(FOLDERS));
     expect(alone).toEqual(render(buildGroupSQL(group('AND', FOLDERS))));

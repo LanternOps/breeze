@@ -7,8 +7,8 @@
  *   The Unknown tile and the Unknown quick filter are one condition
  *   (`firewallEnabled isNull`), which never matches a device with no report.
  *   Enabled + Disabled + Unknown + Not reported is the list's total. The CSV
- *   export (`POST /devices/query/export`) writes "Unknown" for it too, and a
- *   blank for a device with no report.
+ *   export (`POST /devices/query/export`) writes "Unknown" for it too, and
+ *   "Not reported" for a device with no report.
  * - Password policy: a device that reported without a local-administrator
  *   summary has no Local or Admin count (null), not 0; a device whose summary
  *   says 0 has 0. A count filter never matches a null, and a sort puts it last.
@@ -102,7 +102,7 @@ describe('security readings a report can leave out (#14388)', () => {
     expect(all.get(d.unreported)).toMatchObject({ reported: false, firewallEnabled: null });
   });
 
-  runDb('Firewall CSV: Unknown for the reported device without a reading, a blank for the one with no report', async () => {
+  runDb('Firewall CSV: Unknown for the reported device without a reading, Not reported for the one with no report', async () => {
     const d = await seed();
     const caller = await partnerCaller(d.f.p1.id);
     const res = await caller.post({
@@ -120,7 +120,7 @@ describe('security readings a report can leave out (#14388)', () => {
       'reading-no-readings': 'Unknown',
       'reading-zero-accounts': 'Yes',
       'reading-two-accounts': 'No',
-      'reading-unreported': '',
+      'reading-unreported': 'Not reported',
     });
   });
 
