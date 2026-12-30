@@ -37,6 +37,7 @@ import { DEFAULT_COLUMNS, REORDER_HINT_ID, useBoardColumns } from './boardColumn
 import { useBoardActions } from './useBoardActions';
 import { useBoardAddress } from './useBoardAddress';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { erasureRefusalText } from '../erasureRefusalText';
 
 type BoardOrganization = Organization & { partnerId?: string };
 
@@ -441,20 +442,20 @@ export default function OrganizationsBoardPage() {
     handleCloseModal();
   };
 
-  const restoreFriendly = (code: string) => {
+  const restoreFriendly = (code: string, name: string) => {
     if (code === 'MFA_REQUIRED') return t('orgBoard.restore.errors.mfaRequired');
     if (code === RESTORE_PURGING_ERROR_TEXT) return t('orgBoard.restore.errors.purging');
-    return undefined;
+    return erasureRefusalText(code, name, t);
   };
 
   /** Optimistic: drop from the archived rows, add to the live list under the status the API reports; the global store hears about it separately. */
   const handleRestore = async (org: Organization) => {
     setRestoringOrgId(org.id);
     try {
-      const data = await runAction<{ status: string; recreateRequired: string[] }>({
+      const data = await runAction<{ status: string; recreateRequired: string[]; erasureWithdrawn?: boolean }>({
         request: () => fetchWithAuth(`/orgs/organizations/${org.id}/restore`, { method: 'POST' }),
         errorFallback: t('orgBoard.restore.errors.restore'),
-        friendly: restoreFriendly,
+        friendly: (code) => restoreFriendly(code, org.name),
         onUnauthorized: handleSessionExpired,
       });
       const restoredStatus = data.status as Organization['status'];
@@ -468,7 +469,8 @@ export default function OrganizationsBoardPage() {
       const parts = [t('orgBoard.restore.success', { name: org.name, status: tSettings(/* i18n-dynamic */ statusLabelKeys[restoredStatus]) })];
       if (data.recreateRequired.length > 0) parts.push(t('orgBoard.restore.recreateRequiredNote', { items: data.recreateRequired.join('; ') }));
       if (restoredStatus === 'suspended') parts.push(t('orgBoard.restore.suspendedNote'));
-      showToast({ message: parts.join(' '), type: 'success' });
+      if (data.erasureWithdrawn) parts.push(t('orgBoard.restore.erasureWithdrawnNote'));
+      showToast({ message: parts.join(' '), type: data.erasureWithdrawn ? 'warning' : 'success' });
     } catch (err) {
       handleActionError(err, t('orgBoard.restore.errors.restore'));
     } finally {

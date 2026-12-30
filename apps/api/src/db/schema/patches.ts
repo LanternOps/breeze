@@ -331,6 +331,12 @@ export const devicePatches = pgTable('device_patches', {
   reportedVendor: varchar('reported_vendor', { length: 255 }),
   reportedPackageId: varchar('reported_package_id', { length: 256 }),
   reportedReleaseDate: date('reported_release_date'),
+  // Since when the update has been outstanding on this device (#15191). NULL while
+  // it is installed. Kept while the row is 'missing', because every scan marks the
+  // pending rows missing before it writes the reported ones back. Equal to
+  // `created_at` when the row has been pending since it was created; later when the
+  // clock restarted. See `upsertPendingPatches` and `upsertInstalledPatches`.
+  pendingSince: timestamp('pending_since'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -365,11 +371,14 @@ export const patchJobs = pgTable('patch_jobs', {
   devicesCompleted: integer('devices_completed').notNull().default(0),
   devicesFailed: integer('devices_failed').notNull().default(0),
   devicesPending: integer('devices_pending').notNull().default(0),
-  // #5128 W3: devices whose install_patches command is queued for an offline
-  // device. The job stays non-terminal while this is > 0 (OD-9) — the
+  // #5128 W3: devices that have their install_patches command, at work on it or
+  // still to receive it. The job stays non-terminal while this is > 0 (OD-9) — the
   // completion checker only terminalises when devicesPending AND devicesQueued
   // are both zero, so unfinished patching is never reported as completed.
   devicesQueued: integer('devices_queued').notNull().default(0),
+  // When the scheduler last looked after the devices that wait for their turn
+  // (jobs/patchRunTurns.ts). NULL: started by a version that had no turns.
+  turnsCheckedAt: timestamp('turns_checked_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull()
 });
