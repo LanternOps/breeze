@@ -313,12 +313,31 @@ describe('CoveJsonRpcClient.enumeratePartners', () => {
     const customers = await client.enumeratePartners('1000');
 
     expect(calls[1]!.body.method).toBe('EnumeratePartners');
-    expect(calls[1]!.body.params).toMatchObject({ parentPartnerId: 1000, fetchRecursively: true });
+    expect(calls[1]!.body.params).toMatchObject({ parentPartnerId: 1000, fetchRecursively: true, fields: [0, 1, 18] });
     expect(customers).toEqual([
       { vendorCustomerId: '2001', name: 'Acme Corp', parentId: '1000', level: 'EndCustomer', externalCode: '3f1d9b2a-0c44-4a1e-9d31-2b6a5f0c7e88' },
       { vendorCustomerId: '2002', name: 'Beta Industries', parentId: '1000', level: 'EndCustomer', externalCode: null },
       { vendorCustomerId: '2003', name: 'Gamma Holdings', parentId: '1000', level: 'Reseller', externalCode: 'GAMMA-01' },
     ]);
+  });
+
+  it('falls back to the ID and warns with a count when a record has no Name (#15062)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { client } = makeClient([loginSuccess, {
+      visa: 'v',
+      result: {
+        result: [
+          { Id: 1000, Name: 'Fabrikam MSP', Level: 'Distributor', ParentId: 0 },
+          { Id: 2001, Level: 'EndCustomer', ParentId: 1000 }, // no Name — the live failure mode
+          { Id: 2002, Name: 'Beta Industries', Level: 'EndCustomer', ParentId: 1000 },
+        ],
+      },
+    }]);
+    await client.login(CREDS);
+    const customers = await client.enumeratePartners('1000');
+    expect(customers.map((c) => c.name)).toEqual(['2001', 'Beta Industries']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 of 2 customer(s) came back without a Name'));
+    warn.mockRestore();
   });
 
   it('raises malformed_response when the payload is not an array', async () => {
