@@ -62,6 +62,18 @@ beforeEach(() => {
   getRunMock.mockResolvedValue(run('running'));
 });
 
+describe('RunProgressPanel content', () => {
+  it('renders a script run whose parameters are withheld from this user', async () => {
+    getRunMock.mockResolvedValue(run('running', { actionKind: 'script', commandType: null, parameterSnapshot: null }));
+
+    render(<RunProgressPanel runId={RUN_ID} onClose={vi.fn()} />);
+
+    expect(await screen.findByText('WS-ACME-02')).toBeTruthy();
+    expect(screen.getByTestId('run-progress-status')).toBeTruthy();
+    expect(screen.queryByTestId('run-progress-error')).toBeNull();
+  });
+});
+
 describe('RunProgressPanel polling', () => {
   it('polls until the run reaches a terminal status, then stops', async () => {
     vi.useFakeTimers();

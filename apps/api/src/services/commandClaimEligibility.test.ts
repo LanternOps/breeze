@@ -216,7 +216,7 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       const savepoints = vi.fn();
       const limit = async () => {
         if (run instanceof Error) throw run;
-        return run ? [{ executionType: run }] : [];
+        return run ? [{ executionType: run, createdAt: new Date() }] : [];
       };
       const handle = {
         ...(tx() as Record<string, unknown>),

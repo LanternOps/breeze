@@ -8339,6 +8339,12 @@
       "removeOrg": "Remove {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "Email not sent",
+    "notSentHint": "The invitation email did not go out. Resend the invite.",
+    "pending": "Sending email",
+    "pendingHint": "The invitation email is on its way or will be tried again shortly."
+  },
   "userList": {
     "title": "Users",
     "description": "Manage access and roles.",

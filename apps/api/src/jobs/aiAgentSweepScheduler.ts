@@ -101,6 +101,8 @@ import * as dbModule from '../db';
 import { aiAgentSchedules, aiAgents, organizations } from '../db/schema';
 import { envFlag } from '../config/env';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
+import { recoverAgentRuns } from './aiAgentRunRecovery';
 import { attachWorkerObservability } from './workerObservability';
 import { CronOccurrenceCache } from '../services/aiAgents/sweepOccurrence';
 import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
@@ -842,7 +844,17 @@ export function createAiAgentSweepWorker(): Worker<SweepJobData> {
     async (job: Job<SweepJobData>) => {
       switch (job.name) {
         case TICK_JOB:
-          return processSweepTick();
+          try {
+            return await processSweepTick();
+          } finally {
+            // Runs of every kind that no job will finish. Last and on its own,
+            // so that it neither delays a schedule nor costs it its tick, and
+            // also when the schedules could not be read.
+            await recoverAgentRuns().catch((error: unknown) => {
+              console.error('[AiAgentSweepScheduler] recovery of agent runs failed:', error);
+              captureException(error);
+            });
+          }
         case OCCURRENCE_JOB:
           return processSweepOccurrence(job.data as SweepOccurrenceJobData);
         default:

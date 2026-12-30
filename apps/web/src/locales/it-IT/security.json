@@ -1192,8 +1192,13 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rifiutata: registro della decisione del dispositivo non disponibile",
+    "endedWithAnother": "Terminata in anticipo: un’altra elevazione su questo dispositivo doveva terminare.",
+    "notConfirmed": "Non confermato dal dispositivo.",
+    "notDispatchedInTime": "Non inviata in tempo. Non verrà avviata.",
+    "userDecisionPending": "Nessuna risposta sul dispositivo",
     "userDeclined": "Rifiutata sul dispositivo",
-    "userDecisionPending": "Nessuna risposta sul dispositivo"
+    "waitingForDevice": "Non ancora confermato dal dispositivo. Breeze continua a riprovare.",
+    "waitingForOther": "In attesa della fine di un’altra elevazione su questo dispositivo."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utente ha ritirato questa richiesta sul dispositivo."
@@ -2432,6 +2437,13 @@
       "pending": "In sospeso",
       "approved": "Approvata",
       "rejected": "Rifiutata"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Il dispositivo è passato a un’altra organizzazione prima dell’invio della modifica."
+    },
+    "returned": {
+      "approval_expired": "L’approvazione è scaduta prima dell’invio della modifica. Approvala di nuovo.",
+      "approver_lacks_execute": "Chi l’ha approvata non può più farlo. Approvala di nuovo."
     },
     "actions": {
       "apply": "applica",

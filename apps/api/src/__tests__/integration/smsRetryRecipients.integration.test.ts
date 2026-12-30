@@ -14,7 +14,7 @@ vi.mock('twilio', () => ({ default: () => ({ messages: { create } }) }));
 
 import { alertNotifications, alerts, devices, notificationChannelConfigs, notificationChannels } from '../../db/schema';
 import {
-  createNotificationWorker, getNotificationQueue, notificationJobAttempts, shutdownNotificationDispatcher,
+  createNotificationWorker, getNotificationQueue, sendJobSpec, shutdownNotificationDispatcher,
 } from '../../services/notificationDispatcher';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -72,13 +72,10 @@ const setNumbers = (channelId: string, phoneNumbers: string[]) => getTestDb()
   .update(notificationChannelConfigs).set({ config: { phoneNumbers } }).where(eq(notificationChannelConfigs.channelId, channelId));
 
 /** Queues one send with the options the dispatcher uses. */
-const enqueue = (alertId: string, channelId: string, escalationStep?: number) => getNotificationQueue().add(
-  'send', { type: 'send', alertId, channelId, escalationStep },
-  {
-    attempts: notificationJobAttempts('sms', {}), backoff: { type: 'exponential', delay: 30_000 },
-    removeOnComplete: true, removeOnFail: { count: 100 }, jobId: `alert-send-${alertId}-${channelId}-${escalationStep ?? 0}`,
-  },
-);
+const enqueue = (alertId: string, channelId: string, escalationStep?: number) => {
+  const { name, data, opts } = sendJobSpec({ type: 'send', alertId, channelId, escalationStep }, { type: 'sms', config: {} });
+  return getNotificationQueue().add(name, data, opts);
+};
 
 /** Runs the job to its end, skipping backoff waits. A completed job is removed, so its state is `unknown`. */
 async function settle(job: Job, beforeRetry?: () => Promise<unknown>): Promise<'sent' | 'failed'> {

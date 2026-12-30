@@ -83,4 +83,10 @@ export const CREDENTIAL_ORIGIN_BINDING_ALLOWLIST: readonly CredentialOriginBindi
       'services/orgSettingsWrite.ts, which imports credentialOriginBinding and refuses a destination that moves ' +
       'to another origin while a stored credential is kept. The route only names the marker in a comment.',
   },
+  {
+    file: 'services/psa/httpError.ts',
+    reason:
+      'Writes the mask into upstream error text so that a credential does not appear in it. It never reads a ' +
+      'stored or submitted masked value and saves nothing.',
+  },
 ] as const;
