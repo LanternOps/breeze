@@ -747,14 +747,21 @@ export async function bootWorker(): Promise<void> {
   cippSyncInterval = setInterval(() => {
     void (async () => {
       try {
-        const { db: cippDb } = await import('./db');
+        const { db: cippDb, withSystemDbAccessContext } = await import('./db');
         const { sql } = await import('drizzle-orm');
         const { syncCippIntegration } = await import('./services/cippSyncService');
-        const rows = await cippDb.execute(
-          sql`SELECT id FROM cipp_integrations
-              WHERE is_active = true
-                AND (last_sync_at IS NULL
-                     OR last_sync_at < now() - (sync_interval_minutes * interval '1 minute'))`,
+        // System scope: cipp_integrations is partner-isolated by RLS, and the
+        // worker holds no request partner context, so a bare query returns zero
+        // rows and the sync never fires.
+        const rows = await withSystemDbAccessContext(
+          () =>
+            cippDb.execute(
+              sql`SELECT id FROM cipp_integrations
+                  WHERE is_active = true
+                    AND (last_sync_at IS NULL
+                         OR last_sync_at < now() - (sync_interval_minutes * interval '1 minute'))`,
+            ),
+          'cipp-interval-sync',
         );
         const ids = rows as unknown as Array<{ id: string }>;
         for (const row of ids) {
