@@ -133,6 +133,7 @@ describe('useScriptRun: Schedule…', () => {
   });
 
   it('hands over the values of the parameter step and an identity that is not the saved one', async () => {
+    grant('scripts:execute', 'scripts:write', 'automations:read', 'automations:write'); // choosing an identity needs scripts:write
     render(<Host />);
     openPicker();
     await pressSchedule('s2');
