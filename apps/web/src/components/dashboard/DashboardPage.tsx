@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useDashboardQuery } from '../../hooks/useDashboardQuery';
+import { PageHeader } from '../shared/PageHeader';
 import KpiStrip from './KpiStrip';
 import AlertsFeed from './AlertsFeed';
 import FleetStatusCard from './FleetStatusCard';
@@ -207,30 +208,32 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 data-testid="dashboard-heading" className="text-xl font-semibold tracking-tight">
-          {greeting}
-          {firstName ? `, ${firstName}` : ''}
-        </h1>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {refreshFailed && (
-            <span className="rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning-strong" role="status">
-              {t('dashboard.refreshFailed')}
-            </span>
-          )}
-          {updatedText && (
-            <span data-testid="dashboard-updated" title={t('dashboard.updated.oldest')}>{updatedText}</span>
-          )}
-          <button
-            onClick={refresh}
-            className="rounded-md p-1 transition-colors hover:bg-muted"
-            title={t('dashboard.refresh')}
-            aria-label={t('dashboard.refresh')}
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={firstName ? `${greeting}, ${firstName}` : greeting}
+        testId="dashboard-header"
+        headingTestId="dashboard-heading"
+        actions={
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {refreshFailed && (
+              <span className="rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning-strong" role="status">
+                {t('dashboard.refreshFailed')}
+              </span>
+            )}
+            {updatedText && (
+              <span data-testid="dashboard-updated" title={t('dashboard.updated.oldest')}>{updatedText}</span>
+            )}
+            <button
+              type="button"
+              onClick={refresh}
+              className="rounded-md p-1 transition-colors hover:bg-muted"
+              title={t('dashboard.refresh')}
+              aria-label={t('dashboard.refresh')}
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
+            </button>
+          </div>
+        }
+      />
 
       <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
