@@ -399,6 +399,22 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r).toMatchObject({ productId: 'p-acrobat', confidence: 'fuzzy', matchedVia: 'token' });
   });
 
+  // Vendor names are compared as text.
+  it.each(['constructor', '__proto__', 'Constructor Inc'])('compares the vendor name %s like any other', (vendor) => {
+    const own = buildCatalogIndex([
+      {
+        id: 'p-own',
+        normalizedName: 'toolbox',
+        normalizedVendor: vendor,
+        cpe: null,
+      },
+    ]);
+
+    expect(resolve('Chrome Toolbox', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Google Chrome', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Super Toolbox', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
+  });
+
   it('GUARDRAIL: tied token winners withhold', () => {
     const idxWithTie = buildCatalogIndex([
       {

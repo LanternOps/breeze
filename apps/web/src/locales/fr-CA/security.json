@@ -1192,8 +1192,13 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refusée : le registre de décision de l'appareil est indisponible",
+    "endedWithAnother": "Terminée plus tôt : une autre élévation sur cet appareil devait prendre fin.",
+    "notConfirmed": "Non confirmé par l’appareil.",
+    "notDispatchedInTime": "Non envoyée à temps. Elle ne démarrera pas.",
+    "userDecisionPending": "Aucune réponse sur l'appareil",
     "userDeclined": "Refusée sur l'appareil",
-    "userDecisionPending": "Aucune réponse sur l'appareil"
+    "waitingForDevice": "Pas encore confirmé par l'appareil. Breeze continue d'essayer.",
+    "waitingForOther": "En attente de la fin d’une autre élévation sur cet appareil."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utilisateur a retiré cette demande sur l'appareil."
@@ -2432,6 +2437,13 @@
       "pending": "En attente",
       "approved": "Approuvé",
       "rejected": "Rejeté"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "L’appareil a été déplacé vers une autre organisation avant l’envoi de la modification."
+    },
+    "returned": {
+      "approval_expired": "L’approbation a expiré avant l’envoi de la modification. Approuvez-la de nouveau.",
+      "approver_lacks_execute": "La personne qui l’a approuvée n’en a plus le droit. Approuvez-la de nouveau."
     },
     "actions": {
       "apply": "appliquer",
