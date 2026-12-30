@@ -1,12 +1,12 @@
 vi.mock('../../services/networkIsolation/reconcile', () => ({ buildContainmentHeartbeatBlock: vi.fn(async () => ({ networkIsolation: null })), reconcileContainmentReport: vi.fn(async () => undefined), noteIsolationReportDropped: vi.fn(), storedContainmentHeartbeatBlock: vi.fn((row) => ({ networkIsolation: row ? { isolationId: row.id, generation: row.generation, desired: row.desiredState, allow: row.allowSnapshot } : null })) }));
-import { beforeEach, vi } from 'vitest';
+import { beforeEach, vi, type Mock } from 'vitest';
 import { Hono } from 'hono';
 
 // ---------- mocks ----------
 
-const selectMock = vi.fn();
+const selectMock: Mock = vi.fn();
 const updateMock = vi.fn();
-const insertMock = vi.fn();
+const insertMock: Mock = vi.fn();
 const runOutsideDbContextMock = vi.fn(async (fn: () => unknown) => fn());
 const ingestRollbackObservationMock = vi.hoisted(() => vi.fn());
 
@@ -427,7 +427,7 @@ vi.mock('../metrics', async (importOriginal) => ({
 }));
 
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
-const requestDeviceGroupReevaluationAfterCommitMock = vi.hoisted(() => vi.fn());
+const requestDeviceGroupReevaluationAfterCommitMock: Mock = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
   requestDeviceGroupReevaluationAfterCommit: requestDeviceGroupReevaluationAfterCommitMock,
