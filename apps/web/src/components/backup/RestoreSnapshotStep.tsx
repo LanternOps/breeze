@@ -154,6 +154,8 @@ export type RestoreSnapshot = {
   label: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
+  /** Absent on an older API. */
+  deviceOsType?: string | null;
   size?: string;
   sizeBytes?: number | null;
   // /backup/snapshots carries no status (a snapshot row only exists once its

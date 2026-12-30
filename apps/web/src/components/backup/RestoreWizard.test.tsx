@@ -1314,12 +1314,14 @@ describe('RestoreWizard', () => {
 
   describe('#12638 a volume-root destination overwrites the originals', () => {
     const restoreRequests: Array<Record<string, unknown>> = [];
+    let deviceOsType: string | undefined;
     beforeEach(() => {
       restoreRequests.length = 0;
+      deviceOsType = undefined;
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === '/backup/snapshots') {
-          return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot', sizeBytes: 1024 }] });
+          return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot', sizeBytes: 1024, deviceOsType }] });
         }
         if (url === '/backup/snapshots/snap-1/browse') return makeJsonResponse({ data: [] });
         if (url.startsWith('/backup/restore?')) return makeJsonResponse({ data: [] });
@@ -1367,6 +1369,17 @@ describe('RestoreWizard', () => {
         expect(screen.getByTestId('restore-root-target-warning')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
         expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+
+    // #12747: a folder on Linux, where a disk is mounted on macOS.
+    it.each([['linux', false], ['macos', true], ['windows', true], [undefined, true]])(
+      '/Volumes/restore on %s: asks %s', async (os, asks) => {
+        deviceOsType = os;
+        await chooseDestination('/Volumes/restore');
+        expect(screen.queryByTestId('restore-root-target-warning') !== null).toBe(asks);
+        fireEvent.change(screen.getByLabelText('Alternate path'), { target: { value: '/' } });
+        expect(screen.getByTestId('restore-root-target-warning')).toBeTruthy();
       },
     );
 
