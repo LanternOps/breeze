@@ -112,6 +112,7 @@ vi.mock('../../db/schema', () => ({
 
 const redis = {
   get: vi.fn(async (key: string) => routeState.redis.get(key) ?? null),
+  ttl: vi.fn(async (key: string) => (routeState.redis.has(key) ? 604_800 : -2)),
   del: vi.fn(async (key: string) => {
     transitionState.events.push(`redis-del:${key}`);
     return routeState.redis.delete(key) ? 1 : 0;
@@ -162,6 +163,10 @@ vi.mock('../../services', async () => {
   }),
   };
 });
+
+// No link of this version unless a test stores one, so a token is looked up in
+// Redis, as an invitation of an earlier version.
+vi.mock('../../services/mailLinks/store', async () => (await import('../../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
 
 vi.mock('../../services/authBrowserTransition', () => ({
   AuthBindingRotationRequiredError: transitionState.AuthBindingRotationRequiredError,
@@ -275,6 +280,7 @@ vi.mock('./helpers', async () => {
   };
 });
 
+import { fakeMailLinks, fakeMailLinkStore, resetFakeMailLinks } from '../../testUtils/fakeMailLinkStore';
 import { inviteRoutes } from './invite';
 import { sealServerSealedGrant } from '../../services/serverSealedGrant';
 import { advanceUserEpochs } from '../../services/authLifecycle';
@@ -629,5 +635,53 @@ describe('sealed invite grants', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ email: routeState.user.email });
+  });
+});
+
+describe('invitations in mail_links', () => {
+  const store = () => fakeMailLinkStore.createMailLink({
+    subject: { purpose: 'staff_invite', userId: routeState.user.id }, claims: { userId: routeState.user.id }, token, delivery: 'mail',
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetFakeMailLinks();
+    transitionState.finishError = null;
+    Object.assign(routeState.user, { status: 'invited', passwordHash: null, authEpoch: 3, mfaEpoch: 2, mfaEnabled: false });
+    routeState.policyRequired = false;
+    routeState.policySettingsReadFails = false;
+    routeState.minted = [];
+    routeState.redis = new Map();
+  });
+
+  it('activates the account and is used up with it', async () => {
+    await store();
+    expect((await accept()).status).toBe(200);
+    expect(routeState.user.status).toBe('active');
+    expect(fakeMailLinks[0]!.used).toBe(true);
+  });
+
+  // The store and the database are fakes here: that the activation is rolled back with
+  // it, and that one of two accepts wins, is in mailLinkDurability.integration.test.ts.
+  it('is refused, and signs nobody in, when it was used while the password was hashed', async () => {
+    await store();
+    vi.mocked(resolveCurrentUserTokenContext).mockImplementationOnce(async () => {
+      fakeMailLinks[0]!.used = true;
+      return { roleId: 'role-1', orgId: 'org-1', partnerId: 'partner-1', scope: 'organization' as const } as never;
+    });
+    expect((await accept()).status).toBe(409);
+    expect(routeState.minted).toEqual([]);
+  });
+
+  it('is refused like an unknown token, and audited, when its content does not open', async () => {
+    await store();
+    fakeMailLinks[0]!.claims = null;
+    const response = await accept();
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid or expired invite token' });
+    expect(writeAuthAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ result: 'denied', reason: 'invite_grant_unverified', details: { refusal: 'signature' } }),
+    );
   });
 });

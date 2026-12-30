@@ -27,7 +27,6 @@ export * from './listPreferences';
 export * from './dashboardGroups';
 
 export * from './reliability';
-export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
 export * from './helperPolicySettings';

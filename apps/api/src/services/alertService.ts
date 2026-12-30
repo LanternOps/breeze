@@ -31,6 +31,7 @@ import {
   withMetConditionDescriptions, type EvaluateOptions,
 } from './alertConditions';
 import { isCooldownActive, setCooldown, recordStateTransition, isFlapping } from './alertCooldown';
+import { noticesDueAfterInsert } from './alertNotices/marks';
 import { publishEvent } from './eventBus';
 import { alertOwnerKey, isDeviceOwned } from './alertOwner';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
@@ -291,10 +292,10 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null | Ot
     const rowContext = dispatch ? { ...insertContext, _subjectDispatch: dispatch } : insertContext;
     const [row] = await db.execute<{ id: string; device_org: string | null }>(sql`
       INSERT INTO alerts (owner_kind, rule_id, device_id, org_id, severity, title, message, context,
-        monitor_id, episode_id, requires_human, subject_key, status, triggered_at, id)
+        monitor_id, episode_id, requires_human, subject_key, status, triggered_at, notices_due_at, id)
       SELECT 'device', ${ruleId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${severity}::alert_severity, ${title}, ${message},
         ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}::uuid, ${episodeId ?? null}::uuid,
-        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${alertId}::uuid
+        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${noticesDueAfterInsert()}, ${alertId}::uuid
         FROM (SELECT ${deviceOrgNow(deviceId)} AS org_id OFFSET 0) device
        WHERE current_setting('breeze.scope', true) IS DISTINCT FROM 'system'
           OR EXISTS (SELECT 1 FROM alert_rules r
@@ -511,7 +512,8 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       episodeId: params.episodeId ?? null,
       requiresHuman: params.requiresHuman ?? false,
       status: 'active',
-      triggeredAt: triggeredAt ?? new Date()
+      triggeredAt: triggeredAt ?? new Date(),
+      noticesDueAt: noticesDueAfterInsert(),
     });
   let newAlert: { id: string; deviceOrg: string | null } | undefined;
   try {
