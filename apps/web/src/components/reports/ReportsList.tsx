@@ -83,7 +83,7 @@ import {
 } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { isSystemManagedReportType } from './systemManagedReports';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { pushUrl, replaceUrl } from '../../lib/replaceUrl';
 
 const UNREAD: LoadError = { kind: 'error', retryable: true };
 
@@ -258,8 +258,11 @@ export default function ReportsList({ timezone }: ReportsListProps) {
     setOpenedRun(null);
     setView(next);
     const hash = formatReportsListHash(next);
-    if (hash && step) window.location.hash = hash;
-    else replaceUrl(`${window.location.pathname}${window.location.search}${hash ? `#${hash}` : ''}`);
+    const url = `${window.location.pathname}${window.location.search}${hash ? `#${hash}` : ''}`;
+    if (!step) replaceUrl(url);
+    else if (hash) window.location.hash = hash;
+    // An empty hash would leave a lone "#"; only a step away from another view adds an entry.
+    else if (window.location.hash) pushUrl(url);
   }, [setOpenedRun, setView]);
   const narrow = (part: Partial<ReportsListView>) => updateView({ ...view, ...part }, false);
   const [partnerWideIncomplete, setPartnerWideIncomplete] = useState(false);
@@ -442,6 +445,11 @@ export default function ReportsList({ timezone }: ReportsListProps) {
     fetchRecentRuns(1);
   }, [fetchRecentRuns]);
 
+  // What a dialog or a menu calls when it is done, maybe after the filter was changed.
+  const latestReads = useRef({ reports: fetchReports, runs: fetchRecentRuns });
+  latestReads.current = { reports: fetchReports, runs: fetchRecentRuns };
+  const rereadReports = useCallback(() => void latestReads.current.reports(), []);
+
   const actions = useReportActions<Report>({
     onGenerated: () => {
       // The run completes synchronously server-side (lastGeneratedAt is
@@ -449,7 +457,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
       // recent-runs list — otherwise it keeps reading "Never" until reload.
       void fetchReports();
       // Refresh runs after a short delay
-      setTimeout(fetchRecentRuns, 1500);
+      setTimeout(() => void latestReads.current.runs(), 1500);
     },
     onGenerateFailed: () => void fetchRecentRuns(),
     onDeleted: ({ id }) => {
@@ -873,7 +881,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
               {t('reports.reportsList.partnerWideIncomplete')}
             </p>
           )}
-          {showCombineBanner && <CombineBanner timezone={effectiveTimezone} onCombined={fetchReports} />}
+          {showCombineBanner && <CombineBanner timezone={effectiveTimezone} onCombined={rereadReports} />}
             {seriesLoadFailed && (
               <p data-testid="reports-series-load-failed" role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
                 {t('reports.series.list.loadFailed')}
@@ -957,7 +965,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
                         onToggle={() =>
                           updateView({ ...view, seriesId: expandedSeriesId === entry.detail.series.id ? null : entry.detail.series.id })
                         }
-                        onChanged={fetchReports}
+                        onChanged={rereadReports}
                         timezone={effectiveTimezone}
                       />
                     ) : (
@@ -979,7 +987,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
                   testId="reports-list-cut"
                   shown={own.rows.length}
                   total={own.total!}
-                  loading={loadingMore === 'reports'}
+                  loading={loadingMore === 'reports' || refreshing}
                   onLoadMore={() => void loadMoreReports()}
                   note={view.filter !== 'all' || view.q || view.sort ? t('reports.reportsList.filterOnShown') : undefined}
                 />

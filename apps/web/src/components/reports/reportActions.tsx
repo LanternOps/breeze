@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReportType } from '@breeze/shared';
 import { runAction, handleActionError } from '@/lib/runAction';
@@ -28,7 +28,10 @@ type Options<R> = {
  * Generate now, Edit and Delete of a saved report, as the server grants them.
  * An action that it would refuse stays in the menu, disabled, with the reason.
  */
-export function useReportActions<R extends ActionableReport>({ onGenerated, onGenerateFailed, onDeleted }: Options<R>) {
+export function useReportActions<R extends ActionableReport>(options: Options<R>) {
+  // An action can end after the page has changed its filter: then the page of now is told.
+  const latest = useRef(options);
+  latest.current = options;
   const { t } = useTranslation('reports');
   const { can } = usePermissions();
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
@@ -66,10 +69,10 @@ export function useReportActions<R extends ActionableReport>({ onGenerated, onGe
         errorFallback: t('reports.reportsList.errors.generateReport'),
         successMessage: t('reports.reportsList.success.generated', { name: report.name }),
       });
-      onGenerated(report);
+      latest.current.onGenerated(report);
     } catch (err) {
       handleActionError(err, t('reports.reportsList.errors.generateReport'));
-      onGenerateFailed?.(report);
+      latest.current.onGenerateFailed?.(report);
     } finally {
       setBusy(report.id, false);
     }
@@ -83,7 +86,7 @@ export function useReportActions<R extends ActionableReport>({ onGenerated, onGe
         errorFallback: t('reports.reportsList.errors.deleteReport'),
         successMessage: t('reports.reportsList.success.deleted', { name: report.name }),
       });
-      onDeleted(report);
+      latest.current.onDeleted(report);
     } catch (err) {
       handleActionError(err, t('reports.reportsList.errors.deleteReport'));
     } finally {

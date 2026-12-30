@@ -147,6 +147,27 @@ describe('contacts of a new report', () => {
     expect(calls('POST', '/reports')).toHaveLength(1);
   });
 
+  it('that meet an ended session do not leave a form that makes the report twice', async () => {
+    serve({ 'POST /reports/rep-new/recipients': () => answer({ error: 'Unauthorized' }, 401) });
+    render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', schedule: 'weekly' }} />);
+    const user = userEvent.setup();
+    await user.click(await box('c-1'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports/rep-new/edit'));
+    expect(calls('POST', '/reports')).toHaveLength(1);
+  });
+
+  it('are not stored when the report runs one time after all', async () => {
+    render(<ReportBuilder mode="edit" reportId="rep-1" reportOrgId="org-1" defaultValues={{ name: 'Fleet', schedule: 'one_time' }} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    await user.click(await box('c-2'));
+    await user.click(screen.getByRole('button', { name: 'One-time' }));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports'));
+    expect(calls('POST', '/reports/rep-1/recipients')).toHaveLength(0);
+  });
+
   it('of one organization are never sent for another', async () => {
     const { rerender } = render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', schedule: 'weekly' }} />);
     const user = userEvent.setup();

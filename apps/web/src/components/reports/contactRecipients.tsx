@@ -68,7 +68,8 @@ export function useContactRecipients({ orgId, reportId, enabled }: {
   const wanted = edits.key === key ? edits.wanted : {};
   const isSaved = (id: string) => loaded?.saved.has(id) ?? false;
   const isSelected = (id: string) => wanted[id] ?? isSaved(id);
-  const pending = contacts.filter((contact) => isSelected(contact.id) !== isSaved(contact.id));
+  // `enabled` false: nothing is sent to contacts, so a tick from before is not stored.
+  const pending = contacts.filter(({ id }) => isSelected(id) !== isSaved(id) && (enabled || isSaved(id)));
 
   const toggle = (id: string) => setEdits({ key, wanted: { ...wanted, [id]: !isSelected(id) } });
 

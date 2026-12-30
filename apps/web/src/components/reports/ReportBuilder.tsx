@@ -116,7 +116,8 @@ type ReportBuilderProps = {
    * report's options panel on the edit page) are invalid: submit is disabled
    * and a submission is ignored, so a value the API would 400 on never leaves.
    */
-  submitBlocked?: boolean;
+  /** A text is the reason; `true` means an option above the form is not valid. */
+  submitBlocked?: boolean | string;
   /** `generated` is the /reports/generate response and `request` what was asked; both only in adhoc mode. */
   onSubmit?: (generated?: unknown, request?: GenerateReportRequest) => void | Promise<void>;
   /** Adhoc mode: show the report this request makes. */
@@ -652,7 +653,11 @@ export default function ReportBuilder({
         const failed = !recipients.dirty
           ? null
           : savedId
-            ? await recipients.save(savedId)
+            ? await recipients.save(savedId).catch((err: unknown) => {
+                if (isEdit) throw err;
+                // The session ended, but the report is made: this form must not make it again.
+                return { names: '', reason: t('reports.reportBuilder.recipients.updateFailed') };
+              })
             : { names: '', reason: t('reports.reportBuilder.recipients.updateFailed') };
         if (failed) {
           const message = t('reports.reportBuilder.recipients.partFailed', failed);
@@ -696,7 +701,9 @@ export default function ReportBuilder({
         : t('reports.reportBuilder.scheduleDetail.everyDay');
 
   /** Why the submit button is disabled. */
-  const blockedReason = submitBlocked
+  const blockedReason = typeof submitBlocked === 'string'
+    ? submitBlocked
+    : submitBlocked
     ? t('reports.reportBuilder.blocked.options')
     : periodIssue
       ? t('reports.reportBuilder.blocked.period')
@@ -1130,7 +1137,7 @@ export default function ReportBuilder({
             data-testid="report-builder-submit"
             type="submit"
             aria-describedby={blockedReason ? 'report-builder-blocked' : undefined}
-            disabled={saving || submitBlocked || periodIssue !== null}
+            disabled={saving || Boolean(submitBlocked) || periodIssue !== null}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

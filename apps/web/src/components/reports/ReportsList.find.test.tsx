@@ -108,11 +108,12 @@ describe('the tabs', () => {
     fireEvent.click(screen.getByTestId('reports-tab-runs'));
     expect(window.location.hash).toBe('#runs');
     expect(await screen.findByText('No recent runs')).toBeInTheDocument();
-    act(() => {
-      window.history.replaceState(null, '', '/reports');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    fireEvent.click(screen.getByTestId('reports-tab-saved'));
+    expect(window.location.hash).toBe('');
     expect(await screen.findByTestId('report-row-a')).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    expect(await screen.findByText('No recent runs')).toBeInTheDocument();
   });
 });
 
@@ -127,6 +128,24 @@ describe('after an action', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/reports/a', { method: 'DELETE' }));
     // Gone at once; the others did not move.
     await waitFor(() => expect(names()).toEqual(['b', 'c']));
+  });
+
+  it('an action that ends after a filter was chosen reads the list with that filter', async () => {
+    let end: (value: unknown) => void = () => {};
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.endsWith('/generate')) return new Promise((resolve) => { end = resolve; });
+      return Promise.resolve(isList(url) ? listAnswer(url) : ok({ data: [] }));
+    });
+    render(<ReportsList />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('report-actions-a'));
+    await user.click(screen.getByTestId('report-generate-a'));
+    await user.selectOptions(screen.getByLabelText('Type'), 'Alert Summary');
+    await waitFor(() => expect(names()).toEqual(['a']));
+    fetchWithAuth.mockClear();
+    await act(async () => end(ok({})));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => isList(url))).toBe(true));
+    expect(fetchWithAuth.mock.calls.filter(([url]) => isList(url)).every(([url]) => url.includes('type=alert_summary'))).toBe(true);
   });
 
   it('a change of organization leaves nothing of the one before', async () => {

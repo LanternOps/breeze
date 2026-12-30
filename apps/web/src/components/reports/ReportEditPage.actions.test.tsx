@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
+const state = vi.hoisted(() => ({ user: { permissions: [{ resource: '*', action: '*' }] } }));
 vi.mock('../../stores/auth', () => {
-  const state = { user: { permissions: [{ resource: '*', action: '*' }] } };
   return {
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
@@ -30,6 +30,7 @@ const sent = (method: string, url: string) => request.mock.calls.filter(([u, ini
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.user.permissions = [{ resource: '*', action: '*' }];
   runs = [run(RUN_ID), run('33333333-3333-4333-8333-333333333333', { status: 'failed', completedAt: null, errorMessage: 'Too many rows' })];
   request.mockImplementation(async (url) =>
     answer(url === `/reports/${REPORT_ID}`
@@ -54,6 +55,13 @@ describe('the page of a report', () => {
     expect(sent('POST', `/reports/${REPORT_ID}/generate`)).toHaveLength(1);
     expect(await screen.findByTestId('report-recent-run-44444444-4444-4444-8444-444444444444')).toBeInTheDocument();
     expect(screen.getByTestId('report-builder-name')).toHaveValue('Fleet draft');
+  });
+
+  it('says why it cannot be saved without the permission', async () => {
+    state.user.permissions = [{ resource: 'reports', action: 'read' }];
+    render(<ReportEditPage reportId={REPORT_ID} />);
+    expect(await screen.findByTestId('report-builder-blocked')).toHaveTextContent("Your role doesn't have the permission");
+    expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
   });
 
   it('deletes the report after a question and goes back to the list', async () => {

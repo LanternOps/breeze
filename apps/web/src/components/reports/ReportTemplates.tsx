@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
-import { reportTypeSurvivesBuilder } from './builderReportConfig';
+import { BUILDER_STATE_KEYS, reportTypeSurvivesBuilder, storableConfig } from './builderReportConfig';
 import { PostureReportOptionsForm } from './PostureReportOptionsForm';
 import { ReportOwnerScopeField, useDefaultReportOwnerScope, type ReportOwnerScope } from './ReportOwnerScopeField';
 import {
@@ -139,7 +139,12 @@ import { PageHeader } from '../shared/PageHeader';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { useOrgStore } from '../../stores/orgStore';
-import { isSelectorlessOrgReportType } from './businessReportConfig';
+import {
+  BUSINESS_OPTION_CONFIG_KEYS,
+  BUSINESS_REFUSED_CONFIG_KEYS,
+  isSelectorlessOrgReportType,
+  omitConfigKeys,
+} from './businessReportConfig';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -643,9 +648,15 @@ const templatePeriod = ({ defaults: { dateRange } }: ReportTemplate) =>
  * them. Not its schedule and recipients, which the dialog asks for; and what
  * names sites, devices or groups stays with the organization it belongs to.
  */
-const keptConfig = ({ savedConfig, report }: ReportTemplate, orgId: string | null | undefined): Record<string, unknown> => {
+const keptConfig = ({ savedConfig, report, defaults }: ReportTemplate, orgId: string | null | undefined): Record<string, unknown> => {
   if (!savedConfig) return {};
-  const { schedule: _schedule, emailRecipients: _emails, dateRange: _period, ...kept } = savedConfig;
+  const kept = omitConfigKeys(storableConfig(savedConfig), [
+    'schedule', 'emailRecipients', 'dateRange', 'legacyFilters', 'exportFormats',
+    ...BUILDER_STATE_KEYS,
+    // A form leaves some of its options out to mean the default: the stored value must not come back.
+    ...BUSINESS_OPTION_CONFIG_KEYS,
+    ...(isSelectorlessOrgReportType(defaults.type) ? BUSINESS_REFUSED_CONFIG_KEYS : []),
+  ]);
   return report?.orgId && report.orgId === orgId ? kept : stripSeriesConfig(kept);
 };
 
@@ -739,7 +750,7 @@ const TemplateSection = ({
   </section>
 );
 
-const NO_SAVED = { templates: [], read: 0, total: 0, page: 0 };
+const NO_SAVED: { templates: ReportTemplate[]; read: number; total: number; page: number } = { templates: [], read: 0, total: 0, page: 0 };
 
 export default function ReportTemplates() {
   const { t } = useTranslation('reports');
@@ -752,7 +763,7 @@ export default function ReportTemplates() {
   const canUseBusinessReportType = useCanUseBusinessReportType();
   const { currentOrgId } = useOrgStore();
   /** `read`: how many rows were read, which can be more than the cards made of them. */
-  const [saved, setSaved] = useState<{ templates: ReportTemplate[]; read: number; total: number; page: number }>(NO_SAVED);
+  const [saved, setSaved] = useState(NO_SAVED);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   /** A template whose type has no options of its own: only when it runs and who gets it. */
@@ -810,25 +821,31 @@ export default function ReportTemplates() {
   const [creatingId, setCreatingId] = useState<string | null>(null);
 
   const readSeq = useRef(0);
-  const fetchTemplates = useCallback(async (page = 1) => {
+  /** Reads the first `pages` pages: a deleted report moves the ones behind it, so a page alone could skip one. */
+  const fetchTemplates = useCallback(async (pages = 1) => {
     const seq = ++readSeq.current;
     const isCurrent = () => readSeq.current === seq;
     setLoading(true);
     setError(undefined);
     try {
-      const response = await fetchWithAuth(page === 1 ? '/reports/templates' : `/reports/templates?page=${page}`);
-      if (!response.ok) {
-        throw new Error(stableT('reports.reportTemplates.errors.fetchTemplates'));
+      let next = NO_SAVED;
+      for (let page = 1; page <= pages && (page === 1 || next.total > next.read); page++) {
+        const response = await fetchWithAuth(page === 1 ? '/reports/templates' : `/reports/templates?page=${page}`);
+        if (!response.ok) {
+          throw new Error(stableT('reports.reportTemplates.errors.fetchTemplates'));
+        }
+        const data = await response.json();
+        if (!isCurrent()) return;
+        const items = asList<TemplateApiItem>(data, 'templates');
+        const read = next.read + items.length;
+        next = {
+          templates: withoutRepeats([...next.templates, ...savedTemplates(items)]),
+          read,
+          total: Math.max(Number(data?.pagination?.total ?? 0), read),
+          page,
+        };
       }
-      const data = await response.json();
-      if (!isCurrent()) return;
-      const items = asList<TemplateApiItem>(data, 'templates');
-      const total = Number(data?.pagination?.total ?? 0);
-      setSaved(before => {
-        const start = page === 1 ? NO_SAVED : before;
-        const read = start.read + items.length;
-        return { templates: withoutRepeats([...start.templates, ...savedTemplates(items)]), read, total: Math.max(total, read), page };
-      });
+      setSaved(next);
     } catch (err) {
       if (isCurrent()) setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
     } finally {
@@ -844,8 +861,10 @@ export default function ReportTemplates() {
 
   const actions = useReportActions<ActionableReport>({
     onGenerated: () => {},
-    onDeleted: ({ id }) =>
-      setSaved(before => ({ ...before, templates: before.templates.filter(template => template.id !== id), read: before.read - 1, total: before.total - 1 })),
+    onDeleted: ({ id }) => {
+      setSaved(before => ({ ...before, templates: before.templates.filter(template => template.id !== id), read: before.read - 1, total: before.total - 1 }));
+      if (saved.total > saved.read) void fetchTemplates(saved.page);
+    },
   });
 
   const handleOpenBuilder = useCallback((template?: ReportTemplate) => {
@@ -1253,12 +1272,13 @@ export default function ReportTemplates() {
       type: fallbackType
     };
 
-    if (activeTemplate.defaults.filters) {
-      defaults.filters = activeTemplate.defaults.filters;
+    // Its sites and devices stay with the organization of the saved report.
+    if (activeTemplate.report?.orgId && activeTemplate.report.orgId !== orgTarget.orgId) {
+      defaults.filters = stripSeriesConfig({ filters: activeTemplate.defaults.filters }).filters as typeof defaults.filters;
     }
 
     return defaults;
-  }, [activeTemplate]);
+  }, [activeTemplate, orgTarget.orgId]);
 
   const handleSubmit = useCallback(() => {
     void navigateTo('/reports');
@@ -1382,7 +1402,7 @@ export default function ReportTemplates() {
     <div className="space-y-6">
       <PageHeader
         title={t('reports.reportTemplates.title')}
-        titleTestId="reports-templates-heading"
+        headingTestId="reports-templates-heading"
         description={t('reports.reportTemplates.description')}
         actions={
           <>

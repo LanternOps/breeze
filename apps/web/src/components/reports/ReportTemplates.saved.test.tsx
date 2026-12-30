@@ -77,6 +77,42 @@ describe('the saved reports on the templates page', () => {
     expect(created().config).not.toHaveProperty('sites');
   });
 
+  it('a ticked option that is taken back is not copied from the saved report', async () => {
+    serve([[saved('s1', { type: 'ticket_sla_performance', config: { includeSubjects: true, builderType: 'devices' } })]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-template-use-s1'));
+    const box = await screen.findByRole('checkbox', { name: /subject/i });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    await waitFor(() => expect(created()).toBeDefined());
+    expect(created().config).not.toHaveProperty('includeSubjects');
+    // What the old builder left on a report is no option of this type.
+    expect(created().config).not.toHaveProperty('builderType');
+  });
+
+  it('a copy made in the form leaves the sites of another organization behind', async () => {
+    serve([[saved('s1', { type: 'software_inventory', orgId: 'org-2', config: { filters: { siteIds: ['site-1'] } } })]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-template-use-s1'));
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => expect(created()).toBeDefined());
+    expect(JSON.stringify(created().config)).not.toContain('site-1');
+  });
+
+  it('reads the loaded pages again after a delete, so that no report is skipped', async () => {
+    serve([[saved('s1')], [saved('s2')]], 3);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-actions-s1'));
+    fireEvent.click(screen.getByTestId('report-delete-s1'));
+    serve([[saved('s2')], [saved('s3')]], 2);
+    fireEvent.click(await screen.findByTestId('report-delete-confirm'));
+    expect(await screen.findByTestId('report-template-card-s2')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('report-templates-cut-more'));
+    expect(await screen.findByTestId('report-template-card-s3')).toBeInTheDocument();
+    expect(screen.getByTestId('report-template-card-s2')).toBeInTheDocument();
+  });
+
   it('a security report saved with required backup opens with it ticked', async () => {
     serve([[saved('s1', { type: 'security_compliance_posture', config: { backupRequired: true } })]]);
     render(<ReportTemplates />);

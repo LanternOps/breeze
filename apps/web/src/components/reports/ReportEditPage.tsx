@@ -415,6 +415,9 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     || (isClientProfitability && !isClientProfitabilityOptionsValid(clientProfitabilityOptions))
     || (isSlaPerformance && !isTicketSlaPerformanceOptionsValid(slaPerformanceOptions));
 
+  // For a report in the customer portal the server decides: it accepts the change while the portal shows no reports.
+  const saveRefusal = actions.writeReason({ ...report, portalSelfService: false });
+
   return (
     <div className="space-y-6">
       <Breadcrumbs items={[
@@ -541,7 +544,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
         defaultValues={defaultValues}
         baseConfig={baseConfig}
         partnerOwned={partnerOwned}
-        submitBlocked={businessOptionsInvalid}
+        submitBlocked={saveRefusal ?? businessOptionsInvalid}
         onSubmit={handleSubmit}
         onCancel={handleCancel}
       />
