@@ -1024,6 +1024,18 @@ describe('patch ingest — a report is stored with few statements (real Postgres
     for (const row of rows) expect(row).toMatchObject({ status: 'pending', availableVersion: '2.0', installedVersion: '1.0' });
   });
 
+  runDb('a re-enrollment waits for the report that is being stored', async () => {
+    const { dev, put } = await setup();
+    const report = [{ name: 'App', source: 'third_party', externalId: uniq('reenroll'), version: '1.0' }];
+    await put('pending', report);
+    const [stored] = await rowsOf(dev.id);
+
+    // The new install's reports lock on its new agent id, so that id may not exist before the old report commits.
+    await overlap(stored!.id, () => put('pending', report), () => withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ agentId: `${dev.agentId}-new` }).where(eq(devices.id, dev.id));
+    }));
+  });
+
   runDb('an installed report that overlaps another does not restart the pending clock a second time', async () => {
     const { dev, put } = await setup();
     const tag = uniq('clock');

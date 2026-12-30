@@ -134,7 +134,7 @@ vi.mock('./helpers', () => ({
 
 function selectRows(rows: unknown[]) {
   return Object.assign(Promise.resolve(rows), {
-    limit: vi.fn().mockResolvedValue(rows),
+    limit: vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn().mockResolvedValue(rows) })),
   });
 }
 
@@ -722,9 +722,9 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
         where: vi.fn(() => Object.assign(Promise.resolve([
           { id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID, osType: 'windows' },
         ]), {
-          limit: vi.fn().mockResolvedValue([
-            { id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID, osType: 'windows' },
-          ]),
+          limit: vi.fn(() => ({
+            for: vi.fn().mockResolvedValue([{ id: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID, osType: 'windows' }]),
+          })),
         })),
       })),
     }) as never);

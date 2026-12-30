@@ -265,12 +265,17 @@ function deriveVendor(packageId: string | null | undefined, fallback: string | n
   return fallback ?? null;
 }
 
+/**
+ * The row lock keeps the device's agent id and org as read until the report
+ * commits: a re-enrollment or an org move waits for it.
+ */
 async function getDeviceForPatchIngest(agentId: string): Promise<PatchIngestDevice | null> {
   const [device] = await db
     .select()
     .from(devices)
     .where(eq(devices.agentId, agentId))
-    .limit(1);
+    .limit(1)
+    .for('key share');
 
   if (!device) {
     return null;
@@ -475,7 +480,7 @@ async function storePatchReport<T>(
       // writes lock rows in different orders, and an installed report judges
       // versions it reads before it writes. Taken before any row lock, so a
       // report that waits here blocks no other device, and before the device is
-      // read, so a report that waited stores under the device's current org.
+      // read, so a report whose device moved org while it waited stores nothing.
       await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`patch-report:${agentId}`}, 0))`);
 
       const device = await getDeviceForPatchIngest(agentId);
@@ -617,8 +622,8 @@ async function upsertPendingPatches(
       console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; pending row skipped`);
       continue;
     }
-    // A repeat of this key later in the batch updates the known row (no
-    // upsert lock) and reads this write's version.
+    // A repeat of this key later in the batch finds the known row (no upsert
+    // lock) and reads this write's version.
     existingCatalogRows.set(catalogKey, patch);
 
     rows.push({

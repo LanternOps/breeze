@@ -1567,12 +1567,14 @@ describe('agent routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
-            limit: vi.fn().mockResolvedValue([{
-              id: 'device-123',
-              agentId: 'agent-123',
-              osType: 'windows',
-              orgId: 'org-123'
-            }])
+            limit: vi.fn().mockReturnValue({
+              for: vi.fn().mockResolvedValue([{
+                id: 'device-123',
+                agentId: 'agent-123',
+                osType: 'windows',
+                orgId: 'org-123'
+              }])
+            })
           }))
         })
       } as any);

@@ -135,7 +135,7 @@ vi.mock('./helpers', () => ({
 
 function selectRows(rows: unknown[]) {
   return Object.assign(Promise.resolve(rows), {
-    limit: vi.fn().mockResolvedValue(rows),
+    limit: vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn().mockResolvedValue(rows) })),
   });
 }
 
@@ -201,7 +201,7 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
             keyById.set(`new-${values.externalId}`, key);
             const rows = insertReturnsNothing.includes(key)
               ? []
-              : [{ id: `new-${values.externalId}`, version: values.version ?? null }];
+              : [{ id: `new-${values.externalId}`, version: values.version ?? null, osTypes: values.osTypes ?? null }];
             return { returning: vi.fn().mockResolvedValue(rows) };
           }
           deviceStatements.push((written as Array<{ patchId: string }>).map((row) => row.patchId));
@@ -313,10 +313,11 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
 
   it('combined report: each pass is sorted', async () => {
     const { ops } = mockCatalogTx();
-    const res = await put('/patches', { patches: SHUFFLED, installed: [...SHUFFLED].reverse() });
+    const installed = SHUFFLED.map((item) => ({ ...item, externalId: `${item.externalId}-i` })).reverse();
+    const res = await put('/patches', { patches: SHUFFLED, installed });
 
     expect(res.status).toBe(200);
-    expect(catalogWriteKeys(ops)).toEqual([...SORTED_KEYS, ...SORTED_KEYS]);
+    expect(catalogWriteKeys(ops)).toEqual([...SORTED_KEYS, ...SORTED_KEYS.map((key) => `${key}-i`)]);
   });
 
   it.each([
@@ -394,7 +395,7 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
     expect(deviceStatements).toEqual([['new-KB5000001', 'new-KB5000002', 'raced-pkg.alpha', 'new-pkg.beta']]);
   });
 
-  it('a key repeated in one batch is written once by upsert, then by guarded UPDATE of that row', async () => {
+  it('a key repeated in one batch is written to the catalog once', async () => {
     const { ops, deviceStatements } = mockCatalogTx();
     const res = await put('/patches/pending', {
       patches: [
@@ -408,7 +409,6 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
     expect(ops.map((op) => `${op.kind}${'key' in op ? ` ${op.key}` : ''}`)).toEqual([
       'prefetch',
       'insert third_party:pkg.dup',
-      'update third_party:pkg.dup',
       'insert third_party:pkg.other',
     ]);
     // One statement cannot write a row twice: the second copy goes to its own, after the first.
