@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Un controllo di rete può generare un avviso quando l’asset smette di rispondere.",
       "emptyTitle": "Nessun avviso di soglia SNMP configurato",
       "emptyDescription": "I valori rilevati su questo asset non genereranno ancora alcun avviso."
     },

@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Bir ağ kontrolü, varlık yanıt vermeyi bıraktığında uyarı oluşturabilir.",
       "emptyTitle": "Yapılandırılmış SNMP eşik uyarısı yok",
       "emptyDescription": "Bu varlıkta sorgulanan değerler henüz herhangi bir uyarı oluşturmayacak."
     },

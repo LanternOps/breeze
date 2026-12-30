@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Una comprobación de red puede generar una alerta cuando el activo deja de responder.",
       "emptyTitle": "No hay alertas de umbral SNMP configuradas",
       "emptyDescription": "Los valores consultados de este activo todavía no generarán ninguna alerta."
     },

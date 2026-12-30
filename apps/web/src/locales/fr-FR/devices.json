@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Un contrôle réseau peut déclencher une alerte lorsque l’actif ne répond plus.",
       "emptyTitle": "Aucune alerte de seuil SNMP configurée",
       "emptyDescription": "Aucune valeur relevée sur cet actif ne déclenchera d’alerte pour le moment."
     },

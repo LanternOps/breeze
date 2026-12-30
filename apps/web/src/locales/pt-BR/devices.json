@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Uma verificação de rede pode gerar um alerta quando o ativo para de responder.",
       "emptyTitle": "Nenhum alerta de limite SNMP configurado",
       "emptyDescription": "Os valores consultados neste ativo ainda não gerarão nenhum alerta."
     },

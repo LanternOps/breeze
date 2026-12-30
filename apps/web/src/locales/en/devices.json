@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "A network check can raise an alert when the asset stops answering.",
       "emptyTitle": "No SNMP threshold alerts are armed",
       "emptyDescription": "Nothing on this asset will raise an alert from a polled value yet."
     },

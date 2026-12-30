@@ -4021,6 +4021,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Eine Netzwerkprüfung kann einen Alarm auslösen, wenn das Asset nicht mehr antwortet.",
       "emptyTitle": "Keine SNMP-Schwellenwertalarme eingerichtet",
       "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Alarme aus."
     },
