@@ -8,8 +8,8 @@
  *    preview, group save and evaluation.
  *  - While groups are closed, every way to save or run a rule refuses a fact.
  *
- * No fact family is ready yet, so the facts are compiled as the device list's
- * projections compile them (`deviceFactTestFamily.ts`).
+ * The facts are compiled as the device list's projections compile them
+ * (`deviceFactTestFamily.ts`), whether or not their family is ready.
  *
  * Run:
  *   pnpm test-stack up
@@ -225,7 +225,7 @@ describe('each user of buildGroupSQL reads the same devices', () => {
 });
 
 // The assistant's words for these conditions (`deviceGroupRuleValues.ts`) say which devices they leave out.
-runDb('a report without the value: "is not" on a yes/no finds it, on a number and on "all folders protected" it does not', async () => {
+runDb('a report without the value: "is not" on a yes/no finds it, on a number it does not', async () => {
   const f = await seedTwoPartners();
   const { orgA: orgId, siteA1: siteId } = f.p1;
   const [partial, silent] = await insertDevices([{ orgId, siteId }, { orgId, siteId }]) as [string, string];
@@ -239,7 +239,9 @@ runDb('a report without the value: "is not" on a yes/no finds it, on a number an
   expect(await matches('securityStatus.passwordPolicyCompliant', true)).toBe(true);
   expect(await matches('securityStatus.firewallEnabled', true)).toBe(true);
   expect(await matches('securityStatus.adminAccounts', 3)).toBe(false);
-  expect(await matches('onedrive.kfmProtected', true)).toBe(false);
+  expect(await matches('onedrive.kfmProtected', true)).toBe(true);
+  expect(await matches('onedrive.kfmProtected', false)).toBe(true);
+  expect(await matches('onedrive.kfmFolders', 3)).toBe(false);
 });
 
 describe('who asks decides the devices of a rule on facts', () => {

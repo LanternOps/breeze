@@ -213,9 +213,8 @@ export function ruleFieldKind(field: string): RuleFieldKind | null {
   return fact ? (fact.type === 'string' ? 'text' : fact.type) : null;
 }
 
-/** A number a report can leave out ("is not 3"), and the one yes/no made from two such numbers. */
-const leavesOutUnknown = (fact: DeviceFactField): boolean =>
-  fact.key === 'onedrive.kfmProtected' || (fact.type === 'number' && fact.operators.includes('isNull'));
+/** A number a report can leave out: "is not 3" says nothing of it. */
+const leavesOutUnknown = (fact: DeviceFactField): boolean => fact.type === 'number' && fact.operators.includes('isNull');
 
 /** What a negative condition on a fact says of the devices it leaves out. */
 function factNegativeNote(fact: DeviceFactField): string {

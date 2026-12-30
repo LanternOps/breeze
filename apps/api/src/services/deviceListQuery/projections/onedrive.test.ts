@@ -5,6 +5,8 @@ import { DEVICE_LIST_PROJECTION_SORT_KEYS } from '@breeze/shared';
 
 vi.mock('../../../db', () => ({ db: {} }));
 
+import { deviceFactRead } from '../../deviceFacts';
+import { onedriveFacts } from '../../deviceFacts/onedrive';
 import { FilterValueError } from '../../filterEngine';
 import { DEVICE_LIST_PROJECTIONS } from './index';
 import { compileDeviceListProjections } from './compile';
@@ -39,6 +41,9 @@ function everyLeaf(): Array<[string, SQL]> {
   leaves.push(['notWithinLast', time.compile('notWithinLast', { amount: 2, unit: 'weeks' }, {})]);
   leaves.push(['isNull', time.compile('isNull', null, {})]);
   leaves.push(['isNotNull', time.compile('isNotNull', null, {})]);
+  for (const field of [...COUNT_FIELDS, 'onedrive.kfmProtected']) {
+    for (const operator of ['isNull', 'isNotNull']) leaves.push([`${field} ${operator}`, fields[field]!.compile(operator, null, {})]);
+  }
   return leaves;
 }
 
@@ -138,6 +143,30 @@ describe('onedrive projection: the share of redirected folders', () => {
   it('orders equal shares by the name shown, then by id', () => {
     expect(sql).toMatch(/OVER \(ORDER BY k\.share ASC NULLS LAST, k\.name ASC NULLS LAST, k\.id ASC\)/);
     expect(sql).toContain('"devices"."display_name"');
+  });
+});
+
+describe('onedrive projection: the facts of every device list (#15690)', () => {
+  it("the projection uses the fact's own compile function", () => {
+    expect(Object.keys(fields)).toEqual(Object.keys(onedriveFacts.compilers));
+    for (const [key, field] of Object.entries(fields)) {
+      expect(field.compile, key).toBe(onedriveFacts.compilers[key]!.compile);
+      expect(field.sharedRead === true, key).toBe(onedriveFacts.compilers[key]!.sharedRead === true);
+    }
+    // The same object: a tile that names the fact and one that names the page's field join it once.
+    expect(onedriveProjection.filterRead!({})).toBe(deviceFactRead('onedrive'));
+  });
+
+  it('exports Not reported and Unknown', () => {
+    const empty = onedriveProjection.exportEmpty!;
+    const facts = Object.keys(fields).map((key) => key.slice('onedrive.'.length)).filter((name) => name !== 'reported');
+    expect(Object.keys(empty).sort()).toEqual(facts.sort());
+    for (const name of facts) {
+      expect(empty[name]!({ reported: false, [name]: null }), name).toBe('Not reported');
+      expect(empty[name]!({ reported: true, [name]: null }), name).toBe('Unknown');
+      // Values without the answer whether there is a report say nothing.
+      expect(empty[name]!({ [name]: null }), name).toBeNull();
+    }
   });
 });
 
