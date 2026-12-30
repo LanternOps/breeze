@@ -12,6 +12,7 @@
  * text is longer than `MAX_GROUP_RULE_TEXT`.
  */
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared/types/filters';
+import { deviceFactGroupRefusal } from './deviceFacts/groupUse';
 import { getFieldDefinition, validateFilterDefinition } from './filterFieldCatalog';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { escapeInvisible, quoted, readCondition } from './deviceGroupRuleValues';
@@ -104,8 +105,9 @@ export interface GroupRuleText {
 
 /**
  * The rule in words. A value that is not a group of conditions is reported as
- * not well formed instead of being rendered. The definition checks run here
- * only to say that the save path will refuse the rule; they decide nothing.
+ * not well formed instead of being rendered. The definition checks, and
+ * whether groups can use a device fact, are read here only to say that the
+ * save path will refuse the rule; they decide nothing.
  */
 export function describeGroupRule(filter: unknown): GroupRuleText {
   const shape = parseGroupFilterShape(filter);
@@ -113,7 +115,7 @@ export function describeGroupRule(filter: unknown): GroupRuleText {
   const unshown: Unshown = { problems: [] };
   const text = nodeText(shape.filter, false, unshown);
   // The enum value check needs the schema; the save path still runs it.
-  const validation = validateFilterDefinition(shape.filter);
+  const validation = validateFilterDefinition(shape.filter, deviceFactGroupRefusal);
   const reason = validation.valid ? null : (validation.errors[0] ?? 'invalid rule');
   return {
     text,
