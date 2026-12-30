@@ -353,14 +353,21 @@
     },
     "reportActions": {
       "menu": "{{name}} için işlemler",
+      "scopeDenied": "Erişiminiz bu rapordaki her şeyi kapsamıyor.",
       "deleteTitle": "Rapor silinsin mi?",
       "deleteMessage": "\"{{name}}\" tüm çalıştırmalarıyla birlikte silinir. Bu işlem geri alınamaz.",
       "locked": {
         "aiSchedule": "Bu raporu yapay zeka zamanlaması yönetir.",
         "portal": "Müşteriler bu raporu müşteri portalında görür. Kuruluşun portal ayarlarında Raporlar açıkken değiştirilemez.",
         "series": "Bu kopya çok kuruluşlu bir rapora aittir. Bunun yerine kuruluşu o rapordan hariç tutun.",
-        "permission": "Rolünüzün bunun için izni yok."
+        "permission": "Rolünüzün bunun için izni yok.",
+        "allOrganizations": "Bunu yalnızca tüm kuruluşlara erişimi olan bir kullanıcı değiştirebilir."
       }
+    },
+    "createLost": {
+      "message": "Sunucu yanıt vermeden bağlantı kesildi. Rapor oluşturulmuş olabilir. Yeniden oluşturmadan önce listeye bakın.",
+      "openList": "Rapor listesini yeni sekmede aç",
+      "continue": "Orada yok, devam et"
     },
     "reportPreview": {
       "charts": {
@@ -786,6 +793,7 @@
       "recipients": {
         "contacts": "Kuruluş kişileri",
         "whenSaved": "Seçiminiz rapor kaydedilirken kaydedilir, daha önce değil.",
+        "limit": "Yalnızca ilk {{max}} kişi ve raporu zaten alanlar gösterilir. Diğerlerini e-posta adresiyle ekleyin.",
         "legacy": "Eski e-posta adresleri",
         "convert": "Kişiye dönüştür",
         "converted": "E-posta adresi kişiye dönüştürüldü",
@@ -823,10 +831,11 @@
       },
       "runTime": "Çalıştırma zamanı",
       "runTimeZone": {
-        "org": "Çalışma saati kuruluşun saat dilimindedir.",
-        "series": "Çalışma saati her kuruluşun kendi saat dilimindedir.",
-        "partner": "Çalışma saati şirketinizin saat dilimindedir."
+        "org": "Çalışma saati kuruluşun saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "series": "Çalışma saati her kuruluşun kendi saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "partner": "Çalışma saati şirketinizin saat dilimindedir. Şirketinizin saat dilimi yoksa UTC geçerlidir."
       },
+      "storedTime": "Kayıtlı değer: \"{{value}}\". Siz bir saat belirleyene kadar rapor 09:00'da çalışır.",
       "schedule": "Program",
       "scheduleDetail": {
         "day": "Gün {{date}}",
@@ -943,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Bir raporu sıfırdan yapılandırın veya boş bir yapılandırmayla başlayın.",
       "newReport": "Yeni rapor",
+      "copyLimited_one": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
+      "copyLimited_other": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
       "custom": "Özel",
       "description": "Seçilen şablonlardan başlayın ve yayınlamadan önce ayrıntıları uyarlayın.",
       "errors": {
@@ -994,9 +1005,6 @@
         "lastFullMonth": "Son tam ay",
         "asOfRunDate": "Çalıştırma tarihi itibarıyla",
         "format": "Biçimi"
-      },
-      "success": {
-        "created": "\"{{name}}\" oluşturuldu. Raporlar listesinden oluşturun."
       },
       "syncing": "Şablonlar senkronize ediliyor...",
       "search": "Şablonlarda ve kayıtlı raporlarda ara",
@@ -1091,8 +1099,7 @@
         "contactsLoading": "Kuruluş kişileri yükleniyor…",
         "contactsFailed": "Bu kuruluşun kişileri yüklenemedi. Yine de e-posta adresi ekleyebilirsiniz.",
         "noContacts": "Bu kuruluşun e-posta adresi olan kişisi yok.",
-        "removeEmail": "{{email}} adresini kaldır",
-        "recipientsFailed": "\"{{name}}\" raporu oluşturuldu, ancak alıcılarının tümü eklenemedi. Bunları rapordan ekleyin."
+        "removeEmail": "{{email}} adresini kaldır"
       },
       "standardRange": "Standart"
     },

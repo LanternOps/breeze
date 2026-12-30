@@ -9,6 +9,7 @@ import { DeliveryStatusChip } from '../DeliveryStatusChip';
 import { detachSeriesChild, generateSeriesChild, replaceSeriesTargets } from './seriesApi';
 import { SeriesPauseButton, SeriesPausedBadge } from './SeriesPauseButton';
 import { canExcludeOrg, targetsAfterExclude, targetsAfterInclude } from './listModel';
+import { useSeriesAccess } from './useSeriesAccess';
 import type { SeriesDetail, SeriesOrgStatus } from './types';
 
 type Pending = { kind: 'exclude' | 'detach'; org: SeriesOrgStatus } | null;
@@ -24,6 +25,8 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
   const [pending, setPending] = useState<Pending>(null);
   const [busyOrgId, setBusyOrgId] = useState<string | null>(null);
   const seriesId = detail.series.id;
+  const { writeReason } = useSeriesAccess();
+  const locked = writeReason !== null;
   const orgs = useMemo(() => [...detail.orgs].sort((a, b) => a.orgName.localeCompare(b.orgName)), [detail.orgs]);
 
   const act = async (org: SeriesOrgStatus, action: () => Promise<unknown>, fallback: string) => {
@@ -65,6 +68,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
         {detail.series.enabled === false && <SeriesPausedBadge testId={`series-drilldown-paused-${seriesId}`} />}
         <SeriesPauseButton detail={detail} onChanged={onChanged} testId={`series-drilldown-pause-${seriesId}`} />
       </div>
+      {writeReason && <p data-testid={`series-drilldown-locked-${seriesId}`} className="mb-2 text-sm text-muted-foreground">{writeReason}</p>}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -116,7 +120,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
                       <button
                         type="button"
                         data-testid={`series-org-run-${org.orgId}`}
-                        disabled={busy || org.state === 'blocked_no_authority'}
+                        disabled={locked || busy || org.state === 'blocked_no_authority'}
                         onClick={() => void runNow(org)}
                         className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
@@ -137,7 +141,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
                       <button
                         type="button"
                         data-testid={`series-org-include-${org.orgId}`}
-                        disabled={busy}
+                        disabled={locked || busy}
                         onClick={() => void include(org)}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
@@ -147,7 +151,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
                       <button
                         type="button"
                         data-testid={`series-org-exclude-${org.orgId}`}
-                        disabled={busy || !excludable}
+                        disabled={locked || busy || !excludable}
                         onClick={() => setPending({ kind: 'exclude', org })}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
@@ -158,7 +162,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = tr
                       <button
                         type="button"
                         data-testid={`series-org-detach-${org.orgId}`}
-                        disabled={busy}
+                        disabled={locked || busy}
                         onClick={() => setPending({ kind: 'detach', org })}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >

@@ -151,6 +151,30 @@ describe('SeriesEditPage', () => {
     expect(screen.getByTestId('report-builder-submit')).not.toBeDisabled();
   });
 
+  it('sends the organizations again after a lost answer, also when the choice is back to what was loaded', async () => {
+    let lost = true;
+    routes({ 'PUT /reports/series/s-1/targets': () => (lost ? Promise.reject(new TypeError('Failed to fetch')) : res(DETAIL)) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    await user.click(await screen.findByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await screen.findByTestId('report-builder-error');
+    lost = false;
+    await user.click(screen.getByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports#series/s-1'));
+    const puts = callsTo('/reports/series/s-1/targets', 'PUT');
+    expect(puts).toHaveLength(2);
+    expect(JSON.parse((puts[1]![1] as { body: string }).body)).toEqual({ targetMode: 'all', orgIds: [] });
+  });
+
+  it('shows a stored day that is a number, and keeps it', async () => {
+    const config = { schedule: { time: '07:30', date: 31 } };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByLabelText('Day of month')).toHaveDisplayValue('Last day of the month');
+  });
+
   it('says saved only once the organizations are saved too', async () => {
     let answerTargets: (value: unknown) => void = () => {};
     routes({ 'PUT /reports/series/s-1/targets': () => new Promise((resolve) => { answerTargets = resolve; }) });

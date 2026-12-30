@@ -353,14 +353,21 @@
     },
     "reportActions": {
       "menu": "Acciones de {{name}}",
+      "scopeDenied": "Su acceso no abarca todo lo que contiene este informe.",
       "deleteTitle": "¿Eliminar el informe?",
       "deleteMessage": "«{{name}}» se elimina con todas sus ejecuciones. Esta acción no se puede deshacer.",
       "locked": {
         "aiSchedule": "La programación de IA administra este informe.",
         "portal": "Los clientes lo ven en el portal de clientes. No se puede cambiar mientras Informes esté activado en la configuración del portal de la organización.",
         "series": "Esta copia pertenece a un informe de varias organizaciones. Excluya allí la organización.",
-        "permission": "Su rol no tiene el permiso necesario."
+        "permission": "Su rol no tiene el permiso necesario.",
+        "allOrganizations": "Solo un usuario con acceso a todas las organizaciones puede cambiarlo."
       }
+    },
+    "createLost": {
+      "message": "La conexión se interrumpió antes de que el servidor respondiera. Es posible que el informe se haya creado. Revise la lista antes de crearlo de nuevo.",
+      "openList": "Abrir la lista de informes en una pestaña nueva",
+      "continue": "No está, continuar"
     },
     "reportPreview": {
       "charts": {
@@ -786,6 +793,7 @@
       "recipients": {
         "contacts": "Contactos de la organización",
         "whenSaved": "Su selección se guarda con el informe, no antes.",
+        "limit": "Solo se muestran los primeros {{max}} contactos y quienes ya reciben el informe. Agregue otros por correo electrónico.",
         "legacy": "Direcciones de correo electrónico heredadas",
         "convert": "Convertir en contacto",
         "converted": "Dirección de correo electrónico convertida en contacto",
@@ -823,10 +831,11 @@
       },
       "runTime": "tiempo de ejecución",
       "runTimeZone": {
-        "org": "La hora es la de la zona horaria de la organización.",
-        "series": "La hora es la de la zona horaria de cada organización.",
-        "partner": "La hora es la de la zona horaria de su empresa."
+        "org": "La hora es la de la zona horaria de la organización. Si no tiene ninguna, rige la de su empresa y, a falta de esta, UTC.",
+        "series": "La hora es la de la zona horaria de cada organización. Si no tiene ninguna, rige la de su empresa y, a falta de esta, UTC.",
+        "partner": "La hora es la de la zona horaria de su empresa. Si no tiene ninguna, rige UTC."
       },
+      "storedTime": "El valor guardado es \"{{value}}\". El informe se ejecuta a las 09:00 hasta que defina una hora.",
       "schedule": "Cronograma",
       "scheduleDetail": {
         "day": "Día {{date}}",
@@ -943,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure un informe desde cero o comience con una configuración en blanco.",
       "newReport": "Nuevo informe",
+      "copyLimited_one": "Esta copia abarca solo el {{count}} sitio que abarca el informe guardado.",
+      "copyLimited_other": "Esta copia abarca solo los {{count}} sitios que abarca el informe guardado.",
       "custom": "Personalizado",
       "description": "Comience a partir de plantillas seleccionadas y adapte los detalles antes de publicar.",
       "errors": {
@@ -994,9 +1005,6 @@
         "lastFullMonth": "Último mes completo",
         "asOfRunDate": "A la fecha de ejecución",
         "format": "Formato"
-      },
-      "success": {
-        "created": "Creado \"{{name}}\". Generarlo desde la lista de Informes."
       },
       "syncing": "Sincronizando plantillas...",
       "search": "Buscar plantillas e informes guardados",
@@ -1091,8 +1099,7 @@
         "contactsLoading": "Cargando los contactos de la organización…",
         "contactsFailed": "No se pudieron cargar los contactos de esta organización. Aún puede agregar direcciones de correo electrónico.",
         "noContacts": "Esta organización no tiene contactos con dirección de correo electrónico.",
-        "removeEmail": "Quitar {{email}}",
-        "recipientsFailed": "Se creó el informe \"{{name}}\", pero no se pudieron agregar todos sus destinatarios. Agréguelos desde el informe."
+        "removeEmail": "Quitar {{email}}"
       },
       "standardRange": "Estándar"
     },

@@ -3,6 +3,7 @@ import { Pause, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
 import { updateSeries } from './seriesApi';
+import { useSeriesAccess } from './useSeriesAccess';
 import type { SeriesDetail } from './types';
 
 /**
@@ -39,14 +40,15 @@ export function useSeriesPause(detail: SeriesDetail, onChanged: () => void) {
 
 export function SeriesPauseButton({ detail, onChanged, testId }: { detail: SeriesDetail; onChanged: () => void; testId: string }) {
   const { enabled, busy, toggle, label } = useSeriesPause(detail, onChanged);
+  const { writeReason } = useSeriesAccess();
   return (
     <button
       type="button"
       data-testid={testId}
       data-enabled={String(enabled)}
-      disabled={busy}
+      disabled={busy || writeReason !== null}
       onClick={() => void toggle()}
-      title={label}
+      title={writeReason ?? label}
       className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
     >
       {enabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}

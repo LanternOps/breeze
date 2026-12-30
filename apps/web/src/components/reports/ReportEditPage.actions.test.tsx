@@ -17,6 +17,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import ReportEditPage from './ReportEditPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 
 const REPORT_ID = '11111111-1111-4111-8111-111111111111';
 const RUN_ID = '22222222-2222-4222-8222-222222222222';
@@ -72,5 +73,46 @@ describe('the page of a report', () => {
     await user.click(await screen.findByTestId('report-delete-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports'));
     expect(sent('DELETE', `/reports/${REPORT_ID}`)).toHaveLength(1);
+  });
+});
+
+describe('saving a stored report', () => {
+  const serveReport = (over: Record<string, unknown>, put: () => Promise<Response> = async () => answer({})) =>
+    request.mockImplementation(async (url, init) => {
+      if (init?.method === 'PUT') return put();
+      return answer(url === `/reports/${REPORT_ID}`
+        ? { id: REPORT_ID, name: 'Fleet', type: 'device_inventory', schedule: 'monthly', format: 'pdf', config: {}, orgId: 'org-1', partnerId: null, portalSelfService: false, recentRuns: [], ...over }
+        : { data: [] });
+    });
+
+  it.each([[31, 'Last day of the month', '31'], ['31', 'Last day of the month', '31'], [15, '15', '15']])(
+    'keeps the stored day %j', async (date, shown, saved) => {
+      serveReport({ config: { schedule: { time: '08:00', date } } });
+      render(<ReportEditPage reportId={REPORT_ID} />);
+      expect(await screen.findByLabelText('Day of month')).toHaveDisplayValue(shown);
+      await userEvent.setup().click(screen.getByTestId('report-builder-submit'));
+      await waitFor(() => expect(sent('PUT', `/reports/${REPORT_ID}`)).toHaveLength(1));
+      expect(JSON.parse(String(sent('PUT', `/reports/${REPORT_ID}`)[0]![1]!.body)).config.schedule).toMatchObject({ time: '08:00', date: saved });
+    });
+
+  it('the options above the form cannot change while it is saved', async () => {
+    serveReport({ type: 'security_compliance_posture' }, () => new Promise(() => {}));
+    render(<ReportEditPage reportId={REPORT_ID} />);
+    const option = await screen.findByTestId('posture-backup-required');
+    expect(option).toBeEnabled();
+    await userEvent.setup().click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(option).toBeDisabled());
+  });
+
+  it('a refused Generate now is one message in the language of the person', async () => {
+    serveReport({});
+    const serve = request.getMockImplementation()!;
+    request.mockImplementation(async (url, init) => String(url).endsWith(`${REPORT_ID}/generate`)
+      ? ({ ok: false, status: 403, json: () => Promise.resolve({ error: 'Access to report scope denied' }) }) as unknown as Response
+      : serve(url, init));
+    render(<ReportEditPage reportId={REPORT_ID} />);
+    await userEvent.setup().click(await screen.findByTestId('report-edit-generate'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: "Your access doesn't cover everything in this report." }));
   });
 });

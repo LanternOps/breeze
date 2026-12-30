@@ -6,6 +6,7 @@ import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ActionMenuItem } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { seriesFriendlyError } from './series/seriesApi';
 import { isSystemManagedReportType } from './systemManagedReports';
 
 /** What the actions need to know of a report. */
@@ -70,6 +71,7 @@ export function useReportActions<R extends ActionableReport>(options: Options<R>
       await runAction({
         request: () => fetchWithAuth(`/reports/${report.id}/generate`, { method: 'POST' }),
         errorFallback: t('reports.reportsList.errors.generateReport'),
+        friendly: (code, _message, body) => seriesFriendlyError(code, body),
         successMessage: t('reports.reportsList.success.generated', { name: report.name }),
       });
       latest.current.onGenerated(report);

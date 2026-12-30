@@ -174,7 +174,7 @@ describe('contacts of a new report', () => {
     await user.click(await box('c-2'));
     useOrgStore.setState({ currentOrgId: 'org-2' });
     rerender(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', schedule: 'weekly' }} />);
-    await waitFor(() => expect(calls('GET', '/orgs/organizations/org-2/contacts')).toHaveLength(1));
+    await waitFor(() => expect(calls('GET', '/orgs/organizations/org-2/contacts?limit=100')).toHaveLength(1));
     expect(await box('c-2')).not.toBeChecked();
   });
 });
@@ -213,4 +213,140 @@ it('says why Save is disabled when an option above the form is not valid', () =>
   render(<ReportBuilder mode="edit" reportId="rep-1" submitBlocked defaultValues={{ schedule: 'monthly' }} />);
   expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
   expect(screen.getByTestId('report-builder-submit')).toHaveAccessibleDescription(expect.stringContaining('options above'));
+});
+
+const create = (props: Partial<Parameters<typeof ReportBuilder>[0]> = {}) =>
+  render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', schedule: 'weekly' }} {...props} />);
+const toasts = (type: string) => vi.mocked(showToast).mock.calls.filter(([toast]) => toast.type === type);
+
+describe('while a save runs', () => {
+  it('no field and no tick can change', async () => {
+    let end: (value: Response) => void = () => {};
+    const slow = new Promise<Response>((resolve) => { end = resolve; });
+    request.mockImplementation(async (url, init) => {
+      if (init?.method === 'PUT') return slow;
+      if (String(url).includes('/contacts')) return answer({ data: CONTACTS });
+      return answer({ data: [] });
+    });
+    edit();
+    const user = userEvent.setup();
+    await user.click(await box('c-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(calls('PUT', '/reports/rep-1')).toHaveLength(1));
+    expect(await box('c-2')).toBeDisabled();
+    expect(screen.getByTestId('report-builder-name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Weekly' })).toBeDisabled();
+    await user.click(await box('c-2'));
+    end(answer({}));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports'));
+    expect(calls('POST', '/reports/rep-1/recipients')).toHaveLength(1);
+  });
+});
+
+describe('when the answer never arrives', () => {
+  it('says that a new report may exist, links to the list, and does not just offer Save again', async () => {
+    let lost = true;
+    serve({ 'POST /reports': () => { if (lost) throw new TypeError('Failed to fetch'); return answer({ id: 'rep-new' }, 201); } });
+    create();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('report-builder-submit'));
+    const notice = await screen.findByTestId('report-create-lost');
+    expect(notice).toHaveTextContent('may have been created');
+    expect(within(notice).getByRole('link')).toHaveAttribute('href', '/reports');
+    expect(within(notice).getByRole('link')).toHaveAttribute('target', '_blank');
+    expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
+    expect(toasts('error')).toHaveLength(0);
+
+    lost = false;
+    await user.click(screen.getByTestId('report-create-lost-continue'));
+    expect(screen.queryByTestId('report-create-lost')).toBeNull();
+    expect(calls('POST', '/reports')).toHaveLength(1);
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports'));
+  });
+
+  it('a refusal with a status is an ordinary error', async () => {
+    serve({ 'POST /reports': () => answer({ error: 'Name is taken' }, 409) });
+    create();
+    await userEvent.setup().click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(toasts('error')).toHaveLength(1));
+    expect(screen.queryByTestId('report-create-lost')).toBeNull();
+    expect(screen.getByTestId('report-builder-submit')).toBeEnabled();
+  });
+
+  it('a contact whose answer was lost is taken away again when it is unticked', async () => {
+    serve({
+      'POST /reports/rep-1/recipients': () => { throw new TypeError('Failed to fetch'); },
+      // It had not been added after all: that is what was wanted.
+      'DELETE /reports/rep-1/recipients/c-2': () => answer({ error: 'Recipient not found' }, 404),
+    });
+    edit();
+    const user = userEvent.setup();
+    await user.click(await box('c-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await screen.findByTestId('report-builder-error');
+    await user.click(await box('c-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports'));
+    expect(calls('DELETE', '/reports/rep-1/recipients/c-2')).toHaveLength(1);
+  });
+});
+
+describe('the contacts that are shown', () => {
+  it('hold everyone who already receives the report, also when the contacts cannot be read', async () => {
+    serve({
+      'GET /orgs/organizations/org-1/contacts?limit=100': () => answer({}, 500),
+      'GET /reports/rep-1/recipients': () => answer({ data: [{ contactId: 'c-9', name: 'Zoe Late', email: 'zoe@example.test', mode: 'add' }] }),
+    });
+    edit();
+    expect(await box('c-9')).toBeChecked();
+    expect(screen.getByTestId('report-recipient-contact-c-9')).toHaveTextContent('Zoe Late');
+    expect(screen.getByText('Could not load the report recipients')).toBeInTheDocument();
+  });
+
+  it('say so when there are more than the page reads', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => i);
+    serve();
+    request.mockImplementation(async (url) => {
+      const at = new URL(String(url), 'http://x');
+      if (!at.pathname.endsWith('/contacts')) return answer({ data: [] });
+      const n = Number(at.searchParams.get('page') ?? 1);
+      return answer({ data: page.map((i) => ({ id: `p${n}-${i}`, name: `Contact ${n}-${i}`, email: 'x@example.test' })), pagination: { page: n, limit: 100, total: 5000 } });
+    });
+    edit();
+    expect(await screen.findByTestId('report-contacts-limit')).toHaveTextContent('1000');
+  });
+});
+
+it.each([
+  ['one organization', { mode: 'create' as const }, 'If it has none, the time zone of your company counts, and without that UTC.'],
+  ['all organizations', { mode: 'edit' as const, reportId: 'rep-1', partnerOwned: true }, 'If it has none, UTC counts.'],
+])('says which time zone counts for %s when none is set', (_name, props, text) => {
+  render(<ReportBuilder defaultValues={{ schedule: 'weekly' }} {...props} />);
+  expect(screen.getByLabelText('Run time')).toHaveAccessibleDescription(expect.stringContaining(text));
+});
+
+it('shows a stored day and time that the form does not know, and saves them as they were', async () => {
+  render(<ReportBuilder mode="edit" reportId="rep-1" reportOrgId="org-1" defaultValues={{ name: 'Fleet', schedule: 'weekly', scheduleDay: 'workdays', scheduleTime: 'noon' }} />);
+  expect(screen.getByLabelText('Day of week')).toHaveDisplayValue('workdays');
+  expect(screen.getByTestId('report-stored-time')).toHaveTextContent('noon');
+  await userEvent.setup().click(screen.getByTestId('report-builder-submit'));
+  await waitFor(() => expect(calls('PUT', '/reports/rep-1')).toHaveLength(1));
+  expect(JSON.parse(String(calls('PUT', '/reports/rep-1')[0]![1]!.body)).config.schedule).toMatchObject({ day: 'workdays', time: 'noon' });
+});
+
+it('a refused preview is one message in the language of the person', async () => {
+  serve({ 'POST /reports/generate': () => answer({ error: 'Access to report scope denied' }, 403) });
+  edit();
+  const denied = await screen.findByTestId('access-denied');
+  expect(denied).toHaveTextContent("Your access doesn't cover everything in this report.");
+  expect(document.body).not.toHaveTextContent('Access to report scope denied');
+});
+
+it('a refused ad hoc report is one message in the language of the person', async () => {
+  serve({ 'POST /reports/generate': () => answer({ error: 'Access to report scope denied' }, 403) });
+  render(<ReportBuilder mode="adhoc" />);
+  await userEvent.setup().click(screen.getByTestId('report-builder-submit'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+  expect(toasts('error')[0]![0].message).toBe("Your access doesn't cover everything in this report.");
 });

@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
 import ReportBuilder from './ReportBuilder';
-import { refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { deniedReason, refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
@@ -63,8 +63,9 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
       const response = await sent.response;
 
       if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null);
         throw new Error(
-          refusalReason(response.status, await response.json().catch(() => null)) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
+          refusalReason(response.status, body) ?? (response.status === 403 ? deniedReason(body) : undefined) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
         );
       }
 

@@ -8,6 +8,7 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { CoversCell } from '../CoversCell';
 import { SeriesDrilldown } from './SeriesDrilldown';
 import { SeriesPausedBadge, useSeriesPause } from './SeriesPauseButton';
+import { useSeriesAccess } from './useSeriesAccess';
 import { TransferOwnerDialog } from './TransferOwnerDialog';
 import { deleteSeries } from './seriesApi';
 import { SAVED_REPORTS_COLUMN_COUNT, seriesCoveredOrgCount, summarizeSeriesDelivery } from './listModel';
@@ -32,6 +33,9 @@ export function SeriesListRow({ detail, expanded, onToggle, onChanged, timezone 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const pause = useSeriesPause(detail, onChanged);
+  const { writeReason, deleteReason } = useSeriesAccess();
+  /** A refused action stays in the menu, with the reason. */
+  const refused = (reason: string | null) => (reason ? { disabled: true, description: reason } : {});
   const handleDelete = async () => {
     setDeleting(true);
     try {
@@ -106,10 +110,10 @@ export function SeriesListRow({ detail, expanded, onToggle, onChanged, timezone 
               testId={`report-series-actions-${series.id}`}
               triggerClassName="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               items={[
-                { id: 'edit', label: t('reports.series.list.actions.edit'), href: `/reports/series/${series.id}`, testId: `report-series-edit-${series.id}` },
-                { id: 'pause', label: pause.label, disabled: pause.busy, onSelect: () => void pause.toggle(), testId: `report-series-pause-${series.id}` },
-                { id: 'transfer', label: t('reports.series.list.actions.transferOwner'), onSelect: () => setTransferOpen(true), testId: `report-series-transfer-${series.id}` },
-                { id: 'delete', label: t('reports.series.list.actions.delete'), tone: 'destructive', separatorBefore: true, disabled: deleting, onSelect: () => setConfirmDelete(true), testId: `report-series-delete-${series.id}` },
+                { id: 'edit', label: t('reports.series.list.actions.edit'), href: `/reports/series/${series.id}`, testId: `report-series-edit-${series.id}`, ...refused(writeReason) },
+                { id: 'pause', label: pause.label, disabled: pause.busy, onSelect: () => void pause.toggle(), testId: `report-series-pause-${series.id}`, ...refused(writeReason) },
+                { id: 'transfer', label: t('reports.series.list.actions.transferOwner'), onSelect: () => setTransferOpen(true), testId: `report-series-transfer-${series.id}`, ...refused(writeReason) },
+                { id: 'delete', label: t('reports.series.list.actions.delete'), tone: 'destructive', separatorBefore: true, disabled: deleting, onSelect: () => setConfirmDelete(true), testId: `report-series-delete-${series.id}`, ...refused(deleteReason) },
               ]}
             />
           </div>

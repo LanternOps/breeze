@@ -15,6 +15,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import ReportTemplates from './ReportTemplates';
+import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 
 const saved = (id: string, over: Record<string, unknown> = {}) => ({
   id, name: `Saved ${id}`, type: 'hardware_lifecycle', schedule: 'weekly', format: 'pdf', orgId: 'org-1', portalSelfService: false, seriesId: null, config: {}, ...over,
@@ -169,5 +171,78 @@ describe('the template dialogs', () => {
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('lifecycle-create-report')).toBeNull());
     expect(created()).toBeUndefined();
+  });
+});
+
+describe('making a report from a template', () => {
+  const CONTACT = { id: 'c-1', name: 'Pat Owner', email: 'pat@example.test' };
+  /** Opens Hardware Lifecycle, weekly, with the contact ticked. */
+  async function openWithContact(onPost: (url: string) => Promise<unknown>) {
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return onPost(url);
+      return Promise.resolve(ok({ data: url.includes('/contacts') ? [CONTACT] : [] }));
+    });
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-template-use-hardware_lifecycle'));
+    fireEvent.change(screen.getByTestId('template-delivery-schedule'), { target: { value: 'weekly' } });
+    const tick = within(await screen.findByTestId('template-delivery-contact-c-1')).getByRole('checkbox');
+    fireEvent.click(tick);
+    fireEvent.click(screen.getByTestId('lifecycle-create-report'));
+    return tick;
+  }
+  const said = (type: string) => vi.mocked(showToast).mock.calls.filter(([toast]) => toast.type === type);
+
+  it('says saved only after the contacts, and nothing in the window can change until then', async () => {
+    let end: (value: unknown) => void = () => {};
+    const tick = await openWithContact((url) => (url === '/reports' ? Promise.resolve(ok({ id: 'new-1' })) : new Promise((resolve) => { end = resolve; })));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/reports/new-1/recipients', expect.anything()));
+    expect(said('success')).toHaveLength(0);
+    expect(tick).toBeDisabled();
+    end(ok({}));
+    await waitFor(() => expect(said('success')).toHaveLength(1));
+    expect(navigateTo).toHaveBeenCalledWith('/reports');
+  });
+
+  it('names the contact that failed and why, and opens the report that was made', async () => {
+    await openWithContact((url) => Promise.resolve(url === '/reports' ? ok({ id: 'new-1' }) : { ok: false, status: 403, json: () => Promise.resolve({ error: 'recipients_need_export_and_mfa' }) }));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports/new-1/edit'));
+    expect(said('success')).toHaveLength(0);
+    expect(said('error')).toHaveLength(1);
+    expect(said('error')[0]![0].message).toContain('Pat Owner');
+    expect(said('error')[0]![0].message).toContain('multi-factor sign-in');
+  });
+
+  it('says that the report may exist when the answer was lost', async () => {
+    await openWithContact(() => Promise.reject(new TypeError('Failed to fetch')));
+    const notice = await screen.findByTestId('report-create-lost');
+    expect(within(notice).getByRole('link')).toHaveAttribute('href', '/reports');
+    expect(screen.getByTestId('lifecycle-create-report')).toBeDisabled();
+    expect(said('error')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('report-create-lost-continue'));
+    expect(screen.getByTestId('lifecycle-create-report')).toBeEnabled();
+  });
+
+  it('a copy that stays limited to certain sites says so', async () => {
+    serve([[
+      saved('s1', { type: 'security_compliance_posture', config: { sites: ['site-1', 'site-2'] } }),
+      saved('s2', { type: 'security_compliance_posture', config: { sites: [] } }),
+      saved('s3', { type: 'security_compliance_posture', orgId: 'org-2', config: { sites: ['site-1'] } }),
+    ]]);
+    render(<ReportTemplates />);
+    for (const [id, limited] of [['s1', true], ['s2', false], ['s3', false]] as const) {
+      fireEvent.click(await screen.findByTestId(`report-template-use-${id}`));
+      await screen.findByTestId('posture-backup-required');
+      const note = screen.queryByTestId('template-copy-limited');
+      if (limited) expect(note).toHaveTextContent('2 sites');
+      else expect(note).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('posture-backup-required')).toBeNull());
+    }
+  });
+
+  it.each([['performance', 'Last 30 days'], ['alert_summary', 'All time']])('a %s report without a period covers: %s', async (type, period) => {
+    serve([[saved('s1', { type, config: {} })]]);
+    render(<ReportTemplates />);
+    expect(await screen.findByTestId('report-template-card-s1')).toHaveTextContent(period);
   });
 });

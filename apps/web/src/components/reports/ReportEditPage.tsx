@@ -115,6 +115,7 @@ import {
   isClientProfitabilityOptionsValid,
   type ClientProfitabilityOptions,
 } from './ClientProfitabilityOptionsForm';
+import { storedScheduleFields } from './storedSchedule';
 import { isBusinessReportType } from './businessReportAccess';
 import {
   BUSINESS_OPTION_CONFIG_KEYS,
@@ -144,6 +145,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [backupRequired, setBackupRequired] = useState(true);
   const [lifecycleOptions, setLifecycleOptions] = useState<HardwareLifecycleOptions>(DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
   const [backupStatusOptions, setBackupStatusOptions] = useState<BackupStatusOptions>(DEFAULT_BACKUP_STATUS_OPTIONS);
@@ -342,13 +344,6 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   // Partner-owned (covers all the partner's organizations): the PUT must not
   // carry any orgId — the API answers 400 report_ownership_immutable.
   const partnerOwned = report.orgId == null && report.partnerId != null;
-  // The stored run time / day / date (config.schedule, which the schedule
-  // worker reads). Without them the builder falls back to 09:00 / Monday / 1st
-  // and a save moves the report's delivery (seriesBuilderDefaults does the same).
-  const scheduleDetail =
-    config.schedule && typeof config.schedule === 'object' && !Array.isArray(config.schedule)
-      ? (config.schedule as Record<string, unknown>)
-      : {};
   // The extra email addresses a template dialog (or the builder) stored. The
   // builder owns this key and PUT replaces `config`, so not hydrating it here
   // would empty the list on the first save.
@@ -359,9 +354,8 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     name: report.name,
     type: report.type as ReportType,
     schedule: report.schedule,
-    ...(typeof scheduleDetail.time === 'string' ? { scheduleTime: scheduleDetail.time } : {}),
-    ...(typeof scheduleDetail.day === 'string' ? { scheduleDay: scheduleDetail.day } : {}),
-    ...(typeof scheduleDetail.date === 'string' ? { scheduleDate: scheduleDetail.date } : {}),
+    // Without them the builder falls back to 09:00 / Monday / 1st and a save moves the report's delivery.
+    ...storedScheduleFields(config),
     format: report.format,
     emailRecipients: storedEmailRecipients,
     // As stored: a report without a period covers all time and must stay so.
@@ -438,6 +432,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
 
       {runsCard}
 
+      <fieldset disabled={saving} className="min-w-0 space-y-6 empty:hidden">
       {isPosture && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <PostureBackupRequiredField
@@ -537,8 +532,11 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
         </div>
       )}
 
+      </fieldset>
+
       <ReportBuilder
         mode="edit"
+        onSavingChange={setSaving}
         reportId={reportId}
         reportOrgId={report.orgId ?? null}
         defaultValues={defaultValues}
