@@ -9,9 +9,11 @@ const srcDir = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (file: string) => readFileSync(join(srcDir, file), 'utf8');
 const sources = globSync('**/*.{ts,tsx}', { cwd: srcDir }).filter((file) => !/\.test\.|__tests__|__mocks__/.test(file));
 
-/** The namespaces that a file's syntax tree names, and the choices it does not spell out. */
-function namespacesInTree(source: string, file = 'x.tsx') {
-  const used = new Set<string>();
+/** The texts a file names in its syntax tree that the plugin does not bring, and the names it does not spell out. */
+function missedTexts(source: string, file = 'x.tsx'): string[] {
+  const { whole, some } = englishTextsOf(source);
+  const used = new Set<string>(); // whole namespaces
+  const keys: string[] = [];
   const unclear: string[] = [];
   const choice = (value: ts.Expression | undefined) => {
     if (!value) return;
@@ -31,30 +33,35 @@ function namespacesInTree(source: string, file = 'x.tsx') {
     // `t(cond ? 'devices:a' : 'devices:b')`, a table of keys, `devices:list.${x}`.
     const text = ts.isStringLiteralLike(node) || ts.isTemplateHead(node) ? node.text : '';
     const [ns, key] = text.split(':', 2) as [string, string?];
-    const goesOn = () => ts.isTemplateHead(node) || ts.isBinaryExpression(node.parent); // 'devices:' + key, and not startsWith('ai:')
-    if (key !== undefined && NAMESPACES.includes(ns) && (key === '' ? goesOn() : JSON.stringify(englishTextsOf(`'${text}'`).some) !== '{}')) used.add(ns);
+    if (key !== undefined && NAMESPACES.includes(ns)) {
+      if (key !== '') keys.push(`'${text}'`);
+      else if (ts.isTemplateHead(node) || ts.isBinaryExpression(node.parent)) used.add(ns); // 'devices:' + key, and not startsWith('ai:')
+      // const PREFIX = 'devices:', and then t(PREFIX + key) or t(`${PREFIX}list.title`)
+      else if (ts.isVariableDeclaration(node.parent) && new RegExp(`\\b(t|exists)\\(\\s*(\`\\$\\{)?${node.parent.name.getText()}\\b`).test(source)) unclear.push(node.parent.getText());
+    }
     // `${NS}:list.title`: the name is in a constant of this file, or it is a key we cannot read.
-    if (ts.isTemplateExpression(node) && node.head.text === '' && /^:\w/.test(node.templateSpans[0]!.literal.text)) {
+    if (ts.isTemplateExpression(node) && node.head.text === '' && /^:(\w|$)/.test(node.templateSpans[0]!.literal.text)) {
       const name = node.templateSpans[0]!.expression.getText();
       const value = new RegExp(`\\bconst ${name.replace(/\W/g, '\\$&')}\\b[^=\\n]*= *['"\`](\\w+)['"\`]`).exec(source)?.[1];
+      const isKey = /^:\w+\.\w/.test(node.templateSpans[0]!.literal.text) || (ts.isCallExpression(node.parent) && /(^|\.)(t|exists)$/.test(node.parent.expression.getText()));
       if (value && NAMESPACES.includes(value)) used.add(value);
-      else if (ts.isCallExpression(node.parent) && /(^|\.)(t|exists)$/.test(node.parent.expression.getText())) unclear.push(node.getText());
+      else if (isKey) unclear.push(node.getText());
     }
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
-  return { used, unclear };
+  // Nothing is added when the plugin already saw every key.
+  const all = keys.length > 0 ? englishTextsOf([source, ...keys].join('\n')).some : some;
+  return [
+    ...[...used].filter((ns) => !['common', 'pages', ...whole].includes(ns)),
+    ...Object.keys(all).filter((ns) => JSON.stringify(all[ns]) !== JSON.stringify(some[ns])).map((ns) => `keys of ${ns}`),
+    ...unclear.map((code) => `not a literal: ${code}`),
+  ];
 }
 
 describe('the English texts a module brings', () => {
   it('are found for every namespace the source names', () => {
-    const missed = sources.flatMap((file) => {
-      const source = read(file);
-      const { whole, some } = englishTextsOf(source);
-      const found = new Set(['common', 'pages', ...whole, ...Object.keys(some)]);
-      const { used, unclear } = namespacesInTree(source, file);
-      return [...[...used].filter((ns) => !found.has(ns)), ...unclear.map((code) => `not a literal: ${code}`)].map((what) => `${file}: ${what}`);
-    });
+    const missed = sources.flatMap((file) => missedTexts(read(file), file).map((what) => `${file}: ${what}`));
     expect(missed.filter((entry) => !NAMED_ELSEWHERE.includes(entry))).toEqual([]);
   }, 60_000);
 
@@ -69,10 +76,22 @@ describe('the English texts a module brings', () => {
 
   it('are the whole namespace for a hook, and only the matching keys for a prefixed key', () => {
     expect(englishTextsOf("useTranslation(['common', 'devices']); t('x', { ns: 'alerts' })").whole).toEqual(['common', 'devices', 'alerts']);
+    expect(englishTextsOf("i18n.getFixedT(getLang(), 'settings')('profilePage.title')").whole).toEqual(['settings']);
     expect(englishTextsOf('t(`errors:${code}`)').whole).toEqual(['errors']);
     const { whole, some } = englishTextsOf("t('settings:stepUpPrompt.ssoVerified'); can('devices:read')");
     expect(whole).toEqual([]);
     expect(some).toEqual({ settings: { stepUpPrompt: { ssoVerified: expect.any(String) } } });
+  });
+
+  it('are reported when the plugin brings only a part, or cannot read the name', () => {
+    const part = "t('settings:stepUpPrompt.ssoVerified');";
+    expect(missedTexts(part)).toEqual([]);
+    expect(missedTexts(`${part} i18n.getFixedT(getLang(), 'settings')('profilePage.title')`)).toEqual([]);
+    expect(missedTexts(`${part} const NS = 'settings'; t(\`\${NS}:profilePage.title\`)`)).toEqual(['settings']);
+    expect(missedTexts("const P = 'devices:'; t(P + key)")).toEqual(["not a literal: P = 'devices:'"]);
+    expect(missedTexts('t(`${scope}:${key}`)')).toEqual(['not a literal: `${scope}:${key}`']);
+    expect(missedTexts('const k = `${NS}:a.b`')).toEqual(['not a literal: `${NS}:a.b`']);
+    expect(missedTexts("const P = 'monitoring:'; id.startsWith(P); can('ai:read'); fetch(`${host}:${port}`)")).toEqual([]);
   });
 
   it('come with the module, and are all there on the server', async () => {

@@ -24,7 +24,7 @@ const ID = 'virtual:english/';
 export const NAMESPACES = readdirSync(englishDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
 
 const names = NAMESPACES.join('|');
-const WHOLE = /\b(?:(?:useTranslation|getFixedT)\s*(?:<[^>]*>)?\([^)]*\)|(?:ns|namespace|defaultNS)\b['"]?\s*[=:]\s*\{?\s*(?:\[[^\]]*\]|['"`]\w+['"`]))/g;
+const WHOLE = /\b(?:(?:useTranslation|getFixedT)\s*(?:<[^>]*>)?\((?:[^()]|\([^()]*\))*\)|(?:ns|namespace|defaultNS)\b['"]?\s*[=:]\s*\{?\s*(?:\[[^\]]*\]|['"`]\w+['"`]))/g;
 const NAME = new RegExp(`['"\`](${names})['"\`]`, 'g');
 // The key can be all variable: `errors:${code}`, 'errors:' + code.
 const KEY = new RegExp(`['"\`](${names}):([\\w.-]+|(?=\\$\\{|['"]\\s*\\+))`, 'g');
