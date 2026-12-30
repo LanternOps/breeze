@@ -743,7 +743,9 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
           open
           onClose={() => setConfirmState(null)}
           onConfirm={() => {
-            const { rowId, name, version } = confirmState;
+            const { name, version } = confirmState;
+            // A new report gives the rows new ids, so the row is looked up now.
+            const rowId = rows.find((r) => r.name === name && r.rawVersion === version)?.id ?? confirmState.rowId;
             setConfirmState(null);
             void queueSoftwareAction(rowId, 'uninstall', name, version);
           }}

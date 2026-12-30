@@ -1030,6 +1030,28 @@ describe('ContactsCard search', () => {
     expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
     // One answer is enough to know.
     expect(listCalls().filter((url) => url.includes('limit=100'))).toHaveLength(1);
+
+    // Taking the search off shows the list again.
+    searchFor('');
+    expect(await screen.findByTestId('org-contacts-row-c-0')).toBeInTheDocument();
+  });
+
+  it('searches inside the chosen role, and says when a later page could not be read', async () => {
+    serve(130);
+    await renderCard();
+    fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: 'billing' } });
+    searchFor('person 127');
+    await screen.findByTestId('org-contacts-row-c-127');
+    expect(listCalls().filter((url) => url.includes('limit=100')).every((url) => url.includes('role=billing'))).toBe(true);
+
+    searchFor('');
+    await screen.findByTestId('org-contacts-row-c-0');
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes('page=2') ? jsonResponse({}, 500) : served(url, init));
+    searchFor('person 127');
+    expect(await screen.findByTestId('org-contacts-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
   });
 
   it('never shows the open page as the result while the whole list is still being read', async () => {

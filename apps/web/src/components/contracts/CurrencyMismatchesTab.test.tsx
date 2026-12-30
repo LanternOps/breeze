@@ -80,7 +80,7 @@ it('links the contract and the organization of a row, and heads the page', async
 
 describe('the draft invoices that block a change of currency', () => {
   const blocked = (invoiceIds: string[]) => api.listContractCurrencyMismatches.mockResolvedValue(resp({ data: {
-    items: [{ ...row('ct-1'), draftMonetaryInvoiceCount: invoiceIds.length, blockingDraftInvoiceIds: invoiceIds, activeChangeEligible: false, ineligibleReason: 'UNISSUED_MONETARY_DRAFTS' }],
+    items: [{ ...row('ct-1'), draftMonetaryInvoiceCount: invoiceIds.length, blockingDraftInvoiceIds: invoiceIds, activeChangeEligible: false, ineligibleReason: 'UNBILLED_MONETARY_ROWS' }],
     nextCursor: null,
   } }));
 

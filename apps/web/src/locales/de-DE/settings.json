@@ -8658,7 +8658,7 @@
     "unknownSite": "Standort nicht verfügbar",
     "objectPlural": "Kontakte",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
-    "searchTooMany": "{{total}} Kontakte sind zu viele, um sie hier zu durchsuchen: Das Limit liegt bei {{max}}. Wählen Sie zuerst einen Standort oder eine Rolle.",
+    "searchTooMany": "{{total}} Kontakte sind zu viele, um sie hier zu durchsuchen: Das Limit liegt bei {{max}}. Grenzen Sie die Liste nach Standort und Rolle ein.",
     "loading": "Kontakte werden geladen…",
     "deleteTitle": "Kontakt löschen?",
     "confirmDelete": "{{name}} löschen? Das lässt sich nicht rückgängig machen.",

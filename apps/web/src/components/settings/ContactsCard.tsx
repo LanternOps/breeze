@@ -862,7 +862,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         />
       )}
 
-      {!loadError && !loading && contacts.length === 0 && !siteFilter && !roleFilter && !searching && (
+      {!loadError && !loading && !unread && contacts.length === 0 && !siteFilter && !roleFilter && !searching && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-empty">
           {t('contactsCard.empty')}
         </div>

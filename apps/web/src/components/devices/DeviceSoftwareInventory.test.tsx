@@ -548,6 +548,19 @@ describe('DeviceSoftwareInventory choices in the address', () => {
     expect(await screen.findByText('App 00')).toBeInTheDocument();
   });
 
+  it('keeps the Apple choice of a Mac after a reload', async () => {
+    list(2);
+    const first = open('macos');
+    await screen.findByText('App 00');
+    const choices = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
+    fireEvent.click(choices()[1]!);
+    expect(screen.queryByText('App 00')).toBeNull();
+    first.unmount();
+    open('macos');
+    expect(await screen.findByText('No software matches your filters.')).toBeInTheDocument();
+    expect(choices()[1]).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('shows an install day as that day, west of UTC too', async () => {
     list(1, { installDate: '2026-02-01' });
     render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" timezone="America/Los_Angeles" />);

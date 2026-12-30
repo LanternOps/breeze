@@ -8658,7 +8658,7 @@
     "unknownSite": "Site indisponible",
     "objectPlural": "contacts",
     "empty": "Aucun contact pour l’instant. Ajoutez-en un, ou importez un CSV depuis votre ancien outil.",
-    "searchTooMany": "{{total}} contacts, c’est trop pour une recherche ici : la limite est de {{max}}. Choisissez d’abord un site ou un rôle.",
+    "searchTooMany": "{{total}} contacts, c’est trop pour une recherche ici : la limite est de {{max}}. Réduisez la liste par site et par rôle.",
     "loading": "Chargement des contacts…",
     "deleteTitle": "Supprimer le contact ?",
     "confirmDelete": "Supprimer {{name}} ? Cette action est irréversible.",

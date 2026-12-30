@@ -8749,7 +8749,7 @@
     "unknownSite": "Site unavailable",
     "objectPlural": "contacts",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
-    "searchTooMany": "{{total}} contacts are too many to search here: the limit is {{max}}. Choose a site or a role first.",
+    "searchTooMany": "{{total}} contacts are too many to search here: the limit is {{max}}. Narrow the list by site and role.",
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
@@ -8765,7 +8765,7 @@
       "retry": "Try again"
     },
     "filters": {
-      "search": "Search by name, e-mail or phone",
+      "search": "Search by name, email or phone",
       "site": "Filter by site",
       "role": "Filter by role",
       "allSites": "Every site",
