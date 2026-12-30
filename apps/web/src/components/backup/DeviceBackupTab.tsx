@@ -269,9 +269,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
+/** How many of the device's newest jobs the Job History table reads and draws. */
+const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -650,7 +652,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     );
   }
 
-  const recentJobs = jobs.slice(0, 20);
+  const recentJobs = jobs.slice(0, JOB_HISTORY_ROWS);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
   const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;

@@ -143,7 +143,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
     );
   }
 
-  const rows = await db
+  const jobsQuery = db
     .select({
       job: backupJobColumns(),
       deviceName: devices.displayName,
@@ -161,6 +161,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
     // total, so a same-transaction profile fan-out stops reshuffling between
     // requests. See services/backupJobOrdering.
     .orderBy(...backupJobHistoryOrderBy);
+  const rows = await (query.limit ? jobsQuery.limit(query.limit) : jobsQuery);
 
   const writerWaits = await loadJobWriterWaits(rows.filter((r) => r.job.status === 'running').map((r) => r.job.id));
   const forecasts = await loadFinishForecasts(rows.map((r) => r.job));

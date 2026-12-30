@@ -73,7 +73,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({
           data: [
             {
@@ -215,7 +215,7 @@ describe('DeviceBackupTab', () => {
     const job = {id: 'one', status: 'checkpointed', laterSeries: true, partUnused};
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job, lastFinishedJob: job}});
-      if (input === '/backup/jobs?deviceId=device-1') return makeJsonResponse({data: [job]});
+      if (input === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({data: [job]});
       if (input === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({data: [{
         id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z', expiresAt: '2024-01-01T00:00:00Z',
       }]});
@@ -247,7 +247,7 @@ describe('DeviceBackupTab', () => {
     const failure = { id: 'two', status: 'failed', errorLog: 'base_unavailable', failureSummary: 'base_unavailable' };
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({ data: { protected: true, lastJob: checkpoint } });
-      if (input === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [checkpoint, failure] });
+      if (input === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [checkpoint, failure] });
       return makeJsonResponse({ data: [] });
     });
     render(<DeviceBackupTab deviceId="device-1" />);
@@ -279,7 +279,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -322,7 +322,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -355,7 +355,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({
           data: [{ id: 'job-1', deviceId: 'device-1', type: 'file', status: 'completed', startedAt: '2026-03-30T00:00:00Z' }],
         });
@@ -378,7 +378,7 @@ describe('DeviceBackupTab', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/status/device-1') return makeJsonResponse({ data: { protected: false } });
-      if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
       if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
       return makeJsonResponse({}, false, 404);
     });
@@ -405,7 +405,7 @@ describe('DeviceBackupTab', () => {
         if (url === '/backup/status/device-1') {
           return makeJsonResponse({ data: { protected: true, lastJob: lastJob ?? null } });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: jobs ?? [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: jobs ?? [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -672,7 +672,7 @@ describe('DeviceBackupTab', () => {
           },
         });
       }
-      if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
       if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
       return makeJsonResponse({}, false, 404);
     });
@@ -701,7 +701,7 @@ describe('DeviceBackupTab', () => {
             },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -740,7 +740,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -803,7 +803,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -840,7 +840,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -880,7 +880,7 @@ describe('DeviceBackupTab', () => {
         return makeJsonResponse({ data: { protected: true } });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -912,7 +912,7 @@ describe('DeviceBackupTab', () => {
         return makeJsonResponse({ data: { protected: true } });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({
           data: [
             {
@@ -971,7 +971,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
         return makeJsonResponse({
           data: [
             {
@@ -1030,7 +1030,7 @@ describe('DeviceBackupTab', () => {
             },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1' && method === 'GET') {
           return makeJsonResponse({ data: [] });
         }
@@ -1214,7 +1214,7 @@ describe('DeviceBackupTab', () => {
           calls.status += 1;
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: activeJobsFor(calls.status) } });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         if (url === '/backup/jobs/job-live/cancel' && method === 'POST') {
           return makeJsonResponse({ id: 'job-live', status: 'cancelled' });
@@ -1340,7 +1340,7 @@ describe('DeviceBackupTab', () => {
           if (calls.status > 1) return new Promise<Response>(() => {});
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1374,7 +1374,7 @@ describe('DeviceBackupTab', () => {
           // otherwise batch a clear and a re-set into one render.
           return new Promise<Response>((resolve) => { releasePoll = resolve; });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1418,7 +1418,7 @@ describe('DeviceBackupTab', () => {
           if (statusCalls === 2) return makeJsonResponse({ error: 'boom' }, false, 500);
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1456,7 +1456,7 @@ describe('DeviceBackupTab', () => {
             data: { protected: true, lastJob: null, activeJobs: statusCalls === 1 ? [activeJob()] : [] },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         if (url === '/backup/jobs/job-live/cancel' && method === 'POST') {
           return makeJsonResponse({ id: 'job-live', status: 'cancelled' });
