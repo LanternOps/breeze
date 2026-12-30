@@ -99,11 +99,16 @@ const (
 
 	pamDTSingleLine  = 0x0020
 	pamDTVCenter     = 0x0004
+	pamDTWordBreak   = 0x0010
+	pamDTEditControl = 0x2000 // also breaks a word wider than the line
 	pamDTEndEllipsis = 0x8000
 	pamDTNoPrefix    = 0x0800
 	pamDTCalcRect    = 0x0400
 
 	pamTransparent = 1
+
+	// How the subline and note are drawn and measured: wrapped, never cut.
+	pamDTWrapped = pamDTWordBreak | pamDTEditControl | pamDTNoPrefix
 
 	pamColorWindowBrush = 6 // COLOR_WINDOW + 1 class background
 
@@ -189,6 +194,8 @@ type pamDialogState struct {
 	margin     int32
 	denyW      int32
 	approveW   int32
+	sublineH   int32
+	noteH      int32
 
 	fontTitle uintptr
 	fontBody  uintptr
@@ -374,31 +381,13 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	const (
 		designWidth = 520
 		margin      = 24
-		headerH     = 56 // icon + headline + subline block
-		fieldRowH   = 26
-		countBlockH = 34 // countdown text + progress bar
-		buttonH     = 30
 		buttonW     = 104 // minimum; labels wider than this grow the button
 		buttonPad   = 32
 		buttonGap   = 8
-		footerGap   = 20
-		sectionGap  = 14
 	)
 	state.margin = state.scale(margin)
 	state.labelWidth = state.scale(110)
 	state.width = state.scale(designWidth)
-	state.fieldTop = state.scale(margin + headerH + sectionGap)
-	fieldsH := int32(len(state.fields)) * state.scale(fieldRowH)
-	if state.note != nil {
-		state.noteTop = state.fieldTop + fieldsH
-		fieldsH += state.scale(fieldRowH)
-	}
-	state.countTop = state.fieldTop + fieldsH + state.scale(sectionGap)
-	clientH := state.countTop + state.scale(footerGap) + state.scale(buttonH) + state.scale(margin)
-	if state.hasCount {
-		clientH += state.scale(countBlockH)
-	}
-	state.height = clientH
 
 	state.fontTitle = pamCreateFont(13, 600, state.dpi)
 	state.fontBody = pamCreateFont(9, 400, state.dpi)
@@ -415,6 +404,9 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	state.denyW = max(state.scale(buttonW), pamTextWidth(state.fontBody, state.denyLabel)+state.scale(buttonPad))
 	state.approveW = max(state.scale(buttonW), pamTextWidth(state.fontBody, state.approveLabel)+state.scale(buttonPad))
 	state.width = max(state.width, 2*state.margin+state.denyW+state.scale(buttonGap)+state.approveW)
+	// After the width is final: wrapped text decides the height.
+	state.layout()
+	clientH := state.height
 
 	stateID := pamRegisterState(state)
 	defer pamReleaseState(stateID)
@@ -498,6 +490,47 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	}
 
 	return state.result, true
+}
+
+// pamTextX is where the headline and subline start, right of the shield.
+func (s *pamDialogState) pamTextX() int32 { return s.margin + s.scale(32) + s.scale(14) }
+
+// layout places the rows top to bottom. The subline and note come from the
+// prompt copy and can need more than one line, so they are measured and push
+// everything below them down (#15608).
+func (s *pamDialogState) layout() {
+	var noteTextH int32
+	sublineTextH := pamWrappedHeight(s.fontBody, s.subline, s.width-s.margin-s.pamTextX())
+	if s.note != nil {
+		noteTextH = pamWrappedHeight(s.fontBody, s.note, s.width-2*s.margin)
+	}
+	rows := pamLayoutRows(s.scale, pamRowInput{
+		fields:       len(s.fields),
+		hasNote:      s.note != nil,
+		hasCount:     s.hasCount,
+		sublineTextH: sublineTextH,
+		noteTextH:    noteTextH,
+	})
+	s.sublineH, s.fieldTop, s.noteTop, s.noteH = rows.sublineH, rows.fieldTop, rows.noteTop, rows.noteH
+	s.countTop, s.height = rows.countTop, rows.height
+}
+
+// pamWrappedHeight measures text wrapped to width. It returns 0 when no
+// screen DC is available, which leaves the one-line layout.
+func pamWrappedHeight(font uintptr, text []uint16, width int32) int32 {
+	if len(text) < 2 {
+		return 0
+	}
+	hdc, _, _ := procPamGetDC.Call(0)
+	if hdc == 0 {
+		return 0
+	}
+	defer procPamReleaseDC.Call(0, hdc)
+	old, _, _ := procPamSelectObject.Call(hdc, font)
+	defer procPamSelectObject.Call(hdc, old)
+	r := pamRect{right: width}
+	procPamDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)-1), uintptr(unsafe.Pointer(&r)), pamDTCalcRect|pamDTWrapped)
+	return r.bottom - r.top
 }
 
 func pamCreateButtons(hwnd, hInstance uintptr, state *pamDialogState) bool {
@@ -652,7 +685,7 @@ func pamPaint(hwnd uintptr, state *pamDialogState) {
 
 	m := state.margin
 	iconSize := state.scale(32)
-	textX := m + iconSize + state.scale(14)
+	textX := state.pamTextX()
 
 	// Shield icon + headline + subline.
 	if state.shield != 0 {
@@ -660,8 +693,9 @@ func pamPaint(hwnd uintptr, state *pamDialogState) {
 	}
 	headRect := pamRect{textX, m - state.scale(2), state.width - m, m + state.scale(24)}
 	pamDrawText(hdc, state.headline, &headRect, state.fontTitle, pamColInk, pamDTSingleLine|pamDTEndEllipsis|pamDTNoPrefix)
-	subRect := pamRect{textX, m + state.scale(26), state.width - m, m + state.scale(46)}
-	pamDrawText(hdc, state.subline, &subRect, state.fontBody, pamColGray, pamDTSingleLine|pamDTEndEllipsis|pamDTNoPrefix)
+	subTop := m + state.scale(26)
+	subRect := pamRect{textX, subTop, state.width - m, subTop + state.sublineH}
+	pamDrawText(hdc, state.subline, &subRect, state.fontBody, pamColGray, pamDTWrapped)
 
 	// Hairline between header and fields.
 	sepY := state.fieldTop - state.scale(8)
@@ -680,8 +714,8 @@ func pamPaint(hwnd uintptr, state *pamDialogState) {
 	}
 
 	if state.note != nil {
-		noteRect := pamRect{m, state.noteTop, state.width - m, state.noteTop + rowH}
-		pamDrawText(hdc, state.note, &noteRect, state.fontBody, pamColGray, pamDTSingleLine|pamDTVCenter|pamDTEndEllipsis|pamDTNoPrefix)
+		noteRect := pamRect{m, state.noteTop + state.scale(5), state.width - m, state.noteTop + state.noteH}
+		pamDrawText(hdc, state.note, &noteRect, state.fontBody, pamColGray, pamDTWrapped)
 	}
 
 	// Countdown text + proportional progress bar.
