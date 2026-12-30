@@ -23,6 +23,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => claims.current }));
 
+import { useOrgStore } from '../../stores/orgStore';
 import SsoProvidersPage from './SsoProvidersPage';
 
 type Init = { method?: string; body?: string };
@@ -104,6 +105,22 @@ describe('all organizations selected', () => {
   });
 });
 
+describe('the list of organizations could not be read', () => {
+  it('shows the failure, does not claim that all are selected, and does not offer the owner that would be refused', async () => {
+    scopeRef.current = { ready: false, status: 'error', scope: null, orgId: null, org: null, error: 'down' };
+    answers['GET /sso/providers'] = () => json({ error: 'Organization ID required' }, 400);
+    render(<SsoProvidersPage />);
+    expect(await screen.findByTestId('sso-providers-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-customers-not-shown')).toBeNull();
+    const fetchOrganizations = vi.fn(async () => {});
+    useOrgStore.setState({ fetchOrganizations });
+    fireEvent.click(within(screen.getByTestId('sso-providers-error')).getByRole('button'));
+    expect(fetchOrganizations).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add provider' }));
+    expect(await screen.findByTestId('sso-provider-owner-org')).toBeDisabled();
+  });
+});
+
 describe('another organization is selected', () => {
   it('drops the late answer of the former one and closes its windows', async () => {
     let late = (_: Response) => {};
@@ -126,6 +143,63 @@ describe('another organization is selected', () => {
     scopeRef.current = org('org-2');
     rerender(<SsoProvidersPage />);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('an answer that arrives after another organization was selected', () => {
+  const PREFLIGHT = {
+    totalActiveUsers: 2, unlinkedCount: 1, selfLockedOut: false, truncated: false, loginProvider: null,
+    unlinked: [{ id: 'u', email: 'a@example.com', name: 'A', isSelf: false, hasPasskey: false }],
+  };
+  const pending = (key: string) => {
+    let answer = (_: Response) => {};
+    answers[key] = () => new Promise((resolve) => { answer = resolve; });
+    return (body: unknown) => act(async () => { answer(json(body)); });
+  };
+  const switchOrg = (rerender: (ui: React.ReactElement) => void) => {
+    scopeRef.current = org('org-2');
+    rerender(<SsoProvidersPage />);
+  };
+
+  it('of the question who loses sign-in opens nothing and saves nothing', async () => {
+    answers['GET /sso/providers/org-p'] = () => json({ data: details({ status: 'active' }) });
+    const answer = pending('POST /sso/providers/enforcement-preflight');
+    const { rerender } = render(<SsoProvidersPage />);
+    await openEdit();
+    fireEvent.click(screen.getByLabelText(/Enforce SSO-only login/));
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => expect(calls('POST', '/sso/providers/enforcement-preflight')).toHaveLength(1));
+    switchOrg(rerender);
+    await answer({ data: PREFLIGHT });
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+    expect(calls('POST', '/sso/providers')).toHaveLength(0);
+    expect(calls('PATCH', '/sso/providers/org-p')).toHaveLength(0);
+  });
+
+  it('of an activation opens nothing and activates nothing', async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true })] });
+    const answer = pending('POST /sso/providers/enforcement-preflight');
+    const { rerender } = render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    await waitFor(() => expect(calls('POST', '/sso/providers/enforcement-preflight')).toHaveLength(1));
+    switchOrg(rerender);
+    await answer({ data: { ...PREFLIGHT, unlinkedCount: 0, unlinked: [] } });
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+    expect(calls('POST', '/sso/providers/org-p/status')).toHaveLength(0);
+  });
+
+  it('of a save does not close the form that was opened since', async () => {
+    const answer = pending('PATCH /sso/providers/org-p');
+    const { rerender } = render(<SsoProvidersPage />);
+    await openEdit();
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => expect(calls('PATCH', '/sso/providers/org-p')).toHaveLength(1));
+    switchOrg(rerender);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+    await screen.findByRole('dialog', { name: 'Add SSO Provider' });
+    await answer({ data: {} });
+    expect(screen.getByRole('dialog', { name: 'Add SSO Provider' })).toBeInTheDocument();
   });
 });
 
@@ -184,6 +258,24 @@ describe('a partner-wide provider', () => {
   });
 });
 
+describe('a stored role that the server refuses', () => {
+  it('of a partner-wide provider: says that nobody can sign in until it is removed', async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ id: 'pp', name: 'Team Login', partnerId: 'p-1' })] });
+    answers['GET /sso/providers/pp'] = () => json({ data: details({ id: 'pp', partnerId: 'p-1', defaultRoleId: 'r-system' }) });
+    render(<SsoProvidersPage />);
+    await openEdit();
+    expect(await screen.findByTestId('sso-stored-role-refused')).toHaveTextContent(/nobody can sign in.*remove/i);
+    expect(screen.queryByText(/nobody receives it/i)).toBeNull();
+  });
+
+  it('of a customer: says that nobody can sign in until another one is chosen', async () => {
+    answers['GET /sso/providers/org-p'] = () => json({ data: details({ defaultRoleId: 'r-system' }) });
+    render(<SsoProvidersPage />);
+    await openEdit();
+    expect(await screen.findByTestId('sso-stored-role-refused')).toHaveTextContent(/nobody can sign in/i);
+  });
+});
+
 describe('the default role of a customer provider', () => {
   it('offers only custom roles of the customer, with the stored one chosen, and sends it again', async () => {
     answers['GET /sso/providers/org-p'] = () => json({ data: details({ defaultRoleId: 'r-org' }) });
@@ -193,10 +285,24 @@ describe('the default role of a customer provider', () => {
     const select = screen.getByLabelText('Default role for new users') as HTMLSelectElement;
     expect(select).toHaveValue('r-org');
     await waitFor(() => expect([...select.options].map((o) => o.text)).toEqual(['Select a role...', 'Customer Helpdesk']));
+    expect(select).toHaveValue('r-org');
     fireEvent.click(screen.getByTestId('provider-save'));
     await waitFor(() => expect(calls('PATCH', '/sso/providers/org-p')).toHaveLength(1));
     // Saving it again as today's administrator renews who stands behind the role.
     expect(sentBody('PATCH', '/sso/providers/org-p').defaultRoleId).toBe('r-org');
+  });
+
+  it('keeps the stored role chosen when the roles arrive after the form was opened', async () => {
+    let answer = (_: Response) => {};
+    answers['GET /roles'] = () => new Promise((resolve) => { answer = resolve; });
+    answers['GET /sso/providers/org-p'] = () => json({ data: details({ defaultRoleId: 'r-org' }) });
+    render(<SsoProvidersPage />);
+    await openEdit();
+    const select = screen.getByLabelText('Default role for new users') as HTMLSelectElement;
+    expect(select).toHaveValue('r-org');
+    await act(async () => { answer(json({ data: [{ id: 'r-a', name: 'Another', scope: 'organization', isSystem: false }, ...ROLES] })); });
+    expect(await screen.findByRole('option', { name: 'Customer Helpdesk' })).toBeInTheDocument();
+    expect(select).toHaveValue('r-org');
   });
 
   it('keeps a stored role that is not accepted any more in the list, says so, and saves the rest', async () => {
@@ -251,6 +357,16 @@ describe('Test Connection', () => {
     expect(within(result).queryByTestId('sso-test-unsaved')).toBeNull();
   });
 
+  it('names the saved issuer, and says so when the document names another one', async () => {
+    answers['POST /sso/providers/org-p/test'] = () => json({ success: true, discovery: { ...DISCOVERY, issuer: 'https://saved.example.com/' } });
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    const result = await screen.findByTestId('sso-test-result');
+    expect(result).toHaveTextContent('of the saved issuer URL https://saved.example.com.');
+    expect(within(result).getByTestId('sso-test-other-issuer')).toHaveTextContent('https://saved.example.com/');
+    expect(within(result).getByTestId('sso-test-other-issuer')).toHaveTextContent(/exactly the same/i);
+  });
+
   it('does not call it reached when no issuer URL is saved and nothing was read', async () => {
     answers['GET /sso/providers'] = () => json({ data: [row({ issuer: null })] });
     answers['POST /sso/providers/org-p/test'] = () => json({ success: true, message: 'Provider configuration appears valid' });
@@ -295,6 +411,15 @@ describe('typed values', () => {
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     expect(screen.getByLabelText('Provider name')).toHaveValue('Typed');
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a change that was taken back is no change, also when the stored mapping is short', async () => {
+    render(<SsoProvidersPage />);
+    const dialog = await openEdit();
+    typeName('Contoso Okta!');
+    typeName('Contoso Okta');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

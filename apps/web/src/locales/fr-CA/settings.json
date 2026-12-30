@@ -6586,7 +6586,8 @@
     "storedRoleUnknown": "Rôle enregistré (son nom n’a pas pu être lu)",
     "roleAssignedToAutoProvisionedUsers": "Rôle attribué aux utilisateurs auto-provisionnés",
     "partnerRoleIsNotGiven": "Ce rôle a été enregistré auparavant. Personne ne le reçoit : un fournisseur à l’échelle du partenaire ne crée pas d’utilisateurs.",
-    "storedRoleRefused": "Ce rôle enregistré ne peut plus être attribué aux nouveaux utilisateurs. Choisissez un rôle personnalisé de cette organisation.",
+    "storedRoleRefused": "Le serveur refuse ce rôle enregistré, donc personne ne peut se connecter avec ce fournisseur. Choisissez un rôle personnalisé de cette organisation, ou aucun rôle.",
+    "storedPartnerRoleRefused": "Le serveur refuse ce rôle enregistré, donc personne ne peut se connecter avec ce fournisseur. Retirez le rôle : choisissez « {{none}} » et enregistrez.",
     "allowedEmailDomains": "Domaines de messagerie autorisés",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Liste des domaines de messagerie autorisés séparés par virgules. Laissez vide pour tout laisser passer.",
@@ -6709,6 +6710,7 @@
   "ssoTestResult": {
     "reached": "Émetteur joint",
     "reachedDetail": "Breeze a lu le document public de connexion de l’URL de l’émetteur enregistrée {{issuer}}.",
+    "otherIssuer": "Le document indique un autre émetteur : {{issuer}}. Une connexion n'est acceptée que si l'URL de l'émetteur enregistrée est exactement la même.",
     "notTried": "L’ID client, le secret client et l’URI de redirection n’ont pas été testés ; une connexion peut donc encore échouer. Pour les tester, modifiez le fournisseur et utilisez « {{action}} ».",
     "savedIssuer": "Le test utilise l’URL de l’émetteur enregistrée : {{issuer}}",
     "nothingTested": "Rien n’a été testé",

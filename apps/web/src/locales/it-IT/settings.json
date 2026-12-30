@@ -6586,7 +6586,8 @@
     "storedRoleUnknown": "Ruolo salvato (impossibile leggerne il nome)",
     "roleAssignedToAutoProvisionedUsers": "Ruolo assegnato agli utenti con provisioning automatico",
     "partnerRoleIsNotGiven": "Questo ruolo è stato salvato in precedenza. Nessuno lo riceve: un provider a livello di partner non crea utenti.",
-    "storedRoleRefused": "Questo ruolo salvato non può più essere assegnato ai nuovi utenti. Scegli un ruolo personalizzato di questa organizzazione.",
+    "storedRoleRefused": "Il server rifiuta questo ruolo salvato, quindi nessuno può accedere con questo provider. Scegli un ruolo personalizzato di questa organizzazione, oppure nessun ruolo.",
+    "storedPartnerRoleRefused": "Il server rifiuta questo ruolo salvato, quindi nessuno può accedere con questo provider. Rimuovi il ruolo: scegli “{{none}}” e salva.",
     "allowedEmailDomains": "Domini email consentiti",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Elenco separato da virgole dei domini email consentiti. Lascia vuoto per consentirli tutti.",
@@ -6709,6 +6710,7 @@
   "ssoTestResult": {
     "reached": "Issuer raggiunto",
     "reachedDetail": "Breeze ha letto il documento pubblico di accesso dell’URL issuer salvato {{issuer}}.",
+    "otherIssuer": "Il documento indica un altro emittente: {{issuer}}. Un accesso viene accettato solo se l'URL dell'emittente salvato è esattamente lo stesso.",
     "notTried": "Client ID, client secret e URI di reindirizzamento non sono stati provati, quindi un accesso può ancora non riuscire. Per provarli, modifica il provider e usa «{{action}}».",
     "savedIssuer": "Il test usa l’URL issuer salvato: {{issuer}}",
     "nothingTested": "Non è stato provato nulla",

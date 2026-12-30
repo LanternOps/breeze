@@ -252,7 +252,13 @@ export default function SsoProviderForm({
   const offeredRoles = createsNoAccounts ? [] : offeredDefaultRoles(roles);
   // A stored role is always in the list, or the form would show another choice than the server has.
   const storedRoleId = (isEditing && defaultValues?.defaultRoleId) || '';
+  const storedRole = roles.find((role) => role.id === storedRoleId);
   const storedRoleIsOffered = offeredRoles.some((role) => role.id === storedRoleId);
+  // With a refused role every sign-in with the provider ends in an error. A partner's
+  // role that is not in the list is not judged: its name alone is unknown.
+  const storedRoleRefused = rolesRead && storedRoleId !== '' && (createsNoAccounts
+    ? storedRole !== undefined && (storedRole.scope !== 'partner' || Boolean(storedRole.isSystem))
+    : !storedRoleIsOffered);
   const showsDefaultRole = !createsNoAccounts || storedRoleId !== '';
 
   // `initialOwnerScope` only seeds the form at mount. If availability changes
@@ -619,24 +625,26 @@ export default function SsoProviderForm({
               >
                 <option value="">
                   {createsNoAccounts ? t('ssoProviderForm.noDefaultRole') : t('ssoProviderForm.selectARole')}</option>
-                {storedRoleId !== '' && !storedRoleIsOffered && (
-                  <option value={storedRoleId}>
-                    {roles.find((role) => role.id === storedRoleId)?.name ?? t('ssoProviderForm.storedRoleUnknown')}
-                  </option>
+                {/* One element before and after the roles are read, or the browser would drop the choice. */}
+                {storedRoleId !== '' && (
+                  <option value={storedRoleId}>{storedRole?.name ?? t('ssoProviderForm.storedRoleUnknown')}</option>
                 )}
-                {offeredRoles.map(role => (
+                {offeredRoles.filter((role) => role.id !== storedRoleId).map(role => (
                   <option key={role.id} value={role.id}>
                     {role.name}
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground">
-                {createsNoAccounts
-                  ? t('ssoProviderForm.partnerRoleIsNotGiven')
-                  : t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
-              {rolesRead && storedRoleId !== '' && !storedRoleIsOffered && !createsNoAccounts && (
+              {storedRoleRefused ? (
                 <p className="text-sm text-warning-ink" data-testid="sso-stored-role-refused">
-                  {t('ssoProviderForm.storedRoleRefused')}</p>
+                  {createsNoAccounts
+                    ? t('ssoProviderForm.storedPartnerRoleRefused', { none: t('ssoProviderForm.noDefaultRole') })
+                    : t('ssoProviderForm.storedRoleRefused')}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {createsNoAccounts
+                    ? t('ssoProviderForm.partnerRoleIsNotGiven')
+                    : t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
               )}
             </div>
           )}

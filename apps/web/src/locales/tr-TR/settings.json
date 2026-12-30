@@ -6596,7 +6596,8 @@
     "storedRoleUnknown": "Kayıtlı rol (adı okunamadı)",
     "roleAssignedToAutoProvisionedUsers": "Otomatik temel hazırlığı yapılan kullanıcılara atanan rol",
     "partnerRoleIsNotGiven": "Bu rol daha önce kaydedilmiş. Kimseye verilmez: ortak genelindeki bir sağlayıcı kullanıcı oluşturmaz.",
-    "storedRoleRefused": "Bu kayıtlı rol artık yeni kullanıcılara verilemez. Bu kuruluşun özel rollerinden birini seçin.",
+    "storedRoleRefused": "Sunucu bu kayıtlı rolü reddediyor, bu nedenle kimse bu sağlayıcıyla oturum açamaz. Bu kurumun özel bir rolünü seçin veya rol seçmeyin.",
+    "storedPartnerRoleRefused": "Sunucu bu kayıtlı rolü reddediyor, bu nedenle kimse bu sağlayıcıyla oturum açamaz. Rolü kaldırın: “{{none}}” seçeneğini seçip kaydedin.",
     "allowedEmailDomains": "İzin verilen e-posta alanları",
     "exampleComCompanyOrg": "example.com, şirket.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "İzin verilen e-posta alan adlarının virgülle ayrılmış listesi. Tümüne izin vermek için boş bırakın.",
@@ -6719,6 +6720,7 @@
   "ssoTestResult": {
     "reached": "Verene ulaşıldı",
     "reachedDetail": "Breeze, kayıtlı veren URL’sinin herkese açık oturum açma belgesini okudu: {{issuer}}.",
+    "otherIssuer": "Belge başka bir yayıncı belirtiyor: {{issuer}}. Oturum açma yalnızca kayıtlı yayıncı URL'si tamamen aynıysa kabul edilir.",
     "notTried": "İstemci kimliği, istemci sırrı ve yönlendirme URI’si denenmedi; bu nedenle oturum açma yine de başarısız olabilir. Bunları denemek için sağlayıcıyı düzenleyin ve “{{action}}” seçeneğini kullanın.",
     "savedIssuer": "Test, kayıtlı veren URL’sini kullanır: {{issuer}}",
     "nothingTested": "Hiçbir şey test edilmedi",

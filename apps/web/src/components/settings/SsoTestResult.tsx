@@ -28,6 +28,8 @@ export default function SsoTestResult({ test, unsaved = false }: { test: SsoConn
     return <p role="status" className="text-sm text-muted-foreground">{t('ssoProviderForm.testing')}</p>;
   }
   const { discovery } = answer;
+  // An ID token is accepted only from exactly the saved issuer.
+  const otherIssuer = discovery && issuer && discovery.issuer !== issuer ? discovery.issuer : null;
   const usedIssuer = issuer && (
     <p className="mt-1 break-words text-muted-foreground">{t('ssoTestResult.savedIssuer', { issuer })}</p>
   );
@@ -36,11 +38,17 @@ export default function SsoTestResult({ test, unsaved = false }: { test: SsoConn
     <div role="status" className="space-y-3" data-testid="sso-test-result">
       {answer.success && discovery ? (
         <>
-          <div className={`${BOX} border-success/40 bg-success/10`}>
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+          <div className={`${BOX} ${otherIssuer ? 'border-warning/40 bg-warning/10' : 'border-success/40 bg-success/10'}`}>
+            {otherIssuer
+              ? <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+              : <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden="true" />}
             <div className="min-w-0">
               <p className="font-medium">{t('ssoTestResult.reached')}</p>
-              <p className="mt-1 break-words">{t('ssoTestResult.reachedDetail', { issuer: discovery.issuer })}</p>
+              <p className="mt-1 break-words">{t('ssoTestResult.reachedDetail', { issuer: issuer ?? discovery.issuer })}</p>
+              {otherIssuer && (
+                <p className="mt-1 break-words font-medium" data-testid="sso-test-other-issuer">
+                  {t('ssoTestResult.otherIssuer', { issuer: otherIssuer })}</p>
+              )}
               <p className="mt-1">{t('ssoTestResult.notTried', { action: t('ssoCallbackAddress.testSignIn') })}</p>
             </div>
           </div>

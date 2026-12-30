@@ -6596,7 +6596,8 @@
     "storedRoleUnknown": "Gespeicherte Rolle (Name konnte nicht gelesen werden)",
     "roleAssignedToAutoProvisionedUsers": "Automatisch bereitgestellten Benutzern zugewiesene Rolle",
     "partnerRoleIsNotGiven": "Diese Rolle wurde früher gespeichert. Niemand erhält sie: Ein partnerweiter Anbieter erstellt keine Benutzer.",
-    "storedRoleRefused": "Diese gespeicherte Rolle kann neuen Benutzern nicht mehr zugewiesen werden. Wählen Sie eine benutzerdefinierte Rolle dieser Organisation.",
+    "storedRoleRefused": "Der Server lehnt diese gespeicherte Rolle ab, deshalb kann sich niemand mit diesem Anbieter anmelden. Wählen Sie eine benutzerdefinierte Rolle dieser Organisation oder keine Rolle.",
+    "storedPartnerRoleRefused": "Der Server lehnt diese gespeicherte Rolle ab, deshalb kann sich niemand mit diesem Anbieter anmelden. Entfernen Sie die Rolle: Wählen Sie „{{none}}“ und speichern Sie.",
     "allowedEmailDomains": "Zulässige E-Mail-Domänen",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Durch Kommas getrennte Liste der zulässigen E-Mail-Domänen. Lassen Sie das Feld leer, um alle zuzulassen.",
@@ -6719,6 +6720,7 @@
   "ssoTestResult": {
     "reached": "Aussteller erreicht",
     "reachedDetail": "Breeze hat das öffentliche Anmeldedokument der gespeicherten Aussteller-URL {{issuer}} gelesen.",
+    "otherIssuer": "Das Dokument nennt einen anderen Aussteller: {{issuer}}. Eine Anmeldung wird nur akzeptiert, wenn die gespeicherte Aussteller-URL exakt gleich ist.",
     "notTried": "Client-ID, Client-Geheimnis und Weiterleitungs-URI wurden nicht geprüft; eine Anmeldung kann also weiterhin fehlschlagen. Um sie zu prüfen, bearbeiten Sie den Anbieter und verwenden Sie „{{action}}“.",
     "savedIssuer": "Der Test verwendet die gespeicherte Aussteller-URL: {{issuer}}",
     "nothingTested": "Es wurde nichts getestet",

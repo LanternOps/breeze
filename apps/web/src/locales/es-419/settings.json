@@ -6596,7 +6596,8 @@
     "storedRoleUnknown": "Rol guardado (no se pudo leer su nombre)",
     "roleAssignedToAutoProvisionedUsers": "Rol asignado a usuarios aprovisionados automáticamente",
     "partnerRoleIsNotGiven": "Este rol se guardó antes. Nadie lo recibe: un proveedor para todo el socio no crea usuarios.",
-    "storedRoleRefused": "Este rol guardado ya no se puede asignar a usuarios nuevos. Elige un rol personalizado de esta organización.",
+    "storedRoleRefused": "El servidor rechaza este rol guardado, por lo que nadie puede iniciar sesión con este proveedor. Elige un rol personalizado de esta organización o ningún rol.",
+    "storedPartnerRoleRefused": "El servidor rechaza este rol guardado, por lo que nadie puede iniciar sesión con este proveedor. Quita el rol: elige «{{none}}» y guarda.",
     "allowedEmailDomains": "Dominios de correo electrónico permitidos",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Lista separada por comas de dominios de correo electrónico permitidos. Déjelo vacío para permitirlo todo.",
@@ -6719,6 +6720,7 @@
   "ssoTestResult": {
     "reached": "Se accedió al emisor",
     "reachedDetail": "Breeze leyó el documento público de inicio de sesión de la URL del emisor guardada {{issuer}}.",
+    "otherIssuer": "El documento indica otro emisor: {{issuer}}. Un inicio de sesión solo se acepta si la URL del emisor guardada es exactamente la misma.",
     "notTried": "No se probaron el ID de cliente, el secreto del cliente ni la URI de redirección, por lo que un inicio de sesión aún puede fallar. Para probarlos, edita el proveedor y usa «{{action}}».",
     "savedIssuer": "La prueba usa la URL del emisor guardada: {{issuer}}",
     "nothingTested": "No se probó nada",

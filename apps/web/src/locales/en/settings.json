@@ -6594,7 +6594,8 @@
     "storedRoleUnknown": "Saved role (its name could not be read)",
     "roleAssignedToAutoProvisionedUsers": "Role assigned to auto-provisioned users",
     "partnerRoleIsNotGiven": "This role was saved earlier. Nobody receives it: a partner-wide provider creates no users.",
-    "storedRoleRefused": "This saved role can no longer be given to new users. Choose a custom role of this organization.",
+    "storedRoleRefused": "The server refuses this saved role, so nobody can sign in with this provider. Choose a custom role of this organization, or no role.",
+    "storedPartnerRoleRefused": "The server refuses this saved role, so nobody can sign in with this provider. Remove the role: choose “{{none}}” and save.",
     "allowedEmailDomains": "Allowed email domains",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Comma-separated list of allowed email domains. Leave empty to allow all.",
@@ -6719,6 +6720,7 @@
   "ssoTestResult": {
     "reached": "Issuer reached",
     "reachedDetail": "Breeze read the public sign-in document of the saved issuer URL {{issuer}}.",
+    "otherIssuer": "The document names another issuer: {{issuer}}. A sign-in is accepted only when the saved issuer URL is exactly the same.",
     "notTried": "The client ID, the client secret and the redirect URI were not tried, so a sign-in can still fail. To try them, edit the provider and use “{{action}}”.",
     "savedIssuer": "The test uses the saved issuer URL: {{issuer}}",
     "nothingTested": "Nothing was tested",

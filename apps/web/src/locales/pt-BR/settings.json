@@ -6596,7 +6596,8 @@
     "storedRoleUnknown": "Função salva (não foi possível ler o nome)",
     "roleAssignedToAutoProvisionedUsers": "Função atribuída a usuários provisionados automaticamente",
     "partnerRoleIsNotGiven": "Esta função foi salva anteriormente. Ninguém a recebe: um provedor para todo o parceiro não cria usuários.",
-    "storedRoleRefused": "Esta função salva não pode mais ser atribuída a novos usuários. Escolha uma função personalizada desta organização.",
+    "storedRoleRefused": "O servidor recusa esta função salva, portanto ninguém consegue entrar com este provedor. Escolha uma função personalizada desta organização ou nenhuma função.",
+    "storedPartnerRoleRefused": "O servidor recusa esta função salva, portanto ninguém consegue entrar com este provedor. Remova a função: escolha “{{none}}” e salve.",
     "allowedEmailDomains": "Domínios de e-mail permitidos",
     "exampleComCompanyOrg": "example.com, company.org",
     "commaSeparatedListOfAllowedEmailDomainsLeaveEmptyToAllow": "Lista separada por vírgulas de domínios de e-mail permitidos. Deixe em branco para permitir tudo.",
@@ -6719,6 +6720,7 @@
   "ssoTestResult": {
     "reached": "Emissor acessado",
     "reachedDetail": "O Breeze leu o documento público de login da URL do emissor salva {{issuer}}.",
+    "otherIssuer": "O documento indica outro emissor: {{issuer}}. Um login só é aceito quando a URL do emissor salva é exatamente a mesma.",
     "notTried": "O ID do cliente, o segredo do cliente e o URI de redirecionamento não foram testados, portanto um login ainda pode falhar. Para testá-los, edite o provedor e use “{{action}}”.",
     "savedIssuer": "O teste usa a URL do emissor salva: {{issuer}}",
     "nothingTested": "Nada foi testado",

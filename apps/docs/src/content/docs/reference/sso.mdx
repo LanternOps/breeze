@@ -481,7 +481,7 @@ If more than one partner provider is active, the button deterministically target
 
 Partner-axis sign-in is **identity-first** and never provisions accounts. An IdP identity that Breeze does not recognize is rejected and told to request an invite from an administrator — unlike organization providers, there is no just-in-time user creation on the partner axis. Technician accounts must exist (via invite) before they can sign in with SSO.
 
-A partner provider's `defaultRoleId`, when set, must be a **partner-scoped role** belonging to your partner. No account is created with it, so **Settings → SSO** does not offer a default role for a partner provider; one that is already stored can be kept or removed there.
+A partner provider's `defaultRoleId`, when set, must be a **partner-scoped role** belonging to your partner. No account is created with it, so **Settings → SSO** does not offer a default role for a partner provider; one that is already stored can be kept or removed there. A stored role that is not valid stops every sign-in with the provider until it is removed.
 
 ### Enforcement on the Login Page
 

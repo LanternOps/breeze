@@ -18,6 +18,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { extractApiError } from '../../lib/apiError';
@@ -113,6 +114,8 @@ export default function SsoProvidersPage() {
           // failure, but the page says that customers are not listed. Any OTHER
           // non-ok status is a real failure.
           readsCustomers = false;
+          // No customer could be chosen because their list was not read.
+          if (getOrgScope().status === 'error') hadError = true;
         } else {
           hadError = true;
         }
@@ -153,6 +156,12 @@ export default function SsoProvidersPage() {
     setLoading(true);
     void fetchProviders();
   }, [fetchProviders]);
+
+  const retry = () => {
+    // The customers' providers hang on the list of organizations: read that again too.
+    if (orgScope.status === 'error') void useOrgStore.getState().fetchOrganizations();
+    reload();
+  };
 
   const fetchPresets = useCallback(async () => {
     try {
@@ -218,6 +227,8 @@ export default function SsoProvidersPage() {
   // Counts what the user opened. The details of an Edit arrive later, and must
   // not change the target of a form that was opened since.
   const openSeq = useRef(0);
+  // Counts the switches of the organization, for answers that belong to no window.
+  const switchSeq = useRef(0);
 
   const handleAdd = () => {
     openSeq.current++;
@@ -311,6 +322,7 @@ export default function SsoProvidersPage() {
   };
 
   const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
+    const seq = switchSeq.current;
     try {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${provider.id}/status`, {
@@ -336,6 +348,7 @@ export default function SsoProvidersPage() {
       // converge on the same confirm dialog, fed by the 409's own payload.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
+        if (seq !== switchSeq.current) return;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'activate', provider });
           return;
@@ -348,8 +361,9 @@ export default function SsoProvidersPage() {
   const handleToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive') => {
     // Activating an enforcing provider is a lockout moment — preflight it.
     if (newStatus === 'active' && provider.enforceSSO) {
+      const seq = switchSeq.current;
       const preflight = await fetchEnforcementPreflight({ providerId: provider.id });
-      if (preflight === 'aborted') return;
+      if (preflight === 'aborted' || seq !== switchSeq.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'activate', provider });
         return;
@@ -375,6 +389,7 @@ export default function SsoProvidersPage() {
 
   const closeEverything = useRef(() => {});
   closeEverything.current = () => {
+    switchSeq.current++;
     handleCloseModal();
     closeLockoutConfirm();
     setPendingRepoint(null);
@@ -426,10 +441,11 @@ export default function SsoProvidersPage() {
       && !selectedProviderDetails?.enforceSSO
       && (selectedProviderDetails?.status ?? selectedProvider?.status) === 'active';
     if (newlyEnforcing && selectedProvider) {
+      const seq = openSeq.current;
       setSubmitting(true);
       const preflight = await fetchEnforcementPreflight({ providerId: selectedProvider.id });
       setSubmitting(false);
-      if (preflight === 'aborted') return;
+      if (preflight === 'aborted' || seq !== openSeq.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'save', values });
         return;
@@ -439,6 +455,7 @@ export default function SsoProvidersPage() {
   };
 
   const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean) => {
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       const url = modalMode === 'edit' && selectedProvider
@@ -509,7 +526,7 @@ export default function SsoProvidersPage() {
       });
 
       await fetchProviders();
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):
@@ -517,6 +534,7 @@ export default function SsoProvidersPage() {
       // can actually proceed — never leave them looping on a toast.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
+        if (seq !== openSeq.current) return;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'save', values });
           return;
@@ -541,7 +559,7 @@ export default function SsoProvidersPage() {
 
   const handleConfirmDelete = async () => {
     if (!selectedProvider) return;
-
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       await runAction({
@@ -552,7 +570,7 @@ export default function SsoProvidersPage() {
       });
 
       await fetchProviders();
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
@@ -620,8 +638,8 @@ export default function SsoProvidersPage() {
           <LoadingState layout="rows" columns={6} label={t('ssoProvidersPage.loadingSSOProviders')} testId="sso-providers-loading" />
         ) : (
           <>
-            {error && <ErrorState title={error} onRetry={reload} testId="sso-providers-error" />}
-            {!customersRead && orgScope.status !== 'empty' && (
+            {error && <ErrorState title={error} onRetry={retry} testId="sso-providers-error" />}
+            {!customersRead && orgScope.scope === 'all' && (
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="sso-customers-not-shown">
                 {t('ssoProvidersPage.customersNotShown')}
               </p>
@@ -689,9 +707,12 @@ export default function SsoProvidersPage() {
                   clientId: selectedProviderDetails.clientId || '',
                   clientSecret: '',
                   scopes: selectedProviderDetails.scopes || 'openid profile email',
-                  attributeMapping: selectedProviderDetails.attributeMapping || {
-                    email: 'email',
-                    name: 'name'
+                  // Every field of the form has a value, or a change that is taken back would stay a change.
+                  attributeMapping: {
+                    firstName: '',
+                    lastName: '',
+                    groups: '',
+                    ...(selectedProviderDetails.attributeMapping || { email: 'email', name: 'name' })
                   },
                   autoProvision: selectedProviderDetails.autoProvision ?? true,
                   defaultRoleId: selectedProviderDetails.defaultRoleId || '',
@@ -713,7 +734,7 @@ export default function SsoProvidersPage() {
           isEditing={modalMode === 'edit'}
           hasClientSecret={selectedProviderDetails?.hasClientSecret}
           showOwnerScope={isPartnerScope}
-          noOrgSelected={orgScope.scope === 'all'}
+          noOrgSelected={orgScope.status !== 'loading' && orgScope.scope !== 'org'}
           canManagePartnerWide={canManagePartnerWide}
         />
       </Dialog>
