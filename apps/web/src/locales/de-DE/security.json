@@ -2467,7 +2467,10 @@
     "requested_other": "Behebung von {{checkId}} für {{count}} Geräte angefordert. Die Anforderungen warten auf der Registerkarte „Abhilfemaßnahmen“ auf Genehmigung.",
     "partial": "Behebung von {{checkId}} für {{requested}} von {{total}} Geräten angefordert.",
     "failed": "Behebung konnte nicht angefordert werden",
-    "mfaRequired": "Zum Anfordern einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an."
+    "mfaRequired": "Zum Anfordern einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
+    "unsure": "Für {{devices}} kam keine Antwort. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Abhilfemaßnahmen“, bevor Sie sie erneut stellen.",
+    "notTried_one": "{{count}} Gerät wurde nicht versucht.",
+    "notTried_other": "{{count}} Geräte wurden nicht versucht."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Details umschalten",
+      "reason": "Grund der Anforderung",
       "approvedBy": "Genehmigt von",
       "approvedAt": "Genehmigt am",
       "note": "Genehmigungsnotiz",

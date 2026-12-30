@@ -18,6 +18,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (toast: unknown) => showToast(toa
 
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
+import { UnsavedFormsContext } from '../settings/unsavedForms';
 import CisBaselineDrawer from './CisBaselineDrawer';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -224,6 +225,15 @@ describe('the devices that fail a check', () => {
     expect(screen.getByRole('dialog', { name: 'Servers L1', hidden: true })).toBeInTheDocument();
   });
 
+  it('says when the baseline it shows could not be read again', async () => {
+    const view = render(drawer());
+    await screen.findByTestId('cis-baseline-facts');
+    serve({ baselines: () => answer({}, 500) });
+    view.rerender(drawer(null, 1));
+    expect(await screen.findByTestId('cis-baseline-drawer-stale')).toBeInTheDocument();
+    expect(screen.getByTestId('cis-baseline-facts')).toBeInTheDocument();
+  });
+
   it('asks before typed text is thrown away', async () => {
     const question = await openRequest();
     fireEvent.change(within(question).getByLabelText('Reason (optional)'), { target: { value: 'audit' } });
@@ -236,5 +246,81 @@ describe('the devices that fail a check', () => {
   it('opens nothing when no device fails the check of a link any more', async () => {
     render(drawer('7.7'));
     expect(await screen.findByTestId('cis-check-none')).toHaveTextContent('No device in these results fails this check.');
+  });
+
+  it.each([
+    ['the network fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['the server breaks off', () => answer({}, 502)],
+  ])('stops when %s, and never asks again for the device whose request may be stored', async (_name, broken) => {
+    serve({ remediate: broken });
+    await openRequest();
+    fireEvent.click(screen.getByTestId('cis-remediation-request-confirm'));
+    const notice = await screen.findByTestId('cis-remediation-request-refused');
+    expect(notice).toHaveTextContent('No answer came for host-1. The request may be stored: look at the Remediations tab before you ask again.');
+    expect(notice).toHaveTextContent('1 device was not tried.');
+    expect(sent()).toHaveLength(1);
+    // The counts are read again: the request may be there.
+    expect(onMutate).toHaveBeenCalledTimes(1);
+    serve({ remediate: () => answer({ data: [] }, 201) });
+    fireEvent.click(screen.getByTestId('cis-remediation-request-confirm'));
+    await waitFor(() => expect(sent().map(({ deviceId }) => deviceId)).toEqual(['d1', 'd2']));
+    // It stays open for the device without an answer, with nothing left to send.
+    await waitFor(() => expect(screen.getByTestId('cis-remediation-request-confirm')).toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.getByTestId('cis-remediation-request-refused')).toHaveTextContent('No answer came for host-1.');
+  });
+
+  it('leaves an ended session to the sign-in', async () => {
+    serve({ remediate: () => answer({ error: 'Unauthorized' }, 401) });
+    await openRequest();
+    fireEvent.click(screen.getByTestId('cis-remediation-request-confirm'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('cis-remediation-request-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('cis-remediation-request-refused')).toBeNull();
+  });
+
+  it('counts the devices and the refusals that it does not name', async () => {
+    serve({
+      results: () => page(Array.from({ length: 12 }, (_, i) => result(i + 1, [fail('1.1', 'low')]))),
+      remediate: () => answer({ error: 'Check is not failing' }, 400),
+    });
+    await openRequest();
+    expect(screen.getByTestId('cis-remediation-request-devices')).toHaveTextContent(/host-10and 2 more$/);
+    fireEvent.click(screen.getByTestId('cis-remediation-request-confirm'));
+    expect(await screen.findByTestId('cis-remediation-request-refused')).toHaveTextContent(/and 2 more$/);
+    expect(sent()).toHaveLength(12);
+  });
+
+  it('says that waiting requests are not known only after the read failed', async () => {
+    let reply: (response: Response) => void = () => {};
+    serve({ requests: () => new Promise((resolve) => { reply = resolve; }) });
+    await openRequest();
+    expect(screen.queryByTestId('cis-remediation-request-waiting')).toBeNull();
+    serve({ requests: () => answer({}, 500) });
+    await act(async () => reply(answer({}, 500)));
+    expect(await screen.findByTestId('cis-remediation-request-waiting')).toHaveTextContent('It is not known');
+  });
+
+  it('keeps the baseline that the request was opened for', async () => {
+    serve({ baselines: () => page([BASELINE, { ...BASELINE, id: 'b2', name: 'Other' }]), remediate: () => answer({ data: [] }, 201) });
+    const view = render(drawer('1.1'));
+    const table = await screen.findByTestId('cis-check-devices-table');
+    fireEvent.click(await within(table).findByRole('checkbox', { name: /select all/i }));
+    fireEvent.click(await screen.findByTestId('cis-check-devices-bulk-action-cis-remediation-request'));
+    await screen.findByTestId('cis-remediation-request');
+    view.rerender(<CisBaselineDrawer baselineId="b2" checkId="1.1" refreshKey={0} onCheck={onCheck} onClose={onClose} onMutate={onMutate} />);
+    fireEvent.click(screen.getByTestId('cis-remediation-request-confirm'));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent().map(({ baselineId }) => baselineId)).toEqual(['b1', 'b1']);
+  });
+
+  it('tells the page about typed text, so that Back or a link asks first', async () => {
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}>{drawer('1.1')}</UnsavedFormsContext.Provider>);
+    const table = await screen.findByTestId('cis-check-devices-table');
+    fireEvent.click(await within(table).findByRole('checkbox', { name: /select all/i }));
+    fireEvent.click(await screen.findByTestId('cis-check-devices-bulk-action-cis-remediation-request'));
+    fireEvent.change(await screen.findByLabelText('Reason (optional)'), { target: { value: 'audit' } });
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
   });
 });

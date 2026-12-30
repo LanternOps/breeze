@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnsavedFormsContext } from '../settings/unsavedForms';
 import CisBaselineForm from './CisBaselineForm';
 import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
@@ -227,7 +228,7 @@ describe('CisBaselineForm ownership scope', () => {
 
 // F4: the save replaces the whole baseline, so what the form does not show has to travel back.
 describe('CisBaselineForm keeps what it does not show', () => {
-  const NEXT = '2027-01-05T08:00:00.000Z';
+  const NEXT = '2099-01-05T08:00:00.000Z';
   const viaApi: Baseline = {
     ...existing,
     customExclusions: ['1.1.1', '2.3.4'],
@@ -265,9 +266,22 @@ describe('CisBaselineForm keeps what it does not show', () => {
     expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 12 });
   });
 
+  it('asks for no second scan when the scheduled one ran while the form was open', async () => {
+    render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule: { enabled: true, intervalHours: 48, nextScanAt: '2026-01-01T00:00:00.000Z' } }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 48 });
+  });
+
+  it('tells the page about typed text, so that another tab or Back asks first', () => {
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><CisBaselineForm baseline={viaApi} onClose={vi.fn()} onSaved={vi.fn()} /></UnsavedFormsContext.Provider>);
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), false);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Renamed' } });
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
+  });
+
   it('keeps the interval of a schedule that is off', async () => {
     render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule: { enabled: false, intervalHours: 48, nextScanAt: null } }} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect((await save()).scanSchedule).toEqual({ enabled: false, intervalHours: 48, nextScanAt: null });
+    expect((await save()).scanSchedule).toEqual({ enabled: false, intervalHours: 48 });
   });
 
   it('sends no exclusions for a new baseline', async () => {

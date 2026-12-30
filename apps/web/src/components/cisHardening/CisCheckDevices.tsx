@@ -11,21 +11,17 @@ import { DeviceListView } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import { useListDeviceActions } from '../devices/useListDeviceActions';
 import type { ListColumn } from '../shared/list';
-import { parsePagedAnswer, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { MissingValue } from '../shared/states';
 import { CIS_CHECK_DEVICES_PREFIX } from './CisBaselineLink';
 import { cisDeviceRow, type FailedCheck } from './cisFailedChecks';
+import { useWaitingDevices } from './useCisList';
 
 const COLUMNS = ['hostname', 'organization', 'os', 'status', 'cis.scanned', 'cis.request'] as const;
-/** The most rows `GET /cis/remediations` gives in one answer. */
-const REQUESTS_PER_READ = 200;
-
-/** A fix to ask for: one check, on these devices as they were when it was asked for. */
+/** A fix to ask for: one check of one baseline, on these devices as they were when it was asked for. */
 export interface CisRequest {
+  baselineId: string;
   check: FailedCheck;
   devices: DeviceRow[];
-  /** The devices whose request for this check waits for approval; null = not known. */
-  waiting: ReadonlySet<string> | null;
 }
 
 interface CisCheckDevicesProps {
@@ -50,21 +46,7 @@ export default function CisCheckDevices({ baselineId, check, refreshKey, onReque
   );
   const actions = useListDeviceActions({ context, scopeKey: JSON.stringify([currentOrgId, baselineId, check.id]) });
 
-  // The requests for this check that wait for approval. The search takes a part of a check id, so the rows are compared.
-  const params = new URLSearchParams({ status: 'pending_approval', baselineId, search: check.id, limit: String(REQUESTS_PER_READ) });
-  if (currentOrgId) params.set('orgId', currentOrgId);
-  const requests = usePagedRead<PagedAnswer<{ deviceId: string; checkId: string }>>(
-    `/cis/remediations?${params.toString()}`,
-    { scope: JSON.stringify([currentOrgId, baselineId, check.id]), refresh: refreshKey, parse: parsePagedAnswer },
-  );
-  const { answer } = requests;
-  // Null: not known, also when the answer does not hold them all.
-  const waiting = useMemo(
-    () => (answer && answer.pagination.total <= answer.data.length
-      ? new Set(answer.data.filter((row) => row.checkId === check.id).map((row) => row.deviceId))
-      : null),
-    [answer, check.id],
-  );
+  const { waiting } = useWaitingDevices(baselineId, check.id, refreshKey);
 
   const rows = useMemo(
     () => check.entries.map((entry) => cisDeviceRow(entry, organizations.find((org) => org.id === entry.result.orgId)?.name ?? '')),
@@ -96,8 +78,8 @@ export default function CisCheckDevices({ baselineId, check, refreshKey, onReque
   const ask = useCallback((rowIds: string[]) => {
     const asked = new Set(rowIds);
     const picked = rows.filter((row) => asked.has(row.rowId));
-    if (picked.length > 0) onRequest({ check, devices: picked, waiting });
-  }, [rows, check, waiting, onRequest]);
+    if (picked.length > 0) onRequest({ baselineId, check, devices: picked });
+  }, [rows, baselineId, check, onRequest]);
   const pageActions = useMemo<DeviceAction[]>(() => (canRequest
     ? [{
         id: 'cis-remediation-request',

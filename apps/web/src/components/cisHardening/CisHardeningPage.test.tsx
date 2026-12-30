@@ -32,7 +32,14 @@ vi.mock('../../stores/orgStore', () => ({
 
 // The tabs fetch on their own; isolate the page's three summary requests.
 vi.mock('./CisComplianceTab', () => ({ default: () => null }));
-vi.mock('./CisBaselinesTab', () => ({ default: () => null }));
+vi.mock('./CisBaselinesTab', async () => {
+  const { useUnsavedForm } = await import('../settings/unsavedForms');
+  const Typed = () => {
+    useUnsavedForm(window.location.hash.includes('typed'));
+    return null;
+  };
+  return { default: Typed };
+});
 vi.mock('./CisRemediationsTab', () => ({ default: () => null }));
 
 // jsdom measures every element as 0 px wide, and the tab strip would put its tabs under "More".
@@ -279,5 +286,14 @@ describe('CisHardeningPage tabs in the link', () => {
     render(<CisHardeningPage />);
     await screen.findByTestId('cis-tab-compliance');
     expect(orgSwitchKeptHash()).toBe('compliance&osType=linux&score=low');
+  });
+
+  it('asks before another baseline takes the place of typed text', async () => {
+    window.history.replaceState(null, '', '#baselines&baseline=b1&q=typed');
+    render(<CisHardeningPage />);
+    await screen.findByTestId('cis-tab-baselines');
+    window.location.hash = '#baselines&baseline=b2&q=typed';
+    expect(await screen.findByRole('button', { name: /discard/i })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#baselines&baseline=b1&q=typed');
   });
 });

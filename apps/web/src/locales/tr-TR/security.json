@@ -2467,7 +2467,10 @@
     "requested_other": "{{checkId}} düzeltmesi {{count}} cihaz için istendi. İstekler Düzeltmeler sekmesinde onay bekliyor.",
     "partial": "{{checkId}} düzeltmesi {{total}} cihazdan {{requested}} tanesi için istendi.",
     "failed": "Düzeltme istenemedi",
-    "mfaRequired": "Düzeltme istemek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
+    "mfaRequired": "Düzeltme istemek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
+    "unsure": "{{devices}} için yanıt gelmedi. İstek kaydedilmiş olabilir: yeniden istemeden önce Düzeltmeler sekmesine bakın.",
+    "notTried_one": "{{count}} cihaz denenmedi.",
+    "notTried_other": "{{count}} cihaz denenmedi."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
+      "reason": "İsteğin nedeni",
       "approvedBy": "Onaylayan",
       "approvedAt": "Onay zamanı",
       "note": "Onay notu",

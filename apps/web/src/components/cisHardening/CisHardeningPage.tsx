@@ -12,6 +12,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { readOpenCisBaseline } from './CisBaselineLink';
 import CisSummaryCards from './CisSummaryCards';
 import CisComplianceTab from './CisComplianceTab';
 import CisBaselinesTab from './CisBaselinesTab';
@@ -38,8 +39,12 @@ export default function CisHardeningPage() {
   // of a cold session fetches with no org and must re-fetch once one resolves.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [activeTab, setActiveTab] = useHashState<CisTab>('compliance', tabOf);
-  // Another tab, Back or a link asks first when the baseline form holds edits.
-  const forms = useUnsavedForms({ view: activeTab, viewOf: (hash) => tabOf(hash) ?? 'compliance' });
+  const [openBaseline] = useHashState<string | null>(null, (hash) => readOpenCisBaseline(hash).baseline);
+  // Another tab, another baseline, Back or a link asks first when a form or a request holds text.
+  const forms = useUnsavedForms({
+    view: JSON.stringify([activeTab, openBaseline]),
+    viewOf: (hash) => JSON.stringify([tabOf(hash) ?? 'compliance', readOpenCisBaseline(hash).baseline]),
+  });
   // The tab and what narrows its list stay when the header switches the organization.
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [loading, setLoading] = useState(true);

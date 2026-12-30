@@ -2467,7 +2467,10 @@
     "requested_other": "Correction de {{checkId}} demandée pour {{count}} appareils. Les demandes sont en attente d’approbation dans l’onglet Réhabilitations.",
     "partial": "Correction de {{checkId}} demandée pour {{requested}} appareils sur {{total}}.",
     "failed": "Échec de la demande de correction",
-    "mfaRequired": "Demander une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA."
+    "mfaRequired": "Demander une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA.",
+    "unsure": "Aucune réponse pour {{devices}}. La demande est peut-être enregistrée : consultez l’onglet Réhabilitations avant de la refaire.",
+    "notTried_one": "{{count}} appareil n’a pas été essayé.",
+    "notTried_other": "{{count}} appareils n’ont pas été essayés."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Afficher/masquer les détails",
+      "reason": "Motif de la demande",
       "approvedBy": "Approuvé par",
       "approvedAt": "Approuvé le",
       "note": "Note d’approbation",

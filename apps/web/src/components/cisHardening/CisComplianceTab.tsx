@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { FilterSelect } from '../shared/FilterSelect';
 import CisComplianceRow from './CisComplianceRow';
 import { CisListSearch, CisListView } from './CisListView';
-import type { ComplianceEntry } from './types';
+import type { Baseline, ComplianceEntry } from './types';
 import { CIS_FILTERS, OS_TYPES, SCORE_BAND_NAMES, useCisBaselines, useCisList } from './useCisList';
 
 interface CisComplianceTabProps {
@@ -24,6 +26,15 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
   const { baselineId } = list.view.filters;
   // A link can name a baseline that is not in the list, or not yet.
   const unlisted = baselineId !== undefined && !baselines.data?.some((baseline) => baseline.id === baselineId);
+
+  // Baselines of two organizations can have the same name.
+  const { scope } = useOrgScope();
+  const organizations = useOrgStore((s) => s.organizations);
+  const optionName = ({ name, orgId }: Baseline) => {
+    if (scope !== 'all') return name;
+    const owner = orgId === null ? t('cisHardeningCisBaselinesTab.badges.allOrgs') : organizations.find((org) => org.id === orgId)?.name;
+    return owner ? `${name} (${owner})` : name;
+  };
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="cis-compliance-tab">
@@ -53,7 +64,7 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
               {baselines.loading ? t('cisHardeningCisBaselinesTab.loading') : t('cisHardeningCisComplianceTab.baselineFilter.unlisted')}
             </option>
           )}
-          {baselines.data?.map((baseline) => <option key={baseline.id} value={baseline.id}>{baseline.name}</option>)}
+          {baselines.data?.map((baseline) => <option key={baseline.id} value={baseline.id}>{optionName(baseline)}</option>)}
           {baselines.error && <option value="failed" disabled>{t('cisHardeningCisComplianceTab.baselineFilter.failed')}</option>}
         </FilterSelect>
         <FilterSelect

@@ -2467,7 +2467,10 @@
     "requested_other": "Correzione di {{checkId}} richiesta per {{count}} dispositivi. Le richieste sono in attesa di approvazione nella scheda Remediation.",
     "partial": "Correzione di {{checkId}} richiesta per {{requested}} dispositivi su {{total}}.",
     "failed": "Impossibile richiedere la correzione",
-    "mfaRequired": "Per richiedere una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA."
+    "mfaRequired": "Per richiedere una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA.",
+    "unsure": "Nessuna risposta per {{devices}}. La richiesta potrebbe essere stata salvata: controlla la scheda Remediation prima di ripeterla.",
+    "notTried_one": "{{count}} dispositivo non è stato tentato.",
+    "notTried_other": "{{count}} dispositivi non sono stati tentati."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Mostra/nascondi dettagli",
+      "reason": "Motivo della richiesta",
       "approvedBy": "Approvato da",
       "approvedAt": "Approvato il",
       "note": "Nota di approvazione",

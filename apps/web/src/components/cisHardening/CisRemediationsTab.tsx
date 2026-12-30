@@ -63,8 +63,14 @@ const endText = (rem: Remediation) => {
 
 const deviceLabel = (rem: Remediation) => rem.deviceDisplayName || rem.deviceHostname;
 
+/** What the person who asked for the change wrote. */
+const requestReason = (rem: Remediation | undefined) => {
+  const reason = rem?.details?.reason;
+  return typeof reason === 'string' && reason.trim() ? reason : null;
+};
+
 const hasEvidence = (rem: Remediation) =>
-  Boolean(rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
+  Boolean(requestReason(rem) || rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
 
 const statusBadge: Record<string, string> = {
   pending_approval: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
@@ -369,6 +375,14 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
               <td colSpan={columnCount} className="bg-muted/20 px-4 py-3">
                 {hasEvidence(rem) ? (
                   <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                    {requestReason(rem) && (
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs font-semibold uppercase text-muted-foreground">
+                          {t('cisHardeningCisRemediationsTab.detail.reason')}
+                        </dt>
+                        <dd className="wrap-break-word">{requestReason(rem)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt className="text-xs font-semibold uppercase text-muted-foreground">
                         {t('cisHardeningCisRemediationsTab.detail.approvedBy')}
@@ -449,6 +463,12 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
           ? t('cisHardeningCisRemediationsTab.decision.approve')
           : t('cisHardeningCisRemediationsTab.decision.reject')}
       >
+        {requestReason(decision?.remediation) && (
+          <p className="mb-3 max-h-32 overflow-y-auto wrap-break-word text-sm" data-testid="cis-remediation-decision-reason">
+            <span className="font-medium">{t('cisHardeningCisRemediationsTab.detail.reason')}:</span>{' '}
+            {requestReason(decision?.remediation)}
+          </p>
+        )}
         <label className="block text-sm font-medium" htmlFor="cis-remediation-decision-note">
           {t('cisHardeningCisRemediationsTab.decision.noteLabel')}
         </label>

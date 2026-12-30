@@ -11,7 +11,8 @@ import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { parsePagedAnswer, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { ScopeBadge } from '../shared/ScopeBadge';
-import { EmptyState, LoadErrorState, LoadingState, NotFoundState, StateRegion } from '../shared/states';
+import { EmptyState, LoadErrorState, LoadingState, NotFoundState } from '../shared/states';
+import { ReadRegion } from '../shared/states/ReadRegion';
 import CisCheckDevices, { type CisRequest } from './CisCheckDevices';
 import CisRemediationRequest from './CisRemediationRequest';
 import { failedChecks } from './cisFailedChecks';
@@ -49,26 +50,28 @@ export default function CisBaselineDrawer({ baselineId, checkId, refreshKey, onC
         title={baseline?.name ?? t('cisHardeningCisComplianceTab.table.baseline')}
       >
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <StateRegion label={t('cisHardeningCisComplianceTab.table.baseline')}>
-            {baselines.error && !baselines.data ? (
-              <LoadErrorState error={baselines.error} onRetry={baselines.reload} title={t('cisHardeningCisHardeningPage.messages.loadFailed')} testId="cis-baseline-drawer-error" />
-            ) : !baselines.data ? (
-              <LoadingState layout="rows" label={t('cisHardeningCisBaselinesTab.loading')} testId="cis-baseline-drawer-loading" />
-            ) : !baseline ? (
-              <NotFoundState object={t('cisHardeningCisComplianceTab.table.baseline')} homeHref="#baselines" testId="cis-baseline-drawer-missing" />
-            ) : (
+          <ReadRegion
+            read={baselines}
+            label={t('cisHardeningCisComplianceTab.table.baseline')}
+            errorTitle={t('cisHardeningCisHardeningPage.messages.loadFailed')}
+            layout="rows"
+            testId="cis-baseline-drawer"
+          >
+            {() => (baseline ? (
               <div className="space-y-6">
                 <BaselineFacts baseline={baseline} />
                 <FailedChecks baseline={baseline} checkId={checkId} refreshKey={refreshKey} onCheck={onCheck} onRequest={setRequest} />
               </div>
-            )}
-          </StateRegion>
+            ) : (
+              <NotFoundState object={t('cisHardeningCisComplianceTab.table.baseline')} homeHref="#baselines" testId="cis-baseline-drawer-missing" />
+            ))}
+          </ReadRegion>
         </div>
       </Drawer>
       {request && (
         <CisRemediationRequest
           {...request}
-          baselineId={baselineId}
+          refreshKey={refreshKey}
           onRequested={onMutate}
           onClose={() => setRequest(null)}
         />

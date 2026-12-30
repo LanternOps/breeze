@@ -72,11 +72,12 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
         benchmarkVersion,
         isActive,
         // A save replaces the whole schedule: without its time the next scan would
-        // move a full interval away. Another schedule gets a new time from the server.
+        // move a full interval away. Another schedule, or a time that has passed since
+        // the form was opened, gets a new time from the server.
         scanSchedule: {
           enabled: scheduleEnabled,
           intervalHours: scheduleEnabled ? intervalHours : stored?.intervalHours,
-          ...(sameSchedule && stored?.nextScanAt !== undefined ? { nextScanAt: stored.nextScanAt } : {}),
+          ...(sameSchedule && stored?.nextScanAt && Date.parse(stored.nextScanAt) > Date.now() ? { nextScanAt: stored.nextScanAt } : {}),
         },
       };
       // The server clears the excluded checks when a save leaves them out.

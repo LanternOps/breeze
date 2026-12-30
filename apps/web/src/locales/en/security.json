@@ -2467,7 +2467,10 @@
     "requested_other": "Remediation of {{checkId}} requested for {{count}} devices. They wait for approval on the Remediations tab.",
     "partial": "Remediation of {{checkId}} requested for {{requested}} of {{total}} devices.",
     "failed": "Failed to request the remediation",
-    "mfaRequired": "Requesting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
+    "mfaRequired": "Requesting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
+    "unsure": "No answer came for {{devices}}. The request may be stored: look at the Remediations tab before you ask again.",
+    "notTried_one": "{{count}} device was not tried.",
+    "notTried_other": "{{count}} devices were not tried."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediations",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Toggle details",
+      "reason": "Reason for the request",
       "approvedBy": "Approved by",
       "approvedAt": "Approved at",
       "note": "Approval note",

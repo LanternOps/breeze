@@ -2467,7 +2467,10 @@
     "requested_other": "Correção de {{checkId}} solicitada para {{count}} dispositivos. As solicitações aguardam aprovação na guia Remediações.",
     "partial": "Correção de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
     "failed": "Falha ao solicitar a correção",
-    "mfaRequired": "Solicitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA."
+    "mfaRequired": "Solicitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA.",
+    "unsure": "Não houve resposta para {{devices}}. A solicitação pode ter sido salva: consulte a guia Remediações antes de solicitar novamente.",
+    "notTried_one": "{{count}} dispositivo não foi tentado.",
+    "notTried_other": "{{count}} dispositivos não foram tentados."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediações",
@@ -2532,6 +2535,7 @@
     },
     "detail": {
       "toggle": "Alternar detalhes",
+      "reason": "Motivo da solicitação",
       "approvedBy": "Aprovado por",
       "approvedAt": "Aprovado em",
       "note": "Nota de aprovação",

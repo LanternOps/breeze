@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } }),
   registerOrgIdProvider: vi.fn(),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
@@ -271,6 +271,16 @@ describe('what the CIS lists ask for', () => {
     expect(window.location.hash).toBe(`#baselineId=${L1}`);
   });
 
+  it('compliance: tells apart baselines of the same name while all organizations are in view', async () => {
+    useOrgStore.setState({ allOrgs: true, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] } as never);
+    const same = (id: string, orgId: string | null) => ({ ...baseline(1), id, name: 'Servers', orgId });
+    fetchMock.mockImplementation(async (url) => answer(forPicker(url)
+      ? { data: [same('a', 'org-1'), same('b', 'org-2'), same('c', null)], pagination: { total: 3 } }
+      : NO_BASELINES));
+    render(<CisComplianceTab refreshKey={0} />);
+    for (const name of ['Servers (Acme)', 'Servers (Globex)', 'Servers (All orgs)']) expect(await screen.findByRole('option', { name })).toBeInTheDocument();
+  });
+
   it('compliance: says that the filter is on also when its baseline is not in the list', async () => {
     window.history.replaceState(null, '', `#compliance&baselineId=${L1}`);
     render(<CisComplianceTab refreshKey={0} />);
@@ -322,5 +332,18 @@ describe('whose device a remediation is for', () => {
   it('opens the baseline from its name', async () => {
     render(<CisRemediationsTab refreshKey={0} />);
     expect(await screen.findByRole('link', { name: 'Servers L2' })).toHaveAttribute('href', '#baselines&baseline=b9');
+  });
+
+  it('shows the reason of the request to the person who decides, in the row and in the question', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    listAnswers(async () => answer({
+      data: [{ ...rows[0], status: 'pending_approval', approvalStatus: 'pending', requestedBy: 'u2', details: { reason: 'Agreed for the audit' } }],
+      pagination: { total: 1 },
+    }));
+    render(<CisRemediationsTab refreshKey={0} />);
+    fireEvent.click(await screen.findByTestId('cis-remediation-toggle-r1'));
+    expect(screen.getByTestId('cis-remediation-detail-r1')).toHaveTextContent('Reason for the requestAgreed for the audit');
+    fireEvent.click(screen.getByTestId('cis-remediation-approve-r1'));
+    expect(await screen.findByTestId('cis-remediation-decision-reason')).toHaveTextContent('Reason for the request: Agreed for the audit');
   });
 });

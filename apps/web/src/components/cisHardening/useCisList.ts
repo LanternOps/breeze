@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import { useListUrlState, type FilterValues, type ListUrlState } from '@/lib/useListUrlState';
 import { fetchWithAuth } from '@/stores/auth';
@@ -119,4 +119,26 @@ export function useCisBaselines(refreshKey: number): Read<Baseline[]> {
     reload();
   }, [refreshKey, reload]);
   return read;
+}
+
+/** The most rows `GET /cis/remediations` gives in one answer. */
+const REQUESTS_PER_READ = 200;
+
+/** The devices whose request for this check waits for approval. Null: not known, also when the answer does not hold them all. */
+export function useWaitingDevices(baselineId: string, checkId: string, refreshKey: number): { waiting: ReadonlySet<string> | null; loading: boolean } {
+  const { orgId } = useOrgScope();
+  // The search takes a part of a check id, so the rows are compared.
+  const params = new URLSearchParams({ status: 'pending_approval', baselineId, search: checkId, limit: String(REQUESTS_PER_READ) });
+  if (orgId) params.set('orgId', orgId);
+  const { answer, loading } = usePagedRead<PagedAnswer<{ deviceId: string; checkId: string }>>(
+    `/cis/remediations?${params.toString()}`,
+    { scope: JSON.stringify([orgId, baselineId, checkId]), refresh: refreshKey, parse: parsePagedAnswer },
+  );
+  const waiting = useMemo(
+    () => (answer && answer.pagination.total <= answer.data.length
+      ? new Set(answer.data.filter((row) => row.checkId === checkId).map((row) => row.deviceId))
+      : null),
+    [answer, checkId],
+  );
+  return { waiting, loading };
 }

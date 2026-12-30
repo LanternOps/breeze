@@ -653,6 +653,14 @@ describe('what a row of the baselines offers', () => {
     expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeEnabled();
   });
 
+  it('refuses it when the server says that the user may not, whatever the scope', async () => {
+    ownerScopeState.isPartnerScope = true;
+    user.canManagePartnerWide = false;
+    mockList([partnerWideBaseline]);
+    draw();
+    expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeDisabled();
+  });
+
   it('names the organization of a baseline while all are in view, and only then', async () => {
     orgStoreState.currentOrgId = null;
     orgStoreState.allOrgs = true;
