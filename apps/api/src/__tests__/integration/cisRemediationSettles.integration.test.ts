@@ -264,7 +264,7 @@ describe('a CIS fix whose command ends without an answer (#15470)', () => {
     expect((await command(commandId)).status).toBe('cancelled');
     const row = await action(actionId);
     expect(row).toMatchObject({ orgId: target, status: 'cancelled' });
-    expect(row.details).toMatchObject({ error: 'Cancelled before the device received it (device_moved_org)' });
+    expect(row.details).toMatchObject({ error: 'The device moved to another organization before the change was sent.' });
   });
 
   it('a real answer after the timeout wins', async () => {
@@ -551,7 +551,7 @@ describe('the repair pass (cisRemediations)', () => {
     ['delivered and silent', { status: 'failed', executedAt: ago(2 * HOUR), result: serverTimeout }, 'failed', 'timeout', NO_ANSWER],
     ['answered with success', { status: 'completed', executedAt: ago(2 * HOUR), result: { status: 'completed' } }, 'failed', 'completed', NOT_RECORDED],
     ['answered with a failure', { status: 'failed', executedAt: ago(2 * HOUR), result: { status: 'failed', error: 'x' } }, 'failed', 'failed', NOT_RECORDED],
-    ['cancelled', { status: 'cancelled', result: { status: 'cancelled', reason: 'device_moved_org' } }, 'cancelled', 'cancelled', 'Cancelled before the device received it (device_moved_org)'],
+    ['cancelled', { status: 'cancelled', result: { status: 'cancelled', reason: 'device_moved_org' } }, 'cancelled', 'cancelled', 'The device moved to another organization before the change was sent.'],
     ['cancelled after delivery', { status: 'cancelled', executedAt: ago(2 * HOUR), result: { status: 'cancelled', reason: 'tenant_offboarding' } }, 'cancelled', 'cancelled', 'Cancelled after the device received it (tenant_offboarding). The change may have been applied; run a scan to check.'],
   ] as const)('closes an old row whose command was %s', async (_name, set, status, commandStatus, error) => {
     const { actionId, commandId } = await strand(set);

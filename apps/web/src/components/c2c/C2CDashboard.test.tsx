@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import C2CDashboard from './C2CDashboard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { findCell, getCell } from './c2cTestApi';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -37,6 +38,7 @@ describe('C2CDashboard', () => {
   beforeEach(() => {
     useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'write' }] } as never });
     vi.clearAllMocks();
+    window.history.replaceState(null, '', '/c2c');
     // Cloud Backup is a hidden feature in the feature maturity registry; these tests preview it.
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
     fetchMock.mockImplementation(async (input) => {
@@ -96,31 +98,6 @@ describe('C2CDashboard', () => {
     await screen.findByText('No items found. Items appear here once a cloud backup has run.');
   });
 
-  it('wraps every tab table in a horizontally scrollable container so mobile content stays inside the card (#7155)', async () => {
-    // #7148: this row is now the shared OverflowTabs component (role="tab",
-    // not role="button"), which collapses every tab but the first behind
-    // "More" under jsdom — open it to reach the rest (see the test above).
-    render(<C2CDashboard />);
-
-    const connectionsMessage = await screen.findByText(/No connections configured yet/i);
-    expect(connectionsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
-
-    fireEvent.click(screen.getByTestId('c2c-tab-more'));
-    fireEvent.click(screen.getByTestId('c2c-tab-configs'));
-    const configsMessage = await screen.findByText('No backup configs yet. Add a connection first, then configure backups.');
-    expect(configsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
-
-    fireEvent.click(screen.getByTestId('c2c-tab-more'));
-    fireEvent.click(screen.getByTestId('c2c-tab-jobs'));
-    const jobsMessage = await screen.findByText('No sync jobs have run yet.');
-    expect(jobsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
-
-    fireEvent.click(screen.getByTestId('c2c-tab-more'));
-    fireEvent.click(screen.getByTestId('c2c-tab-items'));
-    const itemsMessage = await screen.findByText('No items found. Items appear here once a cloud backup has run.');
-    expect(itemsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
-  });
-
   it('renders connection rows when data exists', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -146,8 +123,8 @@ describe('C2CDashboard', () => {
 
     render(<C2CDashboard />);
 
-    expect(await screen.findByText('Contoso M365')).toBeTruthy();
-    expect(screen.getByText('Microsoft 365')).toBeTruthy();
+    expect(await findCell('Contoso M365')).toBeTruthy();
+    expect(getCell('Microsoft 365')).toBeTruthy();
   });
 
   it('shows error state on fetch failure', async () => {

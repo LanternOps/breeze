@@ -22,6 +22,7 @@ import { parsePositiveIntEnv, scheduledScanQueueTtlMinutes } from '../services/s
 import { claimAndDispatchScan, type ClaimOutcome, type DispatchScanJobData } from './securityScanClaim';
 import { pumpSweeps, type PumpDispatchJob } from './securityScanSweepPump';
 import { captureException } from '../services/sentry';
+import { closeScheduleScan, isLateSlot, openScheduleScan, policyFeatureChangedAt, type ScanMinutes } from '../services/scheduleLookback';
 
 // #6263 W05: the payload builder moved next to the claim, its only queued caller.
 export { buildSecurityScanPayload } from '../services/securityScanPayload';
@@ -324,13 +325,21 @@ export async function schedulePolicyScans(
   return created.length;
 }
 
-export async function processSchedulePolicies(now: Date): Promise<{
+/**
+ * `minutes` are the ones this run answers for (services/scheduleLookback.ts).
+ * A policy that fails is added to `failedPolicyIds`; the others go on.
+ */
+export async function processSchedulePolicies(
+  now: Date,
+  minutes: ScanMinutes = () => [now],
+  failedPolicyIds: string[] = [],
+): Promise<{
   scheduledPolicies: number;
   scansQueued: number;
 }> {
   // One run at a time: an overlapping run reads its busy devices only after the
-  // one before it committed (#14964). It waits instead of giving way, because
-  // due-ness matches the exact minute and no later run makes up a skipped one.
+  // one before it committed (#14964). It waits instead of giving way: the
+  // minutes it answers for were read before the lock.
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('security-scan-schedule-policies'))`);
 
   const entries = await resolveAllSecurityScanScheduledDevices();
@@ -339,7 +348,7 @@ export async function processSchedulePolicies(now: Date): Promise<{
   const timezoneByOrg = new Map<string, string>();
   const skippedMacosDeviceIds = new Set<string>();
 
-  for (const entry of entries) {
+  const scheduleEntry = async (entry: SecurityScanSchedulable): Promise<number> => {
     // Timezone: the owning org's partner timezone, else UTC. A partner-wide
     // policy (orgId NULL) has no org of its own, so it falls back to UTC rather
     // than silently borrowing one member org's clock.
@@ -358,13 +367,28 @@ export async function processSchedulePolicies(now: Date): Promise<{
       timezone = 'UTC';
     }
     const cron = securityScanCron(entry.settings);
-    if (cron && !scheduleIsEvaluable(row, cron, timezone)) continue;
-    if (!shouldScheduleSecurityScan(entry.settings, timezone, now)) continue;
+    if (cron && !scheduleIsEvaluable(row, cron, timezone)) return 0;
+    const slot = minutes(entry.configPolicyId).find((minute) => shouldScheduleSecurityScan(entry.settings, timezone, minute));
+    if (!slot) return 0;
+    if (isLateSlot(slot, now)) {
+      const changedAt = await policyFeatureChangedAt(entry.configPolicyId, 'security');
+      if (!changedAt || changedAt > slot) return 0;
+    }
+    return schedulePolicyScans(entry, slot, skippedMacosDeviceIds);
+  };
 
-    const queued = await schedulePolicyScans(entry, now, skippedMacosDeviceIds);
-    if (queued > 0) {
-      scansQueued += queued;
-      scheduledPolicies++;
+  for (const entry of entries) {
+    try {
+      // Its own savepoint: a policy that fails takes back its own scans only.
+      const queued = await dbModule.withDbTransaction(() => scheduleEntry(entry));
+      if (queued > 0) {
+        scansQueued += queued;
+        scheduledPolicies++;
+      }
+    } catch (error) {
+      failedPolicyIds.push(entry.configPolicyId);
+      console.error(`[SecurityScanJobs] policy ${entry.configPolicyId} could not be scheduled; the next runs ask again:`, error);
+      captureException(error, undefined, entry.orgId ? { org_id: entry.orgId } : undefined, { fingerprint: ['security-scan', 'schedule-policy-failed'] });
     }
   }
 
@@ -399,7 +423,12 @@ export function createSecurityScanWorker(): Worker<SecurityScanQueueJobData> {
       // The wall clock, never `data.scanAt`: same repeatable-job reuse as
       // pump-sweeps above, so `scanAt` is the registration (boot) time on
       // every tick and cron due-ness would never advance (#10031).
-      return runWithSystemDbAccess(() => processSchedulePolicies(new Date()));
+      const now = new Date();
+      const minutes = await openScheduleScan(SECURITY_SCAN_QUEUE, now);
+      const failedPolicyIds: string[] = [];
+      const scheduled = await runWithSystemDbAccess(() => processSchedulePolicies(now, minutes, failedPolicyIds));
+      await closeScheduleScan(SECURITY_SCAN_QUEUE, now, minutes, failedPolicyIds);
+      return scheduled;
     },
     {
       connection: getBullMQConnection(),

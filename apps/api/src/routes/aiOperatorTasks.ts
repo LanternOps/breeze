@@ -26,7 +26,8 @@
  * Site visibility (spec §11's user-facing site restriction) is genuinely NEW
  * behaviour here — `GET /runs` has no site gate at all (baseline §9.5). A
  * task with a device target outside the caller's `auth.allowedSiteIds`
- * allowlist is treated as not found: 404 on detail, omitted from the list.
+ * allowlist, or with no device at all, is treated as not found for a
+ * site-restricted caller: 404 on detail, omitted from the list.
  * This is intentionally 404, not 403 — the existing devices routes use 403
  * for an explicit site-scoped operation, but a task detail/list is a read
  * surface where confirming "this task exists, you just can't see it" would

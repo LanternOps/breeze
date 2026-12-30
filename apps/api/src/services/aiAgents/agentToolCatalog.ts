@@ -22,6 +22,7 @@ import {
   checkGuardrails, isReadOnlyResolution, isNeverAgentTool,
 } from '../aiGuardrails';
 import { toolActionEnum } from '../aiToolActions';
+import { refusedToolAction } from '../aiToolRefusedActions';
 import { isFlowToolName } from '../flows/toolNames';
 import { isToolMaturityHidden, toolMaturityGateKey } from '../aiToolEnvGates';
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidable';
@@ -702,8 +703,9 @@ export function buildAgentToolCatalog(): AgentToolCatalogDto {
     const actions = toolActionEnum(name);
     // W02-D2 (#6756): a human-only ACTION is never offered as a picker
     // operation, so it can never be written to an agent's allowlist.
+    // Nor is an action that is refused for every caller.
     const operations = actions
-      ? actions.sort().filter((a) => !AGENT_HUMAN_ONLY_ACTIONS.has(`${name}:${a}`)).map((a) => resolveOperation(name, a))
+      ? actions.sort().filter((a) => !AGENT_HUMAN_ONLY_ACTIONS.has(`${name}:${a}`) && !refusedToolAction(name, a)).map((a) => resolveOperation(name, a))
       : [resolveOperation(name, null)];
     const baseTier = aiTools.get(name)!.tier;
     // Same reachability invariant as resolveOperation's tier check above —

@@ -4,6 +4,15 @@ import { sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../services/commandDispatch';
+import { ACCEPTED_COMMAND_RESULT_STATUSES } from '../services/commandResultAcceptance';
+import { agentRunsPamCleanup } from '../services/pamAgentCapability';
+import {
+  PAM_NOT_DISPATCHED_FAILURE_CODE,
+  PAM_NO_ANSWER_FAILURE_CODE,
+  PAM_UNSUPPORTED_PLATFORM_FAILURE_CODE,
+} from '../services/pamOutcomeCodes';
+import { PAM_SUPERSEDED_FAILURE_CODE } from '../services/deviceInstallBoundary/types';
+import { PAM_APPLY_IS_LATE, PAM_OF_CURRENT_INSTALL } from '../services/pamCleanupRules';
 import type { AgentCommand } from '../routes/agentWs';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
@@ -19,6 +28,13 @@ import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { deviceTenantAcceptsCommand } from '../services/tenantWorkEligibility';
 
 const TENANT_INACTIVE_FAILURE_CODE = 'tenant_inactive';
+
+/** `device_commands.status` while the command can still reach the device or be answered. */
+const LIVE_COMMAND_STATUSES: ReadonlySet<string> = new Set(ACCEPTED_COMMAND_RESULT_STATUSES);
+/** How long a cleanup waits for a device that is away; the sweep then writes the next one. */
+export const PAM_CLEANUP_DELIVER_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long an apply waits, never past the elevation's own end. */
+export const PAM_APPLY_DELIVER_MS = 30 * 60 * 1000;
 
 const PAM_QUEUE_NAME = 'pam-actuation';
 
@@ -37,10 +53,16 @@ type PamDispatchRow = Record<string, unknown> & {
   generation: number;
   desired_state: 'active' | 'cleanup';
   current_command_id: string | null;
+  observed_state: string;
+  failure_code: string | null;
   pam_lifetime_protocol_version: number | null;
+  pam_reconciliation_reset_protocol_version: number | null;
   ownership_epoch: number;
   agent_identity_epoch_ack: number | null;
   device_org_type: string | null;
+  os_type?: string | null;
+  of_current_install?: boolean;
+  apply_is_late?: boolean;
   target_executable_path: string;
   target_executable_hash: string | null;
   subject_username: string;
@@ -72,10 +94,12 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
       const actuation = rows<PamDispatchRow>(await tx.execute<PamDispatchRow>(sql`
         SELECT a.id, a.org_id, a.device_id, d.agent_id, a.elevation_request_id,
                a.generation, a.desired_state,
-               a.current_command_id, a.target_executable_path,
+               a.current_command_id, a.observed_state, a.failure_code, d.os_type,
+               ${PAM_OF_CURRENT_INSTALL} AS of_current_install, ${PAM_APPLY_IS_LATE} AS apply_is_late,
+               a.target_executable_path,
                a.target_executable_hash, a.subject_username, a.expires_at,
                r.org_id AS request_org_id, d.org_id AS device_org_id,
-               d.pam_lifetime_protocol_version, d.ownership_epoch,
+               d.pam_lifetime_protocol_version, d.pam_reconciliation_reset_protocol_version, d.ownership_epoch,
                d.agent_identity_epoch_ack, o.type AS device_org_type,
                d.pam_user_notify_protocol_version, r.approved_by_user_id
         FROM pam_actuations a
@@ -87,7 +111,42 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
       `))[0];
       if (!actuation) return 'blocked';
       if (actuation.generation !== input.generation) return 'stale';
-      if (actuation.current_command_id) return 'duplicate';
+      const cleanup = actuation.desired_state === 'cleanup';
+      // One live command per actuation. A cleanup whose command ended without
+      // the device confirming it gets a new one (jobs/pamActuationSweep.ts
+      // spaces the attempts); an apply is never repeated.
+      if (cleanup ? actuation.observed_state === 'cleaned' : actuation.current_command_id) return 'duplicate';
+      if (cleanup && actuation.current_command_id) {
+        // A statement of its own, after the lock: read together with the row,
+        // the status would be from before a wait for that lock, and a command
+        // written meanwhile would look as if it did not exist.
+        const [command] = rows<{ status: string }>(await tx.execute<{ status: string }>(sql`
+          SELECT status FROM device_commands WHERE id = ${actuation.current_command_id}::uuid
+        `));
+        if (command && LIVE_COMMAND_STATUSES.has(command.status)) return 'duplicate';
+      }
+      // Closed by the sweep as never sent: a late job must not start it now.
+      if (!cleanup && actuation.failure_code === PAM_NOT_DISPATCHED_FAILURE_CODE) return 'blocked';
+      // The job itself came too late, before the sweep saw the row. One that
+      // failed for another reason keeps that reason.
+      if (actuation.apply_is_late) {
+        await tx.execute(sql`
+          UPDATE pam_actuations SET observed_state = 'failed', generation = generation + 1,
+            failure_code = ${PAM_NOT_DISPATCHED_FAILURE_CODE}, updated_at = now()
+          WHERE id = ${actuation.id} AND generation = ${actuation.generation} AND observed_state = 'pending_dispatch'
+        `);
+        return 'blocked';
+      }
+      // Queued before the device was installed again: the elevation belongs to
+      // the install that is gone.
+      if (actuation.of_current_install === false) {
+        await tx.execute(sql`
+          UPDATE pam_actuations SET observed_state = 'failed',
+            failure_code = ${PAM_SUPERSEDED_FAILURE_CODE}, updated_at = now()
+          WHERE id = ${actuation.id} AND generation = ${actuation.generation}
+        `);
+        return 'blocked';
+      }
 
       const identityMatches = actuation.org_id === actuation.request_org_id
         && actuation.org_id === actuation.device_org_id;
@@ -100,7 +159,22 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
         return 'blocked';
       }
 
-      if ((actuation.pam_lifetime_protocol_version ?? 0) < 2) {
+      // Only Windows agents can elevate, so nothing was ever granted elsewhere
+      // and no attempt could be confirmed.
+      if (cleanup && actuation.os_type && actuation.os_type !== 'windows') {
+        await tx.execute(sql`
+          UPDATE pam_actuations SET observed_state = 'failed',
+            failure_code = ${PAM_UNSUPPORTED_PLATFORM_FAILURE_CODE}, updated_at = now()
+          WHERE id = ${actuation.id} AND generation = ${actuation.generation}
+        `);
+        return 'unsupported';
+      }
+
+      // An apply needs a working elevation check on the device. A cleanup is
+      // written either way and waits in the device's queue: the agent also
+      // reports 0 while its check is unavailable (commandDispatch.ts decides
+      // which build is handed it).
+      if (!cleanup && (actuation.pam_lifetime_protocol_version ?? 0) < 2) {
         await tx.execute(sql`
           UPDATE pam_actuations SET observed_state = 'failed',
             failure_code = 'pam_protocol_v2_unsupported', updated_at = now()
@@ -206,23 +280,38 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
       }
 
       const commandId = randomUUID();
+      const nowMs = Date.now();
+      const deliverBy = new Date(cleanup
+        ? nowMs + PAM_CLEANUP_DELIVER_MS
+        : Math.min(nowMs + PAM_APPLY_DELIVER_MS, expiresAt!.getTime()));
       await tx.execute(sql`
         INSERT INTO device_commands (
-          id, device_id, type, target_role, payload, status, created_by, submitted_org_id
+          id, device_id, type, target_role, payload, status, created_by, submitted_org_id, deliver_by
         ) VALUES (
           ${commandId}, ${actuation.device_id}, ${built.commandType}, 'agent',
-          ${JSON.stringify(built.payload)}::jsonb, 'pending', NULL, ${actuation.org_id}
+          ${JSON.stringify(built.payload)}::jsonb, 'pending', NULL, ${actuation.org_id},
+          ${deliverBy.toISOString()}::timestamptz
         )
       `);
+      // A repeated cleanup keeps the reason of the last attempt, so staff see
+      // why it is still open until the device answers. It always has one: that
+      // is how pamCleanupRules.ts tells it from a first attempt.
       await tx.execute(sql`
         UPDATE pam_actuations
         SET current_command_id = ${commandId}, observed_state = 'dispatched',
-            failure_code = NULL, updated_at = now()
+            failure_code = CASE WHEN desired_state = 'cleanup' AND observed_state <> 'cleanup_pending'
+              THEN COALESCE(failure_code, ${PAM_NO_ANSWER_FAILURE_CODE}) ELSE NULL END,
+            updated_at = now()
         WHERE id = ${actuation.id} AND generation = ${actuation.generation}
-          AND current_command_id IS NULL
+          AND current_command_id IS NOT DISTINCT FROM ${actuation.current_command_id}::uuid
       `);
       return {
-        agentId: actuation.agent_id,
+        // Null leaves the row for the heartbeat claim, which knows what the
+        // agent's build can take.
+        agentId: cleanup && !agentRunsPamCleanup({
+          pamLifetimeProtocolVersion: actuation.pam_lifetime_protocol_version,
+          pamReconciliationResetProtocolVersion: actuation.pam_reconciliation_reset_protocol_version,
+        }) ? null : actuation.agent_id,
         command: { id: commandId, type: built.commandType, payload: built.payload },
       };
     }, 'pamActuationWorker.queue');

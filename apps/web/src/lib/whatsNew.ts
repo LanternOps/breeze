@@ -18,6 +18,19 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.135.0',
+    date: '2026-12-30',
+    title: 'A shorter menu with your own pins, a search for pages and tabs, and alerts that say when a device is offline',
+    highlights: [
+      'The left menu starts with the pages you use every day, then your own pins (up to 8), then six areas. Alerts and Tickets show how many wait. Everyone starts with Scripts, Remote Access and Patches pinned, and you can change that.',
+      'Search (Ctrl+K or Cmd+K) finds pages and tabs by the words people use for them, and opens the right tab.',
+      'Alerts of a device that is offline say so and show when it was last seen. Filter by Not checked while offline and resolve them together; one whose device is back stays open.',
+      'Organizations, patches, scripts, software, flows and monitors have the same filter bar, and a copied link opens the same view. A number on the Analytics page opens the list behind it.',
+      'On the page of a network device, Open Web UI is offered only for web pages that the network scan found, and a page that does not load says why.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.134.0',
     date: '2026-12-27',
     title: 'Remove software from many devices, a page for each site, and patches that wait when you defer them',

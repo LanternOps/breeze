@@ -373,7 +373,7 @@ describe('TicketComposer', () => {
 
   it('drops every unsent draft at sign-out', async () => {
     leaveInternalDraft('tk-draft-logout');
-    await apiLogout();
+    await apiLogout('user_request');
     expectNoDraft('tk-draft-logout');
   });
 
