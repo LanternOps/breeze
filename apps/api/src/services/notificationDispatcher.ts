@@ -38,7 +38,7 @@ import {
   type PushoverConfig,
   type AlertSeverity
 } from './notificationSenders';
-import { sendSmsNotification, type SmsChannelConfig } from './notificationSenders/smsSender';
+import { sendSmsNotification, type SendResult, type SmsChannelConfig } from './notificationSenders/smsSender';
 import type { BreezeEvent } from './eventBus';
 import { decryptNotificationChannelConfig } from './notificationChannelSecrets';
 import { applyPartnerPushoverDefaults, readPartnerPushoverDefaults } from './partnerPushoverDefaults';
@@ -93,6 +93,8 @@ export interface SendNotificationJobData {
   alertId: string;
   channelId: string;
   escalationStep?: number;
+  /** SMS numbers an earlier attempt of this job already texted; retries skip them. */
+  deliveredPhoneNumbers?: string[];
 }
 
 interface ProcessAlertJobData {
@@ -117,7 +119,7 @@ export function createNotificationWorker(): Worker<NotificationJobData> {
           // this call in runWithSystemDbAccess — that would re-introduce a
           // pooled connection held idle-in-transaction for the full send
           // duration, on every alert notification fleet-wide.
-          return await processSendNotification(job.data);
+          return await processSendNotification(job.data, (data) => job.updateData(data));
 
         case 'escalation-user': {
           // Background entry point establishes the same context as process-alert.
@@ -458,7 +460,10 @@ export function buildAlertNotificationClaimCas(id: string): SQL {
  * RECLAIMS that same row instead of inserting a fresh one, and a retry after
  * a row already reached 'sent' is a dedupe skip with no egress call at all.
  */
-export async function processSendNotification(data: SendNotificationJobData): Promise<{
+export async function processSendNotification(
+  data: SendNotificationJobData,
+  saveJobData?: (data: SendNotificationJobData) => Promise<void>
+): Promise<{
   success: boolean;
   channelType: string;
   error?: string;
@@ -822,10 +827,21 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
           channelConfig as SmsChannelConfig,
           alertForSend,
           device,
-          org
+          org,
+          data.deliveredPhoneNumbers
         );
         success = smsResult.success;
         error = smsResult.error;
+        retryable = smsResult.retryable;
+        if (!success && smsResult.delivered?.length) {
+          // A failed save only means the next attempt texts these numbers again.
+          await saveJobData?.({
+            ...data,
+            deliveredPhoneNumbers: [...(data.deliveredPhoneNumbers ?? []), ...smsResult.delivered]
+          }).catch((err) => console.error(
+            `[NotificationDispatcher] Could not save delivered SMS numbers for alert ${data.alertId} channel ${channel.id}:`, err
+          ));
+        }
         break;
 
       case 'slack':
@@ -1085,8 +1101,9 @@ export async function sendSmsChannelNotification(
   config: SmsChannelConfig,
   alert: typeof alerts.$inferSelect & Partial<AlertSubject>,
   device: typeof devices.$inferSelect | undefined,
-  org: typeof organizations.$inferSelect | undefined
-): Promise<{ success: boolean; error?: string }> {
+  org: typeof organizations.$inferSelect | undefined,
+  alreadyDelivered?: string[]
+): Promise<Pick<SendResult, 'success' | 'error' | 'delivered' | 'retryable'>> {
   const dashboardUrl = process.env.DASHBOARD_URL
     ? `${process.env.DASHBOARD_URL}/alerts/${alert.id}`
     : undefined;
@@ -1101,11 +1118,13 @@ export async function sendSmsChannelNotification(
     occurredAt: alert.triggeredAt,
     dashboardUrl,
     orgName: org?.name
-  });
+  }, alreadyDelivered);
 
   return {
     success: smsResult.success,
-    error: smsResult.error
+    error: smsResult.error,
+    delivered: smsResult.delivered,
+    retryable: smsResult.retryable
   };
 }
 
