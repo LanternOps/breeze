@@ -136,3 +136,39 @@ describe('the counts on Alerts and Tickets', () => {
     expect(countCalls()).toHaveLength(1);
   });
 });
+
+describe('the count on Approvals in a hidden tab', () => {
+  const approvalCalls = () => h.fetchWithAuth.mock.calls.filter(([url]) => url === '/approvals/pending/count').length;
+  let hidden = false;
+  const setVisible = (visible: boolean) => act(async () => {
+    hidden = !visible;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is not asked for; shown again, it is read once', async () => {
+    await show();
+    await setVisible(false);
+    await wait(10 * 60_000);
+    expect(approvalCalls()).toBe(1);
+    await setVisible(true);
+    expect(approvalCalls()).toBe(2);
+  });
+
+  it('keeps polling after a return with an expired session', async () => {
+    await show();
+    await setVisible(false);
+    await wait(60_000);
+    h.fetchWithAuth.mockImplementation(async () => answer({}, 401));
+    await setVisible(true);
+    expect(approvalCalls()).toBe(2);
+    await wait(30_000);
+    expect(approvalCalls()).toBe(3);
+  });
+});
