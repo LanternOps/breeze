@@ -2448,7 +2448,8 @@
     "noneFailing": "Nessun dispositivo in questi risultati fallisce questo controllo.",
     "request": "Richiesta",
     "devices_one": "{{count}} dispositivo",
-    "devices_other": "{{count}} dispositivi"
+    "devices_other": "{{count}} dispositivi",
+    "noScored": "Nessun risultato con punteggio per questa baseline."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Richiedi correzione",
@@ -2456,10 +2457,11 @@
     "message_one": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivo:",
     "message_other": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivi:",
     "approval": "Nulla cambia su un dispositivo finché un'altra persona non approva la richiesta nella scheda Remediation.",
-    "more_one": "e {{count}} altro",
-    "more_other": "e altri {{count}}",
-    "waiting_one": "{{count}} di questi dispositivi ha già una richiesta per questo controllo in attesa di approvazione.",
-    "waiting_other": "{{count}} di questi dispositivi hanno già una richiesta per questo controllo in attesa di approvazione.",
+    "devices": "Dispositivi della richiesta",
+    "leftOut": "Esclusi dalla richiesta:",
+    "alreadyWaits": "Una richiesta per questo controllo è già in attesa di approvazione.",
+    "otherOs": "Questa baseline è per un altro sistema operativo.",
+    "otherOwner": "Questa baseline non si applica all'organizzazione del dispositivo.",
     "waitingUnknown": "Non è noto se una richiesta per questo controllo sia già in attesa di approvazione.",
     "reason": "Motivo (facoltativo)",
     "confirm": "Richiedi correzione",
@@ -2468,7 +2470,8 @@
     "partial": "Correzione di {{checkId}} richiesta per {{requested}} dispositivi su {{total}}.",
     "failed": "Impossibile richiedere la correzione",
     "mfaRequired": "Per richiedere una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA.",
-    "unsure": "Nessuna risposta per {{devices}}. La richiesta potrebbe essere stata salvata: controlla la scheda Remediation prima di ripeterla.",
+    "refused": "Rifiutati:",
+    "unsure": "Nessuna conferma per {{devices}}. La richiesta potrebbe essere stata salvata: controlla la scheda Remediation prima di ripeterla.",
     "notTried_one": "{{count}} dispositivo non è stato tentato.",
     "notTried_other": "{{count}} dispositivi non sono stati tentati."
   },

@@ -16,6 +16,7 @@ import { ReadRegion } from '../shared/states/ReadRegion';
 import CisCheckDevices, { type CisRequest } from './CisCheckDevices';
 import CisRemediationRequest from './CisRemediationRequest';
 import { failedChecks } from './cisFailedChecks';
+import { storedSchedule } from './cisSchedule';
 import type { Baseline, ComplianceEntry } from './types';
 import { useCisBaselines } from './useCisList';
 
@@ -38,7 +39,10 @@ export default function CisBaselineDrawer({ baselineId, checkId, refreshKey, onC
   const baselines = useCisBaselines(refreshKey);
   const baseline = baselines.data?.find((one) => one.id === baselineId);
   // Held here, so that reading the checks again does not close the question or lose its text.
-  const [request, setRequest] = useState<CisRequest | null>(null);
+  // It belongs to the organization it was opened for: a switch closes it.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const [request, setRequest] = useState<(CisRequest & { orgId: string | null }) | null>(null);
+  if (request && request.orgId !== currentOrgId) setRequest(null);
 
   return (
     <>
@@ -60,7 +64,7 @@ export default function CisBaselineDrawer({ baselineId, checkId, refreshKey, onC
             {() => (baseline ? (
               <div className="space-y-6">
                 <BaselineFacts baseline={baseline} />
-                <FailedChecks baseline={baseline} checkId={checkId} refreshKey={refreshKey} onCheck={onCheck} onRequest={setRequest} />
+                <FailedChecks baseline={baseline} checkId={checkId} refreshKey={refreshKey} onCheck={onCheck} onRequest={(asked) => setRequest({ ...asked, orgId: currentOrgId })} />
               </div>
             ) : (
               <NotFoundState object={t('cisHardeningCisComplianceTab.table.baseline')} homeHref="#baselines" testId="cis-baseline-drawer-missing" />
@@ -68,9 +72,12 @@ export default function CisBaselineDrawer({ baselineId, checkId, refreshKey, onC
           </ReadRegion>
         </div>
       </Drawer>
-      {request && (
+      {request && request.orgId === currentOrgId && (
         <CisRemediationRequest
-          {...request}
+          baselineId={request.baselineId}
+          check={request.check}
+          devices={request.devices}
+          leftOut={request.leftOut}
           refreshKey={refreshKey}
           onRequested={onMutate}
           onClose={() => setRequest(null)}
@@ -83,19 +90,20 @@ export default function CisBaselineDrawer({ baselineId, checkId, refreshKey, onC
 function BaselineFacts({ baseline }: { baseline: Baseline }) {
   const { t } = useTranslation('security');
   const orgName = useOrgStore((s) => s.organizations.find((org) => org.id === baseline.orgId)?.name);
-  const { scanSchedule: schedule, customExclusions } = baseline;
+  const { customExclusions } = baseline;
+  const schedule = storedSchedule(baseline);
   const facts: [label: string, value: ReactNode][] = [
     [t('cisHardeningCisBaselineForm.ownership.scope'), <ScopeBadge key="scope" orgId={baseline.orgId} partnerId={baseline.partnerId} isSystem={false} orgName={orgName} />],
     [t('cisHardeningCisBaselinesTab.table.os'), t(/* i18n-dynamic */ `cisHardeningCisBaselineForm.os.${baseline.osType}`, { defaultValue: baseline.osType })],
     [t('cisHardeningCisBaselinesTab.table.level'), t(/* i18n-dynamic */ `cisHardeningCisBaselineForm.levels.${baseline.level}`, { defaultValue: baseline.level })],
     [t('cisHardeningCisBaselinesTab.table.version'), baseline.benchmarkVersion],
     [t('cisHardeningCisBaselinesTab.table.status'), baseline.isActive ? t('cisHardeningCisBaselinesTab.status.active') : t('cisHardeningCisBaselinesTab.status.inactive')],
-    [t('cisHardeningCisBaselinesTab.table.schedule'), schedule?.enabled
+    [t('cisHardeningCisBaselinesTab.table.schedule'), schedule.enabled
       ? t('cisHardeningCisBaselinesTab.schedule.everyHours', { hours: schedule.intervalHours })
       : t('cisHardeningCisBaselinesTab.schedule.manual')],
   ];
   // An inactive baseline is not scanned, and one that waits for an approval is not either.
-  if (schedule?.enabled && schedule.nextScanAt && baseline.isActive && baseline.scheduleApproval?.status !== 'reapproval_required') {
+  if (schedule.enabled && schedule.nextScanAt && baseline.isActive && baseline.scheduleApproval?.status !== 'reapproval_required') {
     facts.push([t('cisHardeningCisBaselineDrawer.nextScan'), formatDateTime(schedule.nextScanAt)]);
   }
   if (customExclusions && customExclusions.length > 0) {
@@ -174,7 +182,7 @@ function FailedChecks({ baseline, checkId, refreshKey, onCheck, onRequest }: Pic
         {check?.title && <p className="text-sm">{check.title}</p>}
         {partial}
         {check
-          ? <CisCheckDevices key={check.id} baselineId={baseline.id} check={check} refreshKey={refreshKey} onRequest={onRequest} />
+          ? <CisCheckDevices key={check.id} baseline={baseline} check={check} refreshKey={refreshKey} onRequest={onRequest} />
           : <EmptyState size="sm" title={t('cisHardeningCisBaselineDrawer.noneFailing')} testId="cis-check-none" />}
       </section>
     );
@@ -187,7 +195,7 @@ function FailedChecks({ baseline, checkId, refreshKey, onCheck, onRequest }: Pic
       {checks.length === 0 ? (
         <EmptyState
           size="sm"
-          title={total === 0 ? t('cisHardeningCisComplianceTab.empty') : t('cisHardeningCisComplianceRow.noFailedFindings')}
+          title={total === 0 ? t('cisHardeningCisBaselineDrawer.noScored') : t('cisHardeningCisComplianceRow.noFailedFindings')}
           testId="cis-failed-checks-empty"
         />
       ) : (

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisHardeningPage from './CisHardeningPage';
@@ -227,6 +227,66 @@ describe('CisHardeningPage shows only a score that was measured', () => {
 
     expect(await screen.findByTestId('cis-summary-error')).toBeInTheDocument();
     expect(screen.queryByTestId('cis-summary-average-score')).toBeNull();
+  });
+});
+
+describe('CisHardeningPage after a switch of the organization', () => {
+  const summary = (failingDevices: number) => ({
+    ok: true, status: 200, json: async () => ({
+      summary: { devicesAudited: 9, averageScore: 50, failingDevices, compliantDevices: 1 }, pagination: { total: 1 },
+    }),
+  }) as unknown as Response;
+  const never = () => new Promise<Response>(() => {});
+  const failing = () => screen.queryByTestId('cis-summary-failing-devices');
+
+  beforeEach(() => {
+    orgStoreState.currentOrgId = 'org-1';
+    window.location.hash = '';
+    fetchWithAuthMock.mockReset();
+  });
+
+  it('shows no number of the organization before, and keeps the tabs', async () => {
+    fetchWithAuthMock.mockImplementation(async () => summary(7));
+    const { rerender } = render(<CisHardeningPage />);
+    await waitFor(() => expect(failing()).toHaveTextContent('7'));
+    fetchWithAuthMock.mockImplementation(never);
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<CisHardeningPage />);
+    expect(failing()).toBeNull();
+    expect(screen.getByTestId('cis-tab-baselines')).toBeInTheDocument();
+  });
+
+  it('keeps the numbers while the same organization is read again', async () => {
+    fetchWithAuthMock.mockImplementation(async () => summary(7));
+    render(<CisHardeningPage />);
+    await waitFor(() => expect(failing()).toHaveTextContent('7'));
+    fetchWithAuthMock.mockImplementation(never);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(failing()).toHaveTextContent('7');
+  });
+
+  it('drops an answer that comes after the switch', async () => {
+    const late: ((response: Response) => void)[] = [];
+    fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => { late.push(resolve); }));
+    const { rerender } = render(<CisHardeningPage />);
+    await waitFor(() => expect(late).toHaveLength(3));
+    fetchWithAuthMock.mockImplementation(async () => summary(2));
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<CisHardeningPage />);
+    await waitFor(() => expect(failing()).toHaveTextContent('2'));
+    await act(async () => late.forEach((resolve) => resolve(summary(7))));
+    expect(failing()).toHaveTextContent('2');
+  });
+
+  it('shows no error of the organization before', async () => {
+    fetchWithAuthMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response);
+    const { rerender } = render(<CisHardeningPage />);
+    await screen.findByTestId('cis-summary-error');
+    fetchWithAuthMock.mockImplementation(never);
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<CisHardeningPage />);
+    expect(screen.queryByTestId('cis-summary-error')).toBeNull();
+    expect(screen.getByTestId('cis-tab-baselines')).toBeInTheDocument();
   });
 });
 

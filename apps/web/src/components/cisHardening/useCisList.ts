@@ -96,20 +96,27 @@ export function useCisList<Row, F extends FilterValues>({ path, filters, sort, r
 /** The most rows `GET /cis/baselines` gives in one answer. */
 const BASELINES_PER_READ = 200;
 
+/** Reads every baseline of an organization, or of all in view, active or not. */
+export async function readCisBaselines(orgId: string | null, signal?: AbortSignal): Promise<Baseline[]> {
+  const baselines: Baseline[] = [];
+  for (;;) {
+    const params = new URLSearchParams({ limit: String(BASELINES_PER_READ), offset: String(baselines.length) });
+    if (orgId) params.set('orgId', orgId);
+    const page = parsePagedAnswer<PagedAnswer<Baseline>>(await readBody(await fetchWithAuth(`/cis/baselines?${params}`, { signal })));
+    if (!page) throw new Error('An answer in a shape the CIS baselines cannot be read from');
+    baselines.push(...page.data);
+    if (page.data.length === 0 || baselines.length >= page.pagination.total) return baselines;
+  }
+}
+
 /** Every baseline of the organization in view, active or not, for a picker and for a link to one. */
 export function useCisBaselines(refreshKey: number): Read<Baseline[]> {
   const org = useOrgScope();
-  const read = useRead(org.status === 'resolved' ? orgScopeKey(org) : null, async (_key, signal) => {
-    const baselines: Baseline[] = [];
-    for (;;) {
-      const params = new URLSearchParams({ limit: String(BASELINES_PER_READ), offset: String(baselines.length) });
-      if (org.orgId) params.set('orgId', org.orgId);
-      const page = parsePagedAnswer<PagedAnswer<Baseline>>(await readBody(await fetchWithAuth(`/cis/baselines?${params}`, { signal })));
-      if (!page) throw new Error('An answer in a shape the CIS baselines cannot be read from');
-      baselines.push(...page.data);
-      if (page.data.length === 0 || baselines.length >= page.pagination.total) return baselines;
-    }
-  }, { keepOnFailure: () => true });
+  const read = useRead(
+    org.status === 'resolved' ? orgScopeKey(org) : null,
+    (_key, signal) => readCisBaselines(org.orgId, signal),
+    { keepOnFailure: () => true },
+  );
   // What is shown stays while the page's counts and lists are read again.
   const { reload } = read;
   const readFor = useRef(refreshKey);

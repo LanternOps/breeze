@@ -2448,7 +2448,8 @@
     "noneFailing": "Bu sonuçlarda bu denetimde başarısız olan cihaz yok.",
     "request": "İstek",
     "devices_one": "{{count}} cihaz",
-    "devices_other": "{{count}} cihaz"
+    "devices_other": "{{count}} cihaz",
+    "noScored": "Bu temel çizgi için puanlı sonuç yok."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Düzeltme iste",
@@ -2456,10 +2457,11 @@
     "message_one": "Bu denetimi düzeltmek için {{count}} cihaza bir istek kaydedilir:",
     "message_other": "Bu denetimi düzeltmek için {{count}} cihaza birer istek kaydedilir:",
     "approval": "Başka bir kişi Düzeltmeler sekmesinde isteği onaylayana kadar cihazda hiçbir şey değişmez.",
-    "more_one": "ve {{count}} cihaz daha",
-    "more_other": "ve {{count}} cihaz daha",
-    "waiting_one": "Bu cihazlardan {{count}} tanesinin bu denetim için onay bekleyen bir isteği zaten var.",
-    "waiting_other": "Bu cihazlardan {{count}} tanesinin bu denetim için onay bekleyen bir isteği zaten var.",
+    "devices": "İsteğin cihazları",
+    "leftOut": "İstek dışında bırakılanlar:",
+    "alreadyWaits": "Bu denetim için onay bekleyen bir istek zaten var.",
+    "otherOs": "Bu temel çizgi başka bir işletim sistemi içindir.",
+    "otherOwner": "Bu temel çizgi, cihazın kuruluşu için geçerli değildir.",
     "waitingUnknown": "Bu denetim için onay bekleyen bir istek olup olmadığı bilinmiyor.",
     "reason": "Neden (isteğe bağlı)",
     "confirm": "Düzeltme iste",
@@ -2468,7 +2470,8 @@
     "partial": "{{checkId}} düzeltmesi {{total}} cihazdan {{requested}} tanesi için istendi.",
     "failed": "Düzeltme istenemedi",
     "mfaRequired": "Düzeltme istemek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
-    "unsure": "{{devices}} için yanıt gelmedi. İstek kaydedilmiş olabilir: yeniden istemeden önce Düzeltmeler sekmesine bakın.",
+    "refused": "Reddedilenler:",
+    "unsure": "{{devices}} için onay bilgisi gelmedi. İstek kaydedilmiş olabilir: yeniden istemeden önce Düzeltmeler sekmesine bakın.",
     "notTried_one": "{{count}} cihaz denenmedi.",
     "notTried_other": "{{count}} cihaz denenmedi."
   },

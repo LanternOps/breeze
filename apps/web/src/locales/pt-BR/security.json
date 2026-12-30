@@ -2448,7 +2448,8 @@
     "noneFailing": "Nenhum dispositivo nestes resultados falha nesta verificação.",
     "request": "Solicitação",
     "devices_one": "{{count}} dispositivo",
-    "devices_other": "{{count}} dispositivos"
+    "devices_other": "{{count}} dispositivos",
+    "noScored": "Nenhum resultado com pontuação para esta linha de base."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Solicitar correção",
@@ -2456,10 +2457,11 @@
     "message_one": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivo:",
     "message_other": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivos:",
     "approval": "Nada muda em um dispositivo até que outra pessoa aprove a solicitação na guia Remediações.",
-    "more_one": "e mais {{count}}",
-    "more_other": "e mais {{count}}",
-    "waiting_one": "{{count}} destes dispositivos já tem uma solicitação para esta verificação aguardando aprovação.",
-    "waiting_other": "{{count}} destes dispositivos já têm uma solicitação para esta verificação aguardando aprovação.",
+    "devices": "Dispositivos da solicitação",
+    "leftOut": "Excluídos da solicitação:",
+    "alreadyWaits": "Uma solicitação para esta verificação já aguarda aprovação.",
+    "otherOs": "Esta linha de base é para outro sistema operacional.",
+    "otherOwner": "Esta linha de base não se aplica à organização do dispositivo.",
     "waitingUnknown": "Não se sabe se uma solicitação para esta verificação já aguarda aprovação.",
     "reason": "Motivo (opcional)",
     "confirm": "Solicitar correção",
@@ -2468,7 +2470,8 @@
     "partial": "Correção de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
     "failed": "Falha ao solicitar a correção",
     "mfaRequired": "Solicitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA.",
-    "unsure": "Não houve resposta para {{devices}}. A solicitação pode ter sido salva: consulte a guia Remediações antes de solicitar novamente.",
+    "refused": "Recusados:",
+    "unsure": "Não houve confirmação para {{devices}}. A solicitação pode ter sido salva: consulte a guia Remediações antes de solicitar novamente.",
     "notTried_one": "{{count}} dispositivo não foi tentado.",
     "notTried_other": "{{count}} dispositivos não foram tentados."
   },

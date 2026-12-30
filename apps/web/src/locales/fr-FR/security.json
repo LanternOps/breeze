@@ -2448,7 +2448,8 @@
     "noneFailing": "Aucun appareil de ces résultats n’échoue à ce contrôle.",
     "request": "Demande",
     "devices_one": "{{count}} appareil",
-    "devices_other": "{{count}} appareils"
+    "devices_other": "{{count}} appareils",
+    "noScored": "Aucun résultat avec un score pour cette référence."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Demander la correction",
@@ -2456,10 +2457,11 @@
     "message_one": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareil :",
     "message_other": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareils :",
     "approval": "Rien ne change sur un appareil tant qu’une autre personne n’a pas approuvé la demande dans l’onglet Réhabilitations.",
-    "more_one": "et {{count}} autre",
-    "more_other": "et {{count}} autres",
-    "waiting_one": "{{count}} de ces appareils a déjà une demande pour ce contrôle en attente d’approbation.",
-    "waiting_other": "{{count}} de ces appareils ont déjà une demande pour ce contrôle en attente d’approbation.",
+    "devices": "Appareils de la demande",
+    "leftOut": "Exclus de la demande :",
+    "alreadyWaits": "Une demande pour ce contrôle est déjà en attente d’approbation.",
+    "otherOs": "Cette référence concerne un autre système d’exploitation.",
+    "otherOwner": "Cette référence ne s’applique pas à l’organisation de l’appareil.",
     "waitingUnknown": "On ne sait pas si une demande pour ce contrôle est déjà en attente d’approbation.",
     "reason": "Motif (facultatif)",
     "confirm": "Demander la correction",
@@ -2468,7 +2470,8 @@
     "partial": "Correction de {{checkId}} demandée pour {{requested}} appareils sur {{total}}.",
     "failed": "Échec de la demande de correction",
     "mfaRequired": "Demander une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA.",
-    "unsure": "Aucune réponse pour {{devices}}. La demande est peut-être enregistrée : consultez l’onglet Réhabilitations avant de la refaire.",
+    "refused": "Refusés :",
+    "unsure": "Aucune confirmation pour {{devices}}. La demande est peut-être enregistrée : consultez l’onglet Réhabilitations avant de la refaire.",
     "notTried_one": "{{count}} appareil n’a pas été essayé.",
     "notTried_other": "{{count}} appareils n’ont pas été essayés."
   },

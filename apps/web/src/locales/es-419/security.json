@@ -2448,7 +2448,8 @@
     "noneFailing": "Ningún dispositivo de estos resultados falla esta comprobación.",
     "request": "Solicitud",
     "devices_one": "{{count}} dispositivo",
-    "devices_other": "{{count}} dispositivos"
+    "devices_other": "{{count}} dispositivos",
+    "noScored": "No hay resultados con puntuación para esta línea base."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Solicitar corrección",
@@ -2456,10 +2457,11 @@
     "message_one": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivo:",
     "message_other": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivos:",
     "approval": "Nada cambia en un dispositivo hasta que otra persona apruebe la solicitud en la pestaña Remediaciones.",
-    "more_one": "y {{count}} más",
-    "more_other": "y {{count}} más",
-    "waiting_one": "{{count}} de estos dispositivos ya tiene una solicitud para esta comprobación pendiente de aprobación.",
-    "waiting_other": "{{count}} de estos dispositivos ya tienen una solicitud para esta comprobación pendiente de aprobación.",
+    "devices": "Dispositivos de la solicitud",
+    "leftOut": "Excluidos de la solicitud:",
+    "alreadyWaits": "Ya hay una solicitud para esta comprobación pendiente de aprobación.",
+    "otherOs": "Esta línea base es para otro sistema operativo.",
+    "otherOwner": "Esta línea base no se aplica a la organización del dispositivo.",
     "waitingUnknown": "No se sabe si ya hay una solicitud para esta comprobación pendiente de aprobación.",
     "reason": "Motivo (opcional)",
     "confirm": "Solicitar corrección",
@@ -2468,7 +2470,8 @@
     "partial": "Corrección de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
     "failed": "No se pudo solicitar la corrección",
     "mfaRequired": "Solicitar una corrección requiere una sesión iniciada con autenticación multifactor. Cierra sesión y vuelve a iniciarla con MFA.",
-    "unsure": "No hubo respuesta para {{devices}}. Es posible que la solicitud se haya guardado: revisa la pestaña Remediaciones antes de volver a solicitarla.",
+    "refused": "Rechazados:",
+    "unsure": "No hubo confirmación para {{devices}}. Es posible que la solicitud se haya guardado: revisa la pestaña Remediaciones antes de volver a solicitarla.",
     "notTried_one": "No se intentó con {{count}} dispositivo.",
     "notTried_other": "No se intentó con {{count}} dispositivos."
   },
