@@ -1200,16 +1200,11 @@ export async function resolveBackupConfigForDevice(
  * suppresses something on the device: CONFIG_POLICY_FEATURE_TRUST_TIER
  * `execution_gated`) reads its candidate assignments through, before
  * {@link keepExecutionGroupRows} sets aside the group rows the device does not
- * execute in. With `executionGroupIds` (a batch caller judged the device's
- * groups already) those are the groups; otherwise the device's stored groups
- * and, while reviewed groups run, the groups a person admitted it to (an
- * admitted device the rule no longer matches has no membership row).
+ * execute in: the device's stored groups and, while reviewed groups run, the
+ * groups a person admitted it to (an admitted device the rule no longer matches
+ * has no membership row).
  */
-async function executionGatedHierarchy(
-  loaded: DeviceHierarchy,
-  executionGroupIds: readonly string[] | undefined,
-): Promise<DeviceHierarchy> {
-  if (executionGroupIds) return { ...loaded, groupIds: [...executionGroupIds] };
+async function executionGatedHierarchy(loaded: DeviceHierarchy): Promise<DeviceHierarchy> {
   const admitted = await admittedGroupIdsForDevice(loaded.deviceId);
   return admitted.length > 0 ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] } : loaded;
 }
@@ -1223,22 +1218,19 @@ async function executionGatedHierarchy(
  * judged as the shared member reader judges it (`readExecutionGroupMembers`),
  * so the device set and the winner agree; `device` (the device's own rows) for
  * a per-device feature, as the standalone maintenance windows judge theirs.
- * With `executionGroupIds` the rows were read for those groups only and are
- * kept.
  */
 async function keepExecutionGroupRows<T extends { assignmentLevel: string; assignmentTargetId: string }>(
   deviceId: string,
   rows: T[],
-  options: { scope: DeviceGroupJudgeScope; executionGroupIds?: readonly string[]; scan?: ExecutionTargetScan },
+  scope: DeviceGroupJudgeScope,
 ): Promise<T[]> {
-  if (options.executionGroupIds) return rows;
   const groupTargets = [...new Set(rows
     .filter((row) => row.assignmentLevel === 'device_group')
     .map((row) => row.assignmentTargetId.toLowerCase()))];
   if (groupTargets.length === 0) return rows;
-  const { executionGroupIds } = options.scope === 'device'
+  const { executionGroupIds } = scope === 'device'
     ? await executionGroupsForDevice(deviceId, { scope: 'device', candidateGroupIds: groupTargets })
-    : await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets, ...(options.scan ? { scan: options.scan } : {}) });
+    : await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets });
   const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
   return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
 }
@@ -1284,7 +1276,7 @@ export async function resolveMaintenanceConfigForDevice(
 
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const hierarchy = await executionGatedHierarchy(loaded, undefined);
+  const hierarchy = await executionGatedHierarchy(loaded);
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1333,7 +1325,7 @@ export async function resolveMaintenanceConfigForDevice(
     );
 
   // Per device, as `maintenanceService.ts` judges a standalone window's groups.
-  const candidates = await keepExecutionGroupRows(deviceId, rows, { scope: 'device' });
+  const candidates = await keepExecutionGroupRows(deviceId, rows, 'device');
   if (candidates.length === 0) return null;
 
   const sorted = sortByHierarchy(candidates);
@@ -1417,16 +1409,14 @@ export interface SoftwarePolicyWinner {
  * members for an ordinary group, the devices a person admitted for a reviewed
  * group, nobody for a refused group ({@link keepExecutionGroupRows}). The
  * device set ({@link resolveSoftwarePolicyCoverage}) expands group assignments
- * through the same reader, so the two agree. A batch caller that judged the
- * device's groups already passes them as `executionGroupIds`.
+ * through the same reader, so the two agree.
  */
 export async function resolveSoftwarePolicyWinnerForDevice(
   deviceId: string,
-  options: { executionGroupIds?: readonly string[]; scan?: ExecutionTargetScan } = {},
 ): Promise<SoftwarePolicyWinner | null> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const hierarchy = await executionGatedHierarchy(loaded, options.executionGroupIds);
+  const hierarchy = await executionGatedHierarchy(loaded);
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1472,7 +1462,7 @@ export async function resolveSoftwarePolicyWinnerForDevice(
       configPolicyAssignments.id
     );
 
-  const candidates = await keepExecutionGroupRows(deviceId, rows, { scope: 'group', ...options });
+  const candidates = await keepExecutionGroupRows(deviceId, rows, 'group');
   if (candidates.length === 0) return null;
 
   const winner = sortByHierarchy(candidates)[0]!;
@@ -1906,6 +1896,11 @@ async function resolveFeatureLinkWinnerChunk(
       and(isNull(configurationPolicies.orgId), inArray(configurationPolicies.partnerId, partnerIds)),
     )
     : inArray(configurationPolicies.orgId, orgIds);
+  // Only assignments that target this chunk: an owner can hold thousands of others.
+  // By id alone: a condition on `level` (an enum) would run after each row's RLS check.
+  const targetIds = Array.from(new Set([
+    ...deviceRows.flatMap((d) => [d.id, d.siteId]), ...orgIds, ...partnerIds, ...Array.from(groupsByDevice.values()).flat(),
+  ]));
 
   const candidates = await db
     .select({
@@ -1940,6 +1935,7 @@ async function resolveFeatureLinkWinnerChunk(
         eq(configPolicyEffectiveFeatureLinks.featureType, featureType),
       ),
     )
+    .where(inArray(configPolicyAssignments.targetId, targetIds))
     // Same ORDER BY as the per-device walk, so sortByHierarchy breaks a full
     // tie the same way in both.
     .orderBy(
