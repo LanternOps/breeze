@@ -6,6 +6,8 @@ vi.mock('../../../db', () => ({ db: {} }));
 
 import { DEVICE_LIST_PROJECTIONS } from './index';
 import { SOFTWARE_PROJECTION_ALIAS, softwareProjection } from './software';
+import { deviceFactCompiler } from '../../deviceFacts';
+import { readyDeviceFactField } from '../../deviceFacts/ready';
 import { FilterValueError, getFieldDefinition } from '../../filterEngine';
 
 const dialect = new PgDialect();
@@ -28,10 +30,11 @@ describe('the projection registry', () => {
     expect(keys.sort()).toEqual([...DEVICE_LIST_PROJECTION_SORT_KEYS].sort());
   });
 
-  it('no projection filter field shadows a catalog field', () => {
+  it('no projection filter field shadows a catalog field; a device fact is in both, with one compiler', () => {
     for (const projection of Object.values(DEVICE_LIST_PROJECTIONS)) {
-      for (const field of Object.keys(projection.filterFields ?? {})) {
-        expect(getFieldDefinition(field), field).toBeUndefined();
+      for (const [field, { compile }] of Object.entries(projection.filterFields ?? {})) {
+        if (readyDeviceFactField(field)) expect(compile, field).toBe(deviceFactCompiler(field)!.compile);
+        else expect(getFieldDefinition(field), field).toBeUndefined();
         expect(field.startsWith(`${projection.name}.`), field).toBe(true);
       }
     }
