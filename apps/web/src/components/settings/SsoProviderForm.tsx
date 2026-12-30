@@ -1,4 +1,4 @@
-import { i18n } from '@/lib/i18n';
+import '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useEffect, useRef, useState, type ChangeEvent } from 'react';
@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SSO_OIDC_PRESET_IDS, type SsoOidcPresetId } from '@breeze/shared';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import SsoTestResult, { type SsoConnectionTest } from './SsoTestResult';
 
 const createSsoProviderSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('ssoProviderForm.providerNameIsRequired')),
@@ -20,7 +21,7 @@ const createSsoProviderSchema = (t: TFunction) => z.object({
   // from the caller's own token. Update schema omits it (create-only).
   ownerScope: z.enum(['organization', 'partner']).optional(),
   preset: z.string().optional(),
-  issuer: z.string().url('Must be a valid URL').optional().or(z.literal('')),
+  issuer: z.string().url(t('ssoProviderForm.issuerMustBeAUrl')).optional().or(z.literal('')),
   clientId: z.string().optional(),
   clientSecret: z.string().optional(),
   scopes: z.string().optional(),
@@ -75,6 +76,13 @@ export type Role = {
   isSystem?: boolean;
 };
 
+/**
+ * The roles the server accepts as the default role of a customer's provider:
+ * custom roles of that customer. Built-in ones are refused.
+ */
+export const offeredDefaultRoles = (roles: Role[]): Role[] =>
+  roles.filter((role) => role.scope !== 'partner' && !role.isSystem);
+
 type SsoProviderFormProps = {
   onSubmit?: (values: SsoProviderFormValues) => void | Promise<void>;
   onCancel?: () => void;
@@ -84,7 +92,14 @@ type SsoProviderFormProps = {
   roles?: Role[];
   submitLabel?: string;
   loading?: boolean;
-  testingConnection?: boolean;
+  /** The last test of the saved provider, or null. */
+  connectionTest?: SsoConnectionTest | null;
+  /** The form holds values that are not saved. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** The provider being edited belongs to the partner. */
+  partnerWide?: boolean;
+  /** `roles` is the server's answer, not the empty start or a failed read. */
+  rolesRead?: boolean;
   isEditing?: boolean;
   hasClientSecret?: boolean;
   /** Show the ownership-scope selector (create-only, partner-scope users). */
@@ -164,9 +179,12 @@ export default function SsoProviderForm({
   defaultValues,
   presets = [],
   roles = [],
-  submitLabel = 'Save provider',
+  submitLabel,
   loading,
-  testingConnection,
+  connectionTest = null,
+  onDirtyChange,
+  partnerWide = false,
+  rolesRead = false,
   isEditing,
   hasClientSecret,
   showOwnerScope = false,
@@ -190,7 +208,7 @@ export default function SsoProviderForm({
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
     setValue,
     getValues,
     control,
@@ -225,22 +243,17 @@ export default function SsoProviderForm({
   const enforceSSO = useWatch({ control, name: 'enforceSSO' });
   const ownerScope = useWatch({ control, name: 'ownerScope' });
 
-  // The default-role dropdown must offer roles that match the chosen ownership
-  // scope: partner-wide providers auto-provision into PARTNER roles, org
-  // providers into ORG roles. Roles carry `scope`; when it's absent (older
-  // payloads) fall back to showing them under the organization scope.
-  //
-  // Also excludes `isSystem` roles (SR2-10 Fix 1): a built-in system role's
-  // org_id/partner_id are always NULL, so the JIT provisioning path can never
-  // resolve one, and the API now 400s a defaultRoleId that isn't scoped to the
-  // provider's own org/partner. Offering it here would let an admin pick a
-  // role guaranteed to fail.
-  const visibleRoles = useMemo(() => {
-    const scoped = ownerScope === 'partner'
-      ? roles.filter(r => r.scope === 'partner')
-      : roles.filter(r => r.scope !== 'partner');
-    return scoped.filter(r => !r.isSystem);
-  }, [roles, ownerScope]);
+  useEffect(() => onDirtyChange?.(isDirty), [onDirtyChange, isDirty]);
+  const testing = connectionTest !== null && connectionTest.answer === null;
+
+  // Nobody gets an account by signing in with a partner-wide provider: an
+  // unknown person is told to ask for an invitation (routes/sso.ts, "NO JIT").
+  const createsNoAccounts = isEditing ? partnerWide : ownerScope === 'partner';
+  const offeredRoles = createsNoAccounts ? [] : offeredDefaultRoles(roles);
+  // A stored role is always in the list, or the form would show another choice than the server has.
+  const storedRoleId = (isEditing && defaultValues?.defaultRoleId) || '';
+  const storedRoleIsOffered = offeredRoles.some((role) => role.id === storedRoleId);
+  const showsDefaultRole = !createsNoAccounts || storedRoleId !== '';
 
   // `initialOwnerScope` only seeds the form at mount. If availability changes
   // while it is open (e.g. the org selection is cleared), a disabled radio
@@ -278,9 +291,9 @@ export default function SsoProviderForm({
   const [pendingPreset, setPendingPreset] = useState<{ id: string; label: string; fields: PresetFields } | null>(null);
 
   const applyPreset = (id: string, fields: PresetFields) => {
-    setValue('preset', id);
-    setValue('scopes', fields.scopes);
-    setValue('attributeMapping', fields.attributeMapping);
+    setValue('preset', id, { shouldDirty: true });
+    setValue('scopes', fields.scopes, { shouldDirty: true });
+    setValue('attributeMapping', fields.attributeMapping, { shouldDirty: true });
     presetBaselineRef.current = fields;
     appliedPresetRef.current = id;
   };
@@ -327,7 +340,7 @@ export default function SsoProviderForm({
         if (noOwnerAvailable) return;
         await onSubmit?.(values);
       })}
-      className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
+      className="space-y-6"
     >
       {/* Ownership scope — partner-scope creators only, create-only (#2183) */}
       {showOwnerScope && !isEditing && (
@@ -458,7 +471,7 @@ export default function SsoProviderForm({
               <input
                 id="provider-client-secret"
                 type={showSecret ? 'text' : 'password'}
-                placeholder={isEditing && hasClientSecret ? '********' : 'your-client-secret'}
+                placeholder={isEditing && hasClientSecret ? '********' : t('ssoProviderForm.yourClientSecret')}
                 className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('clientSecret')}
               />
@@ -577,37 +590,56 @@ export default function SsoProviderForm({
         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t('ssoProviderForm.userProvisioning')}</h3>
         <div className="space-y-4">
-          <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
-              {...register('autoProvision')}
-            />
-            <div>
-              <span className="text-sm font-medium">{t('ssoProviderForm.autoProvisionUsers')}</span>
-              <p className="text-xs text-muted-foreground">
-                {t('ssoProviderForm.automaticallyCreateUserAccountsWhenTheyFirstSignInViaSSO')}</p>
-            </div>
-          </label>
+          {createsNoAccounts ? (
+            <p className="text-sm" data-testid="sso-partner-invite-note">
+              {t('ssoProviderForm.partnerCreatesNoAccounts')}</p>
+          ) : (
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                {...register('autoProvision')}
+              />
+              <div>
+                <span className="text-sm font-medium">{t('ssoProviderForm.autoProvisionUsers')}</span>
+                <p className="text-xs text-muted-foreground">
+                  {t('ssoProviderForm.automaticallyCreateUserAccountsWhenTheyFirstSignInViaSSO')}</p>
+              </div>
+            </label>
+          )}
 
-          <div className="space-y-2">
-            <label htmlFor="default-role" className="text-sm font-medium">
-              {t('ssoProviderForm.defaultRoleForNewUsers')}</label>
-            <select
-              id="default-role"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring md:w-1/2"
-              {...register('defaultRoleId')}
-            >
-              <option value="">{t('ssoProviderForm.selectARole')}</option>
-              {visibleRoles.map(role => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground">
-              {t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
-          </div>
+          {showsDefaultRole && (
+            <div className="space-y-2">
+              <label htmlFor="default-role" className="text-sm font-medium">
+                {t('ssoProviderForm.defaultRoleForNewUsers')}</label>
+              <select
+                id="default-role"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring md:w-1/2"
+                {...register('defaultRoleId')}
+              >
+                <option value="">
+                  {createsNoAccounts ? t('ssoProviderForm.noDefaultRole') : t('ssoProviderForm.selectARole')}</option>
+                {storedRoleId !== '' && !storedRoleIsOffered && (
+                  <option value={storedRoleId}>
+                    {roles.find((role) => role.id === storedRoleId)?.name ?? t('ssoProviderForm.storedRoleUnknown')}
+                  </option>
+                )}
+                {offeredRoles.map(role => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                {createsNoAccounts
+                  ? t('ssoProviderForm.partnerRoleIsNotGiven')
+                  : t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
+              {rolesRead && storedRoleId !== '' && !storedRoleIsOffered && !createsNoAccounts && (
+                <p className="text-sm text-warning-ink" data-testid="sso-stored-role-refused">
+                  {t('ssoProviderForm.storedRoleRefused')}</p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <label htmlFor="allowed-domains" className="text-sm font-medium">
@@ -698,16 +730,22 @@ export default function SsoProviderForm({
         </div>
       </div>
 
+      {connectionTest?.answer && (
+        <div className="border-t pt-6">
+          <SsoTestResult test={connectionTest} unsaved={isDirty} />
+        </div>
+      )}
+
       {/* Form Actions */}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
         {onTestConnection && (
           <button
             type="button"
             onClick={onTestConnection}
-            disabled={testingConnection}
+            disabled={testing}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
           >
-            {testingConnection ? (
+            {testing ? (
               <>
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                 {t('ssoProviderForm.testing')}</>
@@ -734,7 +772,7 @@ export default function SsoProviderForm({
             disabled={isLoading || noOwnerAvailable}
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
           >
-            {isLoading ? t('ssoProviderForm.saving') : submitLabel}
+            {isLoading ? t('ssoProviderForm.saving') : submitLabel ?? t('ssoProviderForm.saveProvider')}
           </button>
         </div>
       </div>

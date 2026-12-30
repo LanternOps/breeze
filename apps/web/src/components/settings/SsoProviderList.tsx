@@ -1,4 +1,5 @@
-import { i18n } from '@/lib/i18n';
+import '@/lib/i18n';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -22,6 +23,8 @@ export type SsoProvider = {
 
 type SsoProviderListProps = {
   providers: SsoProvider[];
+  /** No customer was read, so an empty list speaks of partner-wide providers only. */
+  partnerWideOnly?: boolean;
   onEdit?: (provider: SsoProvider) => void;
   onTest?: (provider: SsoProvider) => void;
   onToggleStatus?: (provider: SsoProvider, newStatus: 'active' | 'inactive') => void;
@@ -50,6 +53,7 @@ const statusConfig: Record<SsoProvider['status'], { labelKey: string; className:
 
 export default function SsoProviderList({
   providers,
+  partnerWideOnly = false,
   onEdit,
   onTest,
   onToggleStatus,
@@ -58,11 +62,6 @@ export default function SsoProviderList({
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-
-  const formatDate = (value: string) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
-  };
 
   const statusOptions = useMemo(() => {
     const uniqueStatuses = Array.from(new Set(providers.map(p => p.status)));
@@ -146,9 +145,12 @@ export default function SsoProviderList({
                           />
                         </svg>
                       </div>
-                      <p className="text-sm font-medium text-muted-foreground">{t('ssoProviderList.noSSOProvidersConfigured')}</p>
+                      <p className="text-sm font-medium text-muted-foreground">
+                        {partnerWideOnly ? t('ssoProviderList.noPartnerWideProviders') : t('ssoProviderList.noSSOProvidersConfigured')}</p>
                       <p className="text-sm text-muted-foreground">
-                        {t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
+                        {partnerWideOnly
+                          ? t('ssoProviderList.addAPartnerWideProvider')
+                          : t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">
