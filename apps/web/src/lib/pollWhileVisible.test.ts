@@ -46,9 +46,32 @@ describe('pollWhileVisible', () => {
     vi.advanceTimersByTime(1.9 * MINUTE);
     show(true);
     vi.advanceTimersByTime(0.9 * MINUTE);
+    show(false);
+    show(true);
     expect(poll).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(0.1 * MINUTE);
     expect(poll).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts real time across repeated short looks', () => {
+    stop = pollWhileVisible(poll, MINUTE);
+    for (let i = 0; i < 5; i++) {
+      show(false);
+      vi.advanceTimersByTime(1.9 * MINUTE);
+      show(true);
+    }
+    expect(poll.mock.calls).toEqual([[1], [2], [2], [2], [2]]); // 9 of 9.5 minutes
+  });
+
+  it('catches up when timers were frozen, and survives a clock set back', () => {
+    stop = pollWhileVisible(poll, MINUTE);
+    show(false);
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    show(true);
+    expect(poll.mock.calls).toEqual([[60]]);
+    vi.setSystemTime(Date.now() - 24 * 60 * MINUTE);
+    vi.advanceTimersByTime(2 * MINUTE);
+    expect(poll.mock.calls).toEqual([[60], [1], [1]]);
   });
 
   it('adds no request when the user switches back and forth quickly', () => {
