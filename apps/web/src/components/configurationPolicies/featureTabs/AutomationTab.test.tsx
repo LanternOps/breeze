@@ -939,7 +939,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
   });
 
   it.each([
-    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&search=zulu'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&includeContent=false&search=zulu'],
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package', '/software/catalog?limit=100&search=zulu'],
   ])('%j stays as it is through a search and a change of another field', async (action, text, searchUrl) => {
     open(action);
@@ -975,7 +975,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
     const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
     expect(reads('/scripts/s8')).toBe(1);
 
@@ -983,7 +983,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
   });
 

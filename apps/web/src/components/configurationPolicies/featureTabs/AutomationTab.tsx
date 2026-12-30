@@ -782,7 +782,7 @@ export default function AutomationTab({
                                   onChange={(id) =>
                                     updateAction(index, ai, choicePatch(action, id))
                                   }
-                                  endpoint="/scripts?limit=200"
+                                  endpoint="/scripts?limit=200&includeContent=false"
                                   itemEndpoint="/scripts"
                                   recordKind="script"
                                   serverSearch
@@ -794,7 +794,7 @@ export default function AutomationTab({
                                   )}
                                   compact
                                   transform={(items) =>
-                                    items.map((s: any) => ({
+                                    items.map((s: { id: string; name?: string; language?: string; category?: string }) => ({
                                       id: s.id,
                                       name:
                                         s.name ||
