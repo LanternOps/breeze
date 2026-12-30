@@ -76,6 +76,13 @@ export type MatchCardinality = 'one_to_one' | 'many_to_one';
 export interface ExternalNameRecord {
   id: string;
   name: string | null;
+  /**
+   * Optional second name tried when `name` yields no match across all tiers.
+   * UniFi sites use this: the host name is the primary signal (hosts are named
+   * with the customer's short code), the site name is the fallback (some sites
+   * carry their own code). Other integrations leave it unset.
+   */
+  fallbackName?: string | null;
 }
 
 export type OrgNameMatch =
@@ -160,7 +167,15 @@ export function matchExternalRecordsToOrgs(
     // Results are keyed by record id; a duplicate would silently drop a record
     // and could hide a contest. Callers pass primary keys, so this never fires.
     if (out.has(record.id)) throw new Error(`matchExternalRecordsToOrgs: duplicate record id ${record.id}`);
-    out.set(record.id, matchOneRecord(record.name, exactIndex, normalizedIndex, codeIndex));
+    let match = matchOneRecord(record.name, exactIndex, normalizedIndex, codeIndex);
+    // Fallback: when the primary name (e.g. a UniFi host name) yields nothing
+    // across all tiers, try the secondary name (e.g. the site name) through the
+    // same tiers. The fallback only runs on a complete miss, so an exact or
+    // normalized hit on the primary always wins.
+    if (match.status === 'none' && record.fallbackName) {
+      match = matchOneRecord(record.fallbackName, exactIndex, normalizedIndex, codeIndex);
+    }
+    out.set(record.id, match);
   }
   if (opts.cardinality === 'many_to_one') return out;
 
