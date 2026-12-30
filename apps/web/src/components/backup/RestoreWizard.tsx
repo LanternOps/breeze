@@ -217,8 +217,6 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   // its original. The operator confirms that explicitly; the confirmation is
   // dropped whenever the path changes, so it never carries to another path.
   const [overwriteOriginals, setOverwriteOriginals] = useState(false);
-  const alternateIsRoot = destination === 'alternate' && isVolumeRootRestoreTarget(alternatePath);
-  const rootTargetUnconfirmed = alternateIsRoot && !overwriteOriginals;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [restoreError, setRestoreError] = useState<string>();
@@ -350,6 +348,9 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
+  // The wizard restores to the snapshot's own device: its OS decides, as on the server (#12747).
+  const alternateIsRoot = destination === 'alternate' && isVolumeRootRestoreTarget(alternatePath, selectedSnapshot?.deviceOsType);
+  const rootTargetUnconfirmed = alternateIsRoot && !overwriteOriginals;
   const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
   const restoreType = partial ? 'selective' : requestedType;
 
