@@ -221,6 +221,17 @@ func (s *store) excluded(path string) bool {
 	return false
 }
 
+// never decides by the live path. Roots can lie in a shadow copy.
+func (s *store) never(root int, rel string) bool {
+	return s.Never != nil && s.Never(filepath.Join(s.LiveRoots[root], filepath.FromSlash(rel)))
+}
+
+// The record of a selected file repeats its name below its root.
+func (s *store) neverRecord(r Record) bool {
+	root, rel, err := s.splitPath(r)
+	return err == nil && (s.never(root, rel) || rel == filepath.Base(s.LiveRoots[root]) && s.never(root, ""))
+}
+
 func directChild(parent, child, name string) bool {
 	parent = filepath.Clean(parent)
 	return filepath.IsLocal(name) && (runtime.GOOS != "windows" || name == strings.TrimRight(name, ". ")) &&
@@ -237,6 +248,9 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 		return nil
 	}
 	if q.fileRoot {
+		if s.never(root, "") {
+			return nil
+		}
 		fi, err := os.Lstat(path)
 		if err != nil {
 			return s.skipEntry(root, rel, "stat", err)
@@ -287,7 +301,7 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 				}
 				continue
 			}
-			if s.excluded(child) {
+			if s.excluded(child) || !d.IsDir() && s.never(root, filepath.Join(rel, name)) {
 				continue
 			}
 			info, err := s.info(d)

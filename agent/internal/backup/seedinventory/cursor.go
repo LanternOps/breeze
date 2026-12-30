@@ -156,13 +156,17 @@ func (s *store) validateRecords() error {
 			if err := r.advance(s); err != nil {
 				return err
 			}
+			if s.neverRecord(r.head.Record) {
+				s.dropped.SeedFilesInventoried++
+				s.dropped.SeedBytesInventoried += r.head.Size
+			}
 		}
 	}
 	return nil
 }
 
 func (s *store) reset() error {
-	s.batch, s.accepted = nil, 0
+	s.batch, s.accepted, s.dropped = nil, 0, Progress{}
 	s.pathBytes = 0
 	s.cursor = cursor{Version: formatVersion, RootHash: s.rootHash(), Layout: s.LayoutFingerprint, Filter: s.FilterFingerprint, Progress: Progress{SeedPhase: "inventorying"}}
 	for _, f := range []*stream{&s.data, &s.queue, &s.skipped} {

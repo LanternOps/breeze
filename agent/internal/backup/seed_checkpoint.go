@@ -185,6 +185,9 @@ func (c *seedCheckpoint) replayTrial(ctx context.Context, fit bool, emit func(Sn
 // Older manifests have no explicit root. With overlapping roots, drop
 // an ambiguous carry only if every possible membership is excluded.
 func (c *seedCheckpoint) excluded(key, label string) bool {
+	if neverBackedUp(key) {
+		return true // held by a part that an earlier agent made
+	}
 	if c.exclude == nil && !c.changedRoots {
 		return false
 	}
