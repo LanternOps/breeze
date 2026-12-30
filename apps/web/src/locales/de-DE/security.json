@@ -2563,8 +2563,7 @@
       "os": "Betriebssystem",
       "profile": "Profil",
       "active": "Aktiv",
-      "updated": "Aktualisiert",
-      "actions": "Aktionen"
+      "updated": "Aktualisiert"
     },
     "emptyHint": "Erstellen Sie eine Baseline, um Geräte damit abzugleichen und sie anzuwenden.",
     "os": {
@@ -2751,7 +2750,6 @@
       "devices": "Geräte",
       "created": "Erstellt",
       "expires": "Läuft ab",
-      "actions": "Aktionen",
       "requestedBy": "Angefragt von"
     },
     "approvalFilters": {
@@ -2773,6 +2771,7 @@
       "you": "Sie",
       "requesterLoading": "Name wird geladen...",
       "requesterUnnamed": "Anderer Benutzer (Name nicht verfügbar)",
+      "ownRequest": "Eine andere Person muss Ihre Anfrage genehmigen.",
       "namesLoading": "Gerätenamen werden geladen...",
       "unnamedDevices_one": "{{count}} weiteres Gerät, dessen Name nicht angezeigt werden kann",
       "unnamedDevices_other": "{{count}} weitere Geräte, deren Namen nicht angezeigt werden können"

@@ -2563,8 +2563,7 @@
       "os": "İşletim Sistemi",
       "profile": "Profili",
       "active": "Aktif",
-      "updated": "Güncellendi",
-      "actions": "Eylemler"
+      "updated": "Güncellendi"
     },
     "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
@@ -2751,7 +2750,6 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler",
       "requestedBy": "İsteyen"
     },
     "approvalFilters": {
@@ -2773,6 +2771,7 @@
       "you": "Siz",
       "requesterLoading": "Ad yükleniyor...",
       "requesterUnnamed": "Başka bir kullanıcı (ad yok)",
+      "ownRequest": "Talebinizi başka birinin onaylaması gerekir.",
       "namesLoading": "Cihaz adları yükleniyor...",
       "unnamedDevices_one": "Adı gösterilemeyen {{count}} cihaz daha",
       "unnamedDevices_other": "Adı gösterilemeyen {{count}} cihaz daha"
