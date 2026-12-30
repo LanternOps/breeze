@@ -1,10 +1,11 @@
 import '@/lib/i18n';
 import { usePageHistory } from '@/lib/usePageHistory';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHashState } from '@/lib/useHashState';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import MaturityBadge from '../shared/MaturityBadge';
 import { PageHeader } from '../shared/PageHeader';
 import { useEventStream } from '../../hooks/useEventStream';
@@ -46,8 +47,9 @@ export default function PamPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const eventRefreshAt = useRef(-Infinity);
 
-  // One opening of a tab: what an earlier opening of the same tab still reads says nothing about this one.
-  const visit = useMemo(() => ({ tab: activeTab }), [activeTab]);
+  // One opening of a tab, in one organization: what an earlier opening of the same tab still reads says nothing about this one.
+  const scope = orgScopeKey(useOrgScope());
+  const visit = useMemo(() => ({ tab: activeTab, scope }), [activeTab, scope]);
   const openVisit = useRef(visit);
   openVisit.current = visit;
   // What became of its last read, and when one last brought all of its data.
@@ -218,11 +220,14 @@ export default function PamPage() {
         </TabButton>
       </div>
 
-      {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
+      {/* A question about something of the former organization closes with a switch. */}
+      <Fragment key={scope}>
+        {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
+      </Fragment>
     </div>
   );
 }

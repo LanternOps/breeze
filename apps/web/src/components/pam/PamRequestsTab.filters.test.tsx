@@ -204,6 +204,20 @@ describe('Requests: the address', () => {
     await waitFor(() => expect(status()).toHaveValue('denied'));
   });
 
+  it('a question about a request of the former organization closes with a switch', async () => {
+    routes[LIST] = page([row('r1', { status: 'approved' })]);
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false } as never);
+    render(<PamPage />);
+    fireEvent.click(await screen.findByTestId('pam-revoke-btn-r1'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).not.toHaveTextContent('immediately');
+    expect(dialog).toHaveTextContent('once the device confirms');
+    routes[LIST] = page([]);
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('a search is one step, however often its text changes', async () => {
     render(<PamPage />);
     await screen.findByTestId('pam-request-row-r1');

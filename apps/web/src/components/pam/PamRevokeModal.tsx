@@ -87,7 +87,7 @@ export default function PamRevokeModal({
               target: requestTarget(request),
               device: deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId),
             }}
-            defaults="Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately."
+            defaults="Revokes the elevation for <target>{{target}}</target> on <device>{{device}}</device>. The access ends once the device confirms it."
             components={{
               target: <span className="font-medium text-foreground" />,
               device: <span className="font-medium text-foreground" />,

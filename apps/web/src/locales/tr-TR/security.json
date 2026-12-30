@@ -1429,7 +1429,7 @@
       "revoked": "Yükseklik iptal edildi"
     },
     "title": "Etkin yükseltmeyi iptal et",
-    "description": "<target>{{target}}</target> için <device>{{device}}</device> üzerinde yükselme penceresini hemen sonlandırır.",
+    "description": "<device>{{device}}</device> üzerinde <target>{{target}}</target> için verilen yükseltmeyi iptal eder. Erişim, cihaz bunu onayladığında sona erer.",
     "form": {
       "reasonRequired": "Sebep (gerekli)",
       "reasonPlaceholder": "Denetim takibine kaydedildi"

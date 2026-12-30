@@ -1429,7 +1429,7 @@
       "revoked": "Rechteerhöhung widerrufen"
     },
     "title": "Aktive Rechteerhöhung widerrufen",
-    "description": "Beendet das Zeitfenster für die Rechteerhöhung von <target>{{target}}</target> auf <device>{{device}}</device> sofort.",
+    "description": "Widerruft die Rechteerhöhung für <target>{{target}}</target> auf <device>{{device}}</device>. Der Zugriff endet, sobald das Gerät es bestätigt.",
     "form": {
       "reasonRequired": "Grund (erforderlich)",
       "reasonPlaceholder": "Im Audit Trail aufgezeichnet"

@@ -1429,7 +1429,7 @@
       "revoked": "Elevation revoked"
     },
     "title": "Revoke active elevation",
-    "description": "Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately.",
+    "description": "Revokes the elevation for <target>{{target}}</target> on <device>{{device}}</device>. The access ends once the device confirms it.",
     "form": {
       "reasonRequired": "Reason (required)",
       "reasonPlaceholder": "Recorded in the audit trail"

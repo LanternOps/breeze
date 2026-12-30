@@ -1429,7 +1429,7 @@
       "revoked": "Elevação revogada"
     },
     "title": "Revogar elevação ativa",
-    "description": "Encerra imediatamente a janela de elevação para <target>{{target}}</target> em <device>{{device}}</device>.",
+    "description": "Revoga a elevação para <target>{{target}}</target> em <device>{{device}}</device>. O acesso termina quando o dispositivo confirma.",
     "form": {
       "reasonRequired": "Motivo (obrigatório)",
       "reasonPlaceholder": "Registrado na trilha de auditoria"

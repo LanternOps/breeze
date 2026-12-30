@@ -1429,7 +1429,7 @@
       "revoked": "Elevazione revocata"
     },
     "title": "Revoca elevazione attiva",
-    "description": "Termina immediatamente la finestra di elevazione per <target>{{target}}</target> su <device>{{device}}</device>.",
+    "description": "Revoca l’elevazione per <target>{{target}}</target> su <device>{{device}}</device>. L’accesso termina quando il dispositivo lo conferma.",
     "form": {
       "reasonRequired": "Motivo (obbligatorio)",
       "reasonPlaceholder": "Registrato nel registro di controllo"

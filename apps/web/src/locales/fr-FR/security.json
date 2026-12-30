@@ -1429,7 +1429,7 @@
       "revoked": "Élévation révoquée"
     },
     "title": "Révoquer l’élévation active",
-    "description": "Termine la fenêtre d’élévation pour <target>{{target}}</target> sur <device>{{device}}</device> immédiatement.",
+    "description": "Révoque l’élévation pour <target>{{target}}</target> sur <device>{{device}}</device>. L’accès prend fin dès que l’appareil le confirme.",
     "form": {
       "reasonRequired": "Raison (requise)",
       "reasonPlaceholder": "Enregistré dans la trace d’audit"
