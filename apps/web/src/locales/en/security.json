@@ -1194,6 +1194,7 @@
     "declineRecordUntrusted": "Refused: device decision record unavailable",
     "endedWithAnother": "Ended early: another elevation on this device had to end.",
     "notConfirmed": "Not confirmed by the device.",
+    "notConfirmedYet": "Not confirmed by the device yet.",
     "notDispatchedInTime": "Not sent in time. Will not start.",
     "userDecisionPending": "No answer on the device",
     "userDeclined": "Declined on the device",
@@ -1280,7 +1281,9 @@
       "title": "Recent decisions",
       "empty": "No decided requests yet.",
       "newest": "{{count}} recent decisions, latest first",
-      "partFailed": "Some decisions could not be read, so newer ones can be missing here."
+      "partFailed": "Some decisions could not be read, so newer ones can be missing here.",
+      "oldSince": "{{status}}: as read {{time}}",
+      "neverRead": "{{status}}: not read"
     },
     "expires": {
       "expired": "expired"
@@ -1292,6 +1295,7 @@
     "liveStatus": {
       "live": "Live",
       "offline": "Offline",
+      "partial": "Partly out of date",
       "polling": "Refreshes every {{seconds}} seconds",
       "lastRead": "last read {{time}}"
     },
@@ -1315,6 +1319,8 @@
       "search": "Search user, device or program",
       "organization": "Organization",
       "allOrganizations": "All organizations",
+      "orgNotApplied": "The link asks for requests of {{asked}}, but the page shows {{shown}}. The organization filter does not apply.",
+      "removeOrg": "Remove this filter",
       "device": "Device: {{value}}",
       "allDevices": "all",
       "oneDevice": "one device",
@@ -1586,31 +1592,31 @@
     "criteria": {
       "signer": {
         "is": "Signed by {{value}}",
-        "not": "Not signed by {{value}}"
+        "not": "Signed, but not by {{value}}"
       },
       "thumbprint": {
         "is": "Signing certificate is {{value}}",
-        "not": "Signing certificate is not {{value}}"
+        "not": "Signing certificate is known and is not {{value}}"
       },
       "signerGroup": {
         "is": "Signed by one of the group",
-        "not": "Not signed by any of the group"
+        "not": "Signed, but not by any of the group"
       },
       "hash": {
         "is": "File hash is {{value}}",
-        "not": "File hash is not {{value}}"
+        "not": "File hash is known and is not {{value}}"
       },
       "path": {
         "is": "Path matches {{value}}",
-        "not": "Path does not match {{value}}"
+        "not": "Path is known and does not match {{value}}"
       },
       "parent": {
         "is": "Started by {{value}}",
-        "not": "Not started by {{value}}"
+        "not": "Started by a known program, but not by {{value}}"
       },
       "commandLine": {
         "is": "Command line contains {{value}}",
-        "not": "Command line does not contain {{value}}"
+        "not": "Command line is known and does not contain {{value}}"
       },
       "user": {
         "is": "User is {{value}}",
@@ -1618,21 +1624,22 @@
       },
       "adGroup": {
         "is": "User is in the AD group {{value}}",
-        "not": "User is not in the AD group {{value}}"
+        "not": "AD groups of the user are known and do not include {{value}}"
       },
       "tool": {
         "is": "AI tool is {{value}}",
-        "not": "AI tool is not {{value}}"
+        "not": "An AI tool, but not {{value}}"
       },
       "riskTier": {
         "is": "Risk tier is {{value}}",
-        "not": "Risk tier is not {{value}}"
+        "not": "Risk tier is known and is not {{value}}"
       },
-      "window": "Between {{start}} and {{end}} ({{timezone}})"
+      "window": "Between {{start}} and {{end}} ({{timezone}})",
+      "windowOvernight": "Between 00:00 and {{end}}, and between {{start}} and 24:00 ({{timezone}})",
+      "windowInvalid": "Never: the time window {{start}} – {{end}} ({{timezone}}) is not valid"
     },
     "names": {
       "unread": "Name could not be read",
-      "unreadWithId": "Name could not be read ({{id}})",
       "failed": "Some names of sites or signer groups could not be read."
     },
     "deleteDialog": {

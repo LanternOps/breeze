@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromThrown, useRead, type LoadError, type Read } from '../shared/states';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
 import type { ElevationRequest, Pagination } from './types';
@@ -10,8 +11,8 @@ export interface LiveRead<T> extends Read<T> {
   stale: boolean;
 }
 
-/** What became of a read: when its data arrived, or that it brought none. A refusal is an answer, not a failure. */
-export type ReadOutcome = Date | 'failed' | 'refused';
+/** What became of a read: when all of its data arrived, that only a part did, or that none did. A refusal is an answer, not a failure. */
+export type ReadOutcome = Date | 'partial' | 'failed' | 'refused';
 export type OnRead = (outcome: ReadOutcome) => void;
 
 interface Settled<T> { key: string; value: T }
@@ -21,14 +22,17 @@ interface Settled<T> { key: string; value: T }
  * while that works. When it fails, the rows of the same `key` stay as `stale`.
  * Rows of another key never stay, nor does an empty list (it would claim
  * "nothing there" beside the failure), nor anything after a refusal.
+ * The organization in view is part of the question: after a switch nothing of
+ * the former one is shown, and its late answer is dropped.
  */
 export function useLiveRead<T>(
-  key: string,
-  load: (key: string, signal: AbortSignal) => Promise<T>,
+  url: string,
+  load: (url: string, signal: AbortSignal) => Promise<T>,
   hasRows: (data: T) => boolean,
   liveTick: number,
   onRead?: OnRead,
 ): LiveRead<T> {
+  const key = `${orgScopeKey(useOrgScope())} ${url}`;
   const kept = useRef<Settled<T> | null>(null);
   // A failure stays on screen while a tick reads again; only the user's Retry takes it away.
   const quiet = useRef<Settled<LoadError> | null>(null);
@@ -37,7 +41,7 @@ export function useLiveRead<T>(
   if (quiet.current?.key !== key) quiet.current = null;
   const read = useRead<T>(key, async (current, signal) => {
     try {
-      const data = await load(current, signal);
+      const data = await load(url, signal);
       if (!signal.aborted) kept.current = hasRows(data) ? { key: current, value: data } : null;
       return data;
     } catch (err) {
@@ -82,6 +86,7 @@ export interface RequestsPage {
 
 /** One page of the elevation requests that `filters` (a query string) asks for. */
 export function useElevationRequests(filters: string, page: number, goToPage: (page: number) => void, liveTick: number, onRead?: OnRead) {
+  const scope = orgScopeKey(useOrgScope());
   const answer = useLiveRead<RequestsPage>(
     `/pam/elevation-requests?${filters}${filters ? '&' : ''}page=${page}&limit=50`,
     async (url, signal) => {
@@ -93,7 +98,7 @@ export function useElevationRequests(filters: string, page: number, goToPage: (p
     onRead,
   );
   return useListPaging(answer, {
-    listKey: filters,
+    listKey: `${scope} ${filters}`,
     page,
     goToPage,
     rowsOf: (data: RequestsPage) => data.requests.length,

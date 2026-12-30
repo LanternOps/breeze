@@ -1194,6 +1194,7 @@
     "declineRecordUntrusted": "Rechazada: el registro de decisión del dispositivo no está disponible",
     "endedWithAnother": "Finalizó antes de tiempo: otra elevación en este dispositivo tenía que terminar.",
     "notConfirmed": "El dispositivo no lo confirmó.",
+    "notConfirmedYet": "El dispositivo aún no lo ha confirmado.",
     "notDispatchedInTime": "No se envió a tiempo. No se iniciará.",
     "userDecisionPending": "Sin respuesta en el dispositivo",
     "userDeclined": "Rechazada en el dispositivo",
@@ -1280,7 +1281,9 @@
       "title": "Decisiones recientes",
       "empty": "Aún no hay solicitudes decididas.",
       "newest": "{{count}} decisiones recientes, la última primero",
-      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes.",
+      "oldSince": "{{status}}: leído {{time}}",
+      "neverRead": "{{status}}: sin leer"
     },
     "expires": {
       "expired": "venció"
@@ -1292,6 +1295,7 @@
     "liveStatus": {
       "live": "En vivo",
       "offline": "Desconectado",
+      "partial": "Parcialmente desactualizado",
       "polling": "Se actualiza cada {{seconds}} segundos",
       "lastRead": "última lectura: {{time}}"
     },
@@ -1315,6 +1319,8 @@
       "search": "Buscar usuario, dispositivo o programa",
       "organization": "Organización",
       "allOrganizations": "Todas las organizaciones",
+      "orgNotApplied": "El enlace pide las solicitudes de {{asked}}, pero la página muestra {{shown}}. El filtro de organización no se aplica.",
+      "removeOrg": "Quitar este filtro",
       "device": "Dispositivo: {{value}}",
       "allDevices": "todos",
       "oneDevice": "un dispositivo",
@@ -1586,31 +1592,31 @@
     "criteria": {
       "signer": {
         "is": "Firmado por {{value}}",
-        "not": "No firmado por {{value}}"
+        "not": "Firmado, pero no por {{value}}"
       },
       "thumbprint": {
         "is": "El certificado de firma es {{value}}",
-        "not": "El certificado de firma no es {{value}}"
+        "not": "El certificado de firma se conoce y no es {{value}}"
       },
       "signerGroup": {
         "is": "Firmado por un miembro del grupo",
-        "not": "No firmado por ningún miembro del grupo"
+        "not": "Firmado, pero por ningún miembro del grupo"
       },
       "hash": {
         "is": "El hash del archivo es {{value}}",
-        "not": "El hash del archivo no es {{value}}"
+        "not": "El hash del archivo se conoce y no es {{value}}"
       },
       "path": {
         "is": "La ruta coincide con {{value}}",
-        "not": "La ruta no coincide con {{value}}"
+        "not": "La ruta se conoce y no coincide con {{value}}"
       },
       "parent": {
         "is": "Iniciado por {{value}}",
-        "not": "No iniciado por {{value}}"
+        "not": "Iniciado por un programa conocido, pero no por {{value}}"
       },
       "commandLine": {
         "is": "La línea de comandos contiene {{value}}",
-        "not": "La línea de comandos no contiene {{value}}"
+        "not": "La línea de comandos se conoce y no contiene {{value}}"
       },
       "user": {
         "is": "El usuario es {{value}}",
@@ -1618,21 +1624,22 @@
       },
       "adGroup": {
         "is": "El usuario está en el grupo de AD {{value}}",
-        "not": "El usuario no está en el grupo de AD {{value}}"
+        "not": "Los grupos de AD del usuario se conocen y no incluyen {{value}}"
       },
       "tool": {
         "is": "La herramienta de IA es {{value}}",
-        "not": "La herramienta de IA no es {{value}}"
+        "not": "Una herramienta de IA, pero no {{value}}"
       },
       "riskTier": {
         "is": "El nivel de riesgo es {{value}}",
-        "not": "El nivel de riesgo no es {{value}}"
+        "not": "El nivel de riesgo se conoce y no es {{value}}"
       },
-      "window": "Entre las {{start}} y las {{end}} ({{timezone}})"
+      "window": "Entre las {{start}} y las {{end}} ({{timezone}})",
+      "windowOvernight": "Entre las 00:00 y las {{end}}, y entre las {{start}} y las 24:00 ({{timezone}})",
+      "windowInvalid": "Nunca: el intervalo de tiempo {{start}} – {{end}} ({{timezone}}) no es válido"
     },
     "names": {
       "unread": "No se pudo leer el nombre",
-      "unreadWithId": "No se pudo leer el nombre ({{id}})",
       "failed": "No se pudieron leer algunos nombres de sitios o grupos de firmantes."
     },
     "deleteDialog": {

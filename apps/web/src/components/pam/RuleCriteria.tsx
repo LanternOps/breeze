@@ -41,15 +41,44 @@ const NO_CONDITION = new Set(['matchNegate', 'matchRiskTierStale', 'matchRiskTie
 const isSet = (value: unknown) => value !== null && value !== undefined && value !== '';
 const stored = (value: unknown) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
 
+/** Minutes of the day, or null for what the rule engine does not read as a time. */
+function minutesOf(time: string): number | null {
+  const [, hours, minutes] = /^(\d{1,2}):(\d{2})$/.exec(time) ?? [];
+  if (hours === undefined || Number(hours) > 23 || Number(minutes) > 59) return null;
+  return Number(hours) * 60 + Number(minutes);
+}
+
+function isTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The window as `isWithinTimeWindow` (apps/api, pamRuleEngine.ts) reads it: a day counts from midnight to
+ * midnight, so a window over midnight is the early and the late part of each chosen day, not one night.
+ * A window that is not valid never fits.
+ */
 function windowLines(t: TFunction, window: NonNullable<PamRule['timeWindow']>): string[] {
-  const { start, end, days, timezone, ...others } = window;
-  const span = t('pamPamRulesTab.criteria.window', { start, end, timezone: timezone || 'UTC', interpolation: { escapeValue: false } });
+  const { start, end, days, timezone: zone, ...others } = window;
+  const timezone = zone ?? 'UTC';
+  const [from, to] = [minutesOf(start), minutesOf(end)];
+  const values = { start, end, timezone, interpolation: { escapeValue: false } };
   const names = (days ?? []).map((day) => {
     const key = DAYS[day];
     return key ? t(/* i18n-dynamic */ `pamPamRuleModal.days.${key}`) : String(day);
   });
+  const line = from === null || to === null || !isTimeZone(timezone)
+    ? t('pamPamRulesTab.criteria.windowInvalid', values)
+    : [
+      from <= to ? t('pamPamRulesTab.criteria.window', values) : t('pamPamRulesTab.criteria.windowOvernight', values),
+      ...names,
+    ].join(', ');
   return [
-    [span, ...names].join(', '),
+    line,
     ...Object.entries(others).filter(([, value]) => isSet(value)).map(([key, value]) => `timeWindow.${key}: ${stored(value)}`),
   ];
 }
@@ -67,7 +96,10 @@ function unknownLines(rule: PamRule): string[] {
   ];
 }
 
-/** What a rule looks at, one condition a line; all of them must fit. */
+/**
+ * What a rule looks at, one condition a line; all of them must fit. A negated condition also needs the
+ * value to be known (`satisfied` in pamRuleEngine.ts), and its sentence says so.
+ */
 export default function RuleCriteria({ rule, groupNames }: { rule: PamRule; groupNames: Pick<Read<Names>, 'data' | 'loading'> }) {
   const { t } = useTranslation('security');
   const negated = new Set<string>(rule.matchNegate ?? []);

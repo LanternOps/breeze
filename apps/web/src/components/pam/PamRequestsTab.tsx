@@ -44,7 +44,7 @@ import PamRequestFilters from './PamRequestFilters';
 import { openCleanupLabel } from './openCleanupLabel';
 import { DEFAULT_REQUEST_FILTERS, parseRequestsHash, writeRequestsHash, type RequestFilters } from './requestsHash';
 import { useHashState } from '@/lib/useHashState';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { DeviceCell } from '../shared/list';
@@ -139,16 +139,20 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
   // The search box sends its text a moment after the last key, over what was chosen meanwhile.
   const latest = useRef(filters);
   latest.current = filters;
-  const change = (next: Partial<RequestFilters>) => {
+  const change = (next: Partial<RequestFilters>, inPlace = false) => {
     // Another question to the server starts at its first page. The search and the organization look at the loaded one.
     const asksAgain = 'status' in next || 'flowType' in next || 'deviceId' in next;
     const all = { ...latest.current, ...(asksAgain ? { page: 1 } : {}), ...next };
+    // Back leads to the former filter. A search is one step, however often its text changes.
+    const typing = Object.keys(next).join() === 'search' && (latest.current.search === '') === (all.search === '');
     latest.current = all;
     setFilters(all);
-    replaceUrl(`${window.location.pathname}${window.location.search}${writeRequestsHash(window.location.hash, all)}`);
+    const hash = writeRequestsHash(window.location.hash, all);
+    if (hash === window.location.hash) return;
+    (inPlace || typing ? replaceUrl : pushUrl)(`${window.location.pathname}${window.location.search}${hash}`);
   };
   const { status, flowType, deviceId, page } = filters;
-  const goToPage = (next: number) => change({ page: next });
+  const goToPage = (next: number) => change({ page: next }, true);
 
   const query = new URLSearchParams();
   if (status) query.set('status', status);
@@ -159,7 +163,11 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
 
   const organizations = useOrgStore((s) => s.organizations);
   const orgNames = useMemo(() => new Map(organizations.map((o) => [o.id, o.name])), [organizations]);
-  const severalOrgs = useOrgScope().scope === 'all' && organizations.length > 1;
+  const scope = useOrgScope();
+  const severalOrgs = scope.scope === 'all' && organizations.length > 1;
+  // The one organization whose requests are shown, when there is no choice between several.
+  const onlyOrgId = scope.orgId ?? (scope.scope === 'all' && organizations.length === 1 ? organizations[0]!.id : null);
+  const otherOrg = filters.orgId !== '' && onlyOrgId !== null && filters.orgId !== onlyOrgId;
   const orgId = severalOrgs ? filters.orgId : '';
   const needle = filters.search.trim().toLowerCase();
   const onlyThisPage = needle !== '' || orgId !== '';
@@ -180,6 +188,19 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
           </span>
         )}
       />
+      {otherOrg && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm" data-testid="pam-requests-org-not-applied">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {t('pamPamRequestsTab.filters.orgNotApplied', {
+              asked: orgNames.get(filters.orgId) ?? filters.orgId,
+              shown: orgNames.get(onlyOrgId) ?? onlyOrgId,
+            })}
+          </span>
+          <button type="button" onClick={() => change({ orgId: '' })} className={btnOutlineClass}>
+            {t('pamPamRequestsTab.filters.removeOrg')}
+          </button>
+        </div>
+      )}
       {onlyThisPage && read.data && total !== null && total > read.data.requests.length && (
         <p className="text-sm text-warning-ink" data-testid="pam-requests-page-only">
           {t('pamPamRequestsTab.summary.pageOnly', { total: formatNumber(total) })}

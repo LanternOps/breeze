@@ -57,6 +57,7 @@ The console is organized into five tabs. An indicator in the header shows how fr
 
 - **Live** -- the page receives real-time updates. When an elevation is requested, decided, activated, expired, or revoked anywhere in the fleet, the open tab refreshes itself.
 - **Refreshes every 10 seconds** -- there is no real-time connection, but the tab still reads its data again every ten seconds. The time of the last read stands beside it.
+- **Partly out of date** -- a part of the Overview could not be read. The tab names that part and says from when its data is.
 - **Offline** -- the last read failed or got no answer, so what you see can be out of date. The time of the last read that worked stands beside it.
 
 ### Overview
@@ -71,7 +72,7 @@ On a brand-new instance the tab shows a short "Getting started" checklist instea
 
 ### Requests
 
-The Requests tab is the working queue. It opens filtered to **Pending** -- the requests waiting on you -- and you can re-filter by status (Pending, Approved, Auto-approved, Denied, Expired, Revoked, Actuating, Withdrawn) by flow type (UAC intercept, Tech JIT admin, AI tool action), and by device. With **All organizations** selected you can also narrow the list to one organization. The search box finds a request by user, device, organization, program, or reason. The search and the organization filter look at the requests on the current page only; when there are more pages, the tab says so. The filters stay in the address, so you can bookmark or share a filtered list. Each row shows when the request came in, the device, the requesting user, the target (the executable being elevated, or the AI tool being called), and the current status. AI tool actions also carry a **risk-tier** badge (T2 / T3).
+The Requests tab is the working queue. It opens filtered to **Pending** -- the requests waiting on you -- and you can re-filter by status (Pending, Approved, Auto-approved, Denied, Expired, Revoked, Actuating, Withdrawn) by flow type (UAC intercept, Tech JIT admin, AI tool action), and by device. With **All organizations** selected you can also narrow the list to one organization. The search box finds a request by user, device, organization, program, or reason. The search and the organization filter look at the requests on the current page only; when there are more pages, the tab says so. A shared link that asks for another organization than the one selected in the header says that its organization filter does not apply. The filters stay in the address, so you can bookmark or share a filtered list. Each row shows when the request came in, the device, the requesting user, the target (the executable being elevated, or the AI tool being called), and the current status. AI tool actions also carry a **risk-tier** badge (T2 / T3).
 
 To decide a request:
 
@@ -89,7 +90,7 @@ To decide a request:
 
 </Steps>
 
-While an approved elevation is still live you can end it early -- click **Revoke** on any active row, here or on the Overview tab, supply a reason (required), and the access is pulled back at once.
+While an approved elevation is still live you can end it early -- click **Revoke** on any active row, here or on the Overview tab, and supply a reason (required). Breeze records the revocation and tells the device to remove the access. Until the device confirms that, the row says **Not confirmed by the device yet**, so treat the access as possibly still live -- for example while the device is offline.
 
 Every row also has a **Rule…** action that opens the rule editor pre-filled from that request, so a one-off decision you keep making can become an automatic one.
 
@@ -114,7 +115,7 @@ Criteria identify *what* is being elevated and *who* is asking. A rule must carr
 
 - **Executable rules** match on code-signer (a single publisher or a reusable **signer group**), file hash, file path (glob), parent process, or the launched **command line** (a case-insensitive substring match).
 - **AI tool-action rules** match on the tool name and risk tier. The risk tier is matched *exactly*, and tool tiers are set by the Breeze release -- so if an upgrade re-classifies a tool, a rule pinned to the old tier stops covering it. Such a rule is flagged with a warning badge on the Rules tab (and rejected outright if the tier it names can no longer occur at all); see [Risk-tier drift](/reference/pam-api/#risk-tier-drift).
-- Both shapes can additionally narrow by **user**, **AD group**, and a **time window** (with day-of-week and time-zone awareness, including windows that wrap past midnight).
+- Both shapes can additionally narrow by **user**, **AD group**, and a **time window** (with day-of-week and time-zone awareness, including windows that wrap past midnight). A day counts from midnight to midnight: Monday 22:00 to 06:00 means Monday 00:00 to 06:00 and Monday 22:00 to 24:00, not the night from Monday to Tuesday.
 
 Any criterion can be **negated** — turn on "does not match" beneath a field to make the rule fire when that criterion is *not* satisfied (for example, "signer is *not* Microsoft Corporation"). Negation never turns missing data into a match: if the agent didn't report the value a negated criterion checks, the rule simply doesn't match.
 

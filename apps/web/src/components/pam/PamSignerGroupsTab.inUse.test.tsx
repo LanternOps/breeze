@@ -88,6 +88,37 @@ describe('Deleting a signer group', () => {
     expect(await screen.findByTestId('pam-signer-group-used-by')).toHaveTextContent('Allow installers');
   });
 
+  it('names a rule that begins to use it while the question is open, beside the one that did already', async () => {
+    routes['/pam/rules'] = () => answer({ rules: [rule('r1', 'Allow installers', 'g1')] });
+    const { rerender } = render(<PamSignerGroupsTab liveTick={0} />);
+    fireEvent.click(await screen.findByTestId('pam-signer-group-delete-g1'));
+    expect(await screen.findByTestId('pam-signer-group-used-by')).toHaveTextContent('Allow installers');
+    const late = deferred<Response>();
+    routes['/pam/rules'] = () => late.promise;
+    rerender(<PamSignerGroupsTab liveTick={1} />);
+    // The names stay while they are read again.
+    expect(screen.getByTestId('pam-signer-group-used-by')).toHaveTextContent('Allow installers');
+    late.resolve(answer({ rules: [rule('r1', 'Allow installers', 'g1'), rule('r2', 'Printer drivers', 'g1')] }));
+    await waitFor(() => expect(screen.getByTestId('pam-signer-group-used-by')).toHaveTextContent('Printer drivers'));
+    routes['/pam/rules'] = () => answer({}, 500);
+    rerender(<PamSignerGroupsTab liveTick={2} />);
+    expect(await screen.findByTestId('pam-signer-group-rules-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('pam-signer-group-used-by')).toHaveTextContent('Printer drivers');
+  });
+
+  it('reads the rules again for each question', async () => {
+    const dialog = await ask();
+    await within(dialog).findByText(/No rule that you can see/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const late = deferred<Response>();
+    routes['/pam/rules'] = () => late.promise;
+    fireEvent.click(screen.getByTestId('pam-signer-group-delete-g1'));
+    const again = await screen.findByRole('dialog');
+    expect(again).not.toHaveTextContent('No rule that you can see');
+    late.resolve(answer({ rules: [rule('r2', 'Printer drivers', 'g1')] }));
+    expect(await within(again).findByTestId('pam-signer-group-used-by')).toHaveTextContent('Printer drivers');
+  });
+
   it('stays open until the answer is there', async () => {
     const late = deferred<Response>();
     routes[GROUP] = () => late.promise;

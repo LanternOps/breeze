@@ -93,6 +93,37 @@ it('does not wait for the next refresh to say that no answer came', async () => 
   expect(badge()).toHaveTextContent('Offline');
 });
 
+it('is neither Live nor Offline when a part of the overview could not be read', async () => {
+  stream.connected = true;
+  render(<PamPage />);
+  await flush(1);
+  handler = (url, init) => (url.includes('status=approved') ? answer({}, 500) : good(url, init));
+  await flush(30_000);
+  expect(badge()).toHaveTextContent('Partly out of date');
+  expect(badge()).not.toHaveTextContent(/Live|Offline/);
+  expect(lastRead()).toBe('2026-06-10T12:00:00.000Z');
+  handler = good;
+  await flush(30_000);
+  expect(badge()).toHaveTextContent('Live');
+});
+
+it('a read of a tab that was left says nothing once that tab is open again', async () => {
+  const goTo = (tab: string) => act(() => { window.location.hash = `#${tab}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  const left: ((response: Response) => void)[] = [];
+  handler = () => new Promise<Response>((resolve) => { left.push(resolve); });
+  render(<PamPage />);
+  await flush(1);
+  handler = good;
+  goTo('requests');
+  await flush(1);
+  handler = () => new Promise<Response>(() => {});
+  goTo('overview');
+  await flush(1);
+  left.forEach((resolve) => resolve(answer({}, 500)));
+  await flush(1);
+  expect(badge()).not.toHaveTextContent('Offline');
+});
+
 it('a refusal is an answer, not Offline', async () => {
   window.location.hash = '#requests';
   handler = refuse;

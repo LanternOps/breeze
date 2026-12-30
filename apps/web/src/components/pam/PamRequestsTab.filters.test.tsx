@@ -13,7 +13,7 @@ import PamPage from './PamPage';
 import PamRequestsTab from './PamRequestsTab';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { answer, serve, type Handler } from '../security/readStatesTestKit';
+import { answer, deferred, serve, settle, type Handler } from '../security/readStatesTestKit';
 
 vi.mock('../../hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: true, subscribe: vi.fn(), unsubscribe: vi.fn() }),
@@ -127,6 +127,30 @@ describe('Requests: who may not read devices, and one organization in view', () 
     render(<PamRequestsTab liveTick={0} />);
     await waitFor(() => expect(shown()).toEqual(['r1', 'r2', 'r3']));
     expect(screen.queryByTestId('pam-filter-org')).toBeNull();
+    const notice = screen.getByTestId('pam-requests-org-not-applied');
+    expect(notice).toHaveTextContent('Globex');
+    expect(notice).toHaveTextContent('Acme');
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(screen.queryByTestId('pam-requests-org-not-applied')).toBeNull();
+    expect(window.location.hash).toBe('#requests');
+  });
+
+  it('shows no row of the former organization after a switch, also when its answer comes late', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false } as never);
+    const { rerender } = render(<PamRequestsTab liveTick={0} />);
+    await screen.findByTestId('pam-request-row-r1');
+    const former = deferred<Response>();
+    routes[LIST] = () => former.promise;
+    rerender(<PamRequestsTab liveTick={1} />);
+    const next = deferred<Response>();
+    routes[LIST] = () => next.promise;
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
+    expect(shown()).toEqual([]);
+    former.resolve(await page(rows)(LIST));
+    await settle();
+    expect(shown()).toEqual([]);
+    next.resolve(await page([row('r9', { orgId: 'org-b' })])(LIST));
+    await waitFor(() => expect(shown()).toEqual(['r9']));
   });
 
   it('keeps the page while its rows are searched, and starts over for another status', async () => {
@@ -162,6 +186,36 @@ describe('Requests: the address', () => {
     await waitFor(() => expect(screen.queryByTestId('pam-filter-status')).toBeNull());
     act(() => { window.location.hash = '#requests&status=denied'; });
     await waitFor(() => expect(screen.getByTestId('pam-filter-status')).toHaveValue('denied'));
+  });
+
+  it('Back brings the filter that was chosen before, and Forward the later one', async () => {
+    render(<PamPage />);
+    await screen.findByTestId('pam-request-row-r1');
+    const status = () => screen.getByTestId('pam-filter-status');
+    fireEvent.change(status(), { target: { value: 'denied' } });
+    fireEvent.change(screen.getByTestId('pam-filter-flow'), { target: { value: 'ai_tool_action' } });
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByTestId('pam-filter-flow')).toHaveValue(''));
+    expect(status()).toHaveValue('denied');
+    act(() => window.history.back());
+    await waitFor(() => expect(status()).toHaveValue('pending'));
+    await waitFor(() => expect(listReads().at(-1)).toContain('status=pending'));
+    act(() => window.history.forward());
+    await waitFor(() => expect(status()).toHaveValue('denied'));
+  });
+
+  it('a search is one step, however often its text changes', async () => {
+    render(<PamPage />);
+    await screen.findByTestId('pam-request-row-r1');
+    const before = window.history.length;
+    search('p');
+    search('pri');
+    search('printer');
+    expect(window.location.hash).toBe('#requests&q=printer');
+    expect(window.history.length).toBe(before + 1);
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByTestId('pam-requests-search')).toHaveValue(''));
+    expect(shown()).toHaveLength(3);
   });
 
   it('opens on what waits for a decision when the address names no filter or one it cannot read', async () => {
