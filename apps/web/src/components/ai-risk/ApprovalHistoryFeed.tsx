@@ -7,14 +7,17 @@ import {
   Clock,
   ChevronDown,
   ChevronRight,
+  CircleHelp,
   Copy,
   Eye,
   Loader2,
+  Play,
 } from "lucide-react";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
+import { ConversationName, type ConversationOf } from "./useConversations";
 import { useExecutionErrorText } from "./useExecutionErrorText";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
@@ -27,6 +30,11 @@ const STATUS_BADGE: Record<
   approved: {
     icon: CheckCircle,
     className: "bg-green-500/15 text-green-700 border-green-500/30",
+  },
+  // Approved and running now: nothing waits for a person.
+  executing: {
+    icon: Play,
+    className: "bg-info/15 text-foreground border-info/30",
   },
   completed: {
     icon: CheckCircle,
@@ -57,6 +65,11 @@ const STATUS_BADGE: Record<
     icon: Clock,
     className: "bg-amber-500/15 text-amber-700 border-amber-500/30",
   },
+};
+/** A status this build does not know: shown by its name, never as one that waits. */
+const UNKNOWN_BADGE = {
+  icon: CircleHelp,
+  className: "bg-muted text-muted-foreground border-border",
 };
 /** The tab's title and its status filter, which the server applies. */
 export function ApprovalHistoryHeader({
@@ -102,10 +115,11 @@ export function ApprovalHistoryHeader({
 }
 function StatusBadge({ status }: { status: string }) {
   const { t } = useTranslation("security");
-  const badge = STATUS_BADGE[status] ?? STATUS_BADGE.pending;
+  const badge = STATUS_BADGE[status] ?? UNKNOWN_BADGE;
   const BadgeIcon = badge.icon;
   return (
     <span
+      data-testid="ai-risk-status"
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
     >
       <BadgeIcon className="h-3 w-3" />
@@ -144,6 +158,7 @@ export function ApprovalHistoryFeed({
   requests = [],
   incomplete = false,
   completeSince = null,
+  conversationOf,
 }: {
   executions: ToolExecution[];
   requests?: ActionRequest[];
@@ -151,6 +166,8 @@ export function ApprovalHistoryFeed({
   incomplete?: boolean;
   /** Set when a source was cut: before this time (ms) entries may be missing, so none are shown. */
   completeSince?: number | null;
+  /** Name and opener of the conversation behind an action. */
+  conversationOf?: ConversationOf;
 }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
@@ -268,10 +285,12 @@ export function ApprovalHistoryFeed({
                       </p>
                     </div>
                   )}
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {t("aiRiskApprovalHistoryFeed.session", {
-                      sessionId: exec.sessionId,
-                    })}
+                  <p className="mt-2 break-words text-xs text-muted-foreground">
+                    <ConversationName conversation={conversationOf?.(exec.sessionId)} testId={`approval-history-conversation-${exec.id}`}>
+                      {t("aiRiskApprovalHistoryFeed.session", {
+                        sessionId: conversationOf?.(exec.sessionId).title ?? exec.sessionId,
+                      })}
+                    </ConversationName>
                   </p>
                 </div>
               )}

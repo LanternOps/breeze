@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { buildAlertNotificationClaimCas } from './notificationDispatcher';
+import { buildAlertNotificationClaimCas, buildAlertNotificationReclaimCas } from './notificationDispatcher';
 
 /**
  * COMPILED-SQL assertion for the alert_notifications send-identity claim/
@@ -29,6 +29,14 @@ describe('alert_notifications send-identity claim CAS (compiled SQL)', () => {
     expect(sql).toBe(
       '("alert_notifications"."id" = $1 and "alert_notifications"."status" <> $2)'
     );
+    expect(params).toEqual(['notif-1', 'sent']);
+  });
+
+  it('the claim of a row that is there already also refuses one that the regular pass has closed', () => {
+    const { sql, params } = dialect.sqlToQuery(buildAlertNotificationReclaimCas('notif-1'));
+
+    expect(sql).toContain('"alert_notifications"."status" <> $2');
+    expect(sql).toMatch(/and NOT \("alert_notifications"\."status" = 'failed' AND "alert_notifications"\."due_at" IS NULL AND coalesce\("alert_notifications"\."error_message", ''\) LIKE 'Not sent%'\)/);
     expect(params).toEqual(['notif-1', 'sent']);
   });
 });

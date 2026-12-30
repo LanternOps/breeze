@@ -1360,7 +1360,7 @@
           "username": "Kullanıcı adı veya e-posta"
         },
         "help": {
-          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır.",
+          "defaultQueue": "İsteğe bağlı, yalnızca kendi bilginiz için. Breeze bunu saklar ancak bilet oluştururken kullanmaz.",
           "providerFixed": "Kaydedilmiş bir bağlantının sağlayıcısı değiştirilemez. Başka bir sağlayıcı için yeni bir bağlantı ekleyin."
         },
         "keepExisting": "(mevcut tutmak için boş bırakın)",
@@ -1498,6 +1498,7 @@
       "PsaTicketList": {
         "empty": {
           "noMatches": "Aramanızla veya filtrelerinizle eşleşen bilet yok.",
+          "noMatchesOnPage": "Bu sayfada aramanızla eşleşen bilet yok. Diğer sayfalardaki biletler aranmaz.",
           "noTickets": "Henüz uyarı bileti yok. Başlamak için bağlı ConnectWise Manage bağlantısında uyarı biletlerini etkinleştirin.",
           "title": "PSA bileti yok"
         },
@@ -1511,7 +1512,11 @@
           "updated": "Güncellendi"
         },
         "searchPlaceholder": "Bilet arayın",
+        "searchPagePlaceholder": "Bu sayfada arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
+        "ticketCountOnPage": "Bu sayfadaki {{shown}} biletten {{filtered}} tanesi",
+        "ticketTotal_one": "{{count}} bilet",
+        "ticketTotal_other": "{{count}} bilet",
         "title": "Uyarı biletleri",
         "unlinked": "Bağlantı kaldırıldı",
         "notCreated": "Oluşturulmadı",
@@ -1808,7 +1813,6 @@
           "deleteWebhook": "Webhook silinemedi",
           "disableWebhook": "Web kancası devre dışı bırakılamadı",
           "enableWebhook": "Web kancası etkinleştirilemedi",
-          "fetchDeliveries": "Teslimat geçmişi getirilemedi",
           "fetchWebhooks": "Web kancaları getirilemedi",
           "generic": "Bir hata oluştu",
           "invalidPayloadTemplate": "Yük şablonu geçerli JSON değil.",
@@ -1842,6 +1846,7 @@
           "active": "aktif",
           "completed": "tamamlandı",
           "failed": "başarısız oldu",
+          "cancelled": "iptal edildi",
           "error": "hatası",
           "revoked": "iptal edildi",
           "running": "çalışıyor",
@@ -1858,8 +1863,14 @@
         "tabs": {
           "connections": "Bağlantılar",
           "configs": "Yapılandırmalar",
-          "jobs": "İş İlanları",
+          "jobs": "İşler",
           "items": "Öğeler"
+        },
+        "objects": {
+          "connections": "bağlantı",
+          "configs": "yapılandırma",
+          "jobs": "iş",
+          "items": "öğe"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1904,11 +1915,13 @@
           "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
         },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
+        "inOrganization": "{{organization}} kuruluşunda: {{message}}",
+        "inAnotherOrganization": "Başka bir kuruluş: {{message}}",
         "connectionActions": {
           "sync": "Senkronize et",
-          "syncName": "{{name}} bağlantısını senkronize et",
           "test": "Sına",
           "testName": "{{name}} bağlantısını sına",
+          "testRunning": "Sınama sürüyor.",
           "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
           "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
           "testNoMessage": "Sunucu bir ileti göndermedi.",
@@ -1916,7 +1929,6 @@
           "triedToken": "Breeze, Microsoft’tan geçerli bir erişim belirteci olup olmadığını veya yenisini alıp alamadığını denetledi. Hiçbir posta kutusu veya dosya okunmadı.",
           "triedStatus": "Breeze yalnızca kayıtlı duruma baktı. Sağlayıcıya bağlanmadı ve kimlik bilgilerini denemedi.",
           "checkedAt": "Denetlendi: {{time}}",
-          "removeName": "{{name}} bağlantısını kaldır",
           "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
           "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz. Kaldırma işlemi geri alınamaz: yeniden kullanmak için bağlantıyı tekrar eklemeniz gerekir.",
           "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin:",
@@ -1931,12 +1943,13 @@
         "targetUsersUnreadable": "Gösterilemiyor",
         "configActions": {
           "new": "Yeni yapılandırma",
+          "editName": "{{name}} yapılandırmasını düzenle",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
           "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "linkMissing": "Bu URL'nin gösterdiği yapılandırma bu listede yok.",
+          "linkReadOnly": "\"{{name}}\" yapılandırmasını düzenleme izniniz yok.",
           "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı.",
           "switchOffRemoved": "Yapılandırmayı kapatın veya silin.",
-          "editName": "{{name}} yapılandırmasını düzenle",
-          "deleteName": "{{name}} yapılandırmasını sil",
           "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
           "deleteMessage": "Yapılandırma silinir ve geri getirilemez. Zaten işleri veya yedeklenmiş öğeleri varsa sunucu reddeder ve hiçbir şey silinmez.",
           "deleted": "\"{{name}}\" yapılandırması silindi",
@@ -1945,14 +1958,15 @@
         },
         "searchItemsPlaceholder": "Öğeleri ara...",
         "filters": {
-          "allTypes": "Tüm türler"
+          "allTypes": "Tüm türler",
+          "unknownType": "{{type}} (bilinmeyen tür)"
         },
         "itemTypes": {
           "email": "E-posta",
           "file": "Dosya",
-          "calendar": "Takvim",
-          "contact": "İletişim",
-          "chat": "Sohbet"
+          "calendar_event": "Takvim",
+          "contact": "Kişi",
+          "chat_message": "Sohbet"
         },
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
         "browseItems": "Öğelere göz at",
@@ -2041,6 +2055,7 @@
         },
         "title": "Bulut Bağlantısı Ekle",
         "selectProvider": "Yedeklenecek bulut sağlayıcısını seçin.",
+        "changeProvider": "Girdikleriniz {{provider}} için. Başka bir sağlayıcı seçerseniz silinir.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",
@@ -2057,7 +2072,7 @@
           "mailbox": "Exchange Posta Kutusu",
           "onedrive": "OneDrive",
           "sharepoint": "SharePoint",
-          "teams": "Takımlar",
+          "teams": "Teams",
           "gmail": "Gmail",
           "drive": "Google Drive",
           "calendar": "Takvim"
@@ -2085,7 +2100,8 @@
         "redirectingToMicrosoft": "Microsoft'a yönlendiriliyor...",
         "grantAccessWithMicrosoft": "Microsoft ile Erişim Verme",
         "validationUnavailable": "Bağlantı doğrulama henüz mevcut değil. Kurulumu tamamlamak için bağlantıyı kaydedin.",
-        "saveConnection": "Bağlantıyı Kaydet"
+        "saveConnection": "Bağlantıyı Kaydet",
+        "saved": "\"{{name}}\" bağlantısı kaydedildi"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2095,25 +2111,10 @@
         "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
         "searchItems": "Öğeleri ara",
         "searchPlaceholder": "Konuyu veya dosya adını arayın",
-        "allTypes": "Tüm türler",
-        "itemTypes": {
-          "email": "E-posta",
-          "file": "Dosya",
-          "calendar_event": "Takvim",
-          "contact": "İletişim",
-          "chat_message": "Sohbet"
-        },
         "reset": "Sıfırla",
         "selectItems": "Öğeleri seçin",
         "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
         "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
-        "table": {
-          "item": "Öğe",
-          "path": "Yol",
-          "size": "Boyut",
-          "date": "Tarih"
-        },
-        "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
         "selectedItems": "Seçilen öğeler",
         "noUser": "Kullanıcı yok"
@@ -2647,6 +2648,7 @@
           "decommissioned": "Cihaz çıkarıldı",
           "timeout": "30 dakika sonra zaman aşımına uğradı",
           "dispatchEnqueueFailed": "Hiçbir zaman gönderilmedi — sıraya alma işlemi başarısız oldu",
+          "notSentInTime": "Zamanında gönderilmedi — hâlâ gerekiyorsa yeniden başlatın",
           "maintenanceWindow": "Cihaz bir bakım penceresinde"
         },
         "viewProgress": "İlerlemeyi görüntüle",
@@ -3628,6 +3630,7 @@
       "deployments": "dağıtımlar",
       "packages": "paketler",
       "threats": "tehditler",
+      "ruleSets": "kural kümeleri",
       "incidents": "olaylar",
       "devices": "cihazlar",
       "networkAssets": "ağ varlıkları",

@@ -22,8 +22,20 @@ function reenrollSet(existing: { deviceRole: string; deviceRoleSource: string },
 
 describe('re-enrollment device role', () => {
   it.each([
+    ['server', undefined],
+    ['server', 'unknown'],
+    ['workstation', undefined],
+    ['workstation', 'unknown'],
+    ['nas', 'unknown'],
+  ])('keeps the stored role %s when the new install reports %s, and withholds nothing', (deviceRole, reported) => {
+    const set = reenrollSet({ deviceRole, deviceRoleSource: 'auto' }, reported);
+    expect(set).not.toHaveProperty('deviceRole');
+    expect(set).not.toHaveProperty('deviceRoleSource');
+    expect(withheldReenrollmentRole({ deviceRole, deviceRoleSource: 'auto' }, body(reported))).toBeNull();
+  });
+
+  it.each([
     ['server', 'auto', 'workstation'],
-    ['server', 'auto', undefined],
     ['workstation', 'auto', 'server'],
     ['unknown', 'auto', 'server'],
   ])('keeps the stored role %s (%s) when the new install reports %s', (deviceRole, deviceRoleSource, reported) => {
@@ -32,7 +44,7 @@ describe('re-enrollment device role', () => {
     expect(set).not.toHaveProperty('deviceRoleSource');
     expect(withheldReenrollmentRole({ deviceRole, deviceRoleSource }, body(reported))).toEqual({
       from: deviceRole,
-      reported: reported ?? 'unknown',
+      reported,
     });
   });
 
@@ -60,8 +72,8 @@ describe('re-enrollment device role', () => {
     // The source stays 'auto' either way: the role is written only while it is 'auto'.
     expect(changed).not.toHaveProperty('deviceRoleSource');
 
-    const unreported = reenrollSet({ deviceRole: 'workstation', deviceRoleSource: 'auto' });
-    expect(guardedRole(unreported.deviceRole)).toEqual({ sql: GUARDED_ROLE_SQL, params: ['workstation', 'unknown'] });
+    const fromUnknown = reenrollSet({ deviceRole: 'unknown', deviceRoleSource: 'auto' }, 'workstation');
+    expect(guardedRole(fromUnknown.deviceRole)).toEqual({ sql: GUARDED_ROLE_SQL, params: ['unknown', 'workstation'] });
   });
 
   it('a server re-enrolling as a server writes nothing new and withholds nothing', () => {
@@ -75,5 +87,19 @@ describe('re-enrollment device role', () => {
       data: body('server'), credentials: mintEnrollmentCredentials(), enrollmentIp: null, orgId: 'o', siteId: 's',
     });
     expect(values).toMatchObject({ deviceRole: 'server', deviceRoleSource: 'auto' });
+  });
+});
+
+describe('the class of the enrolment address', () => {
+  it('is judged for the address of this enrolment', () => {
+    expect(reenrollDeviceSet({
+      data: body('server'), credentials: mintEnrollmentCredentials(), enrollmentIp: '203.0.113.9',
+      existing: { deviceRole: 'server', deviceRoleSource: 'auto' },
+    })).toMatchObject({
+      enrollmentIp: '203.0.113.9',
+      enrollmentIpClass: 'unknown',
+      enrollmentIpAsn: null,
+      enrollmentIpClassifiedAt: null,
+    });
   });
 });

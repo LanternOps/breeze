@@ -869,9 +869,6 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_software_policy', action: 'create', routeFile: 'softwarePolicies.ts', method: 'post', path: '/' },
   { tool: 'manage_software_policy', action: 'update', routeFile: 'softwarePolicies.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_software_policy', action: 'delete', routeFile: 'softwarePolicies.ts', method: 'delete', path: '/:id' },
-  { tool: 'manage_browser_policy', action: 'list', routeFile: 'browserSecurity.ts', method: 'get', path: '/policies' },
-  { tool: 'manage_browser_policy', action: 'create', routeFile: 'browserSecurity.ts', method: 'post', path: '/policies' },
-  { tool: 'manage_browser_policy', action: 'update', routeFile: 'browserSecurity.ts', method: 'put', path: '/policies/:policyId' },
   // manage_peripheral_policy: create and update share POST /policies (update = body `id`);
   // add_exception and remove_exception share POST /exceptions (body `operation`).
   { tool: 'manage_peripheral_policy', action: 'create', routeFile: 'peripheralControl.ts', method: 'post', path: '/policies' },
@@ -954,7 +951,6 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'query_c2c_connections', routeFile: 'c2c/connections.ts', method: 'get', path: '/connections' },
   { tool: 'query_c2c_jobs', routeFile: 'c2c/jobs.ts', method: 'get', path: '/jobs' },
   { tool: 'search_c2c_items', routeFile: 'c2c/items.ts', method: 'get', path: '/items' },
-  { tool: 'get_browser_security', routeFile: 'browserSecurity.ts', method: 'get', path: '/extensions' },
   { tool: 'get_software_compliance', routeFile: 'softwarePolicies.ts', method: 'get', path: '/violations' },
   { tool: 'query_compliance_policies', routeFile: 'policyManagement/crud.ts', method: 'get', path: '/' },
   { tool: 'get_compliance_status', routeFile: 'policyManagement/compliance.ts', method: 'get', path: '/:id/compliance' },
@@ -1144,11 +1140,6 @@ const UNBOUND: ReadonlyArray<{ tool: string; action?: string; reason: string }> 
   {
     tool: 'trigger_agent_upgrade',
     reason: "no per-device REST upgrade route; agentRecovery.ts deliberately rejects update_agent ('a release decision, not a button'); upgrades are heartbeat/pin-driven",
-  },
-  {
-    tool: 'manage_browser_policy',
-    action: 'apply',
-    reason: 'no REST twin: applying queues browser-policy deviceCommands from the AI tool only; it requires devices:execute (parity with apply_cis_remediation)',
   },
   {
     tool: 'query_agent_versions',

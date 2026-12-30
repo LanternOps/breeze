@@ -65,8 +65,8 @@ vi.mock('../services/secretCrypto', () => ({
 }));
 
 // Event-bus publish is best-effort and irrelevant to the error path.
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn().mockResolvedValue(undefined),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 
@@ -190,7 +190,7 @@ describe('processPolicySync catch block — tenant-visible syncError is body-fre
     mockDb.select.mockReturnValue(
       selectReturning([
         {
-          policy: { id: 'pol-1', type: 'blocklist', domains: [{ domain: 'evil.example.com' }] },
+          policy: { id: 'pol-1', type: 'blocklist', domains: [{ domain: 'evil.example.com' }], updatedAt: new Date() },
           integration: { id: 'int-1', orgId: 'org-1', provider: 'adguard_home', apiKey: 'k', apiSecret: 's', config: {} },
         },
       ]),
@@ -253,7 +253,7 @@ describe('SsrfBlockedError is a configuration condition, not a job failure (#802
     mockDb.select.mockReturnValue(
       selectReturning([
         {
-          policy: { id: 'pol-2', type: 'blocklist', domains: [{ domain: 'evil.example.com' }] },
+          policy: { id: 'pol-2', type: 'blocklist', domains: [{ domain: 'evil.example.com' }], updatedAt: new Date() },
           integration: { id: 'int-3', orgId: 'org-1', provider: 'pihole', apiKey: 'k', apiSecret: null, config: {} },
         },
       ]),

@@ -215,4 +215,17 @@ describe('DELETE /groups/:id', () => {
       expect(await stateOf(groupId)).toEqual(code ? { groups: 1, members: 1, assignments: 1 } : GONE);
     }
   });
+
+  it('of the whole partner is noted on the policies that were assigned to it', async () => {
+    const env = await person([...EXECUTE], { scope: 'partner' });
+    const owner = { partnerId: env.partner.id };
+    const groupId = await groupWithDevice(env, owner);
+    const policyId = await policy(owner, REPORTS);
+    await assign(policyId, 'device_group', groupId);
+    const before = new Date(Date.now() - 3_600_000);
+    await getTestDb().update(configurationPolicies).set({ updatedAt: before }).where(eq(configurationPolicies.id, policyId));
+    expect((await remove('/groups/:id', env, groupId)).code).toBeUndefined();
+    const [row] = await getTestDb().select({ at: configurationPolicies.updatedAt }).from(configurationPolicies).where(eq(configurationPolicies.id, policyId));
+    expect(row!.at.getTime()).toBeGreaterThan(before.getTime());
+  });
 });
