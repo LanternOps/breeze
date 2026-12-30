@@ -36,8 +36,7 @@ import {
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
 } from '../services/featureConfigResolver';
-import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../services/devicePolicySetBatch';
-import { primeExecutionGroups } from '../services/executionGatedAssignments';
+import { MAINTENANCE_BATCH_SIZE, resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import { queueCommandForExecution } from '../services/commandQueue';
 import {
   computeRebootDeadline,
@@ -342,14 +341,7 @@ type MaintenanceSettings = Awaited<ReturnType<typeof resolveMaintenanceConfigFor
 export async function loadQuietCandidateSettings(
   candidates: readonly RebootCandidate[],
 ): Promise<Map<string, MaintenanceSettings>> {
-  const quiet = await loadDevicesWithNoRebootAlertDue(candidates);
-  const sets = await loadDevicePolicySets([...quiet], ['maintenance']);
-  await primeExecutionGroups([...sets.values()]);
-  const settings = new Map<string, MaintenanceSettings>();
-  for (const [deviceId, policySet] of sets) {
-    settings.set(deviceId, await resolveMaintenanceConfigForDevice(deviceId, { policySet }));
-  }
-  return settings;
+  return resolveMaintenanceSettingsForDevices([...await loadDevicesWithNoRebootAlertDue(candidates)]);
 }
 
 // ── Sweep ────────────────────────────────────────────────────────────────────
@@ -383,8 +375,8 @@ export async function runMaintenanceRebootSweep(
   let quiet = new Map<string, MaintenanceSettings>();
   for (const [index, device] of candidates.entries()) {
     // Read just before the batch it covers, so the answers stay fresh.
-    if (index % POLICY_SET_BATCH_SIZE === 0) {
-      const batch = candidates.slice(index, index + POLICY_SET_BATCH_SIZE);
+    if (index % MAINTENANCE_BATCH_SIZE === 0) {
+      const batch = candidates.slice(index, index + MAINTENANCE_BATCH_SIZE);
       try {
         quiet = await runWithSystemDbAccess(() => deps.loadQuietCandidateSettings(batch));
       } catch (err) {
