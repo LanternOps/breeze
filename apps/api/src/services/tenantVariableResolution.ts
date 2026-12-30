@@ -121,7 +121,7 @@ interface RawResolvedRow {
  * hosted (nobody tails container logs) and the operator's only symptom is
  * devices failing on a variable that visibly exists.
  */
-function decryptRow(row: RawResolvedRow): ResolvedVariable | null {
+function decryptRow(row: RawResolvedRow, onUnreadable: UnreadableVariableReport = reportUnreadableVariable): ResolvedVariable | null {
   try {
     const value = decryptTenantVariableValue(row);
     return {
@@ -133,16 +133,22 @@ function decryptRow(row: RawResolvedRow): ResolvedVariable | null {
       ownerScope: row.ownerOrgId === null ? 'partner' : 'organization'
     };
   } catch (err) {
-    console.warn('[tenant-variable-resolution] failed to decrypt tenant variable value', { id: row.id });
-    // Identity only. `err` comes from the crypto layer and the tag set is
-    // hand-built, so neither carries the ciphertext, an attempted plaintext,
-    // or the variable's key name (which can itself describe the credential).
-    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
-      service: 'tenantVariableResolution',
-      tenantVariableId: row.id
-    });
+    onUnreadable(row.id, err);
     return null;
   }
+}
+
+type UnreadableVariableReport = (tenantVariableId: string, err: unknown) => void;
+
+function reportUnreadableVariable(id: string, err: unknown): void {
+  console.warn('[tenant-variable-resolution] failed to decrypt tenant variable value', { id });
+  // Identity only. `err` comes from the crypto layer and the tag set is
+  // hand-built, so neither carries the ciphertext, an attempted plaintext,
+  // or the variable's key name (which can itself describe the credential).
+  captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+    service: 'tenantVariableResolution',
+    tenantVariableId: id
+  });
 }
 
 /**
@@ -215,7 +221,11 @@ function decryptRow(row: RawResolvedRow): ResolvedVariable | null {
  */
 export async function loadTenantVariableScope(
   orgIds: string[],
-  opts?: { database?: Database }
+  opts?: {
+    database?: Database;
+    /** Replaces the report of a variable that cannot be decrypted, for a caller that loads the same ones every minute. */
+    onUnreadable?: UnreadableVariableReport;
+  }
 ): Promise<TenantVariableScope> {
   const uniqueOrgIds = [...new Set(orgIds)];
   if (uniqueOrgIds.length === 0) {
@@ -233,10 +243,10 @@ export async function loadTenantVariableScope(
           `(ambient scope: ${ambientScope ?? 'none'})`
       );
     }
-    return queryScope(opts.database, uniqueOrgIds);
+    return queryScope(opts.database, uniqueOrgIds, opts.onUnreadable);
   }
 
-  return runOutsideDbContext(() => withSystemDbAccessContext(() => queryScope(db, uniqueOrgIds)));
+  return runOutsideDbContext(() => withSystemDbAccessContext(() => queryScope(db, uniqueOrgIds, opts?.onUnreadable)));
 }
 
 /**
@@ -245,7 +255,11 @@ export async function loadTenantVariableScope(
  * connection. See `loadTenantVariableScope`'s doc comment for the tenancy
  * contract this relies on (`WHERE o.id = ANY($1)` as the sole boundary).
  */
-async function queryScope(database: Database, uniqueOrgIds: string[]): Promise<InternalTenantVariableScope> {
+async function queryScope(
+  database: Database,
+  uniqueOrgIds: string[],
+  onUnreadable?: UnreadableVariableReport,
+): Promise<InternalTenantVariableScope> {
   // ONE query for every org in the snapshot, joining `organizations` so a
   // partner-wide row (tenant_variables.org_id IS NULL) can be matched to
   // each inheriting org's partner_id. A partner-wide row therefore comes
@@ -307,7 +321,7 @@ async function queryScope(database: Database, uniqueOrgIds: string[]): Promise<I
     // to decrypt must fail the device, never quietly fall back to the
     // default it was meant to shadow.
     orgOwnedKeys.get(row.forOrgId)?.add(row.key);
-    const resolved = decryptRow(row);
+    const resolved = decryptRow(row, onUnreadable);
     if (!resolved) {
       unreadableByOrg.get(row.forOrgId)?.add(row.key);
       continue;
@@ -318,7 +332,7 @@ async function queryScope(database: Database, uniqueOrgIds: string[]): Promise<I
   for (const row of rows) {
     if (row.ownerOrgId !== null) continue; // org-owned; already handled above
     if (orgOwnedKeys.get(row.forOrgId)?.has(row.key)) continue; // shadowed by an org override (readable or not)
-    const resolved = decryptRow(row);
+    const resolved = decryptRow(row, onUnreadable);
     if (!resolved) {
       unreadableByOrg.get(row.forOrgId)?.add(row.key);
       continue;

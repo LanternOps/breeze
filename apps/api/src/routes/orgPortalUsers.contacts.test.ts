@@ -78,7 +78,15 @@ vi.mock('../services/contacts/portalInvite', async () => {
 vi.mock('../services/contacts/loginLink', () => ({ linkLoginToContact: h.linkMock }));
 // W2 (#11379): invite links are purpose-bound capability tokens, bound to the
 // row's auth_epoch at issue time.
-vi.mock('./portal/capabilityTokens', () => ({ issuePortalCapabilityToken: h.storeToken }));
+vi.mock('./portal/capabilityTokens', () => ({
+  issuePortalInvite: async (invite: Record<string, unknown>) => ({ token: await h.storeToken({ purpose: 'invite', ...invite }), claim: { id: 'link-1' } }),
+}));
+const settle = vi.hoisted(() => ({ sent: vi.fn(async () => undefined), failed: vi.fn(async () => undefined) }));
+vi.mock('../services/mailLinks', () => ({
+  settleMail: settle.sent,
+  settleFailedSend: settle.failed,
+  describeError: (err: unknown) => (err instanceof Error ? err.name : 'unknown'),
+}));
 vi.mock('./portal/helpers', () => ({
   buildPortalUrl: (p: string) => `https://x/portal${p}`,
   purgePortalSessionsForUsers: vi.fn(async () => 0),
@@ -537,23 +545,23 @@ describe('POST …/invite-contacts', () => {
     ]);
   });
 
-  it('reports emailSent:false when no invite token can be stored (Redis down)', async () => {
+  it('reports emailSent:false when no invite link can be stored', async () => {
     h.loadMock.mockResolvedValueOnce([contactRow(C1, 'one@acme.test')]);
     h.bindMock.mockResolvedValueOnce(invited('pu-1', 'one@acme.test'));
-    h.storeToken.mockResolvedValueOnce(null);
+    h.storeToken.mockRejectedValueOnce(new Error('insert failed'));
     const { data } = await (await post('invite-contacts', { contactIds: [C1] })).json();
     expect(data.results[0]).toMatchObject({ outcome: 'invited', emailSent: false });
     expect(h.sendInvite).not.toHaveBeenCalled();
   });
 
-  it('a Redis failure storing one invite token does not 500 the batch after others were mailed', async () => {
+  it('a failure storing one invite link does not 500 the batch after others were mailed', async () => {
     // Phase 2 runs after the binds; a throw there would roll back logins whose
     // invite links already went out. The failed contact reports emailSent:false.
     h.loadMock.mockResolvedValueOnce([contactRow(C1, 'one@acme.test'), contactRow(C2, 'two@acme.test')]);
     h.bindMock
       .mockResolvedValueOnce(invited('pu-1', 'one@acme.test'))
       .mockResolvedValueOnce(invited('pu-2', 'two@acme.test'));
-    h.storeToken.mockResolvedValueOnce('raw-1').mockRejectedValueOnce(new Error('redis down'));
+    h.storeToken.mockResolvedValueOnce('raw-1').mockRejectedValueOnce(new Error('insert failed'));
 
     const res = await post('invite-contacts', { contactIds: [C1, C2] });
 

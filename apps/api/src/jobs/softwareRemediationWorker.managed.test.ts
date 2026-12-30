@@ -42,6 +42,7 @@ const { resolveTargetMock, createPolicyDeploymentMock } = vi.hoisted(() => ({
 vi.mock('../services/softwarePolicyInstallRemediation', () => ({
   resolvePolicyInstallTarget: resolveTargetMock,
   hasUnfinishedPolicyOwnedInstall: vi.fn(async () => false),
+  hasPolicyOwnedInstallSince: vi.fn(async () => false),
   createPolicyOwnedInstallDeployment: createPolicyDeploymentMock,
 }));
 vi.mock('../services/featureConfigResolver', () => ({
@@ -94,6 +95,7 @@ const COMPLIANCE = {
   deviceId: DEVICE_ID,
   violations: [{ type: 'missing', rule: { name: 'Huntress Agent*', catalogId: CATALOG }, severity: 'high' }],
   installRemediationStatus: 'pending',
+  lastChecked: new Date('2026-01-01T00:00:00.000Z'),
 };
 
 /** policy → device → compliance → organizations (partner-owned ownership check). */

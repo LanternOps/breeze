@@ -71,15 +71,20 @@ beforeEach(() => {
 
 describe('findEarlierPatchInstall', () => {
   it('takes the per job and device lock before it looks for an earlier install', async () => {
-    h.selectQueue.push([]);
+    h.selectQueue.push([], []);
     await findEarlierPatchInstall(JOB, DEVICE);
-    expect(h.calls).toEqual(['execute', 'select']);
+    expect(h.calls).toEqual(['execute', 'select', 'select']);
     expect(sqlText(h.executed[0])).toContain('pg_advisory_xact_lock');
   });
 
   it('reports none when no install was sent for this job and device', async () => {
-    h.selectQueue.push([]);
+    h.selectQueue.push([], []);
     await expect(findEarlierPatchInstall(JOB, DEVICE)).resolves.toEqual({ kind: 'none' });
+  });
+
+  it('reports recorded for a device that was skipped without an install', async () => {
+    h.selectQueue.push([], [{ id: 'result-1' }]);
+    await expect(findEarlierPatchInstall(JOB, DEVICE)).resolves.toEqual({ kind: 'recorded', commandId: null });
   });
 
   it('reports recorded when the device already has result rows for the job', async () => {

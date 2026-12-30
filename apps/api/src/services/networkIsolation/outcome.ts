@@ -6,6 +6,7 @@ import type { IncidentTimelineEntry } from '../../db/schema/incidentResponse';
 import { ALLOWED_STATUS_TRANSITIONS } from '../../routes/incidents.validation';
 import { captureException } from '../sentry';
 import { alertOwnerKey } from '../alertOwner';
+import { noticesDueAfterInsert } from '../alertNotices/marks';
 import { resolveDeviceSiteId } from '../deviceSiteResolver';
 import { resultKeepingPlacement } from '../incidentActionPlacement';
 import type { EpisodeTx } from './episodeStore';
@@ -74,7 +75,7 @@ export async function synchronizeEpisodeOutcome(
       },
       triggeredAt: at,
     } satisfies typeof alerts.$inferInsert;
-    const [alert] = await tx.insert(alerts).values({ ...fields, ownerKind: 'device', deviceId: row.deviceId }).returning({ id: alerts.id });
+    const [alert] = await tx.insert(alerts).values({ ...fields, ownerKind: 'device', deviceId: row.deviceId, noticesDueAt: noticesDueAfterInsert() }).returning({ id: alerts.id });
     if (!alert) throw new Error('isolation_alert_insert_missing');
     // Resolve under the transition's DB context, before the post-commit callback
     // leaves that context. The resolver preserves fail-closed site attribution.
@@ -91,7 +92,7 @@ export async function synchronizeEpisodeOutcome(
     runAfterDbContextCommit('networkIsolation.alert', async () => {
       try {
         const { publishEvent } = await import('../eventBus');
-        await publishEvent('alert.triggered', orgId, payload, 'network-isolation-result', { siteId });
+        await publishEvent('alert.triggered', orgId, payload, 'network-isolation-result', { siteId, eventId: payload.alertId });
       } catch (err) {
         const tags = { phase: 'isolation_alert_publish', alertId: payload.alertId, orgId, deviceId: payload.deviceId,
           isolationId: payload.isolationId, incidentId: payload.incidentId ?? 'none' };

@@ -113,7 +113,10 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
       // mock must mirror that — set an unrestricted context by default, and add
       // a site restriction only when the test asks for one.
       c.set('permissions', {
-        permissions: [{ resource, action }],
+        permissions: [
+          { resource, action },
+          ...(c.req.header('x-script-reader') === 'true' ? [{ resource: 'scripts', action: 'read' }] : []),
+        ],
         partnerId: null,
         orgId: 'org-123',
         roleId: 'role-123',
@@ -2891,6 +2894,34 @@ describe('device commands routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.result.stdout).toBe(pprofStdout);
+    });
+  });
+
+  describe('script commands in both history answers', () => {
+    const row = {
+      id: 'cmd-s', deviceId: 'device-a', type: 'script', status: 'failed',
+      payload: { scriptId: 's-1', parameters: { path: 'C:/Temp' } },
+      result: { status: 'failed', exitCode: 3, error: 'boom' },
+    };
+    const read = async (path: string, headers: Record<string, string>) => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({ id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online' } as never);
+      const page = { orderBy: () => ({ limit: () => ({ offset: async () => [row] }) }), limit: async () => [row] };
+      if (path === '') vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: async () => [{ count: 1 }] }) } as never);
+      vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => page }) } as never);
+      const res = await app.request(`/devices/device-a/commands${path}`, { headers: { Authorization: 'Bearer token', ...headers } });
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      return Array.isArray(data) ? data[0] : data;
+    };
+
+    it.each([['the list', ''], ['the single command', '/cmd-s']])('%s gives parameters and failure text to script readers only', async (_label, path) => {
+      const limited = await read(path, {});
+      expect(limited.payload).toMatchObject({ scriptId: 's-1', parameters: null });
+      expect(limited.result).toMatchObject({ status: 'failed', exitCode: 3, error: null });
+
+      const full = await read(path, { 'x-script-reader': 'true' });
+      expect(full.payload.parameters).toEqual({ path: 'C:/Temp' });
+      expect(full.result.error).toBe('boom');
     });
   });
 

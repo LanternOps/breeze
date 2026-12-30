@@ -43,6 +43,7 @@ import { linkBmcAssetFromAgentReport, normalizeBmcMac } from '../services/discov
 import { reconcilePlacementOnLinkOrThrow } from '../services/assetPlacement';
 import { lockDeviceBeforeLinkedAsset } from '../services/deviceAssetLockOrder';
 import { captureException } from '../services/sentry';
+import { PRIVILEGED_AGENT_ROLE_TARGETS } from '../services/agentReportedDeviceRole';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { decryptSnmpCommunities, decryptSnmpCredentials } from '../services/snmpSecrets';
@@ -180,6 +181,17 @@ export interface DiscoveredHostResult {
 }
 type DiscoveryJobData = DiscoveryQueueJobData;
 type DiscoveredAssetType = typeof discoveredAssetTypeEnum.enumValues[number];
+
+/**
+ * The privileged roles as a SQL list. Every device row carries an agent
+ * identity (devices.agent_id is NOT NULL), so a scan's classification never
+ * moves a device into or out of one of these roles, as the device's own
+ * report does not (services/agentReportedDeviceRole.ts). The asset keeps the
+ * classification; an admin sets the device's role.
+ */
+function privilegedDeviceRoleList(): SQL {
+  return sql.join([...PRIVILEGED_AGENT_ROLE_TARGETS].map((role) => sql`${role}`), sql`, `);
+}
 
 const PRIVILEGED_JOB_OPTIONS = {
   attempts: 3,
@@ -1658,10 +1670,9 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
             // Undo the role this link propagated (see the propagation below):
             // only a discovery-owned role that still equals this asset's type
             // and that no other asset linked to the device also carries. Back
-            // to 'auto' so the heartbeat re-applies the agent's role — except
-            // 'server', which the heartbeat never promotes to on its own
-            // (PRIVILEGED_AGENT_ROLE_TARGETS); that device stays 'unknown'
-            // until an admin sets it.
+            // to 'auto' so the heartbeat re-applies the agent's role. A
+            // privileged role stays as it is (privilegedDeviceRoleList): only
+            // an admin moves a device out of one.
             // own-device-row-allowlisted: discovery-role-unlink-reset
             await tx
               .update(devices)
@@ -1669,6 +1680,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
               .where(and(
                 eq(devices.id, linkedDeviceId),
                 eq(devices.deviceRoleSource, 'discovery'),
+                sql`${devices.deviceRole}::text not in (${privilegedDeviceRoleList()})`,
                 sql`${devices.deviceRole}::text = (select ${discoveredAssets.assetType}::text from ${discoveredAssets} where ${discoveredAssets.id} = ${existing.id})`,
                 sql`not exists (select 1 from ${discoveredAssets} where ${discoveredAssets.linkedDeviceId} = ${linkedDeviceId}
                   and ${discoveredAssets.id} <> ${existing.id} and ${discoveredAssets.assetType}::text = ${devices.deviceRole}::text)`,
@@ -1857,13 +1869,18 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
                     sql`(coalesce(${devices.deviceRoleSource}, 'auto') = 'discovery'
                       or (coalesce(${devices.deviceRoleSource}, 'auto') = 'auto'
                         and coalesce(${devices.deviceRole}, 'unknown') = 'unknown'))`,
+                    // Never into or out of a privileged role, whatever the
+                    // source (privilegedDeviceRoleList): the asset keeps a
+                    // server classification, the device keeps its role.
+                    sql`${devices.deviceRole}::text not in (${privilegedDeviceRoleList()})`,
                     // D14: never propagate a BMC association's classification
                     // onto the host device — the SQL guard is load-bearing,
                     // not just the JS-side branch above.
                     sql`exists (select 1 from ${discoveredAssets} where ${discoveredAssets.id} = ${upsertedAssetId}
                       and ${discoveredAssets.linkedDeviceId} = ${match.deviceId}
                       and ${discoveredAssets.linkSource} IS DISTINCT FROM 'agent_report'
-                      and ${discoveredAssets.typeSource} <> 'manual' and ${discoveredAssets.assetType} <> 'unknown')`,
+                      and ${discoveredAssets.typeSource} <> 'manual' and ${discoveredAssets.assetType} <> 'unknown'
+                      and ${discoveredAssets.assetType}::text not in (${privilegedDeviceRoleList()}))`,
                   ));
               }
             }

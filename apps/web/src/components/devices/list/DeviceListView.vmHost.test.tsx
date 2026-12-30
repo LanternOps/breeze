@@ -215,6 +215,20 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     expect(within(grid).getByTestId(`${LIST}-grid-vm-guest-${uuid(2)}`)).toHaveTextContent('Guest VM of hv-3');
   });
 
+  it('a Shift range in the grid over a host with folded guests takes only the drawn cards', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1, { hostname: 'pc-1' }), host(3), guest(2), guest(5), summary(4, { hostname: 'pc-4' })], total: 5 }));
+    renderView({ gridCard: (row) => <div key={row.rowId} data-testid={`card-${row.hostname}`}>{row.hostname}</div> });
+    const grid = await screen.findByTestId(`${LIST}-grid`);
+    await within(grid).findByTestId('card-hv-3');
+    fireEvent.click(within(grid).getByRole('button', { name: 'Hide the 2 guest VMs of hv-3' }));
+    fireEvent.click(within(grid).getByRole('checkbox', { name: 'Select pc-1' }));
+    fireEvent.click(within(grid).getByRole('checkbox', { name: 'Select pc-4' }), { shiftKey: true });
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('3 selected');
+    fireEvent.click(within(grid).getByRole('button', { name: 'Show the 2 guest VMs of hv-3' }));
+    for (const name of ['pc-1', 'hv-3', 'pc-4']) expect(within(grid).getByRole('checkbox', { name: `Select ${name}` })).toBeChecked();
+    for (const name of ['vm-2', 'vm-5']) expect(within(grid).getByRole('checkbox', { name: `Select ${name}` })).not.toBeChecked();
+  });
+
   it('the grid view collapses guests under their host, with the state the table uses', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [guest(2), summary(1, { hostname: 'pc-1' }), host(3), guest(5)], total: 4 }));
     const openCard = vi.fn();

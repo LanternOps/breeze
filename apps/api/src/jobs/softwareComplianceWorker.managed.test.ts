@@ -57,6 +57,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: vi.fn(async () => 0),
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));
@@ -198,7 +199,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: [HUNTRESS], attempt: 1 }],
-      4,
+      4,      expect.any(Date),
     );
     const row = upserted()[0]!;
     expect((row.violations as Array<{ rule?: { catalogId?: string } }>).map((v) => v.rule?.catalogId)).toEqual([HUNTRESS]);
@@ -232,7 +233,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: [HUNTRESS, OTHER], attempt: 1 }],
-      4,
+      4,      expect.any(Date),
     );
   });
 

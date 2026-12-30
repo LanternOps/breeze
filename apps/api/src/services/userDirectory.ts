@@ -19,6 +19,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { organizationUsers, partnerUsers, roles, userPasskeys, users } from '../db/schema';
 import { combineMfaPolicyFacts, getScopeSecuritySettings, type MfaSecuritySettings } from './mfaPolicy';
 import { previewMfaEnrollmentGrace, resolveMfaGraceDays } from './mfaEnrollmentGrace';
+import { withInviteMail } from './mailLinks/inviteMailState';
 import type { ScopeContext } from './roleAssignment';
 
 export type DirectoryRefusal = { ok: false; code: 'FORBIDDEN' | 'NOT_FOUND'; message: string };
@@ -227,7 +228,7 @@ function annotateMfaStatus<
   });
 }
 
-/** The `GET /users` list for an already-gated scope. */
+/** The `GET /users` list for an already-gated scope. `inviteMail`: whether an open invitation's mail went out. */
 export async function listScopedUsers(scopeContext: ScopeContext) {
   if (scopeContext.scope === 'partner') {
     const data = await db
@@ -258,7 +259,7 @@ export async function listScopedUsers(scopeContext: ScopeContext) {
       partnerId: scopeContext.partnerId,
       orgId: null,
     });
-    return annotateMfaStatus(withProtected, security);
+    return withInviteMail('staff_invite', annotateMfaStatus(withProtected, security));
   }
 
   const data = await db
@@ -289,7 +290,7 @@ export async function listScopedUsers(scopeContext: ScopeContext) {
     orgId: scopeContext.orgId,
     partnerId: null,
   });
-  return annotateMfaStatus(withProtected, security);
+  return withInviteMail('staff_invite', annotateMfaStatus(withProtected, security));
 }
 
 export type ScopedUserRow = Awaited<ReturnType<typeof listScopedUsers>>[number];

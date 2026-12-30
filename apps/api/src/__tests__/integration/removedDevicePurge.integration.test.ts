@@ -378,6 +378,8 @@ describe('removedDevicePurge (integration)', () => {
       deviceId: device.id,
       orgId: a.org.id,
       cutoff,
+      hostname: device.hostname,
+      purgeRemovedAfterDays: 7,
     });
 
     expect(outcome).toEqual({ skip: 'NO_LONGER_ELIGIBLE' });
@@ -394,6 +396,8 @@ describe('removedDevicePurge (integration)', () => {
       deviceId: device.id,
       orgId: a.org.id,
       cutoff: new Date(Date.now() - 7 * DAY_MS),
+      hostname: device.hostname,
+      purgeRemovedAfterDays: 7,
     });
 
     expect(outcome).toEqual({ skip: 'ORG_CHANGED' });
@@ -408,6 +412,8 @@ describe('removedDevicePurge (integration)', () => {
       deviceId: device.id,
       orgId: a.org.id,
       cutoff: new Date(Date.now() - 7 * DAY_MS),
+      hostname: device.hostname,
+      purgeRemovedAfterDays: 7,
     });
 
     expect(outcome).toEqual({ skip: null, uninstallState: 'completed' });
