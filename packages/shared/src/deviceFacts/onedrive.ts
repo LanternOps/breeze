@@ -6,6 +6,7 @@ export const ONEDRIVE_FACT_SORT_KEYS = [
   'onedrive.signedIn',
   'onedrive.filesOnDemandOn',
   'onedrive.kfmRedirected',
+  'onedrive.kfmShare',
   'onedrive.mountedCount',
   'onedrive.entitledCount',
   'onedrive.driftCount',
