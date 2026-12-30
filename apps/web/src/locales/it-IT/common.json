@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "Impossibile caricare la rilevazione",
+          "runsFailed": "Impossibile leggere le esecuzioni di correzione più recenti.",
           "lifecycleFailed": "Impossibile aggiornare la rilevazione"
         },
         "resolutionReasons": {

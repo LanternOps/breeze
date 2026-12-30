@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "Falha ao carregar a descoberta",
+          "runsFailed": "Não foi possível ler as execuções de correção mais recentes.",
           "lifecycleFailed": "Falha ao atualizar a descoberta"
         },
         "resolutionReasons": {

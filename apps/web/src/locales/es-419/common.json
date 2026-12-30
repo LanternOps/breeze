@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "No se pudo cargar el hallazgo",
+          "runsFailed": "No se pudieron leer las ejecuciones de remediación más recientes.",
           "lifecycleFailed": "No se pudo actualizar el hallazgo"
         },
         "resolutionReasons": {

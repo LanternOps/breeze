@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "Bulgu yüklenemedi",
+          "runsFailed": "En son düzeltme çalıştırmaları okunamadı.",
           "lifecycleFailed": "Bulgu güncellenemedi"
         },
         "resolutionReasons": {

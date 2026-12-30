@@ -108,9 +108,11 @@ describe('the open run', () => {
     expect(window.location.hash).toBe('');
   });
 
-  it('follows Back and Forward', async () => {
+  it('follows Back, and the history of the finding is read again then too', async () => {
+    getFindingMock.mockResolvedValueOnce({ ...finding, members: [], runs: [] });
     render(<FleetOrchestrationPage />);
-    fireEvent.click(await screen.findByTestId('finding-run-open-run-1'));
+    fireEvent.click(await screen.findByTestId('finding-remediate'));
+    fireEvent.click(await screen.findByTestId('fix-picker-start'));
     await screen.findByTestId('run-progress');
     act(() => {
       window.history.replaceState(null, '', `/fleet#${FINDING_ID}`);
@@ -118,5 +120,19 @@ describe('the open run', () => {
     });
     expect(screen.queryByTestId('run-progress')).toBeNull();
     expect(screen.getByTestId('finding-drawer')).toBeInTheDocument();
+    expect(await screen.findByTestId('finding-run-open-run-1')).toBeInTheDocument();
+  });
+
+  it('says so when the history could not be read again, and reads it on Retry', async () => {
+    getFindingMock.mockResolvedValueOnce({ ...finding, members: [], runs: [] }).mockRejectedValueOnce(new Error('down'));
+    render(<FleetOrchestrationPage />);
+    fireEvent.click(await screen.findByTestId('finding-remediate'));
+    fireEvent.click(await screen.findByTestId('fix-picker-start'));
+    fireEvent.click(await screen.findByTestId('run-progress-close'));
+    expect(await screen.findByTestId('finding-runs-stale')).toHaveTextContent('The latest remediation runs could not be read.');
+    expect(screen.queryByTestId('finding-runs-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('finding-runs-stale-retry'));
+    expect(await screen.findByTestId('finding-run-open-run-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('finding-runs-stale')).toBeNull();
   });
 });

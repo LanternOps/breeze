@@ -16,6 +16,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { FindingEvidence } from './FindingEvidence';
 import { FindingMembersList } from './FindingMembersList';
 import { clearFindingMembersHash } from './findingMembers';
+import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
 
 /** Spelled out in full: Tailwind only generates classes it finds literally. */
@@ -105,21 +106,25 @@ export default function FindingDrawer({
   }, [findingId, stableT]);
 
   // Only the history: a note being typed and the list of devices stay.
-  const shownRunsRevision = useRef(runsRevision);
+  const [runsRetry, setRunsRetry] = useState(0);
+  const [runsFailedFor, setRunsFailedFor] = useState<string | null>(null);
+  const runsRead = `${runsRevision}.${runsRetry}`;
+  const shownRunsRead = useRef(runsRead);
   useEffect(() => {
-    if (shownRunsRevision.current === runsRevision) return;
-    shownRunsRevision.current = runsRevision;
+    if (shownRunsRead.current === runsRead) return;
+    shownRunsRead.current = runsRead;
     let cancelled = false;
     getFinding(findingId).then(
       ({ runs }) => {
         if (cancelled) return;
+        setRunsFailedFor(null);
         setLoaded((prev) => (prev?.forId === findingId ? { ...prev, detail: { ...prev.detail, runs } } : prev));
       },
-      // The history as it was read before stays; opening the finding reads it again.
-      () => undefined,
+      // The history as it was read before stays, and says that it is not the latest.
+      () => { if (!cancelled) setRunsFailedFor(findingId); },
     );
     return () => { cancelled = true; };
-  }, [findingId, runsRevision]);
+  }, [findingId, runsRead]);
 
   // Another finding is another list: its members start on page one with the
   // default order, whatever the previous finding's list left in the URL.
@@ -300,7 +305,15 @@ export default function FindingDrawer({
                 <h3 className="mb-2 text-sm font-semibold">
                   {t('longTail.fleet.FindingDrawer.runsHeading')}
                 </h3>
-                {finding.runs.length === 0 ? (
+                {runsFailedFor === finding.id && (
+                  <ReadFailed
+                    message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
+                    onRetry={() => setRunsRetry((n) => n + 1)}
+                    testId="finding-runs-stale"
+                    retryTestId="finding-runs-stale-retry"
+                  />
+                )}
+                {finding.runs.length === 0 ? runsFailedFor !== finding.id && (
                   <p className="text-sm text-muted-foreground" data-testid="finding-runs-empty">
                     {t('longTail.fleet.FindingDrawer.runsEmpty')}
                   </p>

@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "Échec du chargement du constat",
+          "runsFailed": "Les dernières exécutions de correction n’ont pas pu être lues.",
           "lifecycleFailed": "Échec de la mise à jour du constat"
         },
         "resolutionReasons": {

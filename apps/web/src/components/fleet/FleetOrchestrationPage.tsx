@@ -227,9 +227,13 @@ export default function FleetOrchestrationPage() {
   const closeRun = useCallback(() => {
     setActiveRunId(null);
     replaceUrl(window.location.pathname + window.location.search + hashWithRun(window.location.hash, null));
-    // The history of the finding under it has this run, or its latest counts.
-    setRunsRevision((n) => n + 1);
   }, [setActiveRunId]);
+  // Closed, also by Back: the history of the finding under it has this run, or its latest counts.
+  const shownRunId = useRef(activeRunId);
+  useEffect(() => {
+    if (shownRunId.current && !activeRunId) setRunsRevision((n) => n + 1);
+    shownRunId.current = activeRunId;
+  }, [activeRunId]);
 
   // The page follows the organization switcher (#13852): the stat strip
   // reloads for the switcher's organization, and an open remediation of

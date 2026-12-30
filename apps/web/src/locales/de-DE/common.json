@@ -2586,6 +2586,7 @@
         },
         "errors": {
           "loadFailed": "Befund konnte nicht geladen werden",
+          "runsFailed": "Die neuesten Behebungsläufe konnten nicht gelesen werden.",
           "lifecycleFailed": "Befund konnte nicht aktualisiert werden"
         },
         "resolutionReasons": {
@@ -2601,12 +2602,12 @@
         "devices": "Geräte",
         "metric": "Metrik",
         "pattern": "Muster",
-        "highestScore": "Höchster Wert",
+        "highestScore": "Höchster Score",
         "occurrences": "Vorkommen",
-        "belowScore": "Aufgeführt unter einem Wert von",
+        "belowScore": "Aufgeführt unter einem Score von",
         "sampleOccurrences_one": "{{formatted}} Vorkommen",
         "sampleOccurrences_other": "{{formatted}} Vorkommen",
-        "sampleScore": "Wert {{score}}",
+        "sampleScore": "Score {{score}}",
         "sampleObserved": "{{observed}} (üblich {{usual}})",
         "examples": "{{shown}} von {{total}} Geräten als Beispiele",
         "showRaw": "Rohdaten der Nachweise anzeigen"
