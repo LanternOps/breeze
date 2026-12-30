@@ -11,6 +11,9 @@ type CippConnection = {
   tenant_id?: string;
   sync_interval_minutes?: number;
   import_contacts?: boolean;
+  auto_confirm_contacts?: boolean;
+  auto_confirm_domains?: boolean;
+  graph_override?: boolean;
   is_active?: boolean;
   hasClientId?: boolean;
   hasClientSecret?: boolean;
@@ -120,6 +123,7 @@ function cippTenantStatusLabel(mapping: CippTenantMapping): string | null {
 
 export function CippIntegration({ initialView }: { initialView?: string } = {}) {
   const { t } = useTranslation();
+  const { t: tIntegrations } = useTranslation('integrations');
   const [connection, setConnection] = useState<CippConnection | null>(null);
   const [mappings, setMappings] = useState<CippTenantMapping[]>([]);
   const [suggestions, setSuggestions] = useState<CippTenantSuggestion[]>([]);
@@ -132,6 +136,9 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState(60);
   const [isActive, setIsActive] = useState(true);
   const [importContacts, setImportContacts] = useState(false);
+  const [autoConfirmContacts, setAutoConfirmContacts] = useState(true);
+  const [autoConfirmDomains, setAutoConfirmDomains] = useState(true);
+  const [graphOverride, setGraphOverride] = useState(false);
   const [userImportFilter, setUserImportFilter] = useState('active-enabled-licensed');
   const [customFilterFlags, setCustomFilterFlags] = useState({
     includeGuests: true,
@@ -172,6 +179,9 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           setTenantId(data.tenant_id ?? '');
           setSyncIntervalMinutes(data.sync_interval_minutes ?? 60);
           setImportContacts(data.import_contacts ?? false);
+          setAutoConfirmContacts(data.auto_confirm_contacts ?? true);
+          setAutoConfirmDomains(data.auto_confirm_domains ?? true);
+          setGraphOverride(data.graph_override ?? false);
           setIsActive(data.is_active ?? true);
           const filter = data.user_import_filter as
             | { preset?: string; mode?: string; includeGuests?: boolean; enabledOnly?: boolean; licensedOnly?: boolean; privilegedOnly?: boolean; licensedOrPrivileged?: boolean }
@@ -284,6 +294,9 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
       const body: Record<string, unknown> = {
         syncIntervalMinutes,
         importContacts,
+        autoConfirmContacts,
+        autoConfirmDomains,
+        graphOverride,
         isActive,
         userImportFilter:
           userImportFilter === 'custom'
@@ -454,6 +467,33 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
             />
             Import contacts from CIPP (hourly sync adds matched M365 users as contacts in the mapped client)
           </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={autoConfirmContacts}
+              onChange={(e) => setAutoConfirmContacts(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Auto-confirm contacts added by CIPP (they arrive confirmed instead of showing the Unconfirmed badge)
+          </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={autoConfirmDomains}
+              onChange={(e) => setAutoConfirmDomains(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Auto-verify domains written by CIPP (the sync proves them through the CIPP backend)
+          </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={graphOverride}
+              onChange={(e) => setGraphOverride(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Override BreezeRMM Microsoft Graph capabilities with CIPP backend (mapped clients read their M365 data through CIPP instead of Graph)
+          </label>
           <label className="text-sm sm:col-span-2">
             Contact Import Filter
             <select
@@ -623,7 +663,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           </table>
         )}
       </div>
-            <p className="sr-only">{t('integrationsPage.cipp')}</p>
+            <p className="sr-only">{tIntegrations('integrationsPage.cipp')}</p>
       {importPreview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setImportPreview(null)}>
           <div

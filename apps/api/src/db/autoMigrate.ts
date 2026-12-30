@@ -136,6 +136,11 @@ export const CHECKSUM_RECONCILIATIONS: Record<
   string,
   { from: string; to: string; reason: string }
 > = {
+  '2027-01-22-233700-portal-domain-verification.sql': {
+    from: '81aa600faa48aba3a0138d2dfed5116e877d8673de0fe98de73508067e686135',
+    to: '5dfa9aab8f5d789213cda7c9133bcf93ea04eea848680a6301cb66a5b49ad98e',
+    reason: 'CIPP integration: verified_method/evidence widen to include the cipp method (2027-03-03-140000 re-adds both constraints live)',
+  },
   '2026-05-25-b-audit-log-checksum-chain.sql': {
     from: 'ccb3893ad6a659bcbebd759c9f3caef777f62ab0b9bc72b1d7a7bf7a6448fd7b',
     to: '813160a82318e5e8da0320749efc2e47ee3319d949b9fc68e2447398c5313fdc',

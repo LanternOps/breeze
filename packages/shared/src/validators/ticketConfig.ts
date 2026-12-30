@@ -101,8 +101,10 @@ export const createOrgCustomerDomainSchema = z.object({
 export type CreateOrgCustomerDomainInput = z.infer<typeof createOrgCustomerDomainSchema>;
 
 // Run a live ownership check by one method (portal registration W5).
+// 'cipp' is the CIPP integration's own backend (2026-12-30): written by the
+// CIPP sync's auto-verify and selectable when an org reads through CIPP.
 export const verifyCustomerDomainSchema = z.object({
-  method: z.enum(['dns_txt', 'entra_tenant', 'google_directory'])
+  method: z.enum(['dns_txt', 'entra_tenant', 'google_directory', 'cipp'])
 }).strict();
 export type VerifyCustomerDomainInput = z.infer<typeof verifyCustomerDomainSchema>;
 

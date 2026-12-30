@@ -21,7 +21,7 @@ DECLARE t regclass := 'public.customer_email_domains'::regclass;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = t AND conname = 'customer_email_domains_verified_method_chk') THEN
     ALTER TABLE public.customer_email_domains ADD CONSTRAINT customer_email_domains_verified_method_chk
-      CHECK (verified_method IS NULL OR verified_method IN ('dns_txt','entra_tenant','google_directory'));
+      CHECK (verified_method IS NULL OR verified_method IN ('dns_txt','entra_tenant','google_directory','cipp'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = t AND conname = 'customer_email_domains_verification_shape_chk') THEN
     ALTER TABLE public.customer_email_domains ADD CONSTRAINT customer_email_domains_verification_shape_chk
@@ -36,12 +36,13 @@ BEGIN
     ALTER TABLE public.customer_email_domains ADD CONSTRAINT customer_email_domains_evidence_chk
       CHECK (verified_method IS NULL
          OR verified_evidence IS NULL                                             -- verification_shape_chk owns this
-         OR verified_method NOT IN ('dns_txt','entra_tenant','google_directory')  -- verified_method_chk owns this
+         OR verified_method NOT IN ('dns_txt','entra_tenant','google_directory','cipp')  -- verified_method_chk owns this
          OR (jsonb_typeof(verified_evidence) = 'object'
              AND (verified_evidence->>'via') IS NOT DISTINCT FROM verified_method
              AND ((verified_method = 'dns_txt' AND verified_evidence ? 'recordName')
                OR (verified_method = 'entra_tenant' AND verified_evidence ? 'tenantId' AND verified_evidence ? 'connectionId')
-               OR (verified_method = 'google_directory' AND verified_evidence ? 'connectionId'))));
+               OR (verified_method = 'google_directory' AND verified_evidence ? 'connectionId')
+               OR (verified_method = 'cipp' AND verified_evidence ? 'tenantId' AND verified_evidence ? 'integrationId'))));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = t AND conname = 'customer_email_domains_check_status_chk') THEN
     ALTER TABLE public.customer_email_domains ADD CONSTRAINT customer_email_domains_check_status_chk

@@ -16,7 +16,7 @@ vi.mock('../../shared/Toast', () => ({
   showToast: (...a: unknown[]) => showToastMock(...a),
 }));
 
-const ALL_AVAILABLE: DomainMethodAvailability = { entra_tenant: { available: true }, google_directory: { available: true } };
+const ALL_AVAILABLE: DomainMethodAvailability = { entra_tenant: { available: true }, google_directory: { available: true }, cipp: { available: true } };
 
 function renderPanel(domain: CustomerDomainView, availability: DomainMethodAvailability = ALL_AVAILABLE) {
   const onChanged = vi.fn();
@@ -101,7 +101,7 @@ describe('DomainVerificationPanel', () => {
   });
 
   it('Microsoft is disabled with a link to #portal when the org has no proven tenant', () => {
-    renderPanel(domainView(), { entra_tenant: { available: false, reason: 'tenant_not_proven' }, google_directory: { available: true } });
+    renderPanel(domainView(), { entra_tenant: { available: false, reason: 'tenant_not_proven' }, google_directory: { available: true }, cipp: { available: true } });
     expect(screen.getByTestId('domain-method-entra_tenant')).toBeDisabled();
     const why = screen.getByTestId('domain-method-unavailable-entra_tenant');
     expect(why).toHaveTextContent(/not proven/i);
@@ -109,15 +109,21 @@ describe('DomainVerificationPanel', () => {
   });
 
   it('Microsoft without an M365 connection says to connect Microsoft 365 or use DNS', () => {
-    renderPanel(domainView(), { entra_tenant: { available: false, reason: 'connection_missing' }, google_directory: { available: true } });
+    renderPanel(domainView(), { entra_tenant: { available: false, reason: 'connection_missing' }, google_directory: { available: true }, cipp: { available: true } });
     expect(screen.getByTestId('domain-method-entra_tenant')).toBeDisabled();
     expect(screen.getByTestId('domain-method-unavailable-entra_tenant')).toHaveTextContent(/Microsoft 365 connection/i);
   });
 
   it('Google is disabled when the org has no Google Workspace connection', () => {
-    renderPanel(domainView(), { entra_tenant: { available: true }, google_directory: { available: false, reason: 'connection_missing' } });
+    renderPanel(domainView(), { entra_tenant: { available: true }, google_directory: { available: false, reason: 'connection_missing' }, cipp: { available: true } });
     expect(screen.getByTestId('domain-method-google_directory')).toBeDisabled();
     expect(screen.getByTestId('domain-method-unavailable-google_directory')).toHaveTextContent(/Google Workspace/i);
+  });
+
+  it('CIPP is disabled when the org has no CIPP tenant mapping', () => {
+    renderPanel(domainView(), { entra_tenant: { available: true }, google_directory: { available: true }, cipp: { available: false, reason: 'connection_missing' } });
+    expect(screen.getByTestId('domain-method-cipp')).toBeDisabled();
+    expect(screen.getByTestId('domain-method-unavailable-cipp')).toHaveTextContent(/CIPP tenant mapping/i);
   });
 
   it('a verified domain locks the other methods and offers Remove verification', async () => {

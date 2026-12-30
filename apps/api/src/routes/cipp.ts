@@ -38,6 +38,9 @@ const connectionSchema = z.object({
   apiScope: z.string().min(1).optional(),
   syncIntervalMinutes: z.number().int().min(10).max(1440).optional(),
   importContacts: z.boolean().optional(),
+  autoConfirmContacts: z.boolean().optional(),
+  autoConfirmDomains: z.boolean().optional(),
+  graphOverride: z.boolean().optional(),
   isActive: z.boolean().optional(),
   userImportFilter: z
     .object({
@@ -58,7 +61,8 @@ const connectionSchema = z.object({
 
 async function fetchConnection(partnerId: string) {
   const rows = await db.execute(
-    sql`SELECT id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts, last_sync_at, last_sync_status, last_sync_error
+    sql`SELECT id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
+        auto_confirm_contacts, auto_confirm_domains, graph_override, last_sync_at, last_sync_status, last_sync_error
       FROM cipp_integrations WHERE partner_id = ${partnerId}`,
   );
   const row = (rows as unknown as Array<Record<string, unknown>>)[0];
@@ -121,6 +125,9 @@ cippRoutes.put(
     const apiScope = clientId ? `api://${clientId}/.default` : (existingRow?.api_scope as string | undefined);
     const syncIntervalMinutes = body.syncIntervalMinutes ?? (existingRow?.sync_interval_minutes as number | undefined) ?? 60;
   const importContacts = body.importContacts ?? (existingRow?.import_contacts as boolean | undefined) ?? false;
+    const autoConfirmContacts = body.autoConfirmContacts ?? (existingRow?.auto_confirm_contacts as boolean | undefined) ?? true;
+    const autoConfirmDomains = body.autoConfirmDomains ?? (existingRow?.auto_confirm_domains as boolean | undefined) ?? true;
+    const graphOverride = body.graphOverride ?? (existingRow?.graph_override as boolean | undefined) ?? false;
     const userImportFilter = body.userImportFilter ?? (existingRow?.user_import_filter as unknown) ?? { preset: 'active-enabled-licensed' };
     const isActive = body.isActive ?? (existingRow?.is_active as boolean | undefined) ?? true;
     let clientSecretEncrypted: string | null;
@@ -133,12 +140,16 @@ cippRoutes.put(
       return c.json({ error: 'clientSecret is required' }, 400);
     }
     const name = body.name ?? (existingRow?.name as string | undefined) ?? 'CIPP';
-    await db.execute(sql`  INSERT INTO cipp_integrations (partner_id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts)
-      VALUES (${partnerId}, ${name}, ${baseUrl}, ${clientId}, ${clientSecretEncrypted}, ${tenantId}, ${apiScope}, ${syncIntervalMinutes}, ${JSON.stringify(userImportFilter)}, ${isActive}, ${importContacts})
+    await db.execute(sql`  INSERT INTO cipp_integrations (partner_id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
+          auto_confirm_contacts, auto_confirm_domains, graph_override)
+      VALUES (${partnerId}, ${name}, ${baseUrl}, ${clientId}, ${clientSecretEncrypted}, ${tenantId}, ${apiScope}, ${syncIntervalMinutes}, ${JSON.stringify(userImportFilter)}, ${isActive}, ${importContacts},
+        ${autoConfirmContacts}, ${autoConfirmDomains}, ${graphOverride})
       ON CONFLICT (partner_id) DO UPDATE SET name = EXCLUDED.name, base_url = EXCLUDED.base_url, client_id = EXCLUDED.client_id,
         client_secret_encrypted = EXCLUDED.client_secret_encrypted, tenant_id = EXCLUDED.tenant_id,
         api_scope = EXCLUDED.api_scope, sync_interval_minutes = EXCLUDED.sync_interval_minutes, import_contacts = EXCLUDED.import_contacts,
-        user_import_filter = EXCLUDED.user_import_filter, is_active = EXCLUDED.is_active, updated_at = now()`);
+        user_import_filter = EXCLUDED.user_import_filter, is_active = EXCLUDED.is_active,
+        auto_confirm_contacts = EXCLUDED.auto_confirm_contacts, auto_confirm_domains = EXCLUDED.auto_confirm_domains,
+        graph_override = EXCLUDED.graph_override, updated_at = now()`);
     return c.json({ ok: true });
   },
 );

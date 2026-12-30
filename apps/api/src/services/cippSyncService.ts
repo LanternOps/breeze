@@ -31,13 +31,21 @@ export type CippSyncResult = {
 async function loadIntegration(integrationId: string) {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
-      db.execute(sql`SELECT id, partner_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, user_import_filter, is_active, import_contacts
+      db.execute(sql`SELECT id, partner_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, user_import_filter, is_active, import_contacts,
+            auto_confirm_contacts, auto_confirm_domains
         FROM cipp_integrations WHERE id = ${integrationId}`),
     ),
   );
   const row = rowsOf(rows)[0];
   if (!row) throw new Error(`CIPP integration not found: ${integrationId}`);
-  return row as unknown as CippConnection & { id: string; partner_id: string; user_import_filter: unknown; import_contacts: boolean };
+  return row as unknown as CippConnection & {
+    id: string;
+    partner_id: string;
+    user_import_filter: unknown;
+    import_contacts: boolean;
+    auto_confirm_contacts: boolean;
+    auto_confirm_domains: boolean;
+  };
 }
 
 async function loadMappings(integrationId: string, partnerId: string) {
@@ -85,6 +93,7 @@ async function importUsersForTenant(
   token: string,
   filter: unknown,
   adminUpns: Set<string>,
+  autoConfirm: boolean,
 ): Promise<{ usersSeen: number; usersImported: number }> {
   const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token)) as Array<Record<string, unknown>>;
   let usersSeen = 0;
@@ -136,17 +145,22 @@ async function importUsersForTenant(
       // literal ", photo_url = " stays in the SQL text; a nested template
       // literal would fold it into the parameter value and break the scan.
       const photoFrag = photoUrl ? sql`, photo_url = ${photoUrl}` : sql``;
+      // auto_confirm_contacts: CIPP-added contacts are confirmed on arrival;
+      // COALESCE never overwrites a confirmation a human already made.
+      const confirmFrag = autoConfirm ? sql`, requester_confirmed_at = COALESCE(requester_confirmed_at, now())` : sql``;
       await db.execute(sql`UPDATE contacts SET name = ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, email = ${email}, department = ${values.department}, company = ${values.company},
             office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, title = ${values.title},
             employee_type = ${values.employee_type}, employee_id = ${values.employee_id}, hire_date = ${hireDate}, active = ${values.active}, licensed = ${values.licensed},
-            privileged = ${values.privileged}, updated_at = now()${photoFrag} WHERE id = ${contactId}`);
+            privileged = ${values.privileged}, updated_at = now()${photoFrag}${confirmFrag} WHERE id = ${contactId}`);
       await db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${contactId}) ON CONFLICT DO NOTHING`);
     } else {
+      const confirmCol = autoConfirm ? sql`, requester_confirmed_at` : sql``;
+      const confirmVal = autoConfirm ? sql`, now()` : sql``;
       const inserted = rowsOf(
         await db.execute(sql`INSERT INTO contacts (org_id, name, email, department, company, office_location,
-              preferred_language, about, title, employee_type, employee_id, hire_date, active, licensed, privileged, photo_url)
+              preferred_language, about, title, employee_type, employee_id, hire_date, active, licensed, privileged, photo_url${confirmCol})
             VALUES (${orgId}, ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, ${email}, ${values.department}, ${values.company},
-              ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.title}, ${values.employee_type}, ${values.employee_id}, ${hireDate}, ${values.active}, ${values.licensed}, ${values.privileged}, ${photoUrl})
+              ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.title}, ${values.employee_type}, ${values.employee_id}, ${hireDate}, ${values.active}, ${values.licensed}, ${values.privileged}, ${photoUrl}${confirmVal})
             RETURNING id`),
       );
       contactId = (inserted[0]?.id as string) ?? null;
@@ -333,6 +347,24 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
                 VALUES (${integration.partner_id}, ${orgId}, ${d}, true, true, now(), now())
                 ON CONFLICT (partner_id, domain) DO NOTHING`,
             );
+            // auto_confirm_domains: the CIPP sync proves the domain through its
+            // own backend, so the row lands verified (method 'cipp'). Another
+            // org already holding the verification leaves it declared.
+            if (integration.auto_confirm_domains) {
+              try {
+                await db.execute(
+                  sql`UPDATE customer_email_domains
+                    SET verified_at = now(), verified_method = 'cipp',
+                        verified_evidence = jsonb_build_object('via', 'cipp', 'tenantId', ${tenantId}, 'integrationId', ${integrationId}),
+                        last_checked_at = now(), last_passed_at = now(), last_check_status = 'pass', check_failures = 0, updated_at = now()
+                    WHERE partner_id = ${integration.partner_id} AND domain = ${d} AND verified_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM customer_email_domains o
+                        WHERE lower(o.domain) = lower(${d}) AND o.verified_at IS NOT NULL AND o.id <> customer_email_domains.id)`,
+                );
+              } catch {
+                // A concurrent verifier won the unique index; leave it declared.
+              }
+            }
           }
         }),
       );
@@ -354,7 +386,7 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
     }
 
     if (integration.import_contacts && !(await hasDirectM365Connection(orgId))) {
-      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns);
+      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, integration.auto_confirm_contacts);
       result.usersSeen += userResult.usersSeen;
       result.usersImported += userResult.usersImported;
     }

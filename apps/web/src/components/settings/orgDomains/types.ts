@@ -12,12 +12,12 @@
  * helpers are web-only.
  */
 
-export const DOMAIN_VERIFICATION_METHODS = ['dns_txt', 'entra_tenant', 'google_directory'] as const;
+export const DOMAIN_VERIFICATION_METHODS = ['dns_txt', 'entra_tenant', 'google_directory', 'cipp'] as const;
 export type DomainVerificationMethod = (typeof DOMAIN_VERIFICATION_METHODS)[number];
 
 export type DomainCheckFailReason = 'record_missing' | 'not_in_directory' | 'tenant_not_proven' | 'connection_missing';
 export type DomainCheckUnavailableReason = 'dns_error' | 'timeout' | 'graph_unavailable' | 'graph_tenant_mismatch'
-  | 'google_scope_missing' | 'google_access_denied' | 'google_unavailable';
+  | 'google_scope_missing' | 'google_access_denied' | 'google_unavailable' | 'cipp_unavailable';
 export type DomainVerificationClearedReason = DomainCheckFailReason | 'stale' | 'repointed' | 'msp_removed' | 'displaced';
 
 export const CUSTOMER_DOMAIN_STATES = ['declared', 'pending_dns', 'verified'] as const;

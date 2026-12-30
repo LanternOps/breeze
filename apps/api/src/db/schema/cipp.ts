@@ -29,6 +29,14 @@ export const cippIntegrations = pgTable(
     apiScope: varchar('api_scope', { length: 500 }),
     syncIntervalMinutes: integer('sync_interval_minutes').notNull().default(60),
     importContacts: boolean('import_contacts').notNull().default(false),
+    // CIPP-added contacts are confirmed on arrival (the badge is noise for
+    // machine-added contacts); domains the sync writes are verified through
+    // the CIPP backend. Both are partner-level yes/no toggles.
+    autoConfirmContacts: boolean('auto_confirm_contacts').notNull().default(true),
+    autoConfirmDomains: boolean('auto_confirm_domains').notNull().default(true),
+    // Override the native Microsoft Graph implementation with the CIPP
+    // backend for this partner's mapped orgs (alias layer: cippGraphAlias).
+    graphOverride: boolean('graph_override').notNull().default(false),
     // User-import filter: preset name ('all-users-guests', 'all-users-no-guests',
     // 'active-enabled-licensed', 'enabled', 'licensed') or
     // { mode: 'custom', includeGuests, enabledOnly, licensedOnly, privilegedOnly, licensedOrPrivileged }

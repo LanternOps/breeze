@@ -19,6 +19,11 @@ import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth
 import { requestLikeFromSnapshot, type RequestLike } from '../auditEvents';
 import { resolveWritableToolOrgId } from '../aiToolWriteOrg';
 import {
+  cippAliasRead,
+  cippReadTenantDomains,
+  resolveCippOverride,
+} from '../cippGraphAlias';
+import {
   createGraphReadExecutorClient,
   GraphReadExecutorClientError,
   type GraphReadExecutorClient,
@@ -104,6 +109,40 @@ function toolsGateRefusal(
 
 const CONNECT_NEXT_STEP = 'Connect Microsoft 365 in Integrations settings.';
 const RETEST_NEXT_STEP = 'Run Retest on the Microsoft 365 card.';
+
+/**
+ * The CIPP Graph alias (2026-12-30): when the org's partner has
+ * `graph_override` on, interactive reads for the org's mapped CIPP tenant are
+ * served from the CIPP backend instead of the Graph executor. Returns null
+ * when there is no override or the action is not aliasable (the caller falls
+ * through to native Graph). Records the same per-call audit event the
+ * executor would, so the read trail is unchanged.
+ */
+async function cippAliasBranch(
+  orgId: string,
+  action: M365ReadAction,
+  ctx: { actorId?: string; auditRequest?: RequestLike; connectionId?: string },
+): Promise<M365ReadActionServiceResult | null> {
+  const override = await resolveCippOverride(orgId);
+  if (!override) return null;
+  const aliased = await cippAliasRead(override, action);
+  if (!aliased) return null;
+  recordM365ReadActionEvent(ctx.auditRequest ?? requestLikeFromSnapshot({}), {
+    orgId,
+    connectionId: ctx.connectionId ?? override.integrationId,
+    actionType: action.type,
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
+    outcome: aliased.success ? 'ok' : (aliased.errorCode as never),
+    itemCount: aliased.success ? (aliased.kind === 'collection' ? aliased.items.length : 1) : 0,
+    truncated: aliased.success && aliased.kind === 'collection' ? aliased.truncated : false,
+  });
+  if (aliased.success) {
+    return aliased.kind === 'collection'
+      ? { ok: true, kind: 'collection', items: aliased.items, truncated: aliased.truncated }
+      : { ok: true, kind: 'resource', resource: aliased.resource };
+  }
+  return { ok: false, code: aliased.errorCode, message: FAILURE_MESSAGES[aliased.errorCode] };
+}
 
 function connectionNotReadyMessage(state: ConnectionNotReadyState): string {
   switch (state) {
@@ -402,6 +441,11 @@ export async function executeM365ReadAction(
     };
   }
 
+  // CIPP Graph override: serve the read from the CIPP backend when the org's
+  // partner has graph_override on and the action is aliasable.
+  const aliased = await cippAliasBranch(orgId, action, { actorId: auth.user.id, auditRequest });
+  if (aliased) return aliased;
+
   // Request-path read of a tenant-scoped table: runs under the caller's own
   // RLS context, never a system context (see CLAUDE.md tenancy contract).
   const dbContext = dbAccessContextFromAuth(auth);
@@ -467,6 +511,11 @@ export async function executeM365ReadActionByOrg(
     };
   }
 
+  // CIPP Graph override: serve the read from the CIPP backend when the org's
+  // partner has graph_override on and the action is aliasable.
+  const aliased = await cippAliasBranch(orgId, action, { ...(opts?.actorId ? { actorId: opts.actorId } : {}) });
+  if (aliased) return aliased;
+
   const rows = await db.select().from(m365Connections).where(and(
     eq(m365Connections.orgId, orgId),
     eq(m365Connections.profile, PROFILE),
@@ -520,6 +569,30 @@ export async function readM365OrganizationForVerification(
   orgId: string,
   expectedTenantId: string,
 ): Promise<M365OrganizationRead> {
+  // CIPP Graph override: the org's tenant and domains come from the CIPP
+  // backend, not Graph. The mapping's tenant is the proof; the integration id
+  // stands in for the connection id (it is the evidence source now).
+  const override = hasDbAccessContext()
+    ? await resolveCippOverride(orgId)
+    : await withSystemDbAccessContext(() => resolveCippOverride(orgId), 'portalDomainVerification.cippOverride');
+  if (override) {
+    if (override.cippTenantId.toLowerCase() !== expectedTenantId.toLowerCase()) {
+      return { ok: false, code: 'no_connection' };
+    }
+    try {
+      const domains = await cippReadTenantDomains(override);
+      const initial = (override.tenantDomain ?? '').toLowerCase();
+      return {
+        ok: true,
+        tenantId: override.cippTenantId,
+        connectionId: override.integrationId,
+        verifiedDomains: domains.map((name) => ({ name, isInitial: name === initial })),
+      };
+    } catch {
+      return { ok: false, code: 'executor_error' };
+    }
+  }
+
   const read = () => db.select().from(m365Connections).where(and(
     eq(m365Connections.orgId, orgId),
     eq(m365Connections.profile, PROFILE),

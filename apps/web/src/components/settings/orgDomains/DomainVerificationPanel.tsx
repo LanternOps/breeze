@@ -8,7 +8,7 @@ import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import HashLink from '../../shared/HashLink';
 import type { DomainMethodAvailability } from './methodAvailability';
-import { checkReasonLabel, entraUnavailableLabel, googleUnavailableLabel, methodLabel, verifyErrorLabel } from './labels';
+import { checkReasonLabel, cippUnavailableLabel, entraUnavailableLabel, googleUnavailableLabel, methodLabel, verifyErrorLabel } from './labels';
 import {
   DOMAIN_VERIFICATION_METHODS,
   GOOGLE_DOMAIN_SCOPE,
@@ -110,6 +110,10 @@ export function DomainVerificationPanel({ orgId, domain, availability, onChanged
     if (m === 'google_directory') {
       const a = availability.google_directory;
       return a.available ? null : googleUnavailableLabel(t, a.reason);
+    }
+    if (m === 'cipp') {
+      const a = availability.cipp;
+      return a.available ? null : cippUnavailableLabel(t, a.reason);
     }
     return null;
   };
