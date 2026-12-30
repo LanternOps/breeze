@@ -554,6 +554,8 @@ async function listFleetRows(filters: FindingFilters): Promise<FleetRow[]> {
       deviceCount: sql<number>`count(*)::int`,
       riskScore: sql<string | null>`max(${deviceVulnerabilities.riskScore})`,
       statuses: sql<string[]>`array_agg(DISTINCT ${deviceVulnerabilities.status}::text)`,
+      // "device,software;…" per open finding: all Ready needs, so the findings are read once.
+      open: sql<string | null>`string_agg(concat_ws(',', ${deviceVulnerabilities.deviceId}, ${deviceVulnerabilities.softwareInventoryId}), ';') FILTER (WHERE ${deviceVulnerabilities.status} = 'open')`,
     })
     .from(deviceVulnerabilities)
     .where(and(...conditions))
@@ -594,33 +596,20 @@ async function listFleetRows(filters: FindingFilters): Promise<FleetRow[]> {
   // The patch-ready filter needs the answer for every CVE before it can cap.
   const shown = filters.patchAvailable ? ranked : ranked.slice(0, FLEET_CVE_CAP);
   const fixable = new Map(shown.filter((r) => r.patchAvailable && r.statuses.includes('open')).map((r) => [r.id, r]));
-  if (fixable.size > 0) {
-    const open = await db
-      .select({
-        id: deviceVulnerabilities.id,
-        deviceId: deviceVulnerabilities.deviceId,
-        vulnerabilityId: deviceVulnerabilities.vulnerabilityId,
-        softwareInventoryId: deviceVulnerabilities.softwareInventoryId,
-      })
-      .from(deviceVulnerabilities)
-      .where(and(
-        ...conditions,
-        eq(deviceVulnerabilities.status, 'open'),
-        inArray(deviceVulnerabilities.vulnerabilityId, [...fixable.keys()]),
-      ));
-    const readyIds = await resolveReadyFindingIds(open.map((f) => ({
-      ...f,
-      cveId: fixable.get(f.vulnerabilityId)!.cveId,
-      status: 'open',
-      patchAvailable: true,
-    })));
-    const readyDevices = new Map<string, Set<string>>();
-    for (const f of open) {
-      if (!readyIds.has(f.id)) continue;
-      readyDevices.set(f.vulnerabilityId, (readyDevices.get(f.vulnerabilityId) ?? new Set()).add(f.deviceId));
-    }
-    for (const [id, deviceIds] of readyDevices) fixable.get(id)!.patchReadyDeviceCount = deviceIds.size;
+  const openById = new Map(groups.map((g) => [g.vulnerabilityId, g.open]));
+  const open = [...fixable.values()].flatMap(({ id: vulnerabilityId, cveId }) =>
+    openById.get(vulnerabilityId)!.split(';').map((pair, i) => {
+      const [deviceId, softwareInventoryId = null] = pair.split(',') as [string, string?];
+      // The resolver only uses `id` to say which findings are Ready.
+      return { id: `${vulnerabilityId}:${i}`, deviceId, vulnerabilityId, softwareInventoryId, cveId, status: 'open', patchAvailable: true };
+    }));
+  const readyIds = await resolveReadyFindingIds(open);
+  const readyDevices = new Map<string, Set<string>>();
+  for (const f of open) {
+    if (!readyIds.has(f.id)) continue;
+    readyDevices.set(f.vulnerabilityId, (readyDevices.get(f.vulnerabilityId) ?? new Set()).add(f.deviceId));
   }
+  for (const [id, deviceIds] of readyDevices) fixable.get(id)!.patchReadyDeviceCount = deviceIds.size;
 
   // The patch-ready filter (the tile's preset) narrows to CVEs with a Ready
   // finding; readCatalogRows' catalog-flag condition is only a pre-filter.

@@ -363,13 +363,6 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
   const V1 = 'v-ready';
   const V2 = 'v-vendor-only';
   const V3 = 'v-none';
-  const detectedAt = new Date('2026-06-01T00:00:00.000Z');
-  const deviceRows = [
-    { id: 'dv-1', deviceId: 'dev-1', vulnerabilityId: V1, softwareInventoryId: 'sw-1', status: 'open', riskScore: '90', detectedAt },
-    { id: 'dv-2', deviceId: 'dev-2', vulnerabilityId: V1, softwareInventoryId: 'sw-2', status: 'open', riskScore: '90', detectedAt },
-    { id: 'dv-3', deviceId: 'dev-1', vulnerabilityId: V2, softwareInventoryId: 'sw-1', status: 'open', riskScore: '80', detectedAt },
-    { id: 'dv-4', deviceId: 'dev-1', vulnerabilityId: V3, softwareInventoryId: 'sw-1', status: 'open', riskScore: '70', detectedAt },
-  ];
   const catalog = (id: string, cveId: string, patchAvailable: boolean) => ({
     id, cveId, cvssScore: '9.0', cvssVector: null, severity: 'critical', knownExploited: false, epssScore: null, patchAvailable,
   });
@@ -384,17 +377,16 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
     delete permissionsState.allowedSiteIds;
     granted.add('devices:read');
     vi.mocked(db.select).mockReset();
-    const groups = [V1, V2, V3].map((vulnerabilityId) => {
-      const found = deviceRows.filter((r) => r.vulnerabilityId === vulnerabilityId);
-      return { vulnerabilityId, deviceCount: found.length, riskScore: found[0]!.riskScore, statuses: ['open'] };
-    });
-    // Aggregate, catalog, then the open findings of the CVEs with a vendor fix.
+    // `open` is the aggregate's "device,software;…" list; an OS finding has no software.
+    const group = (vulnerabilityId: string, open: string) =>
+      ({ vulnerabilityId, deviceCount: open.split(';').length, riskScore: '90', statuses: ['open'], open });
+    const groups = [group(V1, 'dev-1,sw-1;dev-2,sw-2'), group(V2, 'dev-1'), group(V3, 'dev-1,sw-1')];
+    // Aggregate, then catalog: the findings are read once.
     vi.mocked(db.select)
       .mockReturnValueOnce({ from: () => ({ where: () => whereRows(groups) }) } as never)
-      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never)
-      .mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve(deviceRows.filter((r) => r.vulnerabilityId !== V3)) }) } as never);
-    // Only dv-1 has a pending, partner-approved patch.
-    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set(['dv-1']));
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never);
+    // Only the first V1 finding has a pending, partner-approved patch.
+    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set([`${V1}:0`]));
   });
 
   it('reports Ready devices per CVE from the resolver, keeping the catalog flag as the vendor-fix signal', async () => {
@@ -407,8 +399,9 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
     expect(byCve['CVE-2026-1002']).toMatchObject({ patchAvailable: true, patchReadyDeviceCount: 0 });
     expect(byCve['CVE-2026-1003']).toMatchObject({ patchAvailable: false, patchReadyDeviceCount: 0 });
     // The resolver sees the findings of the CVEs with a vendor fix, not the rest.
-    const seen = vi.mocked(resolveReadyFindingIds).mock.calls[0]?.[0].map((f: { id: string }) => f.id);
-    expect(seen).toEqual(['dv-1', 'dv-2', 'dv-3']);
+    const seen = vi.mocked(resolveReadyFindingIds).mock.calls[0]?.[0]
+      .map((f) => [f.vulnerabilityId, f.deviceId, f.softwareInventoryId]);
+    expect(seen).toEqual([[V1, 'dev-1', 'sw-1'], [V1, 'dev-2', 'sw-2'], [V2, 'dev-1', null]]);
   });
 
   it('patchAvailable=true narrows to CVEs with a Ready finding — the same set the "Patch ready" tile counts', async () => {
@@ -421,18 +414,17 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
 
 describe('GET /vulnerabilities — By-CVE ranking and cap', () => {
   const group = (vulnerabilityId: string, riskScore: number) =>
-    ({ vulnerabilityId, deviceCount: 1, riskScore: String(riskScore), statuses: ['open'] });
+    ({ vulnerabilityId, deviceCount: 1, riskScore: String(riskScore), statuses: ['open'], open: 'dev-1,sw-1' });
   const catalog = (id: string, cveId: string, patchAvailable: boolean) => ({
     id, cveId, cvssScore: '9.0', cvssVector: null, severity: 'critical', knownExploited: false, epssScore: null, patchAvailable,
   });
-  // Aggregate, catalog, then the open findings (`openWhere` records which CVEs are asked for).
-  const mockList = (groups: unknown[], catalogRows: unknown[], openWhere = vi.fn((_condition: unknown) => Promise.resolve([]))) => {
+  const mockList = (groups: unknown[], catalogRows: unknown[]) => {
     vi.mocked(db.select)
       .mockReturnValueOnce({ from: () => ({ where: () => whereRows(groups) }) } as never)
-      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never)
-      .mockReturnValueOnce({ from: () => ({ where: openWhere }) } as never);
-    return openWhere;
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never);
   };
+  const resolvedCves = (call: number) =>
+    vi.mocked(resolveReadyFindingIds).mock.calls[call]?.[0].map((f) => f.vulnerabilityId);
 
   beforeEach(() => {
     granted.clear();
@@ -457,17 +449,17 @@ describe('GET /vulnerabilities — By-CVE ranking and cap', () => {
     const groups = ids.map((id, i) => group(id, 1000 - i));
     const catalogRows = ids.map((id, i) => catalog(id, `CVE-2026-${3000 + i}`, true));
 
-    const capped = mockList(groups, catalogRows);
+    mockList(groups, catalogRows);
     const body = await (await app().request('/vulnerabilities')).json();
     expect(body.items).toHaveLength(500);
     expect(body.hasMore).toBe(true);
-    expect(JSON.stringify(capped.mock.calls[0]?.[0])).toContain('"v-499"');
-    expect(JSON.stringify(capped.mock.calls[0]?.[0])).not.toContain('"v-500"');
+    expect(resolvedCves(0)).toContain('v-499');
+    expect(resolvedCves(0)).not.toContain('v-500');
 
     // The patch-ready filter needs every answer before it can cap.
-    const all = mockList(groups, catalogRows);
+    mockList(groups, catalogRows);
     await app().request('/vulnerabilities?patchAvailable=true');
-    expect(JSON.stringify(all.mock.calls[0]?.[0])).toContain('"v-500"');
+    expect(resolvedCves(1)).toContain('v-500');
   });
 });
 
