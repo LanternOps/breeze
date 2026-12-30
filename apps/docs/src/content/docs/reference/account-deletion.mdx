@@ -102,6 +102,26 @@ Erasing a whole organization is separate from this request flow, and it affects 
 - **Legal holds.** A legal hold on a backup snapshot, a backup policy or a configuration policy's backup settings blocks erasure (`409`, `LEGAL_HOLD_ACTIVE`) and blocks purging the devices it covers (`409`, `BACKUP_PROTECTED`). Release the hold first.
 - **AI sandboxes.** Erasure first stops the organization's running AI sandboxes. If one cannot be stopped (for example, the sandbox provider is unavailable), the erasure is refused before anything is deleted: the request closes as `refused` with reason `sandbox_destroy_pending`, the audit entry `tenant.erasure.refused_sandbox_pending` lists no deleted tables, and a warning goes to error tracking. The sandbox's record is kept. Once the sandbox's run deadline has passed, the background cleanup tries to stop it again, waiting longer between tries, for up to 20 tries; erasure requests do not count toward those 20. A refused erasure is not retried on its own: request it again once the provider is back. A sandbox the cleanup has given up on after 20 tries no longer holds the erasure back.
 
+### Withdrawing a confirmed erasure
+
+A platform administrator can stop a confirmed erasure that has not begun. There is no button for it in the console; call the API with the same second factor as the confirmation:
+
+```http
+POST /admin/tenant-erasure/withdraw
+{ "orgId": "<organization id>" }
+```
+
+| Answer | Meaning |
+|---|---|
+| `200`, `status: "withdrawn"` | The erasure is stopped and deleted nothing. The `message` says so when an earlier erasure of the organization was interrupted. The audit entry is `tenant.erasure.withdrawn`. |
+| `409`, `ERASURE_BEGUN` | The erasure has begun and cannot be called back. Part of the data may be deleted already. |
+| `409`, `ERASURE_BY_SYSTEM` | The organization is being erased because it is purged after archiving or was merged away. That does not depend on a confirmation and cannot be withdrawn here. |
+| `404`, `NO_OPEN_ERASURE` | No confirmed erasure of this organization is waiting. |
+
+An erasure usually begins within seconds of its confirmation, so there is little time to withdraw it. Restoring an [archived organization](/reference/organizations-and-sites/) also withdraws an erasure of it that has not begun, and the answer of the restore says so. Once an erasure has begun, the restore is refused (`409`, `ERASURE_BEGUN`). It stays refused when the erasure was interrupted, because part of the data may be gone (`409`, `PARTLY_ERASED`): confirm the erasure again to finish it.
+
+Confirming an organization a second time while its erasure waits returns the same request.
+
 ### When an erasure or merge stops partway
 
 An organization erasure or merge runs as a background job against a request record. The record is used once. If the job fails after it starts, the record is closed as `failed` with the step that failed:
@@ -114,6 +134,20 @@ An organization erasure or merge runs as a background job against a request reco
 | `merge_error:requester_read`, `merge_error:performer_check`, `merge_error:merge` | Nothing changed. The merge is one transaction and was rolled back. |
 
 The same failure also writes a `tenant.erasure.failed` or `org.merge.failed` audit entry naming the organization and the request. It logs one error line containing `closed failed`, and the worker reports the failed job to error tracking.
+
+A confirmed erasure of an organization still in use also runs when its background job was lost before the erasure began: the offboarding sweep, every 5 minutes, queues the open request again. A confirmation counts for 24 hours. An erasure that was interrupted after it began, for example by a restart of the API, is not taken up again: a platform administrator confirms it again to finish it. A request that can no longer run is closed instead of carried out, with one of these reasons, an audit entry `tenant.erasure.lapsed` and an error report:
+
+| Outcome reason | What it leaves |
+|---|---|
+| `lapsed_not_started` | Nothing deleted. The erasure did not start within 24 hours. |
+| `lapsed_incomplete` | The erasure started, did not record an end, and has given no sign of life for 30 minutes (6 hours when a version before v0.135.0 started it). The organization may be partly erased. |
+| `confirm_again` | Nothing deleted. The erasure was confirmed before the upgrade to v0.135.0 and had not begun. Such a request does not say whether it was accepted. |
+
+An erasure that is still running is not closed this way, however long it takes: it writes a sign of life every minute. The one exception is a single step that hangs for more than 6 hours.
+
+An erasure is also refused, with nothing deleted, when it has not begun and the organization is no longer the one that was confirmed. The outcome reason is `organization_changed` and the audit entry is `tenant.erasure.refused_changed`: the organization belongs to another partner now, another organization was merged into it, or it was merged into another one. A request whose organization another request has erased meanwhile closes with the reason `organization_gone`; nobody has to act on it.
+
+In every other case, a platform administrator confirms again if the erasure is still wanted. While a merge is changing the organization, the confirmation itself is refused (`409`, `ORGANIZATION_BUSY`): check the organization, then confirm again. A merge is refused while an erasure of either organization is open.
 
 To count failed requests by step without listing organizations, run this as the database owner:
 
@@ -132,7 +166,7 @@ To find out which organization failed, look up the matching audit entry. A faile
 - **Erasure stopped part way by a legal hold:** if a hold is placed after the erasure has started deleting, the erasure stops at that point and the request closes as failed with reason `refused_after_delete:<code>`, and the audit entry lists the tables already deleted. The organization is then partly erased. Release the hold and request the erasure again to remove the rest.
 - **Erasure stopped part way by an AI sandbox:** a sandbox started after the erasure began deleting stops the erasure before it deletes that sandbox's record, and the request closes as failed with reason `refused_after_delete:sandbox_destroy_pending`. Request the erasure again to remove the rest.
 - **Erasure of an organization still in use:** fix the cause in the audit entry's error, then a platform administrator requests the erasure again, with a new second factor and typed confirmation. The new erasure removes whatever remains. Rows that are already gone are skipped.
-- **Erasure the system started** (an archived organization being purged, or a merged-away organization): the offboarding sweep writes a new request on a later pass. A purging organization is retried up to 5 times, then logged as stuck and left for manual investigation.
+- **Erasure the system started** (an archived organization being purged, or a merged-away organization): the offboarding sweep writes a new request on a later pass. After an interruption that is about 30 minutes later. A purging organization is retried up to 5 times, then logged as stuck and left for manual investigation.
 - **Merge:** nothing changed. Submit the merge again.
 
 ---
