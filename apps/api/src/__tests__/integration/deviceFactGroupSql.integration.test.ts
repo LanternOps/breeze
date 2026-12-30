@@ -8,8 +8,9 @@
  *    preview, group save and evaluation.
  *  - While groups are closed, every way to save or run a rule refuses a fact.
  *
- * No fact family is ready yet, so the facts are compiled as the device list's
- * projections compile them (`deviceFactTestFamily.ts`).
+ * Groups are still closed and not every family is ready, so the facts are
+ * compiled as the device list's projections compile them
+ * (`deviceFactTestFamily.ts`).
  *
  * Run:
  *   pnpm test-stack up

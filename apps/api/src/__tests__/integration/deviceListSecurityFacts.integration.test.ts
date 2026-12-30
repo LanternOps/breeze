@@ -33,7 +33,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 type Value = DeviceListSecurityStatusProjection;
 type Report = Omit<typeof securityStatus.$inferInsert, 'deviceId' | 'orgId' | 'provider'> & { provider?: typeof securityStatus.$inferInsert.provider };
-type Field = { key: string; type: string; operators: readonly string[]; alwaysKnown?: true };
+type Field = { key: string; type: string; operators: readonly string[]; alwaysKnown?: boolean };
 type Row = { id: string; class: string; hostname: string; projections?: { securityStatus: Value } };
 
 const FACTS = DEVICE_FACTS.security.fields;
@@ -122,10 +122,10 @@ function answers(field: Field, row: Row, operator: string, wanted: unknown): boo
     case 'notEquals': return value !== wanted;
     case 'in': return (wanted as unknown[]).includes(value);
     case 'notIn': return !(wanted as unknown[]).includes(value);
-    case 'greaterThan': return value! > (wanted as number);
-    case 'greaterThanOrEquals': return value! >= (wanted as number);
-    case 'lessThan': return value! < (wanted as number);
-    case 'lessThanOrEquals': return value! <= (wanted as number);
+    case 'greaterThan': return (value as number) > (wanted as number);
+    case 'greaterThanOrEquals': return (value as number) >= (wanted as number);
+    case 'lessThan': return (value as number) < (wanted as number);
+    case 'lessThanOrEquals': return (value as number) <= (wanted as number);
     default: throw new Error(`no answer for ${operator}`);
   }
 }

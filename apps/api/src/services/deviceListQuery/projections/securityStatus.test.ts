@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { DEVICE_FACTS, DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '@breeze/shared';
+import { DEVICE_FACTS, deviceFactField, DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '@breeze/shared';
 
 vi.mock('../../../db', () => ({
   db: {},
@@ -13,9 +13,9 @@ vi.mock('../../../db', () => ({
 
 import { compileDeviceListProjections } from './compile';
 import { ANTIVIRUS_STATE_ORDER, securityStatusProjection } from './securityStatus';
-import { PROVIDER_IDS, THRESHOLD_CHECKS } from './securityStatusValues';
+import { listValuesRead, securityListFields } from './securityStatusListFields';
+import { THRESHOLD_CHECKS } from './securityStatusValues';
 import { deviceFactCompiler } from '../../deviceFacts';
-import { securityListFields } from '../../deviceFacts/security';
 import { FilterValueError } from '../../filterSqlBase';
 import { parsePasswordPolicySummary } from '../../../routes/security/helpers';
 import { providerCatalog } from '../../../routes/security/schemas';
@@ -119,7 +119,7 @@ describe('the securityStatus projection', () => {
     const { checks } = parsePasswordPolicySummary(null, 'windows');
     expect(THRESHOLD_CHECKS.map(({ rule, key, required }) => ({ rule, key, required })))
       .toEqual(checks.map(({ rule, key, required }) => ({ rule, key, required })));
-    expect(PROVIDER_IDS).toEqual(Object.keys(providerCatalog));
+    expect(deviceFactField('securityStatus.provider')!.values).toEqual(Object.keys(providerCatalog));
   });
 
   it('every report value is masked by reported: null on a device with no report row', () => {
@@ -150,12 +150,14 @@ describe('securityStatus filter fields', () => {
       expect(fields[key]!.sharedRead, key).toBeUndefined();
     }
     for (const key of LIST_FIELDS) {
-      expect(fields[key]!.compile, key).toBe(securityListFields.compilers[key]!.compile);
+      expect(fields[key]!.compile, key).toBe(securityListFields[key]!.compile);
       expect(fields[key]!.sharedRead, key).toBe(true);
     }
-    // The list and the tile counts remove a read named twice by identity.
-    expect(securityStatusProjection.filterRead!({})).toBe(securityListFields.read());
-    expect(new Set(compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads.values())).toEqual(new Set([securityListFields.read()]));
+    // One read for the five, which a list and its tile counts join once: they remove a read named twice by identity.
+    const { filterReads } = compileDeviceListProjections([{ name: 'securityStatus' }]);
+    expect([...filterReads.keys()].sort()).toEqual([...LIST_FIELDS].sort());
+    expect(new Set(filterReads.values()).size).toBe(1);
+    expect(render([...filterReads.values()][0]!)).toEqual(render(listValuesRead()));
   });
 
   it('every field is device-reported, reported included', () => {

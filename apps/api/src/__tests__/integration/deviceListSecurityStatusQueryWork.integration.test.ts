@@ -6,7 +6,7 @@
  *   and the whole projection (every value, the JSON reports parsed) for the
  *   page's rows only;
  * - every filter field decides from at most one report row per matching device,
- *   in the page and in the count, and so does the same field in a request without
+ *   in the page and in the count, and so does a device fact in a request without
  *   the projection and in a group's rule;
  * - a request for one organization reads that organization's reports only;
  * - however many entries a report's JSON lists hold, a value, a sort and a filter
@@ -360,9 +360,12 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
     const measure = async (name: string, filter: unknown, bounds: { reports: number; keys: number }) => {
       const { result, page, count } = await listPlans(f, { filter, include: undefined });
       expect(result.pagination.total, name).toBeGreaterThan(0);
+      expect(result.pagination.total, name).toBeLessThan(ALL);
       for (const [kind, plan] of [['page', page], ['count', count]] as const) {
         misses.push(...over(`${name} ${kind} reports`, rowsRead(plan, 'security_status'), bounds.reports));
         misses.push(...over(`${name} ${kind} keys`, rowsRead(plan, 'device_recovery_keys'), bounds.keys));
+        // A look that finds no key counts too.
+        misses.push(...over(`${name} ${kind} key scans`, scansOf(plan, 'device_recovery_keys'), bounds.keys ? ALL : 0));
         // A fact stands on plain columns: no list of the report is walked.
         expect(listWalks(plan), name).toBe(0);
         // Its values are read by the filter alone: no projection runs, not for the page either.
@@ -388,8 +391,10 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         () => evaluateFilterInOrgs(rule, { orgIds: [f.p1.orgA, f.p1.orgB] }), /from "devices"/));
       expect(plans, name).toHaveLength(1);
       expect(value.totalCount, name).toBeGreaterThan(0);
+      expect(value.totalCount, name).toBeLessThan(ALL);
       misses.push(...over(`${name} reports`, rowsRead(plans[0]!, 'security_status'), keys ? 0 : ALL));
       misses.push(...over(`${name} keys`, rowsRead(plans[0]!, 'device_recovery_keys'), keys ? ESCROWED : 0));
+      misses.push(...over(`${name} key scans`, scansOf(plans[0]!, 'device_recovery_keys'), keys ? ALL : 0));
       expect(listWalks(plans[0]!), name).toBe(0);
     }
     expect(misses).toEqual([]);

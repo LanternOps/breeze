@@ -21,7 +21,7 @@ import './setup';
 import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
 import { securityStatus } from '../../db/schema';
-import { PROVIDER_IDS } from '../../services/deviceListQuery/projections/securityStatusValues';
+import { providerCatalog } from '../../routes/security/schemas';
 import { insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller, type TwoPartners } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -62,6 +62,7 @@ const PAGES: Record<string, Record<string, Condition | null>> = {
     notReported: NOT_REPORTED,
   },
 };
+const PROVIDER_IDS = Object.keys(providerCatalog);
 /** The provider breakdown: every provider id, at most 8 counts a request, keyed by position (a key takes no `_`). */
 const PROVIDER_PAGES: Array<Record<string, Condition>> = [];
 for (let i = 0; i < PROVIDER_IDS.length; i += 8) {

@@ -62,7 +62,7 @@ describe('export projection columns', () => {
   });
 
   // The Firewall column reads "Unknown" for a report without a firewall
-  // reading; a device with no report stays blank (#14388).
+  // reading; a device with no report says so (#14388, #15690).
   it('writes Unknown for a reported device without a firewall reading, Not reported for one with no report, and a blank for a row without the projection', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
       { header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' },
