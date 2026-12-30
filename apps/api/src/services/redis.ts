@@ -314,3 +314,12 @@ export function getBullMQConnection(): ConnectionOptions {
 export function isBullMQAvailable(): boolean {
   return bullmqAvailable;
 }
+
+/**
+ * Whether the queue connection was made and has been lost, or was never reached.
+ * A queue call then waits until Redis is back. False before the first use: the
+ * call itself makes the connection.
+ */
+export function isBullMQConnectionDown(): boolean {
+  return !redisAvailable || ['reconnecting', 'close', 'end'].includes(bullmqConnection?.status ?? '');
+}

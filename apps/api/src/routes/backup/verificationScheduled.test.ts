@@ -30,6 +30,8 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn()),
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => any) => fn()),
   withDbTransactionIfHeld: vi.fn(async (fn: () => any) => fn()),
+  // The locks need a real transaction: backupVerificationOnce.integration.test.ts.
+  hasDbAccessContext: vi.fn(() => false),
 }));
 
 vi.mock('../../db/schema', () => ({
