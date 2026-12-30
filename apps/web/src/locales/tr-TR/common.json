@@ -3648,7 +3648,8 @@
       "fixes": "düzeltmeler",
       "applications": "uygulamalar",
       "alerts": "uyarılar",
-      "deviceGroups": "cihaz grupları"
+      "deviceGroups": "cihaz grupları",
+      "virtualMachines": "sanal makineler"
     }
   },
   "filterBar": {

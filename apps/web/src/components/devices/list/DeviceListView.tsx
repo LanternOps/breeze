@@ -50,6 +50,7 @@ import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
+import type { ListToolbarSelection } from '../../shared/list/ObjectList';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
@@ -239,6 +240,12 @@ export interface DeviceListViewProps {
    * actions and "export all matching" stay.
    */
   rowSelection?: boolean;
+  /**
+   * What is ticked, each time it changes, and null once the list is gone or shows
+   * no rows to tick (a denial). For a form around the list that must not leave
+   * ticked rows behind. Not told for `staticRows`.
+   */
+  onSelectionChange?: (selection: ListToolbarSelection | null) => void;
   /** Value pickers and the software search of the filter toolbar. */
   toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'onSoftwareSearch'>;
   /** Review a reviewed device group the list is filtered to (the Devices page). */
@@ -387,6 +394,16 @@ export function openInDevicesHref(
   return `/devices${withRemovedInHash(hash, showRemoved)}`;
 }
 
+/** Tells the page what is ticked. Drawn in the toolbar, which is where the list hands its selection out. */
+function SelectionReport({ selection, onChange }: { selection: ListToolbarSelection; onChange: (selection: ListToolbarSelection | null) => void }) {
+  const latest = useRef({ selection, onChange });
+  latest.current = { selection, onChange };
+  const key = JSON.stringify(selection);
+  useEffect(() => latest.current.onChange(latest.current.selection), [key]);
+  useEffect(() => () => latest.current.onChange(null), []);
+  return null;
+}
+
 export function DeviceListView(props: DeviceListViewProps) {
   const {
     listId = DEVICES_LIST_ID,
@@ -402,6 +419,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     agentOnly = false,
     defaultClass = 'agent',
     rowSelection = true,
+    onSelectionChange,
     include,
     extraColumns,
     defaultSort,
@@ -1013,6 +1031,7 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
+      {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
       {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}

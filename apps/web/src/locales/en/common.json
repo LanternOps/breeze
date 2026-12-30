@@ -3648,7 +3648,8 @@
       "fixes": "fixes",
       "applications": "applications",
       "alerts": "alerts",
-      "deviceGroups": "device groups"
+      "deviceGroups": "device groups",
+      "virtualMachines": "virtual machines"
     }
   },
   "filterBar": {
