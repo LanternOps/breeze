@@ -122,7 +122,7 @@ Node is pinned to 22.23.4 (`.nvmrc`). No root typecheck script — typecheck run
 
 ## PR Merge & Deploy
 - Merge with `gh pr merge <N>` — the merge queue owns strategy. **Never `--admin`** except a declared emergency, followed by `gh workflow run CI --ref main`.
-- A production deploy updates `BREEZE_VERSION`, pulls/ups the named services, prunes images, then **asserts version parity across every running service** (the service list goes stale). Required env vars and the full runbook: `docs/agents/merge-and-deploy.md`.
+- A production deploy pulls/ups the named services and prunes images (the service list goes stale — verify each service's running image). Required env vars and the full runbook: `docs/agents/merge-and-deploy.md`.
 - Watchtower must never auto-update `breeze-api`/`breeze-web` (`scripts/security/check-supply-chain-hardening.sh`).
 
 ## Codex and Other Agents
