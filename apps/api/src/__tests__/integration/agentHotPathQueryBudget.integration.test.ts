@@ -1106,8 +1106,8 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     const without = await steadyAfterReport('onedrive-absent', CURRENT_AGENT_HEARTBEAT);
     expect(unchanged.transactions).toBe(without.transactions);
     expect(unchanged.savepoints).toBe(without.savepoints + 1);
-    // savepoint, lock, read, write, read, release: nothing more.
-    expect(unchanged.statements).toBe(without.statements + 6);
+    // savepoint, lock, read, write, read: nothing more.
+    expect(unchanged.statements).toBe(without.statements + 5);
   });
 
   runDb('POST /agents/:id/heartbeat: a beat whose per-org caches (probe, helper legacy, PAM fallback) all miss — e.g. a single-device org — still costs 2 transactions; each miss loads in its own savepoint inside the policy context', async () => {
