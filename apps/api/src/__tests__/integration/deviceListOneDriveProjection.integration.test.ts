@@ -274,7 +274,7 @@ describe('POST /devices/query: onedrive projection', () => {
     for (const field of ['reported', 'signedIn', 'filesOnDemandOn', 'kfmProtected'] as const) {
       for (const value of [true, false]) {
         cases.push({ condition: { field: `onedrive.${field}`, operator: 'equals', value }, match: (v) => v[field] === value });
-        // A blank (no state) is neither equal nor unequal, as a catalog field's NULL; `reported` is never blank.
+        // A blank (here always: no state) is neither equal nor unequal; `reported` is never blank.
         cases.push({ condition: { field: `onedrive.${field}`, operator: 'notEquals', value }, match: (v) => v[field] !== null && v[field] !== value });
       }
     }
@@ -305,10 +305,10 @@ describe('POST /devices/query: onedrive projection', () => {
       expect(new Set(Object.values(all.onedrive).map((v) => v[field])), field).toEqual(new Set([true, false, null]));
     }
 
-    // Without the projection, every onedrive.* field is a 400; a bad value is a 400 at its condition.
-    for (const field of ['onedrive.reported', 'onedrive.driftCount', 'onedrive.lastReportedAt']) {
-      expect((await query(partner, { filter: where({ field, operator: 'isNull' }) })).status, field).toBe(400);
-    }
+    // Without the projection each field finds the same devices (all ten: deviceListOneDriveFacts); a bad value is a 400 at its condition.
+    const bare = await ok(partner, { filter: where(REPORTED) });
+    expect(bare.ids.slice().sort()).toEqual(all.ids.filter((id) => all.onedrive[id]!.reported).sort());
+    expect(bare.onedrive[bare.ids[0]!]).toBeUndefined();
     const bad = await query(partner, { include, filter: where({ field: 'onedrive.driftCount', operator: 'equals', value: -1 }) });
     expect(bad.status).toBe(400);
     expect(JSON.stringify(bad.body)).toContain('INVALID_LIST_QUERY');
@@ -475,9 +475,13 @@ describe('POST /devices/query: onedrive projection', () => {
       mounted_libraries = 'null'::jsonb, entitled_libraries = 'null'::jsonb, drift_entries = 'null'::jsonb WHERE device_id = ${odd!}::uuid`);
     const unknown = await ok(partner, { include });
     expect(unknown.onedrive[odd!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null });
-    for (const [field, operator, value] of [['kfmProtected', 'equals', false], ['kfmProtected', 'notEquals', true], ['driftCount', 'equals', 0], ['mountedCount', 'lessThan', 1]] as const) {
+    for (const [field, operator, value] of [['kfmProtected', 'equals', false], ['driftCount', 'equals', 0], ['mountedCount', 'lessThan', 1]] as const) {
       const found = await ok(partner, { include, filter: where({ field: `onedrive.${field}`, operator, value }) });
       expect(found.ids, `${field} ${operator}`).toEqual([]);
+    }
+    // "Is not" on folder protection and "is unknown" find a device that reported without the value.
+    for (const condition of [{ operator: 'notEquals', value: true }, { operator: 'notEquals', value: false }, { operator: 'isNull' }]) {
+      expect((await ok(partner, { include, filter: where({ field: 'onedrive.kfmProtected', ...condition }) })).ids, JSON.stringify(condition)).toEqual([odd]);
     }
   });
 

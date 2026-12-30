@@ -11,6 +11,9 @@
  *   JSON is several MB, compressible or not, adds no work to a page, a count, a
  *   sort or 20 filter conditions, and its counts are exact; a map or list
  *   stored as unknown (JSON null) reads as blank;
+ * - a onedrive fact in a list that does not include the projection, and in the
+ *   rule of a group, reads each device's state row once however many conditions
+ *   test it;
  * - 20 conditions read a device's state row as often as one does, and beside
  *   another projection's filter fields each projection makes its one shared
  *   read per device.
@@ -32,9 +35,12 @@ import './setup';
 import { sql } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
-import { DEVICE_LIST_PROJECTION_SORT_KEYS, type DeviceListOneDriveProjection, type DeviceListQueryInput } from '@breeze/shared';
+import {
+  DEVICE_LIST_PROJECTION_SORT_KEYS, type DeviceListOneDriveProjection, type DeviceListQueryInput, type FilterConditionGroup,
+} from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { buildOrgAccessClosures } from '../../middleware/auth';
+import { evaluateFilterInOrgs } from '../../services/filterEngine';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
@@ -399,7 +405,7 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
           expect(counted.indexOf('odl-1'), `${key} ${dir} ${names.join()}`).toBe(dir === 'desc' ? 0 : 4);
         }
       }
-      // A filter compares the exact count; a blank value matches no comparison, as a device with no state.
+      // A filter compares the exact count; a blank value matches no comparison of a count, as a device with no state.
       for (const name of COUNTS) {
         const over = (await listPlans(f, filter(`onedrive.${name}`, 'greaterThan', entries - 1))).result;
         expect((over.data as unknown as Row[]).map((row) => row.hostname), name).toEqual(['odl-1']);
@@ -417,7 +423,8 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
         const found = (await listPlans(f, filter('onedrive.kfmProtected', operator, value))).result;
         if ((found.data as unknown as Row[]).some((row) => row.id === unknown.id)) matches.push(`kfmProtected ${operator} ${value}`);
       }
-      expect(matches).toEqual([]);
+      // "Is not" on folder protection is the exception: it finds a device that reported without the value.
+      expect(matches).toEqual(['kfmProtected notEquals true', 'kfmProtected notEquals false']);
       // Both reported.
       expect((await listPlans(f, filter('onedrive.reported', 'equals', true))).result.pagination.total).toBe(6);
     }, 180_000);
@@ -508,6 +515,54 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
     }
     expect(misses).toEqual([]);
   }, 180_000);
+
+  /** Every fact at once: conditions that hold for every device (AND), or for none (OR), so each one is evaluated. */
+  const everyFact = (operator: 'AND' | 'OR') => ({ operator, conditions: [
+    ...conditions(operator, 20).filter.conditions,
+    ...COUNTS.map((name) => ({ field: `onedrive.${name}`, operator: operator === 'AND' ? 'isNotNull' : 'isNull' })),
+    { field: 'onedrive.kfmProtected', operator: operator === 'AND' ? 'isNotNull' : 'isNull' },
+  ] });
+
+  runDb('a fact without its projection reads each state once', async () => {
+    const f = await seed();
+    const misses: string[] = [];
+    const cases = [
+      ...COUNTS.map((name) => filter(`onedrive.${name}`, 'notEquals', 1_000_000).filter),
+      filter('onedrive.kfmProtected', 'isNotNull').filter, filter('onedrive.reported', 'equals', true).filter,
+      filter('onedrive.lastReportedAt', 'isNotNull').filter, everyFact('AND'), everyFact('OR'),
+    ];
+    for (const rule of cases) {
+      const { result, page, count } = await listPlans(f, { include: [], filter: rule });
+      const name = JSON.stringify(rule).slice(0, 90);
+      expect({ name, total: result.pagination.total }).toEqual({ name, total: rule.operator === 'OR' ? 0 : ALL });
+      for (const [kind, plan] of [['page', page], ['count', count]] as const) {
+        misses.push(...over(`${name} ${kind} rows`, rowsRead(plan, TABLE), ALL));
+        misses.push(...over(`${name} ${kind} scans`, scansOf(plan, TABLE), ALL));
+        misses.push(...over(`${name} ${kind} JSON scans`, jsonScans(plan), 0));
+      }
+    }
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  runDb('a group\'s rule reads each state once', async () => {
+    const f = await seed();
+    const misses: string[] = [];
+    for (const operator of ['AND', 'OR'] as const) {
+      const rule = everyFact(operator) as unknown as FilterConditionGroup;
+      const { value, plans } = await withDbAccessContext(partner(f).context, async () => {
+        const answer = await plansOf(() => evaluateFilterInOrgs(rule, { orgIds: [f.p1.orgA] }), /list_filter_onedrive/);
+        for (const statement of recorder.statements) expect(statement.query).not.toMatch(JSON_COLUMNS);
+        return answer;
+      });
+      expect(value.deviceIds).toHaveLength(operator === 'AND' ? DEVICES : 0);
+      // One statement answers the rule, and it reads the state of that organization's devices only.
+      expect(plans).toHaveLength(1);
+      misses.push(...over(`${operator} rows`, rowsRead(plans[0]!, TABLE), ALL));
+      misses.push(...over(`${operator} scans`, scansOf(plans[0]!, TABLE), DEVICES));
+      misses.push(...over(`${operator} JSON scans`, jsonScans(plans[0]!), 0));
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
 
   // Control: on a statement that tests the same 20 conditions as separate reads,
   // the scan and row counters report that work, far above the bounds used here.
