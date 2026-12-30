@@ -125,6 +125,16 @@ other fields: `shutting-down` (the process received SIGTERM),
 `migrations-pending` (schema parity not yet confirmed), and `db` when the
 evaluator itself throws.
 
+### Recurring jobs
+
+Backup schedules, patch schedules, alert checks and all other recurring jobs are kept in Redis. After v0.134.0, each API and worker process checks every 30 seconds that the recurring jobs it started are still there. If Redis lost some or all of them, for example because its data volume was recreated, Breeze registers them again, usually within a minute after Redis answers. You do not need to restart anything. The log then shows a line with `[jobSchedulerLoss]` that names the jobs.
+
+- **A run that was due while the job was missing is skipped.** A nightly job runs the next night. If the jobs were gone for longer than a minute, check whether last night's backups and patch runs took place.
+- **Other jobs that were waiting in Redis are not restored** by this check.
+- **If a job cannot be registered again**, `/health/ready` answers 503 with `"reason": "workers-pending"` until it can, and the log shows one line with `[CRITICAL] [jobSchedulerLoss]`. Check that Redis accepts writes. If Redis does accept writes, a separate `worker` container also stops itself, at most three times a day, so that Docker starts it again. The API container never does.
+
+To stop a recurring job, use its setting. If you delete it in Redis, it comes back.
+
 <Aside>
   Use `/health` for liveness probes (restart the container if the process is dead) and `/health/ready` for readiness probes (stop sending traffic until dependencies recover). Do not put `/health/ready` in a Docker Compose `healthcheck:` for a service other containers `depends_on` — Compose turns it into a startup gate. The `worker` container is the one exception, because nothing depends on it. See `docs/operations/health-probes.md` in the repository.
 </Aside>

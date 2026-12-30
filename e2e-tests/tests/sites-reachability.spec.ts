@@ -153,7 +153,7 @@ test.describe('Sites reachability', () => {
       await page.goto('/');
       await expect(sites.navSites()).toBeVisible({ timeout: 20_000 });
       await sites.navSites().click();
-      await page.waitForURL(/\/settings\/sites$/);
+      await page.waitForURL(/\/settings\/sites(#|$)/);
       await expect(sites.root()).toBeVisible({ timeout: 15_000 });
       await expect(sites.row(seed.siteAId)).toBeVisible();
       await expect(sites.addButton()).toBeVisible();

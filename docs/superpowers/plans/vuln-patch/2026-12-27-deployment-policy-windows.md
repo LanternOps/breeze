@@ -86,8 +86,9 @@ with `clock_timestamp()`:
 Index `deployment_results_window_next_check_idx` on `(window_next_check_at)
 WHERE status = 'pending' AND window_next_check_at IS NOT NULL`.
 
-`software_deployments.dispatched_at` and `device_commands.executed_at` have no zone; `device_commands.deliver_by`
-has one. Compare the two kinds only with an explicit `AT TIME ZONE 'UTC'` in SQL, or in JS as instants.
+`device_commands.executed_at` has no zone; `software_deployments.dispatched_at` and `device_commands.deliver_by` are
+`timestamptz`. Compare the two kinds only with an explicit `AT TIME ZONE 'UTC'` on the one without a zone in SQL, or
+in JS as instants. On `software_deployments.dispatched_at` that conversion is wrong.
 
 ### The shared check of the running servers (wave A1 of another plan)
 
@@ -98,12 +99,14 @@ queues of both features. Wave 2b adds the name `policy_window`; wave 3b asks. Bo
 word for word:
 
 ```ts
-// apps/api/src/services/serverFeatures.ts
+// apps/api/src/services/serverFeatureNames.ts (imports nothing; serverFeatures.ts exports all of it again)
 export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
 export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
 export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
 /** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
 export function featureWorkerName(): string | undefined;
+
+// apps/api/src/services/serverFeatures.ts
 export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
 /** Asks the running processes now. Never throws. */
 export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
@@ -118,18 +121,26 @@ export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSuppo
 - **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At
   least one live record, and each one names the feature.
 - **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name
-  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
-- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one
-  worker on each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs`
-  and `ai-agent`. All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same
-  processes start them. Every worker on a listed queue must name the feature. A source test holds that every queue
-  in `FEATURE_QUEUES` has a worker that passes `featureWorkerName()`, and that every name fits a Redis client name
-  (`^[a-z][a-z0-9_]{0,40}$`).
+  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`. An entry of another Redis database
+  number than our own is ignored; one without a readable `db` counts.
+- **Queues:** `policy_window`: at least one worker on each of `stale-command-reaper` and
+  `software-deployment-scheduler`. The second one because a process whose `staleCommandReaper` fails to start
+  closes that worker and reaps on a timer: an old process with `BREEZE_ROLE=worker` in that state would be in
+  neither list. `software_list_answers`: at least one worker on each of `software-compliance`,
+  `software-remediation`, `action-intents`; if there are any, `flow-runs` and `ai-agent`. All of these workers have
+  `placement: 'global'` in `services/workerRegistry.ts`, so the same processes start them. Every worker on a listed
+  queue must name the feature. A source test holds that every queue in `FEATURE_QUEUES` has a worker that passes
+  `featureWorkerName()`, and that every name fits a Redis client name (`^[a-z][a-z0-9_]{0,40}$`).
 - **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10
-  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again. The note
+  is written when a tick starts, and one tick can handle up to 200 deployments one after another. With one worker
+  process, a tick longer than 180 s makes the feature `too_soon`. So the wave that names the first feature also
+  writes the note between two deployments of a tick, at most once a minute.
 - **Deadline:** every read ends after 3 seconds and is then `unreadable`.
 - With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions
-  that take a plain string.
+  that take a plain string. Two tests expect the empty list and change with the first feature: `with an empty
+  SERVER_FEATURES nothing is read from Redis` in `serverFeatures.test.ts`, and `reads a record that names features`
+  in `agentCommandRelayPermit.integration.test.ts`.
 
 ### The row of an install, locked first (wave 1b-1)
 
@@ -313,8 +324,8 @@ Release N+2   6
 | 1b-2, 1b-4 | `routes/devices/commands.ts` |
 | 1b-1, 1b-5 | `services/commandClaimEligibility.ts` |
 | 1b-2, 1b-5 | `routes/agentWs.ts`, `routes/agents/commands.ts` |
-| A1 of the other plan, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatures.ts` |
-| 2b, the wave of the other plan that names `software_list_answers` | `SERVER_FEATURES` in `services/serverFeatures.ts`: one line each, the second one rebases |
+| A1 of the other plan, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatureNames.ts` |
+| 2b, the wave of the other plan that names `software_list_answers` | `SERVER_FEATURES` in `services/serverFeatureNames.ts`: one line each, the second one rebases |
 | 1b-4, 1c, 3b | `services/softwareDeployment.ts` |
 | 1a, 3b | `services/softwareDeploymentQueries.ts` |
 | 3a, 3b | `routes/software.ts` |
@@ -354,7 +365,7 @@ security stays as it is, by device. 1a runs the contract suites to prove it.
 
 | Wave | Proof |
 |---|---|
-| 1a | `deploymentsListCounts.integration.test.ts` gets waiting rows in two organizations and two sites: `waiting` counts only devices of the caller's organization, and a person limited to one site sees neither the deployment nor its counts when it holds a device of the other site, as today |
+| 1a | `softwareDeploymentPolicyWindowStatus.integration.test.ts` (`deploymentsListCounts.integration.test.ts` tests `/deployments`, another table) has waiting rows in two organizations and two sites: `waiting` counts only devices of the caller's organization, and a person limited to one site sees neither the deployment nor its counts when it holds a device of the other site, as today |
 | 1b-1, 1b-2 | `lockInstallRowOfCommand` finds the row by the device of the command, never by the payload alone: `a command whose payload names a deployment of another device locks nothing` |
 | 1b-3 | `a device that leaves its organization takes no waiting row with it`: after the move the old organization reads no row, the new one reads one cancelled row, and no command exists |
 | 1b-4, 1c | No new read. 1c writes only rows of the deployment it was called for, and with `scopeToDeviceIds` only those devices |
@@ -406,7 +417,8 @@ both without a guessed sleep:
 - **Both arrivals.** Two paths on the same row, once with the first one held at its first lock and once with the
   second. Both finish, neither raises `40P01`, and the end state is one of the two serial results.
 
-The helper `expectRowLockedBeforeCommand(path)` for the first shape is in the fixture file of 1a.
+The helper `expectRowLockedBeforeCommand({ resultId, commandIds }, path)` for the first shape is in the fixture file
+of 1a. `commandIds` holds every command that the path touches.
 
 ---
 
@@ -421,8 +433,9 @@ the fixture `policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`
 
 1. **Migration.** File one: six `ADD COLUMN IF NOT EXISTS`, nothing else, no rewrite of the table. File two: `--
    @no-transaction` as in `2027-02-28-220000-alerts-open-critical-device-idx.sql`, with the same handling of an
-   invalid index left by a run that was stopped. No row is written, so no system scope. Red: `pnpm db:check-drift`
-   after the schema change and before the files.
+   invalid index left by a run that was stopped. No row is written, so no system scope. Red: the
+   integration file of this wave on a database without the columns. `pnpm db:check-drift` compares the files with the
+   migration ledger only, so it is not red after a schema change without a file.
 2. **The schedule word.** `POLICY_WINDOW_SCHEDULE_TYPE = 'policy_window'` and `isPolicyWindowScheduleType`. Red,
    `softwareDeploymentScheduleTypes.test.ts`: `policy_window is not a maintenance schedule type`, so that the old
    window step never takes it.
@@ -434,9 +447,10 @@ the fixture `policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`
    in the same way as `softwareDeploymentListFilters.integration.test.ts`.
 4. **Counts and summary.** Red: `waiting is a part of pending`; `the summary counts a started policy window
    deployment as active and a finished one as completed or failed, also when no device ever started`. A request over
-   several organizations takes the same rule: `a request is in progress while one of its deployments waits`. A
-   request holds one schedule type, so its status needs no mix of the two rules; a test holds that all deployments
-   of a request share it.
+   several organizations takes the same rule: `a request is in progress while one of its deployments waits`. One
+   call gives all its deployments one schedule type, and a test holds that. Until wave 5 a repeated request id is
+   matched on package, type and sender only, so a second call can add another schedule type; wave 5 refuses that.
+   When one of the deployments is `policy_window`, that rule counts for the request.
 5. **The fixture.** `policyWindowDeployment.fixtures.ts`: a `policy_window` deployment with rows in every state
    (waiting; queued; handed over; sent once and queued again; ended), devices in two organizations and two sites,
    policies with windows, and `expectRowLockedBeforeCommand`.
@@ -764,14 +778,27 @@ their tests changed. **Release note:** none.
 
 **Files.** Create `jobs/policyWindowStarts.ts` (the step), `services/policyWindowStart.ts` (one start transaction),
 tests, and `softwareDeploymentPolicyWindowStart.integration.test.ts`. Change `jobs/softwareDeploymentScheduler.ts`
-(one call after the existing step, in its own `try`), `services/serverFeatures.ts` (only the
-name `policy_window`) and one case in its test.
+(one call after the existing step, in its own `try`), `services/serverFeatureNames.ts` (only the
+name `policy_window`), one case in `serverFeatures.test.ts`, and, if this is the first feature, the two tests of the
+contract that expect the empty list.
 
 1. **The step** (§2.2). At most 500 rows, at most four rounds. Times go back to the guard as text, in microseconds.
    Red: `reads the oldest first`; `a row that was retried in between keeps its new check time`; `the next check is
    the earliest of opening, 10 to 15 minutes and the end of the wait, and never in the past`; `less than 15 minutes
    left counts as over`; `a read error moves the batch 5 minutes and sends nothing`; `an error of the old step does
    not stop the new one, nor the other way round`.
+   **No opening in reach.** `readDeviceWindows` answers `{ open: null, next: null }` for a device whose window opens
+   more than 366 days ahead, or whose settings cannot be calculated. It has a policy, so it is "opens too late", not
+   "none", and there is no date to store. The rule, the same in 3a: the opening counts as `window_wait_until` plus one
+   day. The guarded update writes `window_opens_at = window_wait_until + interval '1 day'` in SQL and leaves
+   `window_closes_at` empty. So "later than `window_wait_until`" (§2.1) stays the only test for "opens too late", and
+   an empty `window_opens_at` still means "no window", which only the answer `null` gives. An opening without an end
+   is a mark: it is never shown as a date and never used for the next check, which is then the earlier of 10 to 15
+   minutes and the end of the wait. Red: `no opening in reach is stored as too late, not as none`; `the mark is never
+   a next check`.
+   **Between batches the step gives way.** Each distinct window costs about 1 ms of computing in one go, so a batch of
+   500 rows can hold the process for about half a second. After each batch, and outside a transaction, the step awaits
+   `setImmediate` before the next one. Red: `other work runs between two batches`.
 2. **Ends.** `window_wait_until` passed: the text by the first line of §4 that fits. Decommissioned or in another
    organization: cancelled. Red: one test per text; `a device decommissioned by the offline detector is cancelled at
    its next check`.
@@ -792,9 +819,10 @@ name `policy_window`) and one case in its test.
    When that person is no longer active or lost the permission, the claim cancels the command, and the row ends as
    cancelled with a reason that the page can show. Red: `each later device ends as cancelled, and says why`; `no
    install runs`. A person with the permission deploys again; a retry does not take cancelled devices.
-7. **The feature name.** `SERVER_FEATURES` gets `policy_window` in the last commit of this wave, and nothing else in
-   that file changes. Red, `serverFeatures.test.ts`: `this build names policy_window`. If A1 is not merged, this wave
-   stops before this step and does not build the check itself.
+7. **The feature name.** `SERVER_FEATURES` in `services/serverFeatureNames.ts` gets `policy_window` in the last commit of
+   this wave, and nothing else in that file changes. Red, `serverFeatures.test.ts`: `this build names policy_window`. If
+   it is the first feature, the two tests of the contract that expect the empty list change in the same commit. If A1 is
+   not merged, this wave stops before this step and does not build the check itself.
 8. **Measure.** 10,000 waiting rows, and 2,000 windows that open at the same minute, on the test stack. The PR says
    the number of statements and rows per run. If a run takes longer than its minute, lower the rows per round, not
    the rules.
@@ -820,6 +848,10 @@ runs from waiting to finished over two windows with a device that is offline in 
    Red: `with a window plus without a window is every device`; `open now is a part of with a window`; `an opening
    after 35 days is too late`; `counts the windows that suppress patching`; `no device has a window`; `writes
    nothing`.
+   **No opening in reach.** The rule of 2b, task 1, with `asOf` plus 35 days as the end of the wait: for `{ open:
+   null, next: null }` the opening counts as that end plus one day. So the device is in `opensTooLate` and has the
+   state `too_late`, never `none`; only the answer `null` is `none`. The mark is no date: `nextOpening` and
+   `lastDeviceOpening` leave it out. Red: `no opening in reach is too late, not none`.
 2. **The route.** `requireScope`, `requireSoftwareExecute`, `requireMfa()`, the organization as the create resolves
    it. Static route before `/deployments/:id`. Red: permission, MFA, scope, and a wrong target field, as for the
    create.
@@ -833,6 +865,11 @@ runs from waiting to finished over two windows with a device that is offline in 
    devices, and put the number of statements in the PR. Over the limit, the list answers with its own timeout; the
    dialog then offers **Retry** and the start stays possible (4a). If 10,000 devices do not fit, stop and amend this
    plan; do not raise the limits of the list.
+   **Measure before the list is built.** In 2a, 1,000 devices on 60 windows took 347 to 416 ms, so 10,000 would take
+   about 3.5 to 4 seconds against the 1.5 seconds of the list. So the first step of this task is to measure
+   `readDeviceWindows` with 10,000 devices. If it does not fit, the list reads the windows only for the rows it shows.
+   That serves the values of a row, not the filter `policyWindow.state`, which needs the state of every targeted
+   device: if the filter cannot be answered in time either, the wave stops and asks before it builds the list.
 
 **May not touch.** The create, `resolveSoftwareTargetDeviceIds`, other projections.
 
@@ -957,7 +994,8 @@ devices still wait for their maintenance window, when it opens, and which have n
 locales. Docs: `software-inventory.mdx`.
 
 1. **API.** `policy_window` is accepted; `maintenance` stays refused with `FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED`;
-   the preview returns `PolicyWindowCounts` per organization. `serverFeatureReady` is asked once, before the first
+   the preview returns `PolicyWindowCounts` per organization. A repeated request id with another schedule type is
+   refused, as one with another package, type or sender is today. `serverFeatureReady` is asked once, before the first
    organization. Red: each of these; `the second send of the same request makes no second deployment`; `an
    organization that is refused does not stop the others`; `the windows of all organizations are read in batches of
    500 devices, not one read per organization`.

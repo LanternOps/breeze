@@ -7,6 +7,9 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
+vi.mock('../../../stores/orgStore', () => ({
+  useOrgStore: () => ({ organizations: [{ id: 'o1', name: 'Northwind' }, { id: 'o2', name: 'Contoso' }] }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import ModelsCard from './ModelsCard';
@@ -61,6 +64,17 @@ describe('ModelsCard', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(`/ai/models/offerings/${OFF}/enabled`, expect.objectContaining({
       body: JSON.stringify({ enabled: false, force: true }),
     })));
+  });
+
+  it('disable confirm names each organization once, and says how many it cannot name', async () => {
+    const org = (surface: 'chat' | 'helper', orgId: string) => ({ surface, level: 'org' as const, orgId });
+    render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: [org('chat', 'o1'), org('helper', 'o1'), org('chat', 'o2'), org('chat', 'gone')] })])} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+    const text = within(await screen.findByTestId('ai-offering-disable-confirm')).getByTestId('ai-offering-disable-confirm-surfaces').textContent ?? '';
+    expect(text).toContain('Organizations with this model as their own default: 3');
+    expect(text.match(/Northwind/g)).toHaveLength(1);
+    expect(text).toContain('Contoso');
+    expect(text).toContain('1 organization that is not in your list');
   });
 
   it('disabling a non-default offering sends no force and no confirm', async () => {

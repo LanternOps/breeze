@@ -60,6 +60,7 @@ import {
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { Device, DeviceStatus } from '../deviceTypes';
+import { lockRefusal, type LockCandidate } from '../lockEligibility';
 import {
   CONFIRM_REQUIRED_BULK_COMMANDS,
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -123,11 +124,14 @@ export const DEVICE_RECORD_ACTION_IDS: readonly DeviceActionId[] = [
   'reboot',
   'reboot-safe-mode',
   'shutdown',
+  'lock',
+  'send-message',
   'wake',
   'deploy-software',
   'maintenance-on',
   'maintenance-off',
   'move-site',
+  'add-to-group',
   'decommission',
   'restore',
   'permanent-delete',
@@ -257,10 +261,11 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-/** `connection`: the status, with whether the device is connected in place of `maintenance` (`connectionStatus`). */
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { connection?: DeviceStatus; wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
+/** `agent`: what decides whether Lock can run; the ticked rows of the bulk bar leave it out, and skip such devices when they are confirmed.
+ * `connection`: the status, with whether the device is connected in place of `maintenance` (`connectionStatus`). */
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { connection?: DeviceStatus; agent?: LockCandidate; wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
 
-export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'> & Partial<Pick<Device, 'lastSeen'>>): RowFacts & DeviceMenuFacts {
+export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'> & Partial<Pick<Device, 'lastSeen' | 'os' | 'agentVersion'>>): RowFacts & DeviceMenuFacts {
   return {
     class: device.deviceClass ?? 'agent',
     status: device.status,
@@ -270,12 +275,13 @@ export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 
     decommissioned: device.status === 'decommissioned',
     wakeAvailability: device.wakeAvailability,
     maintenanceUntil: device.maintenanceUntil,
+    agent: { os: device.os, agentVersion: device.agentVersion },
   };
 }
 
 const MENU_ORDER: DeviceActionId[] = [
-  'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
-  'maintenance-on', 'maintenance-off',
+  'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'lock', 'send-message', 'deploy-software', 'edit-details', 'move-site',
+  'add-to-group', 'maintenance-on', 'maintenance-off', 'shutdown',
 ];
 const REMOVAL: DeviceActionId[] = ['decommission', 'restore', 'permanent-delete', 'delete-manual'];
 
@@ -302,6 +308,7 @@ export interface DeviceMenuEntry {
 type RegistryAction = Omit<DeviceAction, 'visibleFor'> & {
   id: DeviceRegistryActionId;
   visibleFor?: (facts: DeviceMenuFacts) => boolean;
+  recordVisibleFor?: Spec['recordVisibleFor'];
   recordLabel?: Spec['recordLabel'];
   recordLabelInRow?: Spec['recordLabelInRow'];
   recordHint?: Spec['recordHint'];
@@ -313,17 +320,13 @@ export function deviceMenuEntries(
   facts: RowFacts & DeviceMenuFacts,
   surface: 'row' | 'record',
 ): DeviceMenuEntry[] {
-  // Older record responses omitted availability. Summaries need an explicit server answer.
-  const visibility = surface === 'record' && !facts.wakeAvailability
-    ? { ...facts, wakeAvailability: { show: true } }
-    : facts;
   const rank = (action: RegistryAction) => {
     const id = action.id as DeviceActionId;
     if (REMOVAL.includes(id)) return MENU_ORDER.length + 1 + REMOVAL.indexOf(id);
     return MENU_ORDER.includes(id) ? MENU_ORDER.indexOf(id) : MENU_ORDER.length;
   };
   return actions
-    .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && (a.visibleFor?.(visibility) ?? true))
+    .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && ((surface === 'record' && a.recordVisibleFor || a.visibleFor)?.(facts) ?? true))
     .sort((a, b) => rank(a) - rank(b))
     .map(({ id, label, recordLabel, recordLabelInRow, recordHint, appliesToFacts, surfaces }) => {
       const verdict = appliesToFacts(facts);
@@ -355,10 +358,12 @@ interface Spec {
   surfaces: DeviceAction['surfaces'];
   /** Row menus leave the action out where this is false. */
   visibleFor?: (row: DeviceMenuFacts) => boolean;
+  /** The same for the record page, where it differs. */
+  recordVisibleFor?: (row: DeviceMenuFacts) => boolean;
   primary?: boolean;
 }
 
-function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): (facts: RowFacts) => Verdict {
+function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): (facts: RowFacts & Pick<DeviceMenuFacts, 'agent'>) => Verdict {
   const classes: readonly DeviceRowClass[] = DEVICE_BULK_ACTIONS[id].classes;
   const gid = gatingActionId(id);
   const classReason = classes.includes('agent')
@@ -382,6 +387,8 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     if (id === 'maintenance-off' && (facts.status === 'decommissioned' || !isInMaintenance(facts))) {
       return { reason: t('devices:deviceListV2.actions.reasons.notInMaintenance') };
     }
+    const lockReason = id === 'lock' && facts.agent ? lockRefusal(facts.agent, t) : undefined;
+    if (lockReason) return { reason: lockReason };
     return true;
   };
 }
@@ -391,6 +398,7 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
 // (#4014, #4622), so those rows get their own View or Edit and Delete instead.
 const isAgent = (row: DeviceMenuFacts) => row.class === 'agent';
 const isRemoved = (row: DeviceMenuFacts) => row.status === 'decommissioned';
+const isActiveAgent = (row: DeviceMenuFacts) => isAgent(row) && !isRemoved(row);
 
 function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spec> {
   const bulk: DeviceAction['surfaces'] = ['bulk'];
@@ -409,9 +417,17 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       visibleFor: isAgent,
     },
     'reboot-safe-mode': { label: t('devices:deviceListV2.actions.rebootSafeMode'), surfaces: bulk },
-    shutdown: { label: t('devices:deviceListV2.actions.shutdown'), surfaces: bulk },
-    lock: { label: t('devices:deviceListV2.actions.lock'), surfaces: bulk },
-    'send-message': { label: t('devices:deviceListV2.actions.sendMessage'), surfaces: bulk },
+    // As on the record page: a device with a waiting shut down turns off as soon as it returns, so one device is
+    // offered it only while it is online.
+    shutdown: {
+      label: t('devices:deviceListV2.actions.shutdown'),
+      surfaces: rowAndBulk,
+      visibleFor: (row) => isAgent(row) && row.status === 'online',
+      // The record page keeps it in its Power menu, with the reason that disables it.
+      recordVisibleFor: isAgent,
+    },
+    lock: { label: t('devices:deviceListV2.actions.lock'), surfaces: rowAndBulk, visibleFor: isActiveAgent },
+    'send-message': { label: t('devices:deviceListV2.actions.sendMessage'), surfaces: rowAndBulk, visibleFor: isActiveAgent },
     'run-script': {
       label: t('devices:deviceListV2.actions.runScript'),
       recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
@@ -420,7 +436,13 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       surfaces: rowAndBulk,
       visibleFor: isAgent,
     },
-    'deploy-software': { label: t('devices:deviceListV2.actions.deploySoftware'), surfaces: bulk },
+    'deploy-software': {
+      label: t('devices:deviceListV2.actions.deploySoftware'),
+      surfaces: rowAndBulk,
+      visibleFor: isActiveAgent,
+      // The record page shows it on a removed device too, with the reason that disables it (#15233).
+      recordVisibleFor: isAgent,
+    },
     // The row menu shows the one maintenance item that changes the device's state.
     // Maintenance and a site move are database writes, not agent commands, so
     // their status gate is only the API's refusal of a removed device (#4936, #9796).
@@ -435,16 +457,15 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       visibleFor: (row) => isAgent(row) && !isRemoved(row) && isInMaintenance(row),
     },
     'move-site': { label: t('devices:deviceListV2.actions.moveSite'), surfaces: rowAndBulk, visibleFor: isAgent },
-    'add-to-group': { label: t('devices:deviceListV2.actions.addToGroup'), surfaces: bulk },
+    'add-to-group': { label: t('devices:deviceListV2.actions.addToGroup'), surfaces: rowAndBulk, visibleFor: isActiveAgent },
     'remove-from-group': { label: t('devices:deviceListV2.actions.removeFromGroup'), surfaces: bulk },
-    // Row menus offer Wake only where the server said it can wake the device.
-    // The old list's rows always carry that answer; the new list's summaries do
-    // not yet, so there Wake stays in the bulk bar only.
+    // Left out where the server said that it cannot wake the device. The rows of
+    // the list do not carry that answer: there the request answers it, with the reason.
     wake: {
       label: t('devices:deviceListV2.actions.wake'),
       surfaces: rowAndBulk,
       visibleFor: row => isAgent(row) && row.status === 'offline'
-        && row.wakeAvailability !== undefined && row.wakeAvailability.show !== false,
+        && row.wakeAvailability?.show !== false,
     },
     'link-multiboot': { label: t('devices:deviceListV2.actions.linkMultiboot'), surfaces: bulk },
     'link-vm-host': { label: t('devices:deviceListV2.actions.linkVmHost'), surfaces: bulk },
@@ -643,7 +664,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
         }),
       } : {}),
       permission: deviceActionPermission(id),
-      appliesTo: (row) => eligible(deviceRowFacts(row)),
+      appliesTo: (row) => eligible({ ...deviceRowFacts(row), agent: { os: row.os, agentVersion: row.agentVersion } }),
       appliesToFacts: eligible,
       minTargets: limits.minTargets,
       maxTargets: limits.maxTargets,
@@ -652,6 +673,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       ...(spec.recordLabel ? { recordLabel: spec.recordLabel } : {}),
       ...(spec.recordHint ? { recordHint: spec.recordHint } : {}),
       ...(spec.visibleFor ? { visibleFor: spec.visibleFor } : {}),
+      ...(spec.recordVisibleFor ? { recordVisibleFor: spec.recordVisibleFor } : {}),
       confirm: confirmFor(id),
       run: id === 'deploy-software' ? deploySoftwareHandoff(t, eligible) : handler,
       surfaces: withRecord(id, spec.surfaces),

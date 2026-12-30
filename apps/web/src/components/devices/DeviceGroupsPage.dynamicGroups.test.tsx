@@ -84,9 +84,10 @@ const serveGroups = (groups: unknown[]) => {
  * query ambiguous.
  */
 const exactText = (text: string) => (_content: string, element: Element | null) =>
-  element?.tagName === 'SPAN' && element.textContent?.replace(/\s+/g, ' ').trim() === text;
+  ['SPAN', 'A'].includes(element?.tagName ?? '') && element?.textContent?.replace(/\s+/g, ' ').trim() === text;
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/devices/groups');
   vi.clearAllMocks();
   useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' });
   // A resolved focused-org scope: no fleet picker, create proceeds normally

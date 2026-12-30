@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { runAction } from '../../lib/runAction';
@@ -7,7 +7,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { PARTNER_WIDE, readImport, RUN_ISSUE_KINDS, type ImportRun, type RunIssue, type RunIssueKind } from './ticketImportApi';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
-import { ImportReadFailed, Notice, buttonSecondary, formatBytes, formatCount, inputClass, type TFunction } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { formatBytes } from '../../lib/utils';
+import { ImportReadFailed, Notice, OrgName, buttonSecondary, inputClass, type TFunction } from './importUi';
 
 /**
  * A run's report (#8313 W6; spec 2026-10-19 §5.10): the typed counters, a dry
@@ -103,7 +105,7 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{t(/* i18n-dynamic */ key)}</dt>
             <dd className="tabular-nums" data-testid={`ticket-import-report-${key.replace(/^report\./, '').replace(/\./g, '-')}`}>
-              {typeof value === 'number' ? formatCount(value) : value}
+              {typeof value === 'number' ? formatNumber(value) : value}
             </dd>
           </div>
         ))}
@@ -117,7 +119,9 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
             : (
               <ul className="space-y-0.5 text-sm">
                 {contactsByOrg.map(([orgId, n]) => (
-                  <li key={orgId} data-testid={`ticket-import-report-contacts-org-${orgId}`}>{t('report.contactsToCreateOrg', { org: nameOfOrg(orgId), count: n })}</li>
+                  <li key={orgId} data-testid={`ticket-import-report-contacts-org-${orgId}`}>
+                    <Trans t={t} defaults={t('report.contactsToCreateOrg', { count: n })} components={{ org: <OrgName orgId={orgId} nameOf={nameOfOrg} /> }} />
+                  </li>
                 ))}
               </ul>
             )}
@@ -135,7 +139,7 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
         <div data-testid="ticket-import-report-attributes">
           <h4 className="mb-1 text-sm font-medium">{t('report.customAttributes')}</h4>
           <p className="text-sm">
-            {Object.entries(c.customAttributes).map(([name, n]) => `${name} (${formatCount(n)})`).join(', ')}
+            {Object.entries(c.customAttributes).map(([name, n]) => `${name} (${formatNumber(n)})`).join(', ')}
           </p>
         </div>
       )}
@@ -234,7 +238,7 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
                       ? personLabel(people.get(issue.code), issue.code)
                       : issue.code ? issueCodeLabel(t, issue.code) : '—'}
                   </td>
-                  <td className="px-2 py-1 text-right tabular-nums">{formatCount(issue.count)}</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{formatNumber(issue.count)}</td>
                 </tr>
               ))}
             </tbody>

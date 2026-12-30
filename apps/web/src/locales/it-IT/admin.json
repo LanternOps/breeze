@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correzione di una voce precedente",
       "script.execute_group_target": "Richiesta l’esecuzione di uno script su gruppi di dispositivi",
       "automation.run.cancel": "Esecuzione dell’automazione annullata",
       "alert.suppress": "Avviso soppresso",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Dettaglio log di audit",
       "subtitle": "{{action}} su {{resource}}",
-      "close": "Chiudi",
       "activitySummary": "Riepilogo attività",
       "changesSnapshot": "Snapshot modifiche",
       "before": "Prima",
@@ -1478,6 +1478,17 @@
         "session": "Sessione:",
         "result": "Risultato:"
       }
+    },
+    "correction": {
+      "notSaved": "Richiesta non salvata",
+      "unknown": "Esito della richiesta sconosciuto",
+      "notSavedSentence": "La richiesta che ha registrato questa voce non ha salvato le modifiche al database.",
+      "partNotSavedSentence": "La parte della richiesta che ha registrato questa voce non ha salvato le modifiche al database.",
+      "unknownSentence": "Non è noto se la richiesta che ha registrato questa voce abbia salvato le modifiche al database.",
+      "correctsAction": "Corregge la voce: {{action}}",
+      "showCorrecting": "Mostra la voce di correzione",
+      "showCorrected": "Mostra la voce corretta",
+      "loadFailed": "Impossibile caricare l’altra voce."
     },
     "auditLogViewer": {
       "title": "Audit trail",
@@ -1509,13 +1520,6 @@
         "fieldsUpdated_other": "{{count}} campi aggiornati",
         "reviewFullSnapshot": "Rivedi snapshot completo"
       },
-      "pagination": {
-        "showingRange": "Visualizzazione {{from}}-{{to}}",
-        "showingOf": "Visualizzazione {{from}}-{{to}} di {{total}}",
-        "previous": "Precedente",
-        "page": "Pagina {{page}}",
-        "next": "Avanti"
-      },
       "results": {
         "success": "Riuscita",
         "failure": "Non riuscita",
@@ -1529,39 +1533,6 @@
         "addDates": "Con un intervallo di date la ricerca è più veloce.",
         "lastSevenDays": "Mostra gli ultimi 7 giorni",
         "shortenDates": "Scegli un intervallo di date più breve per velocizzare la ricerca."
-      }
-    },
-    "userActivityReport": {
-      "title": "Report attività utente",
-      "description": "Rivedi le tendenze di attività ed esporta la cronologia.",
-      "allUsers": "Tutti gli utenti",
-      "unknown": "Sconosciuto",
-      "retry": "Riprova",
-      "exportActivity": "Esporta attività",
-      "selectedActivity": "Attività di {{user}}",
-      "totalActions": "Azioni totali",
-      "topAction": "Azione principale",
-      "notApplicable": "n/d",
-      "occurrences": "{{count}} occorrenze",
-      "occurrences_one": "{{count}} occorrenza",
-      "occurrences_other": "{{count}} occorrenze",
-      "distinctActions": "Azioni distinte",
-      "activityTimeline": "Timeline attività",
-      "noActivity": "Nessuna attività trovata.",
-      "actionsByType": "Azioni per tipo",
-      "noActionsRecorded": "Nessuna azione registrata.",
-      "recentActions": "Azioni recenti",
-      "noRecentActions": "Nessuna azione recente trovata.",
-      "errors": {
-        "fetchUsers": "Impossibile recuperare gli utenti",
-        "fetchActivity": "Impossibile recuperare l'attività",
-        "loadData": "Impossibile caricare i dati"
-      },
-      "table": {
-        "time": "Ora",
-        "action": "Azione",
-        "resource": "Risorsa",
-        "ip": "IP"
       }
     }
   },

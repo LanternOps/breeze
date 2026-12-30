@@ -118,6 +118,8 @@ export function parseAppliesTo(raw: unknown): ConfigPolicyAppliesToSummary | nul
 export type FormattedAppliesToTarget = {
   key: string;
   text: string;
+  level: ConfigPolicyTargetLevel;
+  targetId: string;
   roleFilter: string[] | null;
   osFilter: string[] | null;
 };
@@ -134,6 +136,8 @@ export function formatAppliesToTargets(s: ConfigPolicyAppliesToSummary): {
   const shown = s.targets.slice(0, APPLIES_TO_SUMMARY_TARGET_LIMIT).map((t) => ({
     key: t.assignmentId,
     text: t.level === 'partner' ? configTargetLevelLabel('partner') : (t.name ?? ''),
+    level: t.level,
+    targetId: t.targetId,
     roleFilter: t.roleFilter,
     osFilter: t.osFilter,
   }));

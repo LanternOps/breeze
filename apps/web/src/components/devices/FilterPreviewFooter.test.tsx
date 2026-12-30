@@ -6,7 +6,7 @@ import type { FilterConditionGroup } from '@breeze/shared';
 
 import { FilterPreviewFooter } from './FilterPreviewFooter';
 import { fetchWithAuth } from '../../stores/auth';
-import { ListOptionsOrgContext } from './listOptionsOrg';
+import { ListOptionsOrgContext, listOptionsOrgId } from './listOptionsOrg';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -240,6 +240,18 @@ describe('FilterPreviewFooter: the organization it counts in (#14214)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe('/filters/preview');
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: 'org-record' });
+  });
+
+  it('counts over every organization in a list over all of them, while the switcher names one', async () => {
+    fetchMock.mockResolvedValue(okResponse(3));
+    render(
+      <ListOptionsOrgContext.Provider value={listOptionsOrgId({ scope: 'all' }, 'org-switcher')}>
+        <FilterPreviewFooter group={online} />
+      </ListOptionsOrgContext.Provider>,
+    );
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: null });
   });
 
   it('outside a pinned list it names no organization, so the switcher\'s applies', async () => {

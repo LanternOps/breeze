@@ -51,9 +51,9 @@
       "devices_other": "Geräte ({{count}} Befunde)"
     },
     "selection": {
-      "selectAll": "Alles auswählen",
-      "selectAllAria": "Wählen Sie alle Befunde aus",
-      "deselectAllAria": "Alle Befunde abwählen",
+      "selectAll": "Alle offenen auswählen",
+      "selectAllAria": "Alle offenen Befunde auswählen",
+      "deselectAllAria": "Alle offenen Befunde abwählen",
       "selectFindingAria": "Befund auf {{deviceName}} auswählen",
       "selected": "{{count}} ausgewählt",
       "selected_one": "{{count}} ausgewählt",
@@ -84,6 +84,43 @@
       "accepted": "akzeptiert",
       "mitigated": "gemildert",
       "patched": "gepatcht"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Nichts geplant",
+    "scheduled_one": "{{count}} Installation für {{findings}} geplant",
+    "scheduled_other": "{{count}} Installationen für {{findings}} geplant",
+    "findings_one": "{{count}} Befund",
+    "findings_other": "{{count}} Befunde",
+    "withQueued": "{{text}} ({{count}} bereits in der Warteschlange)",
+    "withSkipped": "{{text}}; {{count}} übersprungen: {{reasons}}",
+    "installsWait": "Jede Installation wartet auf dem Tab „Patches“ ihres Geräts.",
+    "openInstalls": "Installationen dieses Geräts öffnen",
+    "partialRemediate": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{scheduled}} wurden geplant, möglicherweise auch einige aus dem fehlgeschlagenen Teil. Ein erneuter Versuch stellt keine zweite Installation ein, wenn schon eine in der Warteschlange steht.",
+    "partialAccepted": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{succeeded}} wurden akzeptiert, die übrigen nicht versucht. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
+    "partialMitigated": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{succeeded}} wurden als gemindert markiert, die übrigen nicht versucht. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
+    "accepted": "{{count}} akzeptiert",
+    "mitigated": "{{count}} als gemindert markiert",
+    "riskAccepted": "Risiko akzeptiert",
+    "markedMitigated": "Als gemindert markiert",
+    "reopened": "Befund wieder geöffnet",
+    "tooManyForTicket": "Wählen Sie höchstens {{limit}} Befunde pro Ticket aus ({{count}} ausgewählt). Pro Organisation entsteht ein Ticket, eine Aufteilung würde Duplikate erzeugen.",
+    "ticketsCreated_one": "Ticket erstellt",
+    "ticketsCreated_other": "{{count}} Tickets erstellt (eines pro Organisation)",
+    "skipReasons": {
+      "not_found": "Befund nicht gefunden",
+      "device_not_found": "Gerät nicht gefunden",
+      "site_access_denied": "kein Zugriff auf den Standort",
+      "org_access_denied": "kein Zugriff auf die Organisation",
+      "not_open": "keine offene Schwachstelle",
+      "no_available_patch": "kein verfügbarer Patch",
+      "patch_not_approved": "Patch nicht genehmigt",
+      "queue_failed": "Installation konnte nicht eingereiht werden",
+      "tenant_inactive": "Organisation oder Partner ist nicht aktiv",
+      "restore_point_policy_failed": "Richtlinie für Systemwiederherstellungspunkte konnte nicht ermittelt werden",
+      "held_version": "Version zurückgehalten",
+      "ticket_create_failed": "Ticket konnte nicht erstellt werden",
+      "unknown": "unbekannt"
     }
   },
   "kevBadge": {

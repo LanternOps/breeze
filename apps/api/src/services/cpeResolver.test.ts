@@ -30,6 +30,7 @@ import {
   buildCatalogIndex,
   loadCuratedDictionary,
   loadCpeDictionary,
+  NONE,
   parseCpe,
   isWellFormedCpe,
   resolve,
@@ -175,6 +176,39 @@ describe('resolve - Layer A', () => {
       cpe: null,
       confidence: 'none',
       matchedVia: 'dictionary',
+    });
+  });
+
+  describe('products that share one vendor:product in MSRC data', () => {
+    const product = (id: string, qualifiers: string): CatalogProduct => ({
+      id,
+      normalizedName: id,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${qualifiers}`,
+    });
+    const windows = product('OneDrive for Windows', 'onedrive:-:*:*:*:*:windows:*:*');
+    const oneDrive = [windows, product('OneDrive for Android', 'onedrive:-:*:*:*:*:android:*:*')];
+    const teams = [
+      product('Microsoft Teams for Desktop', 'teams:*:*:*:*:*:*:*:*'),
+      product('Microsoft Teams for Android', 'teams:-:*:*:*:*:android:*:*'),
+      product('Teams Panels', 'teams:*:*:*:*:*:*:*:*'),
+    ];
+
+    it.each([
+      ['Microsoft OneDrive', 'OneDrive for Windows', oneDrive],
+      ['Microsoft Teams', 'Microsoft Teams for Desktop', teams],
+    ])('%s resolves to %s in any catalog order', (name, expected, products) => {
+      for (const catalog of [products, [...products].reverse()]) {
+        expect(resolve(name, 'Microsoft Corporation', buildCatalogIndex(catalog), curated)).toMatchObject({
+          productId: expected,
+          confidence: 'curated',
+        });
+      }
+    });
+
+    it('does not use the mobile product when the desktop one is missing', () => {
+      const index = buildCatalogIndex(oneDrive.filter((p) => p !== windows));
+      expect(resolve('Microsoft OneDrive', 'Microsoft Corporation', index, curated).productId).toBeNull();
     });
   });
 
@@ -365,6 +399,22 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r).toMatchObject({ productId: 'p-acrobat', confidence: 'fuzzy', matchedVia: 'token' });
   });
 
+  // Vendor names are compared as text.
+  it.each(['constructor', '__proto__', 'Constructor Inc'])('compares the vendor name %s like any other', (vendor) => {
+    const own = buildCatalogIndex([
+      {
+        id: 'p-own',
+        normalizedName: 'toolbox',
+        normalizedVendor: vendor,
+        cpe: null,
+      },
+    ]);
+
+    expect(resolve('Chrome Toolbox', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Google Chrome', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Super Toolbox', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
+  });
+
   it('GUARDRAIL: tied token winners withhold', () => {
     const idxWithTie = buildCatalogIndex([
       {
@@ -453,5 +503,42 @@ describe('resolve - Layer B (token) + guardrails', () => {
     });
     const r = resolve('Acme Console', 'Acme', malformed, new Map());
     expect(r.confidence).toBe('none');
+  });
+});
+
+describe('resolve - installed names without a catalog product (#14492)', () => {
+  const product = (id: string, name: string, cpeProduct: string): CatalogProduct => ({
+    id,
+    normalizedName: name,
+    normalizedVendor: 'microsoft',
+    cpe: `cpe:2.3:a:microsoft:${cpeProduct}:*:*:*:*:*:*:*:*`,
+  });
+  const idx = buildCatalogIndex([
+    product('p-photos', 'Microsoft Photos', 'photos'),
+    product('p-onedrive', 'Microsoft OneDrive', 'onedrive'),
+  ]);
+  const curated = loadCuratedDictionary();
+
+  it.each(['Microsoft Corporation', 'Microsoft', 'microsoft corporation'])(
+    '"Photos" by %s is not the Store app Microsoft Photos',
+    (vendor) => {
+      expect(resolve('Photos', vendor, idx, curated)).toEqual(NONE);
+    },
+  );
+
+  it('also stays without a product when the catalog has a product named exactly "photos"', () => {
+    const exact = buildCatalogIndex([product('p-photos', 'photos', 'photos')]);
+    expect(resolve('Photos', 'Microsoft Corporation', exact, curated)).toEqual(NONE);
+  });
+
+  it('still matches the full name "Microsoft Photos"', () => {
+    expect(resolve('Microsoft Photos', 'Microsoft Corporation', idx, curated).productId).toBe('p-photos');
+  });
+
+  it('applies to the listed vendor only', () => {
+    const acme = buildCatalogIndex([
+      { id: 'p-acme', normalizedName: 'photos', normalizedVendor: 'acme', cpe: 'cpe:2.3:a:acme:photos:*:*:*:*:*:*:*:*' },
+    ]);
+    expect(resolve('Photos', 'Acme', acme, curated).productId).toBe('p-acme');
   });
 });

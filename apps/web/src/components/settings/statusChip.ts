@@ -12,7 +12,17 @@ export const STATUS_CHIP = {
 const USER_STATUS_CHIP: Record<string, string> = {
   active: STATUS_CHIP.success,
   invited: STATUS_CHIP.warning,
-  suspended: STATUS_CHIP.destructive,
+  disabled: STATUS_CHIP.destructive,
+};
+
+/** The three states of the server's `user_status`. */
+const USER_STATUS_LABEL_KEYS: Record<string, string> = {
+  active: 'userList.status.active',
+  invited: 'userList.status.invited',
+  disabled: 'userList.status.disabled',
 };
 
 export const userStatusChip = (status: string): string => USER_STATUS_CHIP[status] ?? STATUS_CHIP.neutral;
+
+export const userStatusLabel = (t: (key: string) => string, status: string): string =>
+  USER_STATUS_LABEL_KEYS[status] ? t(/* i18n-dynamic */ USER_STATUS_LABEL_KEYS[status]) : status;

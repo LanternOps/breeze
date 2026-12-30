@@ -23,6 +23,9 @@ interface Props {
   onImportAdd: (product: Pax8Product, term: Pax8PriceOption, sellPrice: number) => void;
 }
 
+/** The products one search shows. */
+const SEARCH_LIMIT = 20;
+
 export default function Pax8ProductLookup({ blockId, busy, currencyCode, defaultMarkupPct, onImportAdd }: Props) {
   const { t } = useTranslation('billing');
   // Quote-currency gate: a Pax8 term priced in another (or an unknown) currency
@@ -98,6 +101,9 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
     }
   };
 
+  /** The search holds more products than the page shows. */
+  const [limited, setLimited] = useState(false);
+
   const search = async () => {
     const q = query.trim();
     if (!q || searching) return;
@@ -105,7 +111,8 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
     setError(null);
     setNoResultsFor(null);
     try {
-      const res = await pax8Search(q);
+      // One more than is shown: only that tells "exactly the limit" from "cut off".
+      const res = await pax8Search(q, undefined, SEARCH_LIMIT + 1);
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         setError(body?.error ?? t('quotes.pax8ProductLookup.searchFailed'));
@@ -113,8 +120,9 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
         return;
       }
       const body = (await res.json().catch(() => null)) as { data?: Pax8Product[] } | null;
-      const results = body?.data;
-      if (!Array.isArray(results)) throw new Error('malformed pax8 search response');
+      if (!Array.isArray(body?.data)) throw new Error('malformed pax8 search response');
+      const results = body.data.slice(0, SEARCH_LIMIT);
+      setLimited(body.data.length > SEARCH_LIMIT);
       setProducts(results);
       setNoResultsFor(results.length === 0 ? q : null);
       await Promise.all(results.map((p) => loadPricing(p.pax8ProductId)));
@@ -151,6 +159,12 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
 
       {error && <p className="text-xs text-destructive" data-testid={`pax8-product-error-${blockId}`}>{error}</p>}
       {noResultsFor !== null && noResultsFor === query.trim() && <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-no-results-${blockId}`}>{t('quotes.pax8ProductLookup.noResults')}</p>}
+
+      {limited && products.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-limit-${blockId}`}>
+          {t('quotes.distributorLookup.limitReached', { shown: products.length })}
+        </p>
+      )}
 
       {products.map((p) => {
         const options = pricing[p.pax8ProductId] ?? [];

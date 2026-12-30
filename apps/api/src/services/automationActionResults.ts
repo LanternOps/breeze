@@ -1,5 +1,5 @@
 import type { RemediationTrigger } from '@breeze/shared';
-import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import {
   db,
   getCurrentDbAccessContext,
@@ -626,6 +626,7 @@ async function reconcileInCurrentContext(
  * here `FOR KEY SHARE`, which conflicts with the cancel's `FOR UPDATE`: either
  * this seed commits first and the cancel's sweep sees its rows, or the cancel
  * commits first and this returns `run_cancelled` without inserting anything.
+ * A run that was closed meanwhile is refused the same way (`run_finished`).
  * The run row is locked BEFORE the device row, matching the run-before-action
  * order every other dispatch path uses.
  */
@@ -634,7 +635,7 @@ export async function seedAutomationActionResults(input: {
   runId: string;
   device: { id: string; orgId: string };
   actions: Array<{ actionIndex: number; actionType: string }>;
-}): Promise<'seeded' | 'run_cancelled'> {
+}): Promise<'seeded' | 'run_cancelled' | 'run_finished'> {
   const indexes = new Set(input.actions.map((action) => action.actionIndex));
   if (indexes.size !== input.actions.length) throw new Error('Automation action indexes must be unique per device');
   if (input.actions.some((action) => action.actionIndex < 0)) throw new Error('Automation action indexes must be non-negative');
@@ -650,6 +651,8 @@ export async function seedAutomationActionResults(input: {
     const run = runRows[0];
     if (!run) throw new Error(`Automation run ${input.runId} not found`);
     if (run.status === 'cancelled') return 'run_cancelled' as const;
+    // Closed meanwhile (the run sweep, under the row lock this waits for).
+    if (run.status !== 'running') return 'run_finished' as const;
 
     const locked = await db.execute(sql`
       SELECT id, org_id
@@ -1016,6 +1019,40 @@ export async function stampClaimedAutomationActionOutcome(input: {
   return changed.length === 1;
 }
 
+/**
+ * #15407 — close a device's later actions as skipped INSIDE the dispatch
+ * transaction that records why the device is left out, so both commit or roll
+ * back together and no replay can find a later action still `pending`.
+ *
+ * Pending-only, and like the claim it relies on the run's FOR KEY SHARE that
+ * transaction already holds. It must not take the run FOR UPDATE: two devices
+ * of one run upgrading at once would deadlock. Does not reconcile or publish
+ * (nothing is committed yet); the caller reconciles after commit. Returns how
+ * many actions were closed.
+ */
+export async function skipLaterAutomationActionsInDispatch(input: {
+  runId: string;
+  deviceId: string;
+  afterActionIndex: number;
+  message: string;
+}): Promise<number> {
+  assertInDispatchTransaction('skipLaterAutomationActionsInDispatch');
+  const now = new Date();
+  const closed = await db.update(automationActionResults).set({
+    status: 'skipped',
+    terminalSource: 'dispatch',
+    message: input.message,
+    completedAt: now,
+    updatedAt: now,
+  }).where(and(
+    eq(automationActionResults.runId, input.runId),
+    eq(automationActionResults.deviceId, input.deviceId),
+    gt(automationActionResults.actionIndex, input.afterActionIndex),
+    eq(automationActionResults.status, 'pending'),
+  )).returning({ id: automationActionResults.id });
+  return closed.length;
+}
+
 export async function applyAutomationActionTerminal(input: {
   source: 'command' | 'script_execution' | 'deployment_result' | 'timeout' | 'cancellation' | 'reaper' | 'agent_run';
   commandId?: string;
@@ -1067,9 +1104,10 @@ export async function applyAutomationActionTerminal(input: {
   return result.changed;
 }
 
-export async function reconcileAutomationRun(runId: string): Promise<void> {
+/** `publish: false` settles a run long past its time without announcing its outcome. */
+export async function reconcileAutomationRun(runId: string, options: { publish?: boolean } = {}): Promise<void> {
   const publications = await inDeliberateSystemContext(() => reconcileInCurrentContext(runId));
-  await publishAll(publications);
+  if (options.publish !== false) await publishAll(publications);
 }
 
 export const __testOnly = {

@@ -99,6 +99,7 @@
       "thirdParty": "Troisième Parti",
       "critical": "Critique",
       "lastActivity": "Dernière activité",
+      "lastInstalled": "Dernière installation de correctifs",
       "reboot": "Redémarrage"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}d"
     },
     "activity": {
+      "never": "Jamais",
+      "neverHint": "Aucune installation de correctif datée enregistrée",
       "noActivity": "Aucune activité enregistrée",
       "installed": "Installé {{time}}",
       "scanned": "Numérisé {{time}}",
@@ -283,6 +286,10 @@
       "bulkInRing": "Dans l’anneau {{ring}} : {{message}}",
       "bulkInAllRings": "Pour tous les anneaux : {{message}}",
       "loadFailed": "Impossible de charger les correctifs.",
+      "selectAllMatching": "Impossible de sélectionner les correctifs correspondants. Votre sélection n'a pas été modifiée.",
+      "tooManyToSelect": "Les correctifs correspondants sont trop nombreux pour être sélectionnés en une fois. Réduisez la liste avec une recherche ou un filtre.",
+      "checkFailed": "Impossible de vérifier les correctifs sélectionnés; rien n'a donc été modifié. Réessayez.",
+      "tooManyToCheck": "La liste est trop longue pour vérifier les correctifs sélectionnés; rien n'a donc été modifié. Réduisez-la avec une recherche ou un filtre, puis sélectionnez-les à nouveau.",
       "staleList": "{{message}} La liste précédemment chargée est affichée; elle peut être obsolète."
     },
     "severity": {
@@ -338,10 +345,6 @@
       "actions": "Actions"
     },
     "releaseUnknown": "Inconnue",
-    "pagination": {
-      "rowsPerPage": "Lignes par page",
-      "pageStatus": "Page {{current}} de {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Échec de l'installation sur {{count}} appareil",
       "badgeDevices_other": "Échec de l'installation sur {{count}} appareils",
@@ -366,6 +369,14 @@
       "id": "ID de catalogue {{id}}",
       "title": "Une autre entrée du catalogue porte le même titre. Chacune est approuvée séparément."
     },
+    "bulkTitles": {
+      "more": "et {{count}} de plus"
+    },
+    "ticksLost": {
+      "line_one": "Entre-temps, {{count}} correctif a fait l'objet d'une décision ou a été supprimé; il n'est plus sélectionné.",
+      "line_other": "Entre-temps, {{count}} correctifs ont fait l'objet d'une décision ou ont été supprimés; ils ne sont plus sélectionnés.",
+      "nothingLeft": "Entre-temps, tous les correctifs concernés ont fait l'objet d'une décision ou ont été supprimés. Rien n'a été modifié."
+    },
     "bulkDecline": {
       "titleOne": "Refuser {{count}} correctif?",
       "titleMany": "Refuser {{count}} correctifs?",
@@ -386,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Correctif",
-    "search": "Rechercher par nom, ID de paquet, KB ou CVE",
+    "search": "Rechercher par nom, éditeur, ID de paquet, KB ou CVE",
     "fields": {
       "severity": "Gravité",
       "status": "État d'approbation",
@@ -437,7 +448,6 @@
       "scanning": "En train de scanner...",
       "newRing": "Nouvel anneau",
       "scan": "Analyser",
-      "close": "Fermer",
       "saving": "Enregistrement...",
       "creating": "Création…",
       "saveChanges": "Enregistrer les modifications",
@@ -493,9 +503,7 @@
       "editTitle": "Modifier l’anneau de mise à jour",
       "createTitle": "Créer un anneau de mise à jour"
     },
-    "truncatedNotice": "Affichage de {{shown}} correctifs sur {{total}}. Les filtres ici ne réduisent que ce qui est déjà chargé; le reste est donc inaccessible depuis cette vue — utilisez l'API des correctifs pour parcourir le catalogue complet.",
     "emptyRingSeverityNotice": "Aucun appareil dans cet anneau pour l’instant. La gravité signalée par les appareils apparaît une fois des appareils assignés; d’ici là, la plupart des correctifs sont Non évalués.",
-    "shiftedNotice": "Affichage de {{shown}} correctifs sur {{total}} — le catalogue a changé pendant le chargement. Rechargez pour voir le reste.",
     "ringDelete": {
       "messageNone": "Aucune politique n’utilise cet anneau. Ses règles d’approbation et ses paramètres de planification seront supprimés et ne pourront pas être restaurés.",
       "title": "Supprimer {{name}}?",
@@ -520,6 +528,7 @@
     "empty": "Aucune tâche de correctif pour le moment. Les tâches créées par des politiques, des anneaux de mise à jour ou Breeze AI apparaîtront ici.",
     "columns": {
       "name": "Tâche",
+      "organization": "Organisation",
       "status": "Statut",
       "devices": "Appareils",
       "createdBy": "Créé par",
@@ -537,6 +546,7 @@
     "devicesSummary": "{{completed}}/{{total}} terminés",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} terminés, {{failed}} échoués",
     "createdBySystem": "Système",
+    "unknownOrganization": "Organisation inconnue",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Précédent",
@@ -584,11 +594,16 @@
       "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles.",
       "deferred_by_decision": "Ignoré: quelqu'un a reporté ce correctif, qui attend sa date ou une nouvelle décision.",
       "declined": "Ignoré: quelqu'un a refusé ce correctif.",
-      "all_patches_left_out_by_decision": "Ignoré: toutes les mises à jour de cet appareil ont été refusées ou reportées, donc rien n'a été installé."
+      "all_patches_left_out_by_decision": "Ignoré: toutes les mises à jour de cet appareil ont été refusées ou reportées, donc rien n'a été installé.",
+      "run_not_started_in_time": "Non envoyé : l’exécution n’a pas commencé dans les 30 minutes suivant son heure et a été fermée.",
+      "run_stopped_before_device": "Non envoyé : l’exécution s’est terminée ou a été interrompue avant le tour de cet appareil. Une exécution lance des installations pendant 6 heures au maximum, ou jusqu’à la prochaine exécution planifiée, 10 à la fois sur chaque site.",
+      "maintenance_window": "Ignoré : l’exécution a commencé en retard et une fenêtre de maintenance retenait les correctifs sur cet appareil.",
+      "policy_no_longer_applies": "Ignoré : quand le tour de cet appareil est venu, la politique de correctifs de l’exécution ne s’y appliquait plus."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",
       "bitlocker_suspend_failed": "Redémarrage retenu : BitLocker n’a pas pu être suspendu; l’appareil n’a donc pas été redémarré.",
+      "install_recorded_late": "Redémarrage retenu : l’installation s’est terminée plus de 15 minutes avant l’enregistrement de son résultat; l’appareil n’a donc pas été redémarré en retard. Redémarrez-le au moment qui convient.",
       "unknown": "Redémarrage retenu."
     },
     "errors": {
@@ -734,7 +749,6 @@
       "deferral": "Report",
       "deadline": "Échéance",
       "devices": "Dispositifs",
-      "compliance": "Conformité",
       "updated": "Mise à jour",
       "actions": "Actions",
       "autoApprove": "Approbation auto",

@@ -10,6 +10,8 @@
  * terminal event of a script its own run queued.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());

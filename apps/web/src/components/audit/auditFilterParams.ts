@@ -141,22 +141,23 @@ function hashDate(value: string | undefined): string | undefined {
   return value && !Number.isNaN(localDayBound(value, 'start').getTime()) ? value : undefined;
 }
 
-/** The filters and page a hash names. What it does not name validly is not a filter. */
-export function parseAuditHash(hash: string): AuditView {
-  const { params } = parseHashGrammar(hash, []);
-  const range = params.range?.[0];
+/** The filters and page a hash names, under `prefix`. What it does not name validly is not a filter. */
+export function parseAuditHash(hash: string, prefix = ''): AuditView {
+  const { params: all } = parseHashGrammar(hash, []);
+  const named = (key: string): string[] | undefined => all[prefix + key];
+  const range = named('range')?.[0];
   const datePreset = range !== undefined && HASH_PRESETS.includes(range) ? (range as DatePreset) : 'any';
   const filters: ActiveFilters = {
     datePreset,
-    startDate: datePreset === 'custom' ? hashDate(params.from?.[0]) : undefined,
-    endDate: datePreset === 'custom' ? hashDate(params.to?.[0]) : undefined,
-    userId: params.user?.[0],
-    actions: params.action ?? [],
-    resources: params.resource ?? [],
-    results: AUDIT_RESULTS.filter((result) => params.result?.includes(result)),
-    search: params.q?.[0] ?? '',
+    startDate: datePreset === 'custom' ? hashDate(named('from')?.[0]) : undefined,
+    endDate: datePreset === 'custom' ? hashDate(named('to')?.[0]) : undefined,
+    userId: named('user')?.[0],
+    actions: named('action') ?? [],
+    resources: named('resource') ?? [],
+    results: AUDIT_RESULTS.filter((result) => named('result')?.includes(result)),
+    search: named('q')?.[0] ?? '',
   };
-  const page = Number(params.page?.[0]);
+  const page = Number(named('page')?.[0]);
   return {
     filters: hasActiveFilters(filters) ? filters : null,
     page: Number.isSafeInteger(page) && page > 1 ? page : 1,
@@ -167,22 +168,19 @@ export function parseAuditHash(hash: string): AuditView {
  * `currentHash` with this view in it; keys of others stay. The user is named by
  * id only: an email address does not belong in a link or the browser's history.
  */
-export function encodeAuditHash(currentHash: string, { filters, page }: AuditView): string {
+export function encodeAuditHash(currentHash: string, { filters, page }: AuditView, prefix = ''): string {
   const custom = filters?.datePreset === 'custom';
   const one = (value: string | undefined) => (value ? [value] : null);
-  return writeHashKeys(
-    currentHash,
-    {
-      range: filters && hasDateFilter(filters) ? one(filters.datePreset) : null,
-      from: custom ? one(filters.startDate) : null,
-      to: custom ? one(filters.endDate) : null,
-      user: one(filters?.userId),
-      action: filters?.actions ?? null,
-      resource: filters?.resources ?? null,
-      result: filters?.results ?? null,
-      q: one(filters?.search),
-      page: page > 1 ? [String(page)] : null,
-    },
-    [],
-  );
+  const keys: Record<string, string[] | null> = {
+    range: filters && hasDateFilter(filters) ? one(filters.datePreset) : null,
+    from: custom ? one(filters.startDate) : null,
+    to: custom ? one(filters.endDate) : null,
+    user: one(filters?.userId),
+    action: filters?.actions ?? null,
+    resource: filters?.resources ?? null,
+    result: filters?.results ?? null,
+    q: one(filters?.search),
+    page: page > 1 ? [String(page)] : null,
+  };
+  return writeHashKeys(currentHash, Object.fromEntries(Object.entries(keys).map(([key, value]) => [prefix + key, value])), []);
 }

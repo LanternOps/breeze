@@ -103,21 +103,28 @@ async function loadMaintenancePolicySets(hierarchies: readonly DeviceHierarchy[]
   ));
 }
 
-/** By device id. A device that is not visible is absent: it is in no window. */
-export async function checkDeviceMaintenanceWindows(
-  deviceIds: readonly string[],
-  now: Date,
-): Promise<Map<string, MaintenanceWindowStatus>> {
-  const out = new Map<string, MaintenanceWindowStatus>();
+type DeviceMaintenanceSettings = Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>;
+
+/** The winning maintenance settings by device id, null for none. A device that is not visible is absent. */
+export async function resolveMaintenanceSettingsForDevices(deviceIds: readonly string[]): Promise<Map<string, DeviceMaintenanceSettings>> {
+  const out = new Map<string, DeviceMaintenanceSettings>();
   const ids = [...new Set(deviceIds)];
   // Sequential on purpose: the statements share the caller's connection.
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     const sets = await loadMaintenancePolicySets(await loadDeviceHierarchies(ids.slice(i, i + BATCH_SIZE)));
     await primeExecutionGroups(sets);
     for (const policySet of sets) {
-      const settings = await resolveMaintenanceConfigForDevice(policySet.deviceId, { hierarchy: policySet.hierarchy, policySet });
-      out.set(policySet.deviceId, maintenanceWindowStatusOf(settings, now));
+      out.set(policySet.deviceId, await resolveMaintenanceConfigForDevice(policySet.deviceId, { hierarchy: policySet.hierarchy, policySet }));
     }
   }
   return out;
+}
+
+/** By device id. A device that is not visible is absent: it is in no window. */
+export async function checkDeviceMaintenanceWindows(
+  deviceIds: readonly string[],
+  now: Date,
+): Promise<Map<string, MaintenanceWindowStatus>> {
+  const settings = await resolveMaintenanceSettingsForDevices(deviceIds);
+  return new Map([...settings].map(([deviceId, row]) => [deviceId, maintenanceWindowStatusOf(row, now)]));
 }

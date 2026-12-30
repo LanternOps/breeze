@@ -1133,7 +1133,7 @@ function RecoveryBootstrap() {
             <div className="inline-flex items-center gap-2 rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning-ink">
               <TerminalSquare className="h-3.5 w-3.5" />
               {t('recoveryBootstrapTab.manualRecoveryEnvironment')} </div>
-            <h2 className="text-xl font-semibold text-foreground">
+            <h2 className="text-lg font-semibold text-foreground">
               {t('recoveryBootstrapTab.recoveryBootstrap')} <MaturityBadge feature="backup_bare_metal" />
             </h2>
             <p className="max-w-3xl text-sm text-muted-foreground">
@@ -1174,7 +1174,7 @@ function RecoveryBootstrap() {
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('recoveryBootstrapTab.createRecoveryToken')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.createRecoveryToken')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('recoveryBootstrapTab.generateANewTokenForASpecificBackup')} </p>
               </div>
@@ -1278,7 +1278,7 @@ function RecoveryBootstrap() {
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('recoveryBootstrapTab.bootstrapDetail')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.bootstrapDetail')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('recoveryBootstrapTab.showsTheExactCommandBootstrapDataRestoreStatus')} </p>
               </div>
@@ -1658,7 +1658,7 @@ function RecoveryBootstrap() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">{t('recoveryBootstrapTab.loadTokenById')}</h3>
+                  <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.loadTokenById')}</h3>
                   <p className="text-sm text-muted-foreground">
                     {t('recoveryBootstrapTab.lookUpAnExistingTokenToRefreshIts')} </p>
                 </div>
@@ -1693,7 +1693,7 @@ function RecoveryBootstrap() {
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('recoveryBootstrapTab.filterCatalog')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.filterCatalog')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('recoveryBootstrapTab.filterTheRecoveryTokenCatalogByStatusRestore')} </p>
               </div>
@@ -1758,7 +1758,7 @@ function RecoveryBootstrap() {
 
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-lg font-semibold text-foreground">{t('recoveryBootstrapTab.tokenCatalog')}</h3>
+              <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.tokenCatalog')}</h3>
               <div data-testid="recovery-tokens-count" className="text-xs text-muted-foreground">
                 {tokensFailed === 'first' && catalog.length === 0 ? null : tokenCount}
               </div>

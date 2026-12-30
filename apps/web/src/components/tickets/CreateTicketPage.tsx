@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
-import { buildResponseValidator, coerceFormResponses, type TicketFormField } from '@breeze/shared';
+import { coerceFormResponses, type TicketFormField } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import CreateTicketDeviceField from './CreateTicketDeviceField';
 import TicketFormFields from './TicketFormFields';
+import { checkFormAnswers } from './ticketFormAnswerErrors';
 import type { TicketPriority } from './ticketConfig';
 import { isUuid } from './ticketsPageHash';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
@@ -17,6 +23,10 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useTicketRequesters } from '../../lib/ticketRequesters';
 import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
+import { useUnsavedForms } from '../settings/unsavedForms';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -83,6 +93,8 @@ export default function CreateTicketPage() {
   // Routing rules fill fields the caller did not choose, so priority is only
   // sent once the user (or a picked intake form's default) actually set it.
   const [priorityTouched, setPriorityTouched] = useState(false);
+  // What the person chose there: a form that is taken back leaves these.
+  const chosen = useRef<{ categoryId: string; priority: TicketPriority | null }>({ categoryId: '', priority: null });
   // #7900: staff pick the type at creation; Incident is the default.
   const [ticketType, setTicketType] = useState<TicketType>('incident');
   const requesterRead = useTicketRequesters(orgId || null);
@@ -98,8 +110,19 @@ export default function CreateTicketPage() {
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // From the press until a refusal: a created ticket is never sent again, also while the next page loads.
+  const sent = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [deviceSearch, setDeviceSearch] = useState('');
+  // The organization that waits for the answer to the question about what it clears.
+  const [askedOrg, setAskedOrg] = useState<string | null>(null);
+  // The device that a link chose: nobody loses work with it.
+  const [prefilledDeviceId, setPrefilledDeviceId] = useState('');
+  const [created, setCreated] = useState(false);
+  const [deviceLinkFailed, setDeviceLinkFailed] = useState(false);
+  // Without it the device list is refused, so no device is offered.
+  const { permissions, can } = usePermissions();
+  const mayLinkDevice = !permissions || can('devices', 'read');
   const selectedForm = forms.find((f) => f.id === formId) ?? null;
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
@@ -187,10 +210,11 @@ export default function CreateTicketPage() {
   }, [categories]);
 
   useEffect(() => {
-    if (!orgId) { setDeviceId(''); return; }
     // Reset on every org change — a stale deviceId from the previous org would
-    // submit a cross-org device (the select only LOOKS cleared once options swap).
+    // submit a cross-org device.
     setDeviceId('');
+    setPrefilledDeviceId('');
+    setDeviceLinkFailed(false);
   }, [orgId]);
 
   // Resolve the linked device against the current organization's options:
@@ -200,6 +224,7 @@ export default function CreateTicketPage() {
   //   blocked until now), so the field is cleared rather than left on an
   //   earlier choice;
   // - 'error' gives the link up, so the field does not stay locked.
+  // Both say that the ticket has no device.
   // 'loading' and 'stale' still show the previous query's options and decide
   // nothing. In the pass where the organization changes, even the state is
   // the previous organization's, so that pass is skipped.
@@ -214,6 +239,8 @@ export default function CreateTicketPage() {
     const found = (state === 'ready' || state === 'truncated') && deviceOptions.options.some((d) => d.id === linkedDeviceId);
     if (!found && state !== 'truncated' && state !== 'error') return;
     setDeviceId(found ? linkedDeviceId : '');
+    setPrefilledDeviceId(found ? linkedDeviceId : '');
+    setDeviceLinkFailed(!found);
     setLinkedDeviceId('');
   }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
@@ -245,44 +272,63 @@ export default function CreateTicketPage() {
   useEffect(() => {
     awaitedFormCategory.current = null;
     setForms([]); setFormsError(null); setFormId(''); setFormValues({}); setFormErrors({});
+    setCategoryId(chosen.current.categoryId);
+    setPriority(chosen.current.priority ?? 'normal');
+    setPriorityTouched(chosen.current.priority !== null);
     void loadForms();
   }, [loadForms]);
+
+  const typed = [subject, description, requesterId, categoryId, formId].some((value) => value.trim() !== '');
+  const dirty = !created && (typed || deviceId !== prefilledDeviceId || priorityTouched || ticketType !== 'incident');
+  useUnsavedForms({ dirty });
+
+  // An optional device holds the ticket only once one is chosen or linked.
+  const deviceHolds = !!(deviceId || linkedDeviceId) && !deviceOptions.canSubmit;
+  const missing = [
+    ...(orgId || orgLocked ? [] : [t('common:labels.organization')]),
+    ...(subject.trim() || selectedForm ? [] : [t('createTicketPage.subject')]),
+  ];
+  const canSubmit = !!orgId && missing.length === 0 && !deviceHolds;
+
+  // What the current organization owns on this form, as the question names it.
+  const clearedByOrgChange = () => {
+    const device = deviceOptions.options.find((d) => d.id === deviceId);
+    const requester = requesterId === MANUAL_REQUESTER
+      ? requesterName.trim() || requesterEmail.trim()
+      : requesters.find((option) => option.id === requesterId)?.name;
+    return [
+      deviceId && t('createTicketPage.orgChange.device', { name: deviceDisplayLabel(device?.displayName, device?.hostname) }),
+      requester && t('createTicketPage.orgChange.requester', { name: requester }),
+      selectedForm && t('createTicketPage.orgChange.form', { name: selectedForm.name }),
+    ].filter((item): item is string => !!item);
+  };
+  const changeOrg = (next: string) => { orgDefaultApplied.current = true; setOrgId(next); };
 
   const submit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     // With a form selected the server composes the subject from titleTemplate, so
     // a blank subject is fine; without a form the subject stays required.
-    if (!orgId || (!subject.trim() && !selectedForm) || !deviceOptions.canSubmit) return;
+    if (!canSubmit || sent.current) return;
 
     // Validate the form responses client-side for inline errors before POSTing.
     // The API re-validates authoritatively — this is a UX fast-path, not the gate.
     let responses: Record<string, unknown> | undefined;
     if (selectedForm) {
-      const coerced = coerceFormResponses(selectedForm.fields, formValues);
-      const parsed = buildResponseValidator(selectedForm.fields).safeParse(coerced);
-      if (!parsed.success) {
-        const errs: Record<string, string> = {};
-        for (const issue of parsed.error.issues) {
-          const key = String(issue.path[0] ?? '');
-          // 'invalid_type: received undefined' on a missing required field reads badly — normalize.
-          if (key && !errs[key]) errs[key] = issue.code === 'invalid_type' && coerced[key] === undefined ? 'This field is required' : issue.message;
-        }
-        // Guard against a silent no-op: if no issue mapped to a field key, surface
-        // a generic form-level error so validation failure is never invisible.
-        if (Object.keys(errs).length === 0) {
-          errs.__form = 'Some responses are invalid. Please review the form and try again.';
-        }
-        setFormErrors(errs);
+      const checked = checkFormAnswers(t, selectedForm.fields, coerceFormResponses(selectedForm.fields, formValues));
+      if ('errors' in checked) {
+        setFormErrors(checked.errors);
         return;
       }
       setFormErrors({});
-      responses = parsed.data as Record<string, unknown>;
+      responses = checked.responses;
     }
 
+    sent.current = true;
+    let ticketCreated = false;
     setSaving(true);
     try {
       const pickedRequester = requesters.find((option) => option.id === requesterId);
-      const created = await runAction<{ data: { id: string; internalNumber: string | null }; requesterContactLinked?: boolean }>({
+      const result = await runAction<{ data: { id: string; internalNumber: string | null }; requesterContactLinked?: boolean }>({
         request: () => fetchWithAuth('/tickets', {
           method: 'POST',
           body: JSON.stringify({
@@ -310,23 +356,27 @@ export default function CreateTicketPage() {
         successMessage: (r) => t('createTicketPage.createdToast', { number: r.data.internalNumber ?? '' }),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      if (created.requesterContactLinked === false) {
+      ticketCreated = true;
+      if (result.requesterContactLinked === false) {
         showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
       }
-      void navigateTo(`/tickets#${created.data.internalNumber ?? created.data.id}`);
+      // The ticket is saved: the way to it must not ask about unsaved work.
+      flushSync(() => setCreated(true));
+      void navigateTo(`/tickets#${result.data.internalNumber ?? result.data.id}`);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
+      sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t, deviceOptions.canSubmit]);
+  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t]);
 
   const selectCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
   if (loadError) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <h1 className="text-xl font-semibold" data-testid="create-ticket-heading">{t('createTicketPage.title')}</h1>
+        <PageHeader title={t('createTicketPage.title')} headingTestId="create-ticket-heading" />
         <div className="py-12 text-center" data-testid="create-ticket-load-error">
           <p className="text-sm text-muted-foreground">{t('createTicketPage.orgsLoadFailed')}</p>
           <button type="button" onClick={() => void loadOptions()} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="create-ticket-load-retry">{t('common:actions.retry')}</button>
@@ -338,11 +388,11 @@ export default function CreateTicketPage() {
   return (
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4" data-testid="create-ticket-form">
       <StateRegion label={t('createTicketPage.title')} className="space-y-4">
-      <h1 className="text-xl font-semibold" data-testid="create-ticket-heading">{t('createTicketPage.title')}</h1>
+      <PageHeader title={t('createTicketPage.title')} headingTestId="create-ticket-heading" />
       {!orgLocked && (
         <div>
           <label className="text-sm font-medium" htmlFor="ct-org">{t('common:labels.organization')}</label>
-          <select id="ct-org" value={orgId} onChange={(e) => { orgDefaultApplied.current = true; setOrgId(e.target.value); }} required className={selectCls} data-testid="create-ticket-org-input">
+          <select id="ct-org" value={orgId} onChange={(e) => (clearedByOrgChange().length > 0 ? setAskedOrg(e.target.value) : changeOrg(e.target.value))} required className={selectCls} data-testid="create-ticket-org-input">
             <option value="">{t('createTicketPage.selectOrganization')}</option>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
@@ -463,28 +513,21 @@ export default function CreateTicketPage() {
           </div>
         )}
       </StateRegion>
+      {(mayLinkDevice || deviceLinkFailed) && <CreateTicketDeviceField
+        key={orgId}
+        options={deviceOptions}
+        deviceId={deviceId}
+        onChange={setDeviceId}
+        search={deviceSearch}
+        onSearchChange={setDeviceSearch}
+        disabled={!orgId || !mayLinkDevice}
+        checking={!!orgId && !!linkedDeviceId}
+        linkFailed={deviceLinkFailed}
+      />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label className="text-sm font-medium" htmlFor="ct-device">{t('createTicketPage.deviceOptional')}</label>
-          <input
-            type="search"
-            aria-label="Search devices"
-            value={deviceSearch}
-            onChange={(e) => setDeviceSearch(e.target.value)}
-            disabled={!orgId || deviceOptions.state === 'loading'}
-            placeholder="Search devices"
-            className={`${selectCls} mb-1`}
-          />
-          <select id="ct-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={!orgId || !!linkedDeviceId} className={selectCls} data-testid="create-ticket-device-input">
-            <option value="">{t('common:labels.none')}</option>
-            {deviceOptions.options.map((d) => <option key={d.id} value={d.id}>{d.displayName ?? d.hostname}</option>)}
-          </select>
-          {deviceOptions.state === 'error' && <p role="alert" className="mt-1 text-xs text-destructive">{deviceOptions.error?.message}</p>}
-          {deviceOptions.page?.hasMore && <button type="button" onClick={() => void deviceOptions.loadMore()} className="mt-1 text-xs text-primary">Load more</button>}
-        </div>
         <StateRegion label={t('createTicketPage.category')}>
           <label className="text-sm font-medium" htmlFor="ct-cat">{t('createTicketPage.category')}</label>
-          <select id="ct-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectCls} data-testid="create-ticket-category-input">
+          <select id="ct-cat" value={categoryId} onChange={(e) => { chosen.current.categoryId = e.target.value; setCategoryId(e.target.value); }} className={selectCls} data-testid="create-ticket-category-input">
             <option value="">{t('common:labels.none')}</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
           </select>
@@ -492,7 +535,7 @@ export default function CreateTicketPage() {
         </StateRegion>
         <div>
           <label className="text-sm font-medium" htmlFor="ct-pri">{t('createTicketPage.priority')}</label>
-          <select id="ct-pri" value={priority} onChange={(e) => { setPriority(e.target.value as TicketPriority); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">
+          <select id="ct-pri" value={priority} onChange={(e) => { const next = e.target.value as TicketPriority; chosen.current.priority = next; setPriority(next); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">
             <option value="low">{t('createTicketPage.priorityOptions.low')}</option><option value="normal">{t('createTicketPage.priorityOptions.normal')}</option><option value="high">{t('createTicketPage.priorityOptions.high')}</option><option value="urgent">{t('createTicketPage.priorityOptions.urgent')}</option>
           </select>
         </div>
@@ -511,12 +554,41 @@ export default function CreateTicketPage() {
           </select>
         </div>
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {missing.length > 0
+          ? <MissingFieldsHint id="ct-submit-hint" fields={missing} testId="create-ticket-submit-hint" />
+          : deviceHolds && (
+            <p id="ct-submit-hint" className="text-xs text-muted-foreground" data-testid="create-ticket-submit-hint">
+              {deviceOptions.state === 'error' ? t('createTicketPage.deviceUnread') : t('createTicketPage.deviceChecking')}
+            </p>
+          )}
         <a href="/tickets" className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="create-ticket-cancel">{t('common:actions.cancel')}</a>
-        <button type="submit" disabled={saving || !orgId || (!subject.trim() && !selectedForm) || !deviceOptions.canSubmit} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" data-testid="create-ticket-submit">
-          {saving ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
+        <button
+          type="submit"
+          disabled={saving || created || !canSubmit}
+          aria-describedby={canSubmit ? undefined : 'ct-submit-hint'}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          data-testid="create-ticket-submit"
+        >
+          {saving || created ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
         </button>
       </div>
+      <ConfirmDialog
+        open={askedOrg !== null}
+        onClose={() => setAskedOrg(null)}
+        onConfirm={() => { if (askedOrg !== null) changeOrg(askedOrg); setAskedOrg(null); }}
+        variant="warning"
+        title={askedOrg
+          ? t('createTicketPage.orgChange.title', { org: orgs.find((o) => o.id === askedOrg)?.name })
+          : t('createTicketPage.orgChange.titleNone')}
+        message={t('createTicketPage.orgChange.message', {
+          items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(askedOrg === null ? [] : clearedByOrgChange()),
+        })}
+        confirmLabel={t('createTicketPage.orgChange.confirm')}
+        cancelLabel={t('createTicketPage.orgChange.keep')}
+        confirmTestId="create-ticket-org-change-confirm"
+        dialogTestId="create-ticket-org-change"
+      />
     </form>
   );
 }

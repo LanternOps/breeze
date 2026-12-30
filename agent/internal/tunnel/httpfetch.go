@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +17,8 @@ import (
 
 // ErrTLSCertUntrusted is returned by Fetch when the target presents a
 // certificate that fails verification (self-signed / unknown CA / bad host)
-// and the session did not opt into skipping verification.
+// and the session did not opt into skipping verification. Every other failure
+// of the target is a *TargetError.
 var ErrTLSCertUntrusted = errors.New("tls_cert_untrusted")
 
 // FetchRequest is one proxied HTTP request to a LAN target.
@@ -63,7 +63,17 @@ var hopByHop = map[string]bool{
 // Fetch performs the one-shot HTTP/HTTPS request described by req.
 // timeout caps total round-trip time; maxBody caps response bytes read
 // (the response is marked Truncated if the body exceeded the cap).
+//
+// When the target is the reason that there is no response, the error is a
+// *TargetError or ErrTLSCertUntrusted. A request that Fetch refuses itself, and
+// a failure that says nothing about the target, stay plain errors.
 func Fetch(ctx context.Context, req FetchRequest, timeout time.Duration, maxBody int64) (*FetchResponse, error) {
+	return fetchVia(ctx, req, timeout, maxBody, (&net.Dialer{Timeout: timeout}).DialContext)
+}
+
+type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+func fetchVia(ctx context.Context, req FetchRequest, timeout time.Duration, maxBody int64, dial dialFunc) (*FetchResponse, error) {
 	scheme := req.Scheme
 	if scheme == "" {
 		if req.Port == 443 {
@@ -128,9 +138,14 @@ func Fetch(ctx context.Context, req FetchRequest, timeout time.Duration, maxBody
 		return nil, fmt.Errorf("invalid dial address: a checked numeric address is required")
 	}
 	dialAddr := net.JoinHostPort(dialIP, strconv.Itoa(req.Port))
-	dialer := &net.Dialer{Timeout: timeout}
+	progress := &fetchProgress{secure: scheme == "https"}
+	hreq = hreq.WithContext(progress.trace(hreq.Context()))
 	dialContext := func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return dialer.DialContext(ctx, network, dialAddr)
+		conn, err := dial(ctx, network, dialAddr)
+		if err != nil {
+			return nil, err
+		}
+		return progress.watch(conn), nil
 	}
 
 	client := &http.Client{
@@ -150,13 +165,7 @@ func Fetch(ctx context.Context, req FetchRequest, timeout time.Duration, maxBody
 
 	resp, err := client.Do(hreq)
 	if err != nil {
-		var unknownAuth x509.UnknownAuthorityError
-		var hostErr x509.HostnameError
-		var certInvalid x509.CertificateInvalidError
-		if errors.As(err, &unknownAuth) || errors.As(err, &hostErr) || errors.As(err, &certInvalid) {
-			return nil, ErrTLSCertUntrusted
-		}
-		return nil, err
+		return nil, progress.explain(err)
 	}
 	defer resp.Body.Close()
 
@@ -164,7 +173,7 @@ func Fetch(ctx context.Context, req FetchRequest, timeout time.Duration, maxBody
 	limited := io.LimitReader(resp.Body, maxBody+1)
 	b, err := io.ReadAll(limited)
 	if err != nil {
-		return nil, err
+		return nil, progress.explain(err)
 	}
 	truncated := int64(len(b)) > maxBody
 	if truncated {

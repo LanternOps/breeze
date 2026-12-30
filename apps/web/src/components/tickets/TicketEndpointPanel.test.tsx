@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', async (orig) => ({ ...(await orig<object>()), navigateTo }));
+
 import TicketEndpointPanel from './TicketEndpointPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -99,6 +102,8 @@ describe('TicketEndpointPanel', () => {
     // beside Remote in, which sits on the status line.
     expect(host.className).toContain('line-clamp-2');
     expect(host.className).not.toContain('truncate');
+    fireEvent.click(host);
+    expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
     expect(screen.getByTestId('connect-desktop-mock').closest('[data-testid="ticket-endpoint-status-row"]')).not.toBeNull();
     expect(host).toHaveAttribute('href', '/devices/dev-1');
     expect(host).toHaveTextContent('e2e-windows.local');

@@ -41,6 +41,11 @@ const show = async (siteId: string | null = null) => {
 };
 const table = () => within(screen.getByTestId('responsive-table-desktop'));
 
+it('links the site of a baseline', async () => {
+  await show();
+  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+});
+
 describe('NetworkBaselinesPanel: more than one page', () => {
   beforeEach(() => { stored = Array.from({ length: 205 }, (_, n) => baseline(n)); });
 

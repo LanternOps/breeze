@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EscalationPolicyDrawer from './EscalationPolicyDrawer';
 import type { EditableEscalationPolicy } from './deliveryActions';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 const validStep = { delayMinutes: 5, channelIds: ['ch'], userIds: [] };
 function mount(steps: unknown = [validStep]) {
   const onSave = vi.fn();
   render(<EscalationPolicyDrawer open policy={{ id: 'ep', name: 'On-call', orgId: 'org', partnerId: null, steps } as EditableEscalationPolicy}
     channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} orgId="org" ownerScope="organization" showOwnerScope={false}
-    saving={false} onSave={onSave} onCancel={() => {}} />);
+    saving={false} onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
   return onSave;
 }
 beforeEach(() => {
@@ -97,7 +97,7 @@ describe('inline escalation validation (G4)', () => {
     expect(message).toHaveTextContent('A policy can send at most 50 notifications.');
     const save = screen.getByTestId('escalation-policy-drawer-save');
     expect(save).toBeDisabled();
-    expect(save).toHaveAttribute('aria-describedby', message.id);
+    expect(save.getAttribute('aria-describedby')!.split(' ')).toContain(message.id);
     expect(screen.getByTestId('escalation-policy-drawer-footer')).toContainElement(message);
     fireEvent.change(screen.getByTestId('escalation-step-0-times'), { target: { value: 5 } });
     expect(screen.queryByText('A policy can send at most 50 notifications.')).toBeNull();
@@ -114,4 +114,14 @@ it('keeps the footer outside the scrollable escalation body (G5)', async () => {
   expect(body.parentElement).toBe(footer.parentElement);
   expect(footer).toContainElement(screen.getByTestId('escalation-policy-drawer-save'));
   await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
+});
+
+it('says beside Save what the policy still needs', async () => {
+  mount([{ ...validStep, channelIds: [] }, validStep, { ...validStep, delayMinutes: 0 }]);
+  const save = screen.getByTestId('escalation-policy-drawer-save');
+  await waitFor(() => expect(save).toHaveAccessibleDescription('Correct the steps with a message in red: 1.'));
+  fireEvent.change(screen.getByTestId('escalation-name'), { target: { value: ' ' } });
+  fireEvent.change(screen.getByTestId('escalation-step-1-delay'), { target: { value: 0 } });
+  expect(save).toBeDisabled();
+  expect(save).toHaveAccessibleDescription('Enter a name. Correct the steps with a message in red: 1, 2.');
 });

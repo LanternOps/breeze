@@ -5,7 +5,7 @@ import ContactsCard from './ContactsCard';
 const fetchWithAuthMock = vi.fn();
 vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -141,6 +141,13 @@ describe('ContactsCard portal access', () => {
     expect(screen.getByTestId('org-contacts-portal-status-c-inv')).toHaveTextContent('Invited');
     expect(screen.getByTestId('org-contacts-portal-status-c-act')).toHaveTextContent('Active');
     expect(screen.getByTestId('org-contacts-portal-status-c-dis')).toHaveTextContent('Disabled');
+  });
+
+  it('says beside Invited when the invitation mail did not go out', async () => {
+    mockApi({ logins: [{ ...LOGINS[0], inviteMail: 'not_sent' }, LOGINS[1]] });
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-invite-mail-c-inv')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('org-contacts-invite-mail-c-act')).toBeNull();
   });
 
   it('shows Requested (and no give/resend) for a contact with a pending access request', async () => {

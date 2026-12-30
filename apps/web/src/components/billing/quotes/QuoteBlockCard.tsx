@@ -934,7 +934,7 @@ export function BlockCard({
                           {deviceSetType === 'per_device_group' && (
                             <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.groupLabel')}
-                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}</select>
+                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}</select>
                             </label>
                             {deviceGroups.status === 'error' && <ReadFailed testId={`quote-manual-device-set-group-error-${block.id}`} message={t('quotes.editor.deviceSet.groupsUnread')} onRetry={deviceGroups.retry} />}
                             </>

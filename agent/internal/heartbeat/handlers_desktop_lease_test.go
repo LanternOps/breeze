@@ -36,6 +36,8 @@ type fakeLifecycle struct {
 	// blockWait makes WaitForHelperReady behave like the real manager for a
 	// helper that never comes up: it returns only when ctx ends.
 	blockWait bool
+	// holders is what the real manager keeps: the operations that hold each key.
+	holders map[sessionbroker.HelperKey]map[string]bool
 	// pamHolds records every SetPAMHelperHold call in order.
 	pamHolds []bool
 }
@@ -68,7 +70,15 @@ func (f *fakeLifecycle) AcquireLease(id uint32, role ipc.HelperRole, opID string
 	if f.acquireErr != nil {
 		return f.acquireErr
 	}
-	f.acquired = append(f.acquired, sessionbroker.HelperKey{WindowsSessionID: id, Role: role})
+	key := sessionbroker.HelperKey{WindowsSessionID: id, Role: role}
+	f.acquired = append(f.acquired, key)
+	if f.holders == nil {
+		f.holders = make(map[sessionbroker.HelperKey]map[string]bool)
+	}
+	if f.holders[key] == nil {
+		f.holders[key] = make(map[string]bool)
+	}
+	f.holders[key][opID] = true
 	f.acquiredTTLs = append(f.acquiredTTLs, ttl)
 	return nil
 }
@@ -83,7 +93,17 @@ func (f *fakeLifecycle) RenewLease(id uint32, role ipc.HelperRole, opID string, 
 func (f *fakeLifecycle) ReleaseLease(id uint32, role ipc.HelperRole, opID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.released = append(f.released, sessionbroker.HelperKey{WindowsSessionID: id, Role: role})
+	key := sessionbroker.HelperKey{WindowsSessionID: id, Role: role}
+	f.released = append(f.released, key)
+	delete(f.holders[key], opID)
+}
+
+// held reports whether any operation still holds a lease on the system helper of
+// Windows session winID.
+func (f *fakeLifecycle) held(winID uint32) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.holders[sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem}]) > 0
 }
 
 func (f *fakeLifecycle) HelperRoleAvailable(key sessionbroker.HelperKey) (bool, error) {
@@ -146,7 +166,7 @@ func TestAcquireDesktopLeasesRolesAndRelease(t *testing.T) {
 	h := &Heartbeat{helperLifecycle: f}
 
 	// prompt configured => system + user roles
-	if res := h.acquireDesktopLeases("sess-1", 3, true); res != nil {
+	if _, res := h.acquireDesktopLeases("sess-1", 3, true); res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
 	acquired, _, _, _ := f.snapshot()
@@ -166,7 +186,7 @@ func TestAcquireDesktopLeasesRolesAndRelease(t *testing.T) {
 	f.mu.Lock()
 	f.acquired = nil
 	f.mu.Unlock()
-	if res := h.acquireDesktopLeases("sess-2", 4, false); res != nil {
+	if _, res := h.acquireDesktopLeases("sess-2", 4, false); res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
 	acquired, _, _, _ = f.snapshot()
@@ -179,7 +199,7 @@ func TestAcquireDesktopLeasesRolesAndRelease(t *testing.T) {
 func TestAcquireDesktopLeasesSessionGone(t *testing.T) {
 	f := &fakeLifecycle{mode: "on-demand", acquireErr: sessionbroker.ErrLeaseSessionNotFound}
 	h := &Heartbeat{helperLifecycle: f}
-	res := h.acquireDesktopLeases("sess-1", 3, false)
+	_, res := h.acquireDesktopLeases("sess-1", 3, false)
 	if res == nil || res.Status != "failed" {
 		t.Fatalf("expected failed result, got %+v", res)
 	}
@@ -195,7 +215,7 @@ func TestAcquireDesktopLeasesSessionGone(t *testing.T) {
 func TestAcquireDesktopLeasesRollsBackOnPartialFailure(t *testing.T) {
 	f := &failSecondAcquireLifecycle{fakeLifecycle: fakeLifecycle{mode: "on-demand"}}
 	h := &Heartbeat{helperLifecycle: f}
-	res := h.acquireDesktopLeases("sess-1", 5, true)
+	_, res := h.acquireDesktopLeases("sess-1", 5, true)
 	if res == nil || res.Status != "failed" {
 		t.Fatalf("expected failed result, got %+v", res)
 	}
@@ -306,10 +326,11 @@ func TestDesktopLeaseRenewalRenewsUntilReleased(t *testing.T) {
 		helperLifecycle:      f,
 		desktopHelperPresent: func(sessionbroker.HelperKey) bool { return true },
 	}
-	if res := h.acquireDesktopLeases("sess-renew", 3, true); res != nil {
+	hold, res := h.acquireDesktopLeases("sess-renew", 3, true)
+	if res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
-	h.startDesktopLeaseRenewal("sess-renew")
+	h.desktopLeasesLive("sess-renew", hold, "")
 
 	waitFor(t, time.Second, func() bool {
 		_, _, _, renewed := f.snapshot()
@@ -344,10 +365,11 @@ func TestDesktopLeaseRenewalStopsAfterTwoGoneTicks(t *testing.T) {
 			return present
 		},
 	}
-	if res := h.acquireDesktopLeases("sess-gone", 3, false); res != nil {
+	hold, res := h.acquireDesktopLeases("sess-gone", 3, false)
+	if res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
-	h.startDesktopLeaseRenewal("sess-gone")
+	h.desktopLeasesLive("sess-gone", hold, "")
 	waitFor(t, time.Second, func() bool {
 		_, _, _, renewed := f.snapshot()
 		return renewed >= 2
@@ -439,12 +461,13 @@ func TestStartDesktopViaHelperOnDemandStrictSessionGone(t *testing.T) {
 		},
 	}
 	h.setDesktopTarget("sess-strict", "3")
-	if res := h.acquireDesktopLeases("sess-strict", 3, false); res != nil {
+	hold, res := h.acquireDesktopLeases("sess-strict", 3, false)
+	if res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
 
 	payload := map[string]any{"targetSessionId": float64(3)}
-	result := h.startDesktopViaHelper("sess-strict", "offer", nil, 0, desktop.DefaultSessionPolicy(), payload)
+	result := h.startDesktopViaHelperFor("sess-strict", "offer", nil, 0, desktop.DefaultSessionPolicy(), payload, "", hold)
 	if result.Status != "failed" || result.Error != "target session has ended" {
 		t.Fatalf("got %+v, want failed/%q", result, "target session has ended")
 	}
@@ -486,7 +509,7 @@ func TestStartDesktopViaHelperAlwaysOnKeepsLegacyPath(t *testing.T) {
 func TestHandleStopDesktopReleasesLeases(t *testing.T) {
 	f := &fakeLifecycle{mode: "on-demand"}
 	h := &Heartbeat{helperLifecycle: f, desktopMgr: desktop.NewSessionManager()}
-	if res := h.acquireDesktopLeases("sess-stop", 3, true); res != nil {
+	if _, res := h.acquireDesktopLeases("sess-stop", 3, true); res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
 	result := handleStopDesktop(h, Command{
@@ -509,7 +532,7 @@ func TestHandleStopDesktopReleasesLeases(t *testing.T) {
 func TestDesktopDisconnectNotificationReleasesLeases(t *testing.T) {
 	f := &fakeLifecycle{mode: "on-demand"}
 	h := &Heartbeat{helperLifecycle: f}
-	if res := h.acquireDesktopLeases("sess-drop", 3, true); res != nil {
+	if _, res := h.acquireDesktopLeases("sess-drop", 3, true); res != nil {
 		t.Fatalf("acquire failed: %+v", res)
 	}
 	h.sendDesktopDisconnectNotification("sess-drop", "")

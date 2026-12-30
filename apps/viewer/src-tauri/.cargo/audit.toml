@@ -51,6 +51,15 @@ ignore = [
   "RUSTSEC-2026-0370", # zvariant
   "RUSTSEC-2026-0371", # zbus_names
   "RUSTSEC-2026-0372", # zvariant_derive
+  # TIME-LIMITED — EXPIRES 2027-03-06. RUSTSEC-2026-0724: a message with an
+  # unknown header field can cut a program off from D-Bus (availability only,
+  # needs a peer on the same bus, Linux and the BSDs only). Fixed in zbus >= 6.9.0;
+  # the 5.x line has no fixed version. The 5.x copy here comes from
+  # `tauri-plugin-single-instance`.
+  # cargo-audit ignores by advisory, not by version, so this entry also hides a
+  # zbus 6.x below 6.9.0: keep 6.x at 6.9.0 or later. Remove it together with the
+  # three zbus entries above; review/remove by the expiry date. Tracked in #15394.
+  "RUSTSEC-2026-0724", # zbus
   # TIME-LIMITED — EXPIRES 2027-02-16. RUSTSEC-2026-0543: chrono is unmaintained.
   # Informational notice, not a vulnerability. Reached only transitively
   # (tauri-utils → serde_with → chrono); not fixable from this crate. Remove

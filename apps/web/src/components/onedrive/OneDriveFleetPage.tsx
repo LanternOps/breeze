@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { AlertTriangle, CheckCircle2, Cloud, ShieldCheck } from 'lucide-react';
@@ -8,6 +8,8 @@ import { loadDeviceListCounts, type DeviceListContext } from '../../lib/deviceLi
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import AccessDenied from '../shared/AccessDenied';
+import { EmptyState } from '../shared/EmptyState';
+import { PageHeader } from '../shared/PageHeader';
 import SecurityStatCard from '../security/SecurityStatCard';
 import { useListAccessDenied, useSummaryRead } from '../security/securityDeviceList';
 import {
@@ -21,10 +23,43 @@ import {
   onedriveTilesRequest,
   type OneDriveTileKey,
 } from './onedriveDeviceList';
+import { usePageHistory } from '../../lib/usePageHistory';
+import { useOneDriveTileFilter } from './useOneDriveTileFilter';
 
 type Stats = Record<OneDriveTileKey, number>;
 
 const LIST_TEST_ID = 'onedrive-list';
+
+const TILE_BUTTON =
+  'block h-full w-full rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
+/** A tile that lists the devices it counts. `pressed` is left out by the total, which only takes filters off. */
+function StatTile({ pressed, onClick, ...card }: { pressed?: boolean; onClick: () => void } & ComponentProps<typeof SecurityStatCard>) {
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={TILE_BUTTON}>
+      <SecurityStatCard {...card} interactive active={pressed} />
+    </button>
+  );
+}
+
+/** Nothing reports yet: what to do, and the page to do it on. */
+function OneDriveEmpty() {
+  const { t } = useTranslation('common');
+  return (
+    <EmptyState
+      variant="plain"
+      testId="onedrive-empty"
+      icon={<Cloud className="h-7 w-7" />}
+      title={t('common:longTail.onedrive.emptyTitle')}
+      description={t('common:longTail.onedrive.empty')}
+      action={
+        <a href="/configuration-policies" className="inline-flex items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">
+          {t('common:longTail.onedrive.openPolicies')}
+        </a>
+      }
+    />
+  );
+}
 
 /**
  * The OneDrive page: four tiles over the shared device list, one row per
@@ -32,26 +67,29 @@ const LIST_TEST_ID = 'onedrive-list';
  * `onedrive.reported equals true`). The tiles count the list's own devices for
  * the switcher's scope (`POST /devices/query/counts`, the list's query): the
  * total is the list's total, and each other tile is the list's total under its
- * quick filter. The list's own filters and search do not narrow them. Ticked
+ * quick filter. A click on a tile puts exactly that set in the list. The
+ * list's own filters and search do not narrow the tiles. Ticked
  * rows (or "all matching", with the projection and preset) get the Devices
  * list's bulk actions through the Devices page's own handlers
  * (`HostedDeviceList`, #13852); after one the list reads again and so do the
  * tiles.
  */
 export function OneDriveFleetPage() {
+  usePageHistory();
   const { t } = useTranslation('common');
   // Neither the tiles nor the list read, and no row can be ticked, until the
   // switcher resolves: an absent organization must not read as every one (#14441).
   return (
-    <DeviceListScopeGate
-      empty={
-        <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="onedrive-empty">
-          {t('common:longTail.onedrive.empty')}
-        </p>
-      }
-    >
-      {(context) => <ScopedOneDriveFleetPage context={context} />}
-    </DeviceListScopeGate>
+    <div className="space-y-6">
+      <PageHeader
+        icon={<Cloud className="h-5 w-5" />}
+        title={t('pages:titles.onedrive')}
+        description={t('common:longTail.onedrive.description')}
+      />
+      <DeviceListScopeGate empty={<OneDriveEmpty />}>
+        {(context) => <ScopedOneDriveFleetPage context={context} />}
+      </DeviceListScopeGate>
+    </div>
   );
 }
 
@@ -74,14 +112,8 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
   const columns = useMemo(() => onedriveColumns(t), [t]);
   const filterFields = useMemo(() => onedriveFilterFields(t), [t]);
   const quickFilters = useMemo(() => onedriveQuickFilters(t), [t]);
-  const emptyState = useMemo(
-    () => (
-      <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="onedrive-empty">
-        {t('common:longTail.onedrive.empty')}
-      </p>
-    ),
-    [t],
-  );
+  const emptyState = useMemo(() => <OneDriveEmpty />, []);
+  const tileFilter = useOneDriveTileFilter(quickFilters);
 
   // A 403 is terminal for this user: no tiles, whose numbers they may not see.
   if (errorKind === 'denied' || listDenied) {
@@ -95,14 +127,17 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
   return (
     <div className="space-y-4" data-testid="onedrive-page">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SecurityStatCard
+        <StatTile
+          onClick={tileFilter.clear}
           icon={Cloud}
           label={t('common:longTail.onedrive.tiles.devicesReporting')}
           testId="onedrive-stat-total"
           value={stat(summary?.total)}
           detail={summary ? t('common:longTail.onedrive.tiles.devicesWithState') : undefined}
         />
-        <SecurityStatCard
+        <StatTile
+          pressed={tileFilter.active === 'signedIn'}
+          onClick={() => tileFilter.toggle('signedIn')}
           icon={CheckCircle2}
           label={t('common:longTail.onedrive.values.signedIn')}
           testId="onedrive-stat-signed-in"
@@ -110,7 +145,9 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
           variant={summary ? 'success' : 'default'}
           detail={ofReporting}
         />
-        <SecurityStatCard
+        <StatTile
+          pressed={tileFilter.active === 'kfmProtected'}
+          onClick={() => tileFilter.toggle('kfmProtected')}
           icon={ShieldCheck}
           label={t('common:longTail.onedrive.filters.kfmProtected')}
           testId="onedrive-stat-kfm"
@@ -119,7 +156,9 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
           variant={summary ? (summary.kfmProtected < summary.total ? 'warning' : 'success') : 'default'}
           detail={ofReporting}
         />
-        <SecurityStatCard
+        <StatTile
+          pressed={tileFilter.active === 'withDrift'}
+          onClick={() => tileFilter.toggle('withDrift')}
           icon={AlertTriangle}
           label={t('common:longTail.onedrive.columns.drift')}
           testId="onedrive-stat-drift"

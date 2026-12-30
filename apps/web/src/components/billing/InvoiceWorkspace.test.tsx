@@ -58,7 +58,9 @@ function invoice(over: Record<string, unknown>) {
 
 // #3277 — this file ran on a raised Testing Library `asyncUtilTimeout` (5000ms,
 // added by #3284) inside a raised per-test ceiling (15000ms, added by #3956).
-// Both are gone, and deliberately so: the diagnosis they were built on was wrong.
+// Both were removed here, because the diagnosis they were built on was wrong. The
+// same limits are now the default of all web tests (src/__tests__/setup.ts), for
+// tests that are slow and not, as this one was, waiting for something that never comes.
 //
 // The theory was that the queued-Issue tests assert the end of a multi-hop
 // propagation chain (PATCH settles → editor reports → workspace clears
@@ -80,9 +82,7 @@ function invoice(over: Record<string, unknown>) {
 // before the commit. (That is also what a 200-iteration loaded-CPU harness
 // measured while the fix was being developed; the counts are recorded in PR
 // #4294 rather than asserted here, since the harness was not committed.)
-// The default budget is therefore not merely sufficient, it is unused, and
-// keeping the inflation would only buy a slower, less legible failure for every
-// genuine future breakage in this file.
+// The wait budget is therefore not merely sufficient, it is unused.
 describe('InvoiceWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -95,6 +95,28 @@ describe('InvoiceWorkspace', () => {
     // one test's tab/devices state can't leak into the next's default-tab
     // assertions.
     window.location.hash = '';
+  });
+
+  it.each(['draft', 'sent'])('says which contract and quote a %s invoice came from, with links', async (status) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/invoices/inv-1') {
+        return json({ data: { ...invoice({ status, invoiceNumber: status === 'draft' ? null : 'INV-1' }), source: { contracts: [{ id: 'c-1', name: 'Managed IT' }], quote: { id: 'q-1', quoteNumber: 'Q-0007' } } } });
+      }
+      return json({ data: [] });
+    });
+    render(<InvoiceWorkspace id="inv-1" />);
+    const source = await screen.findByTestId('invoice-workspace-source');
+    expect(within(source).getByRole('link', { name: 'From contract Managed IT' })).toHaveAttribute('href', '/contracts/c-1');
+    expect(within(source).getByRole('link', { name: 'From quote Q-0007' })).toHaveAttribute('href', '/billing/quotes/q-1');
+    // A long contract name is cut on a phone instead of widening the page.
+    expect(source).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('says nothing of a source for an invoice that has none', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/invoices/inv-1' ? { ...invoice({}), source: { contracts: [], quote: null } } : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-workspace-title');
+    expect(screen.queryByTestId('invoice-workspace-source')).not.toBeInTheDocument();
   });
 
   it('renders a draft as the editor with a "Draft invoice" header', async () => {

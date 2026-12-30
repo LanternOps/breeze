@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuthMock, runActionMock } = vi.hoisted(() => ({
@@ -6,7 +6,12 @@ const { fetchWithAuthMock, runActionMock } = vi.hoisted(() => ({
   runActionMock: vi.fn(),
 }));
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
+const { auth } = vi.hoisted(() => ({ auth: { user: { permissions: [{ resource: 'devices', action: 'execute' }] } } }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth: fetchWithAuthMock,
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(auth),
+}));
 vi.mock('@/lib/runAction', () => ({
   runAction: runActionMock,
   handleActionError: vi.fn(),
@@ -34,7 +39,10 @@ function mockList() {
 }
 
 describe('RecoveryKeysPanel', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.user.permissions = [{ resource: 'devices', action: 'execute' }];
+  });
 
   it('lists escrowed keys without key material', async () => {
     mockList();
@@ -128,5 +136,40 @@ describe('RecoveryKeysPanel', () => {
     render(<RecoveryKeysPanel deviceId={DEVICE_ID} />);
     await waitFor(() => expect(screen.getByTestId('recovery-rotate-open')).toBeTruthy());
     expect((screen.getByTestId('recovery-rotate-open') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('recovery-rotate-open')).toHaveAccessibleDescription(/active recovery key of this device/);
+    // The key's state in words.
+    expect(screen.getByTestId(`recovery-key-${KEY_ID}`)).toHaveTextContent('Replaced');
+  });
+
+  it('offers neither Rotate nor Collect to a user who may not run things on the device', async () => {
+    auth.user.permissions = [{ resource: 'devices', action: 'read' }];
+    mockList();
+    render(<RecoveryKeysPanel deviceId={DEVICE_ID} />);
+    await screen.findByTestId('recovery-keys-panel');
+    expect(screen.queryByTestId('recovery-rotate-open')).toBeNull();
+    expect(screen.queryByTestId('recovery-collect')).toBeNull();
+  });
+
+  it('on a Mac asks in a dialog that names the device and its fields, says what is missing, and keeps what was typed when the request fails', async () => {
+    fetchWithAuthMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: { ...listPayload.data, device: { id: DEVICE_ID, hostname: 'MAC-01', os: 'macos' }, keys: [] } }),
+    });
+    runActionMock.mockRejectedValue(new Error('down'));
+    render(<RecoveryKeysPanel deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByTestId('recovery-rotate-open'));
+    const dialog = await screen.findByRole('dialog', { name: 'Rotate recovery key' });
+    expect(dialog).toHaveTextContent('MAC-01');
+    const confirm = within(dialog).getByTestId('recovery-rotate-confirm');
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAccessibleDescription('Enter the FileVault username and password, or the current recovery key.');
+    fireEvent.change(within(dialog).getByLabelText('FileVault username'), { target: { value: 'someone' } });
+    fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'a-password' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(within(dialog).getByLabelText('FileVault username')).toHaveValue('someone');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

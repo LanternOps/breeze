@@ -2,12 +2,13 @@ import type { InheritableDefaultSettings } from '@breeze/shared';
 import {
   ENROLLMENT_TTL_I18N_KEYS,
   ENROLLMENT_TTL_OPTIONS,
-  MAX_ENROLLMENT_DEVICE_COUNT,
   MAX_ENROLLMENT_TTL_MINUTES,
   enrollmentTtlOptionsIncluding,
   isValidMaintenanceWindow,
 } from '@breeze/shared';
 import AgentVersionPinSelectors, { type PinnableVersions } from './AgentVersionPinSelectors';
+import FieldError from './partnerSettings/FieldError';
+import { ENROLLMENT_DEVICE_COUNT_RANGE, isEnrollmentDeviceCountValid } from './partnerSettings/partnerFieldLimits';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
@@ -29,6 +30,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
 
   const { autoEnrollment } = data;
 
+  const deviceCountInvalid = !isEnrollmentDeviceCountValid(data.defaultEnrollmentDeviceCount);
   const maintenanceWindow = data.maintenanceWindow ?? '';
   const maintenanceWindowInvalid = maintenanceWindow.trim() !== '' && !isValidMaintenanceWindow(maintenanceWindow);
 
@@ -191,8 +193,9 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
               id="partner-enrollment-device-count"
               data-testid="partner-enrollment-device-count"
               type="number"
-              min={1}
-              max={MAX_ENROLLMENT_DEVICE_COUNT}
+              {...ENROLLMENT_DEVICE_COUNT_RANGE}
+              aria-invalid={deviceCountInvalid || undefined}
+              aria-describedby={`${deviceCountInvalid ? 'partner-enrollment-device-count-error ' : ''}partner-enrollment-device-count-hint`}
               value={data.defaultEnrollmentDeviceCount ?? ''}
               onChange={e => set({
                 defaultEnrollmentDeviceCount: e.target.value ? Number(e.target.value) : undefined,
@@ -200,8 +203,11 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
               placeholder={t('partnerDefaults.notSet')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
+            {deviceCountInvalid && (
+              <FieldError id="partner-enrollment-device-count-error">{t('partnerSecurity.errors.range', ENROLLMENT_DEVICE_COUNT_RANGE)}</FieldError>
+            )}
             <InheritanceLine fieldId="defaults.defaultEnrollmentDeviceCount" />
-            <p className="text-xs text-muted-foreground">
+            <p id="partner-enrollment-device-count-hint" className="text-xs text-muted-foreground">
               {t('partnerDefaults.enrollment.deviceCountHint')}
             </p>
           </div>

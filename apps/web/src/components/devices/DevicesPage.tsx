@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
@@ -27,7 +28,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { REBOOT_QUESTION } from './rebootQuestion';
@@ -52,7 +53,8 @@ import {
   type DeviceMatchingHandler,
   type DeviceRowsHandler,
 } from './list/DeviceListView';
-import { ActionMenu } from '../shared/ActionMenu';
+import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { PageHeader } from '../shared/PageHeader';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
 import { useShowRemovedDevices } from './list/removedDevices';
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
@@ -61,7 +63,7 @@ import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
+import { isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
@@ -125,10 +127,10 @@ type DeviceGroup = {
 // Compact, bounded summary of which devices failed in a per-item bulk loop, so
 // a 50-device batch with failures yields one readable toast (not 50 toasts or
 // an opaque "some failed"). Caps the named list to avoid an unbounded string.
-function summarizeFailedDevices(names: string[]): string {
-  const shown = names.slice(0, 3);
-  const rest = names.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
+function shortenDeviceNames(names: string[], t: TFunction<'devices'>): string {
+  const shown = names.slice(0, 3).join(', ');
+  const rest = names.length - 3;
+  return rest > 0 ? t('bulkGroupMembership.andMore', { names: shown, n: rest }) : shown;
 }
 
 // #3698: destructive single-device actions, confirm-gated to match the device
@@ -153,6 +155,9 @@ function summarizeFailedDevices(names: string[]): string {
 // Restore afterwards. The 5s undo toast is not a substitute for a gate: it
 // starts a countdown the operator has to NOTICE to stop.
 const CONFIRM_REQUIRED_ACTIONS = new Set(['reboot', 'reboot_safe_mode', 'shutdown', 'decommission', 'permanent-delete', 'delete-manual']);
+
+/** Asked about one device by its name, also when the list or its bulk bar starts them. */
+const ASKED_BY_NAME: ReadonlySet<string> = new Set(['shutdown', 'decommission', 'permanent-delete']);
 
 // ConfirmDialog encodes severity by SHAPE as well as colour (stop-octagon vs
 // caution-triangle), so the grading has to match the detail page rather than
@@ -188,15 +193,11 @@ function AddAssetMenu({
   onInstallAgent,
   onAddManualAsset,
   onAddNetworkAsset,
-  variant,
-  menuAlignment,
   testIdPrefix,
 }: {
   onInstallAgent: () => void;
   onAddManualAsset: () => void;
   onAddNetworkAsset: () => void;
-  variant: 'primary' | 'secondary';
-  menuAlignment: 'left' | 'right';
   /** Distinguishes the header instance from the empty-state duplicate for testids. */
   testIdPrefix: string;
 }) {
@@ -209,96 +210,33 @@ function AddAssetMenu({
   const canInstallAgent = can('organizations', 'write');
   // #14309: POST /devices/manual and POST /devices/network require devices:write.
   const canAddAsset = can('devices', 'write');
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDocPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  if (!canInstallAgent && !canAddAsset) return null;
-
+  const items: ActionMenuItem[] = [
+    ...(canInstallAgent
+      ? [{ id: 'install-agent', label: t('devicesPage.addMenu.installAgent'), testId: `${testIdPrefix}-install-agent`, onSelect: onInstallAgent }]
+      : []),
+    ...(canAddAsset
+      ? [
+          { id: 'add-manual-asset', label: t('devicesPage.addMenu.addManualAsset'), testId: `${testIdPrefix}-add-manual-asset`, onSelect: onAddManualAsset },
+          { id: 'network-asset', label: t('devicesPage.addMenu.addNetworkAsset'), testId: `${testIdPrefix}-network-asset`, onSelect: onAddNetworkAsset },
+        ]
+      : []),
+  ];
+  // Draws nothing without an item.
   return (
-    <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        data-testid={`${testIdPrefix}-trigger`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={
-          variant === 'primary'
-            ? 'flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90'
-            : 'flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted'
-        }
-      >
-        <Plus className="h-4 w-4" />
-        {t('devicesPage.addMenu.trigger')}
-        <ChevronDown className="h-3.5 w-3.5" />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          data-testid={testIdPrefix}
-          className={`absolute ${menuAlignment === 'left' ? 'left-0' : 'right-0'} z-50 mt-1 w-56 rounded-md border bg-card shadow-lg`}
-        >
-          {canInstallAgent && (
-            <button
-              type="button"
-              role="menuitem"
-              data-testid={`${testIdPrefix}-install-agent`}
-              onClick={() => {
-                setOpen(false);
-                onInstallAgent();
-              }}
-              className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-            >
-              {t('devicesPage.addMenu.installAgent')}
-            </button>
-          )}
-          {canAddAsset && (
-          <>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid={`${testIdPrefix}-add-manual-asset`}
-            onClick={() => {
-              setOpen(false);
-              onAddManualAsset();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-          >
-            {t('devicesPage.addMenu.addManualAsset')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid={`${testIdPrefix}-network-asset`}
-            onClick={() => {
-              setOpen(false);
-              onAddNetworkAsset();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-          >
-            {t('devicesPage.addMenu.addNetworkAsset')}
-          </button>
-          </>
-          )}
-        </div>
-      )}
-    </div>
+    <ActionMenu
+      label={t('devicesPage.addMenu.trigger')}
+      testId={`${testIdPrefix}-trigger`}
+      items={items}
+      triggerClassName="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+      trigger={
+        <>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('devicesPage.addMenu.trigger')}
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </>
+      }
+    />
   );
 }
 
@@ -360,6 +298,7 @@ export interface HostedDeviceListProps {
     | 'hashPrefix'
     | 'label'
     | 'preset'
+    | 'scopeGroupIds'
     | 'agentOnly'
     | 'include'
     | 'extraColumns'
@@ -394,6 +333,7 @@ interface DevicesPageContentProps {
 
 function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
+  const summarizeFailedDevices = (names: string[]) => shortenDeviceNames(names, t);
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
@@ -535,8 +475,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // not, so whether rebooting a production box asked "are you sure?" depended
   // on which screen you were on — and the list is the dense, easy-to-mis-click
   // one, with Reboot sitting next to Run Script and Wake.
-  // #11153: the API refused a permanent delete because the agent never confirmed its uninstall.
-  const [forceDelete, setForceDelete] = useState<{ device: Device; state: UninstallState } | null>(null);
   // #13204: `skipBitLockerSuspend` as on pendingBulkCommand.
   const [pendingDeviceAction, setPendingDeviceAction] = useState<{ action: string; device: Device; skipBitLockerSuspend?: boolean } | null>(null);
   const singleRestartBitLockerBoxVisible = pendingDeviceAction !== null
@@ -752,30 +690,25 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     void navigateTo(`/devices/${device.id}`);
   };
 
-  // #11153: `force` is only ever true when the operator chose "Delete anyway"
-  // in the force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
-  const runPermanentDelete = async (device: Device, force: boolean) => {
-    try {
-      await permanentDeleteRequest(device.id, {
-        force,
-        errorFallback: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }),
-        onUnauthorized: handleSessionExpired,
-      });
-      // No warning branch: the API returns `{ success: true }` and nothing else since #2787.
-      showToast({ type: 'success', message: t('devicesPage.toasts.permanentlyDeleted', { hostname: device.hostname }) });
-      await refreshDevices();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      const state = uninstallNotConfirmedState(err);
-      if (state) {
-        setForceDelete({ device, state });
-        return;
-      }
-      if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }) });
-      }
-    }
-  };
+  /** What the questions and messages about one device call it: its name in the list, and whose it is when the list holds several customers' devices. */
+  const removalName = (device: Device) => deviceLabelWithHostname(
+    device.displayName,
+    device.hostname,
+    '',
+    listV2Context.scope === 'all' && orgStoreOrgs.length > 1 ? device.orgName : undefined,
+  );
+  const removal = useDeviceRemoval({
+    nameOf: removalName,
+    onRemoved: refreshDevices,
+    onUnauthorized: handleSessionExpired,
+    confirmTestId: 'permanent-delete-force-confirm',
+  });
+  /** One removal per device: one that waits for Undo goes its own way, and Undo still stops it. */
+  const withoutPendingRemoval = (targets: Device[]): Device[] => targets.filter((device) => {
+    if (!isBeingRemoved(device.id)) return true;
+    showToast({ type: 'warning', message: `${removalName(device)}: ${t('deviceRecord.removalPending')}` });
+    return false;
+  });
 
   const handleDeviceAction = async (action: string, device: Device) => {
     // A session is no command of this page: one that is still being sent does not hold it back.
@@ -802,6 +735,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     }
     if ((device.deviceClass ?? 'agent') === 'manual' && action !== 'delete-manual') {
       showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyActionManual') });
+      return;
+    }
+    // The question of the bulk bar, for this one device.
+    if (action === 'lock' || action === 'send-message' || action === 'add-to-group') {
+      await handleBulkAction(action, [device]);
       return;
     }
     if (connects) {
@@ -979,30 +917,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           setMoveSiteTarget({ kind: 'single', device });
           break;
 
-        case 'decommission': {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let cancelled = false;
-          showToast({
-            type: 'undo',
-            message: t('devicesPage.toasts.decommissioning', { hostname: device.hostname }),
-            duration: 5000,
-            onUndo: () => {
-              cancelled = true;
-              showToast({ type: 'success', message: t('devicesPage.toasts.decommissionCancelled'), duration: 2000 });
-            }
-          });
-          setTimeout(async () => {
-            if (cancelled) return;
-            try {
-              await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
-              showToast({ type: 'success', message: t('devicesPage.toasts.decommissioned', { hostname: device.hostname }) });
-              await refreshDevices();
-            } catch (err) {
-              showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.decommissionFailed', { hostname: device.hostname }) });
-            }
-          }, 5000);
+        case 'decommission':
+          removal.remove(device, opts);
           break;
-        }
 
         // runAction surfaces the API's own refusal — e.g. "Device limit
         // reached" when the partner is at its device limit — rather than a
@@ -1023,24 +940,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           break;
         }
 
-        case 'permanent-delete': {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let pdCancelled = false;
-          showToast({
-            type: 'undo',
-            message: t('devicesPage.toasts.permanentDeleting', { hostname: device.hostname }),
-            duration: 5000,
-            onUndo: () => {
-              pdCancelled = true;
-              showToast({ type: 'success', message: t('devicesPage.toasts.permanentDeleteCancelled'), duration: 2000 });
-            }
-          });
-          setTimeout(() => {
-            if (pdCancelled) return;
-            void runPermanentDelete(device, false);
-          }, 5000);
+        case 'permanent-delete':
+          removal.deletePermanently(device);
           break;
-        }
 
         // Manual asset delete (#4622 W04) — hard delete, no undo (the API's
         // own contract; unlike permanent-delete's device-purge flow, there is
@@ -1092,12 +994,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       const host = targets.find(d => d.id === hostDeviceId);
       showToast({
         type: 'success',
-        message: `Linked ${targets.length - 1} guest VM${targets.length - 1 === 1 ? '' : 's'} under ${host?.displayName || host?.hostname || 'the host server'}.`,
+        message: t('devicesPage.linkGroup.guestsLinked', {
+          count: targets.length - 1,
+          host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost'),
+        }),
       });
       setVmHostPickerDevices(null);
       await refreshDevices();
     } catch (err) {
-      showToast({ type: 'error', message: err instanceof Error ? err.message : 'Failed to link devices' });
+      showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.linkGroup.linkFailed') });
     } finally {
       setActionInProgress(false);
     }
@@ -1322,7 +1227,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         return;
       }
       const ids = selectedDevices.slice(0, 4).map(d => d.id);
-      void navigateTo(`/devices/compare?ids=${ids.join(',')}`);
+      void navigateTo(`/devices/compare#ids=${ids.join(',')}`);
       return;
     }
 
@@ -1475,7 +1380,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // the POST happens in handleVmHostConfirm once a host is chosen.
     if (action === 'link-vm-host') {
       if (deviceIds.length < 2) {
-        showToast({ type: 'error', message: 'Select at least two devices — one host server and its guest VMs.' });
+        showToast({ type: 'error', message: t('devicesPage.linkGroup.selectHostAndGuests') });
         return;
       }
       // #13493: when the selection extends an existing group, its host is
@@ -1844,8 +1749,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     [describePurgeSkips, refreshDevices, stopPurgePolling, t],
   );
 
-  const runBulkPurge = async (targets: Device[]) => {
-    if (!canActOnDevices(targets)) return;
+  const runBulkPurge = async (chosen: Device[]) => {
+    if (!canActOnDevices(chosen)) return;
+    const targets = withoutPendingRemoval(chosen);
     if (targets.length === 0) return;
     setActionInProgress(true);
     try {
@@ -1880,8 +1786,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #3987: the second half of bulk Remove. runBulkAction's `decommission` case
   // only opens RemoveDeviceDialog; this runs once the operator has answered the
   // agent question, with the SAME answer applied to every device in the batch.
-  const runBulkRemove = async (selectedDevices: Device[], choice: { uninstallAgent: boolean }) => {
-    if (!canActOnDevices(selectedDevices)) return;
+  const runBulkRemove = async (chosen: Device[], choice: { uninstallAgent: boolean }) => {
+    if (!canActOnDevices(chosen)) return;
+    const selectedDevices = withoutPendingRemoval(chosen);
     if (selectedDevices.length === 0) return;
     setActionInProgress(true);
     try {
@@ -2077,14 +1984,21 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // Deploy software opens the Software page, which works in the switcher's
   // organization: a pinned list offers it only when that is the list's own,
   // or all organizations (#14310).
-  const deployLeavesListOrg = pinnedOrgId !== null && switcherOrgId !== null && switcherOrgId !== pinnedOrgId;
+  // A hosted list of every organization holds other customers' devices while the switcher names one.
+  const deployLeavesListOrg = switcherOrgId !== null
+    && (hosted?.context.scope === 'all' || (pinnedOrgId !== null && switcherOrgId !== pinnedOrgId));
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
     DEVICE_STANDARD_BULK_ACTION_IDS
       .filter((id) => id !== 'compare' || compareAvailable)
       .filter((id) => id !== 'deploy-software' || !deployLeavesListOrg)
       .map((id) => [
         id,
-        (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
+        (rows: DeviceRow[]) =>
+          // One device is asked about by name, with Undo and "Delete anyway", as on its card (#14905).
+          // A shutdown that waits for its device keeps the bulk question: it says what is queued.
+          rows.length === 1 && ASKED_BY_NAME.has(id) && (id !== 'shutdown' || rows[0].status === 'online')
+            ? handleDeviceAction(id, deviceRowToLegacyDevice(rows[0]))
+            : handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
   for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
@@ -2237,26 +2151,20 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       <div className="space-y-6">
       {/* A pinned or hosted list sits inside its host page, which has its own header. */}
       {!inHost && (
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        {/* #14316: the title takes the room the buttons leave; the buttons keep their size. */}
-        <div className="min-w-0 flex-1">
-          {/* #9035: the scope rides in the heading instead of a separate
-              layout line above the banner (ContextScopeLine skips /devices). */}
-          <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">
-            {t('devicesPage.title')}
-            {headingScope && (
-              <span data-testid="devices-heading-scope" className="font-normal text-muted-foreground">
-                {' · '}
-                {headingScope}
-              </span>
-            )}
-          </h1>
-          <p className="text-muted-foreground">
-            {t('devicesPage.subtitle')}
-          </p>
-        </div>
-        {!listV2Denied && (
-          <div className="flex shrink-0 items-center gap-3">
+      <PageHeader
+        headingTestId="devices-heading"
+        title={t('devicesPage.title')}
+        // #9035: the scope rides in the heading instead of a separate layout
+        // line above the banner (ContextScopeLine skips /devices).
+        badge={headingScope && (
+          <span data-testid="devices-heading-scope" className="font-normal text-muted-foreground">
+            {'· '}
+            {headingScope}
+          </span>
+        )}
+        description={t('devicesPage.subtitle')}
+        actions={!listV2Denied && (
+          <>
             <button
               type="button"
               data-testid="devices-page-refresh"
@@ -2287,11 +2195,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             </button>
             )}
             <AddAssetMenu
-              variant="primary"
-              menuAlignment="right"
               testIdPrefix="devices-page-add-menu"
-              onInstallAgent={() => setShowAddDevice(true)}
-              onAddManualAsset={() => setShowAddManualAsset(true)}
+              onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
+              onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
               onAddNetworkAsset={() => {
                 setDevicesDialogHash('add-network-asset');
                 setShowAddNetworkAsset(true);
@@ -2303,9 +2209,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
               items={[showRemoved.item, collapseLinkedItem]}
             />
-          </div>
+          </>
         )}
-      </div>
+      />
       )}
 
       {bulkProgress && (
@@ -2355,6 +2261,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                 <DeviceCard
                   key={row.rowId}
                   device={deviceRowToLegacyDevice(row)}
+                  showOrganization={listV2Context.scope === 'all'}
                   onClick={handleSelectDevice}
                   onAction={handleDeviceAction}
                 />
@@ -2366,11 +2273,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>
             <div className="flex justify-center">
               <AddAssetMenu
-                variant="primary"
-                menuAlignment="left"
                 testIdPrefix="devices-list-v2-empty-add-menu"
-                onInstallAgent={() => setShowAddDevice(true)}
-                onAddManualAsset={() => setShowAddManualAsset(true)}
+                onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
+                onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
                 onAddNetworkAsset={() => {
                   setDevicesDialogHash('add-network-asset');
                   setShowAddNetworkAsset(true);
@@ -2575,19 +2480,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
       {connect.dialog}
 
-      {forceDelete && (
-        <ForcePermanentDeleteDialog
-          hostname={forceDelete.device.hostname}
-          state={forceDelete.state}
-          onClose={() => setForceDelete(null)}
-          onConfirm={() => {
-            const target = forceDelete.device;
-            setForceDelete(null);
-            void runPermanentDelete(target, true);
-          }}
-          confirmTestId="permanent-delete-force-confirm"
-        />
-      )}
+      {removal.dialog}
       {/* #3698: mirror of the device-detail confirm gate, reusing the SAME
           deviceActions.confirm.* copy so the two screens read identically and
           no new locale keys are needed. Double-click safety is the shared
@@ -2600,7 +2493,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         <RemoveDeviceDialog
           open
           targets={[{
-            hostname: pendingDeviceAction.device.hostname,
+            hostname: removalName(pendingDeviceAction.device),
             status: pendingDeviceAction.device.status,
           }]}
           onClose={() => setPendingDeviceAction(null)}
@@ -2617,8 +2510,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         // #14905: a reboot asks the question of the device's status now, with the text of its own page.
         const { action, device } = pendingDeviceAction;
         const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
-        const hostname = action === 'reboot' && confirmKey !== 'reboot'
-          ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        const hostname = action === 'permanent-delete' ? removalName(device)
+          : action === 'reboot' && confirmKey !== 'reboot' ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
         return (
         <ConfirmDialog
           open={true}

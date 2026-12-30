@@ -94,6 +94,13 @@ describe('OrgsTab', () => {
     expect(screen.getByText('$12.34')).toBeInTheDocument(); // 1234 cents MTD
   });
 
+  it('does not call an organization active where consent was given but AI is off', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ ...ROWS[2], policyEnabled: false }] }));
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    expect(await screen.findByTestId('ai-office-status-consented')).toHaveTextContent('Consent granted, AI off');
+    expect(screen.queryByText('Active')).toBeNull();
+  });
+
   it('wizard step 1 pre-fills the suggested tenant and PUTs the exact mapping payload', async () => {
     mockApi();
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);

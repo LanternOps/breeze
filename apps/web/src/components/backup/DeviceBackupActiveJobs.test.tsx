@@ -33,6 +33,13 @@ describe('DeviceBackupActiveJobs', () => {
     expect(screen.getByTestId('device-backup-active-job-eta')).toBeVisible();
   });
 
+  it('says why a run began again, and what helps', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ startedOver: true }), job({ id: 'job-2' })]} />);
+    const [first, second] = screen.getAllByTestId('device-backup-active-job');
+    expect(within(first!).getByTestId('unfinished-backup-notice')).toHaveTextContent(/more than 4\.5 days old.*started again from the beginning.*What helps/);
+    expect(within(second!).queryByTestId('unfinished-backup-notice')).toBeNull();
+  });
+
   it.each([
     ['scanning', 'Files scanned: 1,234'],
     ['checking', 'Files checked: 1,234'],

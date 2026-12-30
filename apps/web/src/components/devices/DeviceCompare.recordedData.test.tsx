@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceCompare from './DeviceCompare';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import ToastContainer from '../shared/Toast';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 const scope = vi.hoisted(() => ({ current: 'all' as 'all' | 'org' }));
@@ -11,7 +12,11 @@ const chart = vi.hoisted(() => ({
   lines: [] as { name: string; dataKey: string | ((row: Record<string, number>) => unknown) }[],
 }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
 vi.mock('../../hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: scope.current, orgId: null, org: null, error: null }),
 }));
@@ -386,12 +391,49 @@ it('leaves the request time limit of fetchWithAuth in force', async () => {
   expect(reads.every(([, init]) => !init?.signal)).toBe(true);
 });
 
+describe('the address and what can be done from the page (#14905)', () => {
+  it('keeps the devices, the measure and the time range in the hash, and reads them again', async () => {
+    const { unmount } = open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'RAM' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '24h' } });
+    expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram&range=24h');
+    unmount();
+    render(<DeviceCompare timezone="UTC" />);
+    await settled();
+    expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('24h');
+    expect(screen.getByRole('button', { name: 'RAM' })).toHaveClass('bg-primary');
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram&range=24h');
+  });
+
+  it('shows the link to copy by hand when the browser refuses to copy it', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('no')) } });
+    open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }));
+    expect(await screen.findByTestId('compare-share-link')).toHaveValue(window.location.href);
+  });
+
+  it('says why no PDF opens when the browser blocks the window', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    render(<ToastContainer />);
+    open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+    expect(await screen.findByText(/browser blocked the window/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('choosing devices', () => {
   it('clears on Clear all, and stays clear', async () => {
     open('a,b');
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
-    await waitFor(() => expect(window.location.search).toBe(''));
+    await waitFor(() => expect(window.location.search + window.location.hash).toBe(''));
     expect(screen.getByText('Select at least two devices to start comparing.')).toBeInTheDocument();
     expect(screen.queryByText('Specs at a glance')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
@@ -408,11 +450,11 @@ describe('choosing devices', () => {
       })
       : answer(input, init)));
     open('');
-    const row = async (name: string) => (await screen.findByText(name)).closest('button')!;
-    expect(await row('one')).toHaveTextContent(/^oneOnlinemacOS · Main siteAdd$/);
-    expect(await row('two')).toHaveTextContent(/^twoOnlineLinuxAdd$/);
-    expect(await row('three')).toHaveTextContent(/^threeOnlineMain siteAdd$/);
-    expect(await row('four')).toHaveTextContent(/^fourOnlineAdd$/);
+    const row = async (name: string) => (await screen.findByText(name)).closest('label')!;
+    expect(await row('one')).toHaveTextContent(/^onemacOS · Main siteOnline$/);
+    expect(await row('two')).toHaveTextContent(/^twoLinuxOnline$/);
+    expect(await row('three')).toHaveTextContent(/^threeMain siteOnline$/);
+    expect(await row('four')).toHaveTextContent(/^fourOnline$/);
   });
 
   it('chooses no device by itself when the address names none', async () => {
@@ -425,7 +467,7 @@ describe('choosing devices', () => {
   it('reads only the added device when a third is chosen', async () => {
     open('a,b');
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /charlie/ }));
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'charlie' }).length).toBeGreaterThan(0));
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/devices/a')).toHaveLength(1);
   });
@@ -437,7 +479,7 @@ it('reads older device answers again when a device is added, so that one range f
   const later = Date.now() + 70 * MINUTE;
   vi.spyOn(Date, 'now').mockReturnValue(later);
   answers['/devices/a'] = detail('a', { recentMetrics: [{ ...sample(0, 64), timestamp: new Date(later - MINUTE).toISOString() }] });
-  fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /charlie/ }));
   await waitFor(() => expect(drawn()).toEqual({ alpha: [[64]] }));
 });
 
@@ -539,9 +581,124 @@ describe('exports', () => {
   });
 });
 
+describe('the device picker', () => {
+  const page = (rows: unknown[], hasMore = false) => ({
+    data: rows, page: { nextCursor: hasMore ? 'next' : null, returned: rows.length, total: 60, hasMore, observedAt: at(0) },
+  });
+  const choice = (id: string) => ({ id, hostname: id, displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null });
+  const optionsAnswer = (body: (query: URLSearchParams) => unknown) => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options?')
+      ? reply(body(new URLSearchParams(String(input).split('?')[1]))) : answer(input, init)));
+  };
+
+  it('offers the devices after the first page too', async () => {
+    optionsAnswer((query) => (query.get('cursor') ? page([choice('last-one')]) : page([choice('first-one')], true)));
+    open('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('checkbox', { name: /last-one/ })).toBeInTheDocument();
+  });
+
+  it('compares a chosen device that the list does not offer, without an error', async () => {
+    optionsAnswer(() => page([choice('a')]));
+    open('a,b');
+    await settled();
+    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('columnheader').map((cell) => cell.textContent).join()).toContain('bravo');
+    expect(await screen.findByRole('checkbox', { name: /^a/ })).toBeChecked();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('counts a chosen device that the list does not offer toward the four', async () => {
+    optionsAnswer(() => page([choice('one')]));
+    open('a,b,c,d');
+    expect(await screen.findByRole('checkbox', { name: /^one.*Limit reached/ })).toBeDisabled();
+  });
+
+  it('takes four devices and says why there is no fifth', async () => {
+    optionsAnswer(() => page(['one', 'two', 'three', 'four', 'five'].map(choice)));
+    open('');
+    for (const name of ['one', 'two', 'three', 'four']) fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^${name}`) }));
+    expect(screen.getByRole('checkbox', { name: /^five.*Limit reached/ })).toBeDisabled();
+    await waitFor(() => expect(window.location.hash).toBe('#ids=one,two,three,four'));
+  });
+
+  it('keeps the search box and the comparison while a search reads again after no match', async () => {
+    optionsAnswer((query) => page(query.get('search') === 'zz' ? [] : ['a', 'b'].map(choice)));
+    open('');
+    const box = await screen.findByRole('searchbox');
+    fireEvent.change(box, { target: { value: 'zz' } });
+    await screen.findByText('No devices found.');
+    fireEvent.change(box, { target: { value: 'z' } });
+    expect(screen.getByRole('searchbox')).toBe(box);
+  });
+});
+
 it('the device picker shows a device whose maintenance lease runs as in maintenance', async () => {
   open('');
   const badge = await screen.findByText('Maintenance');
-  expect(badge.closest('button')).toHaveTextContent(NAMES.c!);
+  expect(badge.closest('label')).toHaveTextContent(NAMES.c!);
   expect(screen.getAllByText('Online')).toHaveLength(2);
+});
+
+describe('the menu of a compared device', () => {
+  const openMenu = async (id: string) => {
+    fireEvent.click(await screen.findByTestId(`compare-device-actions-${id}`));
+    return screen.findByRole('menu');
+  };
+  const compared = () => window.location.hash;
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
+  });
+
+  it('of a removed device stays with it, so that Restore can be reached', async () => {
+    answers['/devices/a'] = detail('a', { status: 'decommissioned' });
+    open('a,b');
+    await settled();
+    const menu = await openMenu('a');
+    expect(within(menu).getByRole('menuitem', { name: 'Restore' })).toBeEnabled();
+    expect(compared()).toContain('ids=a,b');
+  });
+
+  it('takes the device out once it changes to removed, and once it is gone', async () => {
+    open('a,b,c');
+    await settled();
+    await openMenu('a');
+    fireEvent.click(screen.getByTestId('compare-device-actions-a'));
+    answers['/devices/a'] = detail('a', { status: 'decommissioned' });
+    fireEvent.click(screen.getByTestId('compare-device-actions-a'));
+    await waitFor(() => expect(compared()).toContain('ids=b,c'));
+
+    await openMenu('b');
+    fireEvent.click(screen.getByTestId('compare-device-actions-b'));
+    answers['/devices/b'] = 404;
+    fireEvent.click(screen.getByTestId('compare-device-actions-b'));
+    await waitFor(() => expect(compared()).toContain('ids=c'));
+    expect(compared()).not.toContain('b,c');
+  });
+
+  it('asks about two refused deletions one after the other, each with its own organization', async () => {
+    const refused = { ok: false, status: 409, json: async () => ({ error: 'no', code: 'UNINSTALL_NOT_CONFIRMED', uninstallState: 'none' }) } as unknown as Response;
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (init?.method === 'DELETE' ? refused : read(input, init)));
+    for (const id of ['a', 'b']) answers[`/devices/${id}`] = detail(id, { status: 'decommissioned', hostname: 'pc-1' });
+    open('a,b');
+    await settled();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    try {
+      for (const id of ['a', 'b']) {
+        const menu = await openMenu(id);
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete permanently' }));
+        fireEvent.click(await screen.findByTestId('detail-permanent-delete-confirm'));
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      expect(screen.getByRole('dialog')).toHaveTextContent('Deleting alpha (pc-1, Customer a) now');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByRole('dialog')).toHaveTextContent('Deleting bravo (pc-1, Customer b) now');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

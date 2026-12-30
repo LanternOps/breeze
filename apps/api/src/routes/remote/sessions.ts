@@ -65,6 +65,7 @@ import { normalizeRecordingUrl } from './recordingUrl';
 import { endRemoteSessionAsOperator } from '../../services/remoteSessionOperatorEnd';
 import { resolveDesktopIcePlan } from './desktopRelayPolicy';
 import { createRemoteSession, RemoteSessionDeniedError } from '../../services/remoteSessionCreate';
+import { signInSnapshotOfToken } from '../../services/remoteSessionSignIn';
 import {
   AGENT_UPGRADE_REQUIRED_CODE,
   AGENT_UPGRADE_REQUIRED_MESSAGE,
@@ -363,6 +364,7 @@ sessionRoutes.post(
         orgId: device.orgId,
         userId: auth.user.id,
         type: data.type,
+        ...signInSnapshotOfToken(auth.token),
       }) as typeof remoteSessions.$inferSelect;
     } catch (e) {
       if (e instanceof RemoteSessionDeniedError) {

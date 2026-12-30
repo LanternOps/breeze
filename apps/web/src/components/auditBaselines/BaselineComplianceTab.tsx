@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
 import type { Baseline } from './BaselineFormModal';
 
 type ComplianceSummary = {
@@ -34,7 +33,6 @@ function scoreColor(score: number): string {
 
 export default function BaselineComplianceTab({ baseline }: Props) {
   const { t } = useTranslation('security');
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [summary, setSummary] = useState<ComplianceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -45,7 +43,7 @@ export default function BaselineComplianceTab({ baseline }: Props) {
       setError(undefined);
       const params = new URLSearchParams();
       params.set('baselineId', baseline.id);
-      if (currentOrgId) params.set('orgId', currentOrgId);
+      params.set('orgId', baseline.orgId);
       const response = await fetchWithAuth(`/audit-baselines/compliance?${params.toString()}`);
       if (!response.ok) throw new Error(t('auditBaselinesBaselineComplianceTab.messages.fetchFailed'));
       const data: ComplianceSummary = await response.json();
@@ -55,7 +53,7 @@ export default function BaselineComplianceTab({ baseline }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [baseline.id, currentOrgId]);
+  }, [baseline.id, baseline.orgId]);
 
   useEffect(() => {
     fetchResults();

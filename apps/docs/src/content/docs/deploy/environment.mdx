@@ -835,7 +835,7 @@ Both API and web Sentry integrations are off by default. Leave the DSN variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `SENTRY_DSN` | — | API Sentry DSN. Leave blank to disable server-side error tracking. |
+| `SENTRY_DSN` | — | API Sentry DSN. Leave blank to disable server-side error tracking. Error events are limited to reduce how much of the Sentry quota a recurring fault uses. Each API or worker process sends at most 100 in any 24 hours, and a process that has used all 100 sends no more until the oldest is 24 hours old. Within that, each distinct error can send 5 events and then earns back one every 6 hours, up to 5. The first event sent after others were held back has a `throttled_prior` tag with a range for how many (`1-9`, `10-99`, `100-999` or `1000+`). The counts are kept in memory for the 1,000 most recently seen errors. An older error starts again with 5 events, and all counts start again when the process restarts. The container log is not limited. |
 | `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. In a **multi-region** deployment use a region-qualified value (`production-us`, `production-eu`) — a bare `production` on every region makes them indistinguishable in Sentry, and `server_name` is a per-deploy container hash, so nothing else can attribute an error to a region. |
 | `SENTRY_RELEASE` | — | Sentry release tag (e.g. git SHA) |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Sentry performance trace sample rate (0.0-1.0) |
@@ -912,9 +912,7 @@ Event-log rows per device are already limited by the event-log policy's hourly r
 | `SCREENSHOT_MAX_BYTES` | `1600000` | Largest single screenshot stored. |
 | `SCREENSHOT_MAX_PER_DEVICE` | `20` | Stored (unexpired) screenshots per device. |
 | `SCREENSHOT_MAX_BYTES_PER_DEVICE` | count × size above | Total stored screenshot bytes per device. |
-| `LOG_FORWARDING_MAX_JOB_BYTES` | `1048576` | Largest batch of events one log-forwarding job may carry. |
-| `LOG_FORWARDING_MAX_PENDING_PER_ORG` | `2000` | Log-forwarding jobs one organization may have queued at once. A slow destination for one organization no longer holds up the others. |
-| `LOG_FORWARDING_MAX_WAITING_GLOBAL` | `10000` | Instance-wide ceiling on waiting log-forwarding jobs. |
+| `LOG_FORWARDING_MAX_JOB_BYTES` | `1048576` | Largest request, in bytes of events, sent to an event log forwarding destination. |
 | `AGENT_CONNECTIONS_MAX_PER_DEVICE` | `2000` | **v0.126.0+.** Network connections stored from one device report, up to `10000`. Busy servers report thousands of short-lived sockets; the cap keeps the most useful rows. `10000` stores everything, as before v0.126.0. Not mapped in the v0.126.x Compose files (add it to the `api` service `environment:` block yourself); mapped as `${VAR:-}` from v0.127.0. |
 | `TENANT_TOOL_MAX_IN_FLIGHT_PER_ORG` | `8` | Concurrent calls one organization (or partner, for partner-owned tools) may have in flight across all its connected tool sources. |
 | `TURN_CREDENTIAL_MINT_LIMIT_PER_WINDOW` | `30` | TURN credentials one user may request per window. Over the limit, the request returns `429`. `0` turns the limit off. |

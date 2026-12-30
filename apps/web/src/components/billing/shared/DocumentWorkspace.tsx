@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 
 export interface DocumentTab {
   id: string;
@@ -34,10 +35,9 @@ export interface DocumentWorkspaceProps {
 
 /**
  * The shared quote/invoice workspace chrome: a back link + truncating title (+
- * optional status pill and right-aligned actions cluster) over a WAI-ARIA
- * tablist. Extracted from the near-verbatim QuoteWorkspace/InvoiceWorkspace so
- * the tablist keyboard model (roving tabindex, Arrow/Home/End, aria-selected)
- * lives in exactly one place. Tab STATE (which tab, hash persistence, hide rules)
+ * optional status pill and right-aligned actions cluster) over the shared
+ * `OverflowTabs` strip. Extracted from the near-verbatim
+ * QuoteWorkspace/InvoiceWorkspace. Tab STATE (which tab, hash persistence, hide rules)
  * stays with the caller — this component is presentational and reports intent via
  * `onTabChange`.
  *
@@ -78,23 +78,7 @@ export function DocumentWorkspace({
     } catch { /* jsdom: scrollTo not implemented — a no-op reset is fine */ }
   }, [activeTab]);
 
-  // Roving keyboard navigation across the tablist (WAI-ARIA tabs pattern):
-  // Left/Right (and Up/Down) move between tabs, Home/End jump to the ends, and the
-  // moved-to tab is both activated and focused.
-  const onTabKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>) => {
-    const idx = visibleTabs.findIndex((t) => t.id === activeTab);
-    if (idx < 0) return;
-    let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % visibleTabs.length;
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = visibleTabs.length - 1;
-    if (nextIdx === null) return;
-    e.preventDefault();
-    const next = visibleTabs[nextIdx].id;
-    onTabChange(next);
-    if (typeof document !== 'undefined') document.getElementById(`${idPrefix}-tab-${next}`)?.focus();
-  }, [visibleTabs, activeTab, onTabChange, idPrefix]);
+  const tabIds = `${idPrefix}-tab-`;
 
   return (
     <div className="space-y-4" ref={rootRef} data-testid={`${idPrefix}-workspace`}>
@@ -161,39 +145,22 @@ export function DocumentWorkspace({
         </div>
 
         {/* Tabs */}
-        <div
-          className="mt-2 flex gap-1 border-b"
-          role="tablist"
-          data-testid={`${idPrefix}-workspace-tabs`}
-          onKeyDown={onTabKeyDown}
-        >
-          {visibleTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={`${idPrefix}-tab-${t.id}`}
-              aria-selected={activeTab === t.id}
-              aria-controls={`${idPrefix}-tabpanel-${t.id}`}
-              tabIndex={activeTab === t.id ? 0 : -1}
-              onClick={() => onTabChange(t.id)}
-              data-testid={`${idPrefix}-tab-${t.id}`}
-              className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition ${
-                activeTab === t.id
-                  ? 'border-primary text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="mt-1" data-testid={`${idPrefix}-workspace-tabs`}>
+          <OverflowTabs
+            tabs={visibleTabs.map(({ id, label }) => ({ id, label, icon: null }))}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            testIdPrefix={tabIds}
+            alwaysScroll
+            ariaLabel={t('common:recordPage.tabsLabel')}
+          />
         </div>
       </div>
 
       <div
         role="tabpanel"
-        id={`${idPrefix}-tabpanel-${activeTab}`}
-        aria-labelledby={`${idPrefix}-tab-${activeTab}`}
+        id={overflowPanelId(activeTab, tabIds)}
+        aria-labelledby={overflowTabId(activeTab, tabIds)}
         tabIndex={0}
       >
         {children}

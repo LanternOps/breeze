@@ -93,7 +93,8 @@ describe('InvoicesPage', () => {
 
     const row = screen.getByTestId('invoices-row-inv-1');
     expect(within(row).getByText('INV-0001')).toBeInTheDocument();
-    expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('invoices-heading')).toHaveTextContent('Invoices');
     // Total + balance both render $100.00 in this row.
     expect(within(row).getAllByText('$100.00')).toHaveLength(2);
     // Overdue badge label + restrained overdue cue (red dot indicator + due tone),
@@ -486,13 +487,13 @@ describe('InvoicesPage', () => {
       expect(orgSelect).toBeDisabled();
     });
 
-    it('skips hash-filter writes so the host page keeps its own hash-based tab routing', async () => {
+    it('keeps its filter beside the tab of the host page', async () => {
       wireDefault();
       window.location.hash = '#billing';
       render(<InvoicesPage lockedOrgId="org-1" />);
       await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
       fireEvent.change(screen.getByTestId('invoices-filter-status'), { target: { value: 'overdue' } });
-      expect(window.location.hash).toBe('#billing');
+      expect(window.location.hash).toBe('#billing&invoices.status=overdue');
     });
 
     it('demotes the page title to an h2 instead of duplicating the host page\'s own h1', async () => {

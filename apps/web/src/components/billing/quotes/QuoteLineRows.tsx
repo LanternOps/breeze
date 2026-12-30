@@ -360,7 +360,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
           <select disabled={groups.status !== 'ready'} value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
             <option value="" />
             {line.deviceGroupId && !groups.items.some((g) => g.id === line.deviceGroupId) && <option value={line.deviceGroupId}>{line.deviceGroupName ?? t('common:states.unknown')}</option>}
-            {groups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}
+            {groups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}
           </select>
         </label>
       )}

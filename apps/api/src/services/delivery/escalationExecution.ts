@@ -1,20 +1,34 @@
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db, assertInTransaction } from '../../db';
 import { publishEvent } from '../eventBus';
-import { alerts, userNotifications } from '../../db/schema';
+import { alertNotifications, alerts, notificationChannels, userNotifications } from '../../db/schema';
+import { inSeconds, isTooLateFor, SEND_GRACE_SECONDS } from '../alertNotices/marks';
 import type { EscalationStep } from './escalationSteps';
 import { partnerIdForOrg, type DbExecutor } from './railOwnership';
 import { DeliveryWriteError, type RoutingOwner } from './routingRuleWrites';
 
-export interface UserEscalationJob { type: 'escalation-user'; alertId: string; userId: string; escalationStep: number }
+export interface UserEscalationJob {
+  type: 'escalation-user'; alertId: string; userId: string; escalationStep: number;
+  /** When the step was due. Absent on jobs of earlier versions; the worker then takes it from the job. */
+  dueAt?: string;
+}
 /**
  * One job per escalation OCCURRENCE (#10565), enqueued beside that occurrence's
  * channel `send` and `escalation-user` jobs with the same delay. It is the only
  * producer of `alert.escalated`, so a step that pages several channels and
  * users still publishes one event.
  */
-export interface EscalationEventJob { type: 'escalation-event'; alertId: string; escalationStep: number; escalationPolicyId: string }
+export interface EscalationEventJob {
+  type: 'escalation-event'; alertId: string; escalationStep: number; escalationPolicyId: string;
+  /** As `UserEscalationJob.dueAt`. */
+  dueAt?: string;
+  /** When the step after this one is due; null for the last one. Absent on jobs of earlier versions. */
+  nextDueAt?: string | null;
+  /** Who this step tells. Absent on jobs of earlier versions. */
+  channelIds?: string[];
+  userIds?: string[];
+}
 export function escalationOccurrences(steps: EscalationStep[], originalIndexes?: number[], alertId?: string) {
   const occurrences: Array<Pick<EscalationStep, 'channelIds' | 'userIds'> & { escalationStep: number; delayMs: number }> = [];
   for (const [index, step] of steps.entries()) {
@@ -69,6 +83,10 @@ export async function processUserEscalation(data: UserEscalationJob, executor: D
     );
     return;
   }
+  if (isTooLateFor(data.dueAt)) {
+    console.log(`[NotificationDispatcher] Skipping escalation step ${data.escalationStep} for alert ${data.alertId} user ${data.userId} — more than an hour late`);
+    return;
+  }
   const eligible = await listEscalationUsers({ orgId: alert.orgId, partnerId: null }, executor);
   if (!eligible.some(user => user.id === data.userId)) {
     console.log(
@@ -107,6 +125,8 @@ export function escalationEventId(alertId: string, escalationStep: number): stri
  *
  * `escalationStep` is the occurrence id: policy step position (1-10) plus 10
  * per renotify repeat. `policyStep` and `repeat` spell it out for consumers.
+ *
+ * Returns whether the step fired; `runEscalationEvent` then settles it.
  */
 export async function processEscalationEvent(data: EscalationEventJob, executor: DbExecutor = db): Promise<boolean> {
   const [alert] = await executor
@@ -117,6 +137,13 @@ export async function processEscalationEvent(data: EscalationEventJob, executor:
       `[NotificationDispatcher] Skipping alert.escalated for alert ${data.alertId} step ${data.escalationStep} — `
       + `${alert ? `status is '${alert.status}', not 'active'` : 'alert not found'}`
     );
+    // Snoozed: later steps can still fire. Anything else has ended.
+    if (alert) await moveNoticeCheck(alert.id, alert.status === 'suppressed' ? data : { nextDueAt: null }, executor);
+    return false;
+  }
+  if (isTooLateFor(data.dueAt)) {
+    console.log(`[NotificationDispatcher] Skipping alert.escalated for alert ${data.alertId} step ${data.escalationStep} — more than an hour late`);
+    await moveNoticeCheck(alert.id, data, executor);
     return false;
   }
   await publishEvent(
@@ -137,4 +164,60 @@ export async function processEscalationEvent(data: EscalationEventJob, executor:
     { eventId: escalationEventId(alert.id, data.escalationStep) }
   );
   return true;
+}
+
+type InContext = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * The `escalation-event` job: publish the event, then write down what the step
+ * owes, for the regular pass (services/alertNotices): one open
+ * `alert_notifications` row for each channel, so that a send job that is lost is
+ * found; the inbox notices of its users; and the alert's next check, at the step
+ * after this one. Until then the pass takes the step for not fired and repeats it.
+ *
+ * Call it without a DB context. Each part has its own transaction: the step's send
+ * jobs run at the same time and lock the same rows in another order.
+ */
+export async function runEscalationEvent(data: EscalationEventJob, inContext: InContext): Promise<boolean> {
+  if (!(await inContext(() => processEscalationEvent(data)))) return false;
+  const { alertId, escalationStep, channelIds = [], userIds = [] } = data;
+  if (channelIds.length > 0) {
+    await inContext(async () => {
+      // A channel can have been removed since the step was planned.
+      const channels = await db.select({ channelId: notificationChannels.id }).from(notificationChannels)
+        .where(inArray(notificationChannels.id, channelIds));
+      if (channels.length === 0) return;
+      await db.insert(alertNotifications).values(channels.map(({ channelId }) => ({
+        alertId, channelId, escalationStep, status: 'pending', dueAt: inSeconds(SEND_GRACE_SECONDS),
+      }))).onConflictDoNothing({ target: [alertNotifications.alertId, alertNotifications.channelId, alertNotifications.escalationStep] });
+    });
+  }
+  for (const userId of userIds) {
+    await inContext(() => processUserEscalation({ type: 'escalation-user', alertId, userId, escalationStep, dueAt: data.dueAt }));
+  }
+  await inContext(() => moveNoticeCheck(alertId, data, db));
+  return true;
+}
+
+/** A check that was planned for a step is that much off at most: it is rounded, and counts from another clock. */
+const CHECK_TOLERANCE_SECONDS = 30;
+
+/**
+ * Only forward, because the jobs of two steps can end in either order. Only when the
+ * first notices were prepared: before that the mark is about them. And not when the
+ * check is earlier than the one of this step (`dueAt`): then it is about a step before
+ * it that has not fired, and the pass has to find that one first.
+ */
+async function moveNoticeCheck(
+  alertId: string, { dueAt, nextDueAt }: Pick<EscalationEventJob, 'dueAt' | 'nextDueAt'>, executor: DbExecutor,
+): Promise<void> {
+  if (nextDueAt === undefined) return;
+  await executor.update(alerts).set({
+    noticesDueAt: nextDueAt === null ? null
+      : sql`greatest(${alerts.noticesDueAt}, ${nextDueAt}::timestamptz + ${SEND_GRACE_SECONDS}::int * interval '1 second')`,
+  }).where(and(
+    eq(alerts.id, alertId), isNotNull(alerts.noticesDueAt), isNotNull(alerts.notifiedAt),
+    dueAt === undefined ? undefined
+      : sql`${alerts.noticesDueAt} >= ${dueAt}::timestamptz + ${SEND_GRACE_SECONDS - CHECK_TOLERANCE_SECONDS}::int * interval '1 second'`,
+  ));
 }

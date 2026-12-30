@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
@@ -200,7 +200,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     expect(await screen.findByTestId('billing-settings-tab-more')).toHaveTextContent('Rates');
   });
 
-  it('one Save button submits the full payload regardless of which tab is active; markup moved to Catalog', async () => {
+  it('one Save button serves the page regardless of which tab is active; markup moved to Catalog', async () => {
     fetchMock.mockResolvedValue(json({ currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30 }));
     renderPage();
     await gotoDocumentsTab();
@@ -358,8 +358,8 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     fireEvent.click(screen.getByTestId('partner-billing-save'));
     await waitFor(() => {
       const patch = fetchMock.mock.calls.find((c) => c[0] === '/partner/billing-settings' && (c[1] as RequestInit)?.method === 'PATCH');
-      expect(JSON.parse((patch![1] as RequestInit).body as string)).toMatchObject({
-        invoiceLineGrouping: 'day', invoiceLineShowDate: true, invoiceLineShowNote: false, invoiceLineShowWorkedTime: false,
+      expect(JSON.parse((patch![1] as RequestInit).body as string)).toEqual({
+        currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, invoiceLineShowWorkedTime: false,
       });
     });
   });
@@ -396,7 +396,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     });
   });
 
-  it('#3205 W07: keeps an enabled appendix default on an unrelated settings save', async () => {
+  it('#3205 W07: leaves an enabled appendix default alone on an unrelated settings save', async () => {
     fetchMock.mockImplementation(async (_input: string, opts?: RequestInit) => {
       if (opts?.method === 'PATCH') return json({ data: {} });
       return json({
@@ -409,8 +409,6 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     const box = await screen.findByTestId('partner-billing-device-appendix') as HTMLInputElement;
     expect(box.checked).toBe(true);
 
-    // Edit an unrelated field on the OTHER tab — state is shared across tabs
-    // in one form, so the appendix value set above must still ride along.
     await userEvent.click(screen.getByTestId('billing-settings-tab-defaults'));
     fireEvent.change(screen.getByTestId('partner-billing-prefix'), { target: { value: 'ACME' } });
     fireEvent.click(screen.getByTestId('partner-billing-save'));
@@ -418,9 +416,8 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     await waitFor(() => {
       const patch = fetchMock.mock.calls.find((c) => c[0] === '/partner/billing-settings' && (c[1] as RequestInit)?.method === 'PATCH');
       expect(patch).toBeTruthy();
-      expect(JSON.parse((patch![1] as RequestInit).body as string)).toMatchObject({
-        invoiceNumberPrefix: 'ACME',
-        invoiceDeviceAppendix: true,
+      expect(JSON.parse((patch![1] as RequestInit).body as string)).toEqual({
+        currencyCode: 'USD', invoiceTermsDays: 30, invoiceNumberPrefix: 'ACME',
       });
     });
   });
@@ -433,7 +430,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
         invoiceFooter: null, billingCompanyName: null, billingPhone: null, billingWebsite: null,
         billingAddressLine1: '1 Main St', billingAddressLine2: null,
         billingAddressCity: null, billingAddressRegion: null, billingAddressPostalCode: null,
-        billingAddressCountry: 'us', billingTermsAndConditions: null,
+        billingAddressCountry: null, billingTermsAndConditions: null,
       });
     });
     renderPage();
@@ -441,6 +438,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
     await waitFor(() => expect(screen.getByTestId('partner-billing-addr1')).toBeInTheDocument());
 
     fireEvent.change(screen.getByTestId('partner-billing-addr1'), { target: { value: '   ' } });
+    fireEvent.change(screen.getByTestId('partner-billing-country'), { target: { value: 'us' } });
     fireEvent.click(screen.getByTestId('partner-billing-save'));
 
     await waitFor(() => {
@@ -494,7 +492,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       return patch ? JSON.parse((patch[1] as RequestInit).body as string) : null;
     };
 
-    it('shows "Region default" with the resolved size and its source, and saves null', async () => {
+    it('shows "Region default" with the resolved size and its source', async () => {
       fetchMock.mockImplementation(async (_input: string, opts?: RequestInit) => (opts?.method === 'PATCH' ? json({ data: {} }) : loaded({})));
       renderPage();
       await gotoDocumentsTab();
@@ -504,10 +502,6 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       expect(select.value).toBe('');
       expect(select.options[select.selectedIndex]!.textContent).toBe('Region default (A4)');
       expect(screen.getByTestId('partner-billing-document-page-size-source').textContent).toMatch(/billing address/i);
-
-      fireEvent.click(screen.getByTestId('partner-billing-save'));
-      await waitFor(() => expect(patchBody()).toBeTruthy());
-      expect(patchBody()).toHaveProperty('documentPageSize', null);
     });
 
     it('follows the billing country live as it is edited', async () => {
@@ -531,7 +525,7 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       expect(screen.getByTestId('partner-billing-document-page-size-source').textContent).toMatch(/no country/i);
     });
 
-    it('an explicit choice loads as that choice and still saves it', async () => {
+    it('an explicit choice loads as that choice, and going back to the region default saves null', async () => {
       fetchMock.mockImplementation(async (_input: string, opts?: RequestInit) => (
         opts?.method === 'PATCH' ? json({ data: {} }) : loaded({ documentPageSize: 'letter', documentPageSizeChoice: 'letter' })));
       renderPage();
@@ -539,23 +533,22 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       await waitFor(() => expect(screen.getByTestId('partner-billing-document-page-size')).toBeInTheDocument());
       expect((screen.getByTestId('partner-billing-document-page-size') as HTMLSelectElement).value).toBe('letter');
       expect(screen.queryByTestId('partner-billing-document-page-size-source')).toBeNull();
+      fireEvent.change(screen.getByTestId('partner-billing-document-page-size'), { target: { value: '' } });
       fireEvent.click(screen.getByTestId('partner-billing-save'));
       await waitFor(() => expect(patchBody()).toBeTruthy());
-      expect(patchBody()).toHaveProperty('documentPageSize', 'letter');
+      expect(patchBody()).toHaveProperty('documentPageSize', null);
     });
   });
 
-  // #3430 — this form PATCHes the FULL payload, so a legacy scheme-less
-  // billingWebsite would 400 an unrelated edit with only a toast naming the
-  // wire field. The inline guard points at the offending field first. Website
-  // lives on the Documents tab now.
+  // #3430: a scheme-less website is refused by the API with only the wire field
+  // named, so it is flagged at the field, on the Documents tab, and never sent.
   describe('billingWebsite scheme guard', () => {
     const loaded = (billingWebsite: string | null) => json({
       currencyCode: 'USD', defaultTaxRate: null, invoiceNumberPrefix: 'INV',
       invoiceTermsDays: 30, invoiceFooter: null, billingWebsite,
     });
 
-    it('flags a legacy scheme-less value loaded from the server and blocks the save', async () => {
+    it('flags a legacy scheme-less value loaded from the server, which does not stop another change', async () => {
       fetchMock.mockResolvedValue(loaded('acme.test'));
       renderPage();
       await gotoDocumentsTab();
@@ -566,13 +559,42 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')).toBe('pb-website-error');
 
-      const saveBtn = screen.getByTestId('partner-billing-save') as HTMLButtonElement;
-      expect(saveBtn.disabled).toBe(true);
-      fireEvent.click(saveBtn);
+      fireEvent.change(screen.getByTestId('partner-billing-phone'), { target: { value: '555' } });
+      fireEvent.click(screen.getByTestId('partner-billing-save'));
       await waitFor(() => {
         const patch = fetchMock.mock.calls.find((c) => (c[1] as RequestInit)?.method === 'PATCH');
-        expect(patch).toBeFalsy();
+        expect(JSON.parse(String(patch![1]!.body))).toEqual({ currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, billingPhone: '555' });
       });
+    });
+
+    it('leads from another tab to the wrong website instead of a disabled Save', async () => {
+      fetchMock.mockResolvedValue(loaded(null));
+      renderPage();
+      await gotoDocumentsTab();
+      fireEvent.change(await screen.findByTestId('partner-billing-website'), { target: { value: 'acme.test' } });
+      await selectTab('defaults');
+      const save = screen.getByTestId('partner-billing-save');
+      expect(save).toBeEnabled();
+      const before = fetchMock.mock.calls.length;
+      fireEvent.click(save);
+      expect(await screen.findByTestId('partner-billing-website-error')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#documents');
+      // Nothing at all: the save starts with a read of the settings.
+      expect(fetchMock.mock.calls).toHaveLength(before);
+    });
+
+    it('takes no more typing while it saves, because the answer replaces the fields', async () => {
+      fetchMock.mockResolvedValue(loaded(null));
+      renderPage();
+      await gotoDocumentsTab();
+      const website = await screen.findByTestId('partner-billing-website');
+      fireEvent.change(website, { target: { value: 'https://acme.test' } });
+      let answer!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+      fireEvent.click(screen.getByTestId('partner-billing-save'));
+      await waitFor(() => expect(website).toBeDisabled());
+      await act(async () => answer(loaded(null)));
+      await waitFor(() => expect(screen.getByTestId('partner-billing-website')).toBeEnabled());
     });
 
     it.each(['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd'])(
@@ -585,11 +607,12 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
 
         fireEvent.change(screen.getByTestId('partner-billing-website'), { target: { value } });
         expect(screen.getByTestId('partner-billing-website-error')).toBeInTheDocument();
-        expect((screen.getByTestId('partner-billing-save') as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.click(screen.getByTestId('partner-billing-save'));
+        expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
       },
     );
 
-    it('clears the error and re-enables the save once corrected', async () => {
+    it('clears the error once corrected', async () => {
       fetchMock.mockResolvedValue(loaded('acme.test'));
       renderPage();
       await gotoDocumentsTab();
@@ -597,7 +620,6 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
 
       fireEvent.change(screen.getByTestId('partner-billing-website'), { target: { value: 'https://acme.test' } });
       expect(screen.queryByTestId('partner-billing-website-error')).toBeNull();
-      expect((screen.getByTestId('partner-billing-save') as HTMLButtonElement).disabled).toBe(false);
     });
 
     it('does not flag an empty website', async () => {
@@ -662,6 +684,31 @@ describe('PartnerBillingSettingsPage billing defaults validation', () => {
     expect(body.defaultTaxRate).toBeCloseTo(0.085);
     expect(body.invoiceTermsDays).toBe(45);
     expect(screen.queryByTestId('partner-billing-tax-error')).not.toBeInTheDocument();
+  });
+
+  it('sends only what was changed here, and what the request needs as it is stored by now', async () => {
+    let stored: Record<string, unknown> = { ...profile, invoiceFooter: 'Old footer', billingPhone: '1' };
+    fetchMock.mockImplementation(async () => json(stored));
+    renderPage();
+    fireEvent.change(await screen.findByTestId('partner-billing-tax'), { target: { value: '8' } });
+    // Meanwhile a colleague changes other fields.
+    stored = { ...stored, invoiceFooter: 'New footer', invoiceTermsDays: 14, currencyCode: 'EUR' };
+    await userEvent.click(screen.getByTestId('partner-billing-save'));
+    await waitFor(() => expect(patchCalls()).toHaveLength(1));
+    expect(JSON.parse(String((patchCalls()[0][1] as RequestInit).body))).toEqual({
+      defaultTaxRate: 0.08, currencyCode: 'EUR', invoiceNumberPrefix: 'INV', invoiceTermsDays: 14,
+    });
+  });
+
+  it('saves nothing when the stored values cannot be read first', async () => {
+    fetchMock.mockResolvedValue(json(profile));
+    renderPage();
+    fireEvent.change(await screen.findByTestId('partner-billing-tax'), { target: { value: '8' } });
+    fetchMock.mockResolvedValue(json({ error: 'x' }, false, 500));
+    await userEvent.click(screen.getByTestId('partner-billing-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(patchCalls()).toHaveLength(0);
+    expect(screen.getByTestId('partner-billing-tax')).toHaveValue(8);
   });
 
   it('maps a server field-level 400 onto the matching input instead of raw zod text', async () => {

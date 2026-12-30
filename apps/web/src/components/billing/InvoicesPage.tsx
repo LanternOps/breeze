@@ -23,6 +23,8 @@ import { SortableTh } from './shared/SortableTh';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import { DataCard, CardField } from '../shared/ResponsiveTable';
 import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import {
   type InvoiceStatus,
   type InvoiceSummary,
@@ -39,6 +41,7 @@ import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
 import { ListShownFooter } from './shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
+import { type ListSort, useRecordListAddress } from './shared/useRecordListAddress';
 import { appendBillingListParams } from '../../lib/api/billingList';
 import { ROW_LINK_CLASS, writeHashFilters } from './shared/listChrome';
 import { INVOICE_STATUSES, BULK_ID_LIMIT } from '@breeze/shared';
@@ -67,8 +70,8 @@ interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
 }
 
-type SortKey = 'issued' | 'due' | 'total' | 'balance';
-interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+const SORT_KEYS = ['issued', 'due', 'total', 'balance'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 // ---- hash filter state (key=value&key=value) ----------------------------
 // Org scoping deliberately absent: the header switcher owns it (fetchWithAuth
@@ -122,9 +125,9 @@ function invoiceDepositBadge(inv: InvoiceSummary): 'unpaid' | 'paid' | null {
 export interface InvoicesPageProps {
   /** When set (e.g. embedded in the org record's Contracts & Billing tab), the
    *  list is locked to this org: the org column is hidden, the "New invoice"
-   *  dialog pre-selects it and disables the org picker, and hash-filter
-   *  writes are skipped so the host page's own hash-based tab routing is
-   *  never fought — follows the same `lockedOrgId` contract as
+   *  dialog pre-selects it and disables the org picker, and the
+   *  filters are kept under their own names in the address, beside the host
+   *  page's tab — follows the same `lockedOrgId` contract as
    *  `ContractsList` (the two dialogs differ in shape: a plain link there vs.
    *  an inline picker here). */
   lockedOrgId?: string;
@@ -154,9 +157,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches. When
-  // locked to an org (embedded in a hash-routed host tab) the host owns the
-  // hash, so parsing always yields undefined — mirrors ContractsList.
-  const [filters, setFilters] = useHashState<Filters>(
+  // locked to an org (embedded in a hash-routed host tab) this reads
+  // nothing: useRecordListAddress below keeps the filters under their own names.
+  const [ownFilters, setOwnFilters] = useHashState<Filters>(
     EMPTY_FILTERS,
     (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
   );
@@ -164,8 +167,17 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // so it doesn't silently widen the invoice view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort | null>(null);
+  const [ownSearch, setOwnSearch] = useState('');
+  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
+  // Inside an organization's record these are in the address too, under their own names.
+  const kept = useRecordListAddress('invoices', SORT_KEYS);
+  const setKeptFilters = kept.setFilters;
+  const filters = useMemo(
+    () => (lockedOrgId ? readFilters(kept.filters) : ownFilters),
+    [lockedOrgId, kept.filters, ownFilters],
+  );
+  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
+  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
   const searchQuery = useDebouncedSearch(search);
   // Filters, search and sort all run on the server, over every invoice.
   const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => {
@@ -253,18 +265,18 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   }, [filters.status, filters.from, filters.to, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
-    setFilters((prev) => {
+    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
+    setOwnFilters((prev) => {
       const next = { ...prev, ...patch };
-      if (!lockedOrgId) writeFilters(next);
+      writeFilters(next);
       return next;
     });
-  }, [lockedOrgId]);
+  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
 
   const clearFilters = useCallback(() => {
-    setFilters(EMPTY_FILTERS);
-    if (!lockedOrgId) writeFilters(EMPTY_FILTERS);
+    applyFilter(EMPTY_FILTERS);
     setSearch('');
-  }, [lockedOrgId]);
+  }, [applyFilter, setSearch]);
 
   // Load sites for the org picker in the dialog.
   const loadAssembleSites = useCallback(async (orgId: string) => {
@@ -369,7 +381,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
+    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' });
 
   const runBulkInvoices = useCallback(
     async (path: string, verb: string, extraBody?: Record<string, unknown>, ids: string[] = Array.from(bulk.selectedIds)): Promise<boolean> => {
@@ -390,7 +402,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         const { succeeded, skipped, failed } = result.data;
         showToast(
           skipped + failed > 0
-            ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? `, ${failed} failed` : '' }) }
+            ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('invoicesPage.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
         bulk.clear();
@@ -481,42 +493,44 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {!lockedOrgId && !isOrgScoped && can('tickets', 'read') && can('time_entries', 'read') && (
+        <button
+          type="button"
+          onClick={() => setExportOpen(true)}
+          data-testid="invoices-export-billables-open"
+          className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted/40"
+        >
+          {t('invoicesPage.exportBillables')}
+        </button>
+      )}
+      {can('invoices', 'write') && (
+        <button
+          type="button"
+          onClick={openAssemble}
+          data-testid="invoices-assemble-open"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+        >
+          {t('invoicesPage.newInvoice')}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-5" data-testid="invoices-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('invoicesPage.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('invoicesPage.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('invoicesPage.subtitle')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('invoicesPage.subtitle')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        <div className="flex items-center gap-2">
-          {!lockedOrgId && !isOrgScoped && can('tickets', 'read') && can('time_entries', 'read') && (
-            <button
-              type="button"
-              onClick={() => setExportOpen(true)}
-              data-testid="invoices-export-billables-open"
-              className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted/40"
-            >
-              {t('invoicesPage.exportBillables')}
-            </button>
-          )}
-          {can('invoices', 'write') && (
-            <button
-              type="button"
-              onClick={openAssemble}
-              data-testid="invoices-assemble-open"
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-            >
-              {t('invoicesPage.newInvoice')}
-            </button>
-          )}
-        </div>
-      </div>
+      ) : (
+        <PageHeader title={t('invoicesPage.title')} description={t('invoicesPage.subtitle')} actions={headerActions} headingTestId="invoices-heading" />
+      )}
 
       {/* Outstanding summary */}
       <StateRegion label={t('invoicesPage.stats.outstanding')} className="empty:hidden">
@@ -728,7 +742,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                             </a>
                           </span>
                         </td>
-                        {!lockedOrgId && <td className="px-3 py-3">{orgName(inv.orgId)}</td>}
+                        {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></td>}
                         <td className="px-3 py-3 text-muted-foreground">{formatDate(inv.issueDate)}</td>
                         <td className={`px-3 py-3 ${overdue ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
                           {formatDate(inv.dueDate)}
@@ -821,7 +835,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                       </div>
                     </div>
                     <div className="mt-3 space-y-1.5">
-                      {!lockedOrgId && <CardField label={t('common:labels.organization')}>{orgName(inv.orgId)}</CardField>}
+                      {!lockedOrgId && <CardField label={t('common:labels.organization')}><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></CardField>}
                       <CardField label={t('invoicesPage.table.issued')}>{formatDate(inv.issueDate)}</CardField>
                       <CardField label={t('invoicesPage.table.due')}>
                         <span className={overdue ? 'font-medium text-destructive' : undefined}>{formatDate(inv.dueDate)}</span>

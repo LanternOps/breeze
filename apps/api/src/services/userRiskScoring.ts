@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -33,6 +34,7 @@ import {
   type UserRiskPolicyThresholds,
   type UserRiskPolicyWeights
 } from '../db/schema';
+import { AUDIT_CORRECTION_ACTION } from './auditCorrections';
 import { publishEvent } from './eventBus';
 import { emitSystemMlFeedbackEvent } from './mlFeedback';
 import { captureException } from './sentry';
@@ -681,7 +683,9 @@ async function computeOrgUserRiskRows(
           eq(auditLogs.orgId, orgId),
           inArray(auditLogs.actorId, userIds),
           gte(auditLogs.timestamp, since30d),
-          inArray(auditLogs.result, ['failure', 'denied'])
+          inArray(auditLogs.result, ['failure', 'denied']),
+          // A transaction that did not save its changes is not the person's failure (#14783).
+          ne(auditLogs.action, AUDIT_CORRECTION_ACTION)
         )
       ),
     db

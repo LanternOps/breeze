@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import type { PrinterFleetRow } from '@breeze/shared';
 import { ResponsiveTable, DataCard, CardActions, CardField } from '../../shared/ResponsiveTable';
+import { EntityLink } from '../../shared/EntityLink';
 import { MissingValue } from '../../shared/states';
 import { NetworkAssetRowActions } from '../../devices/networkDevice/NetworkAssetRowActions';
 import { buildDetailHash } from '../../devices/networkDevice/settings/settingsHash';
@@ -10,7 +11,10 @@ import { formatNumber } from '@/lib/i18n/format';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { MiniSupplyBar } from './MiniSupplyBar';
-import { lowestSupply, soonestRunOut } from './printerFilters';
+import { SortableTh } from '../../shared/SortableTh';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
+import { nextTableSort, sortSelectProps, type TableSort } from '@/lib/tableSort';
+import { PRINTER_SORT_KEYS, lowestSupply, soonestRunOut, type PrinterSortKey } from './printerFilters';
 
 const SETTINGS_HASH = `#${buildDetailHash('overview', 'monitoring')}`;
 export const printerHref = (assetId: string) => `/devices/network/${assetId}`;
@@ -40,19 +44,27 @@ export function LoadingLine() {
 
 const stopRowClick = (e: MouseEvent) => e.stopPropagation();
 
+/** The day of a last value, with its year when that is not the current one. */
+function lastDay(at: string): string {
+  const year = (value: string | Date) => formatDate(value, { year: 'numeric' });
+  return formatDate(at, { day: 'numeric', month: 'short', ...(year(at) === year(new Date()) ? {} : { year: 'numeric' as const }) });
+}
+
 /**
  * `loading` renders the same table with a single progress row, so the table
  * stays mounted from the first frame to the loaded rows instead of swapping in.
  * `estimatesMissing`: the supply history was not read, so a row without an
  * estimate says nothing about its readings.
  */
-export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged }: {
+export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged, sort = null, onSort }: {
   rows: readonly PrinterFleetRow[];
   showOrg: boolean;
   loading?: boolean;
   estimatesMissing?: boolean;
   /** After a change from a row's menu. */
   onChanged?: () => unknown;
+  sort?: TableSort<PrinterSortKey> | null;
+  onSort: (sort: TableSort<PrinterSortKey> | null) => void;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -101,7 +113,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
         <div className="space-y-0.5">
           <div className="text-xs font-medium text-warning">
             {row.lastPolledAt
-              ? t('printers.state.notReportingSince', { date: formatDate(row.lastPolledAt, { day: 'numeric', month: 'short' }) })
+              ? t('printers.state.notReportingSince', { date: lastDay(row.lastPolledAt) })
               : t('printers.state.notReporting')}
           </div>
           {reasonKey && <div className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ reasonKey)}</div>}
@@ -126,13 +138,27 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
     );
   };
 
+  // The last value of a printer that stopped reporting, with the day it is from.
+  const lastKnown = (row: PrinterFleetRow, value: ReactNode) => {
+    if (row.state !== 'not_reporting' || !row.lastPolledAt) return value;
+    return (
+      <div className="text-muted-foreground">
+        {value}
+        <div className="text-xs">{t('printers.asOf', { date: lastDay(row.lastPolledAt) })}</div>
+      </div>
+    );
+  };
+
+  const renderOrg = (row: PrinterFleetRow) => <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" />;
+  const renderSite = (row: PrinterFleetRow) => (row.siteName ? <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" /> : DASH);
+
   const renderLowest = (row: PrinterFleetRow) => {
     const lowest = lowestSupply(row);
     if (lowest && lowest.percent !== null) {
-      return <span className="tabular-nums">{t('printers.supply.level', { label: lowest.label, percent: lowest.percent })}</span>;
+      return lastKnown(row, <span className="tabular-nums">{t('printers.supply.level', { label: lowest.label, percent: lowest.percent })}</span>);
     }
-    if (row.errors.includes('noToner')) return <span className="text-destructive">{t('printers.flags.noToner')}</span>;
-    if (row.errors.includes('lowToner')) return <span className="text-warning">{t('printers.flags.lowToner')}</span>;
+    if (row.errors.includes('noToner')) return lastKnown(row, <span className="text-destructive">{t('printers.flags.noToner')}</span>);
+    if (row.errors.includes('lowToner')) return lastKnown(row, <span className="text-warning">{t('printers.flags.lowToner')}</span>);
     return <span className="text-muted-foreground">{DASH}</span>;
   };
 
@@ -146,13 +172,13 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
           days: soonest.estimateBasis.spanDays,
         })
         : undefined;
-      return (
+      return lastKnown(row, (
         <span className="tabular-nums" title={basis}>
           {soonest.runsOutCapped
             ? t('printers.runsOut.capped')
             : t('printers.runsOut.days', { count: soonest.runsOutInDays })}
         </span>
-      );
+      ));
     }
     if (estimatesMissing && row.state !== 'not_monitored' && row.supplies.some((s) => s.percent !== null)) {
       return <MissingValue reason="unknown" hint={t('printers.runsOut.historyTooLong')} />;
@@ -197,22 +223,49 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
 
   const open = (row: PrinterFleetRow) => () => void navigateTo(printerHref(row.assetId));
   const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
+  const sortHeader = (key: PrinterSortKey) => ({
+    sortKey: key,
+    activeSort: sort?.key,
+    direction: sort?.direction ?? 'asc',
+    onSort: () => onSort(nextTableSort(sort, key)),
+    namespace: 'common',
+    className: `${th} [&>button]:uppercase`,
+    testId: `printers-sort-${key}`,
+  } as const);
   const td = 'px-4 py-3 align-top';
+  const sortLabels: Record<PrinterSortKey, string> = {
+    printer: t('printers.columns.printer'),
+    org: t('printers.columns.organization'),
+    site: t('printers.columns.site'),
+    lowest: t('printers.columns.lowest'),
+    runsOut: t('printers.columns.runsOut'),
+    pages: t('printers.columns.pages30d'),
+    lastReading: t('printers.columns.lastReading'),
+  };
 
   return (
+    <>
+    {!loading && (
+      <ListSortSelect
+        options={PRINTER_SORT_KEYS.filter((key) => key !== 'org' || showOrg).map((key) => ({ key, label: sortLabels[key] }))}
+        {...sortSelectProps(sort, PRINTER_SORT_KEYS, onSort)}
+        testId="printers-sort"
+        className="sm:hidden"
+      />
+    )}
     <ResponsiveTable
       table={(
         <table className="min-w-full divide-y text-sm">
           <thead className="bg-muted/40">
             <tr>
-              <th className={th}>{t('printers.columns.printer')}</th>
-              {showOrg && <th className={th}>{t('printers.columns.organization')}</th>}
-              <th className={th}>{t('printers.columns.site')}</th>
+              <SortableTh label={t('printers.columns.printer')} {...sortHeader('printer')} />
+              {showOrg && <SortableTh label={t('printers.columns.organization')} {...sortHeader('org')} />}
+              <SortableTh label={t('printers.columns.site')} {...sortHeader('site')} />
               <th className={th}>{t('printers.columns.supplies')}</th>
-              <th className={th}>{t('printers.columns.lowest')}</th>
-              <th className={th}>{t('printers.columns.runsOut')}</th>
-              <th className={`${th} text-right`}>{t('printers.columns.pages30d')}</th>
-              <th className={th}>{t('printers.columns.lastReading')}</th>
+              <SortableTh label={t('printers.columns.lowest')} {...sortHeader('lowest')} />
+              <SortableTh label={t('printers.columns.runsOut')} {...sortHeader('runsOut')} />
+              <SortableTh label={t('printers.columns.pages30d')} align="right" {...sortHeader('pages')} className={`${th} text-right [&>button]:align-top [&>button]:uppercase`} />
+              <SortableTh label={t('printers.columns.lastReading')} {...sortHeader('lastReading')} />
               <th className={`${th} text-right`}>{t('common:labels.actions')}</th>
             </tr>
           </thead>
@@ -232,8 +285,8 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
                 className="cursor-pointer transition hover:bg-muted/40"
               >
                 <td className={td}>{renderName(row)}</td>
-                {showOrg && <td className={td}>{row.orgName}</td>}
-                <td className={`${td} text-muted-foreground`}>{row.siteName ?? DASH}</td>
+                {showOrg && <td className={td}>{renderOrg(row)}</td>}
+                <td className={`${td} text-muted-foreground`}>{renderSite(row)}</td>
                 <td className={td}>{renderSupplies(row)}</td>
                 <td className={td}>{renderLowest(row)}</td>
                 <td className={td}>{renderRunsOut(row)}</td>
@@ -250,8 +303,8 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
           <div data-testid={`printer-row-${row.assetId}`} className="space-y-2">
             {renderName(row)}
             {renderSupplies(row)}
-            {showOrg && <CardField label={t('printers.columns.organization')}>{row.orgName}</CardField>}
-            <CardField label={t('printers.columns.site')}>{row.siteName ?? DASH}</CardField>
+            {showOrg && <CardField label={t('printers.columns.organization')}>{renderOrg(row)}</CardField>}
+            <CardField label={t('printers.columns.site')}>{renderSite(row)}</CardField>
             <CardField label={t('printers.columns.lowest')}>{renderLowest(row)}</CardField>
             <CardField label={t('printers.columns.runsOut')}>{renderRunsOut(row)}</CardField>
             <CardField label={t('printers.columns.pages30d')}>{renderPages(row)}</CardField>
@@ -261,6 +314,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
         </DataCard>
       ))}
     />
+    </>
   );
 }
 

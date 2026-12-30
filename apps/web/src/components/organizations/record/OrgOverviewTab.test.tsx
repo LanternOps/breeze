@@ -666,6 +666,7 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     granted.clear();
     granted.add('devices:read');
     granted.add('topology:read');
+    granted.add('backup:read');
     applyOrgSwitch.mockClear();
     vi.mocked(navigateTo).mockClear();
     useOrgStore.setState({ currentOrgId: 'another-org' } as never);
@@ -706,6 +707,9 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     ['software', '/software-inventory'],
     ['networkAssets', '/discovery#assets'],
     ['networkMap', '/discovery#topology/view/overview'],
+    ['printers', '/monitoring/printers'],
+    ['customFields', '/settings/custom-fields'],
+    ['backups', '/backup'],
   ])('%s switches to this organization first when the header differs', async (id, destination) => {
     render14525();
     await userEvent.click(await screen.findByTestId(`record-jump-off-${id}`));
@@ -734,6 +738,22 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     expect(screen.queryByTestId('record-jump-off-policies')).toBeNull();
     expect(screen.queryByTestId('record-jump-off-software')).toBeNull();
     expect(screen.queryByTestId('record-jump-off-networkAssets')).toBeNull();
+  });
+
+  it('offers backups by their own permission, printers and custom fields by devices:read', async () => {
+    granted.clear();
+    granted.add('backup:read');
+    const { unmount } = render14525();
+    expect(await screen.findByTestId('record-jump-off-backups')).toHaveTextContent('Device Backup');
+    expect(screen.queryByTestId('record-jump-off-printers')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-customFields')).toBeNull();
+    unmount();
+    granted.clear();
+    granted.add('devices:read');
+    render14525();
+    expect(await screen.findByTestId('record-jump-off-printers')).toHaveTextContent('Printers');
+    expect(screen.getByTestId('record-jump-off-customFields')).toHaveTextContent('Custom Fields');
+    expect(screen.queryByTestId('record-jump-off-backups')).toBeNull();
   });
 
   it('draws no entry for a non-uuid organization id', async () => {

@@ -19,6 +19,7 @@ import type { AuthContext } from '../middleware/auth';
 import { dateFromSqlValue } from './portal/sqlTimestamp';
 import { deploymentResultRestorePointSql } from './restorePointInline';
 import { canAccessSite, type UserPermissions } from './permissions';
+import { POLICY_WINDOW_SCHEDULE_TYPE, isPolicyWindowScheduleType } from './softwareDeploymentScheduleTypes';
 
 /**
  * A software deployment is an indivisible parent: its target metadata and
@@ -78,11 +79,21 @@ export const SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES = [
 
 export type SoftwareDeploymentAggregateStatus = (typeof SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES)[number];
 
+/**
+ * `schedule` picks the rule: a `policy_window` deployment has its own, below;
+ * every other schedule type, and none given, has the one here. `started` is
+ * whether the deployment has started (its `dispatched_at` is set).
+ */
 export function computeSoftwareDeploymentAggregateStatus(
   results: Array<{ status: string; count: number }>,
+  schedule?: { scheduleType: string; started: boolean },
 ): SoftwareDeploymentAggregateStatus {
   const counts = new Map(results.map((result) => [result.status, Number(result.count)]));
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+
+  if (schedule && isPolicyWindowScheduleType(schedule.scheduleType)) {
+    return policyWindowAggregateStatus(counts, total, schedule.started);
+  }
 
   if (total === 0) return 'pending';
 
@@ -111,16 +122,54 @@ export function computeSoftwareDeploymentAggregateStatus(
 }
 
 /**
+ * The devices of a `policy_window` deployment start and end on different days,
+ * so it is finished only when every row has ended. Without rows it is
+ * cancelled: every device was deleted or left the organization.
+ */
+function policyWindowAggregateStatus(
+  counts: Map<string, number>,
+  total: number,
+  started: boolean,
+): SoftwareDeploymentAggregateStatus {
+  if (total === 0) return 'cancelled';
+  if ((counts.get('pending') ?? 0) === total && !started) return 'pending';
+
+  const completed = counts.get('completed') ?? 0;
+  const cancelled = counts.get('cancelled') ?? 0;
+  const failed = counts.get('failed') ?? 0;
+  if (completed + cancelled + failed < total) return 'in_progress';
+  if (completed === total) return 'completed';
+  if (cancelled === total) return 'cancelled';
+  return completed > 0 ? 'completed_with_errors' : 'failed';
+}
+
+/**
  * `computeSoftwareDeploymentAggregateStatus` as SQL, so a list can be filtered
  * on it. An aggregate over the result rows of ONE deployment (or one fleet
- * request); `status` is their status column. No rows gives 'pending'.
+ * request); `status` is their status column, null for a deployment that a left
+ * join found no row for. `scheduleType` and `started` hold one value for the
+ * whole group: an outer column or an aggregate.
  *
  * The two state one rule: change them together.
  * `__tests__/integration/softwareDeploymentListFilters.integration.test.ts`
- * runs every combination of result statuses through both and compares.
+ * runs every combination of result statuses through both and compares;
+ * `softwareDeploymentPolicyWindowStatus.integration.test.ts` does it for
+ * `policy_window`.
  */
-export function softwareDeploymentAggregateStatusSql(status: SQL): SQL<SoftwareDeploymentAggregateStatus> {
+export function softwareDeploymentAggregateStatusSql(
+  status: SQL,
+  schedule: { scheduleType: SQL; started: SQL },
+): SQL<SoftwareDeploymentAggregateStatus> {
   return sql<SoftwareDeploymentAggregateStatus>`CASE
+    WHEN ${schedule.scheduleType} = ${POLICY_WINDOW_SCHEDULE_TYPE} THEN CASE
+      WHEN count(${status}) = 0 THEN 'cancelled'
+      WHEN count(*) FILTER (WHERE ${status} <> 'pending') = 0 AND NOT (${schedule.started}) THEN 'pending'
+      WHEN count(*) FILTER (WHERE ${status} NOT IN ('completed', 'cancelled', 'failed')) > 0 THEN 'in_progress'
+      WHEN count(*) FILTER (WHERE ${status} <> 'completed') = 0 THEN 'completed'
+      WHEN count(*) FILTER (WHERE ${status} <> 'cancelled') = 0 THEN 'cancelled'
+      WHEN count(*) FILTER (WHERE ${status} = 'completed') > 0 THEN 'completed_with_errors'
+      ELSE 'failed'
+    END
     WHEN count(*) FILTER (WHERE ${status} IN ('running', 'paused', 'downloading', 'installing', 'rollback')) > 0 THEN 'in_progress'
     WHEN count(*) FILTER (WHERE ${status} = 'failed') > 0 THEN
       CASE WHEN count(*) FILTER (WHERE ${status} = 'completed') > 0 THEN 'completed_with_errors' ELSE 'failed' END
@@ -132,14 +181,17 @@ export function softwareDeploymentAggregateStatusSql(status: SQL): SQL<SoftwareD
 }
 
 /**
- * The aggregate status of the outer `software_deployments` row. The outer id
- * is written table-qualified (`${softwareDeployments}.id`): Drizzle renders a
+ * The aggregate status of the outer `software_deployments` row. Its columns
+ * are written table-qualified (`${softwareDeployments}.id`): Drizzle renders a
  * bare column unqualified in a select field, and it would then resolve inside
  * the subquery.
  */
 export function softwareDeploymentStatusSql(): SQL<SoftwareDeploymentAggregateStatus> {
   return sql<SoftwareDeploymentAggregateStatus>`(
-    SELECT ${softwareDeploymentAggregateStatusSql(sql`status_result.status`)}
+    SELECT ${softwareDeploymentAggregateStatusSql(sql`status_result.status`, {
+      scheduleType: sql`${softwareDeployments}.schedule_type`,
+      started: sql`${softwareDeployments}.dispatched_at IS NOT NULL`,
+    })}
     FROM ${deploymentResults} AS status_result
     WHERE status_result.deployment_id = ${softwareDeployments}.id
   )`;
@@ -152,6 +204,11 @@ export function softwareDeploymentStatusSql(): SQL<SoftwareDeploymentAggregateSt
  */
 export interface SoftwareDeploymentStatusCounts {
   pending: number;
+  /**
+   * How many of `pending` wait for their maintenance window; a part of it, not
+   * a number beside it. Only a `policy_window` deployment has it.
+   */
+  waiting?: number;
   inProgress: number;
   completed: number;
   failed: number;
@@ -197,8 +254,14 @@ export interface DeploymentStatusEntry {
   counts: SoftwareDeploymentStatusCounts;
 }
 
-export async function getDeploymentStatusMap(deploymentIds: string[]) {
-  if (deploymentIds.length === 0) {
+/** What the status of a deployment depends on beside its result rows. */
+export type DeploymentStatusInput = Pick<
+  typeof softwareDeployments.$inferSelect,
+  'id' | 'scheduleType' | 'dispatchedAt'
+>;
+
+export async function getDeploymentStatusMap(deployments: DeploymentStatusInput[]) {
+  if (deployments.length === 0) {
     return new Map<string, DeploymentStatusEntry>();
   }
 
@@ -207,24 +270,29 @@ export async function getDeploymentStatusMap(deploymentIds: string[]) {
       deploymentId: deploymentResults.deploymentId,
       status: deploymentResults.status,
       count: sql<number>`count(*)::int`,
+      waiting: sql<number>`(count(*) FILTER (WHERE ${deploymentResults.status} = 'pending' AND ${deploymentResults.windowNextCheckAt} IS NOT NULL))::int`,
     })
     .from(deploymentResults)
-    .where(inArray(deploymentResults.deploymentId, deploymentIds))
+    .where(inArray(deploymentResults.deploymentId, deployments.map((deployment) => deployment.id)))
     .groupBy(deploymentResults.deploymentId, deploymentResults.status);
 
-  const grouped = new Map<string, Array<{ status: string; count: number }>>();
+  const grouped = new Map<string, Array<{ status: string; count: number; waiting: number }>>();
   for (const row of rows) {
     const bucket = grouped.get(row.deploymentId) ?? [];
-    bucket.push({ status: row.status, count: Number(row.count) });
+    bucket.push({ status: row.status, count: Number(row.count), waiting: Number(row.waiting) });
     grouped.set(row.deploymentId, bucket);
   }
 
   const statusMap = new Map<string, DeploymentStatusEntry>();
-  for (const deploymentId of deploymentIds) {
-    const groups = grouped.get(deploymentId) ?? [];
-    statusMap.set(deploymentId, {
-      status: computeSoftwareDeploymentAggregateStatus(groups),
-      counts: summarizeStatusCounts(groups),
+  for (const { id, scheduleType, dispatchedAt } of deployments) {
+    const groups = grouped.get(id) ?? [];
+    const counts = summarizeStatusCounts(groups);
+    if (isPolicyWindowScheduleType(scheduleType)) {
+      counts.waiting = groups.reduce((sum, group) => sum + (group.status === 'pending' ? group.waiting : 0), 0);
+    }
+    statusMap.set(id, {
+      status: computeSoftwareDeploymentAggregateStatus(groups, { scheduleType, started: dispatchedAt != null }),
+      counts,
     });
   }
 
@@ -307,7 +375,7 @@ export async function listSoftwareDeployments(params: DeploymentReadScope & {
       .where(where),
   ]);
 
-  const statusMap = await getDeploymentStatusMap(items.map((item) => item.id));
+  const statusMap = await getDeploymentStatusMap(items);
   const enrichedItems = items.map((item) => {
     const entry = statusMap.get(item.id);
     return {
@@ -345,6 +413,7 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
   const rows = await db
     .select({
       deploymentId: softwareDeployments.id,
+      scheduleType: softwareDeployments.scheduleType,
       dispatchedAt: softwareDeployments.dispatchedAt,
       createdAt: softwareDeployments.createdAt,
       status: deploymentResults.status,
@@ -362,12 +431,14 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
     ))
     .groupBy(
       softwareDeployments.id,
+      softwareDeployments.scheduleType,
       softwareDeployments.dispatchedAt,
       softwareDeployments.createdAt,
       deploymentResults.status,
     );
 
   type SummaryAccumulator = {
+    scheduleType: string;
     dispatchedAt: unknown;
     createdAt: unknown;
     groups: Array<{ status: string; count: number }>;
@@ -378,7 +449,13 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
   for (const row of rows) {
     let entry = byDeployment.get(row.deploymentId);
     if (!entry) {
-      entry = { dispatchedAt: row.dispatchedAt, createdAt: row.createdAt, groups: [], lastCompletedAt: 0 };
+      entry = {
+        scheduleType: row.scheduleType,
+        dispatchedAt: row.dispatchedAt,
+        createdAt: row.createdAt,
+        groups: [],
+        lastCompletedAt: 0,
+      };
       byDeployment.set(row.deploymentId, entry);
     }
     if (row.status != null) {
@@ -396,14 +473,20 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
   let completedLast7d = 0;
   let failedLast7d = 0;
   for (const entry of byDeployment.values()) {
-    const aggregate = computeSoftwareDeploymentAggregateStatus(entry.groups);
+    const policyWindow = isPolicyWindowScheduleType(entry.scheduleType);
+    const aggregate = computeSoftwareDeploymentAggregateStatus(entry.groups, {
+      scheduleType: entry.scheduleType,
+      started: Boolean(entry.dispatchedAt),
+    });
     const terminal =
       aggregate === 'completed' ||
       aggregate === 'completed_with_errors' ||
       aggregate === 'failed' ||
       aggregate === 'cancelled';
 
-    if (!entry.dispatchedAt) {
+    // A policy window deployment counts by its status alone: its devices can end
+    // before the first one started.
+    if (policyWindow ? aggregate === 'pending' : !entry.dispatchedAt) {
       // Awaiting the scheduler. A deployment cancelled before it ever
       // dispatched is terminal and must not count as "scheduled" forever.
       if (!terminal) scheduled++;
@@ -465,7 +548,7 @@ export async function getSoftwareDeployment(params: DeploymentReadScope & { depl
   const deployment = await loadScopedSoftwareDeployment(params);
   if (!deployment) return null;
 
-  const statusMap = await getDeploymentStatusMap([deployment.id]);
+  const statusMap = await getDeploymentStatusMap([deployment]);
   const entry = statusMap.get(deployment.id);
 
   return {

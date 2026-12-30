@@ -42,6 +42,13 @@
     "entry_mismatch": "Die Dateianzahl stimmt nicht mit dem vorherigen Wiederherstellungspunkt überein. Wiederholen Sie die Sicherung, um einen Wiederherstellungspunkt zu erstellen.",
     "newer_backup": "Eine neuere Sicherung wurde zuerst fertig. Breeze hat das neuere Ergebnis behalten. Sie müssen nichts tun."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Von vorn begonnen",
+    "startedOver": "Die frühere, nicht abgeschlossene Sicherung war älter als 4,5 Tage und konnte nicht fortgesetzt werden. Diese Sicherung hat wieder von vorn begonnen.",
+    "startedOverHelp": "Was hilft: die nächste Ausführung früher starten (häufigerer Zeitplan oder „{{button}}“), weniger Daten sichern, eine schnellere Verbindung nutzen, das Gerät seltener neu starten.",
+    "willNotFinishLabel": "Die Zeit reicht nicht aus",
+    "willNotFinish": "Bei der jetzigen Geschwindigkeit braucht diese Sicherung noch etwa {{need}}. Die letzte Ausführung, die sie fortsetzen kann, muss innerhalb dieser Zeit beginnen: {{left}}. Sie kann höchstens 24 Stunden dauern."
+  },
   "seedJobs": {
     "checkpointed": "Prüfpunkt hochgeladen",
     "uploading": "Hochladen",
@@ -213,7 +220,6 @@
     "storageUsageTrendByProviderOverTime": "Trend der Speichernutzung nach Anbieter im Zeitverlauf",
     "providerUsageHistoryChart": "Diagramm zum Verlauf der Anbieternutzung",
     "total": "Insgesamt",
-    "backupOverview": "Backup-Übersicht",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Überwachen Sie Schutzabdeckung, Speichertrends und aktuelle Aktivitäten.",
     "runAllBackups": "Führen Sie alle Backups durch",
     "noBackupMetricsYetConfigureABackupPolicy": "Noch keine Backup-Metriken. Konfigurieren Sie eine Sicherungsrichtlinie, um mit der Verfolgung der Schutzabdeckung zu beginnen.",

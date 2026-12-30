@@ -62,6 +62,9 @@ describe('EdrSummaryPanel', () => {
     expect(await screen.findByTestId('edr-card-s1-active-threats')).toHaveTextContent('3');
     expect(screen.getByTestId('edr-card-huntress-open-incidents')).toHaveTextContent('4');
     expect(screen.getByTestId('edr-card-huntress-coverage')).toHaveTextContent('9/12');
+    // Each provider leads to its own tab of the EDR page.
+    expect(screen.getByRole('link', { name: 'Open SentinelOne on the EDR page' })).toHaveAttribute('href', '/security/edr#sentinelone');
+    expect(screen.getByRole('link', { name: 'Open Huntress on the EDR page' })).toHaveAttribute('href', '/security/edr#huntress');
   });
 
   it('hides a provider whose integration is null', async () => {

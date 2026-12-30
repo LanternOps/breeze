@@ -1658,9 +1658,11 @@ export const filesystemDiskThresholdPercent = parseEnvBoundedNumber(
   50,
   100
 );
+// One day: an automatic scan reads the whole volume, which takes hours of CPU on
+// a disk with many files, and the disk stays over the threshold afterwards (#15467).
 export const filesystemThresholdCooldownMinutes = parseEnvBoundedNumber(
   process.env.FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES,
-  120,
+  1440,
   5,
   1440
 );

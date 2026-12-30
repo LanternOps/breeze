@@ -123,8 +123,8 @@ describe('the drawer and the filter in the hash (#14888)', () => {
     render(<AlertsPage />);
     fireEvent.click((await screen.findByText(row.title)).closest('tr')!);
     await screen.findByRole('dialog');
-    expect(window.location.hash).toBe(FILTER);
-    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(window.location.hash).toBe(`#${ID}&${FILTER.slice(1)}`);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.hash).toBe(FILTER);
     expect(screen.getByTestId('alert-filter-chip-status')).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe('the drawer and the filter in the hash (#14888)', () => {
     window.location.hash = hash;
     render(<AlertsPage />);
     expect(await screen.findByRole('dialog')).toHaveTextContent(row.title);
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.hash).toBe(after);
     // The same link opens it again.

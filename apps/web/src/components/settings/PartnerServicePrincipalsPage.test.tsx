@@ -82,6 +82,21 @@ describe('PartnerServicePrincipalsPage', () => {
     expect(await screen.findByText('Weavestream')).toBeInTheDocument();
   });
 
+  it('keeps the list on screen while it is read again after an action, also when that read fails', async () => {
+    render(<PartnerServicePrincipalsPage />);
+    await screen.findByText('Weavestream');
+    const again = deferred<Response>();
+    mocks.runAction.mockResolvedValue({});
+    mocks.fetchWithAuth.mockReturnValue(again.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'partnerServicePrincipals.disable' }));
+    confirmQuestion();
+    await waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Weavestream')).toBeInTheDocument();
+    again.resolve({ ok: false, status: 500, json: async () => ({}) } as Response);
+    expect(await screen.findByTestId('service-principals-error')).toBeInTheDocument();
+    expect(screen.getByText('Weavestream')).toBeInTheDocument();
+  });
+
   it('lists only masked prefixes', async () => {
     render(<PartnerServicePrincipalsPage />);
     expect(await screen.findByText('Weavestream')).toBeInTheDocument();

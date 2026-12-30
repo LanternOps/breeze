@@ -14,6 +14,7 @@ import {
   postureScanPreset,
   type PostureScanSet,
 } from './fleetPostureList';
+import { useListDeviceActions } from './useListDeviceActions';
 
 export interface FleetPostureScanListProps {
   set: PostureScanSet;
@@ -41,6 +42,7 @@ export function FleetPostureScanList({ set, category, stalenessDays, orgId }: Fl
     () => postureFilterFields(t).filter((field) => field.key === 'managementPosture.scannedAt'),
     [t],
   );
+  const actions = useListDeviceActions({ context, scopeKey: JSON.stringify([set, category, stalenessDays, orgId]) });
 
   return (
     <div className="rounded-md border border-border bg-muted/30 p-3" data-testid={`posture-scan-list-${set}`}>
@@ -54,12 +56,13 @@ export function FleetPostureScanList({ set, category, stalenessDays, orgId }: Fl
         extraColumns={columns}
         defaultColumns={FLEET_POSTURE_SCAN_DEFAULT_COLUMNS}
         filterFields={filterFields}
-        handlers={{}}
-        rowSelection={false}
+        handlers={actions.handlers}
+        onMatchingTargets={actions.onMatchingTargets}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('fleetPosture.scanListEmpty')}</p>}
         testId="posture-scan-list"
       />
+      {actions.dialogs}
     </div>
   );
 }

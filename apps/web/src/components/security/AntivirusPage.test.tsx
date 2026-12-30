@@ -19,6 +19,7 @@ vi.mock('@/lib/listPreferences', () => ({
 
 import AntivirusPage from './AntivirusPage';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
+import { ANTIVIRUS_TILES } from './antivirusDeviceList';
 import { antivirusFilterFields } from './antivirusDeviceList';
 import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 import { i18n } from '@/lib/i18n';
@@ -273,6 +274,41 @@ describe('AntivirusPage summary tiles (#13852)', () => {
     for (const request of providerRequests) expect(request.counts.length).toBeLessThanOrEqual(8);
     expect(providerRequests.flatMap((r) => r.counts.map((c) => c.filter!.conditions[0]!.value)))
       .toEqual(ANTIVIRUS_PROVIDERS.map((p) => p.id));
+  });
+
+  it('each tile opens the devices it counts, in the list below', async () => {
+    const server = serve();
+    render(<AntivirusPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('antivirus-stat-total')).toHaveTextContent('12'));
+    for (const [testId, key] of [
+      ['antivirus-stat-protected', 'protected'], ['antivirus-stat-unprotected', 'unprotected'], ['antivirus-stat-unknown', 'unknown'],
+      ['antivirus-stat-not-reported', 'notReported'], ['antivirus-stat-total', 'total'],
+    ]) {
+      const link = screen.getByTestId(testId).closest('a')!;
+      fireEvent.click(link);
+      const condition = ANTIVIRUS_TILES[key as keyof typeof ANTIVIRUS_TILES];
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(condition ? { operator: 'AND', conditions: [condition] } : undefined));
+    }
+  });
+
+  it('a provider of the breakdown opens its devices in the list', async () => {
+    const server = serve();
+    render(<AntivirusPage />);
+    await table();
+    fireEvent.click(within(await screen.findByTestId('antivirus-provider-count-sophos')).getByRole('link', { name: 'Sophos' }));
+    await waitFor(() => expect(lastQuery(server).filter).toEqual({
+      operator: 'AND', conditions: [{ field: 'securityStatus.provider', operator: 'equals', value: 'sophos' }],
+    }));
+  });
+
+  it('gives every provider a colour of its own', async () => {
+    serve({ counts: { ...TILES, ...Object.fromEntries(ANTIVIRUS_PROVIDERS.map((p) => [`provider:${p.id}`, 1])) } });
+    render(<AntivirusPage />);
+    const colours = (await screen.findAllByTestId(/^antivirus-provider-count-/)).map((item) => item.querySelector('circle')?.getAttribute('fill') ?? null);
+    expect(colours).toHaveLength(ANTIVIRUS_PROVIDERS.length);
+    expect(colours).not.toContain(null);
+    expect(new Set(colours).size).toBe(ANTIVIRUS_PROVIDERS.length);
   });
 
   it('shows 0% coverage, not NaN, when no device reports', async () => {

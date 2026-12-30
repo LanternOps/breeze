@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const POLICY = {
@@ -16,7 +16,13 @@ const authState = vi.hoisted(() => ({ user: null as null | { permissions: { reso
 
 // The page reads the signed-in user's permissions for Copy (#12309); no user
 // here, so the server would decide.
+const viewer = vi.hoisted(() => ({ claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } as Record<string, unknown> }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: viewer.claims }),
+}));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authState.user, tokens: null }),
 }));
@@ -32,14 +38,16 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 // the en value happened to be the literal lowercase word "delete", so the modal
 // silently never opened under fr/de/es/pt (#2950). Under this mock the old code
 // fails and the fixed literal comparison passes.
-vi.mock('@/lib/i18n', () => ({
-  i18n: { t: (key: string) => `xx:${key}` },
+vi.mock('@/lib/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/i18n')>()),
+  i18n: { t: (key: string, values?: object) => [`xx:${key}`, ...Object.values(values ?? {})].join(' ') },
 }));
 
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 import ConfigurationPoliciesPage from './ConfigurationPoliciesPage';
+import { parseListHash } from './policyListQuery';
 
 describe('ConfigurationPoliciesPage delete flow (#2950)', () => {
   beforeEach(() => {
@@ -71,7 +79,7 @@ describe('ConfigurationPoliciesPage delete flow (#2950)', () => {
       expect(screen.getByTestId('config-policy-delete-button')).toBeInTheDocument(),
     );
     await user.click(screen.getByTestId('config-policy-delete-button'));
-    await user.click(screen.getByTestId('config-policy-delete-cancel'));
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button')[0]!);
 
     expect(screen.queryByTestId('config-policy-delete-modal')).toBeNull();
     expect(
@@ -95,6 +103,9 @@ describe('ConfigurationPoliciesPage delete flow (#2950)', () => {
         { method: 'DELETE' },
       ),
     );
+    // It worked: the question goes, and the list says so.
+    await waitFor(() => expect(screen.queryByTestId('config-policy-delete-modal')).toBeNull());
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
   it('surfaces a failed delete to the user instead of hiding it behind the modal', async () => {
@@ -196,7 +207,7 @@ describe('ConfigurationPoliciesPage delete blocked by children (#5080)', () => {
     await user.click(screen.getByTestId('config-policy-delete-confirm'));
     await screen.findByTestId('config-policy-delete-children');
 
-    await user.click(screen.getByTestId('config-policy-delete-cancel'));
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button')[0]!);
     expect(screen.queryByTestId('config-policy-delete-modal')).toBeNull();
 
     // Reopening the modal (even on the same policy) must not show stale state.
@@ -339,7 +350,7 @@ describe('ConfigurationPoliciesPage server paging and filters (W03d C4)', () => 
     await screen.findAllByTestId('config-policy-row');
     expect(screen.getAllByTestId('config-policy-row')).toHaveLength(25);
 
-    await user.click(screen.getByTestId('config-policy-next-page'));
+    await user.click(screen.getByTestId('config-policy-pager-next'));
     await waitFor(() => expect(mainCalls().some((q) => q.get('page') === '2')).toBe(true));
     expect(mainCalls().at(-1)!.get('limit')).toBe('25');
 
@@ -365,6 +376,80 @@ describe('ConfigurationPoliciesPage server paging and filters (W03d C4)', () => 
     await waitFor(() => expect(screen.getByTestId('config-policies-active-count')).toHaveTextContent('90'));
     expect(screen.getByTestId('config-policies-inactive-count')).toHaveTextContent('40');
     expect(countCalls()).toHaveLength(2);
+  });
+
+  it('the three cards count the same policies: a status filter does not change Total', async () => {
+    window.location.hash = '#status=inactive';
+    routeFetch((q) => {
+      if (q.get('limit') === '1') return page(rows(1), q.get('status') === 'active' ? 90 : q.get('status') === 'inactive' ? 40 : 137);
+      return page(rows(25), 40);
+    });
+    render(<ConfigurationPoliciesPage />);
+    await waitFor(() => expect(screen.getByTestId('config-policies-total-count')).toHaveTextContent('137'));
+    expect(screen.getByTestId('config-policies-active-count')).toHaveTextContent('90');
+    expect(screen.getByTestId('config-policies-inactive-count')).toHaveTextContent('40');
+  });
+
+  it('a status change that ends after the filter changed reads the list of the new filter', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(1), 1));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    let finish = () => {};
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH'
+        ? new Promise((resolve) => { finish = () => resolve(respond({ body: {} })); })
+        : base(url, init));
+    render(<ConfigurationPoliciesPage />);
+    await user.click(await screen.findByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-deactivate'));
+    await user.click(await screen.findByTestId('config-policy-deactivate-confirm'));
+    await user.click(screen.getByTestId('config-policies-inactive-card'));
+    await waitFor(() => expect(mainCalls().at(-1)!.get('status')).toBe('inactive'));
+    const before = mainCalls().length;
+    finish();
+    await waitFor(() => expect(mainCalls().length).toBeGreaterThan(before));
+    expect(mainCalls().at(-1)!.get('status')).toBe('inactive');
+  });
+
+  it('a status change the server refuses is said, and leaves the row as it was', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(1), 1));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH' ? Promise.resolve(respond({ status: 403, body: { error: 'This policy is read-only.' } })) : base(url, init));
+    render(<ConfigurationPoliciesPage />);
+    const row = (await screen.findByTestId('config-policy-row-more')).closest('tr')!;
+    const before = row.textContent;
+    const reads = mainCalls().length;
+    await user.click(screen.getByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-deactivate'));
+    await user.click(await screen.findByTestId('config-policy-deactivate-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('This policy is read-only.') })));
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.getByTestId('config-policy-row-more').closest('tr')!.textContent).toBe(before);
+    expect(mainCalls().length).toBe(reads);
+  });
+
+  it('a card opens the list its number counts, and keeps the other filters', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#q=lap';
+    routeFetch(() => page(rows(2), 2));
+    render(<ConfigurationPoliciesPage />);
+    const card = await screen.findByTestId('config-policies-active-card');
+    expect(parseListHash(new URL((card as HTMLAnchorElement).href).hash)).toMatchObject({ status: 'active', search: 'lap', page: 1 });
+    await user.click(card);
+    await waitFor(() => expect(mainCalls().at(-1)!.get('status')).toBe('active'));
+    expect(mainCalls().at(-1)!.get('search')).toBe('lap');
+    expect(parseListHash(new URL((screen.getByTestId('config-policies-total-card') as HTMLAnchorElement).href).hash).status).toBe('all');
+  });
+
+  it('asks for as many rows as the user chose and keeps the choice in the address', async () => {
+    const user = userEvent.setup();
+    routeFetch((q) => page(rows(Number(q.get('limit'))), 137));
+    render(<ConfigurationPoliciesPage />);
+    await user.selectOptions(await screen.findByTestId('config-policy-pager-size'), '50');
+    await waitFor(() => expect(mainCalls().at(-1)!.get('limit')).toBe('50'));
+    expect(window.location.hash).toContain('size=50');
   });
 
   it('a failed count read shows an em dash, never 0', async () => {
@@ -447,12 +532,30 @@ describe('ConfigurationPoliciesPage empty state under the switcher org (W03d C4)
     window.location.hash = '';
   });
 
-  it('an org that only follows the switcher still reads as "no policies yet", not "adjust your search"', async () => {
+  it('an org that only follows the switcher is named, not called a search without results', async () => {
     orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
     routeFetch(() => page([], 0));
     render(<ConfigurationPoliciesPage />);
-    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesYet')).toBeInTheDocument();
+    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPolicyAppliesToOrg Org A')).toBeInTheDocument();
     expect(screen.queryByTestId('config-policies-no-match')).toBeNull();
+  });
+
+  it('the way to all policies reads the list for every organization', async () => {
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
+    routeFetch((q) => (q.get('appliesToOrgId') ? page([], 0) : page(rows(2), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await userEvent.setup().click(await screen.findByTestId('config-policies-empty-show-all'));
+    expect(await screen.findAllByTestId('config-policy-row')).toHaveLength(2);
+    expect(window.location.hash).toBe('#org=all');
+  });
+
+  it('all organizations without any policy says that there are none yet', async () => {
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
+    window.location.hash = '#org=all';
+    routeFetch(() => page([], 0));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesYet')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-empty-show-all')).toBeNull();
   });
 
   it('an org the user chose in the filter is a filter', async () => {
@@ -549,6 +652,23 @@ describe('ConfigurationPoliciesPage never sends the switcher org as orgId (revie
 });
 
 describe('ConfigurationPoliciesPage for a user who may not write policies', () => {
+  it('offers an organization user no change to a policy of the MSP, and every change to their own', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    viewer.claims = { scope: 'organization', orgId: ORG_A, partnerId: null };
+    list([
+      { id: 'p-1', name: 'From the MSP', status: 'active', orgId: null, partnerId: 'x', updatedAt: '2026-01-01T00:00:00Z' },
+      { id: 'p-2', name: 'Own', status: 'active', orgId: ORG_A, partnerId: null, updatedAt: '2026-01-01T00:00:00Z' },
+    ]);
+    render(<ConfigurationPoliciesPage />);
+    const [msp, own] = await screen.findAllByTestId('config-policy-row');
+    for (const id of ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-row-more']) {
+      expect(within(msp!).queryByTestId(id), id).toBeNull();
+      expect(within(own!).getByTestId(id), id).toBeInTheDocument();
+    }
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    authState.user = null;
+  });
+
   it('offers no Edit and no Delete in a row; the name still opens the policy', async () => {
     authState.user = { permissions: [{ resource: 'devices', action: 'read' }] };
     list([{ id: 'p-1', name: 'Baseline', status: 'active', orgId: null, partnerId: 'x', updatedAt: '2026-01-01T00:00:00Z' }]);

@@ -7,6 +7,7 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
+import { deviceGroupDevicesHref } from './list/devicesHref';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -40,6 +41,7 @@ let serve: (url: string, init?: RequestInit) => Response | Promise<Response> | u
 beforeEach(() => {
   vi.clearAllMocks();
   serve = () => undefined;
+  window.history.replaceState(null, '', '/devices/groups');
   groups = [staticGroup('g1', 'Servers', ['d1', 'd2']), staticGroup('g2', 'Spares', [])];
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
   useOrgStore.setState({
@@ -64,6 +66,66 @@ const memberReads = () => mockFetch.mock.calls.filter(([url, init]) =>
   /^\/device-groups\/[^/]+\/devices$/.test(String(url)) && !(init as RequestInit)?.method).length;
 
 describe('members of a static group', () => {
+  it('moves a device to another group from its menu, without dragging', async () => {
+    serve = (_url, init) => (init?.method === 'POST' || init?.method === 'DELETE') ? json({ data: {} }) : undefined;
+    groups.push(staticGroup('g3', 'Of another customer', [], { orgId: 'org-2' }));
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await (await card('g1')).findByRole('button', { name: 'Move Front desk to another group' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Spares']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Spares' }));
+    await waitFor(() => expect(writes()).toEqual(['POST /device-groups/g2/devices', 'DELETE /device-groups/g1/devices/d1']));
+    expect(await (await card('g2')).findByRole('link', { name: 'Front desk' })).toBeInTheDocument();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Front desk moved from Servers to Spares.' }));
+  });
+
+  it('gives every device its own actions, and nothing to a person who may only read', async () => {
+    const { unmount } = render(<DeviceGroupsPage />);
+    expect(await (await card('g1')).findByRole('button', { name: 'Actions for db-01' })).toBeInTheDocument();
+    unmount();
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    render(<DeviceGroupsPage />);
+    const servers = await card('g1');
+    await servers.findByRole('link', { name: 'db-01' });
+    expect(servers.queryByRole('button', { name: 'Actions for db-01' })).toBeNull();
+    expect(servers.queryByRole('button', { name: /Move db-01/ })).toBeNull();
+  });
+
+  it.each([
+    ['whose it is while groups of several customers are listed', 'org-2', 'Remove Front desk (web-01, Customer One)?'],
+    ['only its name while one customer is listed', 'org-1', 'Remove Front desk (web-01)?'],
+  ])('the question before a removal says %s', async (_name, otherOrg, asks) => {
+    groups = [staticGroup('g1', 'Servers', ['d1']), staticGroup('g3', 'Others', [], { orgId: otherOrg })];
+    serve = (url) => url === '/devices/d1'
+      ? json({ id: 'd1', hostname: 'web-01', displayName: 'Front desk', osType: 'windows', status: 'online', orgId: 'org-1', orgName: 'Customer One' }) : undefined;
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await (await card('g1')).findByRole('button', { name: 'Actions for Front desk' }));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Remove' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(asks);
+  });
+
+  it('the number of devices opens the device list on that group, and the policy line says what it is', async () => {
+    groups = [staticGroup('g1', 'Servers', ['d1', 'd2'], { policy: { id: 'p1', name: 'Baseline' } }), staticGroup('g2', 'Spares', [])];
+    render(<DeviceGroupsPage />);
+    const servers = await card('g1');
+    expect(servers.getByRole('link', { name: '2 devices' })).toHaveAttribute('href', deviceGroupDevicesHref('g1'));
+    expect(servers.getByText(/^Policy:/)).toHaveTextContent('Policy: Baseline');
+    expect((await card('g2')).getByText('No policy')).toBeInTheDocument();
+  });
+
+  it('an address that opens a group still does when the first read fails', async () => {
+    window.history.replaceState(null, '', '/devices/groups#edit=g1');
+    let failed = false;
+    serve = (url) => {
+      if (failed || !url.startsWith('/device-groups?')) return undefined;
+      failed = true;
+      return json({ error: 'down' }, 500);
+    };
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByDisplayValue('Servers')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#edit=g1');
+  });
+
   it('links every device to its page, by its display name', async () => {
     render(<DeviceGroupsPage />);
     const servers = await card('g1');

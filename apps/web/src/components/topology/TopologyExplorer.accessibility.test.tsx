@@ -34,7 +34,7 @@ it('reaches and activates the keyboard-equivalent list purely by keyboard, then 
   nodeButton.focus();
   await user.keyboard('{Enter}');
   expect(await screen.findByTestId('topology-inspector')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus());
 });
 
 it('Escape from the inspector returns focus to the list toggle so keyboard flow never dead-ends', async () => {
@@ -47,7 +47,7 @@ it('Escape from the inspector returns focus to the list toggle so keyboard flow 
   inspector.focus();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByTestId('topology-inspector')).not.toBeInTheDocument());
-  expect(screen.getByTestId('topology-list-toggle')).toHaveFocus();
+  await waitFor(() => expect(screen.getByTestId('topology-list-toggle')).toHaveFocus());
 });
 
 it('the diagnose control in the inspector is keyboard-reachable and keyboard-activatable', async () => {

@@ -252,12 +252,16 @@ func TestStartDesktopOnDemandFailureLeavesLeasesToANewerStart(t *testing.T) {
 				}
 			}
 			// The lease and target as the session currently holds them.
-			if failure := h.acquireDesktopLeases(fenceSessionID, 2, false); failure != nil {
+			hold, failure := h.acquireDesktopLeases(fenceSessionID, 2, false)
+			if failure != nil {
 				t.Fatalf("setup: lease: %+v", failure)
+			}
+			if tc.supersede {
+				hold = nil // it is the newer start's
 			}
 			h.setDesktopTarget(fenceSessionID, "2")
 
-			res := h.startDesktopOnDemand(fenceSessionID, "2", ipc.DesktopStartRequest{SessionID: fenceSessionID}, gen1)
+			res := h.startDesktopOnDemand(fenceSessionID, "2", ipc.DesktopStartRequest{SessionID: fenceSessionID}, gen1, hold)
 			if res.Status != "failed" {
 				t.Fatalf("the helper wait was scripted to fail, got %+v", res)
 			}

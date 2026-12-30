@@ -10,6 +10,7 @@ import { formatIdle } from '../devices/DeviceUserIdleStat';
 import DeviceMenu from '../devices/DeviceMenu';
 import ReadFailed from '../shared/ReadFailed';
 import { MissingValue } from '../shared/states/MissingValue';
+import { EntityLink } from '../shared/EntityLink';
 import { StateRegion } from '../shared/states/StateRegion';
 import TicketAlertRow, { type TicketAlertActions } from './TicketAlertRow';
 import { useTicketEndpoint, type TicketEndpoint } from './useTicketEndpoint';
@@ -104,14 +105,15 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
       <StateRegion label={t('common:labels.device')} className="space-y-2">
       {/* The name on its own line, wrapping to two before any ellipsis; the
           status line carries Remote in. */}
-      <a
-        href={`/devices/${deviceId}`}
-        className="line-clamp-2 break-words text-sm font-medium text-foreground underline-offset-4 hover:underline"
-        data-testid="ticket-workbench-device-link"
-        title={name}
-      >
-        {name}
-      </a>
+      <span className="block" title={name}>
+        <EntityLink
+          kind="device"
+          id={deviceId}
+          name={name}
+          className="text-sm font-medium [&>span]:line-clamp-2 [&>span]:whitespace-normal [&>span]:break-words"
+          testId="ticket-workbench-device-link"
+        />
+      </span>
       {linkTrust && onConfirmDevice && (
         <TicketDeviceLinkTrust ticket={linkTrust} readOnly={readOnly} onConfirm={onConfirmDevice} />
       )}

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { applyLocale, i18n } from '@/lib/i18n';
 import OneDriveLibraryPicker from './OneDriveLibraryPicker';
 import { FeatureDirtyContext } from './featureEditing';
 import * as api from '../../../lib/api/onedrive';
@@ -274,5 +275,30 @@ describe('OneDriveLibraryPicker', () => {
     await waitFor(() => expect(screen.getByTestId('onedrive-picker-add-drive-org-b')).toBeTruthy());
     expect(screen.queryByTestId('onedrive-picker-add-drive-org-a')).toBeNull();
     expect(screen.queryByText('Org A Docs')).toBeNull();
+  });
+
+  it('says that at most 100 sites are listed, and how to add a library of another one', async () => {
+    mockedStatus.mockResolvedValue(true);
+    mockedLibraries.mockResolvedValue({ libraries: [lib()], skippedSites: [] });
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    expect(await screen.findByTestId('onedrive-picker-site-limit')).toHaveTextContent('at most 100 SharePoint sites');
+  });
+
+  it('is a dialog: Escape closes it', async () => {
+    mockedStatus.mockResolvedValue(false);
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('is in the language of the person', async () => {
+    await applyLocale('de-DE');
+    mockedStatus.mockResolvedValue(false);
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    expect(await screen.findByText('Keine Microsoft 365-Verbindung')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('onedrive-picker-manual-submit'));
+    expect(screen.getByTestId('onedrive-picker-manual-error')).toHaveTextContent('Die Bibliotheks-ID muss');
+    expect(screen.queryByText(/Add SharePoint library|Composite library ID|Display name|^Done$/)).toBeNull();
+    await i18n.changeLanguage('en');
   });
 });

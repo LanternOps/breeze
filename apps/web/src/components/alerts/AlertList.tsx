@@ -31,6 +31,7 @@ import { DeviceCell } from '@/components/shared/list';
 import { ListPager } from '@/components/shared/list/ListPager';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 
 export type { AlertSeverity, AlertStatus };
@@ -64,6 +65,8 @@ export type Alert = AlertSubjectFields & {
   resolutionReason?: string | null;
   // Set while suppressed: the end of the suppression, null = no end.
   suppressedUntil?: string | null;
+  stale?: AlertStaleFields['stale'];
+  deviceOfflineSince?: AlertStaleFields['deviceOfflineSince'];
   context?: Record<string, unknown>;
   contextData?: Record<string, unknown>;
   anomalyContext?: MetricAnomalyAlertContext | null;
@@ -75,6 +78,9 @@ export type Alert = AlertSubjectFields & {
   noiseReductionPercent?: number | null;
   orgId?: string | null;
   orgName?: string | null;
+  /** Only GET /alerts/:id names the site. */
+  siteId?: string | null;
+  siteName?: string | null;
   // Phase 2 wave P2-1 (alert verdicts), Task 15. Null when the alert has no
   // verdict yet (or the org has AI agents disabled); undefined for callers
   // that never populate it (rule/template preview lists) — both render the
@@ -90,6 +96,8 @@ type AlertListProps = {
   onSuppress?: (alert: Alert) => void;
   onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
+  /** Given when a ticket can be created here (native Service Management and the permission). */
+  onCreateTicket?: (alert: Alert) => void;
   onBulkAction?: (action: string, alerts: Alert[]) => void;
   /** Alerts a bulk action is done with; a new array takes them out of the selection. */
   bulkDone?: readonly string[];
@@ -133,6 +141,7 @@ export default function AlertList({
   onSuppress,
   onUnsuppress,
   onDismiss,
+  onCreateTicket,
   onBulkAction,
   bulkDone,
   actionsBlocked = false,
@@ -203,7 +212,10 @@ export default function AlertList({
 
   /** What the row's menu holds; its first action stands beside the menu as a button. */
   const menuItems = (alert: Alert): ActionMenuItem[] => {
-    if (!canWrite || alert.status === 'dismissed') return [];
+    const ticket: ActionMenuItem[] = onCreateTicket
+      ? [{ id: 'create-ticket', label: t('alertDetails.createTicket'), hint: t('alertDetails.createALinkedTicketPreFilledFrom'), onSelect: () => onCreateTicket(alert) }]
+      : [];
+    if (!canWrite || alert.status === 'dismissed') return ticket;
     const open = alert.status === 'active' || alert.status === 'acknowledged';
     const suppressed = alert.status === 'suppressed';
     return [
@@ -216,9 +228,10 @@ export default function AlertList({
       ...(open
         ? [{ id: 'suppress', label: t('alertList.suppress'), hint: t('alertList.silenceThisAlertStopsNotificationsWithoutResolving'), onSelect: () => onSuppress?.(alert) }]
         : []),
+      ...ticket,
       {
         id: 'dismiss', label: t('alertList.dismiss'), hint: t('alertList.dismissHint'),
-        tone: 'destructive' as const, separatorBefore: open || suppressed, onSelect: () => onDismiss?.(alert),
+        tone: 'destructive' as const, separatorBefore: open || suppressed || ticket.length > 0, onSelect: () => onDismiss?.(alert),
       },
     ];
   };
@@ -369,6 +382,7 @@ export default function AlertList({
                         <p className="text-xs text-muted-foreground truncate max-w-xs">
                           {alert.message}
                         </p>
+                        <AlertStaleNote status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-1" />
                         {hasCorrelationSummary && alertCorrelationDisabled && (
                           <span
                             className="mt-1 inline-flex max-w-full cursor-not-allowed items-center gap-1 rounded-md border border-muted-foreground/30 bg-muted/40 px-1.5 py-0.5 chart-legend-xs font-medium text-muted-foreground"
@@ -383,7 +397,7 @@ export default function AlertList({
                         )}
                         {hasCorrelationSummary && !alertCorrelationDisabled && (
                           <a
-                            href="/alerts/correlations"
+                            href={`/alerts/correlations#group=${encodeURIComponent(alert.correlationGroupId ?? '')}`}
                             onClick={e => e.stopPropagation()}
                             className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-1.5 py-0.5 chart-legend-xs font-medium text-primary hover:bg-primary/10"
                             title={t('alertList.openIncidentGroup', { groupId: alert.correlationGroupId })}

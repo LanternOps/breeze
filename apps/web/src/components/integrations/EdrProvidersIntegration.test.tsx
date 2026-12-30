@@ -210,7 +210,6 @@ describe("EdrProvidersIntegration", () => {
   });
 
   it("(g) delete is two-step: 409 CONFIRM_COUNTS -> confirm -> repeat with the counts", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     overrides = (url, method) => {
       if (method !== "DELETE") return undefined;
       if (url === "/edr/connections/c1") {
@@ -220,23 +219,37 @@ describe("EdrProvidersIntegration", () => {
     };
     render(<EdrProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("edr-connection-delete"));
+    const question = await screen.findByTestId("edr-connection-delete-dialog");
+    for (const text of ["7 detections", "40 endpoints", "3 vendor tenants"]) expect(question).toHaveTextContent(text);
+    expect(calls("DELETE")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("edr-connection-delete-confirm"));
     await waitFor(() => expect(calls("DELETE")).toHaveLength(2));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]![0])).toContain("40");
     expect(calls("DELETE")[1]![0]).toBe("/edr/connections/c1?confirm=7%3A40");
     // The first 409 is an expected step, not an error.
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
   });
 
   it("(g) declining the confirm sends no second DELETE", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     overrides = (url, method) =>
       method === "DELETE" ? res({ error: "confirm", code: "CONFIRM_COUNTS", detections: 1, endpoints: 2, tenants: 1 }, false, 409) : undefined;
     render(<EdrProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("edr-connection-delete"));
-    await waitFor(() => expect(calls("DELETE")).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 20));
+    await screen.findByTestId("edr-connection-delete-dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("edr-connection-delete-dialog")).toBeNull();
     expect(calls("DELETE")).toHaveLength(1);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("(g) asks again with the new numbers when they changed while the question was open", async () => {
+    let detections = 1;
+    overrides = (url, method) =>
+      method === "DELETE" ? res({ error: "confirm", code: "CONFIRM_COUNTS", detections: detections++, endpoints: 2, tenants: 1 }, false, 409) : undefined;
+    render(<EdrProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("edr-connection-delete"));
+    expect(await screen.findByTestId("edr-connection-delete-dialog")).toHaveTextContent("1 detections");
+    fireEvent.click(screen.getByTestId("edr-connection-delete-confirm"));
+    await waitFor(() => expect(screen.getByTestId("edr-connection-delete-dialog")).toHaveTextContent("2 detections"));
     expect(toastMock).not.toHaveBeenCalled();
   });
 
@@ -248,6 +261,8 @@ describe("EdrProvidersIntegration", () => {
     render(<EdrProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("edr-connection-test"));
     expect(await screen.findByTestId("edr-test-modal")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("edr-test-modal")).toBeNull());
   });
 
   it("Save sends no credentials unless the user entered them", async () => {

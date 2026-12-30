@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SQL, Param } from 'drizzle-orm';
 
 // Devices parked in a holding org, by id. The helper's query is proven against
@@ -13,6 +13,7 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
 
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  getCurrentDbAccessContext: vi.fn(() => undefined),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -85,16 +86,24 @@ vi.mock('./scriptMaintenanceGate', () => ({
 
 
 vi.mock('./restorePointRequest', () => ({
-  buildRestorePointRequest: vi.fn(),
-  discardRestorePointRequest: vi.fn(),
+  resolveRestorePointRequest: vi.fn(),
+  recordRestorePointRequest: vi.fn(),
+  discardRecordedRestorePointRequest: vi.fn(),
   restorePointPayloadField: (block: unknown) => (block ? { restorePoint: block } : {}),
 }));
 
-import { db } from '../db';
+vi.mock('./heldTenantStatus', () => ({ orgAcceptsWorkOnHeldTransaction: vi.fn() }));
+
+import { tenantReads } from '../__tests__/tenantWorkFixture';
+import { db, getCurrentDbAccessContext } from '../db';
+import { orgAcceptsWorkOnHeldTransaction } from './heldTenantStatus';
 import { queueCommand } from './commandQueue';
 import { encryptSensitivePayloadFields } from './sensitiveCommandPayload';
 import { dispatchScriptToDevice } from './scriptDispatch';
-import { buildRestorePointRequest, discardRestorePointRequest } from './restorePointRequest';
+import { discardRecordedRestorePointRequest, recordRestorePointRequest, resolveRestorePointRequest } from './restorePointRequest';
+import type { ScriptDispatchFacts } from './scriptDispatchPreparation';
+import { REQUESTER_NO_SCRIPT_AUTHORITY_REASON } from './scriptRequesterAuthority';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false, name: 'Cleanup',
@@ -131,29 +140,35 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'exec-1' }]) as any);
   vi.mocked(queueCommand).mockResolvedValue({ id: 'cmd-1', payload: {} } as any);
-  vi.mocked(buildRestorePointRequest).mockResolvedValue(null);
+  vi.mocked(resolveRestorePointRequest).mockResolvedValue(null);
+  vi.mocked(orgAcceptsWorkOnHeldTransaction).mockResolvedValue(true);
 });
 
 describe('script restore-point stamping (#4756)', () => {
   it('resolves with the script trigger, the reserved command id and the execution id', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     const r = await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     expect(r.ok).toBe(true);
-    expect(buildRestorePointRequest).toHaveBeenCalledWith(expect.objectContaining({
-      deviceId: 'device-1',
-      orgId: 'org-a',
-      osType: 'windows',
-      trigger: 'script',
-      label: 'run script Cleanup',
-      scriptExecutionId: 'exec-1',
-    }));
-    const call = vi.mocked(buildRestorePointRequest).mock.calls[0]![0];
+    expect(resolveRestorePointRequest).toHaveBeenCalledWith({
+      deviceId: 'device-1', osType: 'windows', trigger: 'script', label: 'run script Cleanup',
+    });
     const queueOpts = vi.mocked(queueCommand).mock.calls[0]![4] as { commandId: string };
-    expect(call.deviceCommandId).toBe(queueOpts.commandId);
+    expect(recordRestorePointRequest).toHaveBeenCalledWith(BLOCK, {
+      deviceId: 'device-1', orgId: 'org-a', trigger: 'script', scriptExecutionId: 'exec-1', deviceCommandId: queueOpts.commandId,
+    });
+  });
+
+  // #15416: the insert takes locks the decision could wait behind.
+  it('decides before the execution insert and records after it, before the command', async () => {
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
+    const order = [resolveRestorePointRequest, db.insert, recordRestorePointRequest, queueCommand]
+      .map((fn) => vi.mocked(fn as () => unknown).mock.invocationCallOrder[0]!);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
   });
 
   it('stamps the block before encryption, so it reaches the queued payload', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     const encrypted = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
     expect(encrypted.restorePoint).toEqual(BLOCK);
@@ -167,33 +182,119 @@ describe('script restore-point stamping (#4756)', () => {
     expect('restorePoint' in queued).toBe(false);
   });
 
-  it('a resolution failure discards the pending execution row and rejects', async () => {
-    vi.mocked(buildRestorePointRequest).mockRejectedValueOnce(new Error('db down'));
-    mockDiscardDelete();
+  it('a resolution failure rejects before any row is written', async () => {
+    vi.mocked(resolveRestorePointRequest).mockRejectedValueOnce(new Error('db down'));
     await expect(
       dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
     ).rejects.toThrow('db down');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(recordRestorePointRequest).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('a failed ledger insert discards the pending execution row and queues nothing', async () => {
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(recordRestorePointRequest).mockRejectedValueOnce(new Error('no ledger'));
+    mockDiscardDelete();
+    await expect(
+      dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
+    ).rejects.toThrow('no ledger');
     expect(db.delete).toHaveBeenCalledTimes(1);
     expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('discards the requested ledger row when queueCommand throws', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     vi.mocked(queueCommand).mockRejectedValueOnce(new Error('insert failed'));
     mockDiscardDelete();
     await expect(
       dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
     ).rejects.toThrow('insert failed');
-    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
   });
 
   it('discards the requested ledger row when queueCommand returns no row', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     vi.mocked(queueCommand).mockResolvedValueOnce(null as any);
     mockDiscardDelete();
     const r = await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     expect(r.ok).toBe(false);
-    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+  });
+});
+
+// #15416: what a manual or flow run reads before it opens its transaction.
+describe('dispatch with prepared facts', () => {
+  const facts = (o: Partial<ScriptDispatchFacts> = {}): ScriptDispatchFacts => ({
+    device: { id: 'device-1', orgId: 'org-a', siteId: 'site-1', osType: 'windows' },
+    createdBy: 'user-1', triggeredBy: 'user-1', tenantAccepts: true,
+    actor: { isRealUser: true, requesterOutsideAuthority: false }, restorePoint: BLOCK, ...o,
+  });
+  const dispatchPrepared = (prepared: ScriptDispatchFacts, actor = 'user-1') => {
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'organization' } as never);
+    return dispatchScriptToDevice({
+      device: device(), source: { kind: 'saved', script: savedScript() }, createdBy: actor, triggeredBy: actor,
+      preparation: { ok: true, facts: prepared },
+    });
+  };
+  const expectNothingWritten = () => {
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(recordRestorePointRequest).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  };
+
+  afterEach(() => { vi.mocked(getCurrentDbAccessContext).mockReturnValue(undefined); });
+
+  it('refuses a tenant that is not active and writes nothing', async () => {
+    expect(await dispatchPrepared(facts({ tenantAccepts: false }))).toMatchObject({ ok: false, code: 'tenant_inactive' });
+    expectNothingWritten();
+  });
+
+  it('refuses a requester without script authority and writes nothing', async () => {
+    const r = await dispatchPrepared(facts({ actor: { isRealUser: true, requesterOutsideAuthority: true } }));
+    expect(r).toMatchObject({ ok: false, code: REQUESTER_NO_SCRIPT_AUTHORITY_REASON });
+    expectNothingWritten();
+  });
+
+  it('throws for another actor and writes nothing', async () => {
+    await expect(dispatchPrepared(facts(), 'user-2')).rejects.toThrow(/another actor/);
+    expectNothingWritten();
+  });
+
+  it('reads the tenant status again after the first insert, just before the command', async () => {
+    expect(await dispatchPrepared(facts())).toMatchObject({ ok: true });
+    expect(orgAcceptsWorkOnHeldTransaction).toHaveBeenCalledExactlyOnceWith('org-a');
+    const order = [db.insert, recordRestorePointRequest, orgAcceptsWorkOnHeldTransaction, queueCommand]
+      .map((fn) => vi.mocked(fn as () => unknown).mock.invocationCallOrder[0]!);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(vi.mocked(queueCommand).mock.calls[0]![4]).toMatchObject({ preread: { tenantAccepts: true } });
+    expect(tenantReads).toEqual([]);
+  });
+
+  it('refuses a tenant that stopped being active since, and discards both rows', async () => {
+    vi.mocked(orgAcceptsWorkOnHeldTransaction).mockResolvedValueOnce(false);
+    mockDiscardDelete();
+    expect(await dispatchPrepared(facts())).toEqual({
+      ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    });
+    expect(queueCommand).not.toHaveBeenCalled();
+    expect(db.delete).toHaveBeenCalledTimes(1);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+  });
+
+  it('rethrows a second read that fails, and discards both rows', async () => {
+    vi.mocked(orgAcceptsWorkOnHeldTransaction).mockRejectedValueOnce(new Error('db down'));
+    mockDiscardDelete();
+    await expect(dispatchPrepared(facts())).rejects.toThrow('db down');
+    expect(queueCommand).not.toHaveBeenCalled();
+    expect(db.delete).toHaveBeenCalledTimes(1);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+  });
+
+  it('without a preparation, dispatch reads the tenant once', async () => {
+    await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
+    expect(tenantReads).toEqual([{ deviceId: 'device-1', commandType: 'script' }]);
+    expect(orgAcceptsWorkOnHeldTransaction).not.toHaveBeenCalled();
   });
 });
 

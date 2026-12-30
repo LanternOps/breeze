@@ -202,9 +202,20 @@
       "addItem": "Agregar entregable",
       "apply": "Aplicar conjunto de plantillas",
       "edit": "Editar",
+      "editSet": "Editar conjunto de plantillas",
       "delete": "Eliminar",
       "save": "Guardar",
       "cancel": "Cancelar"
+    },
+    "deleteSet": {
+      "title": "¿Eliminar «{{name}}»?",
+      "message_one": "Se eliminan el conjunto de plantillas y su {{count}} entregable. Los entregables que las organizaciones ya tienen no cambian.",
+      "message_other": "Se eliminan el conjunto de plantillas y sus {{count}} entregables. Los entregables que las organizaciones ya tienen no cambian."
+    },
+    "removeItem": {
+      "title": "¿Quitar «{{name}}»?",
+      "message": "Se quita del conjunto de plantillas «{{set}}» con su configuración e instrucciones. Los entregables que las organizaciones ya tienen no cambian.",
+      "confirm": "Quitar entregable"
     },
     "form": {
       "name": "Nombre del conjunto",
@@ -213,7 +224,6 @@
       "cadence": "Frecuencia",
       "leadDays": "Abrir este número de días antes del vencimiento",
       "graceDays": "Marcar como incumplido este número de días después del vencimiento",
-      "artifactRequired": "Evidencia requerida",
       "completionMode": "Finalización",
       "autoEvidenceReportType": "Tipo de informe de evidencia"
     },
@@ -244,6 +254,7 @@
       "collision": "Estos entregables ya existen en el destino: {{names}}",
       "duplicateSetName": "Ya existe un conjunto de plantillas con este nombre.",
       "duplicateItemName": "Ya existe un elemento con este nombre en el conjunto.",
+      "daysRange": "Ingresa un número entero de días de 0 a 365.",
       "partnerWideDenied": "Administrar plantillas de todo el partner requiere acceso completo a la organización del partner.",
       "loadFailed": "No se pudieron cargar los conjuntos de plantillas.",
       "saveFailed": "No se pudo guardar el conjunto de plantillas.",

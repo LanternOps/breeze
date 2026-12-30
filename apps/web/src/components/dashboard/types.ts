@@ -3,6 +3,7 @@
 // dashboard actually renders.
 
 import type { AlertSubjectFields } from '../alerts/AlertSubjectChip';
+import type { AuditCorrectionFields } from '../audit/AuditCorrectionMark';
 
 /** GET /devices/stats — apps/api/src/routes/devices/stats.ts */
 export interface DeviceStats {
@@ -102,18 +103,18 @@ export interface VulnerabilityStats {
   lastDetectedAt: string | null;
 }
 
-/** GET /devices?status=offline rows (fields the fleet card uses) */
+/** Offline rows of POST /devices/query (fields the fleet card uses) */
 export interface OfflineDevice {
   id: string;
-  name?: string | null;
+  displayName?: string | null;
   hostname?: string | null;
-  lastSeen?: string | null;
-  lastHeartbeat?: string | null;
+  lastSeenAt?: string | null;
+  orgId?: string | null;
   maintenanceUntil?: string | null;
 }
 
-/** GET /audit-logs/logs rows (fields the activity table uses) */
-export interface AuditLogEntry {
+/** GET /audit-logs/logs rows (fields the activity table uses, with `correction` and `corrects`) */
+export interface AuditLogEntry extends AuditCorrectionFields {
   id: string;
   userName?: string;
   /** `role` is the kind of actor: `user`, `agent`, `api_key`, `system`. */

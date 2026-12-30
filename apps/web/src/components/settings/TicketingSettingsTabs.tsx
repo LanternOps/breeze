@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import TicketCategoriesPage from './TicketCategoriesPage';
 import TicketStatusesTab from './TicketStatusesTab';
 import TicketPrioritiesTab from './TicketPrioritiesTab';
@@ -60,6 +60,8 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'templates', labelKey: 'ticketingSettingsTabs.templates' },
 ];
 
+const TAB_PREFIX = 'ticketing-tab-';
+
 function tabFromHash(hash: string): TicketingHubTab | undefined {
   const head = hash.split('/')[0] as TicketingHubTab;
   return (TICKETING_HUB_TABS as readonly string[]).includes(head) ? head : undefined;
@@ -105,15 +107,18 @@ export default function TicketingSettingsTabs() {
   const offered = (tab: TicketingHubTab) =>
     limitedPartnerUser && PARTNER_WIDE_TAB_IDS.includes(tab) ? 'routing' : tab;
   const activeTab = offered(hashTab);
-  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
-    view: activeTab,
-    viewOf: (hash) => offered(tabFromHash(hash) ?? defaultTab),
-  });
+  // An open routing rule is a view of its own: Back from it would drop its text.
+  const viewOf = (hash: string) => {
+    const tab = offered(tabFromHash(hash) ?? defaultTab);
+    return tab === 'routing' && hash.startsWith('routing/') ? hash : tab;
+  };
+  const [hash] = useHashState('', (raw) => raw);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: viewOf(hash), viewOf });
 
-  const TABS = [
+  const TABS: OverflowTab[] = [
     ...BASE_TABS.filter(({ id }) => offered(id) === id),
     ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : []),
-  ].map((tab) => ({ ...tab, label: t(/* i18n-dynamic */ tab.labelKey) }));
+  ].map(({ id, labelKey }) => ({ id, label: t(/* i18n-dynamic */ labelKey), icon: null }));
 
   const switchTab = (tab: TicketingHubTab) => {
     const show = () => {
@@ -127,25 +132,21 @@ export default function TicketingSettingsTabs() {
   return (
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
-      <div role="tablist" className="flex flex-wrap gap-1 border-b" data-testid="ticketing-settings-tabs">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => switchTab(tab.id)}
-            data-testid={`ticketing-tab-${tab.id}`}
-            className={cn(
-              'border-b-2 px-4 py-2 text-sm font-medium transition-colors -mb-px',
-              activeTab === tab.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div data-testid="ticketing-settings-tabs">
+        <OverflowTabs
+          tabs={TABS}
+          activeTab={activeTab}
+          onTabChange={(id) => switchTab(id as TicketingHubTab)}
+          testIdPrefix={TAB_PREFIX}
+        />
       </div>
 
+      <div
+        role="tabpanel"
+        id={overflowPanelId(activeTab, TAB_PREFIX)}
+        aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}
+        tabIndex={-1}
+      >
       {inboundAccess === 'unresolved' && PARTNER_ONLY_TAB_IDS.includes(activeTab) && (
         <div data-testid="ticketing-tab-panel-pending" className="text-sm text-muted-foreground">
           {t('ticketingSettingsTabs.checkingAccess')}
@@ -183,6 +184,7 @@ export default function TicketingSettingsTabs() {
       {activeTab === 'timeTracking' && canManagePartnerTicketing && (
         <div data-testid="ticketing-tab-panel-timeTracking"><TimeTrackingSettingsCard /></div>
       )}
+      </div>
     </div>
     {leaveViewDialog}
     </UnsavedFormsContext.Provider>

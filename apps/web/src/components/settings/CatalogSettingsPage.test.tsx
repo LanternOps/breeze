@@ -7,7 +7,18 @@ vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'partner-1' }),
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } }),
 }));
-vi.mock('./CatalogItemsTab', () => ({ default: () => <div data-testid="stub-catalog-items-tab" /> }));
+// Stands for the item editor, which the tab opens and which reports what is not saved.
+vi.mock('./CatalogItemsTab', async () => {
+  const { useState } = await import('react');
+  const { useUnsavedForm } = await import('./unsavedForms');
+  return {
+    default: function Stub() {
+      const [text, setText] = useState('');
+      useUnsavedForm(text !== '');
+      return <input data-testid="stub-item-name" value={text} onChange={(e) => setText(e.target.value)} />;
+    },
+  };
+});
 const fetchMock = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
 
@@ -60,5 +71,12 @@ describe('CatalogSettingsPage: leaving the page', () => {
     fireEvent.click(screen.getByTestId('catalog-defaults-save'));
     await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
     expect(await screen.findByTestId('catalog-defaults-ai-style')).toHaveValue('Short sentences');
+  });
+
+  it('asks while an item is being edited', async () => {
+    renderPage();
+    await screen.findByTestId('catalog-defaults-card');
+    fireEvent.change(screen.getByTestId('stub-item-name'), { target: { value: 'Laptop' } });
+    expect(asksBeforeLeaving()).toBe(true);
   });
 });

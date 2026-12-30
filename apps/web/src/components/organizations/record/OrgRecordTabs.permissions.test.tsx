@@ -5,7 +5,7 @@
  */
 import '@/lib/i18n';
 import type { ReactElement } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrgSitesTab from './OrgSitesTab';
 import OrgServiceTab from './OrgServiceTab';
@@ -69,12 +69,12 @@ describe.each(TABS)('the %s tab', (_name, tab, permission, ids) => {
 it('a reader sees every site, opens it, and is offered no Delete', async () => {
   signIn(['sites:read']);
   await show(() => <OrgSitesTab orgId={ORG} orgName="Acme" />);
-  expect(screen.getByTestId('site-row-site-1')).toHaveTextContent('Downtown Office');
-  const menu = screen.queryByTestId('site-site-1-menu');
+  expect(screen.getByTestId('sites-list-table-row-site-1')).toHaveTextContent('Downtown Office');
+  const menu = screen.queryAllByTestId('sites-list-menu-site-1')[0];
   if (menu) fireEvent.click(menu);
-  expect(screen.queryByTestId('site-site-1-delete')).toBeNull();
-  fireEvent.click(screen.getByTestId('site-row-site-1'));
-  expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
+  expect(screen.queryByTestId('sites-list-action-delete-site-1')).toBeNull();
+  fireEvent.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
+  await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1'));
 });
 
 describe('a document in the list', () => {
@@ -91,13 +91,16 @@ describe('a document in the list', () => {
     fetchMock.mockImplementation(async () => json({ data: [DOC] }));
     signIn(permissions && [...permissions]);
     await show(() => <OrgDocumentsTab orgId={ORG} orgName="Acme" orgFetch={orgFetch} />);
-    for (const id of ['replace', 'delete', 'portal']) {
-      expect(screen.queryByTestId(`org-document-${id}-d-1`) !== null, id).toBe(offered);
-    }
     // Everyone reads the row, downloads the file and sees whether the portal shows it.
-    const row = screen.getByTestId('org-document-row-d-1');
+    const row = screen.getByTestId('org-documents-table-row-d-1');
     expect(row).toHaveTextContent('Firewall baseline');
-    expect(screen.getByTestId('org-document-download-d-1')).toBeInTheDocument();
-    if (!offered) expect(screen.getByTestId('org-document-portal-text-d-1')).toHaveTextContent('Yes');
+    expect(within(row).getByTestId('org-documents-inline-download-d-1')).toBeInTheDocument();
+    expect(within(row).queryByTestId('org-document-portal-d-1') !== null, 'portal').toBe(offered);
+    const menu = within(row).queryByTestId('org-documents-menu-d-1');
+    if (menu) fireEvent.click(menu);
+    for (const id of ['replace', 'delete']) {
+      expect(screen.queryByTestId(`org-documents-action-${id}-d-1`) !== null, id).toBe(offered);
+    }
+    if (!offered) expect(within(row).getByTestId('org-document-portal-text-d-1')).toHaveTextContent('Yes');
   });
 });

@@ -120,7 +120,8 @@ describe('More actions is the shared menu (#14902)', () => {
     const disabled = screen.getAllByRole('menuitem').filter((el) => el.getAttribute('aria-disabled') === 'true');
     expect(disabled).toContain(reasonOf(/^refresh/i));
     for (const el of disabled) {
-      if (el.dataset.deviceAction !== 'isolation') expect(el).toHaveTextContent(/Device is offline$/);
+      // These two are refused for the agent, not for the connection.
+      if (!['isolation', 'lock'].includes(el.dataset.deviceAction ?? '')) expect(el).toHaveTextContent(/Device is offline$/);
       expect(el).not.toHaveAttribute('title');
     }
   });

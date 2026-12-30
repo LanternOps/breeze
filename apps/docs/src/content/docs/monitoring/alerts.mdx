@@ -48,6 +48,7 @@ An API container that has stopped exports nothing, so `APIServiceDown` reports t
 |---|---|---|
 | `RedisDown` | critical | Redis exporter down for 2 minutes |
 | `RedisMemoryHigh` | warning | Redis memory > 80% of max |
+| `BreezeRecurringJobsMissing` | critical | A recurring job has been missing in Redis for 15 minutes and Breeze could not register it again. The process's log names the job. See [Recurring jobs](/monitoring/health/#recurring-jobs). Came after v0.134.0. |
 | `PostgresDown` | critical | Postgres exporter down for 2 minutes |
 | `PostgresConnectionPoolSaturated` | warning | Connections > 80% of max |
 | `DiskSpaceLow` | warning | Disk usage > 85% |

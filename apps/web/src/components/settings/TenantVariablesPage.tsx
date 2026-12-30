@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useOrgStore } from '../../stores/orgStore';
+import { usePermissions } from '@/lib/permissions';
 import { KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { TenantVariable } from '@breeze/shared';
-import { applyOrgId, fetchWithAuth } from '../../stores/auth';
+import { applyOrgId, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { loginPathWithNext } from '@/lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
+import { PageHeader } from '../shared/PageHeader';
+import { useDiscardGuard } from './useDiscardGuard';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -21,28 +26,36 @@ interface Draft {
   isSecret: boolean;
   description: string;
   ownerScope: OwnerScope;
+  /** The organization of a new variable for one; '' while none is chosen. */
+  orgId: string;
 }
 
-type Editing = { id?: string; original?: TenantVariable; draft: Draft } | null;
+/** `chooseOrg`: no organization was selected when the form opened, so it asks for one. */
+type Editing = { id?: string; original?: TenantVariable; chooseOrg?: boolean; draft: Draft } | null;
 type ScopeFilter = 'all' | TenantVariable['ownerScope'];
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const inputCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
-function emptyDraft(ownerScope: OwnerScope): Draft {
-  return { key: '', value: '', isSecret: false, description: '', ownerScope };
+/**
+ * The value is not in the list: a secret is never sent, and one that cannot be
+ * decrypted is null. An empty field then keeps what is stored.
+ */
+const keepsStoredValue = (variable: TenantVariable) => variable.isSecret || variable.value === null;
+
+function emptyDraft(ownerScope: OwnerScope, orgId: string): Draft {
+  return { key: '', value: '', isSecret: false, description: '', ownerScope, orgId };
 }
 
 function draftFrom(variable: TenantVariable): Draft {
   return {
     key: variable.key,
-    // Always blank on edit: a secret is never sent to the client, and leaving
-    // the field empty is what keeps the stored value untouched.
-    value: '',
+    value: keepsStoredValue(variable) ? '' : variable.value ?? '',
     isSecret: variable.isSecret,
     description: variable.description ?? '',
-    ownerScope: variable.ownerScope
+    ownerScope: variable.ownerScope,
+    orgId: variable.orgId ?? ''
   };
 }
 
@@ -115,6 +128,17 @@ export default function TenantVariablesPage() {
   const { t } = useTranslation('settings');
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const orgScope = useOrgScope();
+  const organizations = useOrgStore((s) => s.organizations);
+  const { can } = usePermissions();
+  const mayManage = can('variables', 'manage');
+  // A value for all organizations asks for access to all of them. Unknown until
+  // the session is read; the server decides either way.
+  const mayManageAll = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
+  // What the service asks of a change to such a row: a partner session with
+  // access to all organizations, or a system one.
+  const claims = useJwtClaims();
+  const isSystemScope = claims.status === 'resolved' && claims.claims.scope === 'system';
+  const mayManagePartnerRows = isSystemScope || (isPartnerScope && mayManageAll);
   const partnerOnly = isPartnerScope && orgScope.scope === 'all';
 
   const [variables, setVariables] = useState<TenantVariable[]>([]);
@@ -130,9 +154,12 @@ export default function TenantVariablesPage() {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
 
   const loadSeq = useRef(0);
+  // The reload after a save or a delete leaves the list on screen.
+  const [background, setBackground] = useState(false);
   const load = useCallback(async (options: { fresh?: boolean } = {}) => {
     const seq = ++loadSeq.current;
     setLoading(true);
+    setBackground(options.fresh === true);
     // A selected org includes its inherited partner rows. All Organizations
     // instead lists only partner-wide definitions (#5353).
     const result = await fetchVariableList(
@@ -144,7 +171,7 @@ export default function TenantVariablesPage() {
     if (seq !== loadSeq.current) return;
     // The session ended and the sign-in page takes over: this is no empty list.
     if (!result.ok && result.error === null) return;
-    setVariables(result.ok ? result.data : []);
+    if (result.ok) setVariables(result.data);
     setError(result.ok ? null : result.error);
     setLoading(false);
   }, [partnerOnly, orgScope.orgId]);
@@ -162,7 +189,7 @@ export default function TenantVariablesPage() {
 
   const openNew = () => {
     setIssues([]);
-    setEditing({ draft: emptyDraft(isPartnerScope ? defaultOwnerScope : 'organization') });
+    setEditing({ chooseOrg: orgScope.orgId === null, draft: emptyDraft(isPartnerScope && mayManageAll ? defaultOwnerScope : 'organization', orgScope.orgId ?? '') });
   };
 
   const openEdit = (variable: TenantVariable) => {
@@ -174,6 +201,10 @@ export default function TenantVariablesPage() {
     setEditing(null);
     setIssues([]);
   };
+
+  const blankDraft = editing && (editing.original ? draftFrom(editing.original) : emptyDraft(editing.draft.ownerScope, editing.draft.orgId));
+  const dirty = editing !== null && JSON.stringify(editing.draft) !== JSON.stringify(blankDraft);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: closeEditor });
 
   const patchDraft = (patch: Partial<Draft>) =>
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, ...patch } } : e));
@@ -191,7 +222,8 @@ export default function TenantVariablesPage() {
     if (!isCreate && editing.original?.isSecret && !draft.isSecret && !draft.value) {
       problems.push(t('tenantVariablesPage.issues.unsecret'));
     }
-    if (isCreate && draft.ownerScope === 'organization' && !orgScope.orgId) {
+    if (editing.original && !keepsStoredValue(editing.original) && !draft.value) problems.push(t('tenantVariablesPage.issues.value'));
+    if (isCreate && draft.ownerScope === 'organization' && !draft.orgId) {
       problems.push(t('tenantVariablesPage.issues.org'));
     }
     if (problems.length > 0) {
@@ -201,6 +233,9 @@ export default function TenantVariablesPage() {
 
     setIssues([]);
     setSaving(true);
+    const elsewhere = isCreate && draft.ownerScope === 'organization' && (partnerOnly || (orgScope.orgId !== null && orgScope.orgId !== draft.orgId))
+      ? organizations.find((org) => org.id === draft.orgId)?.name
+      : undefined;
     const description = draft.description.trim() ? draft.description.trim() : null;
 
     try {
@@ -217,20 +252,23 @@ export default function TenantVariablesPage() {
                 isSecret: draft.isSecret,
                 description
               };
-              if (draft.ownerScope === 'organization') body.orgId = orgScope.orgId;
+              if (draft.ownerScope === 'organization') body.orgId = draft.orgId;
               return fetchWithAuth('/tenant-variables', { method: 'POST', body: JSON.stringify(body) });
             }
           : () => {
               // Omitting `value` is the no-clobber path — it keeps the stored
               // (encrypted) value, which is the only way to edit a secret.
               const body: Record<string, unknown> = { isSecret: draft.isSecret, description };
-              if (draft.value) body.value = draft.value;
+              if (draft.value && draft.value !== editing.original?.value) body.value = draft.value;
               return fetchWithAuth(`/tenant-variables/${editing.id}`, {
                 method: 'PUT',
                 body: JSON.stringify(body)
               });
             },
-        successMessage: t('tenantVariablesPage.toasts.saved'),
+        // The list of all organizations does not hold the variable of one.
+        successMessage: elsewhere
+          ? t('tenantVariablesPage.toasts.savedForOrg', { organization: elsewhere })
+          : t('tenantVariablesPage.toasts.saved'),
         errorFallback: t('tenantVariablesPage.toasts.saveFailed'),
         onUnauthorized: UNAUTHORIZED
       });
@@ -242,7 +280,7 @@ export default function TenantVariablesPage() {
     } finally {
       setSaving(false);
     }
-  }, [editing, saving, load, orgScope.orgId, t]);
+  }, [editing, saving, load, partnerOnly, orgScope.orgId, organizations, t]);
 
   // The question names the scripts that use the variable: without it they fail.
   const usageSeq = useRef(0);
@@ -287,7 +325,11 @@ export default function TenantVariablesPage() {
    * edit them — the API answers 404 for those, so the row actions are hidden
    * rather than offered and then rejected.
    */
-  const canManage = (variable: TenantVariable) => variable.ownerScope === 'organization' || isPartnerScope;
+  const canManage = (variable: TenantVariable) => mayManage && (variable.ownerScope === 'organization' || mayManagePartnerRows);
+
+  // The organization's own value wins over the one for all organizations.
+  const ownValues = new Map(variables.filter((v) => v.ownerScope === 'organization').map((v) => [v.key, v]));
+  const replacedBy = (variable: TenantVariable) => (variable.ownerScope === 'partner' ? ownValues.get(variable.key) : undefined);
 
   // Client-side: the endpoint already returns the whole list (#5354), so there
   // is no page/query-param round trip to add for this.
@@ -311,11 +353,10 @@ export default function TenantVariablesPage() {
 
   return (
     <div className="space-y-6" data-testid="tenant-variables-page">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('tenantVariablesPage.title')}</h1>
-          <p className="text-muted-foreground">{t('tenantVariablesPage.description')}</p>
-        </div>
+      <PageHeader
+        title={t('tenantVariablesPage.title')}
+        description={t('tenantVariablesPage.description')}
+        actions={mayManage && (
         <button
           type="button"
           onClick={openNew}
@@ -325,7 +366,8 @@ export default function TenantVariablesPage() {
           <Plus className="h-4 w-4" />
           {t('tenantVariablesPage.actions.add')}
         </button>
-      </div>
+        )}
+      />
 
       {partnerOnly && (
         <p className="text-sm text-muted-foreground" data-testid="tenant-variables-org-note">
@@ -333,134 +375,7 @@ export default function TenantVariablesPage() {
         </p>
       )}
 
-      {editing && (
-        <section className="rounded-lg border bg-muted/20 p-4" data-testid="tenant-variable-editor">
-          <h2 className="mb-3 text-sm font-semibold">
-            {editing.id === undefined ? t('tenantVariablesPage.editor.newTitle') : t('tenantVariablesPage.editor.editTitle')}
-          </h2>
-
-          {issues.length > 0 && (
-            <ul
-              className="mb-3 list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
-              data-testid="tenant-variable-issues"
-            >
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          )}
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {editing.id === undefined && isPartnerScope && (
-              <fieldset className="space-y-2 rounded-md border p-3 md:col-span-2" data-testid="tenant-variable-owner-scope">
-                <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
-                  {t('tenantVariablesPage.editor.scopeLegend')}
-                </legend>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="tenant-variable-owner"
-                    value="partner"
-                    checked={editing.draft.ownerScope === 'partner'}
-                    onChange={() => patchDraft({ ownerScope: 'partner' })}
-                    data-testid="tenant-variable-owner-partner"
-                  />
-                  {t('tenantVariablesPage.editor.allOrgs')}{' '}
-                  <span className="text-muted-foreground">{t('tenantVariablesPage.editor.allOrgsHint')}</span>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="tenant-variable-owner"
-                    value="organization"
-                    checked={editing.draft.ownerScope === 'organization'}
-                    onChange={() => patchDraft({ ownerScope: 'organization' })}
-                    data-testid="tenant-variable-owner-org"
-                  />
-                  {t('tenantVariablesPage.editor.thisOrg')}
-                </label>
-              </fieldset>
-            )}
-
-            <label className="space-y-1 text-sm">
-              <span className="font-medium">{t('tenantVariablesPage.fields.key')}</span>
-              <input
-                className={inputCls}
-                value={editing.draft.key}
-                disabled={editing.id !== undefined}
-                onChange={(e) => patchDraft({ key: e.target.value })}
-                placeholder="s1_site_token"
-                data-testid="tenant-variable-key-input"
-              />
-              <span className="block text-xs text-muted-foreground">
-                {editing.id === undefined
-                  ? t('tenantVariablesPage.fields.keyHint')
-                  : t('tenantVariablesPage.fields.keyImmutable')}
-              </span>
-            </label>
-
-            <label className="space-y-1 text-sm">
-              <span className="font-medium">{t('tenantVariablesPage.fields.value')}</span>
-              <input
-                className={inputCls}
-                type={editing.draft.isSecret ? 'password' : 'text'}
-                autoComplete="new-password"
-                value={editing.draft.value}
-                onChange={(e) => patchDraft({ value: e.target.value })}
-                data-testid="tenant-variable-value-input"
-              />
-              {editing.id !== undefined && (
-                <span className="block text-xs text-muted-foreground">
-                  {t('tenantVariablesPage.fields.valueKeepHint')}
-                </span>
-              )}
-            </label>
-
-            <label className="space-y-1 text-sm md:col-span-2">
-              <span className="font-medium">{t('tenantVariablesPage.fields.description')}</span>
-              <input
-                className={inputCls}
-                value={editing.draft.description}
-                onChange={(e) => patchDraft({ description: e.target.value })}
-                data-testid="tenant-variable-description-input"
-              />
-            </label>
-
-            <label className="flex items-center gap-2 text-sm md:col-span-2">
-              <input
-                type="checkbox"
-                checked={editing.draft.isSecret}
-                onChange={(e) => patchDraft({ isSecret: e.target.checked })}
-                data-testid="tenant-variable-secret-toggle"
-              />
-              <span>{t('tenantVariablesPage.fields.isSecret')}</span>
-              <span className="text-xs text-muted-foreground">{t('tenantVariablesPage.fields.isSecretHint')}</span>
-            </label>
-          </div>
-
-          <div className="mt-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              data-testid="tenant-variable-save"
-            >
-              {t('tenantVariablesPage.actions.save')}
-            </button>
-            <button
-              type="button"
-              onClick={closeEditor}
-              className="rounded-md border px-3 py-1.5 text-sm"
-              data-testid="tenant-variable-cancel"
-            >
-              {t('tenantVariablesPage.actions.cancel')}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {!loading && variables.length > 0 && (
+      {(!loading || background) && variables.length > 0 && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center" data-testid="tenant-variables-toolbar">
           <input
             value={search}
@@ -496,7 +411,7 @@ export default function TenantVariablesPage() {
       )}
 
       <StateRegion label={t('tenantVariablesPage.title')}>
-      {error ? (
+      {error && (
         <ErrorState
           title={t('tenantVariablesPage.errors.load')}
           message={error.message}
@@ -504,7 +419,8 @@ export default function TenantVariablesPage() {
           busy={loading}
           testId="tenant-variables-error"
         />
-      ) : loading ? (
+      )}
+      {error && variables.length === 0 ? null : loading && !(background && variables.length > 0) ? (
         <LoadingState layout="rows" columns={5} label={t('tenantVariablesPage.loading')} testId="tenant-variables-loading" />
       ) : variables.length === 0 ? (
         <div className="rounded-lg border border-dashed py-12 text-center" data-testid="tenant-variables-empty">
@@ -540,6 +456,8 @@ export default function TenantVariablesPage() {
                         <Lock className="h-3 w-3" />
                         ••••••••
                       </span>
+                    ) : variable.value === null ? (
+                      <span className="text-xs text-destructive-ink">{t('tenantVariablesPage.valueUnreadable')}</span>
                     ) : (
                       <span className="font-mono text-xs">{variable.value}</span>
                     )}
@@ -556,6 +474,13 @@ export default function TenantVariablesPage() {
                       <span className="text-xs text-muted-foreground">
                         {variable.orgName ?? t('tenantVariablesPage.editor.thisOrg')}
                       </span>
+                    )}
+                    {replacedBy(variable) && (
+                      <p className="mt-1 text-xs text-muted-foreground" data-testid={`tenant-variable-replaced-${variable.id}`}>
+                        {t('tenantVariablesPage.replacedByOwn', {
+                          organization: replacedBy(variable)?.orgName ?? t('tenantVariablesPage.editor.thisOrg')
+                        })}
+                      </p>
                     )}
                   </td>
                   <td className="px-4 py-2 text-muted-foreground">{variable.description}</td>
@@ -590,6 +515,166 @@ export default function TenantVariablesPage() {
         </div>
       )}
       </StateRegion>
+
+      <Drawer
+        open={editing !== null}
+        onClose={requestClose}
+        closeDisabled={saving}
+        title={editing?.id === undefined ? t('tenantVariablesPage.editor.newTitle') : t('tenantVariablesPage.editor.editTitle')}
+        width="max-w-lg"
+        dataTestId="tenant-variable-drawer"
+      >
+        {editing && (
+        <div className="overflow-y-auto p-4" data-testid="tenant-variable-editor">
+
+          {issues.length > 0 && (
+            <ul
+              className="mb-3 list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive-ink"
+              data-testid="tenant-variable-issues"
+            >
+              {issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="grid gap-4">
+            {editing.id === undefined && isPartnerScope && (
+              <fieldset className="space-y-2 rounded-md border p-3" data-testid="tenant-variable-owner-scope">
+                <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
+                  {t('tenantVariablesPage.editor.scopeLegend')}
+                </legend>
+                {mayManageAll && <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="tenant-variable-owner"
+                    value="partner"
+                    checked={editing.draft.ownerScope === 'partner'}
+                    onChange={() => patchDraft({ ownerScope: 'partner' })}
+                    data-testid="tenant-variable-owner-partner"
+                  />
+                  {t('tenantVariablesPage.editor.allOrgs')}{' '}
+                  <span className="text-muted-foreground">{t('tenantVariablesPage.editor.allOrgsHint')}</span>
+                </label>}
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="tenant-variable-owner"
+                    value="organization"
+                    checked={editing.draft.ownerScope === 'organization'}
+                    onChange={() => patchDraft({ ownerScope: 'organization' })}
+                    data-testid="tenant-variable-owner-org"
+                  />
+                  {editing.chooseOrg ? t('tenantVariablesPage.editor.oneOrg') : t('tenantVariablesPage.editor.thisOrg')}
+                </label>
+              </fieldset>
+            )}
+
+            {editing.chooseOrg && editing.draft.ownerScope === 'organization' && (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">{t('common:labels.organization')}</span>
+                <select
+                  className={inputCls}
+                  value={editing.draft.orgId}
+                  onChange={(e) => patchDraft({ orgId: e.target.value })}
+                  data-testid="tenant-variable-org-select"
+                >
+                  <option value="" disabled>{t('apiKeyForm.selectOrganization')}</option>
+                  {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+                </select>
+              </label>
+            )}
+
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">{t('tenantVariablesPage.fields.key')}</span>
+              <input
+                className={inputCls}
+                value={editing.draft.key}
+                disabled={editing.id !== undefined}
+                onChange={(e) => patchDraft({ key: e.target.value })}
+                placeholder="s1_site_token"
+                data-testid="tenant-variable-key-input"
+              />
+              <span className="block text-xs text-muted-foreground">
+                {editing.id === undefined
+                  ? t('tenantVariablesPage.fields.keyHint')
+                  : t('tenantVariablesPage.fields.keyImmutable')}
+              </span>
+            </label>
+
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">{t('tenantVariablesPage.fields.value')}</span>
+              {/* A plain value may hold line breaks, which a one-line field drops. */}
+              {editing.draft.isSecret ? (
+                <input
+                  className={inputCls}
+                  type="password"
+                  autoComplete="new-password"
+                  value={editing.draft.value}
+                  onChange={(e) => patchDraft({ value: e.target.value })}
+                  data-testid="tenant-variable-value-input"
+                />
+              ) : (
+                <textarea
+                  className={inputCls}
+                  rows={3}
+                  value={editing.draft.value}
+                  onChange={(e) => patchDraft({ value: e.target.value })}
+                  data-testid="tenant-variable-value-input"
+                />
+              )}
+              {editing.original && keepsStoredValue(editing.original) && (
+                <span className="block text-xs text-muted-foreground">
+                  {t('tenantVariablesPage.fields.valueKeepHint')}
+                </span>
+              )}
+            </label>
+
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">{t('tenantVariablesPage.fields.description')}</span>
+              <input
+                className={inputCls}
+                value={editing.draft.description}
+                onChange={(e) => patchDraft({ description: e.target.value })}
+                data-testid="tenant-variable-description-input"
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={editing.draft.isSecret}
+                onChange={(e) => patchDraft({ isSecret: e.target.checked })}
+                data-testid="tenant-variable-secret-toggle"
+              />
+              <span>{t('tenantVariablesPage.fields.isSecret')}</span>
+              <span className="text-xs text-muted-foreground">{t('tenantVariablesPage.fields.isSecretHint')}</span>
+            </label>
+          </div>
+
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              data-testid="tenant-variable-save"
+            >
+              {t('tenantVariablesPage.actions.save')}
+            </button>
+            <button
+              type="button"
+              onClick={requestClose}
+              className="rounded-md border px-3 py-1.5 text-sm"
+              data-testid="tenant-variable-cancel"
+            >
+              {t('tenantVariablesPage.actions.cancel')}
+            </button>
+          </div>
+        </div>
+        )}
+      </Drawer>
+      {discardDialog}
 
       <ConfirmDialog
         open={deleting !== null}

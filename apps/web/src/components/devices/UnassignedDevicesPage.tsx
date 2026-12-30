@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { showToast } from '../shared/Toast';
 import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from './PreAssignmentDenied';
 import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
 import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState } from '../../lib/useHashState';
+import { usePageHistory } from '../../lib/usePageHistory';
+import { PageHeader } from '../shared/PageHeader';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import DeployKeysPanel from './deployKeys/DeployKeysPanel';
+import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeys/deployKeyHash';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
@@ -36,6 +41,14 @@ type UnassignedTab = (typeof TABS)[number];
 const DEPLOY_KEYS_TAB: UnassignedTab = 'deploy-keys';
 const TAB_TEST_ID_PREFIX = 'unassigned-tab-';
 
+/** `assign=<id>,<id>`: the devices whose shared assign dialog is open. */
+const BATCH_HASH_KEY = 'assign';
+
+/** The key tab, on the keys of one name when a name is given. */
+function deployKeysHref(name?: string): string {
+  return `#${DEPLOY_KEYS_TAB}${name ? `&${DEPLOY_KEY_NAME_HASH}=${encodeURIComponent(name)}` : ''}`;
+}
+
 /** The hash's leading segment (before the first `&`), unless it is a `key=value` pair. */
 function leadingToken(hash: string): string {
   const first = hash.replace(/^#/, '').split('&', 1)[0] ?? '';
@@ -56,6 +69,11 @@ function parseHashDeviceId(hash: string): string | null | undefined {
 
 function parseHashTab(hash: string): UnassignedTab | undefined {
   return leadingToken(hash) === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : undefined;
+}
+
+/** The deploy key whose waiting devices the address asks for. */
+function parseParkedKey(hash: string): string | null {
+  return parseHashGrammar(hash, [DEPLOY_KEYS_TAB]).params[PARKED_KEY_NAME_HASH]?.join(',') ?? null;
 }
 
 /**
@@ -99,6 +117,7 @@ export default function UnassignedDevicesPage() {
 
 function UnassignedDevicesContent() {
   const { t } = useTranslation('devices');
+  usePageHistory();
   // The rows with the partner they were read for: rows of another partner are never shown.
   const [loaded, setLoaded] = useState<{ partnerId: string | null; rows: ParkedDeviceRow[] } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,7 +126,18 @@ function UnassignedDevicesContent() {
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
   // The batch chosen in the shared list.
-  const [batchIds, setBatchIds] = useState<string[] | null>(null);
+  const [batchIds, setBatchIds] = useHashState<string[] | null>(null, (hash) => parseHashGrammar(hash, []).params[BATCH_HASH_KEY] ?? null);
+  const showBatch = useCallback((ids: string[] | null) => {
+    setBatchIds(ids);
+    const hash = writeHashKeys(window.location.hash, { [BATCH_HASH_KEY]: ids }, []);
+    if (hash !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + hash);
+  }, [setBatchIds]);
+  // The name of the deploy key whose devices the list shows; null shows all.
+  const [parkedKey, setParkedKey] = useHashState<string | null>(null, parseParkedKey);
+  const showAllParked = () => {
+    setParkedKey(null);
+    replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [PARKED_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
+  };
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
@@ -129,6 +159,11 @@ function UnassignedDevicesContent() {
   const devices = useMemo(
     () => (loaded !== null && loaded.partnerId === partnerId ? loaded.rows : []),
     [loaded, partnerId],
+  );
+
+  const listed = useMemo(
+    () => (parkedKey === null ? devices : devices.filter((d) => d.deployKeyName === parkedKey)),
+    [devices, parkedKey],
   );
 
   // Only the latest read may change the page: an answer for an earlier partner is dropped.
@@ -169,6 +204,22 @@ function UnassignedDevicesContent() {
 
   useEffect(() => { void load(); }, [load]);
 
+  // The key tab counts anew each time it opens, so its number may be of devices that enrolled
+  // after this page's read. Its link reads again, and the earlier rows do not stand in for the answer.
+  const keyReadFor = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (keyReadFor.current === undefined) {
+      // The key the page opened with: the first read is for it.
+      keyReadFor.current = parseParkedKey(window.location.hash.replace(/^#/, ''));
+      return;
+    }
+    if (parkedKey === keyReadFor.current) return;
+    keyReadFor.current = parkedKey;
+    if (parkedKey === null) return;
+    setLoaded(null);
+    void load();
+  }, [parkedKey, load]);
+
   const activeDevice = useMemo(() => devices.find((d) => d.id === activeId) ?? null, [devices, activeId]);
   const selectedDevices = useMemo(() => devices.filter((d) => selected.has(d.id)), [devices, selected]);
   const batchDevices = useMemo(
@@ -187,10 +238,9 @@ function UnassignedDevicesContent() {
 
   const openSingle = useCallback((id: string) => { setActiveId(id); writeHash(id); }, [setActiveId]);
   const closeSingle = () => { setActiveId(null); writeHash(null); };
-  const openBatch = useCallback((ids: string[]) => setBatchIds(ids), []);
   const completed = () => {
     setSelected(new Set());
-    setBatchIds(null);
+    showBatch(null);
     setListGeneration((n) => n + 1);
     void load();
   };
@@ -198,7 +248,11 @@ function UnassignedDevicesContent() {
   const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
   const changeTab = (next: string) => {
+    // Already there: the address keeps the key the panel is showing.
+    if (next === DEPLOY_KEYS_TAB && shownTab === DEPLOY_KEYS_TAB) return;
     const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
+    replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [DEPLOY_KEY_NAME_HASH]: null, [PARKED_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
+    setParkedKey(null);
     setTab(chosen);
     setActiveId(null);
     writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
@@ -210,18 +264,43 @@ function UnassignedDevicesContent() {
   const shownTab: UnassignedTab = keyTabShown ? tab : 'devices';
   const onDevicesTab = partner.status === 'ready' && shownTab !== DEPLOY_KEYS_TAB;
 
+  // A batch in the address may name devices that somebody assigned or deleted meanwhile.
+  const batchReadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (batchIds === null || !onDevicesTab || !preview.available || loadError) return;
+    const batch = batchIds.join(',');
+    if (loading || loaded?.partnerId !== partnerId) {
+      batchReadFor.current = batch;
+      return;
+    }
+    const left = batchDevices.map((d) => d.id);
+    const gone = batchIds.filter((id) => !left.includes(id)).length;
+    if (gone === 0 && left.length > 1) return;
+    if (gone > 0 && batchReadFor.current !== batch) {
+      // The list may have shown a device that enrolled after this page's read.
+      batchReadFor.current = batch;
+      void load();
+      return;
+    }
+    if (gone > 0) showToast({ type: 'warning', message: t('unassignedDevices.batchGone', { count: gone }) });
+    showBatch(left.length > 1 ? left : null);
+    if (left.length === 1) openSingle(left[0]!);
+  }, [batchIds, batchDevices, onDevicesTab, preview.available, loadError, loading, loaded, partnerId, load, showBatch, openSingle, t]);
+
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
   }
 
   return (
     <div className="space-y-4" data-testid="unassigned-devices-page">
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground" data-testid="unassigned-devices-description">
-          {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
-        </p>
-      </div>
+      <PageHeader
+        title={t('unassignedDevices.title')}
+        description={(
+          <span data-testid="unassigned-devices-description">
+            {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
+          </span>
+        )}
+      />
 
       <OverflowTabs
         tabs={[
@@ -251,14 +330,26 @@ function UnassignedDevicesContent() {
         {t('unassignedDevices.reportedCaption')}
       </p>
 
+      {parkedKey !== null && (
+        <p className="text-sm text-muted-foreground" data-testid="parked-devices-of-key">
+          {t('unassignedDevices.onlyOfKey', { name: parkedKey })}{' '}
+          <button type="button" onClick={showAllParked} className="font-medium text-foreground underline underline-offset-4">
+            {t('unassignedDevices.showAll')}
+          </button>
+        </p>
+      )}
+
       <UnassignedDevicesList
-        key={`${partnerId ?? ''}:${listGeneration}`}
-        devices={devices}
+        // Other rows are a list of their own: nothing stays ticked that is not shown.
+        key={`${partnerId ?? ''}:${listGeneration}:${parkedKey ?? ''}`}
+        devices={listed}
+        keyName={parkedKey}
         loading={loading}
         loadError={loadError}
         onRefresh={() => void load()}
         onAssign={openSingle}
-        onAssignBatch={openBatch}
+        onAssignBatch={showBatch}
+        deployKeysHref={keyTabShown ? deployKeysHref : undefined}
       />
       </>
       ) : (
@@ -397,7 +488,7 @@ function UnassignedDevicesContent() {
           open
           devices={batchDevices}
           partnerId={partnerId}
-          onClose={() => setBatchIds(null)}
+          onClose={() => showBatch(null)}
           onCompleted={completed}
         />
       )}

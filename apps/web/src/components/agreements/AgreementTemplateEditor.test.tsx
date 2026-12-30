@@ -75,6 +75,7 @@ function activeTemplate(overrides: Record<string, unknown> = {}) {
 
 describe('AgreementTemplateEditor', () => {
   beforeEach(() => {
+    window.location.hash = '';
     vi.clearAllMocks();
     fetchWithAuth.mockResolvedValue(resp({ id: 'org-1', name: 'Acme Corp' }));
     api.updateContractTemplate.mockResolvedValue(resp({ data: {} }));
@@ -235,7 +236,7 @@ describe('AgreementTemplateEditor', () => {
     const { rerender } = render(<AgreementTemplateEditor templateId="tpl-1" />);
     fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed for the first</p>' } });
     rerender(<AgreementTemplateEditor templateId="tpl-2" />);
-    await screen.findByRole('heading', { name: 'Other' });
+    await screen.findByRole('heading', { level: 1, name: /Other/ });
     expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Other template</p>');
   });
 
@@ -491,13 +492,13 @@ describe('AgreementTemplateEditor', () => {
   // #7151: the header (back link, title, status, usage, and version/archive/
   // upload buttons) must wrap on mobile instead of squeezing the title into
   // a one-word column and clipping "New version" off-screen.
-  it('lets the header row stack and its buttons wrap below sm', async () => {
+  it('lets the header row stack and its buttons wrap on a narrow screen', async () => {
     render(<AgreementTemplateEditor templateId="tpl-1" />);
     const addVersionBtn = await screen.findByTestId('template-add-version-btn');
 
     const headerRow = addVersionBtn.closest('[class*="flex-col"]');
     expect(headerRow).not.toBeNull();
-    expect(headerRow?.className).toMatch(/sm:flex-row/);
+    expect(headerRow?.className).toMatch(/md:flex-row/);
 
     const actionsContainer = addVersionBtn.closest('[class*="flex-wrap"]');
     expect(actionsContainer).not.toBeNull();

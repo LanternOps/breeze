@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, type LucideIcon } from 'lucide-react';
 import { featureLabel, type FeatureKey } from '@breeze/shared';
+import { navigateTo } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { usePreviewFeatures } from '@/lib/featureMaturity';
 import MaturityBadge from '@/components/shared/MaturityBadge';
@@ -28,6 +29,12 @@ export type SettingsNavItem = {
    * router) instead of activating an in-page section. Never current, never dirty.
    */
   href?: string;
+  /**
+   * A section of the page that opens another page. The phone select always goes
+   * through `onNavigate`; the rail link uses its own `href` if there is one. It
+   * carries the link-out icon, and its name includes where it leads.
+   */
+  leavesPage?: boolean;
   /** Feature maturity registry key: a beta feature shows the Beta tag on the
    *  rail and " (Beta)" in its name. Hiding a hidden feature stays the caller's job. */
   feature?: FeatureKey;
@@ -77,7 +84,8 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
   const itemName = (item: SettingsNavItem) => {
     const label = labelWithMaturity(item);
     const base = item.dirty && !item.href ? t('settingsSectionNav.unsavedChanges', { label }) : label;
-    return item.status ? t('settingsSectionNav.withStatus', { name: base, status: item.status }) : base;
+    const status = item.status ?? (item.leavesPage ? item.description : undefined);
+    return status ? t('settingsSectionNav.withStatus', { name: base, status }) : base;
   };
   const railRef = useRef<HTMLElement>(null);
 
@@ -130,9 +138,11 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
           value={activeKey}
           onChange={e => {
             const picked = groups.flatMap(g => g.items).find(i => i.key === e.target.value);
-            if (picked?.href) {
-              // Controlled select: leave the value alone and navigate away.
-              window.location.assign(picked.href);
+            // Controlled select: the value stays, whatever the person answers.
+            // `navigateTo` asks for unsaved work as a click on the link does. A
+            // section that leaves the page is left through the page and its question.
+            if (picked?.href && !picked.leavesPage) {
+              void navigateTo(picked.href);
               return;
             }
             onNavigate(e.target.value);
@@ -179,7 +189,7 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                       href={item.href ?? `#${item.hash}`}
                       data-testid={testIdPrefix ? `${testIdPrefix}-tab-${item.key}` : undefined}
                       aria-current={isActive ? 'page' : undefined}
-                      aria-label={isLink ? labelWithMaturity(item) : itemName(item)}
+                      aria-label={isLink && !item.leavesPage ? labelWithMaturity(item) : itemName(item)}
                       onClick={e => {
                         // Let modified clicks do their native thing (new tab, etc.).
                         if (isLink) return; // real navigation, no preventDefault
@@ -208,7 +218,7 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                           {item.status ?? item.description}
                         </span>
                       </span>
-                      {isLink && <ExternalLink aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                      {(isLink || item.leavesPage) && <ExternalLink aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
                       {isDirty && (
                         <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                       )}

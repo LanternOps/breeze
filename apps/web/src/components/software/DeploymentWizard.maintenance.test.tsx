@@ -14,7 +14,10 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
-vi.mock('../../hooks/useOrgScope', () => ({ useOrgScope: () => h.scope }));
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
+  useOrgScope: () => h.scope,
+}));
 vi.mock('../filters/DeviceTargetSelector', () => ({
   DeviceTargetSelector: (props: { onChange: (v: unknown) => void; onCanSubmitChange?: (v: boolean) => void }) => (
     <button type="button" data-testid="pick-target" onClick={() => { props.onCanSubmitChange?.(true); props.onChange(h.target); }}>
@@ -176,8 +179,8 @@ describe('DeploymentWizard maintenance window', () => {
     }
   });
 
-  it('is disabled for all organizations: a window belongs to one', async () => {
-    h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
+  it('is disabled while no organization is known: a window belongs to one', async () => {
+    h.scope = { ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null };
     serveWindows(() => reply({ data: [SOON] }));
     await openConfigure();
     expect(option()).toBeDisabled();

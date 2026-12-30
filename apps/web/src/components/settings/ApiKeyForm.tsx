@@ -2,6 +2,7 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
 import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
 import { Dialog } from '../shared/Dialog';
@@ -30,6 +31,9 @@ export const API_KEY_SCOPES: ApiKeyScope[] = [
   { id: 'ai:write', labelKey: 'apiKeyForm.aIWrite', descriptionKey: 'apiKeyForm.createAutomationsAndManageAlertsViaAIMCP' },
   { id: 'ai:execute', labelKey: 'apiKeyForm.aIExecute', descriptionKey: 'apiKeyForm.executeCommandsAndScriptsViaAIMCP', adminOnly: true }
 ];
+
+/** What the API stores for a key that is made without a rate limit. */
+const DEFAULT_RATE_LIMIT = 1000;
 
 export type ApiKeyFormValues = {
   name: string;
@@ -425,7 +429,8 @@ export default function ApiKeyForm({
               type="number"
               value={rateLimit}
               onChange={e => setRateLimit(e.target.value)}
-              placeholder={t('apiKeyForm.leaveEmptyForDefault')}
+              placeholder={formatNumber(DEFAULT_RATE_LIMIT)}
+              aria-describedby="api-key-rate-limit-hint"
               min={1}
               className={cn(
                 'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
@@ -433,8 +438,8 @@ export default function ApiKeyForm({
               )}
             />
             {errors.rateLimit && <p className="text-xs text-destructive">{errors.rateLimit}</p>}
-            <p className="text-xs text-muted-foreground">
-              {t('apiKeyForm.optionalLeaveEmptyToUseTheDefaultRateLimit')}</p>
+            <p id="api-key-rate-limit-hint" className="text-xs text-muted-foreground">
+              {t('apiKeyForm.rateLimitHint', { limit: formatNumber(DEFAULT_RATE_LIMIT) })}</p>
           </div>
 
           {/* Scopes */}

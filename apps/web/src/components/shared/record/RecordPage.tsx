@@ -124,7 +124,7 @@ function RecordView<T>({
     // Keeps focus over Retry; its first heading is the record's title.
     <StateRegion label={spec?.title ?? object} className={className}>
       {loaded === null || spec === null ? (
-        <RecordState {...{ id, object, home, copy, notFoundDetail, status, testId }} onRetry={reload && (() => void reload())} />
+        <RecordState {...{ id, object, home, copy, notFoundDetail, status, testId }} framed onRetry={reload && (() => void reload())} />
       ) : (
         // Keyed: an open confirmation or a panel's draft never passes to the next record.
         <div key={id} className={contentClassName}>

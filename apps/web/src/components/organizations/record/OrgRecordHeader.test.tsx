@@ -137,7 +137,7 @@ describe('OrgRecordHeader', () => {
     expect(el.textContent).toContain('Sam Site');
     expect(el.textContent).toContain('HQ');
     expect(el.textContent).toContain('+1 more');
-    expect(el.textContent).toContain('No org-level primary contact');
+    expect(el.textContent).toContain('No primary contact for the organization');
     expect(screen.queryByText('No primary contact')).toBeNull();
     expect(screen.queryByTestId('org-record-no-primary-contact')).toBeNull();
     expect(screen.getByTestId('org-record-primary-contact-link').getAttribute('href')).toBe('#contacts');
@@ -266,7 +266,7 @@ describe('OrgRecordHeader', () => {
     expect(screen.queryByTestId('org-record-scope-chip')).toBeNull();
   });
 
-  it('offers "Work in this org" when the working org differs', async () => {
+  it('offers "Work in this organization" when the working org differs', async () => {
     const user = userEvent.setup();
     const onWorkHere = vi.fn();
     renderHeader({ workingHere: false, onWorkHere });
@@ -403,7 +403,7 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
 });
 
 describe('OrgRecordHeader - on the shared record layout', () => {
-  it('Work in this org is the one filled button, and the last one before More', () => {
+  it('Work in this organization is the one filled button, and the last one before More', () => {
     granted.clear();
     granted.add('endpoint_messages:send');
     renderHeader({ onSendMessage: vi.fn() });

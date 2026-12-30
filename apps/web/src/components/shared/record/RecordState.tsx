@@ -64,6 +64,8 @@ export interface RecordStateProps
   status: RecordStatus;
   /** Without it there is no Retry. */
   onRetry?(): void;
+  /** The record's header is a card (`RecordHeader`), so the placeholder is one too. */
+  framed?: boolean;
 }
 
 /**
@@ -71,7 +73,7 @@ export interface RecordStateProps
  * answered, and no more. `RecordPage` draws it; a page that builds around the
  * record itself mounts it inside a `StateRegion`, which keeps focus over Retry.
  */
-export function RecordState({ id, object, home, copy, notFoundDetail, status, onRetry, testId }: RecordStateProps): JSX.Element {
+export function RecordState({ id, object, home, copy, notFoundDetail, status, onRetry, framed = false, testId }: RecordStateProps): JSX.Element {
   const failure = typeof status === 'object' ? completeLoadError(status) : null;
   const detail = useNotFoundDetail(failure?.kind === 'notFound', id, notFoundDetail);
   const headed = (content: ReactNode, ownHeading = false) => (
@@ -83,7 +85,7 @@ export function RecordState({ id, object, home, copy, notFoundDetail, status, on
   if (!failure || (failure.kind === 'notFound' && detail === undefined)) {
     return headed(
       <div data-testid={`${testId}-loading`} aria-busy="true">
-        <LoadingState layout="record" testId={`${testId}-skeleton`} />
+        <LoadingState layout="record" framed={framed} testId={`${testId}-skeleton`} />
       </div>,
     );
   }

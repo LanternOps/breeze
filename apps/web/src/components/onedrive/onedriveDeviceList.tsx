@@ -59,7 +59,8 @@ export const ONEDRIVE_COLUMN_IDS = {
   lastReported: 'onedriveLastReported',
 } as const;
 
-export const ONEDRIVE_DEFAULT_COLUMNS: readonly string[] = ['hostname', ...Object.values(ONEDRIVE_COLUMN_IDS)];
+/** The list leaves the organization out by itself while one is selected. */
+export const ONEDRIVE_DEFAULT_COLUMNS: readonly string[] = ['hostname', 'organization', ...Object.values(ONEDRIVE_COLUMN_IDS)];
 
 const boolExport = (value: boolean | null | undefined) => (typeof value === 'boolean' ? String(value) : null);
 const countExport = (value: number | null | undefined) => (typeof value === 'number' ? value : null);
@@ -129,8 +130,8 @@ export function onedriveColumns(t: T): ListColumn<DeviceRow>[] {
     {
       id: ONEDRIVE_COLUMN_IDS.kfm,
       label: t('common:longTail.onedrive.columns.kfm'),
-      // Orders by the folders redirected (the projection's key), not by the share.
-      sortKey: 'onedrive.kfmRedirected',
+      // By the share redirected, so 3 of 3 stands above 4 of 10. `onedrive.kfmRedirected`, the number, stays valid in old links.
+      sortKey: 'onedrive.kfmShare',
       card: 'field',
       testId: 'device-col-onedriveKfm',
       exportProjection: { projection: 'onedrive', field: 'kfmRedirected' },

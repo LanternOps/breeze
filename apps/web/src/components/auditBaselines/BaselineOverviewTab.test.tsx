@@ -1,10 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import BaselineOverviewTab from './BaselineOverviewTab';
 import type { Baseline } from './BaselineFormModal';
-
-vi.mock('./BaselineFormModal', () => ({ default: () => null }));
 
 const baseline: Baseline = {
   id: 'baseline-1',
@@ -20,14 +18,13 @@ const baseline: Baseline = {
 };
 
 describe('BaselineOverviewTab', () => {
-  it('offers Edit to a caller who may change baselines', () => {
-    render(<BaselineOverviewTab baseline={baseline} canManage onUpdated={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  it('says nothing of a limit to a caller who may change baselines', () => {
+    render(<BaselineOverviewTab baseline={baseline} limit={null} />);
     expect(screen.queryByTestId('audit-baseline-read-only')).toBeNull();
   });
 
   it('says why there is no Edit for a caller limited to some sites', () => {
-    render(<BaselineOverviewTab baseline={baseline} canManage={false} onUpdated={vi.fn()} />);
+    render(<BaselineOverviewTab baseline={baseline} limit="Your access is limited to some sites" />);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByTestId('audit-baseline-read-only')).toHaveTextContent('Your access is limited to some sites');
   });

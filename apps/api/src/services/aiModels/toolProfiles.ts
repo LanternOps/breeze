@@ -195,7 +195,9 @@ export const STALE_WINDOW_AUTO_FLOOR: Readonly<Record<ProfiledSurface, Constrain
  */
 export type ProfilePrefixTokens = Readonly<Record<ProfiledSurface, Readonly<Record<'minimal' | 'standard' | 'full', number | null>>>>;
 export const PROFILE_PREFIX_TOKENS: ProfilePrefixTokens = Object.freeze({
-  chat: { minimal: 3344, standard: 11037, full: 128300 },
+  // `minimal` re-measured 2026-12-28: the short description of `query_audit_log`
+  // says what a correction on an entry means.
+  chat: { minimal: 3373, standard: 11037, full: 128300 },
   // Re-measured 2026-12-10: the helper prompt gained the "Reaching the IT team"
   // section (measured with a full contact, its largest form), on top of the
   // request-proposal variants added since the first pin.

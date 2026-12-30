@@ -15,6 +15,7 @@ import {
   type ImportSource,
   type ServicePrincipal,
 } from './ticketImportApi';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { ImportReadFailed, Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, importFriendly, inputClass, labelClass } from './importUi';
@@ -106,8 +107,14 @@ function NewSource({ modules, modulesError = null, onRetryModules, sources, onCr
   );
 
   const trimmedLabel = label.trim();
-  const canSubmit = !submitting && module !== '' && trimmedLabel.length > 0 && trimmedLabel.length <= LABEL_MAX
-    && baseUrl.trim().length > 0 && token.length > 0 && (mode === 'create' || principalId !== '');
+  const missing = [
+    ...(module ? [] : [t('connect.module')]),
+    ...(trimmedLabel ? [] : [t('connect.label')]),
+    ...(baseUrl.trim() ? [] : [t('connect.baseUrl')]),
+    ...(token ? [] : [t('connect.token')]),
+    ...(mode === 'create' || principalId ? [] : [t('connect.principal')]),
+  ];
+  const canSubmit = !submitting && missing.length === 0 && trimmedLabel.length <= LABEL_MAX;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -250,10 +257,12 @@ function NewSource({ modules, modulesError = null, onRetryModules, sources, onCr
           <p className="text-xs text-muted-foreground">{t('connect.principalHelp')}</p>
         </fieldset>
 
-        <div className="sm:col-span-2">
-          <button type="submit" className={buttonPrimary} disabled={!canSubmit} data-testid="ticket-import-connect-submit">
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+          <button type="submit" className={buttonPrimary} disabled={!canSubmit}
+            aria-describedby={missing.length > 0 ? 'ticket-import-connect-missing' : undefined} data-testid="ticket-import-connect-submit">
             {submitting ? t('connect.connecting') : t('connect.submit')}
           </button>
+          <MissingFieldsHint id="ticket-import-connect-missing" fields={missing} testId="ticket-import-connect-missing" />
         </div>
       </form>
     </Panel>
@@ -283,7 +292,12 @@ function ExistingSource({ source, modules, onChanged, onDeleted }: {
   if (label.trim() !== source.label) changes.label = label.trim();
   if (baseUrl.trim() !== source.baseUrl) changes.baseUrl = baseUrl.trim();
   if (token) changes.credentials = credentialsFor(source.module, token);
-  const canSave = isOwner && !saving && Object.keys(changes).length > 0 && label.trim().length > 0 && (!revoked || token.length > 0);
+  const missing = [
+    ...(label.trim() ? [] : [t('connect.label')]),
+    ...(baseUrl.trim() ? [] : [t('source.baseUrl')]),
+    ...(revoked && !token ? [t('source.newTokenRequired')] : []),
+  ];
+  const canSave = isOwner && !saving && Object.keys(changes).length > 0 && missing.length === 0;
 
   const save = async () => {
     if (!canSave) return;
@@ -384,10 +398,12 @@ function ExistingSource({ source, modules, onChanged, onDeleted }: {
               onChange={(e) => setToken(e.target.value)} data-testid="ticket-import-source-token" />
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t('source.newTokenHelp')}</span>
           </label>
-          <div className="sm:col-span-2">
-            <button type="submit" className={buttonPrimary} disabled={!canSave} data-testid="ticket-import-source-save">
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+            <button type="submit" className={buttonPrimary} disabled={!canSave}
+              aria-describedby={missing.length > 0 ? 'ticket-import-source-missing' : undefined} data-testid="ticket-import-source-save">
               {revoked ? t('source.reconnect') : t('source.save')}
             </button>
+            <MissingFieldsHint id="ticket-import-source-missing" fields={missing} testId="ticket-import-source-needs" />
           </div>
         </form>
       ) : (

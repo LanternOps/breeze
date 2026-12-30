@@ -26,6 +26,13 @@ vi.mock('./featureConfigResolver', () => ({
 // Per-device dispatch core (#3409 PR 0) — the service is now a thin caller
 // of this seam, so unit tests stub it rather than the DB inserts / WS send
 // it owns internally.
+// #15416: the reads dispatch needs before the creation phase. Covered in
+// scriptDispatchPreparation.test.ts; here only the hand-over matters.
+vi.mock('./scriptDispatchPreparation', () => ({
+  prepareScriptDispatches: vi.fn(async (_run: unknown, devices: ReadonlyArray<{ id: string }>) => (
+    new Map(devices.map((device) => [device.id, { ok: true, facts: { device } }]))
+  )),
+}));
 vi.mock('./scriptDispatch', () => ({
   dispatchScriptToDevice: vi.fn().mockResolvedValue({
     ok: true,

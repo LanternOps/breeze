@@ -38,6 +38,9 @@ const onUnauthorized = () => void navigateTo('/login', { replace: true });
 const authoringStatuses = new Set(['draft', 'awaiting_details']);
 const submittableStatuses = new Set(['draft', 'awaiting_details', 'ready']);
 
+/** The API answers with at most this many products, in order of name, and no total. */
+const PRODUCTS_READ = 200;
+
 function lineLabel(line: Pax8OrderLine, products: Pax8ProductOption[], fallback: string): string {
   const product = products.find((candidate) => candidate.pax8ProductId === line.pax8ProductId);
   return product?.catalogName || line.pax8ProductId || line.targetSubscriptionId || fallback;
@@ -281,6 +284,7 @@ export default function Pax8OrderBuilder({
                 <option value="">{t('pax8.order.chooseProduct')}</option>
                 {products.map((product) => <option key={`${product.pax8ProductId}:${product.catalogItemId}`} value={product.pax8ProductId}>{product.catalogName}{product.catalogSku ? ` · ${product.catalogSku}` : ''}</option>)}
               </select>
+              {products.length >= PRODUCTS_READ && <span className="block text-xs text-muted-foreground" data-testid="pax8-products-shown">{t('pax8.products.shown', { shown: products.length })}</span>}
             </label>
             <label className="space-y-1 text-sm">
               <span className="font-medium">{t('pax8.order.billingTerm')}</span>

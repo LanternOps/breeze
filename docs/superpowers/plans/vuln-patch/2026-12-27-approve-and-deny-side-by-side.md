@@ -140,12 +140,14 @@ export function dueForRemoval<V extends SoftwarePolicyViolation>(violations: rea
 One contract for this feature and for the deployment windows. The windows plan has the same text.
 
 ```ts
-// apps/api/src/services/serverFeatures.ts
+// apps/api/src/services/serverFeatureNames.ts (imports nothing; serverFeatures.ts exports all of it again)
 export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
 export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
 export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
 /** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
 export function featureWorkerName(): string | undefined;
+
+// apps/api/src/services/serverFeatures.ts
 export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
 /** Asks the running processes now. Never throws. */
 export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
@@ -160,17 +162,26 @@ export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSuppo
 - **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At least one
   live record, and each one names the feature.
 - **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name is an
-  older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
-- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one worker on
-  each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs` and `ai-agent`.
-  All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same processes start them. Every
-  worker on a listed queue must name the feature. A source test holds that every queue in `FEATURE_QUEUES` has a worker
-  that passes `featureWorkerName()`, and that every name fits a Redis client name (`^[a-z][a-z0-9_]{0,40}$`).
-- **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10 minutes.
-  Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+  older process. A Redis that refuses `CLIENT LIST` is `unreadable`. An entry of another Redis database number than our
+  own is ignored; one without a readable `db` counts.
+- **Queues:** `policy_window`: at least one worker on each of `stale-command-reaper` and
+  `software-deployment-scheduler`. The second one because a process whose `staleCommandReaper` fails to start closes
+  that worker and reaps on a timer: an old process with `BREEZE_ROLE=worker` in that state would be in neither list.
+  `software_list_answers`: at least one worker on each of `software-compliance`, `software-remediation`,
+  `action-intents`; if there are any, `flow-runs` and `ai-agent`. All of these workers have `placement: 'global'` in
+  `services/workerRegistry.ts`, so the same processes start them. Every worker on a listed queue must name the feature.
+  A source test holds that every queue in `FEATURE_QUEUES` has a worker that passes `featureWorkerName()`, and that
+  every name fits a Redis client name (`^[a-z][a-z0-9_]{0,40}$`).
+- **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10
+  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again. The note is
+  written when a tick starts, and one tick can handle up to 200 deployments one after another. With one worker process,
+  a tick longer than 180 s makes the feature `too_soon`. So the wave that names the first feature also writes the note
+  between two deployments of a tick, at most once a minute.
 - **Deadline:** every read ends after 3 seconds and is then `unreadable`.
 - With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions that
-  take a plain string.
+  take a plain string. Two tests expect the empty list and change with the first feature: `with an empty SERVER_FEATURES
+  nothing is read from Redis` in `serverFeatures.test.ts`, and `reads a record that names features` in
+  `agentCommandRelayPermit.integration.test.ts`.
 
 ### Answers and questions of the inventory actions
 
@@ -358,18 +369,20 @@ pnpm pre-pr                                                                     
 ## A1 — One shared check of the running servers
 
 This wave runs alone and first, in release N. It builds the module for both features, **names no feature** and registers the
-queues of both. The deployment windows plan builds nothing of it and only adds `policy_window` to `SERVER_FEATURES` in its
-own wave.
+queues of both. The deployment windows plan builds nothing of it and only adds `policy_window` to `SERVER_FEATURES`
+(`services/serverFeatureNames.ts`) in its own wave.
 
-**Files.** Create `services/serverFeatures.ts` and its test, `__tests__/integration/serverFeatures.integration.test.ts`.
+**Files.** Create `services/serverFeatureNames.ts`, `services/serverFeatures.ts` and its test,
+`__tests__/integration/serverFeatures.integration.test.ts`.
 Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`, `parseInstanceRecord`),
-`jobs/softwareDeploymentScheduler.ts` (`createWorker`'s processor), and the worker options in
+`jobs/softwareDeploymentScheduler.ts` (the start of the tick, and the worker options), and the worker options in
 `jobs/staleCommandReaper.ts` (`createWorker` only), `jobs/softwareComplianceWorker.ts`,
 `jobs/softwareRemediationWorker.ts`, `jobs/intentReleaseWorker.ts`, `jobs/flowRunner.ts`, `jobs/aiAgentRunner.ts`.
 `action-intents` stands in two files today: make it one constant and use it in `jobs/intentOutboxPublisher.ts` too.
 
 `instanceRegistry.ts` imports only Redis, configuration and metrics, and the list of features must not change that. Put
-`SERVER_FEATURES` and the type where both files can import them without a cycle, and export them from `serverFeatures.ts`.
+`SERVER_FEATURES`, the type and `FEATURE_QUEUES` in `services/serverFeatureNames.ts`, which imports nothing, and export them
+again from `serverFeatures.ts`.
 
 1. **Record.** Red, `instanceRegistry.test.ts`: `a record names the features of this version`; `an older record and a bare
    token have none`; `a features value that is no list of texts reads as none`; `the relay permit script still reads the
@@ -628,7 +641,7 @@ a Security agents setting installs on the same device."
 `routes/softwareInventoryBulk.ts`, `routes/softwareInventoryRemoval.ts`, `packages/shared/src/validators` (the bodies gain
 `confirm`), `services/aiToolsSoftwareInventory.ts`, `services/aiToolSchemasSoftware.ts`, `services/approvalCardDetail.ts`,
 `services/actionIntents/intentService.ts` and `effectDigest.ts` (the entry of `manage_software_inventory`),
-`services/serverFeatures.ts`. Create
+`services/serverFeatureNames.ts` (only the name `software_list_answers`). Create
 `__tests__/integration/softwareDenyUnit.integration.test.ts`.
 
 1. **One unit.** Red, `softwareDenyUnit.integration.test.ts`: `a refused link stores no rule`; `a failed link stores no rule`;
@@ -650,8 +663,9 @@ a Security agents setting installs on the same device."
    policies, the devices and the rules that would remove software`, for deny and for remove with `keepRemoving`; `the code
    is part of what the person approved, and another code needs another approval`; `a confirm code in the input
    of the tool is accepted only from an approval by a person`; `an agent or a flow run is refused`.
-7. **Name the feature.** Add `software_list_answers` to `SERVER_FEATURES`. Red, `serverFeatures.test.ts`: `this build names
-   it`. Check first that A2 to A8 are on `main`.
+7. **Name the feature.** Add `software_list_answers` to `SERVER_FEATURES` in `services/serverFeatureNames.ts`. Red,
+   `serverFeatures.test.ts`: `this build names it`. If it is the first feature, the two tests of the contract that expect the
+   empty list change here. Check first that A2 to A8 are on `main`.
 
 **May not touch.** Filling an array; "keep removing" where the Deny would need `denied`: refused as today.
 
@@ -718,6 +732,10 @@ API. **Done when** no 409 of the contract reaches a person as a plain error. **B
 // It asks serverFeatureReady('software_list_answers') and takes no time.
 export async function listAnswersNotReady(): Promise<{ status: 409; body: { error: string; code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } } | null>;
 ```
+
+The second check runs inside the transaction, so a silent Redis could hold the row locks for as long as a check may take
+(3 seconds). A10 gives this second check its own limit of 1 second and refuses the request when it is over, with the same
+409. Red: `a Redis that does not answer inside the transaction refuses after 1 second, and nothing is stored`.
 
 1. **The table of §4.1.** Red, `softwareInventoryDefaultLists.test.ts`: every cell; `every active default list gets the
    answer`; `Clear takes it off both arrays`; `Approve without any list creates a Default Blocklist with only approved,
@@ -802,3 +820,6 @@ denied one on an allowlist, do not go back further than <release N>."
 An API process of an older version that started without Redis is in no list. While it runs, a policy save on it drops the
 arrays, and an Approve on it can create a strict allowlist. Nothing in this plan stops that process. The release note
 above is the answer, and a new process without Redis refuses to fill an array.
+
+The check is a look at one moment. An old process that starts just after it is not seen by that request; the next check
+sees it. An old process that lives only between two ticks leaves the note as it is, because no tick saw it.

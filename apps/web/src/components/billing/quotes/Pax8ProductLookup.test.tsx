@@ -37,6 +37,21 @@ describe('Pax8ProductLookup', () => {
     expect(sell).toBe(22);
   });
 
+  it.each([[21, true], [20, false]])('with %i matches says that there are more: %s', async (matches, more) => {
+    pax8Search.mockResolvedValue(ok(Array.from({ length: matches }, (_, i) => ({ pax8ProductId: `p${i}`, name: `Product ${i}`, vendorName: null, vendorSku: null, shortDescription: null, raw: {} }))));
+    pax8Pricing.mockImplementation(async () => ok([]));
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
+    fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
+    await screen.findByTestId('pax8-product-result-p0');
+    expect(screen.getAllByTestId(/^pax8-product-result-/)).toHaveLength(20);
+    expect(pax8Search).toHaveBeenLastCalledWith('micro', undefined, 21);
+    // The product that is not shown costs no price lookup.
+    expect(pax8Pricing).toHaveBeenCalledTimes(20);
+    if (more) expect(screen.getByTestId('pax8-product-limit-b1')).toHaveTextContent('Showing the first 20 products.');
+    else expect(screen.queryByTestId('pax8-product-limit-b1')).not.toBeInTheDocument();
+  });
+
   it('starts from the buy rate plus the default markup', async () => {
     render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={10} onImportAdd={() => {}} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });

@@ -8,11 +8,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { useUnsavedForm } from './unsavedForms';
 
+/** What the server asks of a password (`isPasswordStrong` in the API). */
+const meetsPasswordRule = (password: string) =>
+  password.length >= 8 && password.length <= 128 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password);
+
 const createChangePasswordSchema = (t: TFunction) => z
   .object({
     currentPassword: z.string().min(1, t('changePasswordForm.currentPasswordIsRequired')),
-    newPassword: z.string().min(8, t('changePasswordForm.passwordMustBeAtLeast8Characters')),
-    confirmPassword: z.string().min(8, t('changePasswordForm.confirmYourNewPassword'))
+    newPassword: z.string().refine(meetsPasswordRule, t('changePasswordForm.passwordRule')),
+    confirmPassword: z.string().min(1, t('changePasswordForm.confirmYourNewPassword'))
   })
   .refine(data => data.newPassword === data.confirmPassword, {
     message: t('changePasswordForm.passwordsDoNotMatch'),
@@ -26,7 +30,8 @@ const createChangePasswordSchema = (t: TFunction) => z
 type ChangePasswordFormValues = z.infer<ReturnType<typeof createChangePasswordSchema>>;
 
 type ChangePasswordFormProps = {
-  onSubmit?: (values: ChangePasswordFormValues) => void | Promise<void>;
+  /** False: the change was refused, and what was typed stays. */
+  onSubmit?: (values: ChangePasswordFormValues) => boolean | Promise<boolean>;
   errorMessage?: string;
   successMessage?: string;
   submitLabel?: string;
@@ -42,9 +47,9 @@ type StrengthConfig = {
 const strengthScale: StrengthConfig[] = [
   { labelKey: 'changePasswordForm.tooWeak', className: 'bg-destructive', minScore: 0 },
   { labelKey: 'changePasswordForm.weak', className: 'bg-destructive/70', minScore: 2 },
-  { labelKey: 'changePasswordForm.fair', className: 'bg-amber-500', minScore: 3 },
-  { labelKey: 'changePasswordForm.good', className: 'bg-emerald-500', minScore: 4 },
-  { labelKey: 'changePasswordForm.strong', className: 'bg-emerald-600', minScore: 5 }
+  { labelKey: 'changePasswordForm.fair', className: 'bg-warning', minScore: 3 },
+  { labelKey: 'changePasswordForm.good', className: 'bg-success/80', minScore: 4 },
+  { labelKey: 'changePasswordForm.strong', className: 'bg-success', minScore: 5 }
 ];
 
 function getStrengthScore(password: string) {
@@ -66,7 +71,8 @@ function getStrengthScore(password: string) {
     score += 1;
   }
 
-  return score;
+  // A password that the server refuses is never better than weak.
+  return meetsPasswordRule(password) ? score : Math.min(score, 2);
 }
 
 export default function ChangePasswordForm({
@@ -122,8 +128,7 @@ export default function ChangePasswordForm({
   }, [newPasswordValue, t]);
 
   const handleFormSubmit = async (values: ChangePasswordFormValues) => {
-    await onSubmit?.(values);
-    reset();
+    if (await onSubmit?.(values) !== false) reset();
   };
 
   return (
@@ -134,7 +139,7 @@ export default function ChangePasswordForm({
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">{t('changePasswordForm.changePassword')}</h2>
         <p className="text-sm text-muted-foreground">
-          {t('changePasswordForm.updateYourPasswordToKeepYourAccountSecure')}</p>
+          {t('changePasswordForm.signsYouOut')}</p>
       </div>
 
       <div className="space-y-2">
@@ -162,8 +167,11 @@ export default function ChangePasswordForm({
           autoComplete="new-password"
           placeholder={t('changePasswordForm.createANewPassword')}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          aria-invalid={errors.newPassword ? true : undefined}
+          aria-describedby="newPasswordRule"
           {...register('newPassword')}
         />
+        <p id="newPasswordRule" className="text-xs text-muted-foreground">{t('changePasswordForm.passwordRule')}</p>
         {errors.newPassword && (
           <p className="text-sm text-destructive">{errors.newPassword.message}</p>
         )}
@@ -204,7 +212,7 @@ export default function ChangePasswordForm({
       )}
 
       {successMessage && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {successMessage}
         </div>
       )}

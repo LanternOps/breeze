@@ -7,7 +7,8 @@ export interface AddDomainFormProps {
   disabled: boolean;
   /** The empty state of spec §10: the form plus the subdomain recommendation. */
   showRecommendation: boolean;
-  onAdd: (domain: string) => void | Promise<void>;
+  /** True once the domain was added; the field keeps a refused one. */
+  onAdd: (domain: string) => Promise<boolean>;
 }
 
 /**
@@ -22,7 +23,7 @@ export default function AddDomainForm({ disabled, showRecommendation, onAdd }: A
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const normalized = normalizeSendingDomain(value);
     if (!normalized.ok) {
@@ -30,15 +31,14 @@ export default function AddDomainForm({ disabled, showRecommendation, onAdd }: A
       return;
     }
     setError(null);
-    setValue('');
-    void onAdd(normalized.domain);
+    if (await onAdd(normalized.domain)) setValue('');
   };
 
   return (
     <section className="rounded-lg border p-4" data-testid="sending-domains-add">
       <h3 className="mb-1 text-sm font-semibold">{t('partnerSendingDomains.addTitle')}</h3>
 
-      <form className="mt-2 flex flex-wrap items-start gap-2" onSubmit={submit} data-testid="sending-domains-add-form">
+      <form className="mt-2 flex flex-wrap items-start gap-2" onSubmit={(event) => void submit(event)} data-testid="sending-domains-add-form">
         <div className="min-w-0 flex-1">
           <label className="text-xs font-medium" htmlFor="sending-domains-add-input">
             {t('partnerSendingDomains.addLabel')}

@@ -896,6 +896,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           id={ticket.id}
           record={ticket}
           can={can}
+          framed={false}
           testId="ticket-workbench"
           spec={ticketHeader(ticket, {
             t,

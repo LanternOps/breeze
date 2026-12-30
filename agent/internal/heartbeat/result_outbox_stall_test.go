@@ -177,12 +177,24 @@ func TestSlowFlushDoesNotHoldUpAStop(t *testing.T) {
 	awaitCond(t, "the queued result to be stored", func() bool { return h.resultOutbox.has("mon-1") })
 }
 
+// awaitConnectReplay waits for the end of the replay that the connection of h
+// started, so that it does not send what the test stores afterwards.
+func awaitConnectReplay(t *testing.T, h *Heartbeat) {
+	t.Helper()
+	awaitCond(t, "the replay of the new connection to end", func() bool {
+		h.replayMu.Lock()
+		defer h.replayMu.Unlock()
+		return h.replayCtx != nil && h.replayCtx.Err() != nil
+	})
+}
+
 // The "started" reply of a backup and its outcome share an id. The ack of the
 // reply says nothing about the outcome, even when that was stored first.
 func TestAckOfAnAdmissionReplyKeepsTheStoredOutcome(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(404, `{}`))
 	h := newDeliveryHeartbeat(t, api.URL, filepath.Join(t.TempDir(), "outbox"), nil)
 	ws := connectWS(t, h, api.URL)
+	awaitConnectReplay(t, h) // else it may send the outcome too, before the reply
 	outcome := testResult(testUUID(1))
 	mustPut(t, h.resultOutbox, outcome)
 

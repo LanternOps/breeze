@@ -9,6 +9,9 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn()
 }));
 
+const grants = vi.hoisted(() => ({ write: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => grants.write }) }));
+
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
@@ -72,11 +75,27 @@ describe('SNMPTemplateList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add template' }));
     expect(onCreateTemplate).toHaveBeenCalledTimes(1);
 
-    // Two surfaces × two templates = four Edit buttons; tpl-2 (Edge Custom) is the
-    // second template, i.e. indices 1 (desktop) and 3 (mobile).
+    // One per surface: a built-in template can only be looked at.
     const editButtons = screen.getAllByRole('button', { name: 'Edit' });
-    fireEvent.click(editButtons[1]!);
+    expect(editButtons).toHaveLength(2);
+    fireEvent.click(editButtons[0]!);
     expect(onSelectTemplate).toHaveBeenCalledWith('tpl-2');
+    fireEvent.click(screen.getAllByRole('button', { name: 'View' })[0]!);
+    expect(onSelectTemplate).toHaveBeenCalledWith('tpl-1');
+  });
+
+  it('offers a user who may only read nothing but a look', async () => {
+    grants.write = false;
+    try {
+      fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse(String(input).startsWith('/snmp/dashboard')
+        ? { data: { templateUsage: [] } }
+        : { data: [{ id: 'tpl-2', name: 'Edge Custom', source: 'custom' }] }));
+      render(<SNMPTemplateList />);
+      expect((await screen.findAllByRole('button', { name: 'View' })).length).toBeGreaterThan(0);
+      for (const name of ['Edit', 'Delete', 'Add template']) expect(screen.queryByRole('button', { name })).toBeNull();
+    } finally {
+      grants.write = true;
+    }
   });
 
   it('deletes custom templates through API and refreshes list', async () => {
@@ -105,7 +124,8 @@ describe('SNMPTemplateList', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<SNMPTemplateList />);
+    const onTemplateDeleted = vi.fn();
+    render(<SNMPTemplateList onTemplateDeleted={onTemplateDeleted} />);
     await screen.findAllByText('Edge Custom');
 
     // Open the confirm dialog via the row's Delete button (rendered in both the
@@ -125,6 +145,7 @@ describe('SNMPTemplateList', () => {
     await waitFor(() => {
       expect(screen.queryAllByText('Edge Custom')).toHaveLength(0);
     });
+    expect(onTemplateDeleted).toHaveBeenCalledWith('tpl-2');
   });
 });
 

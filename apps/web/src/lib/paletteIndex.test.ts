@@ -43,6 +43,25 @@ describe('searchNavPages: device groups answer to the retired saved-filter words
   );
 });
 
+describe('searchNavPages: views of a page that have an address of their own', () => {
+  it.each([
+    ['signed agreements', '/agreements/signed', 'agreements'],
+    ['currency mismatches', '/contracts#tab=currency-mismatches', 'contracts'],
+  ])('finds "%s" at %s, only for who may open the page', (query, href, resource) => {
+    expect(hrefs(query)).toContain(href);
+    const without = [{ resource: 'devices', action: 'read' }] as unknown as NavGateContext['permissions'];
+    expect(hrefs(query, ctx({ permissions: without })), resource).not.toContain(href);
+    expect(hrefs(query, ctx({ serviceManagementMode: 'external' }))).not.toContain(href);
+  });
+});
+
+describe('searchNavPages: autopay', () => {
+  it.each(['autopay', 'automatic payment', 'direct debit'])('finds the page for "%s" once autopay is known to be on', (query) => {
+    expect(hrefs(query, ctx({ autopayEnabled: true }))).toContain('/billing/autopay');
+    expect(hrefs(query)).not.toContain('/billing/autopay');
+  });
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {

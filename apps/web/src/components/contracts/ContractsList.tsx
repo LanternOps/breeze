@@ -24,6 +24,7 @@ import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
+import { type ListSort, useRecordListAddress } from '../billing/shared/useRecordListAddress';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { SortableTh } from '../billing/shared/SortableTh';
 import { TableSkeleton } from '../billing/shared/TableSkeleton';
@@ -35,6 +36,9 @@ import { useBulkSelection } from '../billing/bulk/useBulkSelection';
 import { BulkActionBar } from '../billing/bulk/BulkActionBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
+import { ActionMenu } from '../shared/ActionMenu';
 import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
 
@@ -89,8 +93,8 @@ function writeFilters(f: Filters): void {
 }
 
 // ---- sort (server-side) ----------------------------------------------------
-type SortKey = 'name' | 'org' | 'status' | 'estimate' | 'start';
-interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+const SORT_KEYS = ['name', 'org', 'status', 'estimate', 'start'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -98,7 +102,8 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 interface Props {
   /** When set (e.g. embedded in the org Contracts tab), the list is locked to
    *  this org: the org filter is hidden and the "New contract" CTA pre-selects
-   *  it. Avoids fighting the host page's own hash-based tab routing. */
+   *  it. Its filters are kept under their own names in the address, beside the
+   *  host page's tab. */
   lockedOrgId?: string;
 }
 
@@ -109,19 +114,28 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   const bulk = useBulkSelection();
   const [orgs, setOrgs] = useState<Organization[]>([]);
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
-  // When locked to an org (embedded in a hash-routed tab) the host owns the
-  // hash, so parse yields undefined and the locked default always wins.
+  // When locked to an org (embedded in a hash-routed tab) this reads
+  // nothing: useRecordListAddress below keeps the filters under their own names.
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches.
-  const [filters, setFilters] = useHashState<Filters>(
-    lockedOrgId ? { ...EMPTY_FILTERS, orgId: lockedOrgId } : EMPTY_FILTERS,
+  const [ownFilters, setOwnFilters] = useHashState<Filters>(
+    EMPTY_FILTERS,
     (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
   );
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // — but NOT in the locked embed, where `#orgId=` is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort | null>(null);
+  const [ownSearch, setOwnSearch] = useState('');
+  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
+  // Inside an organization's record these are in the address too, under their own names.
+  const kept = useRecordListAddress('contracts', SORT_KEYS);
+  const setKeptFilters = kept.setFilters;
+  const filters = useMemo(
+    () => (lockedOrgId ? { ...readFilters(kept.filters), orgId: lockedOrgId } : ownFilters),
+    [lockedOrgId, kept.filters, ownFilters],
+  );
+  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
+  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
   const searchQuery = useDebouncedSearch(search);
   // Filters, search and sort all run on the server, over every contract.
   const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => listContracts({
@@ -164,12 +178,13 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   }, [filters.orgId, filters.status, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
-    setFilters((prev) => {
+    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
+    setOwnFilters((prev) => {
       const next = { ...prev, ...patch };
-      if (!lockedOrgId) writeFilters(next);
+      writeFilters(next);
       return next;
     });
-  }, [lockedOrgId]);
+  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
 
   const newContractHref = lockedOrgId ? `/contracts/new#orgId=${lockedOrgId}` : '/contracts/new';
 
@@ -179,7 +194,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   // the useful default, whereas contracts lead with a name column where A→Z reads
   // more naturally.
   const toggleSort = (key: SortKey) =>
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' });
 
   // Only DRAFT contracts can be bulk-deleted, so the action is offered only when
   // the selection actually contains one — otherwise it's a confusing no-op.
@@ -271,29 +286,46 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {can('contracts', 'write') && (
+        <a
+          href={newContractHref}
+          data-testid="new-contract-btn"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+        >
+          {t('contracts.contractsList.newContract')}
+        </a>
+      )}
+      {/* Inside an organization's record the host owns the hash that opens the report. */}
+      {!lockedOrgId && (
+        <ActionMenu
+          label={t('common:recordPage.moreActions')}
+          testId="contracts-menu"
+          items={[{
+            id: 'currency-mismatches',
+            label: t('contracts.currencyMismatches.title'),
+            testId: 'contracts-menu-currency-mismatches',
+            onSelect: () => { window.location.hash = 'tab=currency-mismatches'; },
+          }]}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6" data-testid="contracts-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('contracts.contractsList.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('contracts.contractsList.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('contracts.contractsList.description')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('contracts.contractsList.description')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        {can('contracts', 'write') && (
-          <a
-            href={newContractHref}
-            data-testid="new-contract-btn"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            {t('contracts.contractsList.newContract')}
-          </a>
-        )}
-      </div>
+      ) : (
+        <PageHeader title={t('contracts.contractsList.title')} description={t('contracts.contractsList.description')} actions={headerActions} headingTestId="contracts-heading" />
+      )}
 
       {mismatches && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
@@ -484,7 +516,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
                           </a>
                         )}
                       </td>
-                      {!lockedOrgId && <td className="px-3 py-3">{orgName(ctr.orgId)}</td>}
+                      {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={ctr.orgId} name={orgName(ctr.orgId)} tone="muted" /></td>}
                       <td className="px-3 py-3">
                         <StatusPill
                           role={CONTRACT_STATUS_ROLES[ctr.status].role}
@@ -536,7 +568,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
-        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', 'cancelled'); }}
+        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', t('contracts.contractsList.toast.cancelledVerb')); }}
         title={t('contracts.contractsList.cancelConfirm.title')}
         message={t('contracts.contractsList.cancelConfirm.message', { count: bulk.size })}
         confirmLabel={t('contracts.contractsList.cancelConfirm.confirm')}
@@ -546,7 +578,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', 'deleted'); }}
+        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', t('contracts.contractsList.toast.deletedVerb')); }}
         title={t('contracts.contractsList.deleteConfirm.title')}
         message={t('contracts.contractsList.deleteConfirm.message', {
           count: selectedDraftCount,

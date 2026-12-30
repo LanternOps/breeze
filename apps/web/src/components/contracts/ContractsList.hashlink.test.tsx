@@ -53,4 +53,18 @@ describe('ContractsList currency-mismatch banner link', () => {
     await screen.findByTestId('contracts-currency-mismatch-open');
     await expectHashLinkClick('contracts-currency-mismatch-open', '#tab=currency-mismatches');
   });
+
+  it('the list menu opens the report also when there is no banner', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+    render(<ContractsList />);
+    await userEvent.click(await screen.findByTestId('contracts-menu'));
+    expect(screen.queryByTestId('contracts-currency-mismatch-banner')).toBeNull();
+    await expectHashLinkClick('contracts-menu-currency-mismatches', '#tab=currency-mismatches');
+  });
+
+  it('the list of one organization has no such menu: its host owns the address', async () => {
+    render(<ContractsList lockedOrgId="org-1" />);
+    await screen.findByTestId('contracts-page');
+    expect(screen.queryByTestId('contracts-menu')).toBeNull();
+  });
 });

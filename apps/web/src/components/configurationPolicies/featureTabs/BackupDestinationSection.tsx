@@ -592,7 +592,9 @@ export default function BackupDestinationSection({
           className={`rounded-md border px-3 py-2 text-xs ${
             testStatus === "failed"
               ? "border-destructive/40 bg-destructive/10 text-destructive"
-              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
+              : testStatus === "success"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
+                : "bg-muted/40 text-muted-foreground"
           }`}
         >
           {testMessage}

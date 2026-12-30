@@ -8,8 +8,7 @@ import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Dialog } from '../shared/Dialog';
-import { currencyLabel, currencyOptions } from '@/lib/currencies';
+import ChangeCurrencyDialog, { type CurrencyChangeMode } from '../billing/ChangeCurrencyDialog';
 import {
   changeContractCurrency,
   contractTransition,
@@ -81,8 +80,6 @@ const TRANSITION_LABELS: Record<ContractTransition, string> = {
  * the restamp, keyed by the error code, and those ids are rendered as an
  * actionable list instead of being flattened into a generic toast.
  */
-type CurrencyMode = 'clear' | 'reprice';
-
 const BLOCKER_ID_KEYS: Record<string, keyof ContractCurrencyBlockerDetails> = {
   UNBILLED_MONETARY_ROWS: 'draftInvoiceIds',
   ORPHANED_BILLING_PERIOD: 'billingPeriodIds',
@@ -111,7 +108,7 @@ function blockersFrom(err: unknown): CurrencyBlockers | null {
 type GenerateAnswer = { data?: { generated?: boolean; emailSent?: boolean; skipped?: string; invoiceId?: string; priceBookGaps?: PriceBookGap[]; uncoveredDevices?: UncoveredDevices | null; overages?: OverageSummary[] } };
 
 export default function ContractDetail({ detail, onChanged, agreementsVersion = 0, agreementsView }: Props) {
-  const { t, i18n } = useTranslation('billing');
+  const { t } = useTranslation('billing');
   const { can } = usePermissions();
   const { contract, lines, periods } = detail;
   const currency = contract.currencyCode;
@@ -139,7 +136,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
   // Currency restamp (ACTIVE contracts only, manage-gated, #3778).
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [targetCurrency, setTargetCurrency] = useState(currency);
-  const [currencyMode, setCurrencyMode] = useState<CurrencyMode | null>(null);
+  const [currencyMode, setCurrencyMode] = useState<CurrencyChangeMode | null>(null);
   const [currencyConfirmed, setCurrencyConfirmed] = useState(false);
   const [currencyBlockers, setCurrencyBlockers] = useState<CurrencyBlockers | null>(null);
 
@@ -337,7 +334,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
     <div className="space-y-6" data-testid="contract-detail">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* ── header (read-only) + lines + period history ───────────────── */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <RelatedContractsNotice related={detail.relatedContracts} adopt={adoptDraft} />
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-header">
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -614,90 +611,23 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
         </div>
       </div>
 
-      <Dialog
+      <ChangeCurrencyDialog
         open={currencyOpen}
         onClose={() => setCurrencyOpen(false)}
-        title={t('contracts.currency.dialog.title')}
-        maxWidth="lg"
-        className="p-6"
-      >
-        <div className="space-y-4" data-testid="contract-currency-dialog">
-          <div>
-            <h3 className="text-base font-semibold">{t('contracts.currency.dialog.title')}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('contracts.currency.dialog.description', { currency })}
+        busy={busy}
+        currentCurrency={currency}
+        targetCurrency={targetCurrency}
+        onTargetCurrencyChange={setTargetCurrency}
+        mode={currencyMode}
+        onModeChange={setCurrencyMode}
+        confirmed={currencyConfirmed}
+        onConfirmedChange={setCurrencyConfirmed}
+        error={currencyBlockers && (
+          <div data-testid="contract-currency-blockers">
+            <p className="font-medium">
+              {t(/* i18n-dynamic */ `contracts.currency.blockers.${currencyBlockers.code}`)}
             </p>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="ct-currency">
-              {t('contracts.currency.dialog.currencyLabel')}
-            </label>
-            <select
-              id="ct-currency"
-              value={targetCurrency}
-              onChange={(e) => setTargetCurrency(e.target.value)}
-              data-testid="contract-currency-select"
-              className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
-            >
-              {currencyOptions(currency).map((code) => (
-                <option key={code} value={code}>{currencyLabel(code, i18n.language)}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* clearLines and reprice are mutually exclusive server-side, so the UI
-              models them as one radio group rather than two checkboxes that could
-              be sent together. */}
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t('contracts.currency.dialog.modeLegend')}</legend>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio" name="contract-currency-mode" value="clear"
-                checked={currencyMode === 'clear'}
-                onChange={() => setCurrencyMode('clear')}
-                data-testid="contract-currency-mode-clear"
-                className="mt-1"
-              />
-              <span>
-                <span className="font-medium">{t('contracts.currency.dialog.modeClear')}</span>
-                <span className="block text-muted-foreground">{t('contracts.currency.dialog.modeClearHint')}</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio" name="contract-currency-mode" value="reprice"
-                checked={currencyMode === 'reprice'}
-                onChange={() => setCurrencyMode('reprice')}
-                data-testid="contract-currency-mode-reprice"
-                className="mt-1"
-              />
-              <span>
-                <span className="font-medium">{t('contracts.currency.dialog.modeReprice')}</span>
-                <span className="block text-muted-foreground">{t('contracts.currency.dialog.modeRepriceHint')}</span>
-              </span>
-            </label>
-          </fieldset>
-
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={currencyConfirmed}
-              onChange={(e) => setCurrencyConfirmed(e.target.checked)}
-              data-testid="contract-currency-confirm-check"
-              className="mt-1"
-            />
-            <span>{t('contracts.currency.dialog.confirm')}</span>
-          </label>
-
-          {currencyBlockers && (
-            <div
-              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
-              data-testid="contract-currency-blockers"
-            >
-              <p className="font-medium text-destructive">
-                {t(/* i18n-dynamic */ `contracts.currency.blockers.${currencyBlockers.code}`)}
-              </p>
+            <div className="text-foreground">
               <CurrencyBlockerList
                 ids={currencyBlockers.ids}
                 rows={currencyBlockers.rows}
@@ -705,28 +635,25 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                 periods={periods}
               />
             </div>
-          )}
-
-          <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setCurrencyOpen(false)}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-            >
-              {t('common:actions.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void submitCurrency()}
-              disabled={busy || !currencySubmittable}
-              data-testid="contract-currency-submit"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {t('contracts.currency.dialog.submit')}
-            </button>
           </div>
-        </div>
-      </Dialog>
+        )}
+        onSubmit={() => void submitCurrency()}
+        submittable={currencySubmittable}
+        testIdPrefix="contract-currency"
+        copy={{
+          title: t('contracts.currency.dialog.title'),
+          description: t('contracts.currency.dialog.description', { currency }),
+          currencyLabel: t('contracts.currency.dialog.currencyLabel'),
+          modeLegend: t('contracts.currency.dialog.modeLegend'),
+          modeClearLabel: t('contracts.currency.dialog.modeClear'),
+          modeClearHint: t('contracts.currency.dialog.modeClearHint'),
+          modeRepriceLabel: t('contracts.currency.dialog.modeReprice'),
+          modeRepriceHint: t('contracts.currency.dialog.modeRepriceHint'),
+          confirmLabel: t('contracts.currency.dialog.confirm'),
+          submitLabel: t('contracts.currency.dialog.submit'),
+          cancelLabel: t('common:actions.cancel'),
+        }}
+      />
 
       <ActivateOverlapConfirm
         open={activateOverlapOpen}

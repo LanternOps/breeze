@@ -12,6 +12,8 @@ import { changePolicyStatus } from './policyStatusApi';
 export type PolicyStateActionsOptions = {
   /** Undefined while there is no policy (not read yet, or not created): no action. */
   policyId: string | undefined;
+  /** Named in the question before Deactivate, where the page itself does not name the policy (a list). */
+  policyName?: string;
   status: PolicyStatus | undefined;
   /** null = unknown: the actions state no count. */
   reach: ConfigPolicyReach | null;
@@ -54,6 +56,7 @@ export type PolicyStateActions = {
  */
 export function usePolicyStateActions({
   policyId,
+  policyName,
   status,
   reach,
   childPolicyCount,
@@ -185,7 +188,11 @@ export function usePolicyStateActions({
           setConfirmDeactivate(false);
           void change('inactive');
         }}
-        title={i18n.t('policies:configurationPolicies.policyStateActions.deactivateConfirmTitle')}
+        title={
+          policyName
+            ? i18n.t('policies:configurationPolicies.policyStateActions.deactivateNamedTitle', { name: policyName })
+            : i18n.t('policies:configurationPolicies.policyStateActions.deactivateConfirmTitle')
+        }
         message={deactivateMessage()}
         confirmLabel={i18n.t('policies:configurationPolicies.policyStateActions.deactivateAction')}
         variant="warning"

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractWorkspace from './ContractWorkspace';
@@ -35,7 +35,7 @@ vi.mock('../../lib/api/contracts', async (importOriginal) => {
 
 import { getContract } from '../../lib/api/contracts';
 
-function mockContract(status: 'active' | 'draft'): void {
+function mockContract(status: 'active' | 'draft' | 'paused'): void {
   const detail = {
     contract: { id: 'c1', name: 'Acme Retainer', status },
     lines: [],
@@ -50,6 +50,7 @@ function mockContract(status: 'active' | 'draft'): void {
 describe('ContractWorkspace permission gating', () => {
   beforeEach(() => {
     state.permissions = [];
+    window.location.hash = '';
     vi.clearAllMocks();
   });
 
@@ -69,6 +70,41 @@ describe('ContractWorkspace permission gating', () => {
     render(<ContractWorkspace contractId="c1" />);
     await screen.findByTestId('contract-workspace-title');
     expect(screen.getByTestId('contract-edit-toggle')).toBeInTheDocument();
+  });
+
+  it('keeps the editing state of an active contract in the address', async () => {
+    state.permissions = [{ resource: 'contracts', action: 'write' }];
+    mockContract('active');
+    window.location.hash = '#edit=1';
+    render(<ContractWorkspace contractId="c1" />);
+    expect(await screen.findByTestId('mock-contract-editor')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('contract-edit-toggle'));
+    expect(screen.getByTestId('mock-contract-detail')).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    fireEvent.click(screen.getByTestId('contract-edit-toggle'));
+    expect(screen.getByTestId('mock-contract-editor')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#edit=1');
+  });
+
+  it('stays in the editor when a link goes to a section of the same page', async () => {
+    state.permissions = [{ resource: 'contracts', action: 'write' }];
+    mockContract('active');
+    window.location.hash = '#edit=1';
+    render(<ContractWorkspace contractId="c1" />);
+    await screen.findByTestId('mock-contract-editor');
+    act(() => { window.location.hash = '#signed-agreements'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('mock-contract-editor')).toBeInTheDocument();
+    act(() => { window.location.hash = ''; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('mock-contract-detail')).toBeInTheDocument();
+  });
+
+  it.each([['paused', 'write'], ['active', 'read']] as const)('an address with the editing state opens no editor on a %s contract for a holder of %s', async (status, action) => {
+    state.permissions = [{ resource: 'contracts', action }];
+    mockContract(status);
+    window.location.hash = '#edit=1';
+    render(<ContractWorkspace contractId="c1" />);
+    expect(await screen.findByTestId('mock-contract-detail')).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-contract-editor')).toBeNull();
   });
 
   it('does not drop a read-only viewer into the editor on a draft contract', async () => {

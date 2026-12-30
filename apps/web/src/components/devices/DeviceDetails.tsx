@@ -40,7 +40,7 @@ import {
   Bot,
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
-import { formatLastSeen } from "@/lib/formatTime";
+import { formatTimeAgo } from "@/lib/formatTime";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
@@ -99,6 +99,8 @@ import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import type { DeviceTabCounts } from "./deviceTabCounts";
+import { connectionStatus } from "./deviceConnection";
+import { TAB_FILTER_KEYS } from "./useTabFilters";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
 import DeviceMonitoringTab from "./DeviceMonitoringTab";
 import DeviceComplianceTab from "./DeviceComplianceTab";
@@ -272,7 +274,8 @@ function anomalyIdFromHash(hash: string): string | undefined {
 // #13090 (contract C6) — `#performance/storage` selects the Performance tab
 // (tabFromHash reads only the first segment) and focuses its Storage card.
 export function performanceSectionFromHash(hash: string): "storage" | undefined {
-  const [tab, section] = hash.split("/");
+  // The ranges of the tab may follow (`#performance/storage&storageRange=1y`).
+  const [tab, section] = hash.split("&")[0]!.split("/");
   return tab === "performance" && section === "storage" ? "storage" : undefined;
 }
 
@@ -484,6 +487,7 @@ export default function DeviceDetails({
     // --- Monitoring ---
     {
       id: "performance",
+      hashKeys: TAB_FILTER_KEYS.performance,
       primary: true,
       group: groups.monitoring,
       label: t("deviceDetails.performance"),
@@ -492,6 +496,7 @@ export default function DeviceDetails({
     },
     {
       id: "alerts",
+      hashKeys: TAB_FILTER_KEYS.alerts,
       primary: true,
       group: groups.monitoring,
       count: tabCounts?.alerts,
@@ -593,6 +598,7 @@ export default function DeviceDetails({
     },
     {
       id: "vulnerabilities",
+      hashKeys: TAB_FILTER_KEYS.vulnerabilities,
       group: groups.inventory,
       label: t("deviceDetails.vulnerabilities"),
       icon: <Bug className="h-4 w-4" />,
@@ -781,6 +787,7 @@ export default function DeviceDetails({
     };
   }, [device.id, activeTab, tabCountsNonce]);
 
+  const offline = connectionStatus(device) === "offline";
   const renderPanel = (tab: string): ReactNode => (
     <>
       {tab === "overview" && (
@@ -839,7 +846,8 @@ export default function DeviceDetails({
               <HeaderStat
                 icon={<Clock className="h-3.5 w-3.5" />}
                 label={t("deviceDetails.lastSeen")}
-                value={formatLastSeen(device.lastSeen, effectiveTimezone)}
+                value={lastSeenValid ? formatTimeAgo(device.lastSeen) : "—"}
+                testId="device-stat-last-seen"
                 title={lastSeenValid ? formatDateTime(device.lastSeen, { timeZone: effectiveTimezone }) : undefined}
               />
               <HeaderStat
@@ -908,6 +916,7 @@ export default function DeviceDetails({
       {tab === "patches" && (
         <DevicePatchStatusTab
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
           osType={device.os}
         />
@@ -916,6 +925,7 @@ export default function DeviceDetails({
       {tab === "vulnerabilities" && (
         <DeviceVulnerabilitiesTab
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
         />
       )}

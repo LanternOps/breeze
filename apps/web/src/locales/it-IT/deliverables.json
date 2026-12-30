@@ -202,9 +202,20 @@
       "addItem": "Aggiungi deliverable",
       "apply": "Applica set di modelli",
       "edit": "Modifica",
+      "editSet": "Modifica set di modelli",
       "delete": "Elimina",
       "save": "Salva",
       "cancel": "Annulla"
+    },
+    "deleteSet": {
+      "title": "Eliminare “{{name}}”?",
+      "message_one": "Il set di modelli e il suo {{count}} deliverable vengono eliminati. I deliverable che le organizzazioni hanno già restano invariati.",
+      "message_other": "Il set di modelli e i suoi {{count}} deliverable vengono eliminati. I deliverable che le organizzazioni hanno già restano invariati."
+    },
+    "removeItem": {
+      "title": "Rimuovere “{{name}}”?",
+      "message": "Viene rimosso dal set di modelli “{{set}}” con le sue impostazioni e istruzioni. I deliverable che le organizzazioni hanno già restano invariati.",
+      "confirm": "Rimuovi deliverable"
     },
     "form": {
       "name": "Nome del set",
@@ -213,7 +224,6 @@
       "cadence": "Cadenza",
       "leadDays": "Apri questo numero di giorni prima della scadenza",
       "graceDays": "Segna come mancato questo numero di giorni dopo la scadenza",
-      "artifactRequired": "Evidenza richiesta",
       "completionMode": "Completamento",
       "autoEvidenceReportType": "Tipo di report di evidenza"
     },
@@ -244,6 +254,7 @@
       "collision": "Questi deliverable esistono già sulla destinazione: {{names}}",
       "duplicateSetName": "Esiste già un set di modelli con questo nome.",
       "duplicateItemName": "Esiste già un elemento con questo nome nel set.",
+      "daysRange": "Inserisci un numero intero di giorni da 0 a 365.",
       "partnerWideDenied": "La gestione dei modelli validi per tutto il partner richiede l'accesso completo all'organizzazione partner.",
       "loadFailed": "Impossibile caricare i set di modelli.",
       "saveFailed": "Impossibile salvare il set di modelli.",

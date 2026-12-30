@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -93,10 +95,7 @@ export default function CurrencyMismatchesTab() {
 
   return (
     <div className="space-y-4" data-testid="currency-mismatches-tab">
-      <div>
-        <h2 className="text-lg font-semibold">{t('contracts.currencyMismatches.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('contracts.currencyMismatches.description')}</p>
-      </div>
+      <PageHeader title={t('contracts.currencyMismatches.title')} description={t('contracts.currencyMismatches.description')} />
 
       <StateRegion label={t('contracts.currencyMismatches.title')} className="space-y-4">
       {loading ? (
@@ -125,15 +124,9 @@ export default function CurrencyMismatchesTab() {
               {items.map((row) => (
                 <tr key={row.contractId} className="border-t" data-testid={`currency-mismatch-row-${row.contractId}`}>
                   <td className="px-3 py-3 font-medium">
-                    <a
-                      href={`/contracts/${row.contractId}`}
-                      data-testid={`currency-mismatch-link-${row.contractId}`}
-                      className="text-primary hover:underline"
-                    >
-                      {row.contractName}
-                    </a>
+                    <EntityLink kind="contract" id={row.contractId} name={row.contractName} testId={`currency-mismatch-link-${row.contractId}`} />
                   </td>
-                  <td className="px-3 py-3">{row.orgName}</td>
+                  <td className="px-3 py-3"><EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" /></td>
                   <td className="px-3 py-3">
                     <StatusPill
                       role={CONTRACT_STATUS_ROLES[row.status].role}

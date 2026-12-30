@@ -4,6 +4,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import RuleSetPicker, { gateRuleSetIds, useRuleSetPolicyOwner } from "./RuleSetPicker";
@@ -12,7 +13,6 @@ import { i18n } from "@/lib/i18n";
 import {
   SECURITY_SCAN_TYPES,
   type SecurityScanSettings,
-  SECURITY_SCAN_SETTINGS_DEFAULTS,
   parseSecurityScanSettings,
   SECURITY_SCAN_MINUTE_OPTIONS,
   SECURITY_SCAN_HOUR_OPTIONS,
@@ -83,8 +83,6 @@ const createDayOfWeekOptions = () => [
     value: "0",
   },
 ];
-const clamp = (value: number, [min, max]: readonly [number, number]): number =>
-  Math.min(max, Math.max(min, value));
 export default function SecurityTab({
   policyId,
   existingLink,
@@ -225,21 +223,12 @@ export default function SecurityTab({
                 "policies:configurationPolicies.featureTabs.securityTab.maxFileSizeMb",
               )}
             </label>
-            <input
-              type="number"
+            <NumberInput
               data-testid="security-max-file-size-mb"
               value={settings.maxFileSizeMb}
               min={SECURITY_SCAN_MAX_FILE_SIZE_MB_RANGE[0]}
               max={SECURITY_SCAN_MAX_FILE_SIZE_MB_RANGE[1]}
-              onChange={(e) =>
-                update(
-                  "maxFileSizeMb",
-                  clamp(
-                    Number.parseInt(e.target.value, 10) || SECURITY_SCAN_SETTINGS_DEFAULTS.maxFileSizeMb,
-                    SECURITY_SCAN_MAX_FILE_SIZE_MB_RANGE,
-                  ),
-                )
-              }
+              onValueChange={(n) => update("maxFileSizeMb", n)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
           </div>
@@ -249,21 +238,12 @@ export default function SecurityTab({
                 "policies:configurationPolicies.featureTabs.securityTab.scanTimeoutMinutes",
               )}
             </label>
-            <input
-              type="number"
+            <NumberInput
               data-testid="security-scan-timeout-minutes"
               value={settings.scanTimeoutMinutes}
               min={SECURITY_SCAN_TIMEOUT_MINUTES_RANGE[0]}
               max={SECURITY_SCAN_TIMEOUT_MINUTES_RANGE[1]}
-              onChange={(e) =>
-                update(
-                  "scanTimeoutMinutes",
-                  clamp(
-                    Number.parseInt(e.target.value, 10) || SECURITY_SCAN_SETTINGS_DEFAULTS.scanTimeoutMinutes,
-                    SECURITY_SCAN_TIMEOUT_MINUTES_RANGE,
-                  ),
-                )
-              }
+              onValueChange={(n) => update("scanTimeoutMinutes", n)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
           </div>
@@ -435,7 +415,7 @@ export default function SecurityTab({
               e.key === "Enter" && (e.preventDefault(), handleAddExclusion())
             }
             placeholder={i18n.t(
-              "policies:configurationPolicies.featureTabs.securityTab.addPathOrProcess",
+              "policies:configurationPolicies.featureTabs.securityTab.addPath",
             )}
             className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />

@@ -282,6 +282,8 @@ while IFS= read -r path; do
     apps/api/src/services/filterFieldCatalog.ts) web=true ;;
     # auditFormat.test.ts reads the server's activity labels, so a new one gets its name in the web app.
     apps/api/src/services/deviceEventFeed.ts) web=true ;;
+    # orgMergeGroups.test.ts reads the merge registry, so a new table gets a group in the merge preview.
+    apps/api/src/services/orgMergeRegistry.ts) web=true ;;
     # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
     apps/api/src/routes/security/schemas.ts) web=true ;;
     # organizations/record/orgMemberRefusals.test.ts reads the refusal texts these files answer with.

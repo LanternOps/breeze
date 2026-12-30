@@ -42,7 +42,7 @@ it('does not label partial bulk failure as success and shows both requested coun
   fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
   const result = await screen.findByTestId('autopay-bulk-result');
   expect(result).toHaveAttribute('role','alert');
-  expect(result).toHaveTextContent('Request sent to 1 client.');
+  expect(result).toHaveTextContent('Request sent to 1 organization.');
   expect(result).toHaveTextContent('Skipped client: No billing contact email is available');
   expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'success')).toBe(false);
   const call = vi.mocked(fetchWithAuth).mock.calls.find(([, init]) => init?.method === 'POST')!;
@@ -166,7 +166,7 @@ describe('sending to every client that was never asked', () => {
     render(<AutopayListPage />);
     fireEvent.click(await screen.findByTestId('autopay-send-now'));
     const dialog = await screen.findByTestId('autopay-send-now-dialog');
-    expect(dialog).toHaveTextContent('2 clients');
+    expect(dialog).toHaveTextContent('2 organizations');
     expect(dialog).toHaveTextContent('First client');
     expect(dialog).toHaveTextContent('Second client');
     expect(dialog).not.toHaveTextContent('Asked client');
@@ -186,7 +186,7 @@ describe('sending to every client that was never asked', () => {
     listAnswer = failed as () => Promise<Response>;
     fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
     const result = await screen.findByTestId('autopay-bulk-result');
-    expect(result).toHaveTextContent('Request sent to 1 client.');
+    expect(result).toHaveTextContent('Request sent to 1 organization.');
     expect(result).toHaveTextContent('First client: No billing contact email is available');
     const stale = await screen.findByTestId('autopay-list-stale');
     expect(stale).toHaveTextContent('may be old');
@@ -248,5 +248,48 @@ describe('sending to every client that was never asked', () => {
     listAnswer = async () => Response.json({ data: rows });
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+  });
+});
+
+describe('says what a row is about and why a control is off', () => {
+  const attention = { ...activeRow, status: 'needs_attention', awaitingNotice: null, requestNoticeStatus: null,
+    enrollment: { status: 'active', generation: 1, effectiveFrom: null, needsAttentionReason: 'method_unusable' },
+    lastCharge: { ...activeRow.lastCharge, state: 'failed', invoice: { id: 'inv-9', number: 'INV-0042' } } };
+  beforeEach(() => { vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [attention] })); });
+  it('gives the reason on the phone card as on the wide table', async () => {
+    render(<AutopayListPage />);
+    expect(await screen.findByTestId(`autopay-card-attention-${id}`)).toHaveTextContent("The saved payment method can't be charged.");
+  });
+  it('names the amount and the invoice of the last charge and opens the invoice', async () => {
+    render(<AutopayListPage />);
+    for (const part of [await screen.findByTestId('autopay-last-charge'), screen.getByTestId(`autopay-card-${id}`)]) {
+      expect(part).toHaveTextContent('Failed');
+      expect(part).toHaveTextContent('$100.00');
+      expect(within(part).getByRole('link', { name: 'INV-0042' })).toHaveAttribute('href', '/billing/invoices/inv-9');
+    }
+  });
+  it('says why the box of an active organization is off', async () => {
+    render(<AutopayListPage />);
+    const box = await screen.findByTestId(`autopay-select-${id}`);
+    expect(box).toBeDisabled();
+    expect(box).toHaveAccessibleDescription('Automatic payments are already active or paused.');
+    expect(screen.getByTestId(`autopay-card-select-why-${id}`)).toHaveTextContent('Automatic payments are already active or paused.');
+  });
+  it('says why "Send request" is off, until an organization is selected', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [{ ...activeRow, requestNoticeStatus: null }] }));
+    render(<AutopayListPage />);
+    const send = await screen.findByTestId('autopay-bulk-send');
+    expect(send).toBeDisabled();
+    expect(send).toHaveAccessibleDescription('Select at least one organization.');
+    fireEvent.click(screen.getByTestId(`autopay-select-${id}`));
+    expect(send).toBeEnabled();
+    expect(send).toHaveAccessibleDescription('');
+  });
+  it('says "organization", never "client"', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [{ ...attention, orgName: 'Acme', status: 'not_requested', enrollment: null }] }));
+    const { container } = render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    expect(container).toHaveTextContent('1 organization not yet asked');
+    expect(document.body.textContent).not.toMatch(/client/i);
   });
 });

@@ -298,7 +298,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const recordActions = useDeviceRecordActions({
     deviceId,
     device,
-    reload: fetchDevice,
+    // In place: the open tab, and what was typed in it, stays (#14905).
+    reload: () => fetchDevice({ silent: true }),
     onRemoved: () => void navigateTo("/devices"),
     // #4886 — land on the Scripts tab with the new execution highlighted,
     // so the operator watches the result instead of staying wherever they
@@ -325,6 +326,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         notFoundDetail={async () => <p>{t("deviceRecord.notFoundDetail")}</p>}
         status={status}
         onRetry={() => void fetchDevice()}
+        framed
         testId="device-record"
       />,
     );

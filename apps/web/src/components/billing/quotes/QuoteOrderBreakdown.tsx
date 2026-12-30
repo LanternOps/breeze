@@ -287,7 +287,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
         .filter((l) => selected.has(l.id))
         .map((l) => ({
           lineId: l.id,
-          title: lineTitle(l),
+          title: lineTitle(l) || t('quotes.detail.orderBreakdown.untitledLine'),
           remainder: unorderedRemainder(
             l.quantity,
             (allocationsByLine.get(l.id) ?? []).map((x) => x.allocation),
@@ -295,8 +295,9 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
           procurementSource: l.procurementSource ?? null,
         }))
         .filter((c) => Number(c.remainder) > 0),
-    [lines, selected, allocationsByLine],
+    [lines, selected, allocationsByLine, t],
   );
+  const leftOut = lines.filter((l) => selected.has(l.id)).length - candidates.length;
 
   const closeDialog = useCallback(() => setDialogOpen(false), []);
   const handleOrdered = useCallback(() => {
@@ -491,6 +492,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
                     key={allocation.id}
                     quoteId={quoteId}
                     allocation={allocation}
+                    lineTitle={lineTitle(l) || t('quotes.detail.orderBreakdown.untitledLine')}
                     vendorLabel={order.vendorName ?? (order.procurementSource ? sourceLabel(order.procurementSource) : null)}
                     orderRef={order.orderRef}
                     colSpan={columnCount}
@@ -540,6 +542,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
           open
           quoteId={quoteId}
           candidates={candidates}
+          leftOut={leftOut}
           onClose={closeDialog}
           onChanged={handleOrdered}
         />

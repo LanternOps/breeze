@@ -2,7 +2,8 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel';
+export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel'
+  | 'contract' | 'quote' | 'invoice' | 'agreementTemplate';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
@@ -17,6 +18,10 @@ const ENTITY_PATHS: Record<EntityKind, string> = {
   incident: '/incidents',
   script: '/scripts',
   notificationChannel: '/alerts/delivery',
+  contract: '/contracts',
+  quote: '/billing/quotes',
+  invoice: '/billing/invoices',
+  agreementTemplate: '/agreements/templates',
 };
 
 /** Kinds without a record of their own: the link opens the page that lists and edits them. */
@@ -66,10 +71,12 @@ export interface EntityLinkProps {
    */
   tabIndex?: number;
   className?: string;
+  /** Default: `<kind>-record-link`. */
+  testId?: string;
 }
 
 /**
- * A quiet link to an org / site / device / ticket / alert / policy / flow / script record,
+ * A quiet link to an org / site / device / ticket / alert / policy / flow / script record, a billing document,
  * or to the page where a notification channel is set up.
  *
  * Safe inside any clickable row: it always stops propagation so the row
@@ -80,7 +87,7 @@ export interface EntityLinkProps {
  *
  * An empty `id` (the '' sentinel for "no site/org") renders the name as text.
  */
-export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, className }: EntityLinkProps): JSX.Element {
+export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, className, testId }: EntityLinkProps): JSX.Element {
   // No id, or no name to show: plain text, never an empty/dead tab stop.
   if (id === '' || name === '') {
     return <span className={cn(TONE_CLASS[tone], className)}>{name}</span>;
@@ -98,7 +105,7 @@ export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, c
   return (
     <a
       href={href}
-      data-testid={`${kind}-record-link`}
+      data-testid={testId ?? `${kind}-record-link`}
       tabIndex={tabIndex}
       className={cn(ENTITY_LINK_CLASS, TONE_CLASS[tone], className)}
       onClick={handleClick}

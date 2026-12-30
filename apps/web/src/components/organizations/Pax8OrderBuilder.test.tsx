@@ -235,6 +235,14 @@ describe('Pax8 order mutation affordances', () => {
     expect(await screen.findByTestId('pax8-staged-line-editor')).toBeInTheDocument();
   });
 
+  it('says that only the first products are listed when the list is full', () => {
+    const products = Array.from({ length: 200 }, (_, n) => ({ ...product, pax8ProductId: `p-${n}`, catalogItemId: `c-${n}` }));
+    const { rerender } = render(<Pax8OrderBuilder bundle={orderBundle()} products={products} onReload={vi.fn()} onBack={vi.fn()} />);
+    expect(screen.getByTestId('pax8-products-shown')).toHaveTextContent('Only the first 200 products by name are listed.');
+    rerender(<Pax8OrderBuilder bundle={orderBundle()} products={products.slice(1)} onReload={vi.fn()} onBack={vi.fn()} />);
+    expect(screen.queryByTestId('pax8-products-shown')).not.toBeInTheDocument();
+  });
+
   it('keeps add and remove controls for mutable direct orders', () => {
     render(<Pax8OrderBuilder bundle={orderBundle()} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
 

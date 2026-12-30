@@ -33,4 +33,13 @@ describe('DeviceTicketsTab', () => {
     const [, options] = fetchWithAuth.mock.calls[0];
     expect(options?.orgIdOverride).toBeUndefined();
   });
+
+  it('says that older tickets are left out', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({
+      data: [{ id: 't1', internalNumber: 'T-1', subject: 'Printer', status: 'open', priority: 'normal' }],
+      pagination: { page: 1, limit: 50, total: 63 },
+    }) });
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    expect(await screen.findByText('The newest 1 of 63 tickets are shown.')).toBeInTheDocument();
+  });
 });

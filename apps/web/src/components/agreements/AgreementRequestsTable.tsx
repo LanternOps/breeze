@@ -24,6 +24,7 @@ import { formatDate } from '../billing/invoiceTypes';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const MAX_INLINE_RECIPIENTS = 2;
@@ -275,12 +276,14 @@ export default function AgreementRequestsTable({
               return (
                 <tr key={row.id} data-testid="agreement-request-row" data-request-id={row.id} className="border-t hover:bg-muted/20">
                   <td className="px-3 py-2">
-                    {templateLabel(row)}
+                    <EntityLink kind="agreementTemplate" id={row.templateId} name={templateLabel(row)} />
                     {row.label && <div className="text-xs text-muted-foreground">{row.label}</div>}
                     {reason && <div className="text-xs text-muted-foreground" data-testid="agreement-request-reason">{reason}</div>}
                   </td>
                   {!lockedOrgId && (
-                    <td className="px-3 py-2 text-muted-foreground">{orgNames[row.orgId] ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      <EntityLink kind="org" id={orgNames[row.orgId] ? row.orgId : ''} name={orgNames[row.orgId] ?? '—'} tone="muted" />
+                    </td>
                   )}
                   <td className="px-3 py-2 text-muted-foreground">
                     {shown.join(', ') || '—'}

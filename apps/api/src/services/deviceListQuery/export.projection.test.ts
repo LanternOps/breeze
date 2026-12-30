@@ -49,6 +49,18 @@ describe('export projection columns', () => {
     ]);
   });
 
+  it('writes the exact time of the last patch install, and a blank without one (#15498)', () => {
+    const cols = exportProjectionColumns([{ name: 'patch', args: {} }], [
+      { header: 'Last patch installed', projection: 'patch', field: 'lastInstalledAt' },
+    ]);
+    const csv = devicesToCsv(exportableColumns(['hostname']), [
+      agent({ patch: { lastInstalledAt: '2026-12-01T10:11:12.345Z' } }), agent({ patch: { lastInstalledAt: null } }), agent({}),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Hostname","Last patch installed"', '"qa-01","qa-01","2026-12-01T10:11:12.345Z"', '"qa-01","qa-01",""', '"qa-01","qa-01",""',
+    ]);
+  });
+
   // The Firewall column reads "Unknown" for a report without a firewall
   // reading; a device with no report stays blank (#14388).
   it('writes Unknown for a reported device without a firewall reading and a blank for one with no report', () => {

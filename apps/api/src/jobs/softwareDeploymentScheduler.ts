@@ -12,6 +12,8 @@ import {
 } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
+import { featureWorkerName } from '../services/serverFeatureNames';
+import { noteFeatureSupport } from '../services/serverFeatures';
 import {
   buildAndDispatchSoftwareInstalls,
   type SoftwareInstallFanoutResult,
@@ -421,6 +423,14 @@ export async function runSoftwareDeploymentSchedulerTick(): Promise<{
   skipped: number;
   errors: number;
 }> {
+  // First, and on its own: whether every running server knows this version's features (#15431).
+  try {
+    await noteFeatureSupport();
+  } catch (err) {
+    console.error('[SoftwareDeploymentScheduler] Noting the server features failed:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
   const now = new Date();
   const { candidates, pageEnd } = await runWithSystemDbAccess(() => findDueCandidates(now, dueCursor));
 
@@ -464,6 +474,7 @@ function createWorker(): Worker<SchedulerJobData> {
     async (_job: Job<SchedulerJobData>) => runSoftwareDeploymentSchedulerTick(),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 1,
     },
   );

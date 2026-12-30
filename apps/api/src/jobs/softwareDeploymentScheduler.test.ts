@@ -5,6 +5,7 @@ const {
   updateMock,
   buildAndDispatchMock,
   captureExceptionMock,
+  noteFeatureSupportMock,
   softwareDeploymentsTable,
   deploymentResultsTable,
   maintenanceWindowsTable,
@@ -16,6 +17,7 @@ const {
   updateMock: vi.fn(),
   buildAndDispatchMock: vi.fn(),
   captureExceptionMock: vi.fn(),
+  noteFeatureSupportMock: vi.fn(),
   softwareDeploymentsTable: {
     id: 'software_deployments.id',
     orgId: 'software_deployments.org_id',
@@ -100,6 +102,10 @@ vi.mock('../services/sentry', () => ({
 // scheduler hands it the right deployments and device ids.
 vi.mock('../services/softwareDeployment', () => ({
   buildAndDispatchSoftwareInstalls: (...args: unknown[]) => buildAndDispatchMock(...(args as [])),
+}));
+
+vi.mock('../services/serverFeatures', () => ({
+  noteFeatureSupport: (...args: unknown[]) => noteFeatureSupportMock(...(args as [])),
 }));
 
 import {
@@ -216,6 +222,7 @@ beforeEach(() => {
   updateMock.mockReset();
   buildAndDispatchMock.mockReset();
   captureExceptionMock.mockReset();
+  noteFeatureSupportMock.mockReset();
   updateSetCalls = [];
   buildAndDispatchMock.mockResolvedValue({ status: 'pending', dispatchedDeviceIds: [] });
 });
@@ -501,6 +508,28 @@ describe('where the next read starts', () => {
 });
 
 describe('runSoftwareDeploymentSchedulerTick', () => {
+  it('notes the server features first, before it reads due deployments', async () => {
+    noteFeatureSupportMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+    selectMock.mockReturnValueOnce(selectChain([]));
+    await runSoftwareDeploymentSchedulerTick();
+    expect(noteFeatureSupportMock).toHaveBeenCalledTimes(1);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed note does not stop due deployments', async () => {
+    const failure = new Error('note failed');
+    noteFeatureSupportMock.mockRejectedValueOnce(failure);
+    selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
+    updateMock.mockReturnValueOnce(updChain([{ id: 'dep-1' }]));
+    queueHappyPathSelects(['dev-1']);
+    buildAndDispatchMock.mockResolvedValueOnce({ status: 'pending', dispatchedDeviceIds: ['dev-1'] });
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
+    expect(captureExceptionMock).toHaveBeenCalledWith(failure);
+  });
+
   it('claims a due scheduled deployment and dispatches its pending result rows exactly once', async () => {
     selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
     updateMock.mockReturnValueOnce(updChain([{ id: 'dep-1' }])); // claim won

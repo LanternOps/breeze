@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 export const SEARCH_DEBOUNCE_MS = 300;
 
 /** The bar's search box. `scope` says what it looks in; it is both the placeholder and the accessible name. */
-export function SearchBox({ value, onChange, scope, wait = true, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; testId: string }) {
+export function SearchBox({ value, onChange, scope, wait = true, maxLength, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; /** The most characters the server searches by. */ maxLength?: number; testId: string }) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stop = () => {
@@ -40,6 +40,7 @@ export function SearchBox({ value, onChange, scope, wait = true, testId }: { val
         data-list-search=""
         value={text}
         placeholder={scope}
+        maxLength={maxLength}
         aria-label={scope}
         onChange={(event) => type(event.target.value)}
         // Leaving the box sends what is waiting, so nothing arrives after the next action.

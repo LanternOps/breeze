@@ -163,3 +163,17 @@ describe('PeripheralControlTab — the chosen policy cannot be read', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
+
+describe('PeripheralControlTab — Save with no policy chosen', () => {
+  it('says that a policy must be chosen, and stops saying it once one is', async () => {
+    saveMock.mockClear();
+    const { rerender } = render(<PeripheralControlTab {...baseProps} />);
+    expect(screen.queryByText('Choose a policy to link first.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    expect(await screen.findByText('Choose a policy to link first.')).toBeInTheDocument();
+    expect(await screen.findByTestId('save-blocked-hint')).toHaveTextContent('Choose a policy to link first.');
+    expect(saveMock).not.toHaveBeenCalled();
+    rerender(<PeripheralControlTab {...baseProps} parentLink={parentLink('chosen')} />);
+    await waitFor(() => expect(screen.queryByText('Choose a policy to link first.')).toBeNull());
+  });
+});

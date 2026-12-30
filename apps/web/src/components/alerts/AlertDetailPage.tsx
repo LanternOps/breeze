@@ -23,8 +23,12 @@ import {
   isOpenTicketStatus,
 } from './alertConfig';
 import AlertActionDialogs from './AlertActionDialogs';
+import AlertNotificationHistory, { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import AlertPlace from './AlertPlace';
+import AlertRelated from './AlertRelated';
+import { alertsListAddress } from '@/lib/alertsListAddress';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -32,6 +36,8 @@ import { useOrgStore } from '@/stores/orgStore';
 import type { TicketStatus, TicketPriority } from '../tickets/ticketConfig';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
+import { UserLink } from '../remote/UserLink';
+import { useLinkableUsers } from './useLinkableUsers';
 import { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '../shared/EntityLink';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
@@ -51,7 +57,7 @@ import { alertLifecycleLine } from './alertLifecycleLine';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
-type Alert = AlertSubjectFields & {
+type Alert = AlertSubjectFields & AlertStaleFields & {
   id: string;
   title: string;
   message: string;
@@ -95,6 +101,7 @@ type Alert = AlertSubjectFields & {
   // Phase 2 wave P2-1 (alert verdicts), Task 15. Null when the alert has no
   // verdict yet (or the org has AI agents disabled).
   aiVerdict?: AlertAiVerdictSummaryDto | null;
+  notifications: NotificationHistory[];
 };
 
 type ExternalTicket = {
@@ -138,6 +145,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const canWrite = can('alerts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [alert, setAlert] = useState<Alert | null>(null);
+  const linkable = useLinkableUsers([alert?.acknowledgedBy, alert?.resolvedBy]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError>();
   // A refresh of a record already on screen failed: the record stays (#14905).
@@ -149,6 +157,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const [psaTicketPending, setPsaTicketPending] = useState(false);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
 
   // `refresh` re-reads an alert that is already shown. It never replaces the
   // record with a spinner; a fault is said above the record.
@@ -177,6 +186,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         deviceName,
         ruleName: data.rule?.name || data.ruleName,
         ruleId: data.rule?.id || data.ruleId,
+        notifications: normalizeNotifications(data.notifications),
         contextData: data.contextData ?? data.context,
         anomalyContext: data.anomalyContext ?? normalizeMetricAnomalyContext(data.contextData ?? data.context),
       });
@@ -292,6 +302,8 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
 
   usePageItemName(alert?.title);
 
+  // Drawn only after the read, so never on the server, which has no such address.
+  const listHref = loading ? '/alerts' : alertsListAddress(currentOrgId ?? null);
   const inRegion = (content: ReactNode) => <StateRegion label={t('alertDetailPage.alertFallback')}>{content}</StateRegion>;
 
   if (loading || error || !alert) {
@@ -301,7 +313,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       <RecordState
         id={alertId}
         object={t('alertDetailPage.object')}
-        home={{ href: '/alerts', label: t('alertDetailPage.backToAlerts') }}
+        home={{ href: listHref, label: t('alertDetailPage.backToAlerts') }}
         copy={{ errorTitle: t('alertDetailPage.failedToFetchAlert') }}
         status={loading || !failure ? 'loading' : failure}
         // A refusal stays one until the person gets access: no Retry.
@@ -319,7 +331,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   return inRegion(
     <div className="space-y-6" data-testid="alert-detail-page">
       <Breadcrumbs items={[
-        { label: t('alertDetailPage.alertsBreadcrumb'), href: '/alerts' },
+        { label: t('alertDetailPage.alertsBreadcrumb'), href: listHref },
         { label: alert.title || t('alertDetailPage.alertFallback') }
       ]} />
 
@@ -375,6 +387,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
               </div>
               <AlertPlace orgId={alert.orgId} orgName={alert.orgName} siteId={alert.siteId} siteName={alert.siteName} />
               <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-2 text-sm" />
+              <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-2 text-sm" />
               {lifecycleLine && (
                 <p data-testid="alert-lifecycle-line" className="mt-2 text-sm text-muted-foreground">{lifecycleLine}</p>
               )}
@@ -653,7 +666,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.acknowledgedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.acknowledgedByName || t('alertDetailPage.unknownUser')}
+                        {alert.acknowledgedByName ? <UserLink id={linkable.has(alert.acknowledgedBy) ? alert.acknowledgedBy : null} name={alert.acknowledgedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -673,7 +686,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.resolvedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.resolvedByName || t('alertDetailPage.unknownUser')}
+                        {alert.resolvedByName ? <UserLink id={linkable.has(alert.resolvedBy) ? alert.resolvedBy : null} name={alert.resolvedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -688,6 +701,14 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           </div>
         </div>
       </div>
+
+      <AlertNotificationHistory
+        notifications={alert.notifications}
+        className="rounded-lg border bg-card p-6 shadow-xs"
+        headingClassName="mb-3 text-sm font-semibold text-muted-foreground"
+      />
+
+      <AlertRelated key={alert.id} alertId={alert.id} orgId={alert.orgId} />
 
       {/* Context Data */}
       {alert.contextData && Object.keys(alert.contextData).length > 0 && (

@@ -665,7 +665,7 @@ export default function SnapshotBrowser() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
         <p className="text-sm text-muted-foreground">
           {t('snapshotBrowser.manageBackupRestorePointsInspectProtectionStateAnd')} </p>
       </div>

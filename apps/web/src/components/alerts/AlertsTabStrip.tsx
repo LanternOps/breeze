@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import MaturityBadge from '../shared/MaturityBadge';
+import { PageHeader } from '../shared/PageHeader';
 
 const TABS = [
   { href: '/alerts', labelKey: 'alerts' },
@@ -34,6 +35,7 @@ function useCurrentPath(initialPath: string): string {
   return path;
 }
 
+/** The title of the area and its tabs. The pages below draw no title of their own. */
 export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStripProps) {
   const { t } = useTranslation('alerts');
   const mlFlags = useMlFeatureFlags();
@@ -56,55 +58,58 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
   // `overflow-x-auto` gives the row a native scrollbar/swipe instead of
   // clipping.
   return (
-    <nav
-      className="relative flex gap-1 overflow-x-auto border-b text-sm"
-      aria-label={t('alertsTabStrip.alertsSections')}
-    >
-      {TABS.map((tab) => {
-        const isActive = tab.href === activeHref;
-        const isCorrelations = tab.href === '/alerts/correlations';
-        const isDisabled = isCorrelations && alertCorrelationDisabled;
-        if (isDisabled) {
-          return (
-            <span
-              key={tab.href}
-              className={
-                'inline-flex h-10 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 text-muted-foreground opacity-70 ' +
-                (isActive ? 'border-muted-foreground/40 font-semibold' : 'border-transparent')
-              }
-              aria-current={isActive ? 'page' : undefined}
-              aria-disabled="true"
-              title={t('alertsTabStrip.alertCorrelationIsDisabledForThisOrganization')}
-            >
-              {t('alertsTabStrip.correlationsDisabled')}
-              {' '}
-              <MaturityBadge feature="alert_correlations" variant="tag" />
-            </span>
-          );
-        }
-        return (
-          <a
-            key={tab.href}
-            href={tab.href}
-            data-testid={`alerts-tab-${tab.labelKey}`}
-            className={
-              'inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 transition ' +
-              (isActive
-                ? 'border-primary font-semibold text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/40')
-            }
-            aria-current={isActive ? 'page' : undefined}
-          >
-            {t(/* i18n-dynamic */ `alertsTabStrip.tabs.${tab.labelKey}`)}
-            {isCorrelations && (
-              <>
+    <div className="space-y-6">
+      <PageHeader title={t('alertsPage.alerts')} />
+      <nav
+        className="relative flex gap-1 overflow-x-auto border-b text-sm"
+        aria-label={t('alertsTabStrip.alertsSections')}
+      >
+        {TABS.map((tab) => {
+          const isActive = tab.href === activeHref;
+          const isCorrelations = tab.href === '/alerts/correlations';
+          const isDisabled = isCorrelations && alertCorrelationDisabled;
+          if (isDisabled) {
+            return (
+              <span
+                key={tab.href}
+                className={
+                  'inline-flex h-10 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 text-muted-foreground opacity-70 ' +
+                  (isActive ? 'border-muted-foreground/40 font-semibold' : 'border-transparent')
+                }
+                aria-current={isActive ? 'page' : undefined}
+                aria-disabled="true"
+                title={t('alertsTabStrip.alertCorrelationIsDisabledForThisOrganization')}
+              >
+                {t('alertsTabStrip.correlationsDisabled')}
                 {' '}
                 <MaturityBadge feature="alert_correlations" variant="tag" />
-              </>
-            )}
-          </a>
-        );
-      })}
-    </nav>
+              </span>
+            );
+          }
+          return (
+            <a
+              key={tab.href}
+              href={tab.href}
+              data-testid={`alerts-tab-${tab.labelKey}`}
+              className={
+                'inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 transition ' +
+                (isActive
+                  ? 'border-primary font-semibold text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/40')
+              }
+              aria-current={isActive ? 'page' : undefined}
+            >
+              {t(/* i18n-dynamic */ `alertsTabStrip.tabs.${tab.labelKey}`)}
+              {isCorrelations && (
+                <>
+                  {' '}
+                  <MaturityBadge feature="alert_correlations" variant="tag" />
+                </>
+              )}
+            </a>
+          );
+        })}
+      </nav>
+    </div>
   );
 }

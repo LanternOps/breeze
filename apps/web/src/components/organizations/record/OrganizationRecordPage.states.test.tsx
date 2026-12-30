@@ -120,7 +120,7 @@ describe('focus after an archive or a restore', () => {
     archiveThen(() => json(ARCHIVED));
     const user = await archive();
     expect(await screen.findByTestId('org-record-archived-banner')).toBeInTheDocument();
-    expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus());
     await user.click(screen.getByTestId('org-archive-close'));
     await waitFor(() => expect(oneHeading()).toHaveFocus());
     expect(oneHeading()).toHaveTextContent('Acme Dental');
@@ -152,6 +152,24 @@ describe('focus after an archive or a restore', () => {
     await userEvent.click(await screen.findByTestId('org-record-restore'));
     await waitFor(() => expect(screen.queryByTestId('org-record-archived-banner')).toBeNull());
     await waitFor(() => expect(oneHeading()).toHaveFocus());
+  });
+
+  it('a restore says when it withdrew a confirmed permanent deletion', async () => {
+    restoreAnswers(() => json({ status: 'active', recreateRequired: [], erasureWithdrawn: true }));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/^Acme Dental was restored\. A permanent deletion of this organization was confirmed/),
+    })));
+  });
+
+  it('a restore refused after a deletion has begun names the organization and not its id', async () => {
+    restoreAnswers(() => json({ error: `Organization ${ORG} cannot be restored`, code: 'ERASURE_BEGUN' }, 409));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringMatching(/^Acme Dental cannot be restored: its permanent deletion has begun/),
+    })));
   });
 
   it('a restore to a suspended organization gives focus to the heading of its card, however late the card comes', async () => {
@@ -190,7 +208,7 @@ describe('focus after an archive or a restore', () => {
     expect(readsOf(`${recordPath}/restore`)).toHaveLength(1);
     await act(async () => answer(json({ error: 'No' }, 500)));
     await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled'));
-    expect(restore).toHaveFocus();
+    await waitFor(() => expect(restore).toHaveFocus());
   });
 });
 

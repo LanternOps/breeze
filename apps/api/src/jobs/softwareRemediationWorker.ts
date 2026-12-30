@@ -4,6 +4,7 @@ import * as dbModule from '../db';
 import { deviceCommands, devices, organizations, softwareComplianceStatus, softwarePolicies, softwareRemediationRequests, type RemediationError } from '../db/schema';
 import { recordSoftwareRemediationDecision } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
 import { defaultOfflinePolicy, deliverByFor, deliveryTtlMs } from '../services/commandOfflinePolicy';
@@ -25,6 +26,7 @@ import {
 import type { ReadinessReason } from '../services/securityAgents/installerReadiness';
 import {
   createPolicyOwnedInstallDeployment,
+  hasPolicyOwnedInstallSince,
   hasUnfinishedPolicyOwnedInstall,
   resolvePolicyInstallTarget,
   type PolicyInstallSkipReason,
@@ -146,6 +148,12 @@ export type InstallRemediateDeviceJobData = {
    * incremented in SQL by the compliance worker, is authoritative.
    */
   attempt: number;
+  /**
+   * When the check that asked for this install read the device (ISO). The job
+   * may run before that check has committed its `last_checked`. Absent on jobs
+   * queued by an earlier version.
+   */
+  checkedAt?: string;
 };
 
 type SoftwareRemediationJobData = RemediateDeviceJobData | InstallRemediateDeviceJobData;
@@ -229,6 +237,14 @@ export function getSoftwareRemediationQueue(): Queue<SoftwareRemediationJobData>
     });
   }
   return softwareRemediationQueue;
+}
+
+const autoRemediationJobId = (policyId: string, deviceId: string) => `software-remediation-${policyId}-${deviceId}`;
+
+/** Whether the automatic uninstall job of this policy for this device is still on its way. */
+export async function isSoftwareRemediationQueued(policyId: string, deviceId: string): Promise<boolean> {
+  const job = await getSoftwareRemediationQueue().getJob(autoRemediationJobId(policyId, deviceId));
+  return job ? isReusableState(await job.getState()) : false;
 }
 
 function readCooldownMinutes(raw: unknown): number {
@@ -1174,6 +1190,16 @@ async function admitRemediateDeviceInstall(
     return nothing;
   }
 
+  // The violations below are those of the last check. An install created since
+  // then already served them, however it ended: only the next check can say that
+  // something is still missing. This is a job that was delivered again.
+  const askedAt = Date.parse(data.checkedAt ?? '') || 0;
+  const checkedAt = new Date(Math.max(compliance.lastChecked.getTime(), askedAt));
+  if (await hasPolicyOwnedInstallSince(policy.id, data.deviceId, checkedAt)) {
+    recordSoftwareRemediationDecision('install_already_served');
+    return nothing;
+  }
+
   await db
     .update(softwareComplianceStatus)
     .set({ installRemediationStatus: 'in_progress', lastInstallRemediationAttempt: now })
@@ -1401,6 +1427,7 @@ export function createSoftwareRemediationWorker(): Worker<SoftwareRemediationJob
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 5,
       lockDuration: 300_000,
       stalledInterval: 60_000,
@@ -1547,7 +1574,7 @@ export async function scheduleSoftwareRemediation(
     // authorization to) an older auto job sharing the (policy, device) key.
     const jobId = trigger === 'manual'
       ? `software-remediation-manual-${manualRequestId}`
-      : `software-remediation-${policyId}-${deviceId}`;
+      : autoRemediationJobId(policyId, deviceId);
     const existing = await queue.getJob(jobId);
     if (existing) {
       const state = await existing.getState();
@@ -1604,7 +1631,8 @@ export type InstallRemediationTarget = {
 export async function scheduleSoftwareInstallRemediation(
   policyId: string,
   targets: InstallRemediationTarget[],
-  generation: number
+  generation: number,
+  checkedAt: Date
 ): Promise<string[]> {
   const queue = getSoftwareRemediationQueue();
   const enqueued: string[] = [];
@@ -1658,6 +1686,7 @@ export async function scheduleSoftwareInstallRemediation(
         catalogIds,
         generation,
         attempt: target.attempt,
+        checkedAt: checkedAt.toISOString(),
       },
       {
         jobId,

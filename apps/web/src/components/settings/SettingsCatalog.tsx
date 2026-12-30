@@ -86,7 +86,12 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
 
       {entries.length === 0 && (
         <p data-testid="settings-no-results" className="text-sm text-muted-foreground">
-          {t('pages:settingsIndex.noResults')}
+          {group ? (
+            <>
+              {t('pages:settingsIndex.noResultsAi')}{' '}
+              <a href="/settings" className="text-primary hover:underline">{t('pages:settingsIndex.openAll')}</a>
+            </>
+          ) : t('pages:settingsIndex.noResults')}
         </p>
       )}
 

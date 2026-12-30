@@ -24,7 +24,7 @@
  * the hierarchy resolution, device resolution — is real.
  */
 import './setup';
-import { processAtScanTime } from './scheduleClock';
+import { atSlotTime, processAtScanTime } from './scheduleClock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { eq, inArray } from 'drizzle-orm';
@@ -387,10 +387,8 @@ describe('config policy inheritance — automation execution identity (live DB)'
       runId: recorded.runId,
     };
 
-    const results = await Promise.all([
-      __testOnly.processExecuteConfigPolicyRun(data, 'cp-run-job-a'),
-      __testOnly.processExecuteConfigPolicyRun(data, 'cp-run-job-b'),
-    ]);
+    const execute = (jobId: string) => __testOnly.processExecuteConfigPolicyRun(data, jobId);
+    const results = await atSlotTime(SCAN_DATE, () => Promise.all([execute('cp-run-job-a'), execute('cp-run-job-b')]));
 
     const commands = await withDbAccessContext(SYSTEM_CTX, () => db
       .select({ deviceId: deviceCommands.deviceId })
@@ -406,8 +404,8 @@ describe('config policy inheritance — automation execution identity (live DB)'
     // finished run is a no-op. Any other job id stays refused.
     const winner = results[0]!.runId ? 'cp-run-job-a' : 'cp-run-job-b';
     const loser = winner === 'cp-run-job-a' ? 'cp-run-job-b' : 'cp-run-job-a';
-    expect(await __testOnly.processExecuteConfigPolicyRun(data, winner)).toEqual({ runId: recorded.runId });
-    expect(await __testOnly.processExecuteConfigPolicyRun(data, loser)).toEqual({ skipped: 'run_execution_claimed' });
+    expect(await atSlotTime(SCAN_DATE, () => execute(winner))).toEqual({ runId: recorded.runId });
+    expect(await atSlotTime(SCAN_DATE, () => execute(loser))).toEqual({ skipped: 'run_execution_claimed' });
   });
 
   it('a child that authors its OWN automation link no longer runs the parent\'s', async () => {

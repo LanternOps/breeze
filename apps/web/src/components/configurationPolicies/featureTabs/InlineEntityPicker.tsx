@@ -8,6 +8,7 @@ import MspTradeNote from "./MspTradeNote";
 import { usePickerRows, withParams } from "./usePickerRows";
 import { useStoredName } from "./useStoredName";
 import { useDebouncedSearch } from "../../billing/shared/usePagedBillingList";
+import { EntityLink, type EntityKind } from "../../shared/EntityLink";
 import { ErrorState, StateRegion } from "../../shared/states";
 export type EntityOption = {
   id: string;
@@ -31,6 +32,8 @@ type InlineEntityPickerProps = {
   itemEndpoint?: string;
   /** The route takes `search`: the typed text goes there. Without it, every page is read and searched here. */
   serverSearch?: boolean;
+  /** The rows are records with a page: the choice then links to its own. */
+  recordKind?: EntityKind;
   label: string;
   placeholder?: string;
   /** Transform raw API response items into EntityOption[] */
@@ -57,7 +60,8 @@ export default function InlineEntityPicker({
   itemEndpoint,
   serverSearch = false,
   label,
-  placeholder = "Select...",
+  recordKind,
+  placeholder = i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.select"),
   transform = defaultTransform,
   compact = false,
 }: InlineEntityPickerProps) {
@@ -122,6 +126,7 @@ export default function InlineEntityPicker({
     baseOptions.find((o) => o.id === value) ?? (picked?.id === value ? picked : undefined);
   const unlisted = !base.loading && !!value && !selected;
   const stored = useStoredName(unlisted ? itemEndpoint : undefined, value);
+  const chosenName = selected?.name ?? (unlisted && stored.status === "known" ? stored.name : null);
   // A route without a search is read to its end once somebody opens the picker, not before: a tab
   // that only shows a stored choice asks for one page.
   const needsAll = !items && !serverSearch && open;
@@ -256,6 +261,17 @@ export default function InlineEntityPicker({
           </button>
         )}
       </div>
+      {recordKind && value && chosenName && (
+        <div className="mt-1 text-xs" data-feature-dirty-ignore>
+          <EntityLink
+            kind={recordKind}
+            id={value}
+            tone="muted"
+            name={i18n.t("policies:configurationPolicies.featureTabs.storedChoice.open", { name: chosenName })}
+            testId="inline-entity-picker-open"
+          />
+        </div>
+      )}
       <MspTradeNote />
       {open && (
         <div

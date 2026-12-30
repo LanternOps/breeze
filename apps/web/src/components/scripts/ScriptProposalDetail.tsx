@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { EntityLink } from '../shared/EntityLink';
 import { LoadErrorState, loadErrorFromStatus, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { usePageItemName } from '../layout/usePageItemName';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -95,7 +96,7 @@ function ProposalContent({ proposalId, proposal }: { proposalId: string; proposa
   const review = reviewFailure ? null : proposal.review;
   const verdict = review?.recommendedAction ? REVIEW_VERDICT_KEY[review.recommendedAction] : undefined;
   const riskTier = reviewFailure ? null : (review?.riskTier ?? proposal.proposal.riskTier);
-  const { expiresAt } = proposal.proposal;
+  const { expiresAt, promotedScriptId } = proposal.proposal;
   // An unknown future status falls back to the raw value rather than a blank.
   const statusLabel = (status: string) => (STATUS_KEYS[status] ? t(/* i18n-dynamic */ STATUS_KEYS[status]) : status);
 
@@ -118,6 +119,12 @@ function ProposalContent({ proposalId, proposal }: { proposalId: string; proposa
             <div>
               <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
               <dd>{review.summary}</dd>
+            </div>
+          )}
+          {promotedScriptId && (
+            <div>
+              <dt className="text-muted-foreground">{t('scriptProposalDetail.savedScript')}</dt>
+              <dd><EntityLink kind="script" id={promotedScriptId} name={t('scriptProposalDetail.openSavedScript')} /></dd>
             </div>
           )}
         </dl>

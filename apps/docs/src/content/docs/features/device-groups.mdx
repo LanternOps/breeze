@@ -52,7 +52,7 @@ A partner-wide group belongs to the partner (MSP), not to one organization. One 
 
 - **Dynamic only.** A partner-wide group is always a dynamic group built from a filter. It cannot be static, and devices cannot be added, removed or pinned by hand.
 - **No site, parent or organization filter.** The group has no site or parent group. Its filter can use any field except **Organization** (`orgId`) and **Device Group** (`groupId`). The **Site** field is allowed.
-- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. From v0.132.0, a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). From v0.132.0, a partner user with access to all organizations can also run a script on it (see [Running on device groups](/features/scripts/#running-on-device-groups)). An organization's own policies and an organization's own automations cannot target it, and other targets (maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
+- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Attach to configuration policy** dialog of a partner-wide monitor. From v0.132.0, a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). From v0.132.0, a partner user with access to all organizations can also run a script on it (see [Running on device groups](/features/scripts/#running-on-device-groups)). An organization's own policies and an organization's own automations cannot target it, and other targets (maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
 - **Precedence.** An assignment to a partner-wide group is a device-group-level assignment. It takes precedence over organization- and site-level assignments of other policies, and a device-level assignment still overrides it.
 
 ### Who can create and change them
@@ -85,9 +85,9 @@ Say you want a monitor on every customer device that has PowerChute Business Edi
 
 2. Add the filter condition **Has Software Installed** `contains` `PowerChute Business Edition`, check the preview, and create the group.
 
-3. Open your partner-wide monitor (one created for **All organizations**) and select **Deploy monitor**.
+3. Open your partner-wide monitor (one created for **All organizations**) and select **Attach to configuration policy…**.
 
-4. Choose **Create a policy for** → **a device group**, pick "PowerChute agents" under **All orgs (partner-wide)**, and attach.
+4. Choose **Create a configuration policy for** → **a device group**, pick "PowerChute agents" under **All orgs (partner-wide)**, and attach.
 
 </Steps>
 

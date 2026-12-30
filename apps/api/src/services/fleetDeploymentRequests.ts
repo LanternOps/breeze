@@ -55,6 +55,7 @@ import {
   softwareDeploymentAggregateStatusSql,
   type SoftwareDeploymentAggregateStatus,
 } from './softwareDeploymentQueries';
+import { POLICY_WINDOW_SCHEDULE_TYPE } from './softwareDeploymentScheduleTypes';
 
 export type FleetOrgOutcomeKind = 'created' | 'existing' | 'failed' | 'not_created';
 
@@ -427,15 +428,31 @@ export interface FleetRequestRow {
 }
 
 /**
+ * The schedule type of a request and whether it has started, as aggregates over
+ * its deployments. They are created with one schedule type; should one of them
+ * be `policy_window` beside others, that rule counts, because it is the one
+ * that shows waiting devices.
+ */
+function requestScheduleSql(scheduleType: SQL, dispatchedAt: SQL): { scheduleType: SQL<string>; started: SQL<boolean> } {
+  return {
+    scheduleType: sql<string>`coalesce(min(${scheduleType}) FILTER (WHERE ${scheduleType} = ${POLICY_WINDOW_SCHEDULE_TYPE}), min(${scheduleType}))`,
+    started: sql<boolean>`bool_or(${dispatchedAt} IS NOT NULL)`,
+  };
+}
+
+/**
  * The status of the outer `software_deployments.request_id` group, over the
  * deployments the caller can access — the rows its status is computed from.
  */
 function fleetRequestStatusSql(auth: AuthContext): SQL {
   const member = alias(softwareDeployments, 'status_deployment');
   return sql`(
-    SELECT ${softwareDeploymentAggregateStatusSql(sql`status_result.status`)}
-    FROM ${deploymentResults} AS status_result
-    INNER JOIN ${softwareDeployments} AS status_deployment ON status_deployment.id = status_result.deployment_id
+    SELECT ${softwareDeploymentAggregateStatusSql(
+      sql`status_result.status`,
+      requestScheduleSql(sql`status_deployment.schedule_type`, sql`status_deployment.dispatched_at`),
+    )}
+    FROM ${softwareDeployments} AS status_deployment
+    LEFT JOIN ${deploymentResults} AS status_result ON status_result.deployment_id = status_deployment.id
     WHERE status_deployment.request_id = ${softwareDeployments}.request_id
       AND ${auth.orgCondition(member.orgId) ?? sql`true`}
   )`;
@@ -475,6 +492,7 @@ export async function listFleetDeploymentRequests(input: {
       createdBy: sql<string | null>`(array_agg(${softwareDeployments.createdBy} ORDER BY ${softwareDeployments.createdAt}, ${softwareDeployments.id}))[1]`,
       createdAt: sql<string | Date>`min(${softwareDeployments.createdAt})`,
       organizationCount: sql<number>`count(DISTINCT ${softwareDeployments.orgId})::int`,
+      ...requestScheduleSql(sql`${softwareDeployments.scheduleType}`, sql`${softwareDeployments.dispatchedAt}`),
     })
     .from(softwareDeployments)
     .where(scope)
@@ -523,7 +541,7 @@ export async function listFleetDeploymentRequests(input: {
         createdBy: row.createdBy,
         organizationCount: Number(row.organizationCount),
         deviceCount: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
-        status: computeSoftwareDeploymentAggregateStatus(buckets),
+        status: computeSoftwareDeploymentAggregateStatus(buckets, { scheduleType: row.scheduleType, started: row.started }),
       };
     }),
     pagination: { page, limit, total: Number(totalRow?.total ?? 0) },
@@ -546,7 +564,7 @@ export async function getFleetDeploymentRequest(input: { auth: AuthContext; requ
     .from(organizations)
     .where(inArray(organizations.id, orgIds));
   const orgNames = new Map(orgRows.map((row) => [row.id, row.name]));
-  const statusMap = await getDeploymentStatusMap(rows.map((row) => row.id));
+  const statusMap = await getDeploymentStatusMap(rows);
 
   const byOrg = new Map<string, Array<Record<string, unknown>>>();
   for (const row of rows) {

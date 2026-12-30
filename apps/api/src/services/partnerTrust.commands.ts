@@ -85,6 +85,8 @@ export type DeviceExecuteTrustSnapshot = {
 export function createDeviceExecuteBatchGate(
   deviceId: string,
   readSnapshot: () => Promise<DeviceExecuteTrustSnapshot>,
+  /** How a denial audit is put off until the transaction has settled. */
+  defer: (label: string, work: () => unknown) => void = runAfterDbContextExit,
 ): (commandType: string, userId?: string | null) => Promise<void> {
   let snapshot: Promise<DeviceExecuteTrustSnapshot> | null = null;
   return async (commandType, userId) => {
@@ -95,7 +97,7 @@ export function createDeviceExecuteBatchGate(
     const { partnerId, trustState } = await snapshot;
 
     if (!partnerId) {
-      runAfterDbContextExit('partnerTrust.unresolvedPartnerDenial', () =>
+      defer('partnerTrust.unresolvedPartnerDenial', () =>
         recordUnresolvedPartnerDenial('device_execute', mode),
       );
       if (mode === 'enforce') {
@@ -116,7 +118,7 @@ export function createDeviceExecuteBatchGate(
     const denial = decision.allow ? decision.shadowDenied : decision;
     if (denial) {
       const { code, reason } = denial;
-      runAfterDbContextExit('partnerTrust.capabilityDenial', () =>
+      defer('partnerTrust.capabilityDenial', () =>
         recordCapabilityDenial('device_execute', ctx, { code, reason }, mode),
       );
     }

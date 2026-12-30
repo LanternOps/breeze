@@ -4,6 +4,7 @@ import {
   SERVER_SNAPSHOT_ID_PATTERN,
   isServerMintedSnapshotId,
   mintSnapshotId,
+  snapshotIdIssuedAt,
 } from './backupSnapshotIdReservations';
 
 describe('mintSnapshotId', () => {
@@ -37,5 +38,19 @@ describe('isServerMintedSnapshotId', () => {
     ['', false],
   ])('%s → %s', (id, expected) => {
     expect(isServerMintedSnapshotId(id)).toBe(expected);
+  });
+});
+
+describe('snapshotIdIssuedAt', () => {
+  it('reads the time of issue back from an id of this server, to the second', () => {
+    expect(snapshotIdIssuedAt(mintSnapshotId(new Date('2026-11-08T12:34:56.789Z')))).toEqual(new Date('2026-11-08T12:34:56Z'));
+  });
+
+  it.each([
+    ['a helper id', 'snapshot-20261108T123456Z-deadbeef'],
+    ['no real date', 'snapshot-20261399T123456Z-abababababababababababab'],
+    ['nothing', null],
+  ])('is null for %s', (_label, id) => {
+    expect(snapshotIdIssuedAt(id)).toBeNull();
   });
 });

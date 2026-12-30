@@ -163,6 +163,59 @@ describe('MergeOrgModal — survivor picker', () => {
 });
 
 describe('MergeOrgModal — preview', () => {
+  it('names kinds of records, never the tables of the database', async () => {
+    routeFetch({
+      preview: () => ({
+        ...PREVIEW_OK,
+        tables: [
+          { table: 'device_disks', policy: 'repoint', loserRows: 1200, wouldDrop: 0 },
+          { table: 'devices', policy: 'repoint', loserRows: 5, wouldDrop: 2 },
+          { table: 'zz_new_thing', policy: 'repoint', loserRows: 3, wouldDrop: 0 },
+        ],
+      }),
+    });
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} onClose={vi.fn()} onMerged={vi.fn()} onDoneClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    const list = await screen.findByTestId('org-merge-tables-list');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 1,205 will move, 2 of them will not be kept',
+      'Other records: 3 will move',
+    ]);
+    expect(list.innerHTML).not.toMatch(/device_disks|zz_new_thing/);
+    expect(screen.getByText('Records of this organization')).toBeInTheDocument();
+    expect(screen.queryByText('What moves')).toBeNull();
+    expect(screen.queryByText(/tables|rows/i)).not.toBeInTheDocument();
+  });
+
+  it('says what stays and what is deleted, and the moving parts add up to the total', async () => {
+    routeFetch({
+      preview: () => ({
+        ...PREVIEW_OK,
+        totalMovableRows: 31,
+        tables: [
+          { table: 'devices', policy: 'repoint', loserRows: 20, wouldDrop: 0 },
+          { table: 'device_ownership_epochs', policy: 'leave-for-erasure', loserRows: 6, wouldDrop: 6 },
+          { table: 'users', policy: 'custom', loserRows: 1, wouldDrop: 0 },
+          { table: 'pam_actuations', policy: 'epoch-frozen', loserRows: 7, wouldDrop: 0 },
+          { table: 'invoice_collection_attempts', policy: 'blocks-merge', loserRows: 10, wouldDrop: 0 },
+          { table: 'audit_logs', policy: 'leave-for-erasure', loserRows: 900, wouldDrop: 900 },
+        ],
+      }),
+    });
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} onClose={vi.fn()} onMerged={vi.fn()} onDoneClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    const list = await screen.findByTestId('org-merge-tables-list');
+    const lines = within(list).getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(lines).toEqual([
+      'Devices: 20 will move',
+      'Contacts, users and access: 1 will move; 7 will stay with the old organization',
+      'Billing and contracts: 10 will move',
+      'Audit history: 906 will be permanently deleted',
+    ]);
+    const moving = lines.reduce((sum, line) => sum + Number(/(\d+) will move/.exec(line)?.[1] ?? 0), 0);
+    expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent(`${moving} records will move`);
+  });
+
   it('fetches and renders the preview on survivor selection', async () => {
     routeFetch({});
     render(
@@ -172,7 +225,10 @@ describe('MergeOrgModal — preview', () => {
     fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
 
     await waitFor(() => expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent('16'));
-    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 12 will move',
+      'Alerts and monitoring: 4 will move, 1 of them will not be kept',
+    ]);
     for (const warning of PREVIEW_OK.warnings) {
       expect(screen.getByText(warning)).toBeInTheDocument();
     }

@@ -611,7 +611,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
         disclaimer={t('vMRestoreWizard.earlyAccess')}
       />
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
         <p className="text-sm text-muted-foreground">
           {instantMode.available
             ? t('vMRestoreWizard.restoreABackupAsAHyperVVirtual')
@@ -657,7 +657,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'snapshot' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
@@ -749,7 +749,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'mode' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseHowTheVmWillBeCreatedFrom')} </p>
               </div>
@@ -852,7 +852,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'target' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.selectTargetHost')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectTargetHost')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseAWindowsDeviceWithHyperVTo')} </p>
               </div>
@@ -884,7 +884,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'name' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.vmIdentity')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.vmIdentity')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.nameTheVirtualMachineAndOptionallySpecifyA')} </p>
               </div>

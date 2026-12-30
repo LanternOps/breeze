@@ -19,6 +19,8 @@ export interface ContractDocument {
   id: string;
   orgId: string;
   contractId: string | null;
+  /** Sent only to a reader who may open the contract; null otherwise and when not linked. */
+  contractName?: string | null;
   quoteId: string | null;
   templateId: string;
   templateVersionId: string;

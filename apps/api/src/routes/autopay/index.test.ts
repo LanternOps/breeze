@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 const h = vi.hoisted(() => ({ request: vi.fn(), pause: vi.fn(), resume: vi.fn(), off: vi.fn(), list: vi.fn(),
-  consume: vi.fn(), mfa: true, principal: 'user_session' }));
+  consume: vi.fn(), mfa: true, principal: 'user_session',
+  scope: 'partner', grants: [] as { resource: string; action: string }[] }));
 vi.mock('../../services/mfaStepUpGrant', async importOriginal => ({
   ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()), consumeStepUpGrant: h.consume,
 }));
@@ -13,9 +14,11 @@ vi.mock('../../middleware/auth', () => ({
   authMiddleware: async (c: any, next: any) => {
     if (!c.req.header('authorization')) return c.json({ error: 'Unauthorized' },401);
     c.set('auth',{ user:{ id:'11111111-1111-4111-8111-111111111111' },principal:{kind:h.principal},token:{mfa:h.mfa,sid:'sid-r'},
-      partnerId:'22222222-2222-4222-8222-222222222222',accessibleOrgIds:['33333333-3333-4333-8333-333333333333'] });
+      scope:h.scope,partnerId:'22222222-2222-4222-8222-222222222222',accessibleOrgIds:['33333333-3333-4333-8333-333333333333'] });
+    c.set('permissions',{permissions:h.grants});
     return next();
   },
+  requireScope: (...scopes: string[]) => async (c: any,next: any) => scopes.includes(c.get('auth').scope) ? next() : c.json({error:'Insufficient permissions'},403),
   requirePermission: () => async (c: any,next: any) => c.req.header('x-deny') ? c.json({error:'Forbidden'},403) : next(),
   isInteractiveUserSession: (auth: any) => auth.principal?.kind === 'user_session',
   hasSatisfiedMfa: (auth: any) => auth.token?.mfa === true,
@@ -34,16 +37,36 @@ const orgId='33333333-3333-4333-8333-333333333333';
 const headers={authorization:'Bearer test','content-type':'application/json'};
 const grant='90000000-0000-4000-8000-000000000009';
 describe('MSP autopay routes',()=>{
-  beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.consume.mockResolvedValue(true); h.list.mockResolvedValue([{orgId,status:'not_requested',enrollment:null,method:null}]); h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
+  beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.scope='partner'; h.consume.mockResolvedValue(true); h.list.mockResolvedValue([{orgId,status:'not_requested',enrollment:null,method:null}]); h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
   it('authenticates and enforces billing manage and feature switch',async()=>{
     expect((await app.request('/billing/autopay')).status).toBe(401);
     expect((await app.request('/billing/autopay',{headers:{...headers,'x-deny':'1'}})).status).toBe(403);
     expect((await app.request('/billing/autopay',{headers:{...headers,'x-disabled':'1'}})).status).toBe(404);
     expect(h.list).not.toHaveBeenCalled();
   });
+  it.each([
+    ['GET','/billing/autopay',undefined],
+    ['POST','/billing/autopay/requests',{orgIds:[orgId]}],
+    ['GET',`/orgs/${orgId}/autopay`,undefined],
+    ['PATCH',`/orgs/${orgId}/autopay`,{action:'pause'}],
+  ])('%s %s is for partner and system scope, as the other billing routes',async(method,path,body)=>{
+    h.request.mockResolvedValue({results:[]});
+    const send=()=>app.request(path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
+    h.scope='organization';
+    expect((await send()).status).toBe(403);
+    for(const fn of [h.list,h.request,h.pause]) expect(fn).not.toHaveBeenCalled();
+    for(const scope of ['partner','system']) { h.scope=scope; expect((await send()).status).toBe(200); }
+  });
   it('counts clients with no enrollment',async()=>{
     const res=await app.request('/billing/autopay',{headers});
     expect(await res.json()).toMatchObject({notRequestedCount:1,data:[{status:'not_requested'}]});
+  });
+  it.each([[[{resource:'invoices',action:'read'}],true],[[],false]])('asks for the invoice of the last charge with grants %j = %s',async(grants,canReadInvoices)=>{
+    h.grants=grants;
+    await app.request('/billing/autopay',{headers});
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),undefined,{canReadInvoices});
+    await app.request(`/orgs/${orgId}/autopay`,{headers});
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),orgId,{canReadInvoices});
   });
   it.each(['pause','resume','turn_off'])('dispatches %s',async(action)=>{
     const res=await app.request(`/orgs/${orgId}/autopay`,{method:'PATCH',headers,body:JSON.stringify({action})});
@@ -154,7 +177,7 @@ it('passes explicit reauthorization mode and rejects unknown modes',async()=>{
 
 describe('sending the authorization link to another address',()=>{
     const second='44444444-4444-4444-8444-444444444444';
-    beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.consume.mockResolvedValue(true);
+    beforeEach(()=>{ vi.clearAllMocks(); h.mfa=true; h.principal='user_session'; h.scope='partner'; h.consume.mockResolvedValue(true);
       h.request.mockResolvedValue({requested:[orgId],skipped:[]}); });
     const post=(body:unknown)=>app.request('/billing/autopay/requests',{method:'POST',headers,body:JSON.stringify(body)});
     it('asks for a step-up naming the exact orgs, recipient and mode, and sends nothing',async()=>{

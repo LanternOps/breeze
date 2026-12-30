@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -44,10 +44,11 @@ describe('DeviceOptionPicker', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(/loading devices/i);
     expect(screen.queryByText(/no devices found/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeDisabled();
+    // A search that finds nothing goes back to loading at the next key: the box must keep the focus.
+    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeEnabled();
   });
 
-  it('renders an accessible error with retry', () => {
+  it('says in the language of the page that the devices could not be loaded, with retry', () => {
     const retry = vi.fn();
     render(
       <DeviceOptionPicker
@@ -59,9 +60,24 @@ describe('DeviceOptionPicker', () => {
       />,
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/network down/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('network down');
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the reason that the page has in words of its own', () => {
+    render(
+      <DeviceOptionPicker
+        result={result({ state: 'error', error: new Error('network down') })}
+        errorText="This filter has too many conditions."
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('This filter has too many conditions.');
   });
 
   it('keeps stale labels visible, announces their state, and blocks submission', () => {
@@ -216,5 +232,43 @@ describe('DeviceOptionPicker', () => {
     expect(row).toHaveTextContent(statusLabel);
     expect(row).not.toHaveTextContent(new RegExp(`\\b${osType}\\b`));
     expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
+  });
+
+  it('does not call a selected device unreachable when the list itself could not be read', () => {
+    render(<DeviceOptionPicker result={result({ state: 'error', error: new Error('down') })} selectedIds={['a']} onSelectedIdsChange={vi.fn()} search="" onSearchChange={vi.fn()} />);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
+  });
+
+  it('says nothing about a chosen device the list lacks when the page answers for it, and still says that nothing was found', () => {
+    const props = { selectedIds: ['gone'], onSelectedIdsChange: vi.fn(), search: '', onSearchChange: vi.fn(), result: result({ state: 'truncated' }) };
+    const { rerender } = render(<DeviceOptionPicker {...props} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.unresolved', { count: 1 }));
+    rerender(<DeviceOptionPicker {...props} showUnresolved={false} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(i18n.t('devices:deviceOptionPicker.empty'))).toBeInTheDocument();
+  });
+
+  it('takes no more devices than the maximum, and says why the others cannot be ticked', () => {
+    const onChange = vi.fn();
+    const props = { onSelectedIdsChange: onChange, search: '', onSearchChange: vi.fn(), maxSelected: 2, limitText: 'Limit reached' };
+    const ready = result({ state: 'ready', canSubmit: true, options: [option('a'), option('b'), option('c')] });
+    const { rerender } = render(<DeviceOptionPicker result={ready} selectedIds={['a']} {...props} />);
+    expect(screen.getByRole('checkbox', { name: /^c/ })).toBeEnabled();
+    expect(screen.queryByText('Limit reached')).toBeNull();
+    rerender(<DeviceOptionPicker result={ready} selectedIds={['a', 'b']} {...props} />);
+    expect(screen.getByRole('checkbox', { name: /^c/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /^c.*Limit reached/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^a/ }));
+    expect(onChange).toHaveBeenCalledWith(['b']);
+  });
+
+  it('names the site of a device where the page asks for it', () => {
+    const ready = result({ state: 'ready', options: [{ ...option('a'), siteName: 'Main site' }] });
+    const props = { selectedIds: [], onSelectedIdsChange: vi.fn(), search: '', onSearchChange: vi.fn() };
+    const { rerender } = render(<DeviceOptionPicker result={ready} {...props} />);
+    expect(screen.queryByText(/Main site/)).toBeNull();
+    rerender(<DeviceOptionPicker result={ready} {...props} showSite />);
+    expect(screen.getByText('Windows · Main site')).toBeInTheDocument();
   });
 });

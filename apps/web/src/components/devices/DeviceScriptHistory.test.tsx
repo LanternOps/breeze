@@ -274,7 +274,7 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
 
     await waitFor(() => expect(screen.queryByText('Execution Details')).toBeNull());
-    expect(row).toHaveFocus();
+    await waitFor(() => expect(row).toHaveFocus());
   });
 
   it('Enter on a focused row opens the details dialog (#14316)', async () => {

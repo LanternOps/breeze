@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MonitoringPage from './MonitoringPage';
+import { giveTabsRoom } from '@/testUtils/tabWidths';
 
 const navigateToMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
@@ -19,8 +20,10 @@ vi.mock('../snmp/SNMPTemplateList', () => ({
 }));
 
 vi.mock('../snmp/SNMPTemplateEditor', () => ({
-  default: () => <div>Templates editor</div>
+  default: ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => <input aria-label="Template name" onChange={() => onDirtyChange?.(true)} />
 }));
+
+giveTabsRoom();
 
 describe('MonitoringPage', () => {
   beforeEach(() => {
@@ -34,9 +37,7 @@ describe('MonitoringPage', () => {
     render(<MonitoringPage />);
 
     expect(screen.getByText('Checks tab')).toBeInTheDocument();
-    expect(screen.getAllByRole('button').map((button) => button.textContent).filter(
-      (label) => ['Assets', 'SNMP Templates', 'Results'].includes(label ?? '')
-    )).toEqual(['Assets', 'SNMP Templates', 'Results']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Assets', 'SNMP Templates', 'Results']);
   });
 
   it('New check opens the monitor editor with kind network_check', () => {
@@ -88,10 +89,28 @@ describe('MonitoringPage', () => {
     render(<MonitoringPage />);
     expect(screen.getByText('Assets tab')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'SNMP Templates' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'SNMP Templates' }));
 
     expect(window.location.hash).toBe('#templates');
     expect(screen.getByText('Templates list')).toBeInTheDocument();
+  });
+
+  it('keeps what was typed into a template while another tab is open', () => {
+    window.history.pushState({}, '', '/monitoring#templates');
+    render(<MonitoringPage />);
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Half typed' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Results' }));
+    expect(screen.getByText('Checks tab')).toBeVisible();
+    expect(screen.getByText('Templates list')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'SNMP Templates' }));
+    expect(screen.getByLabelText('Template name')).toHaveValue('Half typed');
+  });
+
+  it('keeps the filters of a tab when another one is opened', () => {
+    window.history.pushState({}, '', '/monitoring#results&checkStatus=offline');
+    render(<MonitoringPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+    expect(window.location.hash).toBe('#assets&checkStatus=offline');
   });
 
   // #5213 W02 — the second "Add network asset" entry point.
@@ -102,7 +121,7 @@ describe('MonitoringPage', () => {
 
       expect(screen.getByTestId('monitoring-page-add-network-asset')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Results' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Results' }));
       expect(screen.queryByTestId('monitoring-page-add-network-asset')).toBeNull();
     });
 

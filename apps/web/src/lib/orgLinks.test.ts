@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseListHash } from '@/components/configurationPolicies/policyListQuery';
 import { parseDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { parseTopologyHash } from '@/components/topology/topologyHash';
-import { orgConfigPolicies, orgNetworkAssets, orgNetworkMap, orgSoftwareInventory } from './orgLinks';
+import { orgBackups, orgConfigPolicies, orgCustomFields, orgNetworkAssets, orgNetworkMap, orgPrinters, orgSoftwareInventory } from './orgLinks';
 
 const ORG = '11111111-2222-4333-8444-555555555555';
 const hashOf = (href: string | null) => (href ?? '').split('#')[1] ?? '';
@@ -32,7 +32,11 @@ describe('orgLinks', () => {
     expect(orgSoftwareInventory(ORG)).toBe('/software-inventory');
   });
 
-  it.each([orgConfigPolicies, orgSoftwareInventory, orgNetworkAssets, orgNetworkMap])(
+  it('printers, custom fields and backups are the plain pages', () => {
+    expect([orgPrinters(ORG), orgCustomFields(ORG), orgBackups(ORG)]).toEqual(['/monitoring/printers', '/settings/custom-fields', '/backup']);
+  });
+
+  it.each([orgConfigPolicies, orgSoftwareInventory, orgNetworkAssets, orgNetworkMap, orgPrinters, orgCustomFields, orgBackups])(
     'returns null for a non-uuid id',
     (fn) => {
       expect(fn('org-1')).toBeNull();

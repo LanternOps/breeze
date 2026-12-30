@@ -1,4 +1,5 @@
 import { laterCheckpointSql } from '../../services/backupSeedProtection';
+import { startedOverColumn } from '../../services/backupUnfinishedNotice';
 import { reportedBackupPhase } from '../../services/backupWriterPhase';
 import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
@@ -25,7 +26,7 @@ export function backupWarningColumn() {
 }
 
 export function backupJobColumns() {
-  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const { seedResult: _seedResult, receivedResult: _receivedResult, ...columns } = getTableColumns(backupJobs);
   const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
     THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
   const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;
@@ -42,7 +43,7 @@ export function backupJobColumns() {
   // never became the restore point (jobs/backupRetention.ts). It has no next run.
   const partUnused = sql<boolean>`(${backupJobs.status} = 'checkpointed'
     AND coalesce(${backupJobs.seedResult}->>'seedCoverageKind', '') = 'selection_complete')`;
-  return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+  return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, startedOver: startedOverColumn(), agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
 }
 
 /**

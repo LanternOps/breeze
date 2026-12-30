@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { navigateTo } from '@/lib/navigation';
 
@@ -19,6 +19,7 @@ vi.mock('../../lib/runAction', () => ({
 vi.mock('./CustomerDomainsCard', () => ({ CustomerDomainsCard: () => null }));
 
 import InboundEmailCard from './InboundEmailCard';
+import { showToast } from '../shared/Toast';
 import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 function jsonRes(body: unknown, ok = true, status = 200) {
@@ -361,6 +362,32 @@ describe('InboundEmailCard: changing the address', () => {
     await askToChange({}, 'support');
     fireEvent.click(screen.getByText('Cancel'));
     expect(patches()).toHaveLength(0);
+  });
+});
+
+describe('InboundEmailCard: copying the address', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const copy = async (clipboard: unknown) => {
+    vi.mocked(showToast).mockClear();
+    vi.stubGlobal('navigator', { ...navigator, clipboard });
+    routeFetch();
+    render(<InboundEmailCard />);
+    fireEvent.click(await screen.findByTestId('inbound-address-copy'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    return vi.mocked(showToast).mock.calls[0][0];
+  };
+
+  it('says that the address was copied once it was', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    expect(await copy({ writeText })).toEqual({ type: 'success', message: 'Inbound address copied' });
+    expect(writeText).toHaveBeenCalledWith('acme@tickets.example.com');
+  });
+
+  it.each([
+    ['the browser refuses', { writeText: () => Promise.reject(new Error('NotAllowedError')) }],
+    ['the page has no clipboard', undefined],
+  ])('says that nothing was copied when %s', async (_, clipboard) => {
+    expect(await copy(clipboard)).toEqual({ type: 'error', message: 'The address was not copied. Select it and copy it yourself.' });
   });
 });
 

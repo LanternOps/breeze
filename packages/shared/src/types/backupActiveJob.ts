@@ -42,4 +42,9 @@ export type ActiveBackupJob = {
   writerWaitUntil?: string | null;
   /** The agent is waiting even when the API cannot estimate the release time. */
   writerPhase?: 'waiting_for_previous_writer';
+  /** The earlier unfinished backup was too old to continue, so this run began again. */
+  startedOver?: boolean;
 };
+
+/** An interrupted backup that clearly cannot finish in the time it has, in hours. */
+export type BackupFinishForecast = { needHours: number; leftHours: number };

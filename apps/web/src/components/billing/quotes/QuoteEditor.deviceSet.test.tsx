@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n, loadLocale } from '../../../lib/i18n';
 import QuoteEditor from './QuoteEditor';
 import { addManualLine } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -253,6 +254,19 @@ describe('QuoteEditor device-set lines', () => {
       mount();
       openForm('per_seat');
       expect(screen.getByTestId('quote-manual-add-b1')).toBeEnabled();
+    });
+
+    it('names the kind of a device group in the language of the page', async () => {
+      await loadLocale('de-DE');
+      await i18n.changeLanguage('de-DE');
+      try {
+        serve({});
+        mount();
+        openForm('per_device_group');
+        expect(await screen.findByRole('option', { name: 'VIP · Statisch' })).toBeInTheDocument();
+      } finally {
+        await i18n.changeLanguage('en');
+      }
     });
 
     it('says that the device groups could not be read, keeps the sites, and reads again on Retry', async () => {

@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'me' } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
@@ -317,6 +317,16 @@ describe('UsersPage — shared toasts (#9603)', () => {
     );
     const call = toastMock.mock.calls.find(([t]) => t.type === 'success')![0];
     expect(call.duration).not.toBe(0);
+  });
+
+  it('reads the list again after a resend, so the mail state of the row is the present one', async () => {
+    const listReads = () => fetchMock.mock.calls.filter(([url]) => url === '/users').length;
+    seedResend({ success: true, inviteEmailSent: true });
+    render(<UsersPage />);
+    await screen.findByText('Trevor');
+    expect(listReads()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /resend/i }));
+    await waitFor(() => expect(listReads()).toBe(2));
   });
 
   it('manual-link toast is sticky and carries the link to copy', async () => {

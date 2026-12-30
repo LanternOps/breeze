@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { SSO_REAUTH_INTENT_KEY, stashSsoReauthIntent } from '@/lib/ssoReauthIntent';
 import { writeDensity, writeFontPreference, writeThemePreference, writeTimeFormatPreference } from '@/lib/appearance';
 import { asksBeforeLeaving } from './unsavedFormsFixture';
+import { formatDate } from '@/lib/dateTimeFormat';
 
 const { updateUserMock } = vi.hoisted(() => ({ updateUserMock: vi.fn() }));
 const { avatarBlobUrlMock } = vi.hoisted(() => ({ avatarBlobUrlMock: vi.fn<(url: string | null | undefined, onError?: () => void) => string | null>() }));
@@ -103,6 +104,48 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-font');
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:fake');
   globalThis.URL.revokeObjectURL = vi.fn();
+});
+
+describe('ProfilePage — password, passkeys and email', () => {
+  const answer = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (url) => {
+      if (String(url) === '/auth/passkeys') {
+        return makeJsonResponse({ passkeys: [
+          { id: 'pk-1', name: 'Laptop', lastUsedAt: '2026-08-01T12:00:00Z' },
+          { id: 'pk-2', name: 'Spare key', lastUsedAt: null },
+        ] });
+      }
+      if (String(url) === '/auth/change-password') return answer();
+      return undefined as unknown as Response;
+    });
+    render(<ProfilePage initialUser={{ id: 'user-1', name: 'Casey Admin', email: 'casey@example.com', mfaEnabled: false }} />);
+  });
+
+  it('keeps the three passwords when the change is refused, and says what a change has ended', async () => {
+    answer.mockResolvedValueOnce(makeJsonResponse({ message: 'Current password is incorrect' }, false, 400));
+    const typed = { currentPassword: 'Mistyped-1', newPassword: 'New-pass-22', confirmPassword: 'New-pass-22' };
+    const input = (id: string) => document.querySelector<HTMLInputElement>(`form #${id}`)!;
+    for (const [id, value] of Object.entries(typed)) fireEvent.change(input(id), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(await screen.findByText('Current password is incorrect')).toBeTruthy();
+    for (const [id, value] of Object.entries(typed)) expect(input(id).value).toBe(value);
+
+    answer.mockResolvedValueOnce(makeJsonResponse({ success: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(await screen.findByText('Password changed. You are signed out everywhere, here too. Sign in with the new password.')).toBeTruthy();
+    expect(input('newPassword').value).toBe('');
+  });
+
+  it('writes the last use of a passkey like every other date', async () => {
+    expect(await screen.findByText(`Last used: ${formatDate('2026-08-01T12:00:00Z')}`)).toBeTruthy();
+    expect(screen.getByText('Never used')).toBeTruthy();
+  });
+
+  it('does not send the person to support for the email address', () => {
+    expect(screen.getByText('Your email address cannot be changed on this page.')).toBeTruthy();
+  });
 });
 
 describe('ProfilePage avatar settings', () => {
@@ -602,8 +645,8 @@ describe('ProfilePage — change password (#4660)', () => {
     expect(currentPasswordInput).not.toBeNull();
 
     fireEvent.change(currentPasswordInput, { target: { value: 'wrong-current-pw' } });
-    fireEvent.change(newPasswordInput, { target: { value: 'brand-new-pw-1' } });
-    fireEvent.change(confirmPasswordInput, { target: { value: 'brand-new-pw-1' } });
+    fireEvent.change(newPasswordInput, { target: { value: 'Brand-new-pw-1' } });
+    fireEvent.change(confirmPasswordInput, { target: { value: 'Brand-new-pw-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
 

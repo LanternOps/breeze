@@ -177,6 +177,14 @@ describe('OverflowTabs', () => {
       expect(screen.getByTestId('t-d')).not.toHaveAttribute('aria-controls');
     });
 
+    it.each(['altKey', 'ctrlKey', 'metaKey'])('leaves an arrow with %s to the browser: Alt+Left is Back', (modifier) => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      // `fireEvent` answers false when the default was prevented.
+      expect(fireEvent.keyDown(screen.getByTestId('t-b'), { key: 'ArrowLeft', [modifier]: true })).toBe(true);
+      expect(onTabChange).not.toHaveBeenCalled();
+    });
+
     it('ArrowRight moves focus to the next tab and selects it, wrapping past the last', () => {
       const onTabChange = vi.fn();
       render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={onTabChange} testIdPrefix="t-" />);

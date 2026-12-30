@@ -25,6 +25,7 @@
 import { Job, Worker } from 'bullmq';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { executeAgentRun } from '../services/aiAgents/runLoop';
 import { aiAgentQueueJobDataSchema, type AiAgentQueueJobData } from './queueSchemas';
 import { attachWorkerObservability } from './workerObservability';
@@ -97,13 +98,16 @@ function createAiAgentWorker(): Worker<AiAgentQueueJobData> {
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       // Two concurrent headless runs per API replica. Each drives an LLM loop
       // and a child process, so this is a cost/blast-radius ceiling, not a
       // throughput target.
       concurrency: 2,
       lockDuration: AI_AGENT_LOCK_DURATION_MS,
       stalledInterval: 60_000,
-      // A stalled agent run is failed, not re-delivered: see "no retries".
+      // BullMQ delivers a stalled job once more, but the run is not repeated:
+      // it already left `queued`, so the second delivery starts nothing and
+      // the recovery tick closes the row (jobs/aiAgentRunRecovery.ts).
       maxStalledCount: 1,
     },
   );

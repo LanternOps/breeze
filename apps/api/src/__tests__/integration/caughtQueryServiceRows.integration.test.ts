@@ -517,13 +517,14 @@ describe('scriptDispatch.discardPendingExecution: a failed discard does not mask
     const executions = () => getTestDb().select({ status: scriptExecutions.status }).from(scriptExecutions).where(eq(scriptExecutions.deviceId, t.deviceId));
     queueStub.noRow = true;
 
+    // A system context, as in the workers: dispatch refuses a held tenant context without a preparation (#15416).
     // CONTROL: the discard works, so no orphaned pending execution is left behind.
-    expect(await inHeldContext(t, dispatch)).toMatchObject({ ok: false, code: 'insert_failed' });
+    expect(await inHeldSystemContext(t, dispatch)).toMatchObject({ ok: false, code: 'insert_failed' });
     expect(await executions()).toHaveLength(0);
 
     await failWritesOn('script_executions', { ops: 'DELETE' });
     const logged = errorLog();
-    expect(await inHeldContext(t, dispatch)).toMatchObject({ ok: false, code: 'insert_failed' });
+    expect(await inHeldSystemContext(t, dispatch)).toMatchObject({ ok: false, code: 'insert_failed' });
     expectLogged(logged, '[scriptDispatch] failed to discard pending execution row');
     expect(await executions()).toEqual([{ status: 'pending' }]);
   });

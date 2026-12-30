@@ -33,6 +33,9 @@ import type { PinnableVersions } from '../AgentVersionPinSelectors';
 import type { TopologyFeatureFlags } from '../PartnerModulesCard';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { stableStringify } from './partnerSettingsDraftStore';
+import {
+  AI_LIMIT_FIELD_IDS, invalidAiLimits, invalidProviderFields, isEnrollmentDeviceCountValid, providerFieldId,
+} from './partnerFieldLimits';
 import { UNIT_TABS, type PartnersMeTab, type SaveOutcome, type SaveUnit, type TabValidity } from './saveUnits';
 import type { TabKey } from './tabRegistry';
 import { useFeaturesStore } from '@/stores/featuresStore';
@@ -89,6 +92,7 @@ export const PARTNERS_ME_FIELD_IDS = {
   companyName: 'company-name',
   website: 'contact-website',
   maintenanceWindow: 'partner-defaults-maintenance-window',
+  enrollmentDeviceCount: 'partner-enrollment-device-count',
   aiBudgetThresholds: 'partner-ai-budget-thresholds',
   brandingPrimaryColor: 'partner-branding-primary-color',
   brandingSecondaryColor: 'partner-branding-secondary-color',
@@ -320,6 +324,10 @@ export function partnersMeValidity(
     ...(bad(b.secondaryColor, was.secondaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
     ...(bad(b.logoUrl, was.logoUrl, isPortalLogoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
   ];
+  // A changed block goes out complete and the API checks all of it, so all of
+  // it is checked here. An unchanged one is not sent: a wrong stored value must
+  // not stop the save of another tab.
+  const changed = (key: 'defaults' | 'aiBudgets' | 'remoteAccess') => !baseline || !same(state[key], baseline[key]);
   return {
     branding: tabValidity(brandingInvalid),
     company: tabValidity([
@@ -328,9 +336,18 @@ export function partnersMeValidity(
       ...(state.companyName.trim() === '' && baseline?.companyName.trim() !== '' ? [PARTNERS_ME_FIELD_IDS.companyName] : []),
       ...(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
     ]),
-    defaults: tabValidity(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
+    defaults: tabValidity([
+      ...(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
+      ...(changed('defaults') && !isEnrollmentDeviceCountValid(state.defaults.defaultEnrollmentDeviceCount) ? [PARTNERS_ME_FIELD_IDS.enrollmentDeviceCount] : []),
+    ]),
+    remoteAccess: tabValidity(changed('remoteAccess')
+      ? (state.remoteAccess.providers ?? []).flatMap(p => invalidProviderFields(p, baseline?.remoteAccess.providers?.find(was => was.id === p.id)).map(field => providerFieldId(p.id, field)))
+      : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
-    aiBudgets: tabValidity(raw !== null && !parseThresholds(raw).ok ? [PARTNERS_ME_FIELD_IDS.aiBudgetThresholds] : []),
+    aiBudgets: tabValidity([
+      ...(changed('aiBudgets') ? invalidAiLimits(state.aiBudgets).map(key => AI_LIMIT_FIELD_IDS[key]) : []),
+      ...(raw !== null && !parseThresholds(raw).ok ? [PARTNERS_ME_FIELD_IDS.aiBudgetThresholds] : []),
+    ]),
     // Bounds shared with the API (#10081); in form order so the status link opens the first one.
     security: tabValidity(SECURITY_LIMIT_KEYS.filter(key => invalidLimits.has(key)).map(key => SECURITY_LIMIT_FIELD_IDS[key])),
   };
@@ -383,20 +400,20 @@ export async function runPartnerSave(
   });
 }
 
+/** Why saving may lock the user out: their address is not on the list, or it could not be checked. */
+export type IpLockoutRisk = 'notCovered' | 'unknown';
+
 /**
- * The allowlist lockout guard, unchanged from the pre-W2 page. Returns false
- * when the user declines.
+ * The allowlist lockout guard. Returns what to ask before the save, or null.
  *  - status known and current IP not covered → precise warning
  *  - status unavailable (fetch failed) → generic warning: coverage cannot be
  *    verified and the check must not be skipped silently
  */
-function preflight(state: PartnersMeState, ipStatus: IpAllowlistStatus | null, ipStatusUnavailable: boolean): boolean {
+function ipLockoutRisk(state: PartnersMeState, ipStatus: IpAllowlistStatus | null, ipStatusUnavailable: boolean): IpLockoutRisk | null {
   const nextList = state.security.ipAllowlist ?? [];
-  if (nextList.length === 0) return true;
-  const notCovered = ipStatus && !currentIpCovered(ipStatus.currentIp, nextList);
-  if (notCovered) return window.confirm(i18n.t('settings:partnerSettingsPage.confirmIpNotCovered'));
-  if (ipStatusUnavailable) return window.confirm(i18n.t('settings:partnerSettingsPage.confirmIpUnknown'));
-  return true;
+  if (nextList.length === 0) return null;
+  if (ipStatus && !currentIpCovered(ipStatus.currentIp, nextList)) return 'notCovered';
+  return ipStatusUnavailable ? 'unknown' : null;
 }
 
 const toLogin = () => { void navigateTo('/login', { replace: true }); };
@@ -440,6 +457,9 @@ export function usePartnersMeUnit() {
   const [pinnableVersions, setPinnableVersions] = useState<PinnableVersions | null>(null);
   const [sendingDomainsCapability, setSendingDomainsCapability] = useState<SendingDomainsCapabilityDto | null>(null);
   const [sendingDomainsChecked, setSendingDomainsChecked] = useState(false);
+
+  // Asked by `save`, answered in the page's dialog.
+  const [ipQuestion, setIpQuestion] = useState<{ risk: IpLockoutRisk; answer: (confirmed: boolean) => void } | null>(null);
 
   // Bumped by every load. A response (load or save) from an older generation,
   // i.e. one that started before a partner switch, is dropped.
@@ -555,7 +575,12 @@ export function usePartnersMeUnit() {
     const saved = baselineRef.current;
     if (!sent || !saved) return { status: 'failed' };
     const gen = generation.current;
-    if (!preflight(sent, ipRef.current.ipStatus, ipRef.current.ipStatusUnavailable)) return { status: 'cancelled' };
+    const risk = ipLockoutRisk(sent, ipRef.current.ipStatus, ipRef.current.ipStatusUnavailable);
+    if (risk) {
+      const confirmed = await new Promise<boolean>(resolve => setIpQuestion({ risk, answer: resolve }));
+      setIpQuestion(null);
+      if (!confirmed || generation.current !== gen) return { status: 'cancelled' };
+    }
     setError(undefined);
     try {
       const updated = await runPartnerSave(buildPartnersMePayload(sent, saved), {
@@ -614,6 +639,7 @@ export function usePartnersMeUnit() {
     unit,
     ipStatus,
     ipStatusUnavailable,
+    ipQuestion,
     pinnableVersions,
     sendingDomainsCapability,
     sendingDomainsChecked,

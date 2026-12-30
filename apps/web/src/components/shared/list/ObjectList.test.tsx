@@ -9,6 +9,7 @@ import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import { encodeListFilter, parseListHash } from './useListHashState';
+import type { BodyRowSelection } from './parts';
 import type { FilterSupport } from '../filter/types';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
@@ -1084,6 +1085,16 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(window.location.hash).not.toContain('sort=');
     expect(calls.at(-1)!.query.sort).toBeNull();
   });
+
+  it('after a reset the address names the sort of the list again, as it does on load', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, defaultSort: { key: 'kind', dir: 'asc' } });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).toContain('sort=kind.asc');
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(window.location.hash).toContain('sort=kind.asc');
+  });
 });
 
 describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
@@ -1146,6 +1157,36 @@ describe('ObjectList: a sort the host says is not usable now (sortAllowed, #1431
     rerender(<ObjectList {...props} sortAllowed={() => true} />);
     await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
     expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+
+  it('a saved sort the host cannot use gives way to the default one, and applies again once usable', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, defaultSort: { key: 'name', dir: 'asc' }, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toEqual({ key: 'name', dir: 'asc' });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).toContain('sort=name.asc');
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'desc' });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+
+  it('a chosen sort stays when the saved one can be used again', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#sort=name.asc');
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, defaultSort: { key: 'name', dir: 'asc' }, sortAllowed: noKind });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    expect(window.location.hash).toContain('sort=name.asc');
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'asc' });
   });
 });
 
@@ -1319,6 +1360,63 @@ describe('ObjectList: arranged rows (#14460)', () => {
     });
     await settle(calls[0]!, { rows: fruits(4), total: 4 });
     expect(within(screen.getByTestId('grid')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['f0', 'f2', 'f3']);
+  });
+
+  describe('the grid body and the selection', () => {
+    const grid = (rows: Fruit[], selection?: BodyRowSelection<Fruit>) => (
+      <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{selection?.box(r)}{r.id}</li>)}</ol>
+    );
+    const box = (id: string) => screen.getByTestId(`fruit-list-body-select-${id}`) as HTMLInputElement;
+    const count = () => screen.queryByTestId('fruit-list-bulk-count');
+
+    it('ticks rows one by one, by range and as a page, into the bulk bar of the table', async () => {
+      const { source, calls } = serverSource();
+      const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(5), total: 3214 });
+      const page = screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement;
+      fireEvent.click(box('f1'));
+      expect(count()).toHaveTextContent('1 selected');
+      expect(page.indeterminate).toBe(true);
+      fireEvent.click(box('f3'), { shiftKey: true });
+      expect(count()).toHaveTextContent('3 selected');
+      fireEvent.click(page);
+      expect(count()).toHaveTextContent('5 selected');
+      expect(page).toBeChecked();
+      expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+      // The same rows are ticked when the page goes back to the table.
+      rerender(<ObjectList {...props} renderBody={undefined} />);
+      expect(screen.getByTestId('fruit-list-table-select-f3')).toBeChecked();
+      expect(count()).toHaveTextContent('5 selected');
+    });
+
+    it('is worked with the keyboard', async () => {
+      const user = userEvent.setup();
+      const { source, calls } = serverSource();
+      renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      box('f0').focus();
+      await user.keyboard(' ');
+      expect(box('f0')).toBeChecked();
+      await user.tab();
+      expect(box('f1')).toHaveFocus();
+    });
+
+    it('says why a row cannot be ticked', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, isSelectable: (row) => row.id !== 'f1' || { reason: 'Not ripe' }, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(box('f0')).toBeEnabled();
+      expect(box('f1')).toBeDisabled();
+      expect(box('f1')).toHaveAttribute('title', 'Not ripe');
+    });
+
+    it('draws no checkbox in a list that takes no selection', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, rowSelection: false, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(screen.getByTestId('grid')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
   });
 
   it('passes each arranged row\'s lead and line to the table', async () => {

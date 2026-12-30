@@ -14,7 +14,10 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
-vi.mock('../../hooks/useOrgScope', () => ({ useOrgScope: () => h.scope }));
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
+  useOrgScope: () => h.scope,
+}));
 vi.mock('../filters/DeviceTargetSelector', () => ({
   DeviceTargetSelector: (props: { onChange: (v: unknown) => void; onCanSubmitChange?: (v: boolean) => void }) => (
     <button type="button" data-testid="pick-target" onClick={() => { props.onCanSubmitChange?.(true); props.onChange(h.target); }}>

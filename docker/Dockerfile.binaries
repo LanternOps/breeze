@@ -1,4 +1,7 @@
-FROM alpine:3.24
+FROM alpine:3.25
+# The published Alpine base can stay unchanged for weeks after its repository has
+# fixed packages, so refresh the same five packages the other images refresh.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client
 # Binaries are COPY'd in during CI build (not at runtime)
 COPY agent/ /binaries/agent/
 COPY viewer/ /binaries/viewer/

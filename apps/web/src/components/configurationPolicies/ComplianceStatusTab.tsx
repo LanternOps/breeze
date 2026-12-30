@@ -10,6 +10,8 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useListUrlState } from '@/lib/useListUrlState';
 import { cn } from '@/lib/utils';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { deviceRowChanged } from './deviceRowChanged';
+import { DeviceMenuOnDemand } from '../devices/DeviceMenu';
 import { DeviceCell, ListPager } from '../shared/list';
 import { isCount, parsePagedAnswer, shownPage, usePagedRead } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
@@ -172,19 +174,21 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
                 <th className="px-4 py-3">{t('configurationPolicies.complianceStatusTab.check')}</th>
                 <th className="px-4 py-3">{t('common:labels.status')}</th>
                 <th className="px-4 py-3">{t('configurationPolicies.complianceStatusTab.lastChecked')}</th>
+                <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t('common:labels.actions')}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {rows.map((row) => {
                 const probeLimit = hasProbeLimitNotCollected(row.details);
                 const checkedAt = row.lastCheckedAt ?? row.updatedAt;
+                const deviceName = deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId);
                 return (
                   <tr key={row.id} data-testid="compliance-status-row" className="text-sm hover:bg-muted/30">
                     <td className="px-4 py-3 font-medium">
                       <DeviceCell
                         device={{
                           id: row.deviceId,
-                          name: deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId),
+                          name: deviceName,
                           hostname: row.deviceHostname,
                           orgId: row.deviceOrgId,
                           orgName: row.deviceOrgName,
@@ -216,6 +220,15 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                       {checkedAt ? formatDateTime(checkedAt, { timeZone: timezone }) : '—'}
+                    </td>
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      <DeviceMenuOnDemand
+                        deviceId={row.deviceId}
+                        name={deviceName}
+                        testId={`compliance-status-menu-${row.id}`}
+                        nameOrganization={answer.coverage !== undefined}
+                        onRead={(device, _asked, before) => { if (deviceRowChanged(device, before)) read.reload(); }}
+                      />
                     </td>
                   </tr>
                 );

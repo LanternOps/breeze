@@ -106,6 +106,11 @@ describe('TemplatesPage — agreement template library', () => {
     expect(within(rows[1]).queryByTestId('contract-template-all-orgs-badge')).not.toBeInTheDocument();
   });
 
+  it('heads the page with its name', async () => {
+    render(<TemplatesPage />);
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Agreement templates');
+  });
+
   it('does not call createContractTemplate when org-scoped create has no org selected', async () => {
     render(<TemplatesPage />);
     await screen.findByTestId('contract-templates-tab');
