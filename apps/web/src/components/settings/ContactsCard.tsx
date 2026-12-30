@@ -11,6 +11,8 @@ import { useScopeChange } from '@/hooks/useScopeChange';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { NoMatchState } from '../shared/states';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { fetchAllPages, LIST_PAGE_SIZE } from '@/lib/fetchAllPages';
 import { showToast } from '../shared/Toast';
 import { InviteMailChip } from './InviteMailChip';
 import { isRequesterTrustedContact } from '@breeze/shared';
@@ -42,6 +44,20 @@ import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS as ROLE_LABEL_KEYS, isKnownConta
  */
 
 const PAGE_SIZE = 25;
+/** The route has no search, so a search reads every contact first: above this many it says so instead. */
+const SEARCH_MAX = 500;
+
+/** What the card read: one page, every contact (for a search), or only that there are too many to search. */
+type ContactList = { kind: 'page' | 'all' | 'tooMany'; rows: Contact[]; total: number };
+
+/** Name, e-mail and phone; a number is found however it was typed. */
+function contactMatches(contact: Contact, search: string): boolean {
+  const text = search.toLowerCase();
+  if ([contact.name, contact.email, contact.phone, contact.mobile].some((value) => value?.toLowerCase().includes(text))) return true;
+  const digits = search.replace(/\D/g, '');
+  return digits.length >= 3 && /^[\d\s()+./-]+$/.test(search)
+    && [contact.phone, contact.mobile].some((value) => value?.replace(/\D/g, '').includes(digits));
+}
 
 // Static map (no template keys) so keyUsage.test.ts can see every key.
 const PORTAL_STATUS_LABEL_KEYS: Record<ContactPortalStatus, string> = {
@@ -177,8 +193,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       console.error('[ContactsCard] onContactsChanged threw', err);
     }
   };
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [total, setTotal] = useState(0);
+  const [list, setList] = useState<ContactList>({ kind: 'page', rows: [], total: 0 });
   const [sites, setSites] = useState<SiteOption[]>([]);
   /** False until the sites answered once: no name is missing before that. */
   const [sitesSettled, setSitesSettled] = useState(false);
@@ -187,7 +202,12 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [pageParam, setPageParam] = useHashParam('contacts.page');
   const [siteParam, setSiteFilter] = useHashParam('contacts.site');
   const [roleParam, setRoleFilter] = useHashParam('contacts.role');
-  const page = pageFromHash(pageParam);
+  const [searchParam, setSearch] = useHashParam('contacts.q');
+  const search = searchParam.trim();
+  const searching = search !== '';
+  const askedPage = pageFromHash(pageParam);
+  /** The page to read; a search reads them all, whichever one is shown. */
+  const readPage = searching ? 0 : askedPage;
   const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
   const siteFilter = siteParam === 'none' || isOrgIdForHash(siteParam) ? siteParam : '';
   const roleFilter = isKnownRole(roleParam) ? roleParam : '';
@@ -208,7 +228,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   // Portal access (#11378). Everything portal-related renders only when the
   // portal-users list is reachable (partner/system scope).
   const portal = useContactPortalAccess(orgId);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [portalBusyId, setPortalBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -248,21 +268,44 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     const superseded = () => seq !== loadSeq.current;
     setLoading(true);
     setLoadError(false);
-    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
-    if (siteFilter) params.set('siteId', siteFilter);
-    if (roleFilter) params.set('role', roleFilter);
+    const request = (page: number, limit: number) => {
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (siteFilter) params.set('siteId', siteFilter);
+      if (roleFilter) params.set('role', roleFilter);
+      return fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
+    };
+    /** False: the answer is no longer wanted, or the person has to sign in again. */
+    const usable = (res: Response) => {
+      if (superseded()) return false;
+      if (res.status === 401) { unauthorized(); return false; }
+      if (!res.ok) throw new Error(`contacts load failed: ${res.status}`);
+      return true;
+    };
+    type Answer = { data: Contact[]; pagination: { total: number } };
     // Set only on the clamp path below, where `loading` must stay true across the
     // re-fetch so the emptied page never flashes as "No contacts yet".
     let clamping = false;
     try {
-      const res = await fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
-      if (superseded()) return;
-      if (res.status === 401) return unauthorized();
-      if (!res.ok) throw new Error(`contacts load failed: ${res.status}`);
-      const body = (await res.json()) as {
-        data: Contact[];
-        pagination: { total: number };
-      };
+      if (readPage === 0) {
+        let tooMany = 0;
+        const all = await fetchAllPages<Contact>(async (page, limit) => {
+          const res = await request(page, limit);
+          if (!usable(res)) return null;
+          const body = (await res.json()) as Answer;
+          if (superseded()) return null;
+          if ((body.pagination?.total ?? 0) > SEARCH_MAX) {
+            tooMany = body.pagination.total;
+            return null;
+          }
+          return body;
+        }, { pageSize: LIST_PAGE_SIZE, strictShape: true });
+        if (tooMany) setList({ kind: 'tooMany', rows: [], total: tooMany });
+        else if (all) setList({ kind: 'all', rows: all, total: all.length });
+        return;
+      }
+      const res = await request(readPage, PAGE_SIZE);
+      if (!usable(res)) return;
+      const body = (await res.json()) as Answer;
       if (superseded()) return;
       const rows = body.data ?? [];
       const count = body.pagination?.total ?? 0;
@@ -271,21 +314,13 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       // block unmounted, stranding the operator on "No contacts yet" with rows
       // still on page N-1. Walk back to the page that now holds the end of the
       // list and let the effect re-fetch it.
-      if (rows.length === 0 && page > 1 && lastPage < page) {
+      if (rows.length === 0 && readPage > 1 && lastPage < readPage) {
         clamping = true;
-        setTotal(count);
+        setList((shown) => ({ ...shown, total: count }));
         setPage(lastPage);
         return;
       }
-      setContacts(rows);
-      setTotal(count);
-      // A reload (e.g. after a row delete) can drop rows the operator had
-      // ticked; posting a vanished id would 404 the whole bulk batch.
-      setSelected((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
-        const next = new Set([...prev].filter((id) => ids.has(id)));
-        return next.size === prev.size ? prev : next;
-      });
+      setList({ kind: 'page', rows, total: count });
     } catch (err) {
       if (superseded()) return;
       console.warn('[ContactsCard] contacts load failed', err);
@@ -293,12 +328,29 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       if (!clamping && !superseded()) setLoading(false);
     }
-  }, [orgId, page, setPage, siteFilter, roleFilter, unauthorized]);
+  }, [orgId, readPage, setPage, siteFilter, roleFilter, unauthorized]);
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
-  // A selection belongs to the page/filter/org it was made on.
-  useEffect(() => { setSelected(new Set()); }, [orgId, page, siteFilter, roleFilter]);
+  // A selection belongs to the page/filter/search/org it was made on.
+  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter]);
+
+  const found = useMemo(
+    () => (list.kind === 'all' && search ? list.rows.filter((c) => contactMatches(c, search)) : list.rows),
+    [list, search],
+  );
+  /** One page is no answer to a search, and "too many" is no list: until the next answer there are no rows. */
+  const unread = list.kind === (searching ? 'page' : 'tooMany');
+  const tooManyToSearch = searching && list.kind === 'tooMany';
+  const total = unread ? 0 : list.kind === 'all' ? found.length : list.total;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = list.kind === 'all' ? Math.min(askedPage, pageCount) : askedPage;
+  const contacts = useMemo(
+    () => (unread ? [] : list.kind === 'all' ? found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : found),
+    [unread, list.kind, found, page],
+  );
+  // Only what stands in the list: a contact that left it after a reload must not go into a request.
+  const selected = useMemo(() => new Set(contacts.filter((c) => selectedIds.has(c.id)).map((c) => c.id)), [contacts, selectedIds]);
 
   // Sites come from THIS organization, not from useOrgStore().sites: the store
   // holds the globally selected org's sites, which is a different org whenever
@@ -504,7 +556,6 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
 
   const allSelected = contacts.length > 0 && contacts.every((c) => selected.has(c.id));
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const rangeFrom = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeTo = Math.min(page * PAGE_SIZE, total);
 
@@ -557,6 +608,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex h-8 items-center rounded-md border bg-background px-2 max-sm:h-10 max-sm:w-full">
+            <SearchBox
+              value={searchParam}
+              onChange={(next) => changeFilter(() => setSearch(next))}
+              scope={t('contactsCard.filters.search')}
+              testId="org-contacts-search"
+            />
+          </div>
           <label className="block text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select
@@ -770,7 +829,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {loading && contacts.length === 0 && !loadError && (
+      {(loading || unread) && contacts.length === 0 && !loadError && (
         <p data-testid="org-contacts-loading" className="text-sm text-muted-foreground">
           {t('contactsCard.loading')}
         </p>
@@ -785,18 +844,25 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && !loading && contacts.length === 0 && (siteFilter || roleFilter) && (
+      {!loadError && !loading && tooManyToSearch && (
+        <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-search-too-many">
+          {t('contactsCard.searchTooMany', { total, max: SEARCH_MAX })}
+        </div>
+      )}
+
+      {!loadError && !loading && !unread && !tooManyToSearch && contacts.length === 0 && (siteFilter || roleFilter || searching) && (
         <NoMatchState
           object={t('contactsCard.objectPlural')}
           testId="org-contacts-no-match"
           onClearFilters={() => changeFilter(() => {
             setSiteFilter('');
             setRoleFilter('');
+            setSearch('');
           })}
         />
       )}
 
-      {!loadError && !loading && contacts.length === 0 && !siteFilter && !roleFilter && (
+      {!loadError && !loading && contacts.length === 0 && !siteFilter && !roleFilter && !searching && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-empty">
           {t('contactsCard.empty')}
         </div>
@@ -1000,7 +1066,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && total > PAGE_SIZE && (
+      {!loadError && !tooManyToSearch && total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span data-testid="org-contacts-page">
             {t('contactsCard.pagination.summary', { from: rangeFrom, to: rangeTo, total })}
@@ -1045,7 +1111,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
           key={verifyingContactId}
           orgId={orgId}
           contactId={verifyingContactId}
-          contactName={contacts.find((c) => c.id === verifyingContactId)?.name ?? null}
+          contactName={list.rows.find((c) => c.id === verifyingContactId)?.name ?? null}
           onClose={() => { setVerifyingContactId(null); window.location.hash = `contacts${otherKeys()}`; }}
         />
       )}

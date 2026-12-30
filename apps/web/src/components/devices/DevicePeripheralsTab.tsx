@@ -5,6 +5,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchForOrg } from '@/lib/orgFetch';
 import { useJwtClaims } from '@/lib/authScope';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { policyHash } from '../peripherals/peripheralView';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
@@ -273,7 +274,7 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                   <tr key={p.id} className="text-sm">
                     <td className="px-4 py-3 font-medium">
                       {!p.name ? <MissingValue reason="unknown" /> : canOpenPolicy(p.id, { [p.id]: p.source === 'organization' ? 'organization' : 'partner' }, claims) ? (
-                        <a href={`/peripherals${policyHash(p.id)}`} className={ENTITY_LINK_CLASS}>{p.name}</a>
+                        <a href={`/peripherals${policyHash(p.id)}`} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>{p.name}</a>
                       ) : p.name}
                     </td>
                     <td className="px-4 py-3">
