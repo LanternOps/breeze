@@ -1082,7 +1082,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
   });
 
   // #15690: the agent sends its OneDrive state again with every beat once a OneDrive policy applied to it.
-  runDb('a steady-state beat with an unchanged OneDrive state adds one savepoint: the lock, two reads and the write', async () => {
+  runDb('a steady-state beat with an unchanged OneDrive state adds one savepoint: two reads and the write', async () => {
     const withState = {
       ...CURRENT_AGENT_HEARTBEAT,
       onedriveDeviceState: {
@@ -1106,8 +1106,8 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     const without = await steadyAfterReport('onedrive-absent', CURRENT_AGENT_HEARTBEAT);
     expect(unchanged.transactions).toBe(without.transactions);
     expect(unchanged.savepoints).toBe(without.savepoints + 1);
-    // savepoint, lock, read, write, read: nothing more.
-    expect(unchanged.statements).toBe(without.statements + 5);
+    // savepoint, read, write, read: nothing more.
+    expect(unchanged.statements).toBe(without.statements + 4);
   });
 
   runDb('POST /agents/:id/heartbeat: a beat whose per-org caches (probe, helper legacy, PAM fallback) all miss — e.g. a single-device org — still costs 2 transactions; each miss loads in its own savepoint inside the policy context', async () => {

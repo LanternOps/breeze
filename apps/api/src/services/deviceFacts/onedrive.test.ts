@@ -98,6 +98,42 @@ describe('the OneDrive facts', () => {
     }
   });
 
+  it('refuses a day its month does not have, however the date is written, and takes every other', () => {
+    const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const two = (n: number) => String(n).padStart(2, '0');
+    const written: Array<(y: number, m: number, d: number) => string> = [
+      (y, m, d) => `${y}-${two(m)}-${two(d)}`,
+      (y, m, d) => `${y}-${two(m)}-${two(d)}T10:00:00Z`,
+      (y, m, d) => `${y}-${two(m)}-${two(d)}T10:00:00.123+02:00`,
+      (y, m, d) => `${y}-${two(m)}-${two(d)} 10:00`,
+      (y, m, d) => `${y}/${m}/${d}`,
+      (y, m, d) => `${m}/${d}/${y}`,
+      (y, m, d) => `${NAMES[m - 1]} ${d}, ${y}`,
+      (y, m, d) => `Mon, ${d} ${NAMES[m - 1]!.slice(0, 3)} ${y} 10:00:00 GMT`,
+      (y, m, d) => `${d}-${NAMES[m - 1]!.slice(0, 3)}-${y}`,
+      (y, m, d) => `${y} ${NAMES[m - 1]!.slice(0, 3)} ${d}`,
+    ];
+    const wrong: string[] = [];
+    for (const year of [2026, 2028, 1900, 2000]) {
+      for (let month = 1; month <= 12; month += 1) {
+        const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        for (let day = 1; day <= 31; day += 1) {
+          for (const write of written) {
+            const text = write(year, month, day);
+            let refusal: unknown;
+            try { compile('lastReportedAt', 'before', text); } catch (error) { refusal = error; }
+            if (day <= days ? refusal !== undefined : !(refusal instanceof FilterValueError)) wrong.push(text);
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    for (const operator of ['before', 'after']) {
+      expect(() => compile('lastReportedAt', operator, '2026-02-30'))
+        .toThrow(`onedrive.lastReportedAt ${operator} takes a date between the years 1 and 9999, for example 2026-12-01`);
+    }
+  });
+
   it('the shared read is one object, one row per device of the device\'s own organization', () => {
     expect(Object.entries(onedriveFacts.compilers).filter(([, c]) => c.sharedRead).map(([key]) => key).sort())
       .toEqual(SHARED.map((name) => `onedrive.${name}`).sort());

@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { DEVICE_FACTS, type DeviceListOneDriveProjection } from '@breeze/shared';
 import { devices, onedriveDeviceState } from '../../db/schema';
 import { countValue, FilterValueError } from '../filterSqlBase';
+import { namesRealDay } from './calendarDate';
 import type { DeviceFactCompiler, DeviceFactFamilyApi } from './types';
 
 /** The alias of the projection's lateral join in the page statement. */
@@ -213,7 +214,7 @@ const INTERVAL_UNITS: Record<string, { interval: string; max: number }> = {
 function instant(operator: string, value: unknown): SQL {
   const time = typeof value === 'string' && value.length <= 64 ? Date.parse(value) : Number.NaN;
   const year = Number.isFinite(time) ? new Date(time).getUTCFullYear() : Number.NaN;
-  if (!(year >= 1 && year <= 9_999)) {
+  if (!(year >= 1 && year <= 9_999) || !namesRealDay(value as string, time)) {
     throw new FilterValueError(`onedrive.lastReportedAt ${operator} takes a date between the years 1 and 9999, for example 2026-12-01`);
   }
   return sql`(${new Date(time).toISOString()}::timestamptz AT TIME ZONE 'UTC')`;

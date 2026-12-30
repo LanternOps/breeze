@@ -215,9 +215,11 @@ const COUNT_OPERATORS: FilterOperator[] = [
 const TIME_OPERATORS: FilterOperator[] = ['withinLast', 'notWithinLast', 'before', 'after'];
 
 /**
- * The projection's filter fields (`deviceListQuery/projections/onedrive.ts` in
- * the API), with the operators the server takes. `onedrive.reported` is the
- * locked preset; `isNull` on the report time would match no listed device.
+ * The OneDrive facts this page filters by (`deviceFacts/onedrive.ts` in
+ * `@breeze/shared`), with those of the server's operators it offers.
+ * `onedrive.reported` is the locked preset; `isNull` on the report time would
+ * match no listed device. The server also takes `isNull` ("is unknown") and
+ * `isNotNull` on folder protection and the five counts, not offered here.
  */
 export function onedriveFilterFields(t: T): FilterFieldDefinition[] {
   const field = (key: string, label: string, type: FilterFieldDefinition['type'], operators: FilterOperator[]): FilterFieldDefinition => ({

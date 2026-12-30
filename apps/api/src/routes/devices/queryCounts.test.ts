@@ -232,10 +232,28 @@ describe('POST /devices/query/counts', () => {
     // A projection field the query does not include is unknown to a count too.
     const notIncluded = await post({
       query: { ...QUERY, include: undefined, filter: undefined },
-      counts: [{ key: 'x', filter: where({ field: 'onedrive.signedIn', operator: 'equals', value: true }) }],
+      counts: [{ key: 'x', filter: where({ field: 'managementPosture.detected', operator: 'equals', value: true }) }],
     });
     expect(notIncluded.status).toBe(400);
+    expect(await notIncluded.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts', 0, 'filter', 'conditions', 0, 'field'] } });
     expect(reads.statements).toHaveLength(0);
+  });
+
+  it('counts by a OneDrive fact alone, without the projection', async () => {
+    reads.row = { count_0: 4, count_1: 2 };
+    const res = await post({
+      query: { ...QUERY, include: undefined, filter: undefined },
+      counts: [
+        { key: 'signedIn', filter: where({ field: 'onedrive.signedIn', operator: 'equals', value: true }) },
+        { key: 'withDrift', filter: where({ field: 'onedrive.driftCount', operator: 'greaterThan', value: 0 }) },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ counts: { signedIn: 4, withDrift: 2 } });
+    expect(reads.statements).toHaveLength(1);
+    expect(reads.statements[0]).toContain('onedrive_device_state');
+    // The read of the folder and library counts is joined although the list does not include the projection.
+    expect(reads.statements[0]!.match(/\) list_filter_onedrive ON true/g)).toHaveLength(1);
   });
 
   it('an organization outside the caller is 403, as the list', async () => {

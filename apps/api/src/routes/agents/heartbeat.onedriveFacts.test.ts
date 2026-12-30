@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  beat, heartbeatSavepointDepth, insertMock, requestDeviceGroupReevaluationAfterCommitMock as announce, selectMock, setupHeartbeatHarness,
+  beat, heartbeatSavepointDepth, insertMock, requestDeviceGroupReevaluationAfterCommitMock as announce, setupHeartbeatHarness,
 } from './heartbeatTestHarness';
 import { DEVICE_FACTS } from '@breeze/shared';
 import { onedriveValuesRead } from '../../services/deviceFacts/onedrive';
@@ -47,21 +47,6 @@ function writes(outcome: () => Promise<unknown>) {
   });
 }
 
-/** Records the lock on the device's state row; every other read keeps the harness's answer. */
-function watchLock() {
-  const next = selectMock.getMockImplementation();
-  const answers = [selectMock(), selectMock()];
-  selectMock.mockReset();
-  let call = 0;
-  selectMock.mockImplementation((fields?: Record<string, unknown>) => {
-    if (fields && Object.values(fields).includes('onedrive_device_state.device_id')) {
-      const row = { for: vi.fn(async (strength: string) => { step(`lock ${strength}`); return []; }) };
-      return { from: () => ({ where: () => row }) };
-    }
-    return next ? next(fields) : answers[Math.min(call++, 1)];
-  });
-}
-
 describe('a heartbeat with a OneDrive state', () => {
   beforeEach(() => {
     setupHeartbeatHarness();
@@ -70,7 +55,6 @@ describe('a heartbeat with a OneDrive state', () => {
     announce.mockReset();
     announce.mockImplementation(() => { step('announce'); });
     writes(async () => undefined);
-    watchLock();
   });
 
   it('an unchanged OneDrive state announces nothing', async () => {
@@ -104,10 +88,10 @@ describe('a heartbeat with a OneDrive state', () => {
     expect([...announce.mock.calls[0]![0].changedFields].sort()).toEqual([...FACT_KEYS].sort());
   });
 
-  it('locks the state, reads, writes and reads again in one transaction, and announces after it', async () => {
+  it('reads, writes and reads again in one transaction, and announces after it', async () => {
     reads(facts(), facts({ 'onedrive.signedIn': false }));
     await beat({ onedriveDeviceState: REPORT });
-    expect(steps).toEqual([['lock update', 1], ['read', 1], ['write', 1], ['read', 1], ['announce', 0]]);
+    expect(steps).toEqual([['read', 1], ['write', 1], ['read', 1], ['announce', 0]]);
     for (const [values, names, deviceId] of readFactValues.mock.calls) {
       expect(values).toBe(onedriveValuesRead);
       expect(names.map((name: string) => `onedrive.${name}`)).toEqual(FACT_KEYS);
@@ -136,6 +120,19 @@ describe('a heartbeat with a OneDrive state', () => {
     try {
       expect((await beat({ onedriveDeviceState: REPORT })).status).toBe(200);
       expect(announce).not.toHaveBeenCalled();
+      expect(captureException).toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
+  it('an error while the announcement is asked for does not fail the heartbeat', async () => {
+    reads(facts(), facts({ 'onedrive.driftCount': 2 }));
+    announce.mockImplementation(() => { throw new Error('queue unavailable'); });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await beat({ onedriveDeviceState: REPORT });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toHaveProperty('commands');
+      expect(announce).toHaveBeenCalledTimes(1);
       expect(captureException).toHaveBeenCalled();
     } finally { log.mockRestore(); }
   });

@@ -2214,10 +2214,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     };
     try {
       const changedFields = await withDbTransaction(async () => {
-        // Reports of one device follow each other: each compares with the state the one before it left. (Two
-        // first reports have no row to lock: both find none, and each announces every fact.)
-        await db.select({ deviceId: onedriveDeviceState.deviceId }).from(onedriveDeviceState)
-          .where(eq(onedriveDeviceState.deviceId, device.id)).for('update');
+        // Reports of one device follow each other, the first two included: this heartbeat has held the device's
+        // row since its first statement (selectOwnDeviceRowForUpdate, above), so each compares with the state
+        // the one before it left. What else changes the state (reinstall, organization move) holds that row too.
         const before = await readFactValues(onedriveValuesRead, ONEDRIVE_FACT_NAMES, device.id);
         await db.insert(onedriveDeviceState).values({
           deviceId: device.id,

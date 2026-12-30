@@ -7,18 +7,32 @@
  *   1. a report that changes a fact queues a job naming it, and running the job
  *      moves the device into or out of a group on that fact; a report that
  *      changes none queues nothing;
- *   2. a report waits for the one before it, and compares with what that one
- *      left, not with the state from before both;
+ *   2. a report waits for the one before it (each heartbeat holds the device's
+ *      row), and compares with what that one left, not with the state from
+ *      before both; of two first reports at once, one announces the facts;
  *   3. a state that cannot be written is announced nowhere, and the heartbeat
- *      still answers;
+ *      still answers; so it does when the job cannot be queued;
  *   4. a reinstall that removes the state announces every fact.
  */
 import './setup';
 
+// What was asked for, beside the queue: the queue merges two requests of one device into one job.
+const requested = vi.hoisted(() => [] as Array<{ deviceId: string; changedFields?: string[]; reason: string }>);
+vi.mock('../../jobs/deviceGroupJobs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../jobs/deviceGroupJobs')>();
+  return {
+    ...actual,
+    requestDeviceGroupReevaluationAfterCommit: (...args: Parameters<typeof actual.requestDeviceGroupReevaluationAfterCommit>) => {
+      requested.push(args[0]);
+      return actual.requestDeviceGroupReevaluationAfterCommit(...args);
+    },
+  };
+});
+
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_FACTS } from '@breeze/shared';
 
 import { withSystemDbAccessContext } from '../../db';
@@ -97,9 +111,24 @@ async function expectNothingAnnounced(deviceId: string) {
   expect(onedriveFieldsOf(await queuedJob(deviceId))).toEqual([]);
 }
 
+/** Waits until `waiters` other transactions are held up, by this one or behind each other. */
+async function untilWaiting(tx: Pick<ReturnType<typeof getTestDb>, 'execute'>, waiters: number) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const [row] = await tx.execute<{ held: number; waiting: number }>(sql`
+      SELECT count(DISTINCT pid)::int AS waiting,
+             count(*) FILTER (WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)))::int AS held
+        FROM pg_locks WHERE NOT granted`);
+    if (row!.held > 0 && row!.waiting >= waiters) return;
+    if (Date.now() > deadline) throw new Error(`${row!.waiting} of ${waiters} heartbeats waited`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 const driftRule = { operator: 'AND', conditions: [{ field: 'onedrive.driftCount', operator: 'greaterThan', value: 0 }] };
 
 describe('a heartbeat announces the OneDrive facts it changed', () => {
+  beforeEach(() => { requested.length = 0; });
   afterEach(async () => {
     await getDeviceGroupReevaluationQueue().obliterate({ force: true }).catch(() => {});
   });
@@ -143,22 +172,51 @@ describe('a heartbeat announces the OneDrive facts it changed', () => {
 
     let second!: Promise<void>;
     await getTestDb().transaction(async (tx) => {
-      // Another report of the device, not yet committed: it brings a drift entry.
+      // Another heartbeat of the device, not yet committed: it holds the device's row and brings a drift entry.
+      await tx.execute(sql`SELECT id FROM devices WHERE id = ${device.id}::uuid FOR NO KEY UPDATE`);
       await tx.update(onedriveDeviceState).set({ driftEntries: DRIFT as never }).where(eq(onedriveDeviceState.deviceId, device.id));
       // This one has none, as the state before both.
       second = beat(device, REPORT);
       second.catch(() => {});
-      const deadline = Date.now() + 10_000;
-      for (;;) {
-        const [waiting] = await tx.execute<{ n: number }>(sql`
-          SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid))`);
-        if (waiting!.n > 0) break;
-        if (Date.now() > deadline) throw new Error('the second report never waited');
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
+      await untilWaiting(tx, 1);
     });
     await second;
     expect(onedriveFieldsOf(await announced(device.id))).toEqual(['onedrive.driftCount']);
+  }, 30_000);
+
+  runDb('two first reports at once announce each fact once', async () => {
+    const device = await seedDevice();
+    let both!: Promise<unknown>;
+    await getTestDb().transaction(async (tx) => {
+      // Both heartbeats are under way before either can read the device.
+      await tx.execute(sql`SELECT id FROM devices WHERE id = ${device.id}::uuid FOR NO KEY UPDATE`);
+      both = Promise.all([beat(device, REPORT), beat(device, REPORT)]);
+      both.catch(() => {});
+      await untilWaiting(tx, 2);
+    });
+    await both;
+    const named = requested.filter((r) => r.deviceId === device.id && r.reason === 'onedrive_state_change').map((r) => [...r.changedFields!].sort());
+    expect(named).toEqual([[...FACT_KEYS].sort()]);
+    expect(onedriveFieldsOf(await announced(device.id))).toEqual([...FACT_KEYS].sort());
+  }, 30_000);
+
+  runDb('a job that cannot be queued does not fail the heartbeat, and the next change is announced', async () => {
+    const device = await seedDevice();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const add = vi.spyOn(getDeviceGroupReevaluationQueue(), 'add').mockRejectedValue(new Error('queue unavailable'));
+    try {
+      await beat(device, REPORT);
+      await vi.waitFor(() => expect(JSON.stringify(log.mock.calls)).toContain(`Failed to enqueue group re-evaluation for device ${device.id}`), 5_000);
+      expect(add).toHaveBeenCalled();
+    } finally {
+      add.mockRestore();
+      log.mockRestore();
+    }
+    // The state itself was kept.
+    const [row] = await getTestDb().select({ signedIn: onedriveDeviceState.signedIn }).from(onedriveDeviceState).where(eq(onedriveDeviceState.deviceId, device.id));
+    expect(row).toEqual({ signedIn: true });
+    await beat(device, { ...REPORT, driftEntries: DRIFT });
+    expect(onedriveFieldsOf(await announced(device.id))).toContain('onedrive.driftCount');
   }, 30_000);
 
   runDb('a state that cannot be written announces nothing, and the heartbeat still answers', async () => {

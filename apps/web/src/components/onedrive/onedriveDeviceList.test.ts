@@ -5,8 +5,9 @@ import { onedriveColumns, onedriveFilterFields, onedriveQuickFilters, onedriveTi
 
 const t = ((key: string) => key) as unknown as TFunction<'common'>;
 
-// What the API's `onedrive` projection takes (apps/api/src/services/deviceListQuery/projections/onedrive.ts,
-// `filterFields`): every other key, type or operator is answered 400.
+// What this page offers of the fields and operators the API takes for the OneDrive facts
+// (packages/shared/src/deviceFacts/onedrive.ts): every other key, type or operator is answered 400. The API also
+// takes isNull and isNotNull on folder protection and the five counts; the page does not offer them.
 const COUNT = ['greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals'];
 const SERVER_FIELDS: Record<string, { type: string; operators: string[] }> = {
   'onedrive.signedIn': { type: 'boolean', operators: ['equals', 'notEquals'] },

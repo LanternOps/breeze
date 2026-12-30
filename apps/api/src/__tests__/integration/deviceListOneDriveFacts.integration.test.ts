@@ -21,7 +21,7 @@ import './setup';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { DEVICE_FACTS, type DeviceListOneDriveProjection, type FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_FACTS, DEVICE_LIST_PROJECTION_SORT_KEYS, type DeviceListOneDriveProjection, type FilterConditionGroup } from '@breeze/shared';
 
 // The assistant's group tool takes a fact only once groups are open to facts.
 const groups = vi.hoisted(() => ({ open: false }));
@@ -307,6 +307,40 @@ describe('the OneDrive facts on every device list', () => {
     const filtered = await list(actor, { class: 'all', filter: where({ field: 'onedrive.reported', operator: 'equals', value: true }) });
     expect(filtered.data.map((row) => row.id).sort()).toEqual(['full', 'gap', 'half', 'zero', 'unknown'].map((name) => fleet[name]!).sort());
   });
+});
+
+describe('class all on several pages', () => {
+  runDb('each sort key lists every device once, in the order of one long page', async () => {
+    const f = await seedTwoPartners();
+    const { orgA: orgId, siteA1: siteId } = f.p1;
+    // Far more devices than values, so that equal values and blanks reach over the end of a page.
+    const ids = await insertDevices(Array.from({ length: 70 }, (_, i) => ({ orgId, siteId, hostname: `page-${i % 9}` })));
+    const states = [FULL, STATES.gap, STATES.half, STATES.zero, STATES.unknown, null, null] as Array<State | null>;
+    for (const [i, id] of ids.entries()) {
+      const state = states[i % states.length];
+      if (state) await report(id, orgId, state);
+    }
+    const network = await insertNetworkAssets(Array.from({ length: 6 }, (_, i) => ({ orgId, siteId, hostname: `page-net-${i % 2}` })));
+    const manual = await insertManualAssets(Array.from({ length: 6 }, (_, i) => ({ orgId, siteId, name: `page-manual-${i % 2}` })));
+    const every = [...ids.map((id) => `agent:${id}`), ...network.map((id) => `network:${id}`), ...manual.map((id) => `manual:${id}`)].sort();
+    const actor = await partnerActor(f.p1.id);
+    const keys = DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => key.startsWith('onedrive.'));
+    expect(keys).toHaveLength(8);
+    for (const key of keys) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const label = `${key} ${dir}`;
+        const walked: string[] = [];
+        for (const [page, length] of [[1, 25], [2, 25], [3, 25], [4, 7]] as const) {
+          const rows = (await list(actor, { include, class: 'all', sort: { key, dir }, page, pageSize: 25 })).data.map((row) => row.rowId);
+          expect(rows, `${label}, page ${page}`).toHaveLength(length);
+          walked.push(...rows);
+        }
+        expect([...walked].sort(), label).toEqual(every);
+        const whole = await list(actor, { include, class: 'all', sort: { key, dir }, pageSize: 100 });
+        expect(walked, label).toEqual(whole.data.map((row) => row.rowId));
+      }
+    }
+  }, 60_000);
 });
 
 describe('who asks decides the devices a OneDrive fact finds', () => {
