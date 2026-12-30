@@ -342,11 +342,6 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
       await runOutsideDbContext(() =>
         withSystemDbAccessContext(async () => {
           for (const d of [...domainSet].sort()) {
-            // TEMP DIAGNOSTIC: log the live RLS GUC state before the insert.
-            try {
-              const gucs = await db.execute(sql`SELECT current_setting('breeze.scope', true) AS scope, current_setting('breeze.accessible_partner_ids', true) AS partners`);
-              console.log('[cipp-sync-diag] domain insert gucs:', JSON.stringify(gucs), 'domain:', d);
-            } catch (e) { console.log('[cipp-sync-diag] guc read failed:', String(e)); }
             await db.execute(
               sql`INSERT INTO customer_email_domains (partner_id, org_id, domain, auto_create_contact, is_active, created_at, updated_at)
                 VALUES (${integration.partner_id}, ${orgId}, ${d}, true, true, now(), now())
@@ -360,14 +355,18 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
                 await db.execute(
                   sql`UPDATE customer_email_domains
                     SET verified_at = now(), verified_method = 'cipp',
-                        verified_evidence = jsonb_build_object('via', 'cipp', 'tenantId', ${tenantId}, 'integrationId', ${integrationId}),
+                        verified_evidence = jsonb_build_object('via', 'cipp', 'tenantId', ${tenantId}::text, 'integrationId', ${integrationId}::text),
                         last_checked_at = now(), last_passed_at = now(), last_check_status = 'pass', check_failures = 0, updated_at = now()
                     WHERE partner_id = ${integration.partner_id} AND domain = ${d} AND verified_at IS NULL
                       AND NOT EXISTS (SELECT 1 FROM customer_email_domains o
                         WHERE lower(o.domain) = lower(${d}) AND o.verified_at IS NOT NULL AND o.id <> customer_email_domains.id)`,
                 );
-              } catch {
+              } catch (err) {
                 // A concurrent verifier won the unique index; leave it declared.
+                // Log rather than swallow silently — a swallowed error here aborts
+                // the transaction and the NEXT domain's insert reports the abort,
+                // masking this one (that cost hours on 2026-12-30).
+                console.warn('[cipp-sync] domain auto-confirm update failed for', d, ':', String(err));
               }
             }
           }
