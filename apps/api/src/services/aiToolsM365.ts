@@ -27,7 +27,6 @@
 import type { AuthContext } from '../middleware/auth';
 import { invokeDelegantTool, type DelegantToolName, type DelegantInvokeResult } from './delegantClient';
 import { invokeDirect, hasDirectM365Connection } from './m365DirectGraph';
-import { cippAliasReadForDirectTool } from './cippGraphAlias';
 import type { DelegantM365ConnectionRow } from '../db/schema/delegant';
 import {
   loadSession, loadConnection, authorizeConnection, formatResultForLlm, errorString,
@@ -165,11 +164,6 @@ async function call(
   context?: ToolExecutionContext,
 ): Promise<DelegantInvokeResult> {
   if (ctx.backend === 'direct') {
-    // CIPP Graph override: when the org's partner has the toggle on, serve the
-    // aliasable reads (get_user, list_groups) from the CIPP backend instead of
-    // legacy Graph. Everything else falls through to invokeDirect unchanged.
-    const aliased = await cippAliasReadForDirectTool(ctx.orgId, toolName, parameters);
-    if (aliased) return aliased;
     // DirectInvokeResult is structurally a subset of DelegantInvokeResult; its
     // error `code` is a plain string (formatResultForLlm reads it for display
     // only), so the cast is sound. invokeDirect itself runs the caller

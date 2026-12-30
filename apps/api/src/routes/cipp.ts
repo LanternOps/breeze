@@ -43,7 +43,10 @@ const connectionSchema = z.object({
   importContacts: z.boolean().optional(),
   autoConfirmContacts: z.boolean().optional(),
   autoConfirmDomains: z.boolean().optional(),
-  graphOverride: z.boolean().optional(),
+  entraClientId: z.string().min(1).optional(),
+  entraClientSecret: z.string().min(1).optional(),
+  entraTenantId: z.string().min(1).optional(),
+  entraEnabled: z.boolean().optional(),
   isActive: z.boolean().optional(),
   userImportFilter: z
     .object({
@@ -65,7 +68,7 @@ const connectionSchema = z.object({
 async function fetchConnection(partnerId: string) {
   const rows = await db.execute(
     sql`SELECT id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
-        auto_confirm_contacts, auto_confirm_domains, graph_override, last_sync_at, last_sync_status, last_sync_error
+        auto_confirm_contacts, auto_confirm_domains, entra_client_id, entra_client_secret_encrypted, entra_tenant_id, entra_enabled, last_sync_at, last_sync_status, last_sync_error
       FROM cipp_integrations WHERE partner_id = ${partnerId}`,
   );
   const row = (rows as unknown as Array<Record<string, unknown>>)[0];
@@ -81,13 +84,20 @@ cippRoutes.get(
     const auth = readAuth(c);
     const conn = await withAuthDbAccessContext(auth, () => fetchConnection(readPartner(c as never)));
     if (!conn) return c.json({ connected: false });
-    const { client_secret_encrypted: _secret, ...safe } = conn as Record<string, unknown>;
+    const { client_secret_encrypted: _secret, entra_client_secret_encrypted: _entraSecret, ...safe } = conn as Record<string, unknown>;
     // api_scope is always api://<client_id>/.default (CIPP docs) — derive it
     // from the client id instead of trusting a stale stored value.
     if (typeof safe.client_id === 'string' && safe.client_id) {
       safe.api_scope = `api://${safe.client_id}/.default`;
     }
-    return c.json({ connected: true, ...safe, hasClientId: Boolean(conn.client_id), hasClientSecret: Boolean(conn.client_secret_encrypted) });
+    return c.json({
+      connected: true,
+      ...safe,
+      hasClientId: Boolean(conn.client_id),
+      hasClientSecret: Boolean(conn.client_secret_encrypted),
+      hasEntraClientId: Boolean(conn.entra_client_id),
+      hasEntraClientSecret: Boolean(conn.entra_client_secret_encrypted),
+    });
   },
 );
 
@@ -132,7 +142,9 @@ cippRoutes.put(
     const importContacts = body.importContacts ?? (existingRow?.import_contacts as boolean | undefined) ?? false;
     const autoConfirmContacts = body.autoConfirmContacts ?? (existingRow?.auto_confirm_contacts as boolean | undefined) ?? true;
     const autoConfirmDomains = body.autoConfirmDomains ?? (existingRow?.auto_confirm_domains as boolean | undefined) ?? true;
-    const graphOverride = body.graphOverride ?? (existingRow?.graph_override as boolean | undefined) ?? false;
+    const entraClientId = body.entraClientId ?? (existingRow?.entra_client_id as string | undefined);
+    const entraTenantId = body.entraTenantId ?? (existingRow?.entra_tenant_id as string | undefined);
+    const entraEnabled = body.entraEnabled ?? (existingRow?.entra_enabled as boolean | undefined) ?? false;
     const userImportFilter = body.userImportFilter ?? (existingRow?.user_import_filter as unknown) ?? { preset: 'active-enabled-licensed' };
     const isActive = body.isActive ?? (existingRow?.is_active as boolean | undefined) ?? true;
     let clientSecretEncrypted: string | null;
@@ -144,17 +156,27 @@ cippRoutes.put(
     } else {
       return c.json({ error: 'clientSecret is required' }, 400);
     }
+    let entraClientSecretEncrypted: string | null;
+    if (body.entraClientSecret) {
+      entraClientSecretEncrypted = encryptCippSecret(body.entraClientSecret);
+      if (!entraClientSecretEncrypted) return c.json({ error: 'Failed to encrypt CIPP Entra App client secret' }, 500);
+    } else if (existingRow?.entra_client_secret_encrypted) {
+      entraClientSecretEncrypted = existingRow.entra_client_secret_encrypted as string;
+    } else {
+      entraClientSecretEncrypted = null;
+    }
     const name = body.name ?? (existingRow?.name as string | undefined) ?? 'CIPP';
     await withAuthDbAccessContext(auth, () => db.execute(sql`  INSERT INTO cipp_integrations (partner_id, name, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active, import_contacts,
-          auto_confirm_contacts, auto_confirm_domains, graph_override)
+          auto_confirm_contacts, auto_confirm_domains, entra_client_id, entra_client_secret_encrypted, entra_tenant_id, entra_enabled)
       VALUES (${partnerId}, ${name}, ${baseUrl}, ${clientId}, ${clientSecretEncrypted}, ${tenantId}, ${apiScope}, ${syncIntervalMinutes}, ${JSON.stringify(userImportFilter)}, ${isActive}, ${importContacts},
-        ${autoConfirmContacts}, ${autoConfirmDomains}, ${graphOverride})
+        ${autoConfirmContacts}, ${autoConfirmDomains}, ${entraClientId}, ${entraClientSecretEncrypted}, ${entraTenantId}, ${entraEnabled})
       ON CONFLICT (partner_id) DO UPDATE SET name = EXCLUDED.name, base_url = EXCLUDED.base_url, client_id = EXCLUDED.client_id,
         client_secret_encrypted = EXCLUDED.client_secret_encrypted, tenant_id = EXCLUDED.tenant_id,
         api_scope = EXCLUDED.api_scope, sync_interval_minutes = EXCLUDED.sync_interval_minutes, import_contacts = EXCLUDED.import_contacts,
         user_import_filter = EXCLUDED.user_import_filter, is_active = EXCLUDED.is_active,
         auto_confirm_contacts = EXCLUDED.auto_confirm_contacts, auto_confirm_domains = EXCLUDED.auto_confirm_domains,
-        graph_override = EXCLUDED.graph_override, updated_at = now()`));
+        entra_client_id = EXCLUDED.entra_client_id, entra_client_secret_encrypted = EXCLUDED.entra_client_secret_encrypted,
+        entra_tenant_id = EXCLUDED.entra_tenant_id, entra_enabled = EXCLUDED.entra_enabled, updated_at = now()`));
     writeRouteAudit(c, {
       action: 'cipp.connection.update',
       resource: 'cipp_integration',

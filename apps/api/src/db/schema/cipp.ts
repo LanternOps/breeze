@@ -34,9 +34,14 @@ export const cippIntegrations = pgTable(
     // the CIPP backend. Both are partner-level yes/no toggles.
     autoConfirmContacts: boolean('auto_confirm_contacts').notNull().default(true),
     autoConfirmDomains: boolean('auto_confirm_domains').notNull().default(true),
-    // Override the native Microsoft Graph implementation with the CIPP
-    // backend for this partner's mapped orgs (alias layer: cippGraphAlias).
-    graphOverride: boolean('graph_override').notNull().default(false),
+    // CIPP Entra App integration: store the CIPP-SAM app credentials
+    // alongside the CIPP integration data. The .env is manually edited by
+    // devs; the DB value is stored but not used yet. When devs are ready,
+    // they manually edit .env to point at CIPP-SAM.
+    entraClientId: varchar('entra_client_id', { length: 255 }),
+    entraClientSecretEncrypted: text('entra_client_secret_encrypted'),
+    entraTenantId: varchar('entra_tenant_id', { length: 255 }),
+    entraEnabled: boolean('entra_enabled').notNull().default(false),
     // User-import filter: preset name ('all-users-guests', 'all-users-no-guests',
     // 'active-enabled-licensed', 'enabled', 'licensed') or
     // { mode: 'custom', includeGuests, enabledOnly, licensedOnly, privilegedOnly, licensedOrPrivileged }

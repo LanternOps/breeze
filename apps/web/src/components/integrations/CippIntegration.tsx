@@ -13,10 +13,14 @@ type CippConnection = {
   import_contacts?: boolean;
   auto_confirm_contacts?: boolean;
   auto_confirm_domains?: boolean;
-  graph_override?: boolean;
+  entra_client_id?: string;
+  entra_tenant_id?: string;
+  entra_enabled?: boolean;
   is_active?: boolean;
   hasClientId?: boolean;
   hasClientSecret?: boolean;
+  hasEntraClientId?: boolean;
+  hasEntraClientSecret?: boolean;
   user_import_filter?: unknown;
   last_sync_at?: string | null;
   last_sync_status?: string | null;
@@ -138,7 +142,12 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
   const [importContacts, setImportContacts] = useState(false);
   const [autoConfirmContacts, setAutoConfirmContacts] = useState(true);
   const [autoConfirmDomains, setAutoConfirmDomains] = useState(true);
-  const [graphOverride, setGraphOverride] = useState(false);
+  const [entraClientId, setEntraClientId] = useState('');
+  const [entraClientSecret, setEntraClientSecret] = useState('');
+  const [entraTenantId, setEntraTenantId] = useState('');
+  const [entraEnabled, setEntraEnabled] = useState(false);
+  const [entraExpanded, setEntraExpanded] = useState(false);
+  const [entraSecurityOpen, setEntraSecurityOpen] = useState(false);
   const [userImportFilter, setUserImportFilter] = useState('active-enabled-licensed');
   const [customFilterFlags, setCustomFilterFlags] = useState({
     includeGuests: true,
@@ -181,7 +190,9 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           setImportContacts(data.import_contacts ?? false);
           setAutoConfirmContacts(data.auto_confirm_contacts ?? true);
           setAutoConfirmDomains(data.auto_confirm_domains ?? true);
-          setGraphOverride(data.graph_override ?? false);
+          setEntraClientId(data.entra_client_id ?? '');
+          setEntraTenantId(data.entra_tenant_id ?? '');
+          setEntraEnabled(data.entra_enabled ?? false);
           setIsActive(data.is_active ?? true);
           const filter = data.user_import_filter as
             | { preset?: string; mode?: string; includeGuests?: boolean; enabledOnly?: boolean; licensedOnly?: boolean; privilegedOnly?: boolean; licensedOrPrivileged?: boolean }
@@ -296,7 +307,9 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
         importContacts,
         autoConfirmContacts,
         autoConfirmDomains,
-        graphOverride,
+        entraClientId,
+        entraTenantId,
+        entraEnabled,
         isActive,
         userImportFilter:
           userImportFilter === 'custom'
@@ -309,6 +322,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
       if (clientId.trim()) body.clientId = clientId;
       if (clientSecret) body.clientSecret = clientSecret;
       if (tenantId.trim()) body.tenantId = tenantId;
+      if (entraClientSecret) body.entraClientSecret = entraClientSecret;
       const res = await fetchWithAuth('/api/v1/cipp/connection', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -317,6 +331,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
       setStatus(res.ok ? 'Connection saved.' : 'Save failed.');
       if (res.ok) {
         setClientSecret('');
+        setEntraClientSecret('');
         await load();
       }
     } finally {
@@ -485,15 +500,6 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
             />
             Auto-verify domains written by CIPP (the sync proves them through the CIPP backend)
           </label>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={graphOverride}
-              onChange={(e) => setGraphOverride(e.target.checked)}
-              className="h-4 w-4"
-            />
-            Force CIPP Override — mapped clients read their M365 data through the CIPP backend instead of Graph
-          </label>
           <label className="text-sm sm:col-span-2">
             Contact Import Filter
             <select
@@ -557,6 +563,73 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           <p className="mt-3 text-xs text-white/60">
             Last sync: {connection.last_sync_at ? new Date(connection.last_sync_at).toLocaleString() : 'never'} ({connection.last_sync_status ?? 'unknown'}){connection.last_sync_error && connection.last_sync_status !== 'ok' ? ` — ${connection.last_sync_error}` : ''}
           </p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">CIPP Entra App integration</h3>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEntraSecurityOpen(true)}
+              className="text-xs text-white/60 underline"
+            >
+              Security
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntraExpanded((v) => !v)}
+              className="text-xs text-white/60"
+            >
+              {entraExpanded ? 'Collapse' : 'Expand'}
+            </button>
+          </div>
+        </div>
+        <p className="mt-2 text-sm text-white/70">
+          Store the CIPP Entra App (CIPP-SAM) credentials alongside the CIPP integration. The .env is manually edited by devs; the DB value is stored but not used yet. When devs are ready, they manually edit .env to point at CIPP-SAM.
+        </p>
+        {entraExpanded && (
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="text-sm sm:col-span-2">
+              Entra Client ID
+              <input
+                value={entraClientId}
+                onChange={(e) => setEntraClientId(e.target.value)}
+                placeholder="CIPP-SAM application (client) ID"
+                className="mt-1 w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-sm sm:col-span-2">
+              Entra Client Secret
+              <input
+                type="password"
+                value={entraClientSecret}
+                onChange={(e) => setEntraClientSecret(e.target.value)}
+                placeholder={connection?.hasEntraClientSecret ? 'Stored — enter to replace' : 'CIPP-SAM client secret'}
+                autoComplete="new-password"
+                className="mt-1 w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-sm sm:col-span-2">
+              Entra Tenant ID
+              <input
+                value={entraTenantId}
+                onChange={(e) => setEntraTenantId(e.target.value)}
+                placeholder="CIPP-SAM tenant ID"
+                className="mt-1 w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={entraEnabled}
+                onChange={(e) => setEntraEnabled(e.target.checked)}
+                className="h-4 w-4"
+              />
+              Enable CIPP Entra App integration
+            </label>
+          </div>
         )}
       </div>
 
@@ -706,6 +779,38 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
                 ))}
               </ul>
             )}
+          </div>
+        </div>
+      )}
+
+      {entraSecurityOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-w-lg rounded-xl border border-white/10 bg-[var(--card)] p-6 space-y-4">
+            <h3 className="text-lg font-semibold text-[var(--foreground)]">CIPP Entra App security</h3>
+            <div className="space-y-3 text-sm text-[var(--muted-foreground)]">
+              <p>
+                <strong>How to find the CIPP Entra App:</strong> In CIPP, go to Settings → App Registrations. Find the app named "CIPP-SAM" (or your custom name). Copy the Application (client) ID and the Directory (tenant) ID.
+              </p>
+              <p>
+                <strong>Add a unique secret:</strong> In the app registration, go to Certificates &amp; secrets → New client secret. Add a description like "BreezeRMM" and set the expiry. Copy the secret value immediately — it is shown only once.
+              </p>
+              <p>
+                <strong>Why a unique secret:</strong> CIPP-SAM is shared by all CIPP instances. Adding a unique secret for BreezeRMM lets you rotate it independently, and you can see in Entra ID which app is using which secret.
+              </p>
+              <p>
+                <strong>Where the secret is stored:</strong> The secret is encrypted at rest in the database (same encryption as the CIPP API key). It is never exposed in the API response — only a boolean flag indicates whether it is set.
+              </p>
+              <p>
+                <strong>When the secret is used:</strong> The DB value is stored but not used yet. Devs manually edit .env to point at CIPP-SAM when ready. The native Graph code stays untouched; it reads from .env.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEntraSecurityOpen(false)}
+              className="w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
