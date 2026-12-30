@@ -121,7 +121,7 @@ export default function SsoProviderList({
               <th className="px-4 py-3">{t('ssoProviderList.status')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.enforceSSO')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.created')}</th>
-              <th className="px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -210,8 +210,8 @@ export default function SsoProviderList({
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatDate(provider.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
                         <button
                           type="button"
                           onClick={() => onEdit?.(provider)}

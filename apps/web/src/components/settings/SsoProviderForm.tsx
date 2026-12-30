@@ -610,7 +610,7 @@ export default function SsoProviderForm({
 
           {showsDefaultRole && (
             <div className="space-y-2">
-              <label htmlFor="default-role" className="text-sm font-medium">
+              <label htmlFor="default-role" className="block text-sm font-medium">
                 {t('ssoProviderForm.defaultRoleForNewUsers')}</label>
               <select
                 id="default-role"
@@ -642,7 +642,7 @@ export default function SsoProviderForm({
           )}
 
           <div className="space-y-2">
-            <label htmlFor="allowed-domains" className="text-sm font-medium">
+            <label htmlFor="allowed-domains" className="block text-sm font-medium">
               {t('ssoProviderForm.allowedEmailDomains')}</label>
             <input
               id="allowed-domains"
