@@ -99,6 +99,25 @@ describe('unfinished scan', () => {
     }))).toEqual(NO);
   });
 
+  it.each([5, 30, 119])('waits the two hours also with an interval of %s minutes, then goes on', (minutes) => {
+    const intervalMs = minutes * MINUTE;
+    const facts = (hours: number, resumeAttempt = 4) => unfinished(hours, runs(run('applied', hours, { resumeAttempt })));
+    expect(decide(facts((minutes + 1) / 60 - 0.02), { intervalMs })).toEqual(NO);
+    expect(decide(facts(2 - 1 / 60), { intervalMs })).toEqual(NO);
+    expect(decide(facts(2), { intervalMs })).toEqual({ due: true, resume: true, resumeAttempt: 0 });
+    // From the end of the last scan, and also for a chain that used up its runs.
+    expect(decide(unfinished(5, runs(run('applied', 5, { endedHoursAgo: 1 }))), { intervalMs })).toEqual(NO);
+    expect(decide(facts(1.99, 200), { intervalMs })).toEqual(NO);
+    expect(decide(facts(2, 200), { intervalMs })).toEqual({ due: true, resume: true, resumeAttempt: 0 });
+  });
+
+  it('a short interval holds for a scan from the root: no checkpoint, or one that is too old', () => {
+    const intervalMs = 5 * MINUTE;
+    expect(decide(complete(0.05), { intervalMs })).toEqual(NO);
+    expect(decide(complete(0.1), { intervalMs })).toEqual(FRESH);
+    expect(decide(unfinished(24 * 8, runs(run('failed', 0.1), run('applied', 24 * 8))), { intervalMs })).toEqual(FRESH);
+  });
+
   it('is not continued because the disk moved: it is not a complete scan', () => {
     expect(decide(unfinished(1, usedNow(99)))).toEqual(NO);
   });
@@ -139,13 +158,27 @@ describe('failed runs', () => {
 describe('disk moved since the last complete scan', () => {
   it.each([
     [93, true], [87, true], [92.9, false], [87.1, false], [90, false], [99, true],
-  ])('90 %% then, %s %% now: early scan %s', (now, due) => {
+  ])('90 percent then, %s percent now: early scan %s', (now, due) => {
     expect(decide(complete(3, usedNow(now))).due).toBe(due);
   });
 
   it('exactly 3 points count although they are a hair less in floating point', () => {
     expect(64.02 - 61.02).toBeLessThan(3);
     expect(decide(complete(3, { lastDiskUsedPercent: 61.02, ...usedNow(64.02) }))).toEqual(FRESH);
+  });
+
+  it.each([
+    [90, 92.996], [90, 87.004], [90, 92.9999], [10, 12.9999],
+  ])('%s percent then, %s percent now is less than 3 points', (then, now) => {
+    expect(decide(complete(3, { lastDiskUsedPercent: then, ...usedNow(now) }))).toEqual(NO);
+  });
+
+  it('3 points stay 3 points when both figures went through a `real` column', () => {
+    for (let hundredths = 0; hundredths <= 9_700; hundredths += 1) {
+      const then = Math.fround(hundredths / 100);
+      const now = Math.fround((hundredths + 300) / 100);
+      expect(decide(complete(3, { lastDiskUsedPercent: then, ...usedNow(now) })).due, `${then} -> ${now}`).toBe(true);
+    }
   });
 
   it('not before two hours have passed', () => {

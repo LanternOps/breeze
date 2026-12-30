@@ -21,7 +21,10 @@ export const AUTOMATIC_SCAN_WORKERS = 2;
 /** Change of a volume's used share, in points, from which its last full scan no longer describes it. */
 export const FULL_RESCAN_DELTA_PERCENT = 3;
 
-/** Least time after the end of the last scan before one starts inside the interval. */
+/**
+ * Least time after the end of the last scan before an unfinished one is
+ * continued, whatever the interval, or a complete one repeated early.
+ */
 export const EARLY_SCAN_MIN_QUIET_MS = 2 * 60 * 60 * 1000;
 
 /** Age from which a checkpoint no longer describes the disk and is dropped. */
@@ -38,11 +41,17 @@ export function volumeUsedPercent(osType: unknown, scanPath: string, disks: read
   return typeof disk?.usedPercent === 'number' ? disk.usedPercent : null;
 }
 
+/**
+ * How far two shares of 0 to 100 can be off after a `real` column each: such a
+ * number is off by at most 2^-17 there, stored and printed.
+ */
+const REAL_COLUMN_TOLERANCE = 2 ** -16;
+
 /** True when both figures exist and differ by `points` or more. */
 function movedByAtLeast(current: number | null, baseline: number | null, points: number): boolean {
   if (current === null || baseline === null) return false;
-  // Both are `real` columns: 64.02 - 61.02 is a hair under 3 in floating point.
-  return Math.round(Math.abs(current - baseline) * 100) / 100 >= points;
+  // 64.02 - 61.02 is a hair under 3 in floating point.
+  return Math.abs(current - baseline) >= points - REAL_COLUMN_TOLERANCE;
 }
 
 export interface AutomaticScanFacts {
@@ -91,14 +100,17 @@ export function decideAutomaticScan(
     && now - facts.volumeSnapshotAt.getTime() <= CHECKPOINT_MAX_AGE_MS;
 
   const lastStartMs = Math.max(facts.lastSnapshotAt?.getTime() ?? 0, facts.lastCommandAt?.getTime() ?? 0);
+  const lastEndMs = Math.max(lastStartMs, facts.lastCommandEndedAt?.getTime() ?? 0);
+  const quiet = now - lastEndMs >= EARLY_SCAN_MIN_QUIET_MS;
   if (now - lastStartMs > intervalMs) {
     // The interval is over: a scan is due whatever happened before, and a chain
-    // that had used up its runs gets a new allowance.
+    // that had used up its runs gets a new allowance. An interval can be as
+    // short as five minutes; a continuation still waits, a new scan does not.
+    if (resumable && !quiet) return NOT_DUE;
     return { due: true, resume: resumable, resumeAttempt: 0 };
   }
 
-  const lastEndMs = Math.max(lastStartMs, facts.lastCommandEndedAt?.getTime() ?? 0);
-  if (now - lastEndMs < EARLY_SCAN_MIN_QUIET_MS) return NOT_DUE;
+  if (!quiet) return NOT_DUE;
 
   // A run that failed, or completed without a usable result, leaves no snapshot
   // and does not become the applied command. One such run is tried again; after
@@ -126,9 +138,12 @@ export function decideAutomaticScan(
   return NOT_DUE;
 }
 
-/** Null when the device row is gone. */
-export async function loadAutomaticScanFacts(deviceId: string, scanPath: string): Promise<AutomaticScanFacts | null> {
-  const [row] = await db
+// Written into the statement, not sent as a parameter: a prepared statement can
+// get a plan for any value, which cannot use the index of this type's commands.
+const SCAN_TYPE = sql.raw(`'${CommandTypes.FILESYSTEM_ANALYSIS}'`);
+
+export function automaticScanFactsQuery(deviceId: string, scanPath: string) {
+  return db
     .select({
       lastSnapshotAt: sql<Date | null>`(
         SELECT max(s.captured_at) FROM ${deviceFilesystemSnapshots} s WHERE s.device_id = ${deviceId}
@@ -137,34 +152,21 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
         SELECT max(s.captured_at) FROM ${deviceFilesystemSnapshots} s
         WHERE s.device_id = ${deviceId} AND s.scan_path = ${scanPath}
       )`.mapWith(deviceFilesystemSnapshots.capturedAt),
-      scanInFlight: sql<boolean>`EXISTS (
-        SELECT 1 FROM ${deviceCommands} c
-        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
-          AND c.status IN ('pending', 'sent')
-      )`,
-      lastCommandAt: sql<Date | null>`(
-        SELECT max(c.created_at) FROM ${deviceCommands} c
-        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
-      )`.mapWith(deviceCommands.createdAt),
-      lastCommandEndedAt: sql<Date | null>`(
-        SELECT max(coalesce(c.completed_at, c.created_at)) FROM ${deviceCommands} c
-        WHERE c.device_id = ${deviceId} AND c.type = ${CommandTypes.FILESYSTEM_ANALYSIS}
-      )`.mapWith(deviceCommands.createdAt),
-      // Sort first, then open payloads newest first until two match: a
-      // continuation carries a long list of folders, so not every payload may be
-      // read. The inner LIMIT bounds it for a device with a long chain of
-      // another volume; its system volume then waits for the interval.
+      scanInFlight: sql<boolean>`scans.in_flight`,
+      lastCommandAt: sql<Date | null>`scans.last_at`.mapWith(deviceCommands.createdAt),
+      lastCommandEndedAt: sql<Date | null>`scans.last_ended_at`.mapWith(deviceCommands.createdAt),
+      // The volume is in the key of the index, so scans of other volumes are
+      // never read, however many there are: a continuation carries a long list
+      // of folders. The key holds 200 characters, hence the second comparison.
       volumeRuns: sql<AutomaticScanFacts['volumeRuns']>`(
         SELECT coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'resumeAttempt', v.payload->'resumeAttempt')
           ORDER BY v.created_at DESC), '[]'::jsonb)
         FROM (
-          SELECT n.id, n.payload, n.created_at FROM (
-            SELECT id, payload, created_at FROM ${deviceCommands}
-            WHERE device_id = ${deviceId} AND type = ${CommandTypes.FILESYSTEM_ANALYSIS}
-            ORDER BY created_at DESC LIMIT 50
-          ) n
-          WHERE n.payload->>'path' = ${scanPath}
-          ORDER BY n.created_at DESC LIMIT 2
+          SELECT c.id, c.payload, c.created_at FROM ${deviceCommands} c
+          WHERE c.device_id = ${deviceId} AND c.type = ${SCAN_TYPE}
+            AND left(c.payload->>'path', 200) = left(${scanPath}::text, 200)
+            AND c.payload->>'path' = ${scanPath}
+          ORDER BY c.created_at DESC LIMIT 2
         ) v
       )`,
       hasCheckpoint: sql<boolean>`CASE
@@ -184,8 +186,20 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
       eq(deviceFilesystemScanState.deviceId, devices.id),
       eq(deviceFilesystemScanState.scanPath, scanPath),
     ))
+    // One read of the device's scans, by the index of volumeRuns; no payload.
+    .innerJoin(sql`LATERAL (
+      SELECT coalesce(bool_or(c.status IN ('pending', 'sent')), false) AS in_flight,
+        max(c.created_at) AS last_at,
+        max(coalesce(c.completed_at, c.created_at)) AS last_ended_at
+      FROM ${deviceCommands} c WHERE c.device_id = ${deviceId} AND c.type = ${SCAN_TYPE}
+    ) scans`, sql`true`)
     .where(eq(devices.id, deviceId))
     .limit(1);
+}
+
+/** Null when the device row is gone. */
+export async function loadAutomaticScanFacts(deviceId: string, scanPath: string): Promise<AutomaticScanFacts | null> {
+  const [row] = await automaticScanFactsQuery(deviceId, scanPath);
   return row ?? null;
 }
 
@@ -194,6 +208,15 @@ export async function loadAutomaticScanFacts(deviceId: string, scanPath: string)
  * transaction ends. False: another one is doing it now, so this one has nothing
  * to add. Read the facts again after a true: the other may just have finished.
  * It orders heartbeats only; the scan route and the assistant do not take it.
+ *
+ * It lasts longer than the insert, up to the end of the heartbeat, which can
+ * wait for Redis when it records the commands it claimed. It cannot end sooner:
+ * the queued command is not visible to anyone else before the commit, so a
+ * heartbeat that got the lock earlier would queue a second scan. An own
+ * transaction for the insert would take a second connection, and its scan would
+ * stay when the heartbeat rolls back. The long hold makes nobody wait: the
+ * lock is only tried, nothing else takes it, and a heartbeat already keeps its
+ * device's row locked for the same time (`selectOwnDeviceRowForUpdate`).
  */
 export async function lockAutomaticScan(deviceId: string): Promise<boolean> {
   const rows = await db.execute<{ locked: boolean }>(
