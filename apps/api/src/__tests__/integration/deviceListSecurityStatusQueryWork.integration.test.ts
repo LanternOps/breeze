@@ -282,6 +282,7 @@ const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.status', 'notEquals', 'protected'],
   ['securityStatus.status', 'equals', 'offline'],
   ['securityStatus.riskLevel', 'in', ['high', 'critical']],
+  ['securityStatus.antivirusStatus', 'equals', 'protected'],
   ['securityStatus.provider', 'equals', 'sophos'],
   ['securityStatus.provider', 'equals', 'other'],
   ['securityStatus.realTimeProtection', 'equals', false],
