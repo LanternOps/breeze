@@ -79,14 +79,6 @@ vi.mock('../aiToolWriteOrg', () => ({
   resolveWritableToolOrgId: orgMocks.resolveWritableToolOrgId,
 }));
 
-// The CIPP Graph alias (2026-12-30) is opt-in per partner; with no override
-// resolved every read below takes the native Graph path exactly as before.
-vi.mock('../cippGraphAlias', () => ({
-  resolveCippOverride: vi.fn(async () => null),
-  cippAliasRead: vi.fn(async () => null),
-  cippReadTenantDomains: vi.fn(async () => [] as string[]),
-}));
-
 vi.mock('./runtimeConfig', () => ({
   isM365GraphReadToolsEnabledForOrg: runtimeMocks.enabled,
   m365GraphReadToolsAvailability: (orgId: string) =>
@@ -667,8 +659,8 @@ describe('readM365OrganizationForVerification (portal domain verification, W05)'
 
   it('readM365OrganizationForVerification with no held context reads the connection in a system scope closed before the Graph call', async () => {
     const dbModule = await import('../../db');
-    // The CIPP override resolution (2026-12-30) opens its own short scope first;
-    // the connection read opens the pinned one. Both close before the Graph call.
+    // The connection read opens its own short system scope; it closes before
+    // the Graph call.
     vi.mocked(dbModule.hasDbAccessContext).mockReturnValue(false);
     let systemOpen = false;
     let openDuringGraphCall: boolean | null = null;
@@ -684,7 +676,6 @@ describe('readM365OrganizationForVerification (portal domain verification, W05)'
     });
     const result = await readM365OrganizationForVerification(ORG_ID, TENANT_ID);
     expect(result.ok).toBe(true);
-    expect(contextMocks.system).toHaveBeenCalledWith('portalDomainVerification.cippOverride');
     expect(contextMocks.system).toHaveBeenCalledWith('portalDomainVerification.readM365Connection');
     expect(openDuringGraphCall).toBe(false);
   });

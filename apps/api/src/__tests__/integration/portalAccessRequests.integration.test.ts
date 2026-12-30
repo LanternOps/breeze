@@ -455,7 +455,7 @@ async function transferDomainToAnotherPartner(domain: string) {
     : { status: 'fail', reason: 'record_missing' });
   const checker = (method: DomainVerificationChecker['method']): DomainVerificationChecker => ({ method, check: verdict });
   const checkers: DomainVerificationCheckers = {
-    dns_txt: checker('dns_txt'), entra_tenant: checker('entra_tenant'), google_directory: checker('google_directory'),
+    dns_txt: checker('dns_txt'), entra_tenant: checker('entra_tenant'), google_directory: checker('google_directory'), cipp: checker('cipp'),
   };
   return {
     org,

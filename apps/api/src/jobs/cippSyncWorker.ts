@@ -122,7 +122,7 @@ export async function initCippSyncWorker(): Promise<void> {
       console.log(`[cipp-sync] Job ${job.id} completed`, result);
     });
     cippWorker.on('failed', (job, err) => {
-      console.error(`[cipp-sync] Job ${job.id} failed`, err.message);
+      console.error(`[cipp-sync] Job ${job?.id} failed`, err.message);
     });
     await scheduleCippSyncJobs();
     console.log('[cipp-sync] Worker initialized');

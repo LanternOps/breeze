@@ -179,8 +179,9 @@ cippRoutes.put(
         entra_tenant_id = EXCLUDED.entra_tenant_id, entra_enabled = EXCLUDED.entra_enabled, updated_at = now()`));
     writeRouteAudit(c, {
       action: 'cipp.connection.update',
-      resource: 'cipp_integration',
+      resourceName: 'cipp_integration',
       resourceType: 'integration',
+      orgId: null,
       details: { partnerId, hasExisting },
     });
     return c.json({ ok: true });
@@ -210,8 +211,9 @@ cippRoutes.post(
       }
       writeRouteAudit(c, {
         action: 'cipp.connection.test',
-        resource: 'cipp_integration',
+        resourceName: 'cipp_integration',
         resourceType: 'integration',
+        orgId: null,
         details: { tenantCount: tenants.length },
       });
       return c.json({ ok: true, tenants: tenants.length });
@@ -261,8 +263,9 @@ cippRoutes.post(
       const result = await syncCippIntegration(String((conn as Record<string, unknown>).id), tenantId);
       writeRouteAudit(c, {
         action: 'cipp.sync',
-        resource: 'cipp_integration',
+        resourceName: 'cipp_integration',
         resourceType: 'integration',
+        orgId: null,
         details: { tenantId: tenantId ?? 'all', result },
       });
       return c.json(result);
@@ -336,8 +339,9 @@ cippRoutes.post(
     );
     writeRouteAudit(c, {
       action: 'cipp.tenant.mapping',
-      resource: 'cipp_tenant_mapping',
+      resourceName: 'cipp_tenant_mapping',
       resourceType: 'mapping',
+      orgId: body.orgId ?? null,
       details: { cippTenantId: body.cippTenantId, orgId: body.orgId, ignored: body.ignored ?? false },
     });
     return c.json({ ok: true });
@@ -427,7 +431,7 @@ cippRoutes.get(
       settled.map((result, i) =>
         result.status === 'fulfilled'
           ? result.value
-          : { cippTenantId: String(mappings[i].cippTenantId), totalUsers: null, importCount: null, deviceCount: null },
+          : { cippTenantId: String(mappings[i]?.cippTenantId ?? ''), totalUsers: null, importCount: null, deviceCount: null },
       );
     return c.json({ counts });
   },
@@ -550,8 +554,9 @@ cippRoutes.post(
       ));
       writeRouteAudit(c, {
         action: 'cipp.control.execute',
-        resource: 'cipp_tech_command',
+        resourceName: 'cipp_tech_command',
         resourceType: 'command',
+        orgId,
         details: { command: body.command, tenantId: tenantFilter, orgId },
       });
       return c.json({ ok: true, command: body.command, tenantId: tenantFilter, result });

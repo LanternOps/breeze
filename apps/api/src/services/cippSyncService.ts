@@ -135,7 +135,7 @@ async function importUsersForTenant(
     );
     let contactId: string | null = null;
     if (linkRows.length > 0) {
-      contactId = linkRows[0].contact_id as string;
+      contactId = linkRows[0]?.contact_id as string;
     } else if (email) {
       // Fallback: match an existing contact by email (case-insensitive)
       // before creating a duplicate. The link insert below then pins the

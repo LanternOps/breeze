@@ -122,6 +122,12 @@ export function encryptCippSecret(value: string): string | null {
   return encryptSecret(value, { aad: 'cipp_integrations.client_secret_encrypted' }) ?? null;
 }
 
+/** Decrypt a CIPP secret sealed by encryptCippSecret (same AAD). */
+export function decryptCippSecret(value: string | null): string | null {
+  if (!value) return null;
+  return decryptForColumn('cipp_integrations', 'client_secret_encrypted', value) ?? null;
+}
+
 export type UserImportFilter =
   | { preset: 'all-users-guests' | 'all-users-no-guests' | 'active-enabled-licensed' | 'enabled' | 'licensed' }
   | { mode: 'custom'; includeGuests: boolean; enabledOnly: boolean; licensedOnly: boolean; privilegedOnly: boolean; licensedOrPrivileged: boolean };

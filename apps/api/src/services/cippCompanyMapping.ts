@@ -21,7 +21,7 @@ function domainRoot(domain: string | null): string {
   if (!domain) return '';
   const d = domain.toLowerCase().trim();
   const parts = d.split('.');
-  return parts.length > 1 ? parts[parts.length - 2] : d;
+  return parts.length > 1 ? (parts[parts.length - 2] ?? d) : d;
 }
 
 export async function loadMappableOrgs(partnerId: string) {
