@@ -33,7 +33,10 @@ export function useReportActions<R extends ActionableReport>(options: Options<R>
   const latest = useRef(options);
   latest.current = options;
   const { t } = useTranslation('reports');
-  const { can } = usePermissions();
+  const { permissions, can } = usePermissions();
+  /** Not said while the permissions are still being read. */
+  const missing = (action: 'write' | 'delete') =>
+    permissions !== undefined && !can('reports', action) ? t('reports.reportActions.locked.permission') : null;
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   // The report the question was opened for, whatever the list shows meanwhile.
   const [asked, setAsked] = useState<R | null>(null);
@@ -47,11 +50,11 @@ export function useReportActions<R extends ActionableReport>(options: Options<R>
         : null;
 
   const writeReason = (report: ActionableReport) =>
-    lockReason(report) ?? (can('reports', 'write') ? null : t('reports.reportActions.locked.permission'));
+    lockReason(report) ?? missing('write');
   const deleteReason = (report: ActionableReport) =>
     lockReason(report)
     ?? (report.seriesId ? t('reports.reportActions.locked.series') : null)
-    ?? (can('reports', 'delete') ? null : t('reports.reportActions.locked.permission'));
+    ?? missing('delete');
 
   const setBusy = (id: string, busy: boolean) =>
     setBusyIds((before) => {

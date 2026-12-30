@@ -45,6 +45,13 @@ describe('actions of a report', () => {
     expect(screen.getByTestId('report-edit-r-1')).toHaveAttribute('href', '/reports/r-1/edit');
   });
 
+  it('do not speak of a missing permission while the permissions are still read', async () => {
+    auth.user = {};
+    render(<Host />);
+    await open();
+    expect(screen.getByTestId('report-edit-r-1')).not.toHaveTextContent('permission');
+  });
+
   it('ask before Delete, naming the report and its runs, and delete the report the question was about', async () => {
     const { rerender } = render(<Host />);
     await open();
