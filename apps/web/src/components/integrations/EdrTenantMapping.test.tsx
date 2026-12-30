@@ -36,11 +36,10 @@ function route(rows: unknown[], suggestions: unknown[] = []) {
 }
 const puts = () => fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PUT");
 
-let confirmSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
-  confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 });
+const confirmRemap = () => fireEvent.click(screen.getByTestId("edr-tenant-remap-confirm"));
 
 describe("EdrTenantMapping", () => {
   it("shows a suggestion badge and does NOT map until Apply is clicked", async () => {
@@ -64,7 +63,13 @@ describe("EdrTenantMapping", () => {
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "__unmapped__" } });
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    // Without a customer nothing is synced again, so the question does not promise it.
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Unmap Acme North?");
+    expect(dialog).toHaveTextContent("removed from Acme");
+    expect(dialog).toHaveTextContent("until the tenant is mapped again");
+    expect(puts()).toHaveLength(0);
+    confirmRemap();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: null });
   });
@@ -193,15 +198,15 @@ describe("EdrTenantMapping", () => {
   });
 
   it("does not PUT and keeps the old value when the remap confirm is declined", async () => {
-    confirmSpy.mockReturnValue(false);
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     const select = (await screen.findByTestId("edr-tenant-select-ten-1")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "org-2" } });
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]![0])).toContain("Acme");
-    expect(String(confirmSpy.mock.calls[0]![0])).toContain("Globex");
-    await new Promise((r) => setTimeout(r, 20));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Move Acme North to Globex?");
+    expect(dialog).toHaveTextContent("removed from Acme");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(puts()).toHaveLength(0);
     expect(select.value).toBe("org-1");
   });
@@ -210,8 +215,15 @@ describe("EdrTenantMapping", () => {
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-2" } });
+    expect(puts()).toHaveLength(0);
+    confirmRemap();
+    // A second click while the dialog closes sends nothing more.
+    const again = screen.queryByTestId("edr-tenant-remap-confirm");
+    if (again) fireEvent.click(again);
     await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]![0]).toBe("/edr/tenants/ten-1/mapping");
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("does not prompt when mapping a currently-unmapped tenant", async () => {
@@ -219,7 +231,7 @@ describe("EdrTenantMapping", () => {
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("renders a fallback option for a mapped org missing from the orgs list", async () => {

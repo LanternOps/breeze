@@ -168,7 +168,10 @@ export default function Pax8Integration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
-        `Failed to load Pax8 integration (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+        t("pax8Integration.failedToLoadStatus", {
+          status: res.status,
+          reason: String((json as Record<string, unknown>).error ?? res.statusText),
+        }),
       );
     }
     const data = (json as { data: Pax8Integration | null }).data;
