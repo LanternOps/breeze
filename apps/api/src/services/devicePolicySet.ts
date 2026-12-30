@@ -382,15 +382,21 @@ export interface ApplicabilityRule {
   partnerTarget: 'partner' | 'partnerUnlessUnassignedPool' | 'partnerUnlessQuickSupportOrUnassignedPool';
   /** 'sql' = the resolver's buildRoleOsFilterConditions predicate. */
   roleOs: 'none' | 'sql';
+  /** The roles of which the role filter must name one; absent = the device's stored role. */
+  deviceRoles?: (hierarchy: DeviceHierarchy) => readonly string[];
 }
 
-/** Exactly `(filter IS NULL OR $v = ANY(filter))` for role and OS. */
+/**
+ * Exactly `(filter IS NULL OR $v = ANY(filter))` for role and OS. Both columns
+ * are required in the type, so a reader has to select them; a value that is
+ * absent at run time is read as NULL.
+ */
 export function sqlRoleOsMatch(
   c: { roleFilter: readonly string[] | null; osFilter: readonly string[] | null },
   device: { deviceRole: string | null; osType: string | null },
 ): boolean {
-  const roleOk = c.roleFilter === null || (device.deviceRole !== null && c.roleFilter.includes(device.deviceRole));
-  const osOk = c.osFilter === null || (device.osType !== null && c.osFilter.includes(device.osType));
+  const roleOk = c.roleFilter == null || (device.deviceRole != null && c.roleFilter.includes(device.deviceRole));
+  const osOk = c.osFilter == null || (device.osType != null && c.osFilter.includes(device.osType));
   return roleOk && osOk;
 }
 
@@ -418,7 +424,8 @@ export function applicableCandidates(set: DevicePolicySet, rule: ApplicabilityRu
       || (c.level === 'device_group' && h.groupIds.includes(c.targetId))
       || (c.level === 'partner' && targetPartner !== null && c.targetId === targetPartner);
     if (!targeted) return false;
-    return rule.roleOs === 'none' || sqlRoleOsMatch(c, h);
+    return rule.roleOs === 'none'
+      || (rule.deviceRoles?.(h) ?? [h.deviceRole]).some((deviceRole) => sqlRoleOsMatch(c, { deviceRole, osType: h.osType }));
   });
 }
 

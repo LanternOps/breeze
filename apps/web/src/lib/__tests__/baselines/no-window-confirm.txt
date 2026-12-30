@@ -4,6 +4,5 @@ components/admin/TrustQueue.tsx
 components/backup/ExternalBackupCard.tsx
 components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
-components/devices/DeviceMonitoringTab.tsx
 components/reports/ReportsList.tsx
 lib/unsavedWork.ts

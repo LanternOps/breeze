@@ -22,6 +22,8 @@ import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import {
   beginOrgArchive,
   OrgArchiveStateError,
+  OrgErasureBegunError,
+  OrgPartlyErasedError,
   restoreOrgFromArchive,
 } from '../services/orgArchive';
 import { partnerMemberMayReachOrg } from '../services/partnerOrgSelection';
@@ -257,13 +259,15 @@ orgArchiveRoutes.post(
     }
 
     try {
-      const { status, recreateRequired, aborted, uninstallsCancelled } =
+      const { status, recreateRequired, aborted, uninstallsCancelled, erasureWithdrawn } =
         await restoreOrgFromArchive({ orgId, actor: auth.user.id });
       scheduleServingRefreshForPartner(authz.partnerId, 'organization.restore');
 
       // `status` is the PRE-archive status, not always 'active' — a suspended
       // org restores suspended, a trial org restores to trial.
-      const restoreDetails = { recreateRequired, restoredStatus: status, aborted, uninstallsCancelled };
+      const restoreDetails = {
+        recreateRequired, restoredStatus: status, aborted, uninstallsCancelled, ...(erasureWithdrawn ? { erasureWithdrawn } : {}),
+      };
       writeRouteAudit(c, {
         orgId,
         action: 'org.archive.restored',
@@ -279,8 +283,19 @@ orgArchiveRoutes.post(
         details: restoreDetails,
       });
 
-      return c.json({ status, recreateRequired, aborted, uninstallsCancelled });
+      return c.json({
+        status, recreateRequired, aborted, uninstallsCancelled,
+        ...(erasureWithdrawn
+          ? { erasureWithdrawn, message: 'An erasure of this organization was confirmed and had not begun. It is withdrawn; nothing was deleted.' }
+          : {}),
+      });
     } catch (err) {
+      if (err instanceof OrgErasureBegunError) {
+        return c.json({ error: err.message, code: 'ERASURE_BEGUN' }, 409);
+      }
+      if (err instanceof OrgPartlyErasedError) {
+        return c.json({ error: err.message, code: 'PARTLY_ERASED' }, 409);
+      }
       if (err instanceof OrgArchiveStateError) {
         const currentStatus =
           err.currentStatus ?? (await loadArchiveOrg(orgId))?.status ?? null;

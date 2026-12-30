@@ -263,7 +263,7 @@ test('runAggregator: an unmapped value is empty, which the script fails closed o
 const api = (...pairs) => pairs.map(([name, conclusion]) => ({ name, conclusion, status: 'completed' }));
 const shards = (template, count, conclusion = 'success') =>
   Array.from({ length: count }, (_, i) => [template.replace('${{ matrix.shard }}', String(i + 1)), conclusion]);
-const TEST_WEB = 'Test Web (shard ${{ matrix.shard }}/4)';
+const TEST_WEB = 'Test Web (shard ${{ matrix.shard }}/6)';
 const rollup = (job, jobs, event = 'merge_group', ci = realCi) => gate.rollup(job, api(...jobs), ci, { event });
 
 test('jobInstances: all six matrices in ci.yml parse, by name and count derived from the file', () => {
@@ -309,31 +309,31 @@ test('jobInstances: an unsupported name or matrix shape fails closed as head_unp
 });
 
 test('rollup: a matrix all green with the full count is success', () => {
-  assert.equal(rollup('test-web', shards(TEST_WEB, 4)), 'success');
+  assert.equal(rollup('test-web', shards(TEST_WEB, 6)), 'success');
 });
 
 test('rollup: one failed shard is failure, one cancelled shard is cancelled, one absent shard is failure', () => {
-  const four = shards(TEST_WEB, 4);
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'failure']]), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'cancelled']]), 'cancelled');
-  assert.equal(rollup('test-web', [[four[0][0], 'failure'], ...four.slice(1, 3), [four[3][0], 'cancelled']]), 'failure');
-  assert.equal(rollup('test-web', four.slice(0, 3)), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'timed_out']]), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], null]]), 'failure');
+  const six = shards(TEST_WEB, 6);
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'failure']]), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'cancelled']]), 'cancelled');
+  assert.equal(rollup('test-web', [[six[0][0], 'failure'], ...six.slice(1, 5), [six[5][0], 'cancelled']]), 'failure');
+  assert.equal(rollup('test-web', six.slice(0, 5)), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'timed_out']]), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], null]]), 'failure');
 });
 
 test('rollup: a lone literal template is skipped only when skipped; never evidence that shards passed', () => {
   assert.equal(rollup('test-web', [[TEST_WEB, 'skipped']]), 'skipped');
   assert.equal(rollup('test-web', [[TEST_WEB, 'success']]), 'failure');
   assert.equal(rollup('test-web', [[TEST_WEB, 'failure']]), 'failure');
-  assert.equal(rollup('test-web', [[TEST_WEB, 'skipped'], ...shards(TEST_WEB, 4)]), 'failure');
+  assert.equal(rollup('test-web', [[TEST_WEB, 'skipped'], ...shards(TEST_WEB, 6)]), 'failure');
   assert.equal(rollup('build-agent', [['Build Agent (${{ matrix.goos }}/${{ matrix.goarch }})', 'skipped']]), 'skipped');
 });
 
 test('rollup: mixed success and skipped shards are failure; a plain job keeps its conclusion', () => {
-  const four = shards(TEST_WEB, 4);
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'skipped']]), 'failure');
-  assert.equal(rollup('test-web', shards(TEST_WEB, 4, 'skipped')), 'skipped');
+  const six = shards(TEST_WEB, 6);
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'skipped']]), 'failure');
+  assert.equal(rollup('test-web', shards(TEST_WEB, 6, 'skipped')), 'skipped');
   for (const conclusion of ['success', 'failure', 'cancelled', 'skipped']) assert.equal(rollup('lint', [['Lint', conclusion]]), conclusion);
   assert.equal(rollup('lint', [['Lint', 'neutral']]), 'failure');
 });

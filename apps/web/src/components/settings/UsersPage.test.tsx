@@ -319,6 +319,16 @@ describe('UsersPage — shared toasts (#9603)', () => {
     expect(call.duration).not.toBe(0);
   });
 
+  it('reads the list again after a resend, so the mail state of the row is the present one', async () => {
+    const listReads = () => fetchMock.mock.calls.filter(([url]) => url === '/users').length;
+    seedResend({ success: true, inviteEmailSent: true });
+    render(<UsersPage />);
+    await screen.findByText('Trevor');
+    expect(listReads()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /resend/i }));
+    await waitFor(() => expect(listReads()).toBe(2));
+  });
+
   it('manual-link toast is sticky and carries the link to copy', async () => {
     seedResend({ success: true, inviteEmailSent: false, inviteUrl: 'https://x.test/invite/abc' });
     render(<UsersPage />);
