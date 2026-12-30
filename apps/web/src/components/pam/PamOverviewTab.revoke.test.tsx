@@ -104,6 +104,42 @@ describe('Overview: revoking an active elevation', () => {
     expect(screen.queryByTestId('pam-active-row-act-1')).toBeNull();
   });
 
+  it('is not outdone by the older approval, also when the clock of the computer is slow', async () => {
+    const approved = { ...elevation, updatedAt: new Date(Date.now() + 5 * 60_000).toISOString() };
+    const normal = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (!init?.method && !readsFail && url.includes('status=approved')
+      ? answer({ requests: [approved], pagination: { page: 1, limit: 10, total: 1 } }) : normal(url, init)));
+    const answered = revokeAnswer;
+    revokeAnswer = (url, init) => { readsFail = true; return answered(url, init); };
+    render(<PamOverviewTab liveTick={0} />);
+    await revoke();
+    await settle();
+    expect(screen.getByTestId('pam-decision-act-1')).toHaveTextContent('Not confirmed by the device yet');
+  });
+
+  it('a late answer does not close the question about another elevation', async () => {
+    server.active = [elevation, { ...elevation, id: 'act-2' }];
+    const late = deferred<Response>();
+    revokeAnswer = () => late.promise;
+    render(<PamOverviewTab liveTick={0} />);
+    await revoke();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('pam-active-revoke-act-2'));
+    fireEvent.change(await screen.findByTestId('pam-revoke-reason'), { target: { value: 'Second' } });
+    late.resolve(answer({ success: true, id: 'act-1', status: 'revoked', enforcementStatus: 'cleanup_pending' }));
+    await settle();
+    expect(screen.getByTestId('pam-revoke-reason')).toHaveValue('Second');
+  });
+
+  it('nothing stays once the page is refused', async () => {
+    const { rerender } = render(<PamOverviewTab liveTick={0} />);
+    await screen.findByTestId('pam-active-row-act-1');
+    fetchWithAuth.mockImplementation(async () => answer({}, 403));
+    rerender(<PamOverviewTab liveTick={1} />);
+    await waitFor(() => expect(screen.queryByTestId('pam-active-row-act-1')).toBeNull());
+  });
+
   it('a refusal stays in the question, with the reason that was typed', async () => {
     revokeAnswer = () => answer({ error: 'Site access denied' }, 403);
     render(<PamOverviewTab liveTick={0} />);

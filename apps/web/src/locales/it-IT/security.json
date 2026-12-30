@@ -1674,7 +1674,7 @@
       "title": "Elimina gruppo firmatari",
       "question": "Eliminare il gruppo firmatari \"{{name}}\"?",
       "checking": "Ricerca delle regole che lo usano…",
-      "unused": "Nessuna regola lo usa.",
+      "unused": "Nessuna regola visibile per te lo usa.",
       "usedBy": "{{count}} regole lo usano e devono prima essere modificate:",
       "usedBy_one": "{{count}} regola lo usa e deve prima essere modificata:",
       "usedBy_other": "{{count}} regole lo usano e devono prima essere modificate:",

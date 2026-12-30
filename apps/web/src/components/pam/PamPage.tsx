@@ -48,29 +48,38 @@ export default function PamPage() {
 
   // What became of the last read of the open tab, and when it last brought data.
   const [lastRead, setLastRead] = useState<{ tab: PamTab; at: Date | null; failed: boolean } | null>(null);
-  const waitingSince = useRef<number | null>(null);
   const [unanswered, setUnanswered] = useState(false);
+  // Runs from the first read that got no answer yet; a later one does not start it again.
+  const noAnswer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWaiting = useCallback(() => {
+    if (noAnswer.current) clearTimeout(noAnswer.current);
+    noAnswer.current = null;
+  }, []);
+  const startWaiting = useCallback(() => {
+    noAnswer.current ??= setTimeout(() => setUnanswered(true), NO_ANSWER_MS);
+  }, []);
   const openTab = useRef(activeTab);
   openTab.current = activeTab;
   const onRead = useCallback((outcome: ReadOutcome) => {
     // A late answer to a tab that was left says nothing about the open one.
     if (openTab.current !== activeTab) return;
-    waitingSince.current = null;
+    stopWaiting();
     setUnanswered(false);
     setLastRead((prev) => (outcome instanceof Date
       ? { tab: activeTab, at: outcome, failed: false }
       : { tab: activeTab, at: prev?.tab === activeTab ? prev.at : null, failed: outcome === 'failed' }));
-  }, [activeTab]);
+  }, [activeTab, stopWaiting]);
   useEffect(() => {
-    waitingSince.current = Date.now();
     setUnanswered(false);
-  }, [activeTab]);
+    startWaiting();
+    return stopWaiting;
+  }, [activeTab, startWaiting, stopWaiting]);
+
   const refresh = useCallback(() => {
     if (document.visibilityState === 'hidden') return;
-    waitingSince.current ??= Date.now();
-    if (Date.now() - waitingSince.current >= NO_ANSWER_MS) setUnanswered(true);
+    startWaiting();
     setLiveTick((tick) => tick + 1);
-  }, []);
+  }, [startWaiting]);
 
   const switchTab = useCallback((tab: PamTab) => {
     // The open tab keeps its filters, which follow its name in the address.

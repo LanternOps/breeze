@@ -149,6 +149,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
     } catch (err) {
       if (mine !== readSeq.current || (err instanceof Error && err.name === 'AbortError')) return;
       tell.current?.(refused ? 'refused' : 'failed');
+      // After a refusal nothing that was read before may stay.
+      if (refused) setData(null);
       setError(
         err instanceof Error
           ? err.message
@@ -170,7 +172,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
    * the page cannot be read again now. The new read also overtakes one that began before the answer.
    */
   const revoked = (request: ElevationRequest, answer?: RevokeAnswer) => {
-    setRevoking(null);
+    // The question can be left while it is sent; the next one stays.
+    setRevoking((asked) => (asked?.id === request.id ? null : asked));
     if (answer) {
       const now = new Date().toISOString();
       const row: ElevationRequest = {
@@ -183,7 +186,11 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
       setData((prev) => prev && {
         ...prev,
         active: prev.active.filter((r) => r.id !== request.id),
-        decided: { ...prev.decided, revoked: [row, ...(prev.decided.revoked ?? [])] },
+        // Its approval goes: which of two is newer would be told by two clocks.
+        decided: {
+          ...Object.fromEntries(Object.entries(prev.decided).map(([status, rows]) => [status, rows.filter((r) => r.id !== request.id)])),
+          revoked: [row, ...(prev.decided.revoked ?? []).filter((r) => r.id !== request.id)],
+        },
       });
     }
     void fetchOverview();

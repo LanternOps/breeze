@@ -82,6 +82,17 @@ it('does not call old data live because the connection stands', async () => {
   expect(badge()).toHaveTextContent('Offline');
 });
 
+it('does not wait for the next refresh to say that no answer came', async () => {
+  stream.connected = true;
+  render(<PamPage />);
+  await flush(1);
+  handler = () => new Promise<Response>(() => {});
+  await flush(30_000);
+  expect(badge()).toHaveTextContent('Live');
+  await flush(20_000);
+  expect(badge()).toHaveTextContent('Offline');
+});
+
 it('a refusal is an answer, not Offline', async () => {
   window.location.hash = '#requests';
   handler = refuse;

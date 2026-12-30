@@ -1674,7 +1674,7 @@
       "title": "Delete signer group",
       "question": "Delete signer group \"{{name}}\"?",
       "checking": "Looking for rules that use it…",
-      "unused": "No rule uses it.",
+      "unused": "No rule that you can see uses it.",
       "usedBy": "{{count}} rules use it and must be changed first:",
       "usedBy_one": "{{count}} rule uses it and must be changed first:",
       "usedBy_other": "{{count}} rules use it and must be changed first:",

@@ -1594,7 +1594,7 @@
       },
       "signerGroup": {
         "is": "Signé par un membre du groupe",
-        "not": "Non signé par un membre du groupe"
+        "not": "Signé par aucun membre du groupe"
       },
       "hash": {
         "is": "Le hachage du fichier est {{value}}",
@@ -1674,7 +1674,7 @@
       "title": "Supprimer le groupe de signataires",
       "question": "Supprimer le groupe de signataires « {{name}} » ?",
       "checking": "Recherche des règles qui l’utilisent…",
-      "unused": "Aucune règle ne l’utilise.",
+      "unused": "Aucune règle visible pour vous ne l’utilise.",
       "usedBy": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",
       "usedBy_one": "{{count}} règle l’utilise et doit d’abord être modifiée :",
       "usedBy_other": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",

@@ -1321,9 +1321,9 @@
       "clearDevice": "Tüm cihazları göster"
     },
     "summary": {
-      "requestCount": "{{count}} istekler",
-      "requestCount_one": "{{count}} isteği",
-      "requestCount_other": "{{count}} istekler",
+      "requestCount": "{{count}} istek",
+      "requestCount_one": "{{count}} istek",
+      "requestCount_other": "{{count}} istek",
       "onPage": "{{shown}} / {{loaded}}",
       "pageOnly": "Arama ve organizasyon filtresi yalnızca bu sayfadaki isteklere bakar. Diğer filtrelere {{total}} istek uyuyor."
     },
@@ -1674,7 +1674,7 @@
       "title": "İmzalayan grubunu sil",
       "question": "\"{{name}}\" imzalayan grubu silinsin mi?",
       "checking": "Onu kullanan kurallar aranıyor…",
-      "unused": "Onu kullanan kural yok.",
+      "unused": "Görebildiğiniz hiçbir kural onu kullanmıyor.",
       "usedBy": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
       "usedBy_one": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
       "usedBy_other": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",

@@ -467,7 +467,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
           request={revoking}
           onClose={() => setRevoking(null)}
           onActioned={() => {
-            setRevoking(null);
+            // The question can be left while it is sent; the next one stays.
+            setRevoking((asked) => (asked?.id === revoking.id ? null : asked));
             read.reload();
           }}
         />

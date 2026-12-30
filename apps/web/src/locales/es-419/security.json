@@ -1321,9 +1321,9 @@
       "clearDevice": "Mostrar todos los dispositivos"
     },
     "summary": {
-      "requestCount": "solicitudes {{count}}",
-      "requestCount_one": "solicitud {{count}}",
-      "requestCount_other": "solicitudes {{count}}",
+      "requestCount": "{{count}} solicitudes",
+      "requestCount_one": "{{count}} solicitud",
+      "requestCount_other": "{{count}} solicitudes",
       "onPage": "{{shown}} de {{loaded}}",
       "pageOnly": "La búsqueda y el filtro de organización solo revisan las solicitudes de esta página. {{total}} solicitudes cumplen los demás filtros."
     },
@@ -1674,11 +1674,11 @@
       "title": "Eliminar grupo de firmantes",
       "question": "¿Eliminar el grupo de firmantes \"{{name}}\"?",
       "checking": "Buscando reglas que lo usan…",
-      "unused": "Ninguna regla lo usa.",
+      "unused": "Ninguna regla que usted puede ver lo usa.",
       "usedBy": "{{count}} reglas lo usan y deben cambiarse primero:",
       "usedBy_one": "{{count}} regla lo usa y debe cambiarse primero:",
       "usedBy_other": "{{count}} reglas lo usan y deben cambiarse primero:",
-      "rulesFailed": "No se pudieron leer las reglas que lo usan. Un grupo que usa una regla no se eliminará.",
+      "rulesFailed": "No se pudieron leer las reglas que lo usan. Un grupo usado por una regla no se eliminará.",
       "openRules": "Abrir las reglas",
       "confirm": "Eliminar grupo"
     },

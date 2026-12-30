@@ -1674,7 +1674,7 @@
       "title": "Excluir grupo de signatários",
       "question": "Excluir o grupo de signatários \"{{name}}\"?",
       "checking": "Procurando regras que o usam…",
-      "unused": "Nenhuma regra o usa.",
+      "unused": "Nenhuma regra que você pode ver o usa.",
       "usedBy": "{{count}} regras o usam e precisam ser alteradas primeiro:",
       "usedBy_one": "{{count}} regra o usa e precisa ser alterada primeiro:",
       "usedBy_other": "{{count}} regras o usam e precisam ser alteradas primeiro:",

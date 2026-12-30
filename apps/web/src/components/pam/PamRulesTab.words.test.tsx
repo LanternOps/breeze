@@ -50,6 +50,13 @@ describe('What a rule looks at', () => {
     [{ matchAdGroup: 'Helpdesk', matchNegate: ['adGroup'] }, 'User is not in the AD group Helpdesk'],
     [{ matchToolName: 'run_script' }, 'AI tool is run_script'],
     [{ matchToolName: 'x', matchRiskTier: 0 }, 'Risk tier is 0'],
+    [{ matchSignerThumbprint: HASH, matchNegate: ['signerThumbprint'] }, `Signing certificate is not ${HASH}`],
+    [{ matchHash: HASH, matchNegate: ['hash'] }, `File hash is not ${HASH}`],
+    [{ matchParentImage: 'a.exe', matchNegate: ['parentImage'] }, 'Not started by a.exe'],
+    [{ matchCommandLine: '/S', matchNegate: ['commandLine'] }, 'Command line does not contain /S'],
+    [{ matchUser: 'x', matchNegate: ['user'] }, 'User is not x'],
+    [{ matchToolName: 'x', matchNegate: ['toolName'] }, 'AI tool is not x'],
+    [{ matchToolName: 'x', matchRiskTier: 2, matchNegate: ['riskTier'] }, 'Risk tier is not 2'],
   ])('%j reads as a sentence', async (over, text) => {
     withRule(over);
     expect(lines(await criteria())).toContain(text);
@@ -59,6 +66,12 @@ describe('What a rule looks at', () => {
     withRule({ matchSignerGroupId: 'g1', timeWindow: { start: '08:00', end: '18:00', days: [1, 5] } });
     const el = await criteria();
     await waitFor(() => expect(lines(el)).toEqual(['Signed by one of the group Trusted vendors', 'Between 08:00 and 18:00 (UTC), Mon, Fri']));
+  });
+
+  it('says that nobody of a signer group may have signed', async () => {
+    withRule({ matchSignerGroupId: 'g1', matchNegate: ['signerGroup'] });
+    const el = await criteria();
+    await waitFor(() => expect(lines(el)).toEqual(['Not signed by any of the group Trusted vendors']));
   });
 
   it('shows a condition it does not know as it is stored', async () => {
@@ -104,6 +117,16 @@ describe('A site or signer group whose name is not known', () => {
     await criteria();
     await waitFor(() => expect(screen.getByTestId('pam-rule-scope-r1')).toHaveTextContent('Name could not be read'));
     expect(screen.getByTestId('pam-rule-scope-r1')).toHaveTextContent('site-9');
+  });
+
+  it('is read again when a rule comes that needs a new name', async () => {
+    withRule({ siteId: 'site-1', matchSignerGroupId: 'g1' });
+    const { rerender } = render(<PamRulesTab liveTick={0} />);
+    await waitFor(() => expect(screen.getByTestId('pam-rule-scope-r1')).toHaveTextContent('HQ'));
+    routes['/orgs/sites'] = () => answer({ data: [{ id: 'site-new', name: 'Harbour' }] });
+    withRule({ siteId: 'site-new', matchSignerGroupId: 'g1' });
+    rerender(<PamRulesTab liveTick={1} />);
+    await waitFor(() => expect(screen.getByTestId('pam-rule-scope-r1')).toHaveTextContent('Harbour'));
   });
 
   it('is not called unread while the names are on their way', async () => {

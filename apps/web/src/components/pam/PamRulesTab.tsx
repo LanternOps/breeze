@@ -147,6 +147,18 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     onRead,
   );
 
+  // A rule that came later can need a name that came later too: each such id is looked up once more.
+  const lookedUp = useRef(new Set<string>());
+  useEffect(() => {
+    const missing = (names: typeof siteNames, id: string | null | undefined) =>
+      Boolean(id && names.data && !names.data.has(id) && !lookedUp.current.has(id));
+    const sites = (read.data ?? []).filter((rule) => missing(siteNames, rule.siteId)).map((rule) => rule.siteId!);
+    const groups = (read.data ?? []).filter((rule) => missing(groupNames, rule.matchSignerGroupId)).map((rule) => rule.matchSignerGroupId!);
+    for (const id of [...sites, ...groups]) lookedUp.current.add(id);
+    if (sites.length > 0) siteNames.reload();
+    if (groups.length > 0) groupNames.reload();
+  }, [read.data, siteNames.data, groupNames.data]);
+
   const toggleEnabled = async (rule: PamRule) => {
     try {
       await runAction({
@@ -446,6 +458,8 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         checked={rule.enabled}
                         onToggle={() => void toggleEnabled(rule)}
                         testId={`pam-rule-toggle-${rule.id}`}
+                        ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
+                        disabled={!canManage}
                       />
                       {rule.suspendedVerdict && canManage && (
                         <button

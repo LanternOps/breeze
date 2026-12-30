@@ -106,6 +106,8 @@ describe('Requests: organization and device', () => {
     fireEvent.click(await screen.findByRole('radio'));
     await waitFor(() => expect(listReads().at(-1)).toContain(`deviceId=${DEVICE}`));
     expect(screen.getByTestId('pam-filter-device')).toHaveTextContent('Front desk');
+    // An arrow key chooses at once: the choice stays open for the next one.
+    expect(screen.getByRole('radio')).toBeChecked();
     fireEvent.click(screen.getByTestId('pam-filter-device-clear'));
     await waitFor(() => expect(listReads().at(-1)).not.toContain('deviceId'));
   });

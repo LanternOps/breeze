@@ -239,7 +239,8 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
+        // Like Cancel, Escape waits for the answer.
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
         onConfirm={() => void confirmDelete()}
         title={t('pamPamSignerGroupsTab.deleteDialog.title', { defaultValue: 'Delete signer group' })}
         message={t('pamPamSignerGroupsTab.deleteDialog.question', { name: deleteTarget?.name ?? '' })}

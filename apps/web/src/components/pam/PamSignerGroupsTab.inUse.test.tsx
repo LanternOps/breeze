@@ -63,7 +63,7 @@ describe('Deleting a signer group', () => {
     expect(confirm).toHaveAttribute('aria-disabled', 'true');
     late.resolve(answer({ rules: [] }));
     await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
-    expect(dialog).toHaveTextContent('No rule uses it');
+    expect(dialog).toHaveTextContent('No rule that you can see uses it');
     fireEvent.click(confirm);
     await waitFor(() => expect(deletions()).toHaveLength(1));
   });
@@ -72,7 +72,7 @@ describe('Deleting a signer group', () => {
     routes['/pam/rules'] = fault;
     const dialog = await ask();
     expect(await within(dialog).findByText(/could not be read/)).toBeInTheDocument();
-    expect(dialog).not.toHaveTextContent('No rule uses it');
+    expect(dialog).not.toHaveTextContent('No rule that you can see');
     expect(within(dialog).getByTestId('pam-signer-group-delete-confirm')).toHaveAttribute('aria-disabled', 'false');
   });
 
@@ -86,6 +86,20 @@ describe('Deleting a signer group', () => {
     await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
     fireEvent.click(confirm);
     expect(await screen.findByTestId('pam-signer-group-used-by')).toHaveTextContent('Allow installers');
+  });
+
+  it('stays open until the answer is there', async () => {
+    const late = deferred<Response>();
+    routes[GROUP] = () => late.promise;
+    const dialog = await ask();
+    const confirm = within(dialog).getByTestId('pam-signer-group-delete-confirm');
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(deletions()).toHaveLength(1));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Trusted vendors');
+    late.resolve(answer({ success: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('keeps the group it was opened for when the list is read again', async () => {

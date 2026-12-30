@@ -138,11 +138,8 @@ export default function PamRequestFilters({ filters, onChange, organizations, co
             result={devices}
             selectionMode="single"
             selectedIds={chosen}
-            onSelectedIdsChange={(ids) => {
-              onChange({ deviceId: ids[0] ?? '' });
-              setPicking(false);
-              toggle.current?.focus();
-            }}
+            // An arrow key chooses at once, so the list stays open until the button closes it.
+            onSelectedIdsChange={(ids) => onChange({ deviceId: ids[0] ?? '' })}
             search={deviceSearch}
             onSearchChange={setDeviceSearch}
           />

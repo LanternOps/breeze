@@ -1217,8 +1217,8 @@
     "filters": {
       "status": "Status",
       "allStatuses": "Alle Status",
-      "flow": "Fließen",
-      "allFlows": "Alles fließt",
+      "flow": "Ablauf",
+      "allFlows": "Alle Abläufe",
       "from": "Von",
       "to": "Zu"
     },
@@ -1231,7 +1231,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "riskTierTitle": "Risikostufe {{tier}}"
     },
@@ -1272,7 +1272,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "expires": "Läuft ab"
     },
@@ -1310,8 +1310,8 @@
     "filters": {
       "status": "Status",
       "allStatuses": "Alle Status",
-      "flow": "Fließen",
-      "allFlows": "Alles fließt",
+      "flow": "Ablauf",
+      "allFlows": "Alle Abläufe",
       "search": "Benutzer, Gerät oder Programm suchen",
       "organization": "Organisation",
       "allOrganizations": "Alle Organisationen",
@@ -1338,7 +1338,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "riskTierTitle": "Risikostufe {{tier}}",
       "signer": "Unterzeichner: {{signer}}",
@@ -1594,7 +1594,7 @@
       },
       "signerGroup": {
         "is": "Signiert von einem Mitglied der Gruppe",
-        "not": "Nicht signiert von einem Mitglied der Gruppe"
+        "not": "Nicht signiert von irgendeinem Mitglied der Gruppe"
       },
       "hash": {
         "is": "Datei-Hash ist {{value}}",
@@ -1674,11 +1674,11 @@
       "title": "Unterzeichnergruppe löschen",
       "question": "Unterzeichnergruppe „{{name}}“ löschen?",
       "checking": "Regeln, die sie verwenden, werden gesucht…",
-      "unused": "Keine Regel verwendet sie.",
+      "unused": "Keine Regel, die Sie sehen können, verwendet sie.",
       "usedBy": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
       "usedBy_one": "{{count}} Regel verwendet sie und muss zuerst geändert werden:",
       "usedBy_other": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
-      "rulesFailed": "Die Regeln, die sie verwenden, konnten nicht gelesen werden. Eine Gruppe, die eine Regel verwendet, wird nicht gelöscht.",
+      "rulesFailed": "Die Regeln, die sie verwenden, konnten nicht gelesen werden. Eine Gruppe, die von einer Regel verwendet wird, wird nicht gelöscht.",
       "openRules": "Regeln öffnen",
       "confirm": "Gruppe löschen"
     },
