@@ -28,7 +28,7 @@ import {
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { captureException } from './sentry';
-import { aiCallerArmRemovalRefusal, aiCallerRemovalRefusal } from './softwarePolicyAuthorization';
+import { aiCallerArmRemovalRefusal, aiCallerDevicesExecuteRefusal } from './softwarePolicyAuthorization';
 import { emptyAllowlistRefusal } from './softwarePolicyRemovalArming';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
@@ -41,7 +41,7 @@ import {
   DEFAULT_BLOCKLIST_NAME,
   type DefaultListTitleResult,
 } from './softwareInventoryDefaultLists';
-import { defaultListLinkBringsAutomaticUninstall, softwarePolicyUninstallsInForce } from './configPolicyAutomaticUninstall';
+import { defaultListLinkSoftwareChange, softwarePolicyChangeInForce, type AutomaticSoftwareChange } from './configPolicyAutomaticSoftwareChange';
 import { defaultListLinkBringsExecutableRules, softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import {
   aiCallerPamManagePolicyRefusal,
@@ -198,9 +198,8 @@ export async function ensureDefaultConfigPolicyLink(
     if (await softwarePolicyExecutableRulesInForce(softwarePolicyId)) {
       assertRelinkAuthority(await codeAuthorityForToolCaller(caller.auth));
     }
-    if (await softwarePolicyUninstallsInForce(softwarePolicyId)) {
-      assertRelinkUninstallAuthority(await codeAuthorityForToolCaller(caller.auth));
-    }
+    const softwareChange = await softwarePolicyChangeInForce(softwarePolicyId);
+    if (softwareChange) assertRelinkSoftwareChangeAuthority(await codeAuthorityForToolCaller(caller.auth), softwareChange);
 
     // A new org-level assignment puts everything the policy carries into effect
     // across the organization. The software_policy link alone changes none of
@@ -243,7 +242,7 @@ async function assertAssignmentAllowed(
   if (!gate.ok) throw new DefaultListAssignmentRefusedError(gate.status, gate.body);
 }
 
-type RelinkRefusalCode = 'PAM_MANAGE_POLICY_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED';
+type RelinkRefusalCode = 'PAM_MANAGE_POLICY_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' | 'DEVICES_EXECUTE_REQUIRED' | 'MFA_REQUIRED';
 
 /**
  * The re-link brought the list's executable rules, or its automatic
@@ -270,17 +269,27 @@ function assertRelinkAuthority(authority: ConfigPolicyCodeAuthority | null): voi
   }
 }
 
-/** devices.execute and MFA, as aiCallerRemovalRefusal judges them; an agent or flow run is refused. */
-function assertRelinkUninstallAuthority(authority: ConfigPolicyCodeAuthority | null): void {
+/** devices.execute and MFA, as aiCallerDevicesExecuteRefusal judges them; an agent or flow run is refused. */
+function assertRelinkSoftwareChangeAuthority(authority: ConfigPolicyCodeAuthority | null, change: AutomaticSoftwareChange): void {
   if (!authority || authority.automationRun || authority.devicesExecute !== true) {
-    throw new DefaultListRelinkRefusedError(INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE, 'ARM_REMOVE_EXECUTE_DENIED');
+    const { error, code } = INVENTORY_SOFTWARE_CHANGE_REFUSALS[change];
+    throw new DefaultListRelinkRefusedError(error, code);
   }
   if (authority.mfaSatisfied !== true) throw new DefaultListRelinkRefusedError('MFA required', 'MFA_REQUIRED');
 }
 
-export const INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE =
-  'This re-links the organization\'s default software list, which uninstalls software automatically from every device '
-  + 'in the organization. That requires the devices.execute permission.';
+export const INVENTORY_SOFTWARE_CHANGE_REFUSALS = {
+  uninstall: {
+    code: 'ARM_REMOVE_EXECUTE_DENIED',
+    error: 'This re-links the organization\'s default software list, which uninstalls software automatically from every device '
+      + 'in the organization. That requires the devices.execute permission.',
+  },
+  install: {
+    code: 'DEVICES_EXECUTE_REQUIRED',
+    error: 'This re-links the organization\'s default software list, which installs software automatically on every device '
+      + 'in the organization. That requires the devices.execute permission.',
+  },
+} as const satisfies Record<AutomaticSoftwareChange, { code: RelinkRefusalCode; error: string }>;
 
 export const INVENTORY_EXECUTABLE_RULES_MESSAGE =
   'This re-links the organization\'s default software list, whose executable allow/deny rules decide elevation '
@@ -289,8 +298,8 @@ export const INVENTORY_EXECUTABLE_RULES_MESSAGE =
 /**
  * Approve/deny re-creates the default list's link and org-level assignment.
  * When that brings the list's executable rules back into force, the person
- * needs pam.manage_policy and MFA; when it brings a list that uninstalls
- * software by itself back, devices.execute and MFA. Checked before any write, so a refused
+ * needs pam.manage_policy and MFA; when it brings a list that uninstalls or
+ * installs software by itself back, devices.execute and MFA. Checked before any write, so a refused
  * person saves nothing; ensureDefaultConfigPolicyLink judges again from what
  * its write did, which a concurrent unassign or unlink cannot slip past.
  */
@@ -305,8 +314,9 @@ async function inventoryRelinkRefusal(
     const refusal = await aiCallerPamManagePolicyRefusal(auth, INVENTORY_EXECUTABLE_RULES_MESSAGE);
     if (refusal) return { status: 403, body: refusal };
   }
-  if (await defaultListLinkBringsAutomaticUninstall(orgId, mode, policyName, configName)) {
-    const refusal = await aiCallerRemovalRefusal(auth, INVENTORY_AUTOMATIC_UNINSTALL_MESSAGE);
+  const softwareChange = await defaultListLinkSoftwareChange(orgId, mode, policyName, configName);
+  if (softwareChange) {
+    const refusal = await aiCallerDevicesExecuteRefusal(auth, INVENTORY_SOFTWARE_CHANGE_REFUSALS[softwareChange]);
     if (refusal) return { status: 403, body: refusal };
   }
   return null;

@@ -18,7 +18,7 @@ import {
   getPasswordResetEligibilityForUser,
 } from '../../services/passwordResetEligibility';
 import { recordFailedLogin } from '../../services/anomalyMetrics';
-import { enqueuePasswordResetRequest } from '../../services/authEmailQueue';
+import { enqueueMailLink, mailLinkError, requestMailLink } from '../../services/mailLinks';
 import { captureException } from '../../services/sentry';
 import { consumePasswordResetGrant } from '../../services/passwordResetGrant';
 import { ENABLE_2FA, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema } from './schemas';
@@ -51,12 +51,14 @@ export const passwordRoutes = new Hono();
 // those is O(account exists) in wall-clock time, and the delta was measurable
 // from the internet: a real user with SSO enforcement resolved a multi-join
 // eligibility query and a heavy DB path, an unknown address returned
-// immediately. The request now enqueues one opaque job and returns one fixed
-// body; the worker (jobs/authEmailWorker.ts) does the conditional work where the
-// requester cannot see it. That relocates ALL of the previous in-request work
-// — eligibility, the password_reset_epoch advance, the reset:<hash> envelope
-// (SR2-08), the mail send, the audit, and the reset_tenant_inactive anomaly
-// metric — out of the observable path.
+// immediately. The request now stores one row (services/mailLinks), enqueues its
+// id and returns one fixed body; the worker (jobs/authEmailWorker.ts) does the
+// conditional work where the requester cannot see it. That relocates ALL of the
+// previous in-request work — eligibility, the password_reset_epoch advance, the
+// link and what it proves, the mail send, the audit, and the
+// reset_tenant_inactive anomaly metric — out of the observable path. The row is
+// written for every address alike, and it is what survives: a lost job, a killed
+// worker or an empty Redis delays the mail, it does not drop it.
 //
 // Defense-in-depth (overseer binding decision): structurally branch-free AND an
 // explicit timing floor. Even though the handler is now constant-shape, we
@@ -92,14 +94,20 @@ passwordRoutes.post('/forgot-password', zValidator('json', forgotPasswordSchema)
     return c.json(GENERIC_ACCEPTED);
   }
 
+  let requestId: string;
   try {
-    await enqueuePasswordResetRequest(normalizedEmail);
+    requestId = await requestMailLink({ purpose: 'password_reset', address: normalizedEmail, mail: { email: normalizedEmail } });
   } catch (err) {
-    // A queue failure must not change the public response shape (that would be
-    // an availability oracle of its own). It IS observable server-side.
-    console.error('[auth] failed to enqueue password-reset job:', err);
-    captureException(err, c);
+    // Nothing was accepted, so do not say it was. Service state, identical for
+    // every address, like the 503 above.
+    const reported = mailLinkError('password reset request not stored', err);
+    console.error('[auth]', reported.message);
+    captureException(reported, c);
+    await floorPromise;
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
   }
+  // Without the job the timer finds the request; the answer is the same.
+  await enqueueMailLink(requestId, 'password_reset');
 
   await floorPromise;
   return c.json(GENERIC_ACCEPTED);
@@ -126,12 +134,11 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
     return c.json({ error: 'Password reset unavailable. Please try again later.' }, 503);
   }
   // The grant binds the token to the generation (password_reset_epoch)
-  // and the exact normalized email it was issued for, and the API seals it
-  // (services/passwordResetGrant.ts). It leaves the store on this read whatever
-  // happens next (single use). Only a grant the API sealed for THIS token is
-  // honoured; any other value under the key — including an unsealed grant
-  // written by a release before sealing — is refused exactly like an unknown
-  // token, and the user requests a new link.
+  // and the exact normalized email it was issued for (services/
+  // passwordResetGrant.ts). This read uses it up whatever happens next (single
+  // use). Only a grant the API wrote for THIS token is honoured; anything else
+  // stored for it is refused exactly like an unknown token, and the user
+  // requests a new link.
   const consumed = await consumePasswordResetGrant(redis, token);
   if (consumed.status === 'missing') {
     return c.json(RESET_LINK_INVALID, 400);

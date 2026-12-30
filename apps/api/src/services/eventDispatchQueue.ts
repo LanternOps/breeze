@@ -10,11 +10,10 @@
  * mid-flight config change silently redirect an already-published event.
  *
  * `enqueueRouteEvent` is intentionally infallible from the caller's point of
- * view: a Redis/BullMQ failure here must never fail `publish()`. The org's
- * Redis Stream XADD (already written before this call, see eventBus.ts) stays
- * the forensic record of the event; a dropped route-event job just means this
- * event is never durably routed/shadow-compared, which is the documented
- * not-an-outbox gap for wave 3.5c.
+ * view: it reports a Redis/BullMQ failure instead of throwing it. A dropped
+ * route-event job means that this event is not routed or shadow-compared. In
+ * enforce mode `publish()` therefore fails for an event that its publisher can
+ * send again; for any other event it is lost for the queued subscribers.
  */
 import type { Queue } from 'bullmq';
 import { createInstrumentedQueue } from './bullmqQueue';
@@ -78,12 +77,12 @@ export async function shutdownEventDispatchQueue(): Promise<void> {
  *
  * NEVER throws: any failure (BullMQ down, serialization, etc.) is caught,
  * logged as a structured EVENT_DISPATCH_ENQUEUE_FAILED line, and reported to
- * Sentry. The org's Redis Stream XADD already happened before this is called
- * — that stays the forensic record. See the module docstring above.
+ * Sentry. Returns false in that case, true otherwise. See the module docstring
+ * above.
  */
-export async function enqueueRouteEvent(event: BreezeEvent): Promise<void> {
+export async function enqueueRouteEvent(event: BreezeEvent): Promise<boolean> {
   const mode = eventDispatchMode();
-  if (mode === 'off') return;
+  if (mode === 'off') return true;
 
   try {
     const { matched, queue: queueSubs } = partitionSubscribersForEvent(event.type);
@@ -106,6 +105,7 @@ export async function enqueueRouteEvent(event: BreezeEvent): Promise<void> {
       removeOnComplete: { count: 1000 },
       removeOnFail: { age: 7 * 24 * 3600 },
     });
+    return true;
   } catch (error) {
     console.error(
       '[EventDispatchQueue] enqueue-failed',
@@ -125,6 +125,7 @@ export async function enqueueRouteEvent(event: BreezeEvent): Promise<void> {
     } catch {
       // Sentry must never break publish() — see the carried fix in eventBus.ts.
     }
+    return false;
   }
 }
 
