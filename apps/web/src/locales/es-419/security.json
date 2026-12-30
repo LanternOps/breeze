@@ -132,7 +132,7 @@
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
     "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
-    "linkedMissing": "La entrada que abrió no está en esta lista. Puede ser anterior al período elegido o pertenecer a otra organización.",
+    "linkedMissing": "La entrada que abrió no está en esta lista. Puede ser anterior a las que se muestran o pertenecer a otra organización.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {

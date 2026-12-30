@@ -199,7 +199,7 @@ export function ApprovalHistoryFeed({
     if (row) scrollWithinNearest(row, { block: "start" });
     onLinkedOpened?.(linkedIntentId);
   }, [linkedKey, linkedIntentId, onLinkedOpened]);
-  const linkedMissing = linkedIntentId !== null && !linkedEntry && (
+  const linkedMissing = linkedIntentId !== null && !linkedEntry && !incomplete && (
     <p role="status" className="mb-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="ai-risk-linked-missing">
       {t("aiRiskApprovalHistoryFeed.linkedMissing")}
     </p>

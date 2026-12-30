@@ -27,6 +27,7 @@ import { useConversations } from "./useConversations";
 import { parseHashGrammar } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
+import { approvalEntryHref } from "./approvalEntryLink";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
@@ -220,10 +221,11 @@ export default function AiRiskDashboard() {
     return (tab === "approvals" && params.intent?.[0]) || null;
   });
   const [openedIntentId, setOpenedIntentId] = useState<string | null>(null);
-  // Choosing the organization that the page asks for keeps it; leaving one does not.
-  const waitsForOrganization = useRef(false);
+  // Another organization can be the one that has it; once opened, a switch leaves it behind.
+  const wantedIntent = useRef<string | null>(null);
+  wantedIntent.current = linkedIntentId === openedIntentId ? null : linkedIntentId;
   useEffect(() => keepHashAcrossOrgSwitch(() =>
-    waitsForOrganization.current ? window.location.hash.slice(1) || activeTabRef.current : activeTabRef.current), []);
+    wantedIntent.current ? approvalEntryHref(wantedIntent.current).split("#")[1]! : activeTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
   const [rangeFor, setRangeFor] = useState<string | null>(null);
@@ -327,9 +329,6 @@ export default function AiRiskDashboard() {
     : [];
   const loading = shown.some((r) => r.loading);
   const lastUpdated = shown.length > 0 && shown.every((r) => r.loadedAt) ? shown[0].loadedAt : null;
-
-  waitsForOrganization.current = activeTab === "approvals" && linkedIntentId !== null &&
-    approvalSources.some((source) => source.read.data?.organizationRequired);
 
   const orgRequired = <OrgRequiredState description={t("aiRiskAiRiskDashboard.chooseOrganization")} testId="ai-risk-org-required" />;
 
@@ -507,7 +506,7 @@ export default function AiRiskDashboard() {
                 incomplete={incomplete}
                 completeSince={completeSince}
                 conversationOf={conversationOf}
-                linkedIntentId={linkedIntentId === openedIntentId ? null : linkedIntentId}
+                linkedIntentId={wantedIntent.current}
                 onLinkedOpened={setOpenedIntentId}
               />
             ),

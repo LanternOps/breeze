@@ -65,7 +65,21 @@ describe('a link to one entry of the approval history', () => {
   it('says so when the entry is not in the list', async () => {
     open('intent-gone');
     render(<AiRiskDashboard />);
-    expect(await screen.findByTestId('ai-risk-linked-missing')).toHaveTextContent('The entry you opened is not in this list.');
+    expect(await screen.findByTestId('ai-risk-linked-missing')).toHaveTextContent('The entry you opened is not in this list. It may be older than the entries shown, or belong to another organization.');
+    // Choosing that organization finds it.
+    expect(orgSwitchKeptHash()).toBe('approvals&intent=intent-gone');
+  });
+
+  it('does not say so when the list could not be read', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (String(url).includes('tool-executions')
+        ? { ok: false, status: 500, json: async () => ({ error: 'down' }) }
+        : { ok: true, status: 200, json: async () => answer }) as Response);
+    open('intent-b');
+    render(<AiRiskDashboard />);
+    expect(await screen.findByTestId('ai-risk-approvals-error')).toBeInTheDocument();
+    await act(async () => undefined);
+    expect(screen.queryByTestId('ai-risk-linked-missing')).toBeNull();
   });
 
   it('is kept while an organization has to be chosen first, and left behind by a switch', async () => {
