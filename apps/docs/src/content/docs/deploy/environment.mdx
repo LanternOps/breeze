@@ -1080,7 +1080,7 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS` | `24` | Deadline for **self-superseding** queued work — inventory refreshes, log-level changes, agent auto-update and rollback, browser-policy application, and the audit, security, reliability, hardware and encryption-key collections. The next run of any of these replaces the last, so a week-old copy would be stale by the time it landed. |
 | `DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS` | `24` | Deadline for queued **power-state** work: reboot, shutdown, and scheduled restart. |
 | `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | Disk usage in percent (50–100) from which a device gets [automatic disk scans](/features/filesystem-analysis/#automatic-scans). |
-| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` (one day) | Interval between automatic disk scans of a device, in minutes (5–1440). An unfinished scan, or a disk that filled or emptied by 3 points or more, can start one sooner. |
+| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` (one day) | Interval between automatic disk scans of a device, in minutes (5–1440). An unfinished scan, or a disk that filled or emptied by 3 points or more, can start one sooner. An unfinished scan is never continued less than two hours after the last scan, also with a shorter interval. |
 | `FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS` | `200` | How many times in a row (1–5000) a disk scan that is not finished is continued by itself. |
 
 <Aside type="note" title="Queue deadlines are per action type">

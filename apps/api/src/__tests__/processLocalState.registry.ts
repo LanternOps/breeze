@@ -788,7 +788,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/agents/heartbeatTestHarness.ts#savepointDepth': TEST_SEAM,
   'apps/api/src/routes/agents/heartbeatTestHarness.ts#updateSets': TEST_SEAM,
   'apps/api/src/routes/agents/helpers.ts#filesystemPolicySkipLoggedAt': LOG_DEDUPE,
-  'apps/api/src/routes/agents/helpers.ts#filesystemThresholdQuietUntil': { kind: 'per-process-ok', reason: '5 minute negative memo of a threshold scan that was refused or is not due, per device; a heartbeat on another process repeats the DB checks at most once per process per TTL' },
+  'apps/api/src/routes/agents/helpers.ts#filesystemThresholdQuiet.entries': { kind: 'per-process-ok', reason: '5 minute negative memo of a threshold scan that was refused or is not due, per device; a heartbeat on another process repeats the DB checks at most once per process per TTL; bounded to 10,000 devices, expired entries are dropped' },
   'apps/api/src/routes/agents/helpers.ts#warnedMalformedWindowOrgs': LOG_DEDUPE,
   'apps/api/src/routes/agents/helpers.ts#warnedMissingPinBuilds': LOG_DEDUPE,
   'apps/api/src/routes/ai.ts#planDecisionsInFlight': aiPinned('in-flight guard keyed by the live AI session object, which exists only on the process that owns the session'),

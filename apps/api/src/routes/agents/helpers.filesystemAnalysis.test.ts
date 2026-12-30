@@ -108,7 +108,7 @@ import { queueCommandForExecution } from '../../services/commandQueue';
 import { checkDeviceRemoteToolsPolicy } from '../../services/aiRemoteToolsPolicy';
 import { recordFilesystemAutoTriggerSkipped } from '../../services/filesystemAnalysisPolicyMetrics';
 
-import { handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis } from './helpers';
+import { filesystemThresholdQuiet, handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis } from './helpers';
 import {
   claimFilesystemScanGeneration,
   setFilesystemScanGeneration,
@@ -944,6 +944,30 @@ describe('automatic disk scans hold back while little changes (#15467)', () => {
       expect(checkDeviceRemoteToolsPolicy).not.toHaveBeenCalled();
     } finally {
       now.mockRestore();
+    }
+  });
+
+  it('drops the remembered answers of devices that never came back, and holds a bounded number', async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const quietBeat = (n: number) => maybeQueueThresholdFilesystemAnalysis({ ...device, id: `quiet-${n}` } as never, 95);
+    try {
+      filesystemThresholdQuiet.clear();
+      vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({ scanInFlight: true }));
+      for (let n = 0; n < 3; n += 1) await quietBeat(n);
+      expect(filesystemThresholdQuiet.size).toBe(3);
+      now.mockReturnValue(start + 5 * 60 * 1000 + 1);
+      await quietBeat(3);
+      expect(filesystemThresholdQuiet.size).toBe(1);
+
+      for (let n = 4; n < 10_050; n += 1) await quietBeat(n);
+      expect(filesystemThresholdQuiet.size).toBe(10_000);
+      // The newest answers are kept, the oldest made room.
+      expect(filesystemThresholdQuiet.has('quiet-10049')).toBe(true);
+      expect(filesystemThresholdQuiet.has('quiet-3')).toBe(false);
+    } finally {
+      now.mockRestore();
+      filesystemThresholdQuiet.clear();
     }
   });
 

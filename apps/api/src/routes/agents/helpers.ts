@@ -61,6 +61,7 @@ import {
   AUTOMATIC_SCAN_WORKERS, decideAutomaticScan, loadAutomaticScanFacts, lockAutomaticScan, volumeUsedPercent,
   type AutomaticScanDecision,
 } from '../../services/filesystemAutomaticScan';
+import { BoundedTtlMap } from '../../utils/boundedTtlMap';
 import { evaluateSoftwarePolicyArming, recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
 import { MAX_DERIVED_SERVICE_WATCHES, serviceObservationKey } from '../../services/softwarePolicyServiceRules';
 import {
@@ -1906,10 +1907,17 @@ const filesystemPolicySkipLoggedAt = new Map<string, number>();
 // heartbeat. The answer "no scan is due" is remembered for the same time: it is
 // what almost every heartbeat of a nearly full device gets.
 const FILESYSTEM_THRESHOLD_ANSWER_TTL_MS = 5 * 60 * 1000;
-const filesystemThresholdQuietUntil = new Map<string, number>();
+/** Bounded: a full map forgets its oldest answer, which costs that device one more check. */
+export const filesystemThresholdQuiet = new BoundedTtlMap<string, true>({
+  maxEntries: 10_000,
+  ttlMs: FILESYSTEM_THRESHOLD_ANSWER_TTL_MS,
+  now: () => Date.now(),
+});
 
 function rememberNoThresholdScan(deviceId: string): { queued: false } {
-  filesystemThresholdQuietUntil.set(deviceId, Date.now() + FILESYSTEM_THRESHOLD_ANSWER_TTL_MS);
+  // Also the answers of devices that never came back.
+  filesystemThresholdQuiet.prune();
+  filesystemThresholdQuiet.set(deviceId, true);
   return { queued: false };
 }
 
@@ -1956,7 +1964,7 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (!Number.isFinite(diskPercent) || diskPercent < filesystemDiskThresholdPercent) {
     return { queued: false };
   }
-  if ((filesystemThresholdQuietUntil.get(device.id) ?? 0) > Date.now()) {
+  if (filesystemThresholdQuiet.has(device.id)) {
     return { queued: false };
   }
   // A device parked in a holding org receives lifecycle removal only.
@@ -1974,7 +1982,7 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (!(await automaticFilesystemScanAllowed(device.id, 'threshold'))) {
     return rememberNoThresholdScan(device.id);
   }
-  filesystemThresholdQuietUntil.delete(device.id);
+  filesystemThresholdQuiet.delete(device.id);
 
   // Nor does a device of a tenant that is not active get a new scan. Read
   // last, just before the insert, so a device inside its cooldown (almost

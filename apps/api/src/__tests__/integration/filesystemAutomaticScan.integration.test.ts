@@ -11,6 +11,7 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext } from '../../db';
 import {
@@ -19,6 +20,7 @@ import {
 import {
   handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis,
 } from '../../routes/agents/helpers';
+import { automaticScanFactsQuery, lockAutomaticScan } from '../../services/filesystemAutomaticScan';
 import { setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -214,6 +216,114 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
     });
   });
 
+  /** `count` finished scans of D:, one per minute, the newest `newestMinutesAgo` ago. */
+  async function scansOfD(fx: Fixture, count: number, newestMinutesAgo: number, status = 'completed'): Promise<void> {
+    await getTestDb().execute(sql`
+      INSERT INTO device_commands (device_id, type, status, payload, created_at, completed_at)
+      SELECT ${fx.deviceId}, 'filesystem_analysis', ${status},
+        jsonb_build_object('path', 'D:\\', 'trigger', 'on_demand', 'scanMode', 'baseline', 'resumeAttempt', n),
+        at, at
+      FROM (SELECT n, now()::timestamp - make_interval(mins => ${newestMinutesAgo}::int + n) AS at
+        FROM generate_series(0, ${count}::int - 1) n) runs`);
+  }
+
+  runDb.each([50, 300])('%i newer scans of another volume do not hide the unfinished one', async (count) => {
+    const fx = await makeDevice();
+    expect(await beat(fx)).toBe(true);
+    await answer(fx, 'completed', scanned(10, ['C:\\Users']));
+    // The chain's next run fails: one failure is tried again.
+    await answer(fx, 'failed');
+    await hoursPass(fx, 12);
+    await scansOfD(fx, count, 125);
+    expect(await beat(fx)).toBe(true);
+    const continuation = (await commands(fx)).at(-1)!;
+    expect(continuation.payload).toMatchObject({
+      path: 'C:\\', resumeAttempt: 2, checkpoint: { pendingDirs: [{ path: 'C:\\Users', depth: 1 }] },
+    });
+    // The second failure in a row, behind as many scans again: now it waits.
+    await answer(fx, 'failed');
+    await hoursPass(fx, 8);
+    await scansOfD(fx, count, 125);
+    expect(await beat(fx)).toBe(false);
+  });
+
+  runDb('the decision reads the scans of this device by index, and only the payloads of this volume', async () => {
+    const fx = await makeDevice();
+    const other = await makeDevice();
+    await scansOfD(fx, 300, 125);
+    await getTestDb().execute(sql`
+      INSERT INTO device_commands (device_id, type, status, payload, created_at, completed_at)
+      SELECT CASE WHEN n % 2 = 0 THEN ${fx.deviceId}::uuid ELSE ${other.deviceId}::uuid END, 'script',
+        CASE WHEN n % 20 = 1 THEN 'pending' ELSE 'completed' END, '{}', now(), now()
+      FROM generate_series(1, 20000) n`);
+    await getTestDb().execute(sql`ANALYZE device_commands`);
+
+    const { sql: text, params } = automaticScanFactsQuery(fx.deviceId, 'C:\\').toSQL();
+    const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+    try {
+      // The plan for any value too: a prepared statement can get that one.
+      for (const mode of ['force_custom_plan', 'force_generic_plan']) {
+        await client.unsafe(`SET plan_cache_mode = ${mode}`);
+        const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${text}`, params as never[], { prepare: true });
+        const reads: string[] = [];
+        const conditions: string[] = [];
+        const visit = (node: Record<string, unknown>): void => {
+          // A bitmap's heap node names no index; the index is on the node below it.
+          const index = node['Index Name'] as string | undefined;
+          if (index?.includes('device_commands') || (node['Node Type'] === 'Seq Scan' && node['Relation Name'] === 'device_commands')) {
+            reads.push(index ?? 'Seq Scan');
+            conditions.push(String(node['Index Cond'] ?? ''));
+          }
+          for (const child of (node.Plans ?? []) as Array<Record<string, unknown>>) visit(child);
+        };
+        visit((row!['QUERY PLAN'] as [{ Plan: Record<string, unknown> }])[0].Plan);
+        expect(reads, mode).toEqual(['idx_device_commands_filesystem_scan', 'idx_device_commands_filesystem_scan']);
+        expect(conditions.filter((condition) => condition.includes('"left"')), mode).toHaveLength(1);
+      }
+    } finally {
+      await client.end({ timeout: 5 });
+    }
+  });
+
+  runDb('a scan of a very long path can still be queued', async () => {
+    const fx = await makeDevice();
+    const path = `C:\\${Array.from({ length: 2000 }, (_, n) => String.fromCodePoint(0x4e00 + n)).join('')}`;
+    await getTestDb().insert(deviceCommands).values({ deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'completed', payload: { path } });
+    expect(await commands(fx)).toHaveLength(1);
+  });
+
+  runDb('a completed run without a usable result counts as a failed one', async () => {
+    const fx = await makeDevice();
+    expect(await beat(fx)).toBe(true);
+    await answer(fx, 'completed', scanned(10, ['C:\\Users']));
+    await answer(fx, 'completed');
+    await hoursPass(fx, 3);
+    expect(await beat(fx)).toBe(true);
+    await answer(fx, 'completed');
+    await hoursPass(fx, 3);
+    expect(await beat(fx)).toBe(false);
+  });
+
+  runDb('a short scan leaves the figure of the complete one, so a slow change counts in full', async () => {
+    const fx = await makeDevice();
+    await diskUsed(fx, 'c:', 90);
+    expect(await beat(fx)).toBe(true);
+    await answer(fx, 'completed', scanned(100));
+    await hoursPass(fx, 3);
+    await diskUsed(fx, 'c:', 92);
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'sent', createdBy: fx.userId,
+      payload: { path: 'C:\\', trigger: 'on_demand', scanMode: 'incremental', targetDirectories: ['C:\\Users'], resumeAttempt: 0 },
+    });
+    await answer(fx, 'completed', scanned(5));
+    // What `auto` compares 94 with (routes/devices/filesystem.test.ts), and the automatic scan too.
+    expect((await state(fx)).lastDiskUsedPercent).toBe(90);
+    await hoursPass(fx, 3);
+    expect(await beat(fx)).toBe(false);
+    await diskUsed(fx, 'c:', 94);
+    expect(await beat(fx)).toBe(true);
+  });
+
   runDb('starts new when the checkpoint is older than seven days, without the old sums', async () => {
     const fx = await makeDevice();
     expect(await beat(fx)).toBe(true);
@@ -228,6 +338,38 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
     const [snapshot] = await getTestDb().select().from(deviceFilesystemSnapshots)
       .where(eq(deviceFilesystemSnapshots.deviceId, fx.deviceId)).orderBy(desc(deviceFilesystemSnapshots.capturedAt)).limit(1);
     expect(snapshot!.summary).toMatchObject({ filesScanned: 100 });
+  });
+
+  runDb('a second heartbeat goes on at once while the first holds the lock, which ends with its transaction', async () => {
+    const fx = await makeDevice();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let queuedFirst!: (queued: boolean) => void;
+    const firstQueued = new Promise<boolean>((resolve) => { queuedFirst = resolve; });
+    const evaluate = () => maybeQueueThresholdFilesystemAnalysis({ id: fx.deviceId, osType: 'windows', orgId: fx.orgId }, 95);
+
+    const first = asAgent(fx, async () => {
+      queuedFirst((await evaluate()).queued);
+      await held; // e.g. the claim, waiting for Redis
+    });
+    try {
+      expect(await firstQueued).toBe(true);
+      const second = asAgent(fx, async () => {
+        // A wait for the lock, or for any row the first one wrote, fails here.
+        await db.execute(sql`SET LOCAL lock_timeout = '2s'`);
+        const out = await evaluate();
+        // Not only the function: the rest of that heartbeat's transaction still works.
+        const [row] = await db.select({ id: devices.id }).from(devices).where(eq(devices.id, fx.deviceId));
+        return { queued: out.queued, id: row?.id };
+      });
+      await expect(second).resolves.toEqual({ queued: false, id: fx.deviceId });
+      expect(await asAgent(fx, () => lockAutomaticScan(fx.deviceId))).toBe(false);
+    } finally {
+      release();
+      await first;
+    }
+    expect(await asAgent(fx, () => lockAutomaticScan(fx.deviceId))).toBe(true);
+    expect(await commands(fx)).toHaveLength(1);
   });
 
   runDb('two heartbeats at the same moment queue one scan', async () => {
