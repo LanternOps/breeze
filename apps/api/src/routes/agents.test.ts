@@ -1602,6 +1602,7 @@ describe('agent routes', () => {
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
+              orderBy: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([]) }),
               limit: vi.fn().mockResolvedValue([])
             }))
           })
