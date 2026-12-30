@@ -444,7 +444,11 @@ describe('vendor update seam against real PostgreSQL', () => {
     const commandId = res.ok ? res.commandId : '';
     const startedAt = new Date(now - 40 * MINUTE);
     await getTestDb().update(deviceCommands)
-      .set({ status: 'completed', createdAt: new Date(startedAt.getTime() - 1_000), executedAt: startedAt, completedAt: new Date(now - 3 * MINUTE) })
+      .set({
+        status: 'completed', createdAt: new Date(startedAt.getTime() - 1_000), executedAt: startedAt, completedAt: new Date(now - 3 * MINUTE),
+        // What a real run stores: the decision asks for a restart only when the run's own result does.
+        result: { status: 'completed', stdout: JSON.stringify({ ...goodResult, outcome: 'success_reboot_required', rawExitCode: 1, rebootRequired: true }) },
+      })
       .where(eq(deviceCommands.id, commandId));
     await getTestDb().update(deviceOemUpdateStatus)
       .set({ lastOutcome: 'success_reboot_required', rebootRequired: true, rebootPendingSince: startedAt })

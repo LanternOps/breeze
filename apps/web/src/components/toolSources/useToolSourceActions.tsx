@@ -17,6 +17,16 @@ import { discoveryEnded } from './discoveryEnded';
 import { ToolSourceForm } from './ToolSourceForm';
 
 /**
+ * Whether the viewer may change a source and its tools. The API refuses the
+ * rest: a partner-wide source needs the right to manage every organization.
+ */
+export function useMayChangeToolSource(): (source: ToolSourceDto) => boolean {
+  const { can } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  return (source) => can('tool_sources', 'write') && (source.orgId !== null || canManagePartnerWide);
+}
+
+/**
  * Re-discover, edit and delete for a row of the tool sources list: `menu` draws
  * the row's menu, `dialogs` belongs outside the list. Each dialog keeps the
  * source it was opened for, also when the list changes under it.
@@ -28,8 +38,7 @@ export function useToolSourceActions({ onSaved, onRead, onDeleted }: {
   onDeleted: (id: string) => void;
 }): { menu: (source: ToolSourceDto) => JSX.Element | null; dialogs: JSX.Element; isDiscovering: (id: string) => boolean } {
   const { t } = useTranslation('toolSources');
-  const { can } = usePermissions();
-  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayChange = useMayChangeToolSource();
   const [editing, setEditing] = useState<ToolSourceDto | null>(null);
   const [deleting, setDeleting] = useState<ToolSourceDto | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -125,10 +134,6 @@ export function useToolSourceActions({ onSaved, onRead, onDeleted }: {
       setDeleting((open) => (open?.id === source.id ? null : open));
     }
   };
-
-  // The API refuses the rest: a partner-wide source needs the right to manage every organization.
-  const mayChange = (source: ToolSourceDto) =>
-    can('tool_sources', 'write') && (source.orgId !== null || canManagePartnerWide);
 
   return {
     isDiscovering: (id) => discovering.includes(id),

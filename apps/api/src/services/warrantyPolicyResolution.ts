@@ -13,7 +13,7 @@
  * heartbeat for one boolean.
  */
 import { hierarchyFor } from './deviceHierarchy';
-import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { candidatesWithLink, policySetFor, sqlRoleOsMatch, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
 import { db } from '../db';
 import {
   devices,
@@ -36,8 +36,8 @@ const LEVEL_PRIORITY: Record<string, number> = {
   partner: 1,
 };
 
-/** #8142: warranty's own rules (raw partner, no role/OS filter). */
-const WARRANTY_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
+/** #8142: warranty's own rules (raw partner, the assignment's role and OS filters). */
+const WARRANTY_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'sql' };
 
 /**
  * Warranty's ranking — NOT the shared one: level DESC, then the HIGHER
@@ -86,9 +86,9 @@ export async function resolveEffectiveWarrantyInlineSettings(deviceId: string, o
     })));
   }
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -160,6 +160,8 @@ export async function resolveEffectiveWarrantyInlineSettings(deviceId: string, o
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       level: configPolicyAssignments.level,
       priority: configPolicyAssignments.priority,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
     })
     .from(configPolicyEffectiveFeatureLinks)
     .innerJoin(
@@ -183,5 +185,6 @@ export async function resolveEffectiveWarrantyInlineSettings(deviceId: string, o
     )
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  return warrantyInlineFromRows(rows);
+  // The assignment's role and OS filters, the rule WARRANTY_APPLICABILITY applies on the set path.
+  return warrantyInlineFromRows(rows.filter((row) => sqlRoleOsMatch(row, device)));
 }

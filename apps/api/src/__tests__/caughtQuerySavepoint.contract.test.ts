@@ -65,6 +65,8 @@ const ALLOWLIST: Record<string, string> = {
     'CheckpointConflict leaves inSystemTx, which rolls the checkpoint back; the outer catch reads only that error.',
   'src/services/m365ControlPlane/connectionService.ts::applyConsentFinalizationResult':
     'Only throws, from inside runOutsideDbContext + withSystemDbAccessContext, so the binding rolls back with it.',
+  'src/services/orgJobRequests.ts::createConfirmedErasureRequest':
+    'The 55P03 catch sits outside inOwnSystemTransaction, which leaves any held context and opens a top-level transaction of its own.',
   'src/services/ticketImport/runStore.ts::startRun':
     'The route holds no context: the mapped error crosses the end of the transaction withAuthDbAccessContext opened.',
   'src/services/ticketImport/sourceStore.ts::insertSource':
