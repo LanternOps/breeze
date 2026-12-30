@@ -1,7 +1,7 @@
 import { and, eq, ne, or, not, gt, gte, lt, lte, like, ilike, inArray, isNull, isNotNull, sql, SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { readPriorMs } from '../db/lockTimeout';
-import { sqlTextArray, sqlValue } from '../db/sqlValues';
+import { sqlTextArray, sqlUuidArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
@@ -1172,6 +1172,13 @@ function decommissionedScopeCondition(excludeDecommissioned: boolean | undefined
 // pin a worker (ReDoS). This caps the *execution time* of any filter query with a
 // transaction-local statement_timeout, which the length cap cannot do on its own.
 export const FILTER_QUERY_TIMEOUT_MS = 500;
+/**
+ * The same limit for one preview query that stands in for a query per org. Row
+ * security on some tables costs time per row and accessible org, so a cheap
+ * filter over hundreds of orgs can pass 500 ms, and asking each org in turn
+ * then takes seconds.
+ */
+export const ALL_ORGS_PREVIEW_TIMEOUT_MS = 2000;
 
 export type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1345,10 +1352,10 @@ export async function evaluateFilter(
  */
 export async function evaluateFilterInOrgs(
   filter: FilterConditionGroup,
-  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[] }
-): Promise<FilterEvaluationResult> {
+  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[]; timeoutMs?: number }
+): Promise<FilterEvaluationResult & { organizationCount: number }> {
   if (options.orgIds.length === 0) {
-    return { deviceIds: [], totalCount: 0, evaluatedAt: new Date() };
+    return { deviceIds: [], totalCount: 0, organizationCount: 0, evaluatedAt: new Date() };
   }
   const siteScope = siteScopeCondition(options.allowedSiteIds);
   const deviceScope = deviceIdScopeCondition(options.allowedDeviceIds);
@@ -1356,13 +1363,15 @@ export async function evaluateFilterInOrgs(
   const filterSQL = buildGroupSQL(filter);
   const results = await withFilterStatementTimeout(async (tx) =>
     tx
-      .select({ id: devices.id })
+      .select({ id: devices.id, orgId: devices.orgId })
       .from(devices)
-      .where(and(inArray(devices.orgId, [...options.orgIds]), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL))
+      .where(and(inArray(devices.orgId, [...options.orgIds]), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL)),
+    { timeoutMs: options.timeoutMs }
   );
   return {
     deviceIds: results.map(r => r.id),
     totalCount: results.length,
+    organizationCount: new Set(results.map(r => r.orgId)).size,
     evaluatedAt: new Date()
   };
 }
@@ -1417,6 +1426,76 @@ export async function evaluateFilterWithPreview(
     })),
     evaluatedAt: new Date()
   };
+}
+
+/**
+ * {@link evaluateFilterWithPreview} over several orgs, in one count and one
+ * sample query instead of a pair per org. Same scoping as
+ * {@link evaluateFilterInOrgs}: the caller passes only orgs it has already
+ * authorized, and RLS still applies. The sample is filled org by org in
+ * `orgIds` order, as asking each org in turn would.
+ *
+ * Returns null when {@link ALL_ORGS_PREVIEW_TIMEOUT_MS} cancels it: each org
+ * may still fit its own limit, so the caller asks them in turn.
+ */
+export async function evaluateFilterWithPreviewInOrgs(
+  filter: FilterConditionGroup,
+  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[]; previewLimit?: number }
+): Promise<{ totalCount: number; organizationCount: number; devices: Array<FilterPreviewDevice & { orgId: string }> } | null> {
+  const { orgIds, previewLimit = 10 } = options;
+  const matching = (ids: readonly string[]) => and(
+    inArray(devices.orgId, [...ids]),
+    eq(devices.isEphemeral, false),
+    siteScopeCondition(options.allowedSiteIds),
+    deviceIdScopeCondition(options.allowedDeviceIds),
+    decommissionedScopeCondition(options.excludeDecommissioned),
+    buildGroupSQL(filter)
+  );
+  try {
+    return await withFilterStatementTimeout(async (tx) => {
+      const counts = await tx
+        .select({ orgId: devices.orgId, count: sql<number>`count(*)`.mapWith(Number) })
+        .from(devices)
+        .where(matching(orgIds))
+        .groupBy(devices.orgId);
+      const countByOrg = new Map(counts.map((row) => [row.orgId, row.count]));
+
+      // The first orgs that together fill the sample.
+      const sampleOrgIds: string[] = [];
+      let filled = 0;
+      for (const orgId of orgIds) {
+        if (filled >= previewLimit) break;
+        const count = countByOrg.get(orgId);
+        if (!count) continue;
+        sampleOrgIds.push(orgId);
+        filled += count;
+      }
+
+      const sample = sampleOrgIds.length === 0 ? [] : await tx
+        .select({
+          id: devices.id,
+          hostname: devices.hostname,
+          displayName: devices.displayName,
+          osType: devices.osType,
+          status: devices.status,
+          lastSeenAt: devices.lastSeenAt,
+          orgId: devices.orgId
+        })
+        .from(devices)
+        .where(matching(sampleOrgIds))
+        .orderBy(sql`array_position(${sqlUuidArray(sampleOrgIds)}, ${devices.orgId})`)
+        .limit(previewLimit);
+
+      return {
+        totalCount: counts.reduce((total, row) => total + row.count, 0),
+        organizationCount: counts.length,
+        devices: sample
+      };
+    }, { timeoutMs: ALL_ORGS_PREVIEW_TIMEOUT_MS });
+  } catch (error) {
+    if (error instanceof FilterQueryTimeoutError) return null;
+    throw error;
+  }
 }
 
 /**
