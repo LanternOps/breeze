@@ -243,6 +243,11 @@ suite device sources apps/api/src/services/orgMerge.ts
 suite device sources apps/api/src/services/orgMergeRegistry.ts
 suite device sources apps/api/src/services/partnerServicePrincipalKeys.ts
 suite device sources apps/api/src/services/patchInstallAttemptSql.ts
+# deviceFactGroupSql: every reader of a rule's SQL, and every route that takes a rule (#15690)
+suite device sources apps/api/src/routes/automations.ts
+suite device sources apps/api/src/routes/software.ts
+suite device sources apps/api/src/services/contractService.ts
+suite device sources apps/api/src/services/flows/fleetFilterGroupGate.ts
 
 # ── flow ──
 suite flow tests apps/api/src/__tests__/integration/flow[!a-z0-9]*

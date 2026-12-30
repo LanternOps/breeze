@@ -10,7 +10,9 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText } from '../filterEngine';
+import { deviceFactCompiler } from '../deviceFacts';
+import { buildGroupSQL, compileRuleCondition, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText } from '../filterEngine';
+import { allOf, compileRule, joinRuleReads, type CompiledRule, type CompiledRulePart } from '../filterSqlBase';
 import { checkRequestCondition } from '../requestRule';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
@@ -187,12 +189,14 @@ export function operandShapeError(condition: FilterCondition): string | null {
  * and keeps its 500.
  *
  * `projectionFields` are the leaf compilers of the projections the request
- * includes, and the list's own (`listFields.ts`). A filter that uses none of them compiles through `buildGroupSQL`
- * unchanged; one that does is walked here with the same AND/OR shape, each
- * projection leaf compiled by its projection and every other leaf by
- * `buildConditionSQL`, as `buildGroupSQL` would.
+ * includes, and the list's own (`listFields.ts`). A filter that uses none of
+ * them and no device fact compiles through `buildGroupSQL` unchanged; one that
+ * does is compiled by the same `compileRule`, each projection leaf by its
+ * projection and every other leaf, a fact without its projection included, by
+ * the engine (`compileRuleCondition`).
  *
- * `filterReads` are the joins some of those leaves read, by field. All such
+ * `filterReads` are the joins some of those leaves read, by field; a fact
+ * brings its family's own. All such
  * leaves of a filter go into one subquery that joins each read once, so a
  * device's values are read once however many conditions test them. Conditions
  * ANDed beside them stay outside it, where an index can still serve them; an OR
@@ -203,10 +207,7 @@ export function compileDeviceListFilter(
   projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
   filterReads: ReadonlyMap<string, SQL> = new Map(),
 ): SQL {
-  const { condition, reads, own } = compileDeviceListFilterParts(filter, projectionFields, filterReads);
-  if (reads.size === 0) return condition;
-  const shared = sql`(SELECT ${condition} FROM (SELECT 1) filter_row ${sql.join([...reads], sql` `)})`;
-  return allOf([...own, shared]);
+  return joinRuleReads(compileDeviceListFilterParts(filter, projectionFields, filterReads));
 }
 
 /**
@@ -219,14 +220,10 @@ export function compileDeviceListFilterParts(
   filter: FilterConditionGroup,
   projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
   filterReads: ReadonlyMap<string, SQL> = new Map(),
-): CompiledPart & { own: SQL[] } {
+): CompiledRule {
   try {
     if (!usesField(filter, projectionFields)) return { condition: buildGroupSQL(filter), reads: new Set(), own: [] };
-    const conjuncts = compileConjuncts(filter, { fields: projectionFields, reads: filterReads }, ['filter']);
-    const own = conjuncts.filter((part) => part.reads.size === 0).map((part) => part.condition);
-    const sharing = conjuncts.filter((part) => part.reads.size > 0);
-    if (sharing.length === 0) return { condition: allOf(own), reads: new Set(), own: [] };
-    return { condition: allOf(sharing.map((part) => part.condition)), reads: new Set(sharing.flatMap((part) => [...part.reads])), own };
+    return compileRule(filter, (node, path) => compileLeaf(node, { fields: projectionFields, reads: filterReads }, path), ['filter']);
   } catch (error) {
     if (error instanceof FilterValueError) throw invalidListQuery(error.message, ['filter']);
     throw error;
@@ -234,12 +231,11 @@ export function compileDeviceListFilterParts(
 }
 
 function usesField(group: FilterConditionGroup, fields: ReadonlyMap<string, ProjectionLeafCompiler>): boolean {
-  if (fields.size === 0) return false;
   const stack: Array<FilterCondition | FilterConditionGroup> = [group];
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (isGroup(node)) stack.push(...(node.conditions as Array<FilterCondition | FilterConditionGroup>));
-    else if (fields.has(node.field)) return true;
+    else if (fields.has(node.field) || deviceFactCompiler(node.field)) return true;
   }
   return false;
 }
@@ -249,43 +245,15 @@ interface ProjectionLeaves {
   reads: ReadonlyMap<string, SQL>;
 }
 
-/** A compiled condition and the joins its leaves read (none: it stands on `devices` alone). */
-interface CompiledPart {
-  condition: SQL;
-  reads: ReadonlySet<SQL>;
-}
+/** Joins conditions by AND; the tile counts (`counts.ts`) use it too. */
+export { allOf };
 
-export const allOf = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`TRUE` : sql.join(conditions, sql` AND `));
-
-/** The conditions the group is an AND of: an AND inside an AND adds its own, an OR is one. */
-function compileConjuncts(group: FilterConditionGroup, leaves: ProjectionLeaves, path: Array<string | number>): CompiledPart[] {
-  if (group.operator !== 'AND' || group.conditions.length === 0) return [compileGroup(group, leaves, path)];
-  return group.conditions.flatMap((child, index) => {
-    const node = child as FilterCondition | FilterConditionGroup;
-    const childPath = [...path, 'conditions', index];
-    return isGroup(node) ? compileConjuncts(node, leaves, childPath) : [compileLeaf(node, leaves, childPath)];
-  });
-}
-
-/** The shape of `buildGroupSQL`; the bounds check already capped the depth at 3. */
-function compileGroup(group: FilterConditionGroup, leaves: ProjectionLeaves, path: Array<string | number>): CompiledPart {
-  const parts = group.conditions.map((child, index) => {
-    const node = child as FilterCondition | FilterConditionGroup;
-    const childPath = [...path, 'conditions', index];
-    return isGroup(node) ? compileGroup(node, leaves, childPath) : compileLeaf(node, leaves, childPath);
-  });
-  const conditions = parts.map((part) => part.condition);
-  return {
-    condition: group.operator === 'AND' || conditions.length === 0 ? allOf(conditions) : sql`(${sql.join(conditions, sql` OR `)})`,
-    reads: new Set(parts.flatMap((part) => [...part.reads])),
-  };
-}
-
-function compileLeaf(node: FilterCondition, { fields, reads }: ProjectionLeaves, path: Array<string | number>): CompiledPart {
+function compileLeaf(node: FilterCondition, { fields, reads }: ProjectionLeaves, path: Array<string | number>): CompiledRulePart {
   const compile = fields.get(node.field);
   const read = reads.get(node.field);
   try {
-    return { condition: compile ? compile(node.operator, node.value) : buildConditionSQL(node), reads: new Set(read ? [read] : []) };
+    if (!compile) return compileRuleCondition(node);
+    return { condition: compile(node.operator, node.value), reads: new Set(read ? [read] : []) };
   } catch (error) {
     if (error instanceof FilterValueError) throw invalidListQuery(error.message, path);
     throw error;
