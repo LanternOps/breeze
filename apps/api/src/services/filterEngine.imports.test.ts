@@ -16,6 +16,7 @@ const FIRST: Record<string, () => Promise<unknown>> = {
   'deviceFacts/security': () => import('./deviceFacts/security'),
   projections: () => import('./deviceListQuery/projections'),
   'projections/securityStatus': () => import('./deviceListQuery/projections/securityStatus'),
+  'projections/securityStatusListFields': () => import('./deviceListQuery/projections/securityStatusListFields'),
   'projections/securityStatusValues': () => import('./deviceListQuery/projections/securityStatusValues'),
   'deviceListQuery/filter': () => import('./deviceListQuery/filter'),
 };

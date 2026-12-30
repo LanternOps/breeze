@@ -27,6 +27,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { providerCatalog } from '../../../routes/security/schemas';
+import { securityRow, type SecurityRow } from '../../deviceFacts/security';
 import { jsTrimSql } from '../../filterSqlBase';
 import { PASSWORD_POLICY_SETTINGS, type PasswordPolicySetting } from '../../passwordPolicySettings';
 
@@ -101,29 +102,6 @@ const firstOf = (object: SQL, keys: readonly string[]): SQL =>
 const round = (n: SQL): SQL => sql`floor(${n} + 0.5)`;
 /** A rounded number as JavaScript prints it. */
 const integerText = (n: SQL): SQL => doubleText(round(n));
-
-export interface SecurityRow {
-  provider: SQL;
-  realTimeProtection: SQL;
-  threatCount: SQL;
-  firewallEnabled: SQL;
-  encryptionStatus: SQL;
-  /** The column itself: absent from a row of `reportRead`, whose values are made from the JSON instead. */
-  encryptionDetails: SQL;
-}
-
-/** A `security_status` row under `alias` (a code constant), or a device with no row (the columns then read NULL). */
-export function securityRow(alias: string): SecurityRow {
-  const column = (name: string) => sql.raw(`${alias}.${name}`);
-  return {
-    provider: column('provider'),
-    realTimeProtection: column('real_time_protection'),
-    threatCount: column('threat_count'),
-    firewallEnabled: column('firewall_enabled'),
-    encryptionStatus: column('encryption_status'),
-    encryptionDetails: column('encryption_details'),
-  };
-}
 
 // ---------------------------------------------------------------------------
 // The report's JSON, read once
@@ -232,12 +210,6 @@ export function reportRead(alias: string, row: string, os: SQL, columns: SQL, fr
 // ---------------------------------------------------------------------------
 // Provider
 // ---------------------------------------------------------------------------
-
-export const PROVIDER_IDS: readonly string[] = Object.keys(providerCatalog);
-
-/** `normalizeProvider`: a catalog id, else `other`. */
-export const providerId = (row: SecurityRow): SQL =>
-  sql`(CASE WHEN ${row.provider}::text IN (${sql.join(PROVIDER_IDS.map((id) => sql`${id}`), sql`, `)}) THEN ${row.provider}::text ELSE 'other' END)`;
 
 const providerField = (row: SecurityRow, field: 'name' | 'vendor'): SQL => {
   const whens = Object.values(providerCatalog).filter((entry) => entry.id !== 'other')
@@ -421,14 +393,5 @@ export const onlinePosture = (row: SecurityRow, word: SQL = encryptionWord(row))
       WHEN ${score} >= 3 THEN 'high' ELSE 'medium' END)`,
   };
 };
-
-/**
- * `computeAntivirusStatus` (#14548): `protected`, `unprotected` or `unknown`
- * from real-time protection and the threat count alone. It does not read the
- * device's state, firewall or encryption, so it holds while a device is offline.
- */
-export const antivirusStatus = (row: SecurityRow): SQL =>
-  sql`(CASE WHEN ${row.realTimeProtection} IS FALSE OR coalesce(${row.threatCount}, 0) > 0 THEN 'unprotected'
-    WHEN ${row.realTimeProtection} IS TRUE THEN 'protected' ELSE 'unknown' END)`;
 
 export const OFFLINE_POSTURE = { status: 'offline', riskLevel: 'medium' } as const;
