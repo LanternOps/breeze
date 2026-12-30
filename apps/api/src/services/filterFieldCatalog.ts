@@ -13,7 +13,9 @@ import type {
   FilterCondition,
   FilterConditionGroup,
 } from '@breeze/shared/types/filters';
+import { DEVICE_FACT_KEYS } from '@breeze/shared';
 import { DEVICE_FUNCTION_KEYS, softwareVersionValueSchema } from '@breeze/shared/validators';
+import { readyDeviceFactField } from './deviceFacts/ready';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
 
 const OPERATORS_BY_TYPE: Record<FilterFieldType, FilterOperator[]> = {
@@ -130,6 +132,23 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: OPERATORS_BY_TYPE.number, computed: true }
 ];
 
+/** The definition of a device fact whose family this server can filter by (`@breeze/shared`, `deviceFacts`). */
+function factDefinition(fieldKey: string): FilterFieldDefinition | undefined {
+  const fact = readyDeviceFactField(fieldKey);
+  return fact && {
+    key: fact.key,
+    label: fact.label,
+    category: 'computed',
+    type: fact.type,
+    operators: [...fact.operators],
+    ...(fact.values ? { enumValues: [...fact.values] } : {}),
+  };
+}
+
+function readyFactDefinitions(): FilterFieldDefinition[] {
+  return DEVICE_FACT_KEYS.flatMap((key) => factDefinition(key) ?? []);
+}
+
 export function getFieldDefinition(fieldKey: string): FilterFieldDefinition | undefined {
   // Check for custom fields
   const customFieldKey = getCustomFieldKey(fieldKey);
@@ -142,15 +161,15 @@ export function getFieldDefinition(fieldKey: string): FilterFieldDefinition | un
       operators: OPERATORS_BY_TYPE.string
     };
   }
-  return FILTER_FIELDS.find(f => f.key === fieldKey);
+  return FILTER_FIELDS.find(f => f.key === fieldKey) ?? factDefinition(fieldKey);
 }
 
 export function getFieldsByCategory(category: FilterFieldCategory): FilterFieldDefinition[] {
-  return FILTER_FIELDS.filter(f => f.category === category);
+  return getAllFilterableFields().filter(f => f.category === category);
 }
 
 export function getAllFilterableFields(): FilterFieldDefinition[] {
-  return FILTER_FIELDS;
+  return [...FILTER_FIELDS, ...readyFactDefinitions()];
 }
 
 /**

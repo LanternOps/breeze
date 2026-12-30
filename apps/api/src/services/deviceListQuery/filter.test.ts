@@ -4,12 +4,24 @@ import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
 import type { DeviceListQueryInput, FilterConditionGroup } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
+const { facts } = vi.hoisted(() => ({ facts: {} as { registry?: import('../deviceFactTestFamily').DeviceFactTestRegistry } }));
+vi.mock('../deviceFacts', () => ({
+  deviceFactCompiler: (key: string) => facts.registry?.deviceFactCompiler(key),
+  deviceFactRead: (family: 'security') => facts.registry?.deviceFactRead(family),
+}));
+vi.mock('../deviceFacts/ready', async () => ({ readyDeviceFactField: (await import('@breeze/shared')).deviceFactField }));
 
 import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
 import { compileDeviceListQuery } from './run';
 import type { DeviceListAuth } from './scope';
 import { DeviceListQueryError } from './errors';
 import { buildGroupSQL, FilterValueError } from '../filterEngine';
+import { deviceFactTestRegistry } from '../deviceFactTestFamily';
+import { compileDeviceListProjections } from './projections/compile';
+import { DEVICE_LIST_PROJECTIONS } from './projections';
+
+facts.registry = deviceFactTestRegistry();
+facts.registry.use(DEVICE_LIST_PROJECTIONS);
 
 const group = (conditions: FilterConditionGroup['conditions'], operator: 'AND' | 'OR' = 'AND'): FilterConditionGroup =>
   ({ operator, conditions }) as FilterConditionGroup;
@@ -418,5 +430,60 @@ describe('the list\'s own reading of two shared fields', () => {
     ] as FilterConditionGroup['conditions'])));
     expect(stored.sql).not.toContain('maintenance_until');
     expect(stored.sql).toContain("status = 'active' AND severity = 'critical'");
+  });
+});
+
+describe('a device fact in the list (#15690)', () => {
+  const dialect = new PgDialect();
+  const render = (query: SQL) => {
+    const { sql: statement, params } = dialect.sqlToQuery(query);
+    return { statement: statement.replace(/\s+/g, ' '), params };
+  };
+  const condition = (field: string, operator: string, value: unknown) => ({ field, operator, value });
+  const of = (conditions: unknown[], operator: 'AND' | 'OR' = 'AND') => group(conditions as FilterConditionGroup['conditions'], operator);
+  const POLICY = condition('securityStatus.passwordPolicyCompliant', 'equals', false);
+  const FIREWALL = condition('securityStatus.firewallEnabled', 'equals', false);
+  const OS = condition('osType', 'equals', 'windows');
+  const FILTERS = {
+    shared: of([POLICY]),
+    plain: of([FIREWALL, OS]),
+    and: of([POLICY, OS, condition('securityStatus.adminAccounts', 'greaterThan', 2), FIREWALL]),
+    or: of([POLICY, FIREWALL, OS], 'OR'),
+    nested: of([OS, of([POLICY, of([condition('securityStatus.encryptionStatus', 'in', ['partial']), OS])], 'OR')]),
+  };
+
+  it('a fact without its projection compiles to the same condition as with it', () => {
+    const projection = compileDeviceListProjections([{ name: 'securityStatus' }]);
+    for (const [name, filter] of Object.entries(FILTERS)) {
+      const withIt = compileDeviceListFilter(validateDeviceListFilter(filter, new Set(projection.filterFields.keys())), projection.filterFields, projection.filterReads);
+      const without = compileDeviceListFilter(validateDeviceListFilter(filter));
+      expect(render(without), name).toEqual(render(withIt));
+      // The meaning a group's rule has.
+      expect(render(without), name).toEqual(render(buildGroupSQL(filter)));
+    }
+  });
+
+  it('beside another projection too, and a page field still needs its projection', () => {
+    const { filterFields, filterReads } = compileDeviceListProjections([{ name: 'onedrive' }]);
+    const filter = of([condition('onedrive.driftCount', 'greaterThan', 0), POLICY]);
+    const { statement } = render(compileDeviceListFilter(validateDeviceListFilter(filter, new Set(filterFields.keys())), filterFields, filterReads));
+    expect(statement.split('FROM (SELECT 1) filter_row').length - 1).toBe(1);
+    for (const field of ['securityStatus.status', 'securityStatus.riskLevel']) {
+      expect(() => validateDeviceListFilter(of([condition(field, 'equals', 'protected')]))).toThrow(`Unknown filter field: ${field}`);
+    }
+  });
+
+  it('a value the fact cannot take is a 400 naming the condition', () => {
+    const wrong = of([OS, of([condition('securityStatus.firewallEnabled', 'equals', 'yes')], 'OR')]);
+    const expected = expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 1, 'conditions', 0] } });
+    expect(() => validateDeviceListFilter(wrong)).toThrow(expected);
+    expect(() => compileDeviceListFilter(wrong)).toThrow(expected);
+  });
+
+  it('a network or manual row matches no fact', () => {
+    const auth = { canAccessOrg: () => true, orgCondition: () => undefined } as unknown as DeviceListAuth;
+    const compiled = compileDeviceListQuery(auth, undefined, { scope: {}, class: 'all', filter: FILTERS.shared, page: 1, pageSize: 50 } as unknown as DeviceListQueryInput);
+    expect(render(compiled.where.network).statement).toMatch(/\(FALSE\)\)?$/);
+    expect(render(compiled.where.manual).statement).toMatch(/\(FALSE\)\)?$/);
   });
 });
