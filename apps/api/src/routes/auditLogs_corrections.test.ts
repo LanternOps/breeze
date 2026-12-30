@@ -282,7 +282,7 @@ describe('which corrections are left out', () => {
     await app.request('/audit-logs/logs?limit=5&skipCount=true');
     await app.request(`/audit-logs/logs/${FIRST}`);
     await app.request('/audit-logs/export');
-    expect(state.rowWheres).toHaveLength(3);
+    expect(state.rowWheres).toHaveLength(6); // the list: three time windows, then all entries; one entry; the export
     for (const query of [...state.rowWheres, state.executed[0]].map(render)) {
       expect(text(query).split(text(shared))).toHaveLength(2); // the shared rule, once
     }

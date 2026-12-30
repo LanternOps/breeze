@@ -264,9 +264,9 @@ describe('audit log routes', () => {
       },
       userName: null,
     });
-    const requestWith = async (path: string, accessibleOrgIds: string[], pages: unknown[][]) => {
+    const requestWith = async (path: string, accessibleOrgIds: string[], pages: unknown[][], partnerId?: string) => {
       vi.mocked(authMiddleware).mockImplementationOnce(((c: any, next: any) => {
-        c.set('auth', { user: { id: 'u' }, scope: 'organization', orgId: null, accessibleOrgIds, orgCondition: () => undefined });
+        c.set('auth', { user: { id: 'u' }, scope: partnerId ? 'partner' : 'organization', partnerId, partnerOrgAccess: 'all', orgId: null, accessibleOrgIds, orgCondition: () => undefined });
         return next();
       }) as never);
       const joins: unknown[] = [];
@@ -299,6 +299,11 @@ describe('audit log routes', () => {
     it('answers from the plain query when no window fills the page', async () => {
       const { body, offsets } = await requestWith('/audit-logs?page=2&limit=2&skipCount=true', ['o1', 'o2'], [[], [], [], [entry(3)]]);
       expect(body.entries.map((e: any) => e.id)).toEqual(['a-3']);
+      expect(offsets).toHaveLength(4);
+    });
+
+    it('uses the windows for a partner with one organization, whose own rows are a second source', async () => {
+      const { offsets } = await requestWith('/audit-logs?page=2&limit=2&skipCount=true', ['o1'], [[], [], [], [entry(3)]], 'p1');
       expect(offsets).toHaveLength(4);
     });
 

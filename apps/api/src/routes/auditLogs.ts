@@ -510,20 +510,25 @@ async function withDeviceNames(rows: Pick<DbRow, 'log' | 'userName'>[]): Promise
     .where(inArray(devices.agentId, agentIds));
   const byAgentId = new Map(found.map((device) => [device.agentId, device]));
   return rows.map((row) => {
-    const device = byAgentId.get(agentIdOf(row.log) ?? '');
+    const agentId = agentIdOf(row.log);
+    const device = agentId === null ? undefined : byAgentId.get(agentId);
     return { ...row, deviceHostname: device?.hostname ?? null, deviceDisplayName: device?.displayName ?? null };
   });
 }
 
-async function queryRows(where: SQL | undefined, limit: number, offset: number): Promise<DbRow[]> {
-  return withDeviceNames(await db
+async function queryRowsUnnamed(where: SQL | undefined, limit: number, offset: number) {
+  return db
     .select({ log: auditLogsTable, userName: users.name })
     .from(auditLogsTable)
     .leftJoin(users, eq(auditLogsTable.actorId, users.id))
     .where(where)
     .orderBy(desc(auditLogsTable.timestamp), desc(auditLogsTable.id))
     .limit(limit)
-    .offset(offset));
+    .offset(offset);
+}
+
+async function queryRows(where: SQL | undefined, limit: number, offset: number): Promise<DbRow[]> {
+  return withDeviceNames(await queryRowsUnnamed(where, limit, offset));
 }
 
 /** Hours back from the newest entry wanted: few steps, since a small account tries them all. */
@@ -541,8 +546,8 @@ async function queryNewestRows(where: SQL | undefined, limit: number, offset: nu
   if (offset + limit <= NEWEST_ENTRIES_MAX_DEPTH) {
     const end = Math.min(Date.now(), to ? new Date(to).getTime() : Infinity);
     for (const hours of NEWEST_ENTRIES_WINDOWS_H) {
-      const rows = await queryRows(and(where, gte(auditLogsTable.timestamp, new Date(end - hours * 3_600_000))), limit, offset);
-      if (rows.length === limit) return rows;
+      const rows = await queryRowsUnnamed(and(where, gte(auditLogsTable.timestamp, new Date(Math.max(0, end - hours * 3_600_000)))), limit, offset);
+      if (rows.length === limit) return withDeviceNames(rows);
     }
   }
   return queryRows(where, limit, offset);
@@ -600,7 +605,7 @@ async function queryLatestPerOrg(
         SELECT * FROM audit_logs
         WHERE audit_logs.org_id IS NULL
           AND audit_logs.partner_id = ${partnerId}::uuid${excludeFilter}${partnerRowCondition ? sql` AND ${partnerRowCondition}` : sql``}
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT ${limit}
       )`
     : sql``;
@@ -616,7 +621,7 @@ async function queryLatestPerOrg(
       CROSS JOIN LATERAL (
         SELECT * FROM audit_logs
         WHERE audit_logs.org_id = o.org_id${excludeFilter}
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT ${limit}
       ) per_org${partnerBranch}
     ) al
@@ -899,9 +904,10 @@ function paginatedListHandler(
       fastPathOrgIds !== null &&
       fastPathOrgIds.length > 0;
     const fastPathPartnerId = query.orgId ? null : auditPartnerScopeId(auth);
-    // One organization is already read in time order from its index, and a filter
-    // can leave every window short, so both keep the plain query.
-    const unfilteredAcrossOrgs = (fastPathOrgIds?.length ?? 0) > 1 && excludeActions.length === 0
+    // One organization alone is already read in time order from its index, and a
+    // filter can leave every window short, so both keep the plain query. A partner's
+    // own rows count as one more source to merge.
+    const unfilteredAcrossOrgs = (fastPathOrgIds?.length ?? 0) + (fastPathPartnerId ? 1 : 0) > 1 && excludeActions.length === 0
       && !(query.userId || query.user || query.action || query.resource || query.result || query.from);
     const [total, rows] = await Promise.all([
       skipCount ? Promise.resolve(-1) : countRows(where),
