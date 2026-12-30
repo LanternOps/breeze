@@ -17,29 +17,21 @@ import { encodeListFilter } from '../shared/list/listFilterCodec';
 import type { ListQueryState } from '../shared/list/types';
 import { parseListHash } from '../shared/list/useListHashState';
 import { JOB_STATUSES } from './backupJobFilterCatalog';
+import { asksForKnownValues, meetsValueFilter, valueFilterSupports } from './valueFilter';
 
 type Entry = FilterConditionGroup['conditions'][number];
 
 const isStatus = (value: unknown): boolean => (JOB_STATUSES as readonly unknown[]).includes(value);
 
 /** Whether the list can apply the condition as it is. */
-function isApplicable({ field, operator, value }: FilterCondition): boolean {
-  if (field === 'status' && operator === 'in') return Array.isArray(value) && value.length > 0 && (value as unknown[]).every(isStatus);
-  if (operator !== 'equals') return false;
-  if (field === 'status') return isStatus(value);
-  return field === 'config' && typeof value === 'string' && value.trim() !== '';
+function isApplicable(condition: FilterCondition): boolean {
+  if (condition.field === 'status') return asksForKnownValues(condition, isStatus);
+  return condition.field === 'config' && condition.operator === 'equals'
+    && typeof condition.value === 'string' && condition.value.trim() !== '';
 }
 
 /** One rule for what the bar offers and what the list accepts. `reason` is translated. */
-export const backupJobFilterSupports = (reason: string): FilterSupports => (filter) => {
-  const unsupported: Array<{ path: number[]; reason: string }> = [];
-  const walk = (entry: Entry, path: number[]): void => {
-    if (isGroup(entry)) entry.conditions.forEach((c, i) => walk(c, [...path, i]));
-    else if (!isApplicable(entry)) unsupported.push({ path, reason });
-  };
-  walk(filter, []);
-  return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
-};
+export const backupJobFilterSupports = (reason: string): FilterSupports => valueFilterSupports(isApplicable, reason);
 
 export interface FilteredJob {
   status: string;
@@ -48,20 +40,11 @@ export interface FilteredJob {
   deviceHostname?: string | null;
 }
 
-function meets(job: FilteredJob, entry: Entry): boolean {
-  if (isGroup(entry)) {
-    return entry.operator === 'OR' ? entry.conditions.some((c) => meets(job, c)) : entry.conditions.every((c) => meets(job, c));
-  }
-  const own = entry.field === 'status' ? job.status : job.configName;
-  // A link can hold `in` without a list: `supports` holds the list then, but the rows are still asked.
-  return entry.operator === 'in' ? Array.isArray(entry.value) && (entry.value as unknown[]).includes(own) : own === entry.value;
-}
-
 /** Whether the job is in the list, for any filter a link can hold; one that `backupJobFilterSupports` refuses is not shown. */
 export function matchesBackupJob(job: FilteredJob, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): boolean {
   const query = search.trim().toLowerCase();
   const found = query === '' || [job.deviceName, job.deviceHostname ?? '', job.configName].some((text) => text.toLowerCase().includes(query));
-  return found && (filter === null || meets(job, filter));
+  return found && (filter === null || meetsValueFilter(filter, (field) => (field === 'status' ? job.status : job.configName)));
 }
 
 const equals = (field: string, value: string): FilterCondition => ({ field, operator: 'equals', value });
