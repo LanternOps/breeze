@@ -61,6 +61,7 @@ describe('maintenance reboot sweep: bulk rule-out', () => {
       noSettings: await pendingDevice(t),
       inherited: await pendingDevice(t),
       tie: await pendingDevice(t),
+      filtered: await pendingDevice(t),
       none: await pendingDevice(await alertTenant()),
     };
     const assign = (level: 'partner' | 'organization' | 'site' | 'device_group' | 'device', targetId: string, durationHours: number, extra = {}) =>
@@ -84,6 +85,11 @@ describe('maintenance reboot sweep: bulk rule-out', () => {
     for (const durationHours of [9, 10]) {
       await assign('device', devices.tie, durationHours, { assignments: [{ level: 'device', targetId: devices.tie, createdAt }] });
     }
+    // Both name the device; only the second one's filters fit it (Windows, role not known).
+    await assign('device', devices.filtered, 11, { assignments: [{ level: 'device', targetId: devices.filtered, priority: -1, osFilter: ['linux'] }] });
+    await assign('device', devices.filtered, 12, {
+      assignments: [{ level: 'device', targetId: devices.filtered, osFilter: ['windows'], roleFilter: ['unknown'] }],
+    });
     // Another partner's policy, written past the integrity trigger, never counts.
     await alertPolicy(orgOwned(other), {
       maintenance: { ...ALWAYS_OPEN, durationHours: 24 }, forgeAssignments: true,
@@ -97,7 +103,7 @@ describe('maintenance reboot sweep: bulk rule-out', () => {
       hours[name] = bulk.get(id) && bulk.get(id)!.durationHours;
     }
     expect(hours).toMatchObject({
-      partner: 2, organization: 3, site: 4, group: 5, admitted: 6, proposed: 3, device: 7, inherited: 8, none: null,
+      partner: 2, organization: 3, site: 4, group: 5, admitted: 6, proposed: 3, device: 7, inherited: 8, filtered: 12, none: null,
     });
   });
 
@@ -124,6 +130,23 @@ describe('maintenance reboot sweep: bulk rule-out', () => {
     const offRule = await sys(() => ensureRebootPendingRule(off.orgId));
     await getTestDb().execute(sql`UPDATE alert_rules SET is_active = false WHERE id = ${offRule}::uuid`);
     devices['rule switched off'] = await pendingDevice(off, 8);
+
+    // An open alert of a retired rule holds nothing back; one of two live rules is not enough.
+    const change = {
+      'rule retired': (id: string) => sql`UPDATE alert_rules SET retired_at = now() WHERE id = ${id}::uuid`,
+      'second live rule': (id: string) => sql`
+        INSERT INTO alert_rules (org_id, template_id, name, target_type, target_id)
+        SELECT org_id, template_id, name, target_type, target_id FROM alert_rules WHERE id = ${id}::uuid`,
+    };
+    for (const [name, changeRule] of Object.entries(change)) {
+      const tenant = await alertTenant();
+      const id = await sys(() => ensureRebootPendingRule(tenant.orgId));
+      devices[name] = await pendingDevice(tenant, 8);
+      await getTestDb().insert(alerts).values({
+        orgId: tenant.orgId, ruleId: id, deviceId: devices[name]!, status: 'active', severity: 'medium', title: 'Reboot pending', message: 'm',
+      });
+      await getTestDb().execute(changeRule(id));
+    }
 
     const all = await candidates(Object.values(devices));
     const ruledOut = await sys(() => loadDevicesWithNoRebootAlertDue(all));
