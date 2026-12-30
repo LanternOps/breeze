@@ -21,6 +21,7 @@ import AlertActionDialogs from './AlertActionDialogs';
 import AlertNotificationHistory, { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import AlertRelated from './AlertRelated';
 import { alertsListAddress } from '@/lib/alertsListAddress';
+import type { AlertStaleFields } from './AlertStaleNote';
 import { alertHeader } from './alertRecordHeader';
 import { useAlertActions } from './useAlertActions';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -44,7 +45,7 @@ import {
 import { fillDevicePlaceholders, type AlertAiVerdictSummaryDto } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-export type AlertRecord = AlertSubjectFields & {
+export type AlertRecord = AlertSubjectFields & AlertStaleFields & {
   id: string;
   title: string;
   message: string;

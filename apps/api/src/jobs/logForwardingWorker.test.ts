@@ -6,20 +6,10 @@ const { processorRef, callOrder, dbDepth } = vi.hoisted(() => ({
   dbDepth: { value: 0 },
 }));
 
-const { getWaitingCountMock, addMock, closeMock, redisIncrMock, redisDecrMock, redisExpireMock, redisSetMock } = vi.hoisted(() => ({
-  getWaitingCountMock: vi.fn(),
-  addMock: vi.fn(),
-  closeMock: vi.fn(),
-  redisIncrMock: vi.fn(),
-  redisDecrMock: vi.fn(),
-  redisExpireMock: vi.fn(),
-  redisSetMock: vi.fn(),
-}));
+const { closeMock } = vi.hoisted(() => ({ closeMock: vi.fn() }));
 
 vi.mock('bullmq', () => ({
   Queue: class {
-    getWaitingCount = getWaitingCountMock;
-    add = addMock;
     close = closeMock;
   },
   Worker: class {
@@ -37,15 +27,6 @@ vi.mock('../services/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
   isBullMQAvailable: vi.fn(() => true),
-  // Per-org pending counter, mocked to a permissive default (org gate never
-  // fires) so existing behavioral tests are unaffected; dedicated tests below
-  // override these to exercise the gate itself.
-  getRedis: vi.fn(() => ({
-    incr: redisIncrMock,
-    decr: redisDecrMock,
-    expire: redisExpireMock,
-    set: redisSetMock,
-  })),
 }));
 
 // Records whether a DB context is open at the moment each step runs, so the
@@ -64,6 +45,17 @@ vi.mock('../db', async (importOriginal) => ({
   }),
 }));
 
+vi.mock('../services/bullmqUtils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/bullmqUtils')>()),
+  enqueueOrReplaceStale: vi.fn(async () => ({ id: 'job' })),
+}));
+vi.mock('../services/logForwardingCursor', () => ({
+  forgetSwitchedOff: vi.fn(async () => 0),
+  measureForwarding: vi.fn(async () => 0),
+  organizationsToForward: vi.fn(async () => []),
+  forwardOrganization: vi.fn(async () => ({ outcome: 'done', sent: 3, refused: 0 })),
+}));
+
 vi.mock('../services/logForwarding', () => {
   const config = { enabled: true, elasticsearchUrl: 'https://sink.example', indexPrefix: 'breeze-logs' };
   const readConfig = vi.fn(async (_orgId: string) => {
@@ -79,13 +71,8 @@ vi.mock('../services/logForwarding', () => {
     // Device-bound read: only a device of the job's org gets a destination.
     getDeviceForwardingConfig: vi.fn(async (orgId: string, deviceId: string) =>
       (deviceId.startsWith('foreign-') ? null : readConfig(orgId))),
-    bulkIndexToEndpoint: send,
-    // Combined read-then-send helper, same observable steps as the two above.
-    bulkIndexEvents: vi.fn(async (orgId: string, docs: unknown[]) => {
-      const cfg = await readConfig(orgId);
-      if (!cfg) return { indexed: 0, errors: 0 };
-      return send(cfg, docs);
-    }),
+    sendEventLogs: send,
+    indexDay: (at: Date) => at.toISOString().slice(0, 10),
     clearClientCache: vi.fn(),
   };
 });
@@ -93,11 +80,13 @@ vi.mock('../services/logForwarding', () => {
 import { UnrecoverableError } from 'bullmq';
 import {
   assertBulkDelivered,
-  enqueueLogForwarding,
   initializeLogForwardingWorker,
+  queueForwarding,
   shutdownLogForwardingWorker,
 } from './logForwardingWorker';
-import { bulkIndexToEndpoint, getOrgForwardingConfig } from '../services/logForwarding';
+import { sendEventLogs, getOrgForwardingConfig } from '../services/logForwarding';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
+import { forgetSwitchedOff, forwardOrganization, measureForwarding, organizationsToForward } from '../services/logForwardingCursor';
 
 const ctx = { deviceId: 'd1', orgId: 'o1' };
 
@@ -119,158 +108,33 @@ describe('assertBulkDelivered', () => {
   });
 });
 
-describe('enqueueLogForwarding', () => {
-  beforeEach(async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-03-31T12:00:00.000Z'));
-    getWaitingCountMock.mockReset();
-    addMock.mockReset();
-    closeMock.mockReset();
-    redisIncrMock.mockReset();
-    redisDecrMock.mockReset();
-    redisExpireMock.mockReset();
-    redisSetMock.mockReset();
-    getWaitingCountMock.mockResolvedValue(0);
-    addMock.mockResolvedValue({ id: 'queue-job-1' });
-    // Default: well under the per-org cap, so the gate never fires unless a
-    // test explicitly arms a higher value.
-    redisIncrMock.mockResolvedValue(1);
-    redisDecrMock.mockResolvedValue(0);
-    redisExpireMock.mockResolvedValue(1);
-    redisSetMock.mockResolvedValue('OK');
-    await shutdownLogForwardingWorker();
+describe('queueForwarding', () => {
+  beforeEach(() => {
+    vi.mocked(organizationsToForward).mockReset();
+    vi.mocked(enqueueOrReplaceStale).mockReset().mockResolvedValue({ id: 'job' });
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  it('queues one job per organization that has events to forward, without the events', async () => {
+    vi.mocked(organizationsToForward).mockResolvedValue(['org-1', 'org-2']);
+    expect(await queueForwarding()).toBe(2);
+    expect(vi.mocked(enqueueOrReplaceStale).mock.calls.map((call) => call.slice(1, 5))).toEqual(['org-1', 'org-2'].map((orgId) => [
+      'forward-org', `forward-org-${orgId}`, { orgId, fromPosition: true }, { attempts: 1, removeOnComplete: true, removeOnFail: true },
+    ]));
   });
 
-  it('caps forwarded event count and trims oversized fields', async () => {
-    await enqueueLogForwarding({
-      orgId: 'org-1',
-      deviceId: 'device-1',
-      hostname: 'h'.repeat(400),
-      events: Array.from({ length: 600 }, () => ({
-        category: 'c'.repeat(400),
-        level: 'l'.repeat(400),
-        source: 's'.repeat(400),
-        message: 'm'.repeat(5000),
-        timestamp: '2026-03-31T12:00:00.000Z',
-        details: { big: 'x'.repeat(20 * 1024) },
-      })),
-    });
-
-    expect(addMock).toHaveBeenCalledTimes(1);
-    const queued = addMock.mock.calls[0]?.[1];
-    expect(queued.hostname).toHaveLength(255);
-    // The per-field caps alone still allow ~5KB/event even after truncation
-    // (256*3 + 4096 + timestamp), so the total-job-byte cap
-    // (MAX_LOG_FORWARDING_JOB_BYTES, 1MB default) truncates the 500-event
-    // batch well before the per-count cap does.
-    expect(queued.events.length).toBeGreaterThan(0);
-    expect(queued.events.length).toBeLessThan(500);
-    const totalBytes = queued.events.reduce(
-      (sum: number, event: unknown) => sum + Buffer.byteLength(JSON.stringify(event), 'utf-8'),
-      0,
-    );
-    expect(totalBytes).toBeLessThanOrEqual(1_048_576);
-    expect(queued.events[0]?.category).toHaveLength(256);
-    expect(queued.events[0]?.level).toHaveLength(256);
-    expect(queued.events[0]?.source).toHaveLength(256);
-    expect(queued.events[0]?.message).toHaveLength(4096);
-    // Oversized details (>16KB serialized) is dropped rather than forwarded.
-    expect(queued.events[0]?.details).toBeUndefined();
+  it('forwards although the positions could not be tidied or measured', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(forgetSwitchedOff).mockRejectedValueOnce(new Error('statement timeout'));
+    vi.mocked(measureForwarding).mockRejectedValueOnce(new Error('statement timeout'));
+    vi.mocked(organizationsToForward).mockResolvedValue(['org-1']);
+    expect(await queueForwarding()).toBe(1);
+    expect(enqueueOrReplaceStale).toHaveBeenCalledOnce();
   });
 
-  it('always keeps at least one event even when a single event alone exceeds the job-byte cap', async () => {
-    await enqueueLogForwarding({
-      orgId: 'org-1',
-      deviceId: 'device-1',
-      hostname: 'host-1',
-      events: [{
-        category: 'c',
-        level: 'l',
-        source: 's',
-        message: 'm'.repeat(4096),
-        timestamp: '2026-03-31T12:00:00.000Z',
-      }],
-    });
-
-    const queued = addMock.mock.calls[0]?.[1];
-    expect(queued.events).toHaveLength(1);
-  });
-
-  it('forwards in-bound details unchanged', async () => {
-    await enqueueLogForwarding({
-      orgId: 'org-1',
-      deviceId: 'device-1',
-      hostname: 'host-1',
-      events: [
-        {
-          category: 'security',
-          level: 'warning',
-          source: 'auth',
-          message: 'failed logon',
-          timestamp: '2026-03-31T12:00:00.000Z',
-          details: { user: 'alice', attempts: 3 },
-        },
-      ],
-    });
-
-    expect(addMock).toHaveBeenCalledTimes(1);
-    const queued = addMock.mock.calls[0]?.[1];
-    expect(queued.events[0]?.details).toEqual({ user: 'alice', attempts: 3 });
-  });
-
-  function makeEvent() {
-    return {
-      category: 'security',
-      level: 'warning',
-      source: 'auth',
-      message: 'failed logon',
-      timestamp: '2026-03-31T12:00:00.000Z',
-    };
-  }
-
-  it('skips enqueue for ONE over-budget org while the queue is otherwise healthy', async () => {
-    redisIncrMock.mockResolvedValue(2001); // over the 2000 default per-org cap
-
-    await enqueueLogForwarding({ orgId: 'org-noisy', deviceId: 'device-1', hostname: 'h', events: [makeEvent()] });
-
-    expect(addMock).not.toHaveBeenCalled();
-    // The over-cap slot is released so a rejected request doesn't hold budget.
-    expect(redisDecrMock).toHaveBeenCalled();
-    // The global waiting-count circuit breaker is a SEPARATE, lower-priority
-    // check — an org-gated request never needs to reach it.
-    expect(getWaitingCountMock).not.toHaveBeenCalled();
-  });
-
-  it('still enqueues for a healthy org even when the global queue depth is high but under the breaker', async () => {
-    redisIncrMock.mockResolvedValue(5); // this org is nowhere near its own cap
-    getWaitingCountMock.mockResolvedValue(9000); // busy, but under the 10k global breaker
-
-    await enqueueLogForwarding({ orgId: 'org-quiet', deviceId: 'device-1', hostname: 'h', events: [makeEvent()] });
-
-    expect(addMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('falls back to the global circuit breaker when genuinely saturated instance-wide', async () => {
-    redisIncrMock.mockResolvedValue(5); // this org itself is fine
-    getWaitingCountMock.mockResolvedValue(10001);
-
-    await enqueueLogForwarding({ orgId: 'org-quiet', deviceId: 'device-1', hostname: 'h', events: [makeEvent()] });
-
-    expect(addMock).not.toHaveBeenCalled();
-    expect(redisDecrMock).toHaveBeenCalled(); // releases the slot it had provisionally taken
-  });
-
-  it('does not block enqueue when Redis is unavailable (fails open on the org gate)', async () => {
-    const { getRedis } = await import('../services/redis');
-    vi.mocked(getRedis).mockReturnValueOnce(null as never);
-
-    await enqueueLogForwarding({ orgId: 'org-1', deviceId: 'device-1', hostname: 'h', events: [makeEvent()] });
-
-    expect(addMock).toHaveBeenCalledTimes(1);
+  it('touches the queue only when there is something to forward', async () => {
+    vi.mocked(organizationsToForward).mockResolvedValue([]);
+    expect(await queueForwarding()).toBe(0);
+    expect(enqueueOrReplaceStale).not.toHaveBeenCalled();
   });
 });
 
@@ -287,12 +151,27 @@ describe('log forwarding worker processor', () => {
     callOrder.length = 0;
     dbDepth.value = 0;
     processorRef.current = null;
-    vi.mocked(bulkIndexToEndpoint).mockClear();
+    vi.mocked(sendEventLogs).mockClear();
     await initializeLogForwardingWorker();
   });
 
   afterEach(async () => {
     await shutdownLogForwardingWorker();
+  });
+
+  it('a job that names an organization forwards from its position', async () => {
+    expect(await processorRef.current!({ data: { orgId: 'org-1', fromPosition: true } })).toMatchObject({ outcome: 'done', sent: 3 });
+    expect(forwardOrganization).toHaveBeenCalledExactlyOnceWith('org-1');
+    expect(sendEventLogs).not.toHaveBeenCalled();
+  });
+
+  it('a job of an earlier version is still sent, into the index of the day it was queued', async () => {
+    await processorRef.current!({
+      timestamp: Date.parse('2027-03-01T23:59:00Z'),
+      data: { orgId: 'org-1', deviceId: 'device-1', hostname: 'h', events: [event(1)] },
+    });
+    const placeOf = vi.mocked(sendEventLogs).mock.calls.at(-1)![3]!;
+    expect(placeOf(0)).toEqual({ day: '2027-03-01' });
   });
 
   it('reads the forwarding config in a DB context and sends with no DB context held', async () => {
@@ -313,7 +192,7 @@ describe('log forwarding worker processor', () => {
     });
 
     expect(result).toEqual({ indexed: 0, errors: 0 });
-    expect(bulkIndexToEndpoint).not.toHaveBeenCalled();
+    expect(sendEventLogs).not.toHaveBeenCalled();
   });
 
   it('sends nothing when forwarding is not configured', async () => {
@@ -334,12 +213,12 @@ describe('log forwarding worker processor', () => {
       data: { orgId: 'org-1', deviceId: 'device-1', hostname: 'h', events },
     });
 
-    const sent = vi.mocked(bulkIndexToEndpoint).mock.calls.at(-1)?.[1] as unknown[];
+    const sent = vi.mocked(sendEventLogs).mock.calls.at(-1)?.[1] as unknown[];
     expect(sent).toHaveLength(500);
   });
 
   it('still fails the job without retry when the whole batch is dropped', async () => {
-    vi.mocked(bulkIndexToEndpoint).mockImplementationOnce(async () => {
+    vi.mocked(sendEventLogs).mockImplementationOnce(async () => {
       callOrder.push(`network:send@depth${dbDepth.value}`);
       return { indexed: 0, errors: 1 };
     });

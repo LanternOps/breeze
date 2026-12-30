@@ -25,7 +25,14 @@ import { captureException } from '../services/sentry';
 import { publishEvent } from '../services/eventBus';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
 import { PamActuationNotFoundError, requestPamCleanup } from '../services/pamActuationLifecycle';
+import { PAM_ENDED_WITH_ANOTHER_REASON } from '../services/pamOutcomeCodes';
+import {
+  PAM_CLEANUP_ENDS_THE_OTHER,
+  PAM_CLEANUP_JOINS,
+  WITH_PAM_CLEANUPS_STILL_TRIED,
+} from '../services/pamCleanupRules';
 import { enqueuePamRequestNotify } from '../services/pamRequestNotify';
+import { sweepOpenPamActuations } from './pamActuationSweep';
 import { pamPendingTtlMinutes } from './pamPendingTtl';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -196,6 +203,79 @@ export async function enforceElevationExpiry(): Promise<number> {
 }
 
 /**
+ * Ends elevations that keep the end of another one on the same device from
+ * being confirmed (services/pamCleanupRules.ts): all of a device share one
+ * account. Only those the device had when it said so, and only after the wait
+ * for them is over. They are ended properly instead of losing the account
+ * under a program that keeps running, and their request says why
+ * (`PAM_ENDED_WITH_ANOTHER_REASON`). Returns how many. Exported for tests.
+ */
+export async function endElevationsBlockingCleanup(): Promise<number> {
+  const blocking = extractRows(await runWithSystemDbAccess(() => db.execute<TransitionedRow>(sql`
+    ${WITH_PAM_CLEANUPS_STILL_TRIED}
+    SELECT DISTINCT ro.id
+    FROM a ${PAM_CLEANUP_JOINS}
+    JOIN pam_actuations o ON o.device_id = a.device_id
+    LEFT JOIN device_commands oc ON oc.id = o.current_command_id
+    JOIN elevation_requests ro ON ro.id = o.elevation_request_id AND ro.status IN ('approved', 'auto_approved', 'actuating')
+    WHERE ${PAM_CLEANUP_ENDS_THE_OTHER}
+    LIMIT ${MAX_PER_RUN}
+  `)));
+  const ended: TransitionedRow[] = [];
+  for (const { id } of blocking) {
+    try {
+      const row = await runWithSystemDbAccess(() => db.transaction(async (tx) => {
+        const [transitioned] = extractRows(await tx.execute<TransitionedRow>(sql`
+          UPDATE elevation_requests AS e
+          SET status = 'revoked', revoked_at = now(), revoked_reason = ${PAM_ENDED_WITH_ANOTHER_REASON}, updated_at = now()
+          WHERE e.id = ${id} AND e.status IN ('approved', 'auto_approved', 'actuating')
+          RETURNING e.id, e.org_id, e.device_id, e.flow_type, 'active'::text AS prior_status
+        `));
+        if (!transitioned) return null;
+        await requestPamCleanup(tx, { elevationRequestId: id, cause: 'revoked' });
+        await tx.insert(elevationAudit).values({
+          orgId: transitioned.org_id,
+          elevationRequestId: id,
+          eventType: 'revoked',
+          actor: 'system',
+          details: { cause: 'shared_account_cleanup', prior_status: transitioned.prior_status },
+          occurredAt: new Date(),
+        });
+        return transitioned;
+      }));
+      if (row) ended.push(row);
+    } catch (err) {
+      console.error(`[PamJobs] could not end elevation ${id}, which keeps another one open; retried next run:`, err);
+      captureException(err);
+    }
+  }
+  for (const row of ended) {
+    try {
+      writeAuditEvent(requestLikeFromSnapshot({}), {
+        orgId: row.org_id,
+        action: 'pam.elevation_request.revoke',
+        resourceType: 'elevation_request',
+        resourceId: row.id,
+        actorType: 'system',
+        actorId: null,
+        result: 'success',
+        details: { reason: PAM_ENDED_WITH_ANOTHER_REASON },
+      });
+    } catch (err) {
+      console.error('[PamJobs] audit event write failed:', err);
+    }
+    try {
+      await publishEvent('elevation.revoked', row.org_id, {
+        elevationRequestId: row.id, deviceId: row.device_id, flowType: row.flow_type, status: 'revoked', revokedByUserId: null,
+      }, 'pam-jobs');
+    } catch (err) {
+      console.error('[PamJobs] event publish failed:', err);
+    }
+  }
+  return ended.length;
+}
+
+/**
  * Expire pending requests older than the TTL. Returns rows transitioned.
  * Exported for tests.
  */
@@ -321,17 +401,44 @@ function wireWorkerLogging(worker: Worker<PamJobData>, label: string): void {
   });
 }
 
+/**
+ * The 60-second tick: end what is over, end what keeps another elevation
+ * open, then keep every open cleanup going (jobs/pamActuationSweep.ts). No
+ * part may keep another from running: the first error is thrown at the end.
+ */
+export async function runElevationEndTick(): Promise<{ expired: number; queued: number; closed: number }> {
+  const enforced = await settle(() => runWithSystemDbAccess(enforceElevationExpiry));
+  const unblocked = await settle(endElevationsBlockingCleanup);
+  const swept = await settle(sweepOpenPamActuations);
+  const [first, ...others] = [enforced.error, unblocked.error, swept.error].filter((error) => error !== undefined);
+  for (const error of others) {
+    console.error('[PamJobs] another part of the elevation tick failed too:', error);
+    captureException(error);
+  }
+  if (first) throw first;
+  if (unblocked.value) console.warn(`[PamJobs] Ended ${unblocked.value} elevation(s) that kept another one open`);
+  const expired = enforced.value ?? 0;
+  const { queued, closed } = swept.value ?? { queued: 0, closed: 0 };
+  if (expired > 0) console.log(`[PamJobs] Expired ${expired} elevation window(s)`);
+  if (queued > 0) console.log(`[PamJobs] Queued ${queued} open elevation change(s) again`);
+  return { expired, queued, closed };
+}
+
+async function settle<T>(fn: () => Promise<T>): Promise<{ value?: T; error?: Error }> {
+  try {
+    return { value: await fn() };
+  } catch (error) {
+    return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+}
+
 export async function initializePamJobs(): Promise<void> {
   if (enforcerWorker || staleWorker) return;
 
   enforcerWorker = new Worker<PamJobData>(
     ENFORCER_QUEUE,
     async (_job: Job<PamJobData>) => {
-      const expired = await runWithSystemDbAccess(enforceElevationExpiry);
-      if (expired > 0) {
-        console.log(`[PamJobs] Expired ${expired} elevation window(s)`);
-      }
-      return { expired };
+      return runElevationEndTick();
     },
     { connection: getBullMQConnection(), concurrency: 1 },
   );

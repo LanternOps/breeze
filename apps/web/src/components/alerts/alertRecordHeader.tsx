@@ -10,6 +10,7 @@ import { severityConfig, type AlertStatus } from './alertConfig';
 import type { AlertRecord } from './AlertDetailPage';
 import { alertLifecycleLine } from './alertLifecycleLine';
 import { isDeviceAlert } from './AlertSubjectChip';
+import AlertStaleNote from './AlertStaleNote';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import type { AlertActions } from './useAlertActions';
@@ -74,6 +75,7 @@ function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
     </span>,
     ...(verdict ? [<AlertVerdictBadge verdict={verdict} onFeedback={(value) => submitVerdictFeedback(verdict.id, value)} />] : []),
     <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="text-sm" />,
+    <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="basis-full text-sm" />,
     ...(lifecycleLine ? [<p data-testid="alert-lifecycle-line" className="basis-full text-sm text-muted-foreground">{lifecycleLine}</p>] : []),
     ...(verdict ? [<p className="max-w-2xl basis-full text-sm text-muted-foreground">{verdict.rationale}</p>] : []),
     ...(verdict?.suggestedIntentId

@@ -45,8 +45,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('a sign-out', () => {
   it.each([
-    ['is pressed', () => apiLogout()],
-    ['through the access proxy is pressed', () => apiPrepareCfTerminalLogout()],
+    ['is pressed', () => apiLogout('user_request')],
+    ['through the access proxy is pressed', () => apiPrepareCfTerminalLogout('user_request')],
     ['fetches its token first', () => mintBearerForSignOut()],
   ])('stops the run when it %s', async (_what, signOut) => {
     void confirmOverdueRun('org-1');
@@ -66,7 +66,7 @@ describe('a sign-out', () => {
     void confirmOverdueRun('org-1');
     await wait(100);
     expect(sent).toHaveLength(1);
-    void apiLogout('t');
+    void apiLogout('user_request', 't');
     renewed(json({ tokens: { accessToken: 'new', expiresInSeconds: 900 } }));
     await wait(1_000);
     expect(sent).toHaveLength(1);
@@ -79,7 +79,7 @@ describe('a sign-out', () => {
     void confirmOverdueRun('org-1');
     await wait(1_000);
     expect(renewed).toBeTypeOf('function');
-    void apiLogout('t');
+    void apiLogout('user_request', 't');
     renewed(json({ tokens: { accessToken: 'new', expiresInSeconds: 900 } }));
     await wait(1_000);
     expect(sent).toEqual([]);

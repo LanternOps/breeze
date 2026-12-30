@@ -13,6 +13,8 @@ type BulkActionDialogProps = {
   /** The alerts on screen; the question says how many of its alerts are not among them. */
   onPage: Alert[];
   disabled?: boolean;
+  /** Resolve only the alerts whose device is still offline at the write. */
+  onlyIfStale?: boolean;
   onCancel: () => void;
   /** Receives only the alerts that are still as they were. */
   onConfirm: (unchanged: Alert[], until?: Date | null) => void;
@@ -24,7 +26,7 @@ type BulkActionDialogProps = {
  * status than when it was asked about is left out: Dismiss is permanent, and
  * the server accepts it from any status.
  */
-export default function BulkActionDialog({ action, asked, listed, onPage, disabled = false, onCancel, onConfirm }: BulkActionDialogProps) {
+export default function BulkActionDialog({ action, asked, listed, onPage, disabled = false, onlyIfStale = false, onCancel, onConfirm }: BulkActionDialogProps) {
   const { t } = useTranslation('alerts');
   const unchanged = asked.filter((alert) => listed.some((row) => row.id === alert.id && row.status === alert.status));
   const leftOut = asked.length - unchanged.length;
@@ -70,6 +72,9 @@ export default function BulkActionDialog({ action, asked, listed, onPage, disabl
         <>
           {action === 'dismiss' && t('alertsPage.dismissedAlertsAreHiddenWarranty')}
           {action === 'resolve' && t('alertActions.resolvedStaysResolved')}
+          {action === 'resolve' && onlyIfStale && (
+            <span data-testid="bulk-stale-note" className="mt-2 block">{t('alertStale.bulkResolve')}</span>
+          )}
           {notice}
         </>
       )}

@@ -28,8 +28,9 @@ const READ_TIMEOUT_MS = 30_000;
  * One list that stays on screen while it is read again. Unlike `useRead`, rows
  * outlive a new key (other filters, another page) and a failed read. A new key
  * or a reload ends the read before it, so an older answer never lands last.
+ * With no key (null) nothing is read yet.
  */
-export function useKeptList<T>(key: string, load: (signal: AbortSignal) => Promise<Response>): KeptList<T> {
+export function useKeptList<T>(key: string | null, load: (signal: AbortSignal) => Promise<Response>): KeptList<T> {
   const [settled, setSettled] = useState<Settled<T>>({ rows: null, total: null, error: null, rowsKey: null });
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -37,6 +38,7 @@ export function useKeptList<T>(key: string, load: (signal: AbortSignal) => Promi
   loadRef.current = load;
 
   useEffect(() => {
+    if (key === null) return;
     const controller = new AbortController();
     const { signal } = controller;
     // Another read, or no list any more: not the same as an abort by the time limit.

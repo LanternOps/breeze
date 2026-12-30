@@ -52,12 +52,12 @@ export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = 
   'apps/api/src/services/integrationSettingsSecrets.ts#sealSecretLeaf': { calls: 1, holds: ['excluded:in-memory-integration-settings'] },
   'apps/api/src/services/invoiceLinkToken.ts#getOrMintInvoiceLink': { calls: 1, holds: ['invoices.public_link_token_ct'] },
   'apps/api/src/services/invoiceLinkToken.ts#resetInvoiceLink': { calls: 1, holds: ['invoices.public_link_token_ct'] },
+  'apps/api/src/services/mailLinks/payload.ts#sealMailLinkPayload': { calls: 1, holds: ['mail_links.payload'] },
   'apps/api/src/services/manifestSigning.ts#ensureActiveSigningKey': { calls: 1, holds: ['manifest_signing_keys.private_key_enc'] },
   'apps/api/src/services/networkIsolation/service.ts#startNetworkIsolation': { calls: 1, holds: ['device_network_isolations.break_glass_secret_enc'] },
   'apps/api/src/services/notificationChannelSecrets.ts#encryptValue': { calls: 1, holds: ['notification_channel_configs.config', 'webhooks.headers'] },
   'apps/api/src/services/partnerStripe.ts#savePartnerStripeKey': { calls: 1, holds: ['stripe_connect_accounts.api_key'] },
   'apps/api/src/services/pax8SyncService.ts#persistTokenCache': { calls: 1, holds: ['pax8_integrations.access_token_encrypted'] },
-  'apps/api/src/services/pendingRegistration.ts#encryptRecordBody': { calls: 1, holds: ['transient:redis:pending-reg'] },
   'apps/api/src/services/psa/credentials.ts#encryptCredentials': { calls: 1, holds: ['psa_connections.credentials'] },
   'apps/api/src/services/quickSupportCode.ts#sealSupportCode': { calls: 1, holds: ['support_sessions.code_encrypted'] },
   'apps/api/src/services/scriptSecretEnvelope.ts#sealSecretEnv': { calls: 1, holds: ['transient:device_commands.payload'] },
@@ -77,6 +77,7 @@ export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = 
   'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { calls: 1, holds: ['unifi_integration_keys.api_key_encrypted'] },
   'ee/workspace/src/services/credentialService.ts#createCredentialService': { calls: 1, holds: ['workspace_sources.credential_enc'] },
   'packages/extension-sdk/src/server.ts#<top-level>': { calls: 1, holds: ['excluded:sdk-interface'] },
+  'apps/api/src/testUtils/previousVersionLinks.ts#previousSignup': { calls: 1, holds: ['transient:redis:pending-reg'] },
 };
 
 /**
@@ -116,6 +117,7 @@ export const SEAL_WRAPPERS: Record<string, { holds: Hold[]; callers: Record<stri
   'apps/api/src/services/integrationSettingsSecrets.ts#sealIntegrationSettings': { holds: ['excluded:in-memory-integration-settings'], callers: { 'apps/api/src/routes/integrations.ts': 2 } },
   'apps/api/src/services/invoiceLinkToken.ts#getOrMintInvoiceLink': { holds: ['invoices.public_link_token_ct'], callers: { 'apps/api/src/routes/invoices/lifecycle.ts': 1, 'apps/api/src/routes/invoicesPublic.ts': 1, 'apps/api/src/services/autopay/chargingNotice.ts': 1, 'apps/api/src/services/autopay/collectionControl.ts': 1, 'apps/api/src/services/autopay/confirmPayment.ts': 1, 'apps/api/src/services/autopay/enrollmentLifecycle.ts': 1, 'apps/api/src/services/autopay/notChargedNotice.ts': 1, 'apps/api/src/services/autopay/paymentNotices.ts': 3, 'apps/api/src/services/autopay/reminderSweep.ts': 1, 'apps/api/src/services/autopay/setupCompletion.ts': 2, 'apps/api/src/services/invoicePdf.ts': 2, 'apps/api/src/services/quoteAcceptService.ts': 1 } },
   'apps/api/src/services/invoiceLinkToken.ts#resetInvoiceLink': { holds: ['invoices.public_link_token_ct'], callers: { 'apps/api/src/routes/invoices/lifecycle.ts': 1 } },
+  'apps/api/src/services/mailLinks/payload.ts#sealMailLinkPayload': { holds: ['mail_links.payload'], callers: { 'apps/api/src/services/mailLinks/store.ts': 4 } },
   'apps/api/src/services/manifestSigning.ts#ensureActiveSigningKey': { holds: ['manifest_signing_keys.private_key_enc'], callers: { 'apps/api/src/services/binarySync.selftest.ts': 1, 'apps/api/src/services/binarySync.ts': 2, 'apps/api/src/services/diagnosticAccess/authorization.ts': 1, 'apps/api/src/services/rollbackDirectiveSigning.ts': 1 } },
   'apps/api/src/services/manifestSigning.ts#signBytesWithActiveKey': { holds: ['manifest_signing_keys.private_key_enc'], callers: { 'apps/api/src/services/agentIdentityAssertion.ts': 1, 'apps/api/src/services/deviceReattach/rebindDirective.ts': 1, 'apps/api/src/services/diagnosticAccess/authorization.ts': 1, 'apps/api/src/services/rollbackDirectiveSigning.ts': 1 } },
   'apps/api/src/services/manifestSigning.ts#signManifest': { holds: ['manifest_signing_keys.private_key_enc'], callers: { 'apps/api/src/routes/agents/wingetBootstrap.ts': 1, 'apps/api/src/services/binarySync.selftest.ts': 1, 'apps/api/src/services/binarySync.ts': 2 } },
@@ -124,8 +126,6 @@ export const SEAL_WRAPPERS: Record<string, { holds: Hold[]; callers: Record<stri
   'apps/api/src/services/notificationChannelSecrets.ts#encryptWebhookHeaders': { holds: ['webhooks.headers'], callers: { 'apps/api/src/routes/webhooks.ts': 3 } },
   'apps/api/src/services/partnerStripe.ts#savePartnerStripeKey': { holds: ['stripe_connect_accounts.api_key'], callers: { 'apps/api/src/routes/stripeConnect/index.ts': 2 } },
   'apps/api/src/services/pax8SyncService.ts#syncPax8Integration': { holds: ['pax8_integrations.access_token_encrypted'], callers: { 'apps/api/src/jobs/pax8SyncWorker.ts': 1 } },
-  'apps/api/src/services/pendingRegistration.ts#__testOnly': { holds: ['transient:redis:pending-reg'], callers: {} },
-  'apps/api/src/services/pendingRegistration.ts#createPendingRegistration': { holds: ['transient:redis:pending-reg'], callers: { 'apps/api/src/routes/auth/register.ts': 1 } },
   'apps/api/src/services/psa/credentials.ts#encryptCredentials': { holds: ['psa_connections.credentials'], callers: { 'apps/api/src/routes/psa.ts': 3 } },
   'apps/api/src/services/quickSupportCode.ts#sealSupportCode': { holds: ['support_sessions.code_encrypted'], callers: { 'apps/api/src/routes/remote/supportSessions.ts': 3 } },
   'apps/api/src/services/scriptSecretEnvelope.ts#sealSecretEnv': { holds: ['transient:device_commands.payload'], callers: { 'apps/api/src/services/sensitiveCommandPayload.ts': 2 } },
@@ -154,4 +154,5 @@ export const SEAL_WRAPPERS: Record<string, { holds: Hold[]; callers: Record<stri
   'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { holds: ['unifi_integration_keys.api_key_encrypted'], callers: { 'apps/api/src/services/unifi/unifiConnectionService.ts': 1 } },
   'apps/api/src/services/unifi/unifiKeyService.ts#updateKey': { holds: ['unifi_integration_keys.api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/keys.ts': 2 } },
   'ee/workspace/src/services/credentialService.ts#createCredentialService': { holds: ['workspace_sources.credential_enc'], callers: { 'ee/workspace/src/index.ts': 1, 'ee/workspace/src/routes/agent.ts': 1, 'ee/workspace/src/routes/sources.ts': 2 } },
+  'apps/api/src/testUtils/previousVersionLinks.ts#previousSignup': { holds: ['transient:redis:pending-reg'], callers: {} },
 };
