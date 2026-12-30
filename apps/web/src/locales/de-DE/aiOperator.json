@@ -173,6 +173,9 @@
     "empty": "Noch keine KI-Aufgaben.",
     "emptyHint": "Aufgaben, die Sie über die Bibliothek, ein Ticket, einen Kontakt oder eine Warnung starten, erscheinen hier.",
     "allStates": "Alle Status",
+    "waitingAny": "Wartend oder nicht",
+    "waitingPerson": "Wartet auf eine Person",
+    "search": "Aufgaben nach Auftrag oder Ziel suchen",
     "loadMore": "Mehr laden",
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "refreshFailed": "Die Aufgaben konnten nicht aktualisiert werden. Die Liste zeigt sie mit Stand {{time}}."

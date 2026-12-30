@@ -1488,9 +1488,7 @@
       "correctsAction": "Korrigiert den Eintrag: {{action}}",
       "showCorrecting": "Korrigierenden Eintrag anzeigen",
       "showCorrected": "Korrigierten Eintrag anzeigen",
-      "loadFailed": "Der andere Eintrag konnte nicht geladen werden.",
-      "totalWithCorrected_one": "{{total}}, davon {{count}} korrigiert",
-      "totalWithCorrected_other": "{{total}}, davon {{count}} korrigiert"
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
@@ -1535,39 +1533,6 @@
         "addDates": "Mit einem Zeitraum geht die Suche schneller.",
         "lastSevenDays": "Die letzten 7 Tage anzeigen",
         "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
-      }
-    },
-    "userActivityReport": {
-      "title": "Benutzeraktivitätsbericht",
-      "description": "Aktivitätstrends und Exportverlauf prüfen.",
-      "allUsers": "Alle Benutzer",
-      "unknown": "Unbekannt",
-      "retry": "Erneut versuchen",
-      "exportActivity": "Aktivität exportieren",
-      "selectedActivity": "Aktivität von {{user}}",
-      "totalActions": "Aktionen insgesamt",
-      "topAction": "Häufigste Aktion",
-      "notApplicable": "k. A.",
-      "occurrences": "{{count}} Vorkommen",
-      "occurrences_one": "{{count}} Vorkommen",
-      "occurrences_other": "{{count}} Vorkommen",
-      "distinctActions": "Unterschiedliche Aktionen",
-      "activityTimeline": "Aktivitätsverlauf",
-      "noActivity": "Keine Aktivität gefunden.",
-      "actionsByType": "Aktionen nach Typ",
-      "noActionsRecorded": "Keine Aktionen erfasst.",
-      "recentActions": "Letzte Aktionen",
-      "noRecentActions": "Keine kürzlich ausgeführten Aktionen gefunden.",
-      "errors": {
-        "fetchUsers": "Benutzer konnten nicht abgerufen werden",
-        "fetchActivity": "Aktivität konnte nicht abgerufen werden",
-        "loadData": "Daten konnten nicht geladen werden"
-      },
-      "table": {
-        "time": "Zeit",
-        "action": "Aktion",
-        "resource": "Ressource",
-        "ip": "IP"
       }
     }
   },

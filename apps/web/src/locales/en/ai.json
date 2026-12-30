@@ -980,6 +980,10 @@
       "needsYouApprovals_other": "{{count}} waiting for your approval",
       "threadPaused": "Wisp is paused. Resume it from the header to keep talking.",
       "threadEnded": "This delegation has ended. Start a new one to talk to Wisp.",
+      "endedConversations": "Your conversations under this delegation",
+      "endedConversationsEmpty": "You had no conversation with Wisp under this delegation.",
+      "endedConversationsFailed": "Your conversations could not be loaded",
+      "endedConversationsOlder": "Show older conversations",
       "threadOpening": "Opening the conversation…",
       "threadOpenFailed": "Could not open the conversation.",
       "threadMoved": "The side panel has moved on from this conversation.",
@@ -1356,6 +1360,13 @@
       "partnerEnforced_one": "{{display}} conversation across your organizations is due for removal under this window; its messages will be removed in the next nightly run.",
       "partnerEnforced_other": "{{display}} conversations across your organizations are due for removal under this window; their messages will be removed in the next nightly run."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Untitled conversation",
+    "loadFailed": "The conversation could not be loaded",
+    "notFound": "This conversation is no longer available to you.",
+    "empty": "This conversation has no messages.",
+    "titlesFailed": "Some conversation titles could not be loaded. The list shows their ids instead."
   },
   "aiErrorBanner": {
     "timedOut": "This response timed out",

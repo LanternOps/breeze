@@ -1660,6 +1660,8 @@ async function reapBackupJobRow(
       and(
         eq(backupJobs.id, jobId),
         inArray(backupJobs.status, ['pending', 'running']),
+        // The result may have arrived since the candidate read.
+        isNull(backupJobs.receivedResult),
         ...(opts.deviceId ? [eq(backupJobs.deviceId, opts.deviceId)] : []),
         // Transfer or verification may have begun since the candidate read.
         ...(opts.inventoryCutoff ? [inventoryOnlyTimeout(opts.inventoryCutoff)] : []),
@@ -1893,6 +1895,8 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     .where(
       and(
         eq(backupJobs.status, 'running'),
+        // Its result has arrived and waits to be recorded (jobs/backupResultSweep.ts).
+        isNull(backupJobs.receivedResult),
         // Fall back to createdAt so a `running` row with BOTH last_progress_at
         // and started_at NULL is still a candidate (createdAt is NOT NULL) —
         // otherwise COALESCE(null, null) is NULL, the `< cutoff` is never true,
@@ -2004,6 +2008,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     .where(
       and(
         eq(backupJobs.status, 'pending'),
+        isNull(backupJobs.receivedResult),
         // #11013: a pending job's started_at is set only by the claim of a job
         // that waited for its device, whose clock starts there, not at the
         // schedule. A job still waiting is left out until its window lapses, so
@@ -2153,6 +2158,28 @@ async function reapRemovalTargets(): Promise<number> {
   return repairRemovalTargets();
 }
 
+async function sweepStoredBackupResults(): Promise<number> {
+  const { sweepReceivedBackupResults } = await import('./backupResultSweep');
+  return sweepReceivedBackupResults();
+}
+
+/** It ends nothing, so it counts nothing. */
+async function stampDrDeadlines(): Promise<number> {
+  const { stampDrCommandDeadlines } = await import('../services/drRunDispatch');
+  await stampDrCommandDeadlines();
+  return 0;
+}
+
+async function sweepDrExecutions(): Promise<number> {
+  const { sweepOpenDrExecutions } = await import('./drExecutionSweep');
+  return sweepOpenDrExecutions();
+}
+
+async function sweepRecoveryMediaRequests(): Promise<number> {
+  const { sweepRecoveryMedia } = await import('./recoveryMediaSweep');
+  return sweepRecoveryMedia();
+}
+
 async function reapCisRemediations(): Promise<number> {
   const { repairCisRemediations } = await import('../services/cisRemediationSettle');
   return repairCisRemediations();
@@ -2177,8 +2204,15 @@ export const REAPER_DOMAINS = [
   // #15470: CIS fixes still open although their command ended.
   ['cisRemediations', reapCisRemediations],
   ['remoteSessions', reapStaleRemoteSessions],
+  // Before the silence rules below, so a result that nothing recorded in a day
+  // ends with that reason.
+  ['backupResults', sweepStoredBackupResults],
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],
+  // Its own transaction, which ends before the next one locks a run (drExecutionSweep.ts).
+  ['drCommandDeadlines', stampDrDeadlines],
+  ['drExecutions', sweepDrExecutions],
+  ['recoveryMedia', sweepRecoveryMediaRequests],
 ] as const;
 
 /** Domains that open their own, shorter transactions. The cycle must not hold one around them. */
