@@ -20,6 +20,7 @@
  * Nothing here changes how a stored rule is evaluated or what the REST routes
  * accept.
  */
+import { deviceFactField, type DeviceFactField } from '@breeze/shared';
 import type { FilterFieldDefinition } from '@breeze/shared/types/filters';
 import { getCustomFieldKey, getFieldDefinition } from './filterFieldCatalog';
 
@@ -196,14 +197,26 @@ const NO_VALUE: Readonly<Record<string, 'value' | 'hardware'>> = {
 const NEGATIVE_NOTE = ' (a device with no value for this field does not match)';
 const HARDWARE_NEGATIVE_NOTE = ' (a device with no value for this field, or with no hardware report, does not match)';
 const HARDWARE_IS_NULL_NOTE = ' (a device with no hardware report does not match)';
+/** Of a device fact, "is unknown" included: a report without the value is "is not", unlike the fields above. */
+const FACT_NOTE = ' (a device that sent no report does not match)';
+/** Of a number a report can leave out: "is not 3" leaves such a report out as well. */
+const FACT_NUMBER_NOTE = ' (a device that sent no report, or a report without this value, does not match)';
 
 /** Fields whose column holds whole numbers (Postgres `integer`). */
 const INTEGER_FIELDS: ReadonlySet<string> = new Set(['uptimeSeconds', 'hardware.cpuCores', 'hardware.ramTotalMb', 'hardware.diskTotalGb']);
 
-/** The kind of a field, or null when it has no allowlist entry. A custom field is compared as text. */
+/** The kind of a field, or null when it has no allowlist entry. A custom field is compared as text; a device fact by its own type. */
 export function ruleFieldKind(field: string): RuleFieldKind | null {
   if (getCustomFieldKey(field)) return 'text';
-  return Object.prototype.hasOwnProperty.call(FIELD_KINDS, field) ? FIELD_KINDS[field]! : null;
+  if (Object.prototype.hasOwnProperty.call(FIELD_KINDS, field)) return FIELD_KINDS[field]!;
+  const fact = deviceFactField(field);
+  return fact ? (fact.type === 'string' ? 'text' : fact.type) : null;
+}
+
+/** What a negative condition on a fact says of the devices it leaves out. */
+function factNegativeNote(fact: DeviceFactField): string {
+  if (fact.alwaysKnown) return '';
+  return fact.type === 'number' && fact.operators.includes('isNull') ? FACT_NUMBER_NOTE : FACT_NOTE;
 }
 
 /* ------------------------------------------------------------------ values */
@@ -250,6 +263,8 @@ interface ConditionContext {
   isNullNote: string;
   /** The column holds whole numbers. */
   integer: boolean;
+  /** A device fact, whose missing value is "unknown" and whose numbers are counts. */
+  fact: boolean;
 }
 
 type OperatorRule = (context: ConditionContext) => Reading;
@@ -282,9 +297,11 @@ function textList(phrase: string, item: (entry: unknown) => boolean = nonEmptyTe
 }
 
 const isNull: OperatorRule = (context) => {
-  const reading = valueless('is not set')(context);
+  const reading = valueless(context.fact ? 'is unknown' : 'is not set')(context);
   return 'text' in reading ? { text: `${reading.text}${context.isNullNote}` } : reading;
 };
+
+const isNotNull: OperatorRule = (context) => valueless(context.fact ? 'is known' : 'is set')(context);
 
 const TEXT_RULES: Record<string, OperatorRule> = {
   equals: textScalar('is'),
@@ -297,7 +314,7 @@ const TEXT_RULES: Record<string, OperatorRule> = {
   in: textList('is one of'),
   notIn: negative(textList('is not one of')),
   isNull,
-  isNotNull: valueless('is set'),
+  isNotNull,
 };
 
 /**
@@ -378,30 +395,32 @@ const INTEGER_MAX = 2147483647;
 const FRACTION_LARGEST = 1e15;
 const FRACTION_SMALLEST = 1e-15;
 
-/** A number the database reads as written against the field's column. */
-function numberFits(value: unknown, integer: boolean): value is number {
+type NumberColumn = Pick<ConditionContext, 'integer' | 'fact'>;
+
+/** A number the database reads as written against the field's column; a fact's count is 0 or more. */
+function numberFits(value: unknown, { integer, fact }: NumberColumn): value is number {
   if (!finiteNumber(value)) return false;
-  if (integer) return Number.isSafeInteger(value) && value >= INTEGER_MIN && value <= INTEGER_MAX;
+  if (integer) return Number.isSafeInteger(value) && value >= (fact ? 0 : INTEGER_MIN) && value <= INTEGER_MAX;
   const size = Math.abs(value);
   return size <= FRACTION_LARGEST && (size === 0 || size >= FRACTION_SMALLEST);
 }
 
-function numberExpects(integer: boolean): string {
+function numberExpects({ integer, fact }: NumberColumn): string {
   return integer
-    ? `a whole number from ${INTEGER_MIN} to ${INTEGER_MAX}`
+    ? `a whole number from ${fact ? 0 : INTEGER_MIN} to ${INTEGER_MAX}`
     : `a number no larger than ${FRACTION_LARGEST} and, unless 0, no smaller than ${FRACTION_SMALLEST} in size`;
 }
 
 function numberScalar(phrase: string): OperatorRule {
-  return ({ label, value, integer }) => words(numberFits(value, integer) ? `${label} ${phrase} ${String(value)}` : null, numberExpects(integer));
+  return ({ label, value, ...column }) => words(numberFits(value, column) ? `${label} ${phrase} ${String(value)}` : null, numberExpects(column));
 }
 
 /** `BETWEEN` reads both ends inclusively and matches nothing when the first end is the larger. */
-const numberRange: OperatorRule = ({ label, value, integer }) => {
+const numberRange: OperatorRule = ({ label, value, ...column }) => {
   const range = exactRecord(value, OPERATOR_OBJECT_VALUE_KEYS.between!);
-  const ok = range && numberFits(range.from, integer) && numberFits(range.to, integer) && range.from <= range.to;
+  const ok = range && numberFits(range.from, column) && numberFits(range.to, column) && range.from <= range.to;
   return words(ok ? `${label} is between ${String(range.from)} and ${String(range.to)} (inclusive)` : null,
-    `{ from, to }, from no larger than to; each ${numberExpects(integer)}`);
+    `{ from, to }, from no larger than to; each ${numberExpects(column)}`);
 };
 
 const NUMBER_RULES: Record<string, OperatorRule> = {
@@ -413,7 +432,7 @@ const NUMBER_RULES: Record<string, OperatorRule> = {
   lessThanOrEquals: numberScalar('is at most'),
   between: numberRange,
   isNull,
-  isNotNull: valueless('is set'),
+  isNotNull,
 };
 
 function booleanScalar(phrase: string): OperatorRule {
@@ -423,8 +442,8 @@ function booleanScalar(phrase: string): OperatorRule {
 const BOOLEAN_RULES: Record<string, OperatorRule> = {
   equals: booleanScalar('is'),
   notEquals: negative(booleanScalar('is not')),
-  isNull: valueless('is not set'),
-  isNotNull: valueless('is set'),
+  isNull,
+  isNotNull,
 };
 
 /**
@@ -495,7 +514,7 @@ const DATETIME_RULES: Record<string, OperatorRule> = {
   withinLast: relative('is within the last'),
   notWithinLast: negative(relative('is not within the last')),
   isNull,
-  isNotNull: valueless('is set'),
+  isNotNull,
 };
 
 /**
@@ -612,7 +631,10 @@ export function readCondition(field: string, operator: string, value: unknown, h
   const named = `field ${quoted(field)} with operator ${quoted(operator)}`;
   const kind = ruleFieldKind(field);
   const definition = getFieldDefinition(field);
-  const rule = kind && definition?.operators.includes(operator as never) ? RULES_BY_KIND[kind][operator] : undefined;
+  const fact = kind && definition ? deviceFactField(field) : undefined;
+  // A rule takes a fact's group operators, which can be fewer than a list's.
+  const operators: readonly string[] | undefined = fact?.groupOperators ?? definition?.operators;
+  const rule = kind && operators?.includes(operator) ? RULES_BY_KIND[kind][operator] : undefined;
   if (!rule || !definition || !kind) return { ok: false, problem: `${named} takes no value the assistant can send` };
   const noValue = field.startsWith('custom.') ? 'value' : NO_VALUE[field];
   const reading = rule({
@@ -620,9 +642,10 @@ export function readCondition(field: string, operator: string, value: unknown, h
     definition,
     value,
     hasValue: hasValue && value !== undefined,
-    negativeNote: noValue === 'hardware' ? HARDWARE_NEGATIVE_NOTE : noValue === 'value' ? NEGATIVE_NOTE : '',
-    isNullNote: noValue === 'hardware' ? HARDWARE_IS_NULL_NOTE : '',
-    integer: INTEGER_FIELDS.has(field),
+    negativeNote: fact ? factNegativeNote(fact) : noValue === 'hardware' ? HARDWARE_NEGATIVE_NOTE : noValue === 'value' ? NEGATIVE_NOTE : '',
+    isNullNote: fact ? FACT_NOTE : noValue === 'hardware' ? HARDWARE_IS_NULL_NOTE : '',
+    integer: INTEGER_FIELDS.has(field) || fact?.type === 'number',
+    fact: fact !== undefined,
   });
   return 'text' in reading ? { ok: true, text: reading.text } : { ok: false, problem: `${named} takes ${reading.expects}` };
 }

@@ -15,9 +15,10 @@ import type {
   FilterPreviewResult,
   FilterPreviewDevice
 } from '@breeze/shared/types/filters';
-import { DEVICE_FACT_KEYS, deviceFactField } from '@breeze/shared';
+import { DEVICE_FACT_KEYS, DEVICE_FACTS, deviceFactFamilyOf, deviceFactField } from '@breeze/shared';
 import { softwareVersionValueSchema } from '@breeze/shared/validators';
 import { deviceFactCompiler, deviceFactRead } from './deviceFacts';
+import { DEVICE_FACTS_GROUP_USE } from './deviceFacts/open';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
 import {
@@ -1585,6 +1586,42 @@ export interface ValidateFilterOptions {
    * rule, a static group made dynamic) is checked in full.
    */
   storedRule?: boolean;
+  /**
+   * A condition of a device list, which takes every device fact and all of its
+   * operators. Without it the filter is a rule, and a rule takes a fact only
+   * while groups may use its family (`deviceFactRefusal`).
+   */
+  listCondition?: boolean;
+}
+
+/**
+ * Why a condition on a device fact is refused (#15690), or null; null too for
+ * any other field. A rule waits until every server can evaluate it
+ * (`deviceFacts/open.ts`), and a family can be for lists alone. The value is
+ * read by the fact's own compiler, so no rule is stored that fails at each
+ * evaluation.
+ */
+function deviceFactRefusal(condition: FilterCondition, listCondition: boolean): string | null {
+  const { field, operator, value } = condition;
+  const fact = deviceFactField(field);
+  const family = deviceFactFamilyOf(field);
+  // An unready fact is an unknown field, which the definition check reports.
+  if (!fact || !family || !getFieldDefinition(field)) return null;
+  if (!listCondition && !(DEVICE_FACTS_GROUP_USE && DEVICE_FACTS[family].groupUse)) {
+    return `Groups cannot use '${fact.label}' yet. Remove it to save this filter.`;
+  }
+  // The definition check reports an operator the fact does not have at all.
+  if (!fact.operators.includes(operator)) return null;
+  if (!listCondition && fact.groupOperators && !fact.groupOperators.includes(operator)) {
+    return `Operator ${operator} not valid for field ${field}`;
+  }
+  try {
+    deviceFactCompiler(field)?.compile(operator, value);
+    return null;
+  } catch (error) {
+    if (error instanceof FilterValueError) return error.message;
+    throw error;
+  }
 }
 
 export const SITE_EXCLUSION_EMPTY_MESSAGE = 'Choose at least one site to exclude';
@@ -1611,7 +1648,8 @@ export function validateFilter(
     const enumValues = pgEnumValuesForField(condition.field);
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))
       // A value its column cannot read (an empty site id), #14387.
-      || (options.storedRule ? null : unreadableColumnValueMessage(condition.field, condition.operator, condition.value))
+      || (options.storedRule ? null : unreadableColumnValueMessage(condition.field, condition.operator, condition.value)
+        ?? deviceFactRefusal(condition, options.listCondition === true))
       || null;
   });
 }

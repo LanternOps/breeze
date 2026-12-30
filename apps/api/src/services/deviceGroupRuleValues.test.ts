@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEVICE_FACT_KEYS, deviceFactField } from '@breeze/shared';
 import type { FilterFieldDefinition } from '@breeze/shared/types/filters';
 import { softwareVersionValueSchema } from '@breeze/shared/validators';
+
+vi.mock('./deviceFacts/ready', async () => ({ readyDeviceFactField: (await import('@breeze/shared')).deviceFactField }));
+
 import { describeGroupRule } from './deviceGroupRuleText';
 import { OPERATOR_OBJECT_VALUE_KEYS, quoted, SOFTWARE_VERSION_VALUE_KEYS } from './deviceGroupRuleValues';
 import { deviceHardware, deviceMetrics, devices } from '../db/schema';
@@ -587,6 +591,62 @@ describe('every field and operator in the catalog, with every value shape', () =
       });
     }
   }
+});
+
+describe('device facts (#15690)', () => {
+  const NO_REPORT = ' (a device that sent no report does not match)';
+  const text = (field: string, operator: string, value?: unknown) => {
+    const rule = describeGroupRule(one(field, operator, value));
+    return rule.renderable ? rule.text : 'refused';
+  };
+  const VALUES: Record<string, Record<string, unknown>> = {
+    boolean: { equals: true, notEquals: true },
+    string: { equals: 'xts', notEquals: 'xts', in: ['xts'], notIn: ['xts'] },
+    number: { equals: 3, notEquals: 3, greaterThan: 3, greaterThanOrEquals: 3, lessThan: 3, lessThanOrEquals: 3 },
+    datetime: { withinLast: { amount: 7, unit: 'days' }, notWithinLast: { amount: 7, unit: 'days' } },
+  };
+
+  it('every fact and operator reads as words', () => {
+    const table: string[] = [];
+    for (const key of DEVICE_FACT_KEYS) {
+      const field = deviceFactField(key)!;
+      for (const operator of field.groupOperators ?? field.operators) {
+        const value = field.type === 'enum' ? (operator === 'in' || operator === 'notIn' ? [field.values![0]] : field.values![0]) : VALUES[field.type]![operator];
+        const words = text(key, operator, value);
+        expect(words, `${key} ${operator}`).toContain(`${field.label} is `);
+        expect(toolAccepts(key, operator, value), `${key} ${operator}`).toBe(true);
+        const negative = ['notEquals', 'notIn', 'notWithinLast', 'isNull'].includes(operator);
+        expect(words.includes('no report'), `${key} ${operator}: ${words}`).toBe(negative && !field.alwaysKnown);
+        expect(words, `${key} ${operator}`).not.toContain('no value for this field');
+        table.push(words);
+      }
+    }
+    expect(table).toMatchSnapshot();
+  });
+
+  it('says who does not match a negative condition', () => {
+    expect(text('securityStatus.firewallEnabled', 'notEquals', true)).toBe(`Firewall is not true${NO_REPORT}`);
+    expect(text('securityStatus.firewallEnabled', 'isNull')).toBe(`Firewall is unknown${NO_REPORT}`);
+    expect(text('securityStatus.firewallEnabled', 'isNotNull')).toBe('Firewall is known');
+    expect(text('securityStatus.encryptionStatus', 'notIn', ['encrypted', 'partial'])).toBe(`Encryption is not one of ["encrypted", "partial"]${NO_REPORT}`);
+    expect(text('onedrive.lastReportedAt', 'notWithinLast', { amount: 7, unit: 'days' })).toBe(`OneDrive last report is not within the last 7 days${NO_REPORT}`);
+    expect(text('securityStatus.recoveryKeyEscrowed', 'notEquals', true)).toBe('Recovery key is not true');
+    // "Is not 3" leaves out a device whose report has no count.
+    expect(text('securityStatus.adminAccounts', 'notEquals', 3)).toBe('Admin accounts is not 3 (a device that sent no report, or a report without this value, does not match)');
+    expect(text('securityStatus.threatsDetected', 'notEquals', 3)).toBe(`Threats is not 3${NO_REPORT}`);
+  });
+
+  it('refuses a value the fact cannot take, and an operator only a list offers', () => {
+    for (const [field, operator, value] of [
+      ['securityStatus.firewallEnabled', 'equals', 'yes'], ['securityStatus.encryptionStatus', 'equals', 'encripted'],
+      ['securityStatus.threatsDetected', 'greaterThan', 1.5], ['securityStatus.threatsDetected', 'greaterThan', -1], ['onedrive.driftCount', 'equals', 2 ** 31],
+      ['onedrive.lastReportedAt', 'before', '2026-12-01'], ['onedrive.lastReportedAt', 'isNull', undefined], ['securityStatus.status', 'equals', 'protected'],
+    ] as const) {
+      expect(text(field, operator, value), `${field} ${operator}`).toBe('refused');
+      expect(toolAccepts(field, operator, value), `${field} ${operator}`).toBe(false);
+    }
+    expect(describeGroupRule(one('securityStatus.threatsDetected', 'greaterThan', -1)).problem).toContain('a whole number from 0 to 2147483647');
+  });
 });
 
 describe('the rule text shows spaces as they are stored', () => {

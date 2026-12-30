@@ -3,10 +3,24 @@
  * sent, in full, and the form returned to store or evaluate reads the same,
  * each value in the kind its column reads.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEVICE_FACT_KEYS, DEVICE_FACTS, deviceFactField } from '@breeze/shared';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared/types/filters';
 vi.mock('../db', () => ({ db: {} }));
-import { checkedTargetConfig, checkRequestTargetFilter, checkRequestRule, InvalidTargetFilterError } from './requestRule';
+const { facts } = vi.hoisted(() => ({ facts: { groupUse: false } as { groupUse: boolean; registry?: import('./deviceFactTestFamily').DeviceFactTestRegistry } }));
+vi.mock('./deviceFacts', () => ({
+  deviceFactCompiler: (key: string) => facts.registry?.deviceFactCompiler(key),
+  deviceFactRead: (family: 'security') => facts.registry?.deviceFactRead(family),
+}));
+vi.mock('./deviceFacts/ready', async () => ({ readyDeviceFactField: (await import('@breeze/shared')).deviceFactField }));
+vi.mock('./deviceFacts/open', () => ({ get DEVICE_FACTS_GROUP_USE() { return facts.groupUse; }, DEVICE_FACTS_WIDE_LIMITS: false }));
+import { checkedTargetConfig, checkRequestCondition, checkRequestTargetFilter, checkRequestRule, InvalidTargetFilterError } from './requestRule';
+import { deviceFactTestRegistry } from './deviceFactTestFamily';
+import { DEVICE_LIST_PROJECTIONS } from './deviceListQuery/projections';
+import { buildGroupSQL, FilterValueError, validateFilter } from './filterEngine';
+
+facts.registry = deviceFactTestRegistry();
+facts.registry.use(DEVICE_LIST_PROJECTIONS);
 
 const and = (...conditions: FilterCondition[]): FilterConditionGroup => ({ operator: 'AND', conditions });
 const cond = (field: string, operator: FilterCondition['operator'], value: unknown) =>
@@ -188,5 +202,123 @@ describe('an inline target sent back unchanged against the stored target (#14387
 
   it('a stored target of another type gives no allowance', () => {
     expect(() => checkedTargetConfig(structuredClone(stored), { stored: { type: 'devices', deviceIds: [] } })).toThrow(InvalidTargetFilterError);
+  });
+});
+
+describe('a device fact in a rule (#15690)', () => {
+  const FIREWALL = cond('securityStatus.firewallEnabled', 'equals', false);
+  const OS = cond('osType', 'equals', 'windows');
+  const REFUSED = "Groups cannot use 'Firewall' yet. Remove it to save this filter.";
+  const errorsOf = (rule: FilterConditionGroup) => {
+    const checked = checkRequestRule(rule);
+    return checked.ok ? [] : checked.errors;
+  };
+  afterEach(() => {
+    facts.groupUse = false;
+    DEVICE_FACTS.security.groupUse = true;
+  });
+
+  it('refuses a fact in a new rule while groups are closed, at any depth', () => {
+    const nested: FilterConditionGroup = { operator: 'OR', conditions: [OS, { operator: 'AND', conditions: [OS, { operator: 'OR', conditions: [FIREWALL] }] }] };
+    expect(errorsOf(and(FIREWALL))).toEqual([REFUSED]);
+    expect(errorsOf(nested)).toEqual([REFUSED]);
+    for (const key of DEVICE_FACT_KEYS) {
+      const field = deviceFactField(key)!;
+      expect(errorsOf(and(OS, cond(key, field.operators[0]!, true))), key).toEqual([`Groups cannot use '${field.label}' yet. Remove it to save this filter.`]);
+    }
+    expect(errorsOf(and(OS))).toEqual([]);
+    // As an inline target of a deployment or an automation too.
+    expect(checkRequestTargetFilter(and(FIREWALL))).toEqual({ ok: false, errors: [REFUSED] });
+    expect(() => checkedTargetConfig({ type: 'filter', filter: nested })).toThrow(REFUSED);
+  });
+
+  it('refuses a stored rule that goes into effect only now, as a new one', () => {
+    // A static group's rule is stored unchecked and gets the full check when the group becomes dynamic.
+    expect(validateFilter(and(FIREWALL))).toEqual({ valid: false, errors: [REFUSED] });
+    expect(validateFilter(and(FIREWALL), { storedRule: true })).toEqual({ valid: true, errors: [] });
+  });
+
+  it('refuses a list-only family always', () => {
+    facts.groupUse = true;
+    expect(errorsOf(and(FIREWALL))).toEqual([]);
+    DEVICE_FACTS.security.groupUse = false;
+    expect(errorsOf(and(FIREWALL))).toEqual([REFUSED]);
+    expect(errorsOf(and(cond('onedrive.signedIn', 'equals', true)))).toEqual([]);
+  });
+
+  it('keeps an unchanged stored rule, and refuses a changed one', () => {
+    const stored = and(OS, FIREWALL);
+    expect(checkRequestRule(structuredClone(stored), { stored })).toEqual({ ok: true, filter: stored, unchanged: true });
+    const target = { type: 'filter', filter: stored };
+    const sent = structuredClone(target);
+    expect(checkedTargetConfig(sent, { stored: target })).toBe(sent);
+    expect(checkRequestRule(and(FIREWALL), { stored })).toEqual({ ok: false, errors: [REFUSED] });
+  });
+
+  it("takes only a fact's group operators", () => {
+    facts.groupUse = true;
+    const last = (operator: FilterCondition['operator'], value: unknown) => errorsOf(and(cond('onedrive.lastReportedAt', operator, value)));
+    expect(last('withinLast', { amount: 7, unit: 'days' })).toEqual([]);
+    expect(last('notWithinLast', { amount: 7, unit: 'days' })).toEqual([]);
+    for (const [operator, value] of [['before', '2026-12-01'], ['after', '2026-12-01'], ['isNull', null], ['isNotNull', null]] as const) {
+      expect(last(operator, value), operator).toEqual([`Operator ${operator} not valid for field onedrive.lastReportedAt`]);
+      expect(checkRequestCondition(cond('onedrive.lastReportedAt', operator, value)).ok, operator).toBe(true);
+    }
+    expect(errorsOf(and(cond('securityStatus.firewallEnabled', 'contains', 'x')))).toEqual(['Operator contains not valid for field securityStatus.firewallEnabled']);
+  });
+
+  const BAD_VALUES: Array<[string, FilterCondition['operator'], unknown]> = [
+    ['securityStatus.firewallEnabled', 'equals', 'yes'],
+    ['securityStatus.firewallEnabled', 'equals', 1],
+    ['securityStatus.encryptionStatus', 'equals', 'encripted'],
+    ['securityStatus.encryptionStatus', 'in', ['encrypted', 'nope']],
+    ['securityStatus.encryptionStatus', 'in', []],
+    ['securityStatus.threatsDetected', 'greaterThan', 1.5],
+    ['securityStatus.threatsDetected', 'greaterThan', -1],
+    ['securityStatus.threatsDetected', 'equals', '3'],
+    ['securityStatus.threatsDetected', 'equals', 2 ** 31],
+    ['securityStatus.encryptionMethod', 'equals', ''],
+    ['securityStatus.encryptionMethod', 'equals', 'x'.repeat(101)],
+    ['onedrive.lastReportedAt', 'withinLast', { amount: 0, unit: 'days' }],
+    ['onedrive.lastReportedAt', 'withinLast', { amount: 7, unit: 'years' }],
+    ['onedrive.lastReportedAt', 'withinLast', 7],
+  ];
+
+  it.each(BAD_VALUES)('refuses a value the fact cannot take: %s %s %j', (field, operator, value) => {
+    facts.groupUse = true;
+    const rule = and(cond(field, operator, value));
+    const errors = errorsOf(rule);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(field);
+    // The rule that is stored is one the engine compiles: here it would throw at every evaluation.
+    expect(() => buildGroupSQL(rule)).toThrow(FilterValueError);
+    // The list refuses the value too, whether groups are open or not.
+    facts.groupUse = false;
+    expect(checkRequestCondition(rule.conditions[0] as FilterCondition).ok).toBe(false);
+    // Stored already: left to evaluation, as every other field.
+    expect(checkRequestRule(structuredClone(rule), { stored: rule }).ok).toBe(true);
+  });
+
+  it('refuses an odd date on a list, and null where a value is taken', () => {
+    for (const value of ['next week', '2026-13-45', '', 5]) expect(checkRequestCondition(cond('onedrive.lastReportedAt', 'before', value)).ok, String(value)).toBe(false);
+    facts.groupUse = true;
+    expect(errorsOf(and(cond('securityStatus.firewallEnabled', 'equals', null)))).toEqual(['securityStatus.firewallEnabled equals takes a value']);
+    expect(errorsOf(and(cond('securityStatus.firewallEnabled', 'isNull', null)))).toEqual([]);
+  });
+
+  it('every rule it takes compiles, and is stored as sent', () => {
+    facts.groupUse = true;
+    const taken = and(FIREWALL, cond('securityStatus.threatsDetected', 'greaterThan', 0), cond('securityStatus.encryptionStatus', 'notIn', ['encrypted']),
+      { operator: 'OR', conditions: [cond('onedrive.signedIn', 'notEquals', true), cond('onedrive.lastReportedAt', 'notWithinLast', { amount: 7, unit: 'days' })] } as never);
+    expect(checkRequestRule(taken)).toEqual({ ok: true, filter: taken, unchanged: false });
+    expect(() => buildGroupSQL(taken)).not.toThrow();
+  });
+
+  it('a list condition on a fact passes', () => {
+    for (const condition of [FIREWALL, cond('securityStatus.threatsDetected', 'greaterThan', 0), cond('onedrive.lastReportedAt', 'before', '2026-12-01')]) {
+      expect(checkRequestCondition(condition)).toEqual({ ok: true, condition });
+    }
+    DEVICE_FACTS.security.groupUse = false;
+    expect(checkRequestCondition(FIREWALL).ok).toBe(true);
   });
 });

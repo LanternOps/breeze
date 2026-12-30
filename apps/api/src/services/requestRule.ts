@@ -20,6 +20,9 @@
  * A rule sent back unchanged against the one stored (`stored`, compared as
  * stored by `isUnchangedStoredRule`) is read as it was accepted and returned
  * as sent, so a rename does not rewrite or newly refuse an older rule.
+ *
+ * A device fact (#15690) is refused in a rule while groups cannot use it, and
+ * accepted in a list's condition; `validateFilter` decides both.
  */
 import {
   COLUMN_VALUE_PATTERNS,
@@ -164,12 +167,12 @@ export function checkRequestCondition(sent: FilterCondition): RequestConditionCh
   if (sent.value === null && !VALUELESS_OPERATORS.has(sent.operator)) {
     return { ok: false, errors: [`${sent.field} ${sent.operator} takes a value`] };
   }
-  const checked = validateFilter(sent);
+  const checked = validateFilter(sent, { listCondition: true });
   if (!checked.valid) return { ok: false, errors: checked.errors };
   const errors: string[] = [];
   const condition = storedCondition(sent, errors);
   if (errors.length > 0) return { ok: false, errors };
-  const again = validateFilter(condition);
+  const again = validateFilter(condition, { listCondition: true });
   return again.valid ? { ok: true, condition } : { ok: false, errors: again.errors };
 }
 
