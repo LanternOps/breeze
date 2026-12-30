@@ -28,5 +28,5 @@ describe('the engine and the device facts load in any order', () => {
     expect(engine.jsTrimSql).toBe(base.jsTrimSql);
     expect(DEVICE_FACT_KEYS.every(engine.isExecutionRefusedFilterField)).toBe(true);
     for (const load of Object.values(FIRST)) await expect(load()).resolves.toBeDefined();
-  });
+  }, 60_000); // Each order loads the real modules anew.
 });

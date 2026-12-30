@@ -110,7 +110,7 @@ const app = new Hono()
   .route('/devices', deviceRoutes).route('/groups', groupRoutes).route('/filters', filterRoutes)
   .route('/automations', automationRoutes).route('/deployments', deploymentRoutes).route('/software', softwareRoutes).route('/alerts', alertRoutes);
 
-const call = (actor: Actor, method: 'GET' | 'POST', path: string, body?: unknown) => app.request(path, {
+const call = async (actor: Actor, method: 'GET' | 'POST', path: string, body?: unknown) => app.request(path, {
   method,
   headers: { Authorization: `Bearer ${actor.token}`, 'Content-Type': 'application/json' },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
