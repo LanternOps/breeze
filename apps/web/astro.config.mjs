@@ -6,6 +6,7 @@ import sentry from '@sentry/astro';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
+import { browserModuleLimit } from '../../packages/shared/browserModuleLimit.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
 
 // monaco-editor >=0.56's package.json `exports` map only publishes
@@ -121,7 +122,7 @@ export default defineConfig({
     allowedHosts: ['2breeze.app']
   },
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), browserModuleLimit()],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [
