@@ -262,7 +262,6 @@ import { softwareInventoryRemovalRoutes } from './routes/softwareInventoryRemova
 import { huntressRoutes } from './routes/huntress';
 import { cippRoutes } from './routes/cipp';
 import { pax8Routes } from './routes/pax8';
-import { weavestreamRoutes } from './routes/weavestream';
 import { pax8OrderRoutes } from './routes/pax8Orders';
 import { unifiRoutes } from './routes/unifi';
 import { accountingRoutes } from './routes/accounting';
@@ -1351,7 +1350,6 @@ api.route('/s1', sentinelOneRoutes);
 api.route('/huntress', huntressRoutes);
 api.route('/cipp', cippRoutes);
 api.route('/pax8', pax8Routes);
-api.route('/weavestream', weavestreamRoutes);
 api.route('/pax8', pax8OrderRoutes);
 api.route('/unifi', unifiRoutes);
 api.route('/accounting', accountingRoutes);
