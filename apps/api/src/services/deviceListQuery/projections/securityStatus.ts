@@ -22,20 +22,11 @@
  *   (`candidateSortKeys`), joined to their report rows. A device with no row
  *   sorts by NULL: last in both directions (`NULLS LAST`), so the default
  *   status order is protected, offline, at risk, unprotected, then not reported.
- * - A filter on a value is a condition on the device's report row, one
- *   `EXISTS`. A device with no row matches no value filter on either side:
- *   neither `equals x` nor `notEquals x`, `in` nor `notIn`, `isNull` nor
- *   `isNotNull`. On a device with a row the comparison is as before: a NULL
- *   value (a reading the agent did not give) matches `notEquals`, `notIn` and
- *   `isNull`, and no other. `securityStatus.reported` alone selects the devices
- *   with no row (`equals false`); `recoveryKeyEscrowed` is not a report value
- *   and is tested on every device.
- * - A filter on a value made from the report's JSON (encryption state and
- *   method, password compliance, account counts) tests one read of the row
- *   (`filterRead`), made once per device however many conditions test it, and
- *   whatever the plan: a condition inside the `EXISTS` can run on every report
- *   a scan passes, for every device, so it may only read plain columns. The
- *   state alone reads the details of the rows whose state word is unread.
+ * - A filter field is the device fact of the same name, compiled by its one
+ *   function (`services/deviceFacts/security.ts`, which says what an unknown
+ *   value and a device with no row match). `status` and `riskLevel` are no
+ *   facts, for they also depend on whether the device is online; they are
+ *   compiled here, by the same rules.
  *
  * Every read of a JSON list is bounded, the same way everywhere
  * (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`). The lateral, a sort and the
@@ -47,13 +38,12 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { DeviceListSecurityStatusProjection } from '@breeze/shared';
+import { DEVICE_FACTS, type DeviceListSecurityStatusProjection } from '@breeze/shared';
 import { deviceRecoveryKeys, devices, securityStatus } from '../../../db/schema';
-import { FilterValueError } from '../../filterEngine';
+import { onReport, securityFacts, textComparison, type Comparison } from '../../deviceFacts/security';
 import { LIST_CANDIDATES } from '../candidates';
 import { natural } from '../sort';
 import type { DeviceListProjection, DeviceListProjectionFilterField } from './index';
-import { countValue } from './patch';
 import {
   adminAccounts,
   antivirusStatus,
@@ -66,7 +56,6 @@ import {
   onlinePosture,
   passwordChecks,
   passwordCompliant,
-  PROVIDER_IDS,
   providerId,
   providerName,
   providerVendor,
@@ -79,8 +68,6 @@ import {
 
 /** The alias of the projection's lateral join in the page statement. */
 export const SECURITY_STATUS_PROJECTION_ALIAS = 'list_proj_security_status';
-/** The alias of the read the filters on JSON lists share. */
-const SECURITY_STATUS_FILTER_ALIAS = 'list_filter_security_status';
 
 const argsSchema = z.object({}).strict().default({});
 
@@ -254,53 +241,6 @@ const SORT_VALUES: Record<string, { type: string; value: () => SQL }> = {
 // Filter fields
 // ---------------------------------------------------------------------------
 
-type Value = string | number | boolean | null;
-
-/** One operator and value, as SQL over a value and as the answer for a value known here. */
-interface Comparison {
-  over(value: SQL): SQL;
-  holds(value: Value): boolean;
-}
-
-/** The listed device has a report row, for which `condition` holds when given. */
-const reportRow = (condition?: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${securityStatus} sf WHERE sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}${condition ? sql` AND ${condition}` : sql``})`;
-
-/** A condition on the device's report row: a device with no row never matches. */
-const onReport = (value: (row: SecurityRow) => SQL, comparison: Comparison): SQL =>
-  reportRow(sql`(${comparison.over(value(securityRow('sf')))}) IS TRUE`);
-
-/** The values made from the report's JSON, by their column in the shared read. */
-const LIST_VALUES = {
-  encryption_state: (report: SecurityReport) => encryptionState(report),
-  encryption_method: (report: SecurityReport) => encryptionMethod(report),
-  compliant: passwordCompliant,
-  local_accounts: localAccounts,
-  admin_accounts: adminAccounts,
-} as const;
-
-/**
- * The listed device's `LIST_VALUES` and `reported`: one row per device, as in
- * the page's lateral (a device with no report row computes the values too, and
- * `reported` false keeps every condition from matching it). `OFFSET 0` keeps it
- * one read: the planner neither repeats an expression that several conditions
- * test nor computes one that none does.
- */
-function listValuesRead(): SQL {
-  const report = securityReport('r');
-  const columns = Object.entries(LIST_VALUES).map(([name, value]) => sql`${value(report)} AS ${sql.raw(name)}`);
-  return sql`LEFT JOIN LATERAL (
-    SELECT r.reported, ${sql.join(columns, sql`, `)}
-      FROM ${reportRead('r', 'sf', sql`${devices.osType}`, sql`(sf.device_id IS NOT NULL) AS reported, sf.encryption_status`, sql`FROM (SELECT 1) one
-      LEFT JOIN ${securityStatus} sf ON sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}`)}
-    OFFSET 0
-  ) ${sql.raw(SECURITY_STATUS_FILTER_ALIAS)} ON true`;
-}
-
-/** A condition on one of those values: a device with no report row (`reported` false) never matches. */
-const onListValue = (name: keyof typeof LIST_VALUES, comparison: Comparison): SQL =>
-  sql`(${sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.reported`)} AND (${comparison.over(sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.${name}`))})) IS TRUE`;
-
 /**
  * The posture fields: a device with a report row that is not online has one
  * value whatever it reported. Where that value does not match, only online
@@ -311,98 +251,22 @@ function onPosture(field: 'status' | 'riskLevel', comparison: Comparison): SQL {
   return onReport((row) => sql`(CASE WHEN ${online} THEN ${onlinePosture(row)[field]} ELSE ${OFFLINE_POSTURE[field]} END)`, comparison);
 }
 
-const textList = (values: readonly string[]): SQL => sql`(${sql.join(values.map((value) => sql`${value}::text`), sql`, `)})`;
-
-/** `equals`, `notEquals`, `in`, `notIn` over text; `allowed` names every value the field can have, absent for free text. */
-function textComparison(field: string, operator: string, value: unknown, allowed?: readonly string[]): Comparison {
-  const one = (entry: unknown): string => {
-    if (typeof entry !== 'string' || entry.length === 0 || entry.length > 100 || (allowed && !allowed.includes(entry))) {
-      throw new FilterValueError(allowed ? `${field} takes one of: ${allowed.join(', ')}` : `${field} takes text of 1 to 100 characters`);
-    }
-    return entry;
-  };
-  switch (operator) {
-    case 'equals': { const v = one(value); return { over: (x) => sql`${x} = ${v}::text`, holds: (x) => x === v }; }
-    case 'notEquals': { const v = one(value); return { over: (x) => sql`${x} IS DISTINCT FROM ${v}::text`, holds: (x) => x !== v }; }
-    case 'in':
-    case 'notIn': {
-      if (!Array.isArray(value) || value.length === 0) throw new FilterValueError(`${field} ${operator} takes a list of values`);
-      const list = value.map(one);
-      const inList = operator === 'in';
-      return {
-        over: (x) => (inList ? sql`${x} IN ${textList(list)}` : sql`(${x} IS NULL OR ${x} NOT IN ${textList(list)})`),
-        holds: (x) => (typeof x === 'string' && list.includes(x)) === inList,
-      };
-    }
-    default: throw new FilterValueError(`${field} does not take the ${operator} operator`);
-  }
-}
-
-/** `equals` and `notEquals` a boolean; `isNull` and `isNotNull` where the value can be unreported. */
-function booleanComparison(field: string, operator: string, value: unknown, nullable: boolean): Comparison {
-  if (nullable && (operator === 'isNull' || operator === 'isNotNull')) {
-    const isNull = operator === 'isNull';
-    return { over: (x) => (isNull ? sql`${x} IS NULL` : sql`${x} IS NOT NULL`), holds: (x) => (x === null) === isNull };
-  }
-  if (operator !== 'equals' && operator !== 'notEquals') throw new FilterValueError(`${field} does not take the ${operator} operator`);
-  if (typeof value !== 'boolean') throw new FilterValueError(`${field} takes true or false`);
-  const test = sql.raw(value ? 'TRUE' : 'FALSE');
-  return operator === 'equals'
-    ? { over: (x) => sql`${x} IS ${test}`, holds: (x) => x === value }
-    : { over: (x) => sql`${x} IS NOT ${test}`, holds: (x) => x !== value };
-}
-
-const COUNT_HOLDS: Record<string, (x: number, n: number) => boolean> = {
-  '=': (x, n) => x === n, '<>': (x, n) => x !== n, '>': (x, n) => x > n, '>=': (x, n) => x >= n, '<': (x, n) => x < n, '<=': (x, n) => x <= n,
+/** The page fields: they also depend on whether the device is online, so they are no facts. */
+const POSTURE_FIELDS: Record<string, DeviceListProjectionFilterField['compile']> = {
+  'securityStatus.status': (operator, value) => onPosture('status', textComparison('securityStatus.status', operator, value, SECURITY_STATE_ORDER)),
+  'securityStatus.riskLevel': (operator, value) => onPosture('riskLevel', textComparison('securityStatus.riskLevel', operator, value, RISK_LEVEL_ORDER)),
 };
 
-function countComparison(field: string, operator: string, value: unknown): Comparison {
-  const { symbol, n } = countValue(field, operator, value);
-  return { over: (x) => sql`${x} ${sql.raw(symbol)} ${n}`, holds: (x) => typeof x === 'number' && COUNT_HOLDS[symbol]!(x, n) };
-}
+/** Every field is device-reported. A fact is compiled by its own function, the one every other list and a group's rule use. */
+const filterFields: Record<string, DeviceListProjectionFilterField> = Object.fromEntries([
+  ...Object.entries(POSTURE_FIELDS).map(([key, compile]) => [key, { deviceReported: true, compile }] as const),
+  ...Object.entries(securityFacts.compilers).map(([key, { compile, sharedRead }]) =>
+    [key, { deviceReported: true, compile, ...(sharedRead ? { sharedRead: true as const } : {}) }] as const),
+]);
 
-/** Every field is device-reported. */
-const field = (compile: (operator: string, value: unknown) => SQL): DeviceListProjectionFilterField => ({ deviceReported: true, compile });
-
-/** A field that tests the shared read. */
-const listField = (compile: (operator: string, value: unknown) => SQL): DeviceListProjectionFilterField => ({ ...field(compile), sharedRead: true });
-
-const SECURITY_STATES = [...SECURITY_STATE_ORDER];
-const ANTIVIRUS_STATES = [...ANTIVIRUS_STATE_ORDER];
-const RISK_LEVELS = [...RISK_LEVEL_ORDER];
-const ENCRYPTION_STATES = [...ENCRYPTION_STATE_ORDER];
-
-const filterFields: Record<string, DeviceListProjectionFilterField> = {
-  'securityStatus.reported': field((operator, value) => {
-    const comparison = booleanComparison('securityStatus.reported', operator, value, false);
-    return comparison.holds(true) ? reportRow() : sql`NOT ${reportRow()}`;
-  }),
-  'securityStatus.status': field((operator, value) => onPosture('status', textComparison('securityStatus.status', operator, value, SECURITY_STATES))),
-  'securityStatus.antivirusStatus': field((operator, value) =>
-    onReport(antivirusStatus, textComparison('securityStatus.antivirusStatus', operator, value, ANTIVIRUS_STATES))),
-  'securityStatus.riskLevel': field((operator, value) => onPosture('riskLevel', textComparison('securityStatus.riskLevel', operator, value, RISK_LEVELS))),
-  'securityStatus.provider': field((operator, value) => onReport(providerId, textComparison('securityStatus.provider', operator, value, PROVIDER_IDS))),
-  'securityStatus.realTimeProtection': field((operator, value) =>
-    onReport((row) => row.realTimeProtection, booleanComparison('securityStatus.realTimeProtection', operator, value, true))),
-  'securityStatus.threatsDetected': field((operator, value) =>
-    onReport((row) => sql`coalesce(${row.threatCount}, 0)`, countComparison('securityStatus.threatsDetected', operator, value))),
-  'securityStatus.firewallEnabled': field((operator, value) =>
-    onReport((row) => row.firewallEnabled, booleanComparison('securityStatus.firewallEnabled', operator, value, true))),
-  'securityStatus.encryptionStatus': listField((operator, value) =>
-    onListValue('encryption_state', textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
-  'securityStatus.encryptionMethod': listField((operator, value) =>
-    onListValue('encryption_method', textComparison('securityStatus.encryptionMethod', operator, value))),
-  'securityStatus.recoveryKeyEscrowed': field((operator, value) => {
-    const comparison = booleanComparison('securityStatus.recoveryKeyEscrowed', operator, value, false);
-    const escrowed = sql`EXISTS (SELECT 1 FROM ${deviceRecoveryKeys} k
-      WHERE k.device_id = ${devices.id} AND k.org_id = ${devices.orgId} AND k.status = 'active')`;
-    return comparison.holds(true) ? escrowed : sql`NOT ${escrowed}`;
-  }),
-  'securityStatus.passwordPolicyCompliant': listField((operator, value) =>
-    onListValue('compliant', booleanComparison('securityStatus.passwordPolicyCompliant', operator, value, true))),
-  'securityStatus.localAccounts': listField((operator, value) => onListValue('local_accounts', countComparison('securityStatus.localAccounts', operator, value))),
-  'securityStatus.adminAccounts': listField((operator, value) => onListValue('admin_accounts', countComparison('securityStatus.adminAccounts', operator, value))),
-};
+type RowValues = Readonly<Record<string, unknown>>;
+/** An empty cell's words: the device sent no report, or a report without this value (#14388, #15690). */
+const missing = (values: RowValues): string => (values.reported === true ? 'Unknown' : 'Not reported');
 
 export const securityStatusProjection: DeviceListProjection = {
   name: 'securityStatus',
@@ -412,14 +276,18 @@ export const securityStatusProjection: DeviceListProjection = {
   empty: Object.freeze({ ...empty }),
   candidateSortKeys: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, value])),
   sortKeyTypes: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
-  filterRead: listValuesRead,
+  filterRead: () => securityFacts.read!(),
   filterFields,
-  // The words the pages show. Firewall: a report without a reading is Unknown, a
-  // device with no report stays blank (#14388).
-  exportEmpty: Object.freeze({
-    firewallEnabled: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : null),
-    // Empty only for a device with no report: a report always has a state, `unknown` included.
-    encryptionStatus: () => 'Not reported',
-    passwordPolicyCompliant: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : 'Not reported'),
+  // Every fact but the two known for every device, whose cells are never empty.
+  exportEmpty: Object.freeze(Object.fromEntries(DEVICE_FACTS.security.fields
+    .filter(({ alwaysKnown }) => !alwaysKnown)
+    .map(({ key }) => [key.slice(key.indexOf('.') + 1), missing]))),
+  exportCell: Object.freeze({
+    // Stored as 0 also where a report has no count, so 0 does not say that there are none.
+    threatsDetected: (values: RowValues) => {
+      const { threatsDetected } = values;
+      if (typeof threatsDetected !== 'number') return missing(values);
+      return threatsDetected === 0 ? 'None reported' : String(threatsDetected);
+    },
   }),
 };

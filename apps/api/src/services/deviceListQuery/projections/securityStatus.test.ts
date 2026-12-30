@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '@breeze/shared';
+import { DEVICE_FACTS, DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '@breeze/shared';
 
 vi.mock('../../../db', () => ({
   db: {},
@@ -14,7 +14,8 @@ vi.mock('../../../db', () => ({
 import { compileDeviceListProjections } from './compile';
 import { ANTIVIRUS_STATE_ORDER, securityStatusProjection } from './securityStatus';
 import { PROVIDER_IDS, THRESHOLD_CHECKS } from './securityStatusValues';
-import { FilterValueError } from '../../filterEngine';
+import { deviceFactCompiler, deviceFactRead } from '../../deviceFacts';
+import { FilterValueError } from '../../filterSqlBase';
 import { parsePasswordPolicySummary } from '../../../routes/security/helpers';
 import { providerCatalog } from '../../../routes/security/schemas';
 
@@ -140,6 +141,18 @@ describe('the securityStatus projection', () => {
 const LIST_FIELDS = ['securityStatus.encryptionStatus', 'securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
 
 describe('securityStatus filter fields', () => {
+  it("the projection uses the fact's own compile function", () => {
+    const facts = DEVICE_FACTS.security.fields.map(({ key }) => key);
+    expect(Object.keys(fields).sort()).toEqual([...facts, 'securityStatus.status', 'securityStatus.riskLevel'].sort());
+    for (const key of facts) {
+      expect(fields[key]!.compile, key).toBe(deviceFactCompiler(key)!.compile);
+      expect(Boolean(fields[key]!.sharedRead), key).toBe(Boolean(deviceFactCompiler(key)!.sharedRead));
+    }
+    // The list and the tile counts remove a read named twice by identity.
+    expect(securityStatusProjection.filterRead!({})).toBe(deviceFactRead('security'));
+    expect(new Set(compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads.values())).toEqual(new Set([deviceFactRead('security')]));
+  });
+
   it('every field is device-reported, reported included', () => {
     expect(fields['securityStatus.reported']).toBeDefined();
     expect(Object.keys(fields).length).toBeGreaterThan(0);

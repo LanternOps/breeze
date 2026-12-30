@@ -63,7 +63,7 @@ describe('export projection columns', () => {
 
   // The Firewall column reads "Unknown" for a report without a firewall
   // reading; a device with no report stays blank (#14388).
-  it('writes Unknown for a reported device without a firewall reading and a blank for one with no report', () => {
+  it('writes Unknown for a reported device without a firewall reading, Not reported for one with no report, and a blank for a row without the projection', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
       { header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' },
     ]);
@@ -79,7 +79,7 @@ describe('export projection columns', () => {
       '"qa-01","qa-01","Yes"',
       '"qa-01","qa-01","No"',
       '"qa-01","qa-01","Unknown"',
-      '"qa-01","qa-01",""',
+      '"qa-01","qa-01","Not reported"',
       '"qa-01","qa-01",""',
     ]);
   });
@@ -100,12 +100,15 @@ describe('export projection columns', () => {
     ]);
   });
 
-  it('keeps a blank for another empty security field of a reported device', () => {
+  it('keeps a blank for an empty security field that is no fact', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
-      { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },
+      { header: 'Last scan', projection: 'securityStatus', field: 'lastScanAt' },
+      { header: 'Risk', projection: 'securityStatus', field: 'riskLevel' },
     ]);
-    const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { reported: true, localAccounts: null } })], {}, cols);
-    expect(csv.split('\n')[1]).toBe('"qa-01","qa-01",""');
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, lastScanAt: null, riskLevel: 'low' } }), agent({ securityStatus: { reported: false, lastScanAt: null, riskLevel: null } }),
+    ], {}, cols);
+    expect(csv.split('\n').slice(1)).toEqual(['"qa-01","qa-01","","low"', '"qa-01","qa-01","",""']);
   });
 
   // The Removal column draws the removal's state and, on its own line, an
