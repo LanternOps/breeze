@@ -53,7 +53,7 @@ import { deviceGroupMemberships, deviceGroups, securityStatus } from '../../db/s
 import {
   deviceGroupReevaluationJobId, getDeviceGroupReevaluationQueue, requestDeviceGroupReevaluationAfterCommit, runDeviceGroupReevaluationJob,
 } from '../../jobs/deviceGroupJobs';
-import { upsertSecurityStatusForDevice } from '../../routes/agents/helpers';
+import { handleSecurityCommandResult, upsertSecurityStatusForDevice } from '../../routes/agents/helpers';
 import type { SecurityStatusPayload } from '../../routes/agents/schemas';
 import { agentSecurityRoutes } from '../../routes/agents/security';
 import { extractFieldsFromFilter } from '../../services/filterEngine';
@@ -186,6 +186,19 @@ describe('security reports re-evaluate the groups on security facts', () => {
     expect(await runQueued(deviceId)).toEqual(['securityStatus.firewallEnabled']);
     expect(await memberIds(firewallOff)).toEqual([]);
     expect(await memberIds(encrypted)).toEqual([deviceId]);
+  }, 30_000);
+
+  runDb('the result of a status command announces like a report', async () => {
+    const { orgId, deviceId } = await deviceInOrgA();
+    const firewallOff = await seedGroup({ orgId }, FIREWALL_OFF);
+    await report(orgId, deviceId, REPORT);
+    await runQueued(deviceId);
+
+    const command = { id: randomUUID(), deviceId, type: 'security_collect_status', payload: {} } as Parameters<typeof handleSecurityCommandResult>[0];
+    const result = { status: 'completed', stdout: JSON.stringify(OFF) } as Parameters<typeof handleSecurityCommandResult>[1];
+    await withDbAccessContext(agentContext(orgId), () => handleSecurityCommandResult(command, result));
+    expect(await runQueued(deviceId)).toEqual(['securityStatus.firewallEnabled']);
+    expect(await memberIds(firewallOff)).toEqual([deviceId]);
   }, 30_000);
 
   runDb('an escrowed key moves a device into a group and the loss of the last moves it out', async () => {

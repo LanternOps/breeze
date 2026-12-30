@@ -8,12 +8,11 @@ import { DEVICE_FACTS } from '@breeze/shared';
 import { db } from '../../db';
 import { securityStatus } from '../../db/schema';
 import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
-import { securityStatusProjection } from '../deviceListQuery/projections/securityStatus';
 import { changedFactFields, readFactValues } from './changes';
 
 /** The family's facts by their name in the projection (`firewallEnabled`). */
 export const SECURITY_FACT_NAMES: readonly string[] =
-  DEVICE_FACTS.security.fields.map((field) => field.key.slice(securityStatusProjection.name.length + 1));
+  DEVICE_FACTS.security.fields.map((field) => field.key.slice(DEVICE_FACTS.security.projection.length + 1));
 
 /**
  * Runs `write`, which stores the device's security report, between two reads
@@ -29,6 +28,9 @@ export const SECURITY_FACT_NAMES: readonly string[] =
  * announce, and the job reads what is stored when it runs.
  */
 export async function withSecurityFactChanges<T>(deviceId: string, orgId: string, write: () => Promise<T>): Promise<T> {
+  // Loaded on first use, before the lock: the projection brings the device
+  // list's modules with it, which the agent routes do not need to start.
+  const { securityStatusProjection } = await import('../deviceListQuery/projections/securityStatus');
   await db.select({ deviceId: securityStatus.deviceId }).from(securityStatus)
     .where(eq(securityStatus.deviceId, deviceId)).for('no key update');
   const before = await readFactValues(securityStatusProjection, SECURITY_FACT_NAMES, deviceId);
