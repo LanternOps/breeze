@@ -12,8 +12,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEVICE_LIST_COLUMN_IDS, type DeviceListColumnId, type DeviceSummary } from '@breeze/shared';
+import { DEVICE_FACTS, DEVICE_LIST_COLUMN_IDS, type DeviceListColumnId, type DeviceSummary } from '@breeze/shared';
 import { DEVICE_STATUS_EXPORT_LABELS, deviceListExportBodySchema, devicesToCsv, exportableColumns, UNKNOWN_ORG_LABEL, UNKNOWN_SITE_LABEL } from './export';
+import { DEVICE_LIST_PROJECTIONS } from './projections';
 
 const base: Omit<DeviceSummary, 'rowId' | 'id' | 'class' | 'hostname' | 'status'> = {
   orgId: '00000000-0000-4000-8000-0000000000a1', orgName: 'Org A',
@@ -265,5 +266,42 @@ describe('the Status cell', () => {
   it('keeps Removed and Quarantined', () => {
     expect(status({ status: 'decommissioned', maintenanceUntil: running })).toBe('"h","h","Removed"');
     expect(status({ status: 'quarantined', maintenanceUntil: running })).toBe('"h","h","Quarantined"');
+  });
+});
+
+describe('the security facts in the file (#15690)', () => {
+  const NAMES = DEVICE_FACTS.security.fields.map(({ key }) => key.slice('securityStatus.'.length));
+  /** The cells of one row whose report is `over`, by fact. */
+  function cells(over: Record<string, unknown>, cls: DeviceSummary['class'] = 'agent'): Record<string, string> {
+    const values = { ...DEVICE_LIST_PROJECTIONS.securityStatus!.empty, ...over };
+    const csv = devicesToCsv(exportableColumns(['hostname']), [row(1, cls, { hostname: 'h', status: 'online', projections: { securityStatus: values } })], {},
+      NAMES.map((field) => ({ header: field, projection: 'securityStatus', field })));
+    const [header, line] = csv.split('\n').map((text) => text.slice(1, -1).split('","'));
+    return Object.fromEntries(header!.map((name, i) => [name, line![i]!]).filter(([name]) => NAMES.includes(name!)));
+  }
+  const each = (value: string) => Object.fromEntries(NAMES.map((name) => [name, value]));
+
+  it('each fact exports Not reported, Unknown or its value', () => {
+    // No report: the two facts that are known anyway keep their yes or no.
+    for (const cls of ['agent', 'network', 'manual'] as const) {
+      expect(cells({}, cls), cls).toEqual({ ...each('Not reported'), reported: 'No', recoveryKeyEscrowed: 'No' });
+    }
+    expect(cells({ recoveryKeyEscrowed: true })).toMatchObject({ provider: 'Not reported', recoveryKeyEscrowed: 'Yes' });
+    // A report without the values.
+    expect(cells({ reported: true })).toEqual({ ...each('Unknown'), reported: 'Yes', recoveryKeyEscrowed: 'No' });
+    expect(cells({
+      reported: true, provider: { id: 'sophos', name: 'Sophos', vendor: 'Sophos' }, antivirusStatus: 'unprotected', realTimeProtection: false,
+      threatsDetected: 3, firewallEnabled: true, encryptionStatus: 'partial', encryptionMethod: 'luks', recoveryKeyEscrowed: true,
+      passwordPolicyCompliant: false, localAccounts: 0, adminAccounts: 2,
+    })).toEqual({
+      reported: 'Yes', provider: 'Sophos', antivirusStatus: 'unprotected', realTimeProtection: 'No', threatsDetected: '3', firewallEnabled: 'Yes',
+      encryptionStatus: 'partial', encryptionMethod: 'luks', recoveryKeyEscrowed: 'Yes', passwordPolicyCompliant: 'No', localAccounts: '0', adminAccounts: '2',
+    });
+  });
+
+  it('0 threats export as None reported', () => {
+    expect(cells({ reported: true, threatsDetected: 0 }).threatsDetected).toBe('None reported');
+    // Another count of 0 is a count.
+    expect(cells({ reported: true, localAccounts: 0, adminAccounts: 0 })).toMatchObject({ localAccounts: '0', adminAccounts: '0' });
   });
 });

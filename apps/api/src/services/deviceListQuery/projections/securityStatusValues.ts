@@ -27,7 +27,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { providerCatalog } from '../../../routes/security/schemas';
-import { jsTrimSql } from '../../filterEngine';
+import { jsTrimSql } from '../../filterSqlBase';
 import { PASSWORD_POLICY_SETTINGS, type PasswordPolicySetting } from '../../passwordPolicySettings';
 
 const TRUE_WORDS = sql.raw("('true', '1', 'yes', 'on', 'enabled')");
