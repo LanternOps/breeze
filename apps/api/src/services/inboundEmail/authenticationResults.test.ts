@@ -121,11 +121,15 @@ describe('splitAuthClauses', () => {
     expect(splitAuthClauses('id; dkim=pass (outer (inner x) more) header.d=a.example')).toEqual(['id', ' dkim=pass   header.d=a.example']);
   });
 
+  it('drops a quote inside a comment, which verifiers write into ARC seal info', () => {
+    expect(splitAuthClauses('mx.example; arc=pass ("google.com:s=arc-20260327:i=1"); dmarc=pass'))
+      .toEqual(['mx.example', ' arc=pass  ', ' dmarc=pass']);
+  });
+
   it.each([
     'id; spf=pass smtp.mailfrom="unterminated; dmarc=pass',
     'id; spf=pass (unterminated dmarc=pass',
     'id; spf=pass smtp.mailfrom="a\\',
-    'id; spf=pass (a "b") smtp.mailfrom=x@z.example',
     'id; spf=pass (a \\) b) smtp.mailfrom=x@z.example',
     'id; spf=pass smtp.mailfrom=x@z.example)',
   ])('is null for input that does not read one way: %s', (value) => {
@@ -251,7 +255,6 @@ describe('Authentication-Results that cannot be read unambiguously', () => {
 
   it.each([
     ['a ) outside any comment', 'mx.example; spf=pass smtp.mailfrom=a@b.example) ; dmarc=pass header.from=b.example'],
-    ['a comment holding "', 'mx.example; spf=pass (say "hi") smtp.mailfrom=a@b.example; dmarc=pass header.from=b.example'],
     ['text after a comment that is not a property', 'mx.example; spf=pass (note) stray smtp.mailfrom=a@b.example; dmarc=pass header.from=b.example'],
     ['a clause that is not method=result', 'mx.example; spf; dmarc=pass header.from=b.example'],
     ['a bad authserv-id', 'mx example!; dmarc=pass header.from=b.example'],
@@ -266,6 +269,10 @@ describe('Authentication-Results that cannot be read unambiguously', () => {
 
   it('allows empty clauses and comments holding = (writer formats)', () => {
     expect(parseAuthClausesOrNull('mx.example; dmarc=pass (p=NONE sp=NONE) header.from=b.example;')!.map((c) => c.method)).toEqual(['dmarc']);
+  });
+
+  it('reads a comment holding a quote, which verifiers write into ARC seal info', () => {
+    expect(parseAuthClausesOrNull('mx.example; spf=pass (say "hi") smtp.mailfrom=a@b.example; dmarc=pass header.from=b.example')!.map((c) => [c.method, c.result])).toEqual([['spf', 'pass'], ['dmarc', 'pass']]);
   });
 });
 
@@ -284,10 +291,12 @@ describe('DMARC clause position and properties', () => {
     expect(buildSenderAuth(value, 'ceo@customer.example', ['ceo@customer.example']).verified).toBe(false);
   });
 
-  it('refuses a DMARC clause followed by anything but compauth or dara', () => {
-    expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example; spf=pass smtp.mailfrom=b.example')).toBeNull();
+  it('refuses a DMARC clause followed by anything but a method a writer trails it with', () => {
+    expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example; x=y smtp.mailfrom=b.example')).toBeNull();
     expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example; compauth=pass reason=100')).not.toBeNull();
     expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example; dara=pass header.i=@b.example')).not.toBeNull();
+    // rspamd-based MTAs (Mailerdaemon) still owe DMARC an spf clause.
+    expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example; arc=pass (s=1); spf=pass smtp.mailfrom=b.example')).not.toBeNull();
   });
 
   it('refuses a DMARC clause carrying a property DMARC writers do not write', () => {

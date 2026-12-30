@@ -24,7 +24,10 @@ export function normalizeVerdict(raw: string | undefined): SenderAuthVerdict {
  * comments and properties, sometimes unescaped, so a value is accepted only when
  * it reads one way. Returns null (read no verdict) for an unterminated comment,
  * quoted-string or quoted-pair, a `)` outside any comment, or a comment holding
- * `"` or `\` (which the writers do not put in their own comments).
+ * `\` (which the writers do not put in their own comments). A `"` inside a
+ * comment is legal CFWS and verifiers do write them — Google and rspamd quote
+ * the ARC seal info, `arc=pass ("google.com:s=…:i=1")` — so it drops with the
+ * comment instead of voiding the whole value.
  */
 export function splitAuthClauses(value: string): string[] | null {
   const clauses: string[] = [];
@@ -34,7 +37,7 @@ export function splitAuthClauses(value: string): string[] | null {
   let pair = false;       // previous char was a quoted-pair backslash (in a quoted-string)
   for (const ch of value) {
     if (depth > 0) {
-      if (ch === '"' || ch === '\\') return null;
+      if (ch === '\\') return null;
       if (ch === '(') depth++;
       else if (ch === ')') depth--;
       if (depth === 0) cur += ' ';
@@ -71,8 +74,12 @@ const PROPERTY_NAME = /^([A-Za-z][\w.-]*)\s*=\s*/;
 const BOUND_PROPERTIES = new Set(['header.i', 'header.d']);
 const PLAIN_TOKEN = /^[^\s()";\\]+$/;
 // Methods a writer may put after DMARC: Exchange follows it with compauth,
-// Google with dara, Mailgun with arc (`…; dmarc=pass header.from=x; arc=pass`).
-const AFTER_DMARC = new Set(['compauth', 'dara', 'arc']);
+// Google with dara, Mailgun with arc (`…; dmarc=pass header.from=x; arc=pass`),
+// and rspamd-based MTAs (Mailerdaemon) still owe it their spf clause
+// (`…; dmarc=pass …; arc=pass ("…"); spf=… smtp.mailfrom=…`). An echoed spf
+// cannot forge the verdict — DMARC anchors it, and a second mailfrom clause
+// refuses above — so the widest harm is a misreported spf field.
+const AFTER_DMARC = new Set(['compauth', 'dara', 'arc', 'spf']);
 const DMARC_PROPERTY = /^(header\.from|action|reason|policy\.[\w.-]+)$/;
 
 /** The value starting at `text[0]`: up to the next whitespace outside a quoted-string. */
@@ -164,9 +171,11 @@ export function parseAuthClausesOrNull(authResults: string): AuthClause[] | null
   const spf = clauses.filter((c) => c.method === 'spf');
   if (spf.filter(isHeloSpfClause).length > 1) return null;
   if (spf.filter((c) => !isHeloSpfClause(c)).length > 1) return null;
-  // Writers put DMARC last (Exchange follows it with compauth, Google with dara),
-  // and give it only header.from, action, reason and policy.* properties. A DMARC
-  // clause anywhere else, or carrying another property, is text a writer echoed.
+  // Writers put DMARC at the end or near it (Exchange follows it with compauth,
+  // Google with dara, Mailgun with arc; rspamd-based MTAs like Mailerdaemon
+  // still owe it an spf clause), and give it only header.from, action, reason
+  // and policy.* properties. A DMARC clause anywhere else, or carrying another
+  // property, is text a writer echoed.
   const dmarcAt = clauses.findIndex((c) => c.method === 'dmarc');
   if (dmarcAt >= 0) {
     if (clauses.slice(dmarcAt + 1).some((c) => !AFTER_DMARC.has(c.method))) return null;
