@@ -1818,6 +1818,10 @@
     "no_agent_signal": {
       "hint": "Breeze n’a plus eu de nouvelles de l’appareil pendant l’exécution."
     },
+    "shadow_copy_lost": {
+      "label": "Copie fantôme perdue",
+      "hint": "Windows a supprimé la copie fantôme avant que la sauvegarde ait lu tous les fichiers, donc l’exécution s’est arrêtée. Le message complet indique la cause et ce qu’il faut faire avant la prochaine sauvegarde."
+    },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"

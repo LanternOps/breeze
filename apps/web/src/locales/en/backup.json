@@ -1818,6 +1818,10 @@
     "no_agent_signal": {
       "hint": "Breeze stopped hearing from the device during the run."
     },
+    "shadow_copy_lost": {
+      "label": "Shadow copy lost",
+      "hint": "Windows removed the shadow copy before the backup had read every file, so the run stopped. The full message says why and what to do before the next backup."
+    },
     "destination": {
       "title": "{{name}}: the latest backup failed on {{failing}} of {{total}} devices",
       "link": "Open backup profiles to test the connection"

@@ -1818,6 +1818,10 @@
     "no_agent_signal": {
       "hint": "Breeze non ha più ricevuto segnali dal dispositivo durante l’esecuzione."
     },
+    "shadow_copy_lost": {
+      "label": "Copia shadow persa",
+      "hint": "Windows ha rimosso la copia shadow prima che il backup leggesse tutti i file, quindi l’esecuzione si è fermata. Il messaggio completo indica il motivo e cosa fare prima del prossimo backup."
+    },
     "destination": {
       "title": "{{name}}: l’ultimo backup non è riuscito su {{failing}} dispositivi su {{total}}",
       "link": "Apri i profili di backup per testare la connessione"

@@ -1818,6 +1818,10 @@
     "no_agent_signal": {
       "hint": "Breeze dejó de recibir señales del dispositivo durante la ejecución."
     },
+    "shadow_copy_lost": {
+      "label": "Se perdió la instantánea",
+      "hint": "Windows eliminó la instantánea antes de que la copia de seguridad leyera todos los archivos, por lo que la ejecución se detuvo. El mensaje completo indica el motivo y qué hacer antes de la próxima copia de seguridad."
+    },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
       "link": "Abrir perfiles de copia de seguridad para probar la conexión"

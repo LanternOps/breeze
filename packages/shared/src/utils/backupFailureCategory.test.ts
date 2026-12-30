@@ -394,6 +394,14 @@ const CAUSE_CORPUS: CauseRow[] = [
   // crash text above keeps helper_stopped, so older agents classify as before.
   ['backup stopped because the agent was updated or restarted; the next run continues from where this one stopped', 'cancelled', 'agent_restarted'],
   [`backup stopped because the agent was updated or restarted; the next run continues from where this one stopped; ${REPARSE_NOTE}`, 'cancelled', 'agent_restarted'],
+  // The shadow copy went away under the backup (agent/internal/backup/shadow_space.go): its own cause, because
+  // the plain category reads as if single files were locked.
+  ['The VSS shadow copy of S: was lost during the backup because the space that Windows allows for shadow copies ran out (180.1 MB of 320.0 MB used at the last check). The backup stopped after 18 of 30 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=S: /On=S: /MaxSize=7GB', 'source_access', 'shadow_copy_lost'],
+  [`The VSS shadow copy of S: was lost during the backup because S: was full and Windows had no space left for the copy. The backup stopped after 0 of 6 files. Free up space on S: before the next backup; ${REPARSE_NOTE}`, 'source_access', 'shadow_copy_lost'],
+  // A copy that was never made is another problem, and a note behind another failure does not name it.
+  ['VSS shadow copy could not be created, so every path was read from the live volume, not a point-in-time copy', 'source_access', null],
+  ['failed to upload snapshot manifest: storage session: storage answered status 403; The VSS shadow copy of S: was lost during the backup', 'storage', 'storage_access_denied'],
+  ['file upload failed: storage session: storage answered status 418; The VSS shadow copy of S: was lost during the backup', 'storage', null],
   // A plain user stop stays a cancel with no cause.
   ['backup stopped', 'cancelled', null],
   ['backup run never started: the backup helper session ended while the run was queued (keepalive timeout: no reply from the helper for 1m0s); it had already been re-sent to a new helper 2 times', 'agent', 'never_started'],

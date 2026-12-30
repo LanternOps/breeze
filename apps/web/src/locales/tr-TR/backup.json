@@ -1818,6 +1818,10 @@
     "no_agent_signal": {
       "hint": "Breeze, çalıştırma sırasında cihazdan haber alamaz oldu."
     },
+    "shadow_copy_lost": {
+      "label": "Gölge kopya kayboldu",
+      "hint": "Windows, yedekleme tüm dosyaları okumadan önce gölge kopyayı kaldırdı, bu yüzden çalıştırma durdu. İletinin tamamı nedenini ve sonraki yedeklemeden önce ne yapılacağını söyler."
+    },
     "destination": {
       "title": "{{name}}: son yedekleme {{total}} cihazın {{failing}} tanesinde başarısız oldu",
       "link": "Bağlantıyı test etmek için yedekleme profillerini açın"
