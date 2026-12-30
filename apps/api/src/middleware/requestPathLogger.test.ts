@@ -161,7 +161,7 @@ describe('requestPathLogger', () => {
     const print = vi.fn();
     const app = new Hono();
     app.use('*', requestPathLogger(print));
-    app.use('*', (c) => c.text('Too many requests', 429));
+    app.use('*', async (c) => c.text('Too many requests', 429));
     app.get('/health', (c) => c.text('ok'));
     await app.request('/health');
     expect(print.mock.calls.flat()).toEqual([expect.stringContaining('route=unmatched status=429 ')]);
