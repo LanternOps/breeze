@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('./redis', () => ({ getRedis: () => h.redis }));
 vi.mock('./configPolicyAutomationTriggerReads', () => ({
-  runningItemRunsHolding: async (input: { excludeRunId: string; deviceIds: string[] }) => {
+  itemRunsHolding: async (input: { excludeRunId: string; deviceIds: string[] }) => {
     h.lookups.push({ excludeRunId: input.excludeRunId, deviceIds: [...input.deviceIds] });
     return new Map(input.deviceIds.filter((id) => h.running.has(id)).map((id) => [id, h.running.get(id)!]));
   },
@@ -147,8 +147,8 @@ describe('claimAutomationDevices (#13838, C10)', () => {
     const result = await claimAt(RUN_A, '10:07:00', { slot: '10:00', deviceIds: [D1, D2] });
     expect(result.allowed).toEqual([D1, D2]);
     expect(h.store.get(quietKey(D1))).toBe(`${at('10:00:00').getTime()}|${RUN_A}`);
-    // It outlives the period by the 6 hours in which a late slot is still accepted.
-    expect(h.expiresAt.get(quietKey(D1))! - h.now).toBe(7 * 60 * 60_000);
+    // It outlives the period by the hour in which a late slot is still accepted.
+    expect(h.expiresAt.get(quietKey(D1))! - h.now).toBe(2 * 60 * 60_000);
   });
 
   it('another run inside the period finds the device covered by the run that holds it', async () => {
@@ -277,7 +277,7 @@ describe('the period counts from the trigger (#13824)', () => {
 
   it('a slot processed before its time, by a clock that is behind, is claimed until its period has ended', async () => {
     expect(ran(await claimAt(null, '09:56:00', { slot: '10:00' }))).toBe(true);
-    expect(h.expiresAt.get(quietKey(D1))! - at('10:00:00').getTime()).toBe(7 * 60 * 60_000);
+    expect(h.expiresAt.get(quietKey(D1))! - at('10:00:00').getTime()).toBe(2 * 60 * 60_000);
   });
 
   it('clocks that differ: a claim from a clock ahead covers its period and no more', async () => {

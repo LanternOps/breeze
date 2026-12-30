@@ -8278,6 +8278,12 @@
       "removeOrg": "Quitar {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "Correo no enviado",
+    "notSentHint": "El correo de invitación no se envió. Reenvía la invitación.",
+    "pending": "Enviando correo",
+    "pendingHint": "El correo de invitación está en camino o se volverá a intentar en breve."
+  },
   "userList": {
     "title": "Usuarios",
     "description": "Administre el acceso y los roles.",

@@ -815,6 +815,7 @@ export default function DeviceGroupsPage() {
                         name: group.name,
                         owner: ownerName(group),
                         partnerWide: group.ownerScope === "partner",
+                        orgId: group.orgId,
                       })),
                   )
                 }

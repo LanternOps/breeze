@@ -250,7 +250,7 @@
     "invalidUuid": "{{name}} deve essere un ID valido.",
     "inputsInvalid": "Alcuni input non sono validi:",
     "notEnabled": "Questo flusso non è attivo, quindi non può essere eseguito.",
-    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire un flusso che opera sull’intera organizzazione.",
+    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire, interrompere né disattivare un flusso che opera sull’intera organizzazione.",
     "interactiveUserRequired": "Solo una persona con accesso effettuato può avviare un’esecuzione manuale. Accedi all’app web e riprova.",
     "orgForbidden": "Non hai accesso a questa organizzazione.",
     "notManual": "Questo flusso non si esegue manualmente. Parte dal suo trigger."

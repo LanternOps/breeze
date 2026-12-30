@@ -13,6 +13,7 @@ import {
   collectDueConfigPolicyScheduleDispatches,
   configPolicyEventOccurrenceFor,
   configPolicyEventRunJobId,
+  configPolicyRunJobIdOf,
   configPolicyScheduleSlotJob,
   configPolicySlotOccurrence,
   configPolicySlotRunJobId,
@@ -184,5 +185,30 @@ describe('rolling deploy from v0.133.0 (#13838, C10)', () => {
     ]);
     expect(jobs.filter((job) => !('triggerKey' in job.data))).toHaveLength(1);
     expect(new Set(jobs.map((job) => job.jobId)).size).toBe(2);
+  });
+});
+
+describe('configPolicyRunJobIdOf', () => {
+  const [automationId, itemKey, triggerKey, policyId, deviceId, eventId] = [1, 2, 3, 4, 5, 6]
+    .map((n) => `${String(n).repeat(8)}-0000-4000-8000-000000000000`) as [string, string, string, string, string, string];
+  const slot = '202703021100';
+  const item = { id: automationId, itemKey, triggerType: 'event', eventType: 'alert.triggered' };
+
+  it.each([
+    ['a slot of the legacy trigger', configPolicySlotOccurrence(item, undefined, slot), configPolicySlotRunJobId(automationId, undefined, policyId, slot)],
+    ['a slot of another trigger', configPolicySlotOccurrence(item, triggerKey, slot), configPolicySlotRunJobId(automationId, triggerKey, policyId, slot)],
+    ['an event of the legacy trigger', configPolicyEventOccurrenceFor(item, triggerKey, 'alert.triggered', deviceId, eventId),
+      configPolicyEventRunJobId(item, triggerKey, 'alert.triggered', policyId, deviceId, eventId)],
+    ['an event of another trigger', configPolicyEventOccurrenceFor(item, triggerKey, 'device.offline', deviceId, eventId),
+      configPolicyEventRunJobId(item, triggerKey, 'device.offline', policyId, deviceId, eventId)],
+  ])('is the id the trigger stage gave the run: %s', (_name, occurrenceKey, jobId) => {
+    expect(configPolicyRunJobIdOf({ occurrenceKey, automationId, policyId })).toBe(jobId);
+  });
+
+  it('is unknown without the item, unless the key names its row, and for a key of another shape', () => {
+    expect(configPolicyRunJobIdOf({ occurrenceKey: configPolicySlotOccurrence(item, triggerKey, slot), automationId: null, policyId })).toBeNull();
+    expect(configPolicyRunJobIdOf({ occurrenceKey: configPolicySlotOccurrence(item, undefined, slot), automationId: null, policyId }))
+      .toBe(configPolicySlotRunJobId(automationId, undefined, policyId, slot));
+    expect(configPolicyRunJobIdOf({ occurrenceKey: 'webhook', automationId, policyId })).toBeNull();
   });
 });

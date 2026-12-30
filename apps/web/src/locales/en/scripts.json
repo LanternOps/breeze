@@ -907,6 +907,7 @@
       "tooManyGroups": "A run can target at most {{max}} groups.",
       "countingMembers": "Counting members...",
       "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",
+      "detailsFailed": "Could not read which of these devices match the script's operating system and which are offline.",
       "summaryUnique": "{{count}} unique device(s) in the selected groups",
       "summaryCompatible": "{{count}} can run this script (matching operating system)",
       "summaryOffline": "{{count}} of those are offline and run when the device is online",
@@ -916,6 +917,7 @@
       "warningsTitle": "Notes from the server",
       "confirmDescription": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
       "confirmDescriptionOffline": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online.",
+      "confirmDescriptionUnknown": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and offline devices run when they come back online.",
       "confirmMembers": "{{count}} unique device(s) are in these groups right now; membership is read again when you confirm.",
       "confirmMembersUnknown": "The number of devices is not known yet; membership is read when you confirm.",
       "errors": {

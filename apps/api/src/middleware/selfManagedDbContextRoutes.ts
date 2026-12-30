@@ -505,6 +505,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // only its rows) and its pushes go out after that block commits. Preview and
   // the reads keep the ambient transaction.
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
+  // Fleet finding remediation: the run and its targets commit in a short
+  // withAuthDbAccessContext block, and its dispatch and poll jobs are queued
+  // after it. The worker reads the run on its own connection.
+  { method: 'POST', pattern: /^\/api\/v1\/fleet\/findings\/[^/]+\/remediate\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction

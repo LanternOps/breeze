@@ -13,12 +13,22 @@ vi.mock('../../jobs/tenantErasure', () => ({
   enqueueTenantErasure: enqueueMock,
 }));
 
-const { createRequestMock } = vi.hoisted(() => ({
+const { createRequestMock, withdrawMock, knownMergesMock } = vi.hoisted(() => ({
+  knownMergesMock: vi.fn(async (_orgId: string) => ['merge-1']),
+  withdrawMock: vi.fn(async (..._args: unknown[]): Promise<{ withdrawn: Array<{ id: string }>; begun: boolean; partlyErased?: boolean; bySystem?: boolean }> => ({ withdrawn: [], begun: false })),
   createRequestMock: vi.fn(async (_input: unknown) => ({ id: '55555555-5555-4555-8555-555555555555' })),
 }));
 
 vi.mock('../../services/orgJobRequests', () => ({
-  createOrgJobRequest: createRequestMock,
+  // The audit rows belong to the transaction that writes the request.
+  createConfirmedErasureRequest: async (input: unknown, audit: (confirmed: unknown) => unknown[]) => {
+    const confirmed = { request: await createRequestMock(input), existing: false };
+    for (const row of audit(confirmed)) (createAuditLogMock as (row: unknown) => unknown)(row);
+    return confirmed;
+  },
+  knownMergeIds: knownMergesMock,
+  withdrawConfirmedErasure: withdrawMock,
+  OrganizationBusyError: class OrganizationBusyError extends Error {},
 }));
 
 vi.mock('../../services/auditService', () => ({
@@ -207,17 +217,84 @@ describe('POST /admin/tenant-erasure', () => {
     expect(res.status).toBe(202);
     expect(createRequestMock).toHaveBeenCalledTimes(1);
     expect(createRequestMock).toHaveBeenCalledWith({
-      kind: 'tenant_erasure',
+      subjectPartnerId: 'p-1',
       subjectOrgId: ORG_ID,
       requestedBy: 'admin-1',
-      basis: 'platform_admin',
       confirmation: 'admin@breeze.test',
+      mergesSeen: ['merge-1'],
     });
     expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({
       orgId: ORG_ID,
       requestId: '55555555-5555-4555-8555-555555555555',
     }));
     expect(createRequestMock.mock.invocationCallOrder[0]!).toBeLessThan(enqueueMock.mock.invocationCallOrder[0]!);
+  });
+
+  // A merge that ends during any of the checks is then missing from the list, and refuses the confirmation.
+  it('reads the merges of the organization before the organization itself', async () => {
+    const { db } = await import('../../db');
+    await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    const looks = vi.mocked(db.select).mock.invocationCallOrder;
+    expect(looks.length).toBeGreaterThan(0);
+    expect(knownMergesMock.mock.invocationCallOrder[0]!).toBeLessThan(looks[0]!);
+  });
+
+  it('uses the spelling of the database for an id that is typed in capitals', async () => {
+    const typed = 'ABCDEF01-2345-4678-9ABC-DEF012345678';
+    const id = typed.toLowerCase();
+    orgLookup.current = { id, name: 'Acme Inc', partnerId: 'p-1' };
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: typed, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(await res.json()).toMatchObject({ orgId: id, jobId: `tenant-erasure-${id}` });
+    expect(createRequestMock).toHaveBeenCalledWith(expect.objectContaining({ subjectOrgId: id }));
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: id }));
+    expect(createAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.erasure.enqueued', resourceId: id }));
+    withdrawMock.mockResolvedValueOnce({ withdrawn: [{ id: 'r-1' }], begun: false });
+    await buildApp(platformAdminAuth).request('/admin/tenant-erasure/withdraw', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId: typed }),
+    });
+    expect(withdrawMock).toHaveBeenCalledWith(id, expect.anything());
+  });
+
+  it('answers 409 and queues nothing while a merge holds the organization', async () => {
+    const { OrganizationBusyError } = await import('../../services/orgJobRequests');
+    createRequestMock.mockRejectedValueOnce(new OrganizationBusyError(ORG_ID));
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORGANIZATION_BUSY' });
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  // The request is committed: the sweep carries it out, so an error here would be wrong.
+  it.each([
+    ['refuses', () => Promise.reject(new Error('Redis is not reachable'))],
+    ['does not answer', () => {
+      setImmediate(() => vi.advanceTimersByTime(5_000));
+      return new Promise<never>(() => undefined);
+    }],
+  ])('accepts the erasure when the queue %s, after 5 seconds at most, and says that it starts by itself', async (_name, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    enqueueMock.mockImplementationOnce(answer);
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(res.status).toBe(202);
+    vi.useRealTimers();
+    expect(await res.json()).toMatchObject({
+      status: 'accepted', jobId: `tenant-erasure-${ORG_ID}`, message: expect.stringMatching(/starts by itself.*Do not confirm it again/),
+    });
+    expect(createAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.erasure.enqueued' }));
+    expect(createAuditLogMock.mock.invocationCallOrder[0]!).toBeLessThan(enqueueMock.mock.invocationCallOrder[0]!);
   });
 
   it('writes no request record when a check refuses (wrong confirmation, legal hold)', async () => {
@@ -332,7 +409,7 @@ describe('POST /admin/tenant-erasure', () => {
     expect(res.status).toBe(202);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.status).toBe('accepted');
-    expect(body.jobId).toBe('mock-job-id');
+    expect(body.jobId).toBe(`tenant-erasure-${ORG_ID}`);
     expect(body.orgId).toBe(ORG_ID);
     expect(body.orgName).toBe('Acme Inc');
     expect(enqueueMock).toHaveBeenCalledWith({
@@ -362,5 +439,41 @@ describe('POST /admin/tenant-erasure', () => {
       }),
     });
     expect(res.status).toBe(202);
+  });
+});
+
+describe('POST /admin/tenant-erasure/withdraw', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  const withdraw = (auth: FakeAuth | null, body: unknown = { orgId: ORG_ID }) => buildApp(auth).request('/admin/tenant-erasure/withdraw', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  it.each([
+    ['withdrawn', { withdrawn: [{ id: 'r-1' }], begun: false }, 200, { status: 'withdrawn', requestIds: ['r-1'], message: expect.stringMatching(/Nothing was deleted/) }],
+    ['withdrawn after an earlier one was interrupted', { withdrawn: [{ id: 'r-1' }], begun: false, partlyErased: true }, 200, { status: 'withdrawn', message: expect.stringMatching(/may be deleted already/) }],
+    ['called for by the state of the organization', { withdrawn: [], begun: false, bySystem: true }, 409, { code: 'ERASURE_BY_SYSTEM' }],
+    ['begun already', { withdrawn: [], begun: true }, 409, { code: 'ERASURE_BEGUN', error: expect.stringMatching(/may be deleted already/) }],
+    ['never confirmed', { withdrawn: [], begun: false }, 404, { code: 'NO_OPEN_ERASURE' }],
+  ])('answers clearly for an erasure that is %s', async (_name, outcome, status, body) => {
+    withdrawMock.mockResolvedValueOnce(outcome);
+    const res = await withdraw(platformAdminAuth);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject(body);
+    expect(withdrawMock).toHaveBeenCalledExactlyOnceWith(ORG_ID, expect.objectContaining({
+      actorId: 'admin-1', actorEmail: 'admin@breeze.test', why: 'withdrawn_by_admin',
+    }));
+  });
+
+  it.each([
+    ['is not a platform admin', partnerAdminAuth],
+    ['has no second factor', platformAdminAuthNoMfa],
+  ])('refuses a caller who %s', async (_name, auth) => {
+    expect((await withdraw(auth)).status).toBe(403);
+    expect(withdrawMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an id that is not one', async () => {
+    expect((await withdraw(platformAdminAuth, { orgId: 'x' })).status).toBe(400);
+    expect(withdrawMock).not.toHaveBeenCalled();
   });
 });
