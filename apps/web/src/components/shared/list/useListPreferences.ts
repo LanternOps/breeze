@@ -244,10 +244,15 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
   const columnKey = args.columnIds.join('\u0000');
   const effective = useMemo(() => normalize(preferences, argsRef.current), [preferences, columnKey]);
   const known = useMemo(() => new Set(argsRef.current.columnIds), [columnKey]);
+  // The shown columns are worked out from it, and the rows from those: a new array only with a new choice.
+  const visibleColumnIds = useMemo(
+    () => effective.columns.filter((c) => c.visible && known.has(c.id)).map((c) => c.id),
+    [effective, known],
+  );
 
   return {
     preferences: effective,
-    visibleColumnIds: effective.columns.filter((c) => c.visible && known.has(c.id)).map((c) => c.id),
+    visibleColumnIds,
     toggleColumn,
     moveColumn,
     resetColumns,

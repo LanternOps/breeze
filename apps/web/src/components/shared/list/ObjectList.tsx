@@ -181,6 +181,7 @@ export interface ObjectListProps<Row, Q = unknown> {
 }
 
 const DEFAULT_PAGE_SIZE: ListPageSize = 50;
+const NO_ACTIONS: readonly never[] = [];
 const NOTHING_LOADED = {
   rows: [],
   total: null,
@@ -236,7 +237,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     rowSelection = true,
     bulkEmptyHint,
     bulkInlineCount,
-    actions = [],
+    actions = NO_ACTIONS,
     toolbar,
     presetChip,
     states,
@@ -581,10 +582,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onForbiddenChangeRef.current?.(forbidden);
   }, [forbidden]);
 
+  // Memoized rows take these as props: each stays the same function and reads the latest render.
+  const latest = useRef({ toggleRow: selection.toggleRow, drawnRows, getRowFacts });
+  latest.current = { toggleRow: selection.toggleRow, drawnRows, getRowFacts };
+  const onToggleRow = useCallback(
+    (row: Row, shiftKey: boolean) => latest.current.toggleRow(row, { shiftKey, pageRows: latest.current.drawnRows }),
+    [],
+  );
+  const readRowFacts = useCallback((row: Row) => latest.current.getRowFacts!(row), []);
+  const givesFacts = getRowFacts !== undefined;
+
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
-    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
+    onToggleRow,
     pageState: selection.pageState(drawnRows),
     onTogglePage: () => selection.togglePage(drawnRows),
     rowLabel,
@@ -595,20 +606,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const rowLayout = layoutById ? (row: Row) => layoutById.get(getRowId(row)) : undefined;
 
   // A row with no visible action gets null, so a phone card draws no empty action bar.
-  const renderRowActions = hasRowActions
-    ? (row: Row) =>
-        visibleRowActions(actions, row, can).length === 0 ? null : (
-          <RowActions
-            row={row}
-            rowId={getRowId(row)}
-            rowLabel={rowLabel(row)}
-            actions={actions}
-            permits={can}
-            getRowFacts={getRowFacts}
-            testId={testId}
-          />
-        )
-    : undefined;
+  const renderRowActions = useMemo(
+    () =>
+      hasRowActions
+        ? (row: Row) =>
+            visibleRowActions(actions, row, can).length === 0 ? null : (
+              <RowActions
+                row={row}
+                rowId={getRowId(row)}
+                rowLabel={rowLabel(row)}
+                actions={actions}
+                permits={can}
+                getRowFacts={givesFacts ? readRowFacts : undefined}
+                testId={testId}
+              />
+            )
+        : undefined,
+    [hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, testId],
+  );
 
   const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
