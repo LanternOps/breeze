@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 // `common` and `pages` come with ./index.ts, which names them. The server gets
 // every file there. `englishTexts.test.ts` holds the source to forms this reads.
 
-const srcDir = path.join(path.dirname(fileURLToPath(import.meta.url).replaceAll('\\', '/')), '../..');
+const srcDir = path.join(path.dirname(fileURLToPath(import.meta.url).replaceAll('\\', '/')), '..', '..');
 const englishDir = path.join(srcDir, 'locales/en');
 const runtime = path.join(srcDir, 'lib/i18n/index.ts');
 const register = path.join(srcDir, 'lib/i18n/english.ts');
