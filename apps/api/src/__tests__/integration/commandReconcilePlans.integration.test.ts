@@ -87,10 +87,19 @@ const isPrepared = ({ query, params }: Sent) => {
   return admission.admit(query, params);
 };
 
-/** The index each read of `device_commands` uses, which its name says; "Seq Scan" when none. */
+/**
+ * The index each read of `device_commands` uses, which its name says; "Seq Scan" when none.
+ * Planned as if idx_device_commands_device were not there: it reads all of a device's
+ * past, and on tables this small it ties with the partial index a statement must have.
+ */
 async function readsOf({ query, params }: Sent): Promise<string[]> {
   type Plan = { 'Relation Name'?: string; 'Node Type': string; 'Index Name'?: string; Plans?: Plan[] };
-  const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
+  let row: Record<string, unknown> | undefined;
+  await client.begin(async (tx) => {
+    await tx.unsafe('DROP INDEX idx_device_commands_device');
+    [row] = await tx.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
+    await tx.unsafe('ROLLBACK AND CHAIN');
+  });
   const reads: string[] = [];
   const visit = (node: Plan): void => {
     if (node['Index Name']?.includes('device_commands')) reads.push(node['Index Name']);
