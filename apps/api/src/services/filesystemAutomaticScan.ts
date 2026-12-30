@@ -2,8 +2,8 @@
  * When an automatic disk scan of a nearly full device may start (#15467).
  *
  * One complete scan is enough while little changes, so inside the interval
- * only two things start another one: a scan that stopped at a checkpoint is
- * continued, and a complete scan is repeated when the used share of the volume
+ * only two things start another one: a scan whose chain of runs stopped at a
+ * checkpoint is continued, and a complete scan is repeated when the used share of the volume
  * moved. `loadAutomaticScanFacts` reads everything the answer needs in ONE
  * statement, because it runs on heartbeats; `decideAutomaticScan` is pure.
  */
@@ -22,8 +22,10 @@ export const AUTOMATIC_SCAN_WORKERS = 2;
 export const FULL_RESCAN_DELTA_PERCENT = 3;
 
 /**
- * Least time after the end of the last scan before an unfinished one is
- * continued, whatever the interval, or a complete one repeated early.
+ * Least time after the end of the last scan before a heartbeat continues a
+ * chain that stopped, whatever the interval, or repeats a complete scan early.
+ * The runs of a chain that goes on are not held back by it: the result of one
+ * queues the next (`handleFilesystemAnalysisCommandResult`).
  */
 export const EARLY_SCAN_MIN_QUIET_MS = 2 * 60 * 60 * 1000;
 
@@ -138,11 +140,31 @@ export function decideAutomaticScan(
   return NOT_DUE;
 }
 
+/**
+ * How a stored command can have written a volume that is `scanPath` in the
+ * normal form. Commands of today carry the normal form, older ones what the
+ * caller sent, or no path at all. `normalizeScanPath` decides, as it does for
+ * the result: nothing else gets into the list. A scan written in a way that is
+ * not in it (dot segments, mixed separators) is continued after the interval.
+ */
+export function scanPathSpellings(osType: unknown, scanPath: string): string[] {
+  const slashed = scanPath.replaceAll('\\', '/');
+  const forms = [scanPath, slashed].flatMap((path) => {
+    const separator = path.includes('/') ? '/' : '\\';
+    const base = path.replace(/[\\/]+$/, '');
+    return ['', separator, separator + separator].map((end) => base + end);
+  });
+  const lowerDrive = forms.map((path) => path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase()));
+  // '' stands for a command without a path.
+  return [...new Set([...forms, ...lowerDrive, ''])].filter((path) => normalizeScanPath(osType, path) === scanPath);
+}
+
 // Written into the statement, not sent as a parameter: a prepared statement can
 // get a plan for any value, which cannot use the index of this type's commands.
 const SCAN_TYPE = sql.raw(`'${CommandTypes.FILESYSTEM_ANALYSIS}'`);
 
-export function automaticScanFactsQuery(deviceId: string, scanPath: string) {
+export function automaticScanFactsQuery(deviceId: string, osType: unknown, scanPath: string) {
+  const spellings = sql.join(scanPathSpellings(osType, scanPath).map((path) => sql`${path}`), sql`, `);
   return db
     .select({
       lastSnapshotAt: sql<Date | null>`(
@@ -157,16 +179,23 @@ export function automaticScanFactsQuery(deviceId: string, scanPath: string) {
       lastCommandEndedAt: sql<Date | null>`scans.last_ended_at`.mapWith(deviceCommands.createdAt),
       // The volume is in the key of the index, so scans of other volumes are
       // never read, however many there are: a continuation carries a long list
-      // of folders. The key holds 200 characters, hence the second comparison.
+      // of folders. Two per spelling, then the two newest of these: every
+      // spelling is one search in the index. The key holds 200 characters,
+      // hence the second comparison.
       volumeRuns: sql<AutomaticScanFacts['volumeRuns']>`(
         SELECT coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'resumeAttempt', v.payload->'resumeAttempt')
           ORDER BY v.created_at DESC), '[]'::jsonb)
         FROM (
-          SELECT c.id, c.payload, c.created_at FROM ${deviceCommands} c
-          WHERE c.device_id = ${deviceId} AND c.type = ${SCAN_TYPE}
-            AND left(c.payload->>'path', 200) = left(${scanPath}::text, 200)
-            AND c.payload->>'path' = ${scanPath}
-          ORDER BY c.created_at DESC LIMIT 2
+          SELECT r.id, r.payload, r.created_at
+          FROM unnest(ARRAY[${spellings}]::text[]) AS spelling(path)
+          CROSS JOIN LATERAL (
+            SELECT c.id, c.payload, c.created_at FROM ${deviceCommands} c
+            WHERE c.device_id = ${deviceId} AND c.type = ${SCAN_TYPE}
+              AND left(coalesce(c.payload->>'path', ''), 200) = left(spelling.path, 200)
+              AND coalesce(c.payload->>'path', '') = spelling.path
+            ORDER BY c.created_at DESC LIMIT 2
+          ) r
+          ORDER BY r.created_at DESC LIMIT 2
         ) v
       )`,
       hasCheckpoint: sql<boolean>`CASE
@@ -198,29 +227,7 @@ export function automaticScanFactsQuery(deviceId: string, scanPath: string) {
 }
 
 /** Null when the device row is gone. */
-export async function loadAutomaticScanFacts(deviceId: string, scanPath: string): Promise<AutomaticScanFacts | null> {
-  const [row] = await automaticScanFactsQuery(deviceId, scanPath);
+export async function loadAutomaticScanFacts(deviceId: string, osType: unknown, scanPath: string): Promise<AutomaticScanFacts | null> {
+  const [row] = await automaticScanFactsQuery(deviceId, osType, scanPath);
   return row ?? null;
-}
-
-/**
- * Lets one heartbeat at a time queue an automatic scan of a device, until its
- * transaction ends. False: another one is doing it now, so this one has nothing
- * to add. Read the facts again after a true: the other may just have finished.
- * It orders heartbeats only; the scan route and the assistant do not take it.
- *
- * It lasts longer than the insert, up to the end of the heartbeat, which can
- * wait for Redis when it records the commands it claimed. It cannot end sooner:
- * the queued command is not visible to anyone else before the commit, so a
- * heartbeat that got the lock earlier would queue a second scan. An own
- * transaction for the insert would take a second connection, and its scan would
- * stay when the heartbeat rolls back. The long hold makes nobody wait: the
- * lock is only tried, nothing else takes it, and a heartbeat already keeps its
- * device's row locked for the same time (`selectOwnDeviceRowForUpdate`).
- */
-export async function lockAutomaticScan(deviceId: string): Promise<boolean> {
-  const rows = await db.execute<{ locked: boolean }>(
-    sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${`filesystem-automatic-scan:${deviceId}`}, 0)) AS locked`,
-  );
-  return (rows as unknown as Array<{ locked: boolean }>)[0]?.locked === true;
 }

@@ -11,6 +11,7 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
 import postgres from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext } from '../../db';
@@ -20,13 +21,14 @@ import {
 import {
   handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis,
 } from '../../routes/agents/helpers';
-import { automaticScanFactsQuery, lockAutomaticScan } from '../../services/filesystemAutomaticScan';
+import { automaticScanFactsQuery, loadAutomaticScanFacts } from '../../services/filesystemAutomaticScan';
+import { heartbeatRoutes } from '../../routes/agents/heartbeat';
 import { setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
-interface Fixture { deviceId: string; orgId: string; userId: string; agentId: string }
+interface Fixture { deviceId: string; orgId: string; userId: string; agentId: string; siteId: string; partnerId: string }
 
 let clockOffsetMs = 0;
 beforeEach(() => {
@@ -46,7 +48,7 @@ async function makeDevice(): Promise<Fixture> {
     osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '0.0.0-test',
     status: 'online', enrolledAt: new Date(),
   }).returning({ id: devices.id });
-  const fx = { deviceId: device!.id, orgId: env.organization.id, userId: env.user.id, agentId };
+  const fx = { deviceId: device!.id, orgId: env.organization.id, userId: env.user.id, agentId, siteId: env.site.id, partnerId: env.partner.id };
   // The other volume comes first and moves on its own: only C: may count.
   await getTestDb().insert(deviceDisks).values([
     { deviceId: fx.deviceId, orgId: fx.orgId, mountPoint: 'D:\\', totalGb: 100, usedGb: 40, freeGb: 60, usedPercent: 40 },
@@ -247,7 +249,7 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
     expect(await beat(fx)).toBe(false);
   });
 
-  runDb('the decision reads the scans of this device by index, and only the payloads of this volume', async () => {
+  runDb('the prepared statement of the decision reads the scans of this device by index, volume by volume', async () => {
     const fx = await makeDevice();
     const other = await makeDevice();
     await scansOfD(fx, 300, 125);
@@ -258,13 +260,14 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
       FROM generate_series(1, 20000) n`);
     await getTestDb().execute(sql`ANALYZE device_commands`);
 
-    const { sql: text, params } = automaticScanFactsQuery(fx.deviceId, 'C:\\').toSQL();
+    const { sql: text, params } = automaticScanFactsQuery(fx.deviceId, 'windows', 'C:\\').toSQL();
     const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
     try {
-      // The plan for any value too: a prepared statement can get that one.
-      for (const mode of ['force_custom_plan', 'force_generic_plan']) {
+      await client.unsafe(`PREPARE decision AS ${text}`);
+      const values = params.map((value) => `'${String(value).replaceAll("'", "''")}'`).join(', ');
+      for (const mode of ['force_generic_plan', 'force_custom_plan']) {
         await client.unsafe(`SET plan_cache_mode = ${mode}`);
-        const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${text}`, params as never[], { prepare: true });
+        const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) EXECUTE decision(${values})`);
         const reads: string[] = [];
         const conditions: string[] = [];
         const visit = (node: Record<string, unknown>): void => {
@@ -279,10 +282,57 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
         visit((row!['QUERY PLAN'] as [{ Plan: Record<string, unknown> }])[0].Plan);
         expect(reads, mode).toEqual(['idx_device_commands_filesystem_scan', 'idx_device_commands_filesystem_scan']);
         expect(conditions.filter((condition) => condition.includes('"left"')), mode).toHaveLength(1);
+        // The generic plan is made without the values.
+        expect(conditions.every((condition) => /device_id = \$\d/.test(condition)), mode).toBe(mode === 'force_generic_plan');
       }
     } finally {
       await client.end({ timeout: 5 });
     }
+  });
+
+  runDb.each([
+    ['c:/', { path: 'c:/' }],
+    ['C:', { path: 'C:' }],
+    ['no path', {}],
+    ['an empty path', { path: '' }],
+  ])('a stored scan of the system volume written as %s is found, and continued', async (_label, path) => {
+    const fx = await makeDevice();
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'sent',
+      payload: { ...path, trigger: 'on_demand', scanMode: 'baseline', autoContinue: false, resumeAttempt: 6 },
+    });
+    await answer(fx, 'completed', scanned(10, ['C:\\Users']));
+    await scansOfD(fx, 60, 1);
+    await hoursPass(fx, 3);
+    expect(await beat(fx)).toBe(true);
+    expect((await commands(fx)).at(-1)!.payload).toMatchObject({
+      path: 'C:\\', resumeAttempt: 7, checkpoint: { pendingDirs: [{ path: 'C:\\Users', depth: 1 }] },
+    });
+  });
+
+  runDb('the two newest runs are the newest of all spellings', async () => {
+    const fx = await makeDevice();
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    await getTestDb().insert(deviceCommands).values([['C:\\', 30], ['c:/', 20], ['C:', 10]].map(([path, minutes], n) => ({
+      id: ids[n], deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'failed', payload: { path, resumeAttempt: n },
+      createdAt: at(minutes as number), completedAt: at(minutes as number),
+    })));
+    const facts = await asAgent(fx, () => loadAutomaticScanFacts(fx.deviceId, 'windows', 'C:\\'));
+    expect(facts!.volumeRuns).toEqual([{ id: ids[2], resumeAttempt: 2 }, { id: ids[1], resumeAttempt: 1 }]);
+  });
+
+  runDb('two long paths with the same first 200 characters are two paths', async () => {
+    const fx = await makeDevice();
+    const long = `C:\\${'a'.repeat(250)}`;
+    const [first, second] = [randomUUID(), randomUUID()];
+    await getTestDb().insert(deviceCommands).values([
+      { id: first, deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'completed', payload: { path: `c:/${'a'.repeat(250)}/one/` } },
+      { id: second, deviceId: fx.deviceId, type: 'filesystem_analysis', status: 'completed', payload: { path: `${long}\\two` } },
+    ]);
+    const runsOf = async (path: string) => (await asAgent(fx, () => loadAutomaticScanFacts(fx.deviceId, 'windows', path)))!.volumeRuns.map((run) => run.id);
+    expect(await runsOf(`${long}\\one`)).toEqual([first]);
+    expect(await runsOf(`${long}\\two`)).toEqual([second]);
   });
 
   runDb('a scan of a very long path can still be queued', async () => {
@@ -340,48 +390,40 @@ describe('automatic disk scans on real Postgres (#15467)', () => {
     expect(snapshot!.summary).toMatchObject({ filesScanned: 100 });
   });
 
-  runDb('a second heartbeat goes on at once while the first holds the lock, which ends with its transaction', async () => {
+  runDb('two heartbeats of one device at the same time queue one scan', async () => {
     const fx = await makeDevice();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    let queuedFirst!: (queued: boolean) => void;
-    const firstQueued = new Promise<boolean>((resolve) => { queuedFirst = resolve; });
-    const evaluate = () => maybeQueueThresholdFilesystemAnalysis({ id: fx.deviceId, osType: 'windows', orgId: fx.orgId }, 95);
-
-    const first = asAgent(fx, async () => {
-      queuedFirst((await evaluate()).queued);
-      await held; // e.g. the claim, waiting for Redis
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('agent', {
+        deviceId: fx.deviceId, agentId: fx.agentId, orgId: fx.orgId, siteId: fx.siteId,
+        partnerId: fx.partnerId, role: 'agent', isPreAssignment: false,
+      } as never);
+      await next();
     });
-    try {
-      expect(await firstQueued).toBe(true);
-      const second = asAgent(fx, async () => {
-        // A wait for the lock, or for any row the first one wrote, fails here.
-        await db.execute(sql`SET LOCAL lock_timeout = '2s'`);
-        const out = await evaluate();
-        // Not only the function: the rest of that heartbeat's transaction still works.
-        const [row] = await db.select({ id: devices.id }).from(devices).where(eq(devices.id, fx.deviceId));
-        return { queued: out.queued, id: row?.id };
-      });
-      await expect(second).resolves.toEqual({ queued: false, id: fx.deviceId });
-      expect(await asAgent(fx, () => lockAutomaticScan(fx.deviceId))).toBe(false);
-    } finally {
-      release();
-      await first;
-    }
-    expect(await asAgent(fx, () => lockAutomaticScan(fx.deviceId))).toBe(true);
-    expect(await commands(fx)).toHaveLength(1);
-  });
+    app.route('/agents', heartbeatRoutes);
+    const heartbeat = () => Promise.resolve(app.request(`/agents/${fx.agentId}/heartbeat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        status: 'ok', agentVersion: '0.0.0-test',
+        metrics: { cpuPercent: 1, ramPercent: 1, ramUsedMb: 1, diskPercent: 95, diskUsedGb: 95 },
+      }),
+    }));
 
-  runDb('two heartbeats at the same moment queue one scan', async () => {
-    const fx = await makeDevice();
-    const once = () => asAgent(fx, async () => {
-      const out = await maybeQueueThresholdFilesystemAnalysis({ id: fx.deviceId, osType: 'windows', orgId: fx.orgId }, 95);
-      // Keep the transaction open so the other heartbeat cannot see this row yet.
-      await db.execute(sql`SELECT pg_sleep(0.3)`);
-      return out.queued;
+    // Both have started before either can finish: a third transaction holds the
+    // row of the device until the two wait.
+    let beats: Promise<Response[]> | undefined;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM devices WHERE id = ${fx.deviceId} FOR NO KEY UPDATE`);
+      beats = Promise.all([heartbeat(), heartbeat()]);
+      await vi.waitFor(async () => {
+        const [row] = await getTestDb().execute<{ waiting: number }>(sql`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        expect(row!.waiting).toBe(2);
+      }, { timeout: 10_000, interval: 50 });
     });
-    const answers = await Promise.all([once(), once(), once()]);
-    expect(answers.filter(Boolean)).toHaveLength(1);
+    expect((await beats!).map((response) => response.status)).toEqual([200, 200]);
     expect(await commands(fx)).toHaveLength(1);
   });
 });

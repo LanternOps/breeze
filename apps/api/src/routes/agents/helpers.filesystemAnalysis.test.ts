@@ -82,12 +82,11 @@ vi.mock('../../services/filesystemAnalysis', () => ({
   saveFilesystemSnapshot: vi.fn(),
   upsertFilesystemScanState: vi.fn(),
 }));
-// The reads behind the decision and the lock are proven on real Postgres
+// The reads behind the decision are proven on real Postgres
 // (filesystemAutomaticScan.integration.test.ts); the decision itself is real.
 vi.mock('../../services/filesystemAutomaticScan', async (importActual) => ({
   ...(await importActual<typeof import('../../services/filesystemAutomaticScan')>()),
   loadAutomaticScanFacts: vi.fn(),
-  lockAutomaticScan: vi.fn(),
 }));
 vi.mock('../../services/cloudflareMtls', () => ({ CloudflareMtlsService: vi.fn() }));
 vi.mock('../../services/sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
@@ -121,7 +120,7 @@ import {
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
 import {
-  loadAutomaticScanFacts, lockAutomaticScan, type AutomaticScanFacts,
+  loadAutomaticScanFacts, type AutomaticScanFacts,
 } from '../../services/filesystemAutomaticScan';
 import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
@@ -167,7 +166,6 @@ const queuedPayload = () => (insertValuesMock.mock.calls[0]![0] as { payload: Re
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(loadAutomaticScanFacts).mockReset().mockResolvedValue(scanFacts());
-  vi.mocked(lockAutomaticScan).mockReset().mockResolvedValue(true);
   parkedDeviceIds.clear();
   selectQueue.length = 0;
   dbMock.transaction.mockImplementation(async (fn) => fn(dbMock));
@@ -971,14 +969,7 @@ describe('automatic disk scans hold back while little changes (#15467)', () => {
     }
   });
 
-  it('writes nothing when another heartbeat of the device is queueing its scan', async () => {
-    vi.mocked(lockAutomaticScan).mockResolvedValue(false);
-    await expect(beat()).resolves.toEqual({ queued: false });
-    expect(insertValuesMock).not.toHaveBeenCalled();
-    expect(upsertFilesystemScanState).not.toHaveBeenCalled();
-  });
-
-  it('decides again under the lock: a scan queued in between wins', async () => {
+  it('decides again before it writes: a scan queued in between wins', async () => {
     vi.mocked(loadAutomaticScanFacts).mockResolvedValueOnce(scanFacts()).mockResolvedValueOnce(scanFacts({ scanInFlight: true }));
     await expect(beat()).resolves.toEqual({ queued: false });
     expect(insertValuesMock).not.toHaveBeenCalled();
