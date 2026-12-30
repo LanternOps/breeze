@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import i18n from 'i18next';
+import '../../../__tests__/allEnglish';
 import { component, view } from './hardwareHealth.fixtures';
 
 describe('hardware view contract', () => {

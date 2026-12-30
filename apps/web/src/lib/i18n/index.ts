@@ -1,14 +1,14 @@
 // Shared i18next instance for all React islands.
 //
 // Namespaces are auto-registered from apps/web/src/locales/<locale>/<ns>.json:
-// English is bundled eagerly (synchronous first render + fallback language);
-// every other locale is code-split and loaded on demand, so adding thousands
-// of keys does not grow the common island bundle for English users.
+// English (first render + fallback language) comes as static imports, each
+// namespace with the modules that use it (see ./englishTexts.mjs); every other
+// locale is loaded on demand. Adding a key does not grow the pages without it.
 //
-// React islands render English on the server (eager resources); the resolved
+// React islands render English on the server (all of it); the resolved
 // client locale applies after hydration. The `.astro` shells (titles, static
 // headings) render in the request's locale via `tServer` (./server.ts).
-import i18next, { type Resource } from 'i18next';
+import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import * as Sentry from '@sentry/astro';
 import {
@@ -18,8 +18,8 @@ import {
   type LocalePreference,
 } from '../appearance';
 import { getPageItemPrefix } from '../pageItemName';
+import { addEarlyEnglish } from './english';
 
-const eagerEnglish = import.meta.glob('../../locales/en/*.json', { eager: true });
 const lazyLocales = import.meta.glob([
   '../../locales/*/*.json',
   '!../../locales/en/*.json',
@@ -28,13 +28,6 @@ const lazyLocales = import.meta.glob([
 function parseLocalePath(path: string): { locale: string; ns: string } | null {
   const match = path.match(/locales\/([^/]+)\/([^/]+)\.json$/);
   return match ? { locale: match[1], ns: match[2] } : null;
-}
-
-const resources: Resource = { en: {} };
-for (const [path, mod] of Object.entries(eagerEnglish)) {
-  const parsed = parseLocalePath(path);
-  if (!parsed) continue;
-  (resources.en as Record<string, unknown>)[parsed.ns] = (mod as { default: unknown }).default;
 }
 
 const loadedLocales = new Set<string>(['en']);
@@ -289,7 +282,7 @@ export async function applyLocale(
 
 if (!i18next.isInitialized) {
   void i18next.use(initReactI18next).init({
-    resources,
+    resources: { en: {} },
     lng: 'en',
     fallbackLng: 'en',
     defaultNS: 'common',
@@ -316,6 +309,7 @@ if (!i18next.isInitialized) {
       }
     },
   });
+  addEarlyEnglish();
 
   if (typeof window !== 'undefined') {
     const syncMetadata = () => syncDocumentLocaleMetadata();

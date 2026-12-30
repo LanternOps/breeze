@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import '../../__tests__/allEnglish';
 import { i18n } from './index';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '../..');

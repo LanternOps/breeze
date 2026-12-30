@@ -25,7 +25,7 @@ function take<T>(key: string): Promise<T> | undefined {
   return fresh(entry) ? entry!.promise as Promise<T> : undefined;
 }
 
-const settingsKey = (siteId: string) => `settings:${siteId}`;
+const settingsKey = (siteId: string) => `site-settings:${siteId}`;
 const graphKey = (siteId: string, view: TopologyView) => `graph:${siteId}:${view}`;
 /** Exactly the first structural read `useTopologyGraph` makes for an unfocused view. */
 export const initialGraphQuery = (view: TopologyView) => new URLSearchParams({ view, includeHealth: 'true' });

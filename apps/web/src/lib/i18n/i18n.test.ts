@@ -1,3 +1,4 @@
+import '../../__tests__/allEnglish';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from '@testing-library/react';
@@ -35,11 +36,6 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
   it('initializes synchronously with English', () => {
     expect(i18n.isInitialized).toBe(true);
     expect(i18n.t('nav.dashboard')).toBe('Dashboard');
-  });
-
-  it('auto-registers every en namespace file', () => {
-    expect(i18n.hasResourceBundle('en', 'common')).toBe(true);
-    expect(i18n.hasResourceBundle('en', 'settings')).toBe(true);
   });
 
   it('memoizes concurrent loads for the same locale', async () => {

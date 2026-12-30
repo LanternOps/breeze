@@ -1,8 +1,7 @@
 # Web console translations
 
 One folder per locale (BCP-47 tag), with one JSON namespace per product domain.
-English namespaces are bundled eagerly for synchronous fallback rendering; all
-other locales are discovered automatically and loaded lazily.
+English comes with the modules that use it, all other locales are loaded lazily.
 
 ## Adding a string
 
@@ -12,8 +11,12 @@ other locales are discovered automatically and loaded lazily.
 4. In the component, declare the namespace once: `const { t } = useTranslation('devices')`, then call `t('list.empty')`.
 5. Shared vocabulary uses an explicit namespace prefix, for example `t('common:actions.save')`.
 
-Namespace files are auto-registered by `src/lib/i18n/index.ts`; adding one never
-requires editing the registry. Import `@/lib/i18n` in the island tree to ensure
+Namespace files are found automatically; adding one never requires editing a
+registry. A build plugin (`src/lib/i18n/englishTexts.mjs`) reads the namespaces a
+source file names and adds an import of their English texts to it, so name them as
+literals (`englishTexts.test.ts` checks it). In a file on every page, a single text
+of a large namespace costs less as `t('settings:some.key')` than as
+`useTranslation('settings')`: only the keys named that way are sent. Import `@/lib/i18n` in the island tree to ensure
 the shared instance is initialized.
 
 ## Adding a locale

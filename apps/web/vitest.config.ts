@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { englishTexts } from './src/lib/i18n/englishTexts.mjs';
 
 // monaco-editor >=0.56's package.json `exports` map only publishes
 // `"./*.js"` / `"./*"` -> `esm/vs/*.js` — it no longer exposes the AMD
@@ -14,6 +15,7 @@ const monacoRoot = path.dirname(path.dirname(path.dirname(require.resolve('monac
 const monacoEditorMainCss = path.join(monacoRoot, 'min/vs/editor/editor.main.css');
 
 export default defineConfig({
+  plugins: [englishTexts()],
   resolve: {
     alias: {
       'monaco-editor/min/vs/editor/editor.main.css': monacoEditorMainCss,

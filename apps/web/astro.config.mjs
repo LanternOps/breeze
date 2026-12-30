@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
+import { englishTexts } from './src/lib/i18n/englishTexts.mjs';
 
 // monaco-editor >=0.56's package.json `exports` map only publishes
 // `"./*.js"` / `"./*"` -> `esm/vs/*.js` — it no longer exposes the AMD
@@ -121,7 +122,7 @@ export default defineConfig({
     allowedHosts: ['2breeze.app']
   },
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), englishTexts()],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [

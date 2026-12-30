@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
+import '../../__tests__/allEnglish';
 import {
   adminIssueLabel, osLabel, recommendationStatusLabel, scanStatusLabel, scanTypeLabel, scoreStatusLabel,
   securityFactorLabel, severityLabel, threatCategoryLabel, threatStatusLabel, trendLabel,

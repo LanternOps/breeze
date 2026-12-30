@@ -75,7 +75,7 @@ export default function MoveDeviceOrgDialog({
   onClose,
   onCompleted,
 }: MoveDeviceOrgDialogProps) {
-  const { t } = useTranslation(['devices', 'security']);
+  const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const organizations = useOrgStore((s) => s.organizations);

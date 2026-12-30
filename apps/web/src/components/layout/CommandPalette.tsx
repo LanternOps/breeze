@@ -355,7 +355,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing']);
+  const { t } = useTranslation(['common', 'pages']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -744,7 +744,7 @@ export default function CommandPalette() {
         key,
         title: result.title,
         description: coreStatus
-          ? t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' })
+          ? t(/* i18n-dynamic */ `tickets:ticketQueueList.status.${coreStatus}`)
           : result.description,
         href,
         icon: CATEGORY_CONFIG[result.type].icon,
@@ -757,7 +757,7 @@ export default function CommandPalette() {
         orgRecordTabs.forEach((tab) => {
           grouped.organizations.push({
             key: `${key}#${tab}`,
-            title: `${result.title} · ${t(/* i18n-dynamic */ `orgRecord.tabs.${tab}`, { ns: 'organizations' })}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ `organizations:orgRecord.tabs.${tab}`)}`,
             href: `${href}#${tab}`,
             icon: CATEGORY_CONFIG.organizations.icon,
             kind: 'result',

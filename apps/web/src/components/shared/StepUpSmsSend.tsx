@@ -45,7 +45,7 @@ export function StepUpSmsSend({ sms, testId, disabled }: {
   testId: string;
   disabled?: boolean;
 }) {
-  const { t } = useTranslation('security');
+  const { t } = useTranslation();
   return (
     <div className="space-y-2">
       <button
@@ -57,12 +57,12 @@ export function StepUpSmsSend({ sms, testId, disabled }: {
         onClick={() => void sms.send()}
         className="h-10 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
-        {t('secondFactorStepUp.sendSms')}
+        {t('security:secondFactorStepUp.sendSms')}
       </button>
       <p role="status" className="text-xs text-muted-foreground">
-        {sms.sent && !sms.sending && !sms.failed ? t('secondFactorStepUp.smsSent') : ''}
+        {sms.sent && !sms.sending && !sms.failed ? t('security:secondFactorStepUp.smsSent') : ''}
       </p>
-      {sms.failed && <p role="alert" className="text-sm text-destructive">{t('secondFactorStepUp.smsSendFailed')}</p>}
+      {sms.failed && <p role="alert" className="text-sm text-destructive">{t('security:secondFactorStepUp.smsSendFailed')}</p>}
     </div>
   );
 }

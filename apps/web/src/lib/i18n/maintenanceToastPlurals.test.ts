@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from './index';
+import '../../__tests__/allEnglish';
 
 // #4936: the bulk maintenance toast read "1 devices put into maintenance mode".
 // `devicesPage.toasts.bulkMaintenanceSuccess` was a single string with a

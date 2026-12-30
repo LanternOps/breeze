@@ -322,8 +322,8 @@ export function searchPartnerSettingsTabs(
   for (const tab of ALL_TABS) {
     if (CAPABILITY_GATED.has(tab.key)) continue;
     if (tab.feature && isFeatureHiddenForViewer(tab.feature, ctx.previewFeatures)) continue;
-    const title = translate(`settings:${tab.label}`, tab.key);
-    const description = translate(`settings:${tab.description}`, '');
+    const title = translate(`settings:partnerSettingsPage.tabs.${tab.key}.label`, tab.key);
+    const description = translate(`settings:partnerSettingsPage.tabs.${tab.key}.description`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;
     const rank = matchRank(query, { names: [title, tab.hash.replace(/-/g, ' ')], keywords: PARTNER_SETTINGS_KEYWORDS[tab.hash], weak: [description], tab: true });
     if (rank !== null) hits.push({ id: `partner-${tab.hash}`, title, description, href, rank });

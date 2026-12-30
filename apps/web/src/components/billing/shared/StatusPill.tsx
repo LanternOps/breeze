@@ -24,13 +24,13 @@ interface StatusPillProps {
  * spoken value. The visible `label` sits alongside it.
  */
 export function StatusPill({ role, label, className, testId }: StatusPillProps) {
-  const { t } = useTranslation('billing');
+  const { t } = useTranslation();
   return (
     <span
       className={className ? `${BASE} ${STATUS_PILL[role]} ${className}` : `${BASE} ${STATUS_PILL[role]}`}
       data-testid={testId}
     >
-      <span className="sr-only">{t('shared.statusPill.prefix')} </span>{label}
+      <span className="sr-only">{t('billing:shared.statusPill.prefix')} </span>{label}
     </span>
   );
 }
