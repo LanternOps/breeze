@@ -425,6 +425,10 @@ func newDNSServer(t *testing.T, records map[string][]dnsmessage.ResourceBody) *d
 		t.Fatal(err)
 	}
 	pc, err := net.ListenPacket("udp4", l.Addr().String())
+	if errors.Is(err, syscall.EADDRINUSE) { // the port was free for TCP only
+		defer func() { _ = l.Close() }() // after the next one is chosen
+		return newDNSServer(t, records)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
