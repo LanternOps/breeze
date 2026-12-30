@@ -1,24 +1,23 @@
 /**
- * Password-reset grants: the single place that writes and reads
- * `reset:sealed:<sha256(token)>`, and reads `reset:<sha256(token)>`, the key
- * a release before sealing used (an unsealed value there is refused).
+ * Password-reset grants: what a reset link proves, and where it is kept.
  *
  * The grant binds the token to the account, the reset generation
- * (`password_reset_epoch`) and the exact normalized address it was issued for
- * and is sealed by the API (`serverSealedGrant`) so the reset route
- * only honours a grant the API itself created for that token. Writers: the
- * forgot-password worker and the account-locked notice. Reader:
- * POST /auth/reset-password.
+ * (`password_reset_epoch`) and the exact normalized address it was issued for.
+ * It is kept in `mail_links` (services/mailLinks), under the SHA-256 of the
+ * token, encrypted. Writers: the forgot-password mail
+ * (services/mailLinks/passwordResetMail.ts) and the account-locked notice.
+ * Reader: POST /auth/reset-password.
  *
- * Sealed grants live under their own key (`serverSealedGrant.sealedGrantKey`),
- * which a release before sealing never reads: a reset link issued by this
- * release and opened on that release (a rolling deploy, a worker and API on
- * different versions, a rollback) is answered "invalid or expired" without
- * being consumed, and still works once this release serves it.
+ * LINKS OF THE PREVIOUS VERSION are in Redis (`reset:sealed:<sha256(token)>`,
+ * sealed by the API, one hour) and keep working: a token that is not in
+ * `mail_links` is looked up there. See services/mailLinks/redisLinks.ts for when
+ * that part can go. An unsealed value (`reset:<sha256>`, written before sealing)
+ * is refused.
  */
 import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
-import { openServerSealedGrant, sealedGrantKey, sealServerSealedGrant, takeStoredGrant, type ServerSealedGrantRefusal } from './serverSealedGrant';
+import { createMailLink, takeMailLink } from './mailLinks/store';
+import { openServerSealedGrant, sealedGrantKey, takeStoredGrant, type ServerSealedGrantRefusal } from './serverSealedGrant';
 
 export const PASSWORD_RESET_GRANT_TTL_SECONDS = 3600;
 
@@ -29,7 +28,6 @@ export interface PasswordResetGrant {
   email: string;
 }
 
-type GrantWriter = { setex: (key: string, seconds: number, value: string) => Promise<unknown> };
 type GrantReader = {
   getdel?: (key: string) => Promise<string | null>;
   eval?: (script: string, keyCount: number, ...keys: string[]) => Promise<unknown>;
@@ -54,17 +52,20 @@ export function sealedPasswordResetGrantKey(tokenHash: string): string {
   return sealedGrantKey(passwordResetGrantKey(tokenHash));
 }
 
-/** Mint a reset token, store its sealed grant, and return the raw token (the only copy). */
-export async function issuePasswordResetGrant(redis: GrantWriter, grant: PasswordResetGrant): Promise<string> {
+/**
+ * Make a reset link for a mail the caller sends itself (the account-locked
+ * notice) and return its token, the only copy. It ends the account's earlier
+ * reset links. `_redis` is unused: the link does not depend on Redis any more.
+ */
+export async function issuePasswordResetGrant(_redis: unknown, grant: PasswordResetGrant): Promise<string> {
   const token = nanoid(48);
-  const key = sealedPasswordResetGrantKey(hashPasswordResetToken(token));
-  const claims: PasswordResetGrant = {
-    userId: grant.userId,
-    passwordResetEpoch: grant.passwordResetEpoch,
-    email: grant.email.trim().toLowerCase(),
-  };
-  const sealed = sealServerSealedGrant('password-reset', key, { ...claims }, { ttlSeconds: PASSWORD_RESET_GRANT_TTL_SECONDS });
-  await redis.setex(key, PASSWORD_RESET_GRANT_TTL_SECONDS, sealed);
+  const email = grant.email.trim().toLowerCase();
+  await createMailLink({
+    subject: { purpose: 'password_reset', address: email },
+    claims: { userId: grant.userId, passwordResetEpoch: grant.passwordResetEpoch, email },
+    token,
+    delivery: 'caller',
+  });
   return token;
 }
 
@@ -92,23 +93,24 @@ function isGrant(claims: Record<string, unknown>): claims is Record<string, unkn
     && claims.email.length > 0;
 }
 
+const pick = ({ userId, passwordResetEpoch, email }: PasswordResetGrant): PasswordResetGrant => ({ userId, passwordResetEpoch, email });
+
 /**
- * Atomically take the grant for `token` out of the store (single use, whatever
- * the outcome) and open it. `missing` = no such token; `refused` = a value was
- * there but the API did not seal it for this token, or it has expired.
+ * Take the grant for `token` (single use, whatever happens next). `missing` = no
+ * such link; `refused` = something is stored for it that the API did not write
+ * for this token, or that has expired.
  */
 export async function consumePasswordResetGrant(redis: GrantReader, token: string): Promise<ConsumedPasswordResetGrant> {
-  const found = await takeStoredGrant((key) => getAndDelete(redis, key), passwordResetGrantKey(hashPasswordResetToken(token)));
+  const tokenHash = hashPasswordResetToken(token);
+  const link = await takeMailLink('password_reset', tokenHash);
+  if (link.status === 'ok') {
+    return isGrant(link.claims) ? { status: 'ok', grant: pick(link.claims) } : { status: 'refused', reason: 'claims' };
+  }
+  if (link.status === 'refused') return { status: 'refused', reason: 'signature' };
+
+  const found = await takeStoredGrant((key) => getAndDelete(redis, key), passwordResetGrantKey(tokenHash));
   if (!found) return { status: 'missing' };
   const opened = openServerSealedGrant('password-reset', found.key, found.raw);
   if (!opened.ok) return { status: 'refused', reason: opened.reason };
-  if (!isGrant(opened.claims)) return { status: 'refused', reason: 'claims' };
-  return {
-    status: 'ok',
-    grant: {
-      userId: opened.claims.userId,
-      passwordResetEpoch: opened.claims.passwordResetEpoch,
-      email: opened.claims.email,
-    },
-  };
+  return isGrant(opened.claims) ? { status: 'ok', grant: pick(opened.claims) } : { status: 'refused', reason: 'claims' };
 }

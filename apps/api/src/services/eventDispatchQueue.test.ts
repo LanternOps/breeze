@@ -159,7 +159,8 @@ describe('eventDispatchQueue', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const event = makeEvent();
-      await expect(mod.enqueueRouteEvent(event)).resolves.toBeUndefined();
+      // The publisher of a repeatable event needs to know.
+      await expect(mod.enqueueRouteEvent(event)).resolves.toBe(false);
 
       const logs = errorSpy.mock.calls.filter(
         (c) => typeof c[0] === 'string' && c[0].includes('enqueue-failed'),

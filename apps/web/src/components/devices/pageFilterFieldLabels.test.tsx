@@ -20,10 +20,11 @@ import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { adminAuditFilterFields } from '../security/AdminAuditPage';
+import { recommendationFilterFields } from '../security/recommendationFilter';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
-import { recommendationFilterFields } from '../security/recommendationFilter';
+import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
@@ -66,10 +67,11 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
   adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
+  recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
-  recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
+  ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },

@@ -142,7 +142,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     const resolution = await withDbAccessContext(SYSTEM_CTX, () => resolveMonitorsForDevice(device.id));
     expect(resolution).toEqual({ kind: 'resolved', monitors: [] });
 
-    expect(await marker(partner.id)).toMatchObject({ version: 7 });
+    expect(await marker(partner.id)).toMatchObject({ version: 8 });
   });
 
   it('is a no-op on the second call', async () => {
@@ -235,7 +235,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     for (const row of before)
       expect(after.find((next) => next.id === row.id)).toEqual(row);
     expect(await marker(partner.id)).toMatchObject({
-      version: 7,
+      version: 8,
       provisionedAt: '2026-01-01T00:00:00.000Z',
     });
     expect(
@@ -297,7 +297,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     for (const row of before)
       expect(after.find((r) => r.id === row.id)).toEqual(row);
     expect(await marker(partner.id)).toMatchObject({
-      version: 7,
+      version: 8,
       provisionedAt: '2026-01-01T00:00:00.000Z',
     });
     expect(
@@ -340,7 +340,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     expect(
       rows.filter((row) => row.builtinKey === 'time_policy_not_applied'),
     ).toHaveLength(1);
-    expect(await marker(partner.id)).toMatchObject({ version: 7 });
+    expect(await marker(partner.id)).toMatchObject({ version: 8 });
     expect(
       await withDbAccessContext(SYSTEM_CTX, () =>
         db
@@ -371,12 +371,49 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     const image = (await builtInsFor(partner.id)).filter((r) => r.builtinKey === 'container_image_out_of_date');
     expect(image).toHaveLength(1);
     expect(image[0]).toMatchObject({ kind: 'container_image_currency', orgId: null, partnerId: partner.id, condition: { minDaysBehind: 7 } });
-    expect(await marker(partner.id)).toMatchObject({ version: 7 });
+    expect(await marker(partner.id)).toMatchObject({ version: 8 });
 
     await deleteImageDefault();
     expect(await withDbAccessContext(SYSTEM_CTX, () => ensureBuiltInMonitorsForPartner(partner.id)))
       .toEqual({ provisioned: false, monitorIds: [] });
     expect((await builtInsFor(partner.id)).some((r) => r.builtinKey === 'container_image_out_of_date')).toBe(false);
+  });
+
+  // #12304: a v7 partner gains only the failed logon default, attached nowhere;
+  // once at v8 a deleted one never comes back.
+  it('upgrades v7 with only the failed logon monitor and never resurrects it', async () => {
+    const partner = await newPartner();
+    await withDbAccessContext(SYSTEM_CTX, () => ensureBuiltInMonitorsForPartner(partner.id));
+    const deleteLogonDefault = () => withDbAccessContext(SYSTEM_CTX, () =>
+      db.delete(monitorDefinitions).where(and(
+        eq(monitorDefinitions.partnerId, partner.id),
+        eq(monitorDefinitions.builtinKey, 'failed_logon_burst'),
+      )));
+    await deleteLogonDefault();
+    await withDbAccessContext(SYSTEM_CTX, () =>
+      db.update(partners)
+        .set({ settings: sql`jsonb_set(${partners.settings}, '{builtInMonitors,version}', '7'::jsonb)` })
+        .where(eq(partners.id, partner.id)));
+    const upgraded = await withDbAccessContext(SYSTEM_CTX, () => ensureBuiltInMonitorsForPartner(partner.id));
+    expect(upgraded.monitorIds).toHaveLength(1);
+    const logon = (await builtInsFor(partner.id)).filter((r) => r.builtinKey === 'failed_logon_burst');
+    expect(logon).toHaveLength(1);
+    expect(logon[0]).toMatchObject({
+      kind: 'event_log',
+      orgId: null,
+      partnerId: partner.id,
+      condition: { category: 'security', level: 'warning', eventIds: [4625], countThreshold: 20, windowMinutes: 60 },
+    });
+    expect(await marker(partner.id)).toMatchObject({ version: 8 });
+    expect(
+      await withDbAccessContext(SYSTEM_CTX, () =>
+        db.select().from(configurationPolicies).where(eq(configurationPolicies.partnerId, partner.id))),
+    ).toEqual([]);
+
+    await deleteLogonDefault();
+    expect(await withDbAccessContext(SYSTEM_CTX, () => ensureBuiltInMonitorsForPartner(partner.id)))
+      .toEqual({ provisioned: false, monitorIds: [] });
+    expect((await builtInsFor(partner.id)).some((r) => r.builtinKey === 'failed_logon_burst')).toBe(false);
   });
 
   it('refuses an org-owned row carrying a builtin_key (CHECK)', async () => {
@@ -428,7 +465,7 @@ describe('createPartner() hook', () => {
     const rows = await builtInsFor(created.partnerId);
     expect(rows).toHaveLength(BUILT_IN_MONITOR_DEFAULTS.length);
     expect(rows.every((r) => r.createdBy === created.adminUserId)).toBe(true);
-    expect(await marker(created.partnerId)).toMatchObject({ version: 7 });
+    expect(await marker(created.partnerId)).toMatchObject({ version: 8 });
   });
 });
 

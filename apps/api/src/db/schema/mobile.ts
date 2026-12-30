@@ -10,6 +10,10 @@ export const mobileDevices = pgTable('mobile_devices', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   deviceId: varchar('device_id', { length: 255 }).notNull().unique(),
+  // The app installation that registered the row. Usually equal to deviceId; not
+  // when the row had to take another id (services/mobileDeviceIdentity.ts). NULL:
+  // the caller named none, or the row was last registered before this column.
+  installationId: varchar('installation_id', { length: 255 }),
   platform: devicePlatformEnum('platform').notNull(),
   model: varchar('model', { length: 255 }),
   osVersion: varchar('os_version', { length: 100 }),
