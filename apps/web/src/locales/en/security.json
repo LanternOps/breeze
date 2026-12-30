@@ -2293,6 +2293,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "All baselines",
+      "unlisted": "Another baseline",
+      "failed": "Baselines could not be loaded"
+    },
+    "scoreFilter": {
+      "all": "All scores",
+      "low": "Below 60",
+      "medium": "60 to 79",
+      "high": "80 and above"
+    },
     "table": {
       "device": "Device",
       "baseline": "Baseline",
@@ -2322,7 +2333,9 @@
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit",
-      "triggerScan": "Trigger Scan"
+      "triggerScan": "Trigger Scan",
+      "editPartnerOnly": "Only a user who manages all organizations can edit this baseline.",
+      "scanInactive": "This baseline is inactive, so it cannot be scanned. Edit it and set it to Active first."
     },
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
@@ -2359,7 +2372,8 @@
     },
     "status": {
       "active": "Active",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "all": "All statuses"
     },
     "badges": {
       "allOrgs": "All orgs",
@@ -2386,7 +2400,13 @@
       "level": "Level",
       "benchmarkVersion": "Benchmark Version",
       "enableScheduledScans": "Enable scheduled scans",
-      "active": "Active"
+      "active": "Active",
+      "intervalHours": "Hours between scans"
+    },
+    "exclusions": {
+      "title_one": "{{count}} excluded check",
+      "title_other": "{{count}} excluded checks",
+      "hint": "Not counted in the results of this baseline. Saving keeps them."
     },
     "os": {
       "windows": "Windows",
@@ -2416,6 +2436,38 @@
       "partnerWideBaselineParenthetical": "(partner-wide baseline)",
       "thisOrganizationOnly": "This organization only"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Failed checks",
+    "results": "Show the results of this baseline",
+    "nextScan": "Next scan",
+    "loading": "Loading failed checks...",
+    "partial": "From the {{shown}} results with the lowest scores, of {{total}} results.",
+    "back": "All failed checks",
+    "devicesFailing": "Devices that fail {{checkId}}",
+    "noneFailing": "No device in these results fails this check.",
+    "request": "Request",
+    "devices_one": "{{count}} device",
+    "devices_other": "{{count}} devices"
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Request remediation",
+    "title": "Request remediation of {{checkId}}?",
+    "message_one": "A request to fix this check is stored for {{count}} device:",
+    "message_other": "A request to fix this check is stored for {{count}} devices:",
+    "approval": "Nothing changes on a device until another person approves the request on the Remediations tab.",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "waiting_one": "{{count}} of these devices already has a request for this check that waits for approval.",
+    "waiting_other": "{{count}} of these devices already have a request for this check that waits for approval.",
+    "waitingUnknown": "It is not known whether a request for this check already waits for approval.",
+    "reason": "Reason (optional)",
+    "confirm": "Request remediation",
+    "requested_one": "Remediation of {{checkId}} requested for {{count}} device. It waits for approval on the Remediations tab.",
+    "requested_other": "Remediation of {{checkId}} requested for {{count}} devices. They wait for approval on the Remediations tab.",
+    "partial": "Remediation of {{checkId}} requested for {{requested}} of {{total}} devices.",
+    "failed": "Failed to request the remediation",
+    "mfaRequired": "Requesting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediations",

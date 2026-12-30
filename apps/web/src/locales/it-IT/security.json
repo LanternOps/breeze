@@ -2292,6 +2292,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Tutte le baseline",
+      "unlisted": "Un'altra baseline",
+      "failed": "Impossibile caricare le baseline"
+    },
+    "scoreFilter": {
+      "all": "Tutti i punteggi",
+      "low": "Meno di 60",
+      "medium": "Da 60 a 79",
+      "high": "80 e oltre"
+    },
     "table": {
       "device": "Dispositivo",
       "baseline": "Baseline",
@@ -2322,7 +2333,9 @@
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica",
-      "triggerScan": "Attiva scansione"
+      "triggerScan": "Attiva scansione",
+      "editPartnerOnly": "Solo un utente che gestisce tutte le organizzazioni può modificare questa baseline.",
+      "scanInactive": "Questa baseline è inattiva, quindi non può essere scansionata. Modificala e impostala prima come attiva."
     },
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
@@ -2359,7 +2372,8 @@
     },
     "status": {
       "active": "Attiva",
-      "inactive": "Inattiva"
+      "inactive": "Inattiva",
+      "all": "Tutti gli stati"
     },
     "badges": {
       "allOrgs": "Tutte le org",
@@ -2386,7 +2400,13 @@
       "level": "Livello",
       "benchmarkVersion": "Versione benchmark",
       "enableScheduledScans": "Abilita scansioni pianificate",
-      "active": "Attiva"
+      "active": "Attiva",
+      "intervalHours": "Ore tra le scansioni"
+    },
+    "exclusions": {
+      "title_one": "{{count}} controllo escluso",
+      "title_other": "{{count}} controlli esclusi",
+      "hint": "Non contano nei risultati di questa baseline. Il salvataggio li mantiene."
     },
     "os": {
       "windows": "Windows",
@@ -2416,6 +2436,38 @@
       "partnerWideBaselineParenthetical": "(baseline a livello di Partner)",
       "thisOrganizationOnly": "Solo questa organizzazione"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Controlli falliti",
+    "results": "Mostra i risultati di questa baseline",
+    "nextScan": "Prossima scansione",
+    "loading": "Caricamento dei controlli falliti...",
+    "partial": "Dai {{shown}} risultati con i punteggi più bassi, su {{total}} risultati.",
+    "back": "Tutti i controlli falliti",
+    "devicesFailing": "Dispositivi che non superano {{checkId}}",
+    "noneFailing": "Nessun dispositivo in questi risultati fallisce questo controllo.",
+    "request": "Richiesta",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivi"
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Richiedi correzione",
+    "title": "Richiedere la correzione di {{checkId}}?",
+    "message_one": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivo:",
+    "message_other": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivi:",
+    "approval": "Nulla cambia su un dispositivo finché un'altra persona non approva la richiesta nella scheda Remediation.",
+    "more_one": "e {{count}} altro",
+    "more_other": "e altri {{count}}",
+    "waiting_one": "{{count}} di questi dispositivi ha già una richiesta per questo controllo in attesa di approvazione.",
+    "waiting_other": "{{count}} di questi dispositivi hanno già una richiesta per questo controllo in attesa di approvazione.",
+    "waitingUnknown": "Non è noto se una richiesta per questo controllo sia già in attesa di approvazione.",
+    "reason": "Motivo (facoltativo)",
+    "confirm": "Richiedi correzione",
+    "requested_one": "Correzione di {{checkId}} richiesta per {{count}} dispositivo. È in attesa di approvazione nella scheda Remediation.",
+    "requested_other": "Correzione di {{checkId}} richiesta per {{count}} dispositivi. Le richieste sono in attesa di approvazione nella scheda Remediation.",
+    "partial": "Correzione di {{checkId}} richiesta per {{requested}} dispositivi su {{total}}.",
+    "failed": "Impossibile richiedere la correzione",
+    "mfaRequired": "Per richiedere una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",

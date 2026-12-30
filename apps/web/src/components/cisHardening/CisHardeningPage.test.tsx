@@ -1,13 +1,14 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisHardeningPage from './CisHardeningPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn()
 }));
 
 const orgStoreState: {
@@ -33,6 +34,10 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('./CisComplianceTab', () => ({ default: () => null }));
 vi.mock('./CisBaselinesTab', () => ({ default: () => null }));
 vi.mock('./CisRemediationsTab', () => ({ default: () => null }));
+
+// jsdom measures every element as 0 px wide, and the tab strip would put its tabs under "More".
+beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -236,7 +241,7 @@ describe('CisHardeningPage tabs in the link', () => {
     window.history.replaceState(null, '', '#baselines&q=l1&page=2');
     render(<CisHardeningPage />);
     const baselines = await screen.findByTestId('cis-tab-baselines');
-    expect(baselines).toHaveAttribute('aria-current', 'page');
+    expect(baselines).toHaveAttribute('aria-selected', 'true');
     // The open tab keeps its search.
     fireEvent.click(baselines);
     expect(window.location.hash).toBe('#baselines&q=l1&page=2');
@@ -246,7 +251,33 @@ describe('CisHardeningPage tabs in the link', () => {
     expect(orgSwitchKeptHash()).toBe('remediations&size=25&status=failed');
     window.history.replaceState(null, '', '#baselines&q=l1&page=2');
     fireEvent.click(screen.getByTestId('cis-tab-remediations'));
-    expect(screen.getByTestId('cis-tab-remediations')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('cis-tab-remediations')).toHaveAttribute('aria-selected', 'true');
     expect(window.location.hash).toBe('#remediations');
+  });
+
+  it('keeps the open panel named by its tab', async () => {
+    window.history.replaceState(null, '', '#remediations');
+    render(<CisHardeningPage />);
+    expect(await screen.findByRole('tabpanel', { name: 'Remediations' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Compliance', 'Baselines', 'Remediations']);
+  });
+
+  it('opens the baselines and the requests that the cards count', async () => {
+    render(<CisHardeningPage />);
+    const active = await screen.findByRole('link', { name: 'Active Baselines: 4' });
+    expect(active).toHaveAttribute('href', '#baselines&active=true');
+    expect(screen.getByRole('link', { name: 'Pending Remediations: 4' })).toHaveAttribute('href', '#remediations&status=pending_approval');
+    fireEvent.click(active);
+    await waitFor(() => expect(screen.getByTestId('cis-tab-baselines')).toHaveAttribute('aria-selected', 'true'));
+    // No list on this page can show only the devices of these two numbers.
+    expect(screen.getByTestId('cis-summary-failing-devices').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('cis-summary-average-score').querySelector('a')).toBeNull();
+  });
+
+  it('leaves the baseline filter behind when the organization changes', async () => {
+    window.history.replaceState(null, '', '#compliance&baselineId=11111111-1111-4111-8111-111111111111&osType=linux&score=low');
+    render(<CisHardeningPage />);
+    await screen.findByTestId('cis-tab-compliance');
+    expect(orgSwitchKeptHash()).toBe('compliance&osType=linux&score=low');
   });
 });

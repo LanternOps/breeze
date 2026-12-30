@@ -2292,6 +2292,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Todas as linhas de base",
+      "unlisted": "Outra linha de base",
+      "failed": "Não foi possível carregar as linhas de base"
+    },
+    "scoreFilter": {
+      "all": "Todas as pontuações",
+      "low": "Abaixo de 60",
+      "medium": "De 60 a 79",
+      "high": "80 ou mais"
+    },
     "table": {
       "device": "Dispositivo",
       "baseline": "Linha de base",
@@ -2322,7 +2333,9 @@
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar",
-      "triggerScan": "Acionar verificação"
+      "triggerScan": "Acionar verificação",
+      "editPartnerOnly": "Somente um usuário que gerencia todas as organizações pode editar esta linha de base.",
+      "scanInactive": "Esta linha de base está inativa e por isso não pode ser verificada. Edite-a e marque-a como ativa primeiro."
     },
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
@@ -2359,7 +2372,8 @@
     },
     "status": {
       "active": "Ativa",
-      "inactive": "Inativa"
+      "inactive": "Inativa",
+      "all": "Todos os status"
     },
     "badges": {
       "allOrgs": "Todas as orgs",
@@ -2386,7 +2400,13 @@
       "level": "Nível",
       "benchmarkVersion": "Versão do benchmark",
       "enableScheduledScans": "Ativar verificações agendadas",
-      "active": "Ativa"
+      "active": "Ativa",
+      "intervalHours": "Horas entre as verificações"
+    },
+    "exclusions": {
+      "title_one": "{{count}} controle excluído",
+      "title_other": "{{count}} controles excluídos",
+      "hint": "Não contam nos resultados desta linha de base. Ao salvar, eles são mantidos."
     },
     "os": {
       "windows": "Windows",
@@ -2416,6 +2436,38 @@
       "partnerWideBaselineParenthetical": "(linha de base para todo o parceiro)",
       "thisOrganizationOnly": "Somente esta organização"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Verificações com falha",
+    "results": "Mostrar os resultados desta linha de base",
+    "nextScan": "Próxima verificação",
+    "loading": "Carregando verificações com falha...",
+    "partial": "Dos {{shown}} resultados com as menores pontuações, de um total de {{total}} resultados.",
+    "back": "Todas as verificações com falha",
+    "devicesFailing": "Dispositivos que falham em {{checkId}}",
+    "noneFailing": "Nenhum dispositivo nestes resultados falha nesta verificação.",
+    "request": "Solicitação",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivos"
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Solicitar correção",
+    "title": "Solicitar a correção de {{checkId}}?",
+    "message_one": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivo:",
+    "message_other": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivos:",
+    "approval": "Nada muda em um dispositivo até que outra pessoa aprove a solicitação na guia Remediações.",
+    "more_one": "e mais {{count}}",
+    "more_other": "e mais {{count}}",
+    "waiting_one": "{{count}} destes dispositivos já tem uma solicitação para esta verificação aguardando aprovação.",
+    "waiting_other": "{{count}} destes dispositivos já têm uma solicitação para esta verificação aguardando aprovação.",
+    "waitingUnknown": "Não se sabe se uma solicitação para esta verificação já aguarda aprovação.",
+    "reason": "Motivo (opcional)",
+    "confirm": "Solicitar correção",
+    "requested_one": "Correção de {{checkId}} solicitada para {{count}} dispositivo. Ela aguarda aprovação na guia Remediações.",
+    "requested_other": "Correção de {{checkId}} solicitada para {{count}} dispositivos. As solicitações aguardam aprovação na guia Remediações.",
+    "partial": "Correção de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
+    "failed": "Falha ao solicitar a correção",
+    "mfaRequired": "Solicitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediações",

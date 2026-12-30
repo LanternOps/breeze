@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ClipboardCheck, Layers, ListChecks, Loader2, RefreshCw } from 'lucide-react';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useHashState } from '@/lib/useHashState';
 import { orgAgnosticListHash } from '@/lib/useListUrlState';
-import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import CisSummaryCards from './CisSummaryCards';
 import CisComplianceTab from './CisComplianceTab';
 import CisBaselinesTab from './CisBaselinesTab';
@@ -17,7 +19,14 @@ import CisRemediationsTab from './CisRemediationsTab';
 import type { CisSummary } from './types';
 import { CIS_FILTERS, CIS_TABS, type CisTab } from './useCisList';
 
-const KEPT_HASH = { tabs: CIS_TABS, filters: { ...CIS_FILTERS.compliance, ...CIS_FILTERS.remediations } };
+// Not the baseline of the results: it can belong to the organization before.
+const { osType, score } = CIS_FILTERS.compliance;
+const KEPT_HASH = { tabs: CIS_TABS, filters: { osType, score, ...CIS_FILTERS.baselines, ...CIS_FILTERS.remediations } };
+
+const TAB_TEST_ID = 'cis-tab-';
+const TAB_ICONS = { compliance: ListChecks, baselines: Layers, remediations: ClipboardCheck } as const;
+
+const tabOf = (hash: string): CisTab | undefined => CIS_TABS.find((tab) => tab === parseHashGrammar(hash, CIS_TABS).tab);
 
 export default function CisHardeningPage() {
   usePageHistory();
@@ -28,10 +37,9 @@ export default function CisHardeningPage() {
   // callback deps: the org store hydrates asynchronously, so the first render
   // of a cold session fetches with no org and must re-fetch once one resolves.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const [activeTab, setActiveTab] = useHashState<CisTab>(
-    'compliance',
-    (hash) => CIS_TABS.find((tab) => tab === parseHashGrammar(hash, CIS_TABS).tab),
-  );
+  const [activeTab, setActiveTab] = useHashState<CisTab>('compliance', tabOf);
+  // Another tab, Back or a link asks first when the baseline form holds edits.
+  const forms = useUnsavedForms({ view: activeTab, viewOf: (hash) => tabOf(hash) ?? 'compliance' });
   // The tab and what narrows its list stay when the header switches the organization.
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [loading, setLoading] = useState(true);
@@ -100,24 +108,23 @@ export default function CisHardeningPage() {
   const handleRefresh = () => setRefreshKey((k) => k + 1);
 
   return (
+    <UnsavedFormsContext.Provider value={forms.register}>
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h2 className="text-xl font-semibold">{t('cisHardeningCisHardeningPage.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('cisHardeningCisHardeningPage.description')}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={loading}
-          className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted disabled:opacity-60"
-        >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {t('cisHardeningCisHardeningPage.actions.refresh')}
-        </button>
-      </div>
+      <PageHeader
+        title={t('cisHardeningCisHardeningPage.title')}
+        description={t('cisHardeningCisHardeningPage.description')}
+        actions={(
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={loading}
+            className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {t('cisHardeningCisHardeningPage.actions.refresh')}
+          </button>
+        )}
+      />
 
       {loading && !summary && !failed ? (
         <div className="flex items-center justify-center py-12">
@@ -150,38 +157,38 @@ export default function CisHardeningPage() {
             />
           )}
 
-          <div className="border-b">
-            <nav className="-mb-px flex gap-6">
-              {CIS_TABS.map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  data-testid={`cis-tab-${tab}`}
-                  aria-current={activeTab === tab ? 'page' : undefined}
-                  onClick={() => {
-                    if (tab === activeTab) return;
-                    // Each list keeps its own search and page after the tab; another tab starts clean.
-                    window.location.hash = tab;
-                    setActiveTab(tab);
-                  }}
-                  className={cn(
-                    'border-b-2 pb-3 text-sm font-medium transition-colors',
-                    activeTab === tab
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground'
-                  )}
-                >
-                  {t(/* i18n-dynamic */ `cisHardeningCisHardeningPage.tabs.${tab}`)}
-                </button>
-              ))}
-            </nav>
-          </div>
+          <OverflowTabs
+            tabs={CIS_TABS.map((id) => {
+              const Icon = TAB_ICONS[id];
+              return {
+                id,
+                label: t(/* i18n-dynamic */ `cisHardeningCisHardeningPage.tabs.${id}`),
+                icon: <Icon className="h-4 w-4" aria-hidden="true" />,
+              };
+            })}
+            activeTab={activeTab}
+            onTabChange={(id) => {
+              if (id === activeTab) return;
+              forms.leaveView(() => {
+                // Each list keeps its own search and page after the tab; another tab starts clean.
+                window.location.hash = id;
+                setActiveTab(id as CisTab);
+              });
+            }}
+            testIdPrefix={TAB_TEST_ID}
+            mobileMode="scroll"
+            ariaLabel={t('cisHardeningCisHardeningPage.title')}
+          />
 
-          {activeTab === 'compliance' && <CisComplianceTab refreshKey={refreshKey} />}
-          {activeTab === 'baselines' && <CisBaselinesTab refreshKey={refreshKey} onMutate={handleRefresh} />}
-          {activeTab === 'remediations' && <CisRemediationsTab refreshKey={refreshKey} onMutate={handleRefresh} />}
+          <div role="tabpanel" id={overflowPanelId(activeTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(activeTab, TAB_TEST_ID)}>
+            {activeTab === 'compliance' && <CisComplianceTab refreshKey={refreshKey} />}
+            {activeTab === 'baselines' && <CisBaselinesTab refreshKey={refreshKey} onMutate={handleRefresh} />}
+            {activeTab === 'remediations' && <CisRemediationsTab refreshKey={refreshKey} onMutate={handleRefresh} />}
+          </div>
         </>
       )}
+      {forms.leaveViewDialog}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

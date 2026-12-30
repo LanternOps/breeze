@@ -448,13 +448,14 @@ const TARGET_GLOBS = [
   // Alert -> PSA ticket settings (#10535): the PUT enables automatic ticket creation in the
   // partner's PSA; a silent failure would leave the tech believing alerts are ticketed.
   'src/components/psa/PsaAlertTicketingCard.tsx',
-  // CIS hardening: the whole directory has exactly two mutations (baseline
-  // create/update, trigger scan) and both now route through runAction. The scan
+  // CIS hardening: baseline create/update, trigger scan and the request of a
+  // remediation all route through runAction. The scan
   // queues work that changes nothing on screen — the results land minutes later
   // on another tab — so before the migration a queued scan and a no-op looked
   // identical to the tech.
   'src/components/cisHardening/CisBaselineForm.tsx',
   'src/components/cisHardening/CisBaselinesTab.tsx',
+  'src/components/cisHardening/CisRemediationRequest.tsx',
   // PSA company import (#3246): the commit creates organizations and sites in
   // the partner's tenant tree from a remote list. A silent failure would leave
   // the tech believing a tenant tree was provisioned when nothing was written.

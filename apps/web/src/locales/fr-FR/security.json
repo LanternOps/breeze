@@ -2292,6 +2292,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Toutes les références",
+      "unlisted": "Autre référence",
+      "failed": "Impossible de charger les références"
+    },
+    "scoreFilter": {
+      "all": "Tous les scores",
+      "low": "Moins de 60",
+      "medium": "De 60 à 79",
+      "high": "80 et plus"
+    },
     "table": {
       "device": "Dispositif",
       "baseline": "Référence",
@@ -2322,7 +2333,9 @@
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier",
-      "triggerScan": "Balayage de déclenchement"
+      "triggerScan": "Balayage de déclenchement",
+      "editPartnerOnly": "Seul un utilisateur qui gère toutes les organisations peut modifier cette référence.",
+      "scanInactive": "Cette référence est inactive et ne peut donc pas être analysée. Modifiez-la et activez-la d’abord."
     },
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
@@ -2359,7 +2372,8 @@
     },
     "status": {
       "active": "Active",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "all": "Tous les statuts"
     },
     "badges": {
       "allOrgs": "Toutes les orgs",
@@ -2386,7 +2400,13 @@
       "level": "Niveau",
       "benchmarkVersion": "Version du référentiel",
       "enableScheduledScans": "Activez les scans programmés",
-      "active": "Active"
+      "active": "Active",
+      "intervalHours": "Heures entre les analyses"
+    },
+    "exclusions": {
+      "title_one": "{{count}} contrôle exclu",
+      "title_other": "{{count}} contrôles exclus",
+      "hint": "Non pris en compte dans les résultats de cette référence. L’enregistrement les conserve."
     },
     "os": {
       "windows": "Windows",
@@ -2416,6 +2436,38 @@
       "partnerWideBaselineParenthetical": "(base de référence à l’échelle du partenaire)",
       "thisOrganizationOnly": "Cette organisation uniquement"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Contrôles en échec",
+    "results": "Afficher les résultats de cette référence",
+    "nextScan": "Prochaine analyse",
+    "loading": "Chargement des contrôles en échec...",
+    "partial": "D’après les {{shown}} résultats aux scores les plus bas, sur {{total}} résultats.",
+    "back": "Tous les contrôles en échec",
+    "devicesFailing": "Appareils en échec pour {{checkId}}",
+    "noneFailing": "Aucun appareil de ces résultats n’échoue à ce contrôle.",
+    "request": "Demande",
+    "devices_one": "{{count}} appareil",
+    "devices_other": "{{count}} appareils"
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Demander la correction",
+    "title": "Demander la correction de {{checkId}} ?",
+    "message_one": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareil :",
+    "message_other": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareils :",
+    "approval": "Rien ne change sur un appareil tant qu’une autre personne n’a pas approuvé la demande dans l’onglet Réhabilitations.",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres",
+    "waiting_one": "{{count}} de ces appareils a déjà une demande pour ce contrôle en attente d’approbation.",
+    "waiting_other": "{{count}} de ces appareils ont déjà une demande pour ce contrôle en attente d’approbation.",
+    "waitingUnknown": "On ne sait pas si une demande pour ce contrôle est déjà en attente d’approbation.",
+    "reason": "Motif (facultatif)",
+    "confirm": "Demander la correction",
+    "requested_one": "Correction de {{checkId}} demandée pour {{count}} appareil. Elle est en attente d’approbation dans l’onglet Réhabilitations.",
+    "requested_other": "Correction de {{checkId}} demandée pour {{count}} appareils. Les demandes sont en attente d’approbation dans l’onglet Réhabilitations.",
+    "partial": "Correction de {{checkId}} demandée pour {{requested}} appareils sur {{total}}.",
+    "failed": "Échec de la demande de correction",
+    "mfaRequired": "Demander une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
