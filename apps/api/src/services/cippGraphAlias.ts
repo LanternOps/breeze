@@ -22,6 +22,7 @@ import {
 import { db } from '../db';
 import { cippIntegrations, cippTenantMappings } from '../db/schema';
 import { fetchCippList, getCippToken } from './cippClient';
+import type { DelegantInvokeResult } from './delegantClient';
 
 export type CippOverride = {
   integrationId: string;
@@ -212,4 +213,59 @@ export async function cippReadTenantDomains(override: CippOverride): Promise<str
   const t = tenants.find((x) => tenantIdOf(x) === override.cippTenantId);
   if (!t || !Array.isArray(t.domains)) return [];
   return t.domains.filter((d): d is string => typeof d === 'string').map((d) => d.trim().toLowerCase());
+}
+
+/**
+ * The legacy-direct AI tool path is the one native Graph route that never goes
+ * through readActionService, so it needs its own alias gate. Maps the two
+ * aliasable read tools onto their read actions; everything else (sign-ins,
+ * group members, mailboxes, and both writes) returns null and the caller falls
+ * through to Graph unchanged. The alias layer is read-only by construction, so
+ * disable_user / reset_user_password are never aliased.
+ */
+function directToolToReadAction(
+  toolName: string,
+  parameters: Record<string, unknown>,
+): M365ReadAction | null {
+  switch (toolName) {
+    case 'get_user': {
+      const userId = String(parameters.userId ?? parameters.userPrincipalName ?? '').trim();
+      if (!userId) return null;
+      return { type: 'm365.user.get', userIdOrUpn: userId };
+    }
+    case 'list_groups':
+      return { type: 'm365.group.list' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Serve one legacy-direct AI tool read from CIPP, or null when the toggle is
+ * off, the org has no mapped tenant, or the tool is not aliasable. Never
+ * throws: a CIPP transport failure maps to the same error codes the direct
+ * path would produce for a Graph failure.
+ */
+export async function cippAliasReadForDirectTool(
+  orgId: string,
+  toolName: string,
+  parameters: Record<string, unknown>,
+): Promise<DelegantInvokeResult | null> {
+  const action = directToolToReadAction(toolName, parameters);
+  if (!action) return null;
+  const override = await resolveCippOverride(orgId);
+  if (!override) return null;
+  const result = await cippAliasRead(override, action);
+  if (!result) return null;
+  if (!result.success) {
+    const notFound = result.errorCode === 'graph_not_found';
+    return {
+      kind: 'error',
+      code: notFound ? 'not_found' : 'tool_error',
+      message: notFound
+        ? 'Not found in the CIPP backend.'
+        : 'The CIPP backend did not answer.',
+    };
+  }
+  return { kind: 'ok', data: result.kind === 'collection' ? result.items : result.resource };
 }

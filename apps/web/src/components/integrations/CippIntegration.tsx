@@ -492,7 +492,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
               onChange={(e) => setGraphOverride(e.target.checked)}
               className="h-4 w-4"
             />
-            Override BreezeRMM Microsoft Graph capabilities with CIPP backend (mapped clients read their M365 data through CIPP instead of Graph)
+            Force CIPP Override — mapped clients read their M365 data through the CIPP backend instead of Graph
           </label>
           <label className="text-sm sm:col-span-2">
             Contact Import Filter
