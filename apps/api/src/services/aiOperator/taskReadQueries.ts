@@ -36,6 +36,7 @@ import {
 import type { AuthContext } from '../../middleware/auth';
 import { escapeLike } from '../../utils/sql';
 import { runSiteScopeCondition } from '../aiAgentRunSiteScope';
+import { normalizeSiteAllowlist } from '../siteAllowlist';
 import { listCreatedAccountsForTask } from './credentialHandover';
 import { IDENTITY_ONBOARDING_WORKFLOW_KEY } from './recipes/identityOnboarding';
 import { planEffectOperationKey } from './planApproval';
@@ -103,20 +104,19 @@ const TASK_ROW_COLUMNS = {
 } as const;
 
 /**
- * Site-restriction predicate shared by list and detail: a task with no
- * device target is never site-gated (there is nothing to check); a task with
- * a device target is visible only when that device's site is in the caller's
- * allowlist. `undefined` allowlist means unrestricted (org/partner/system
- * scope, or an organization-scope caller with no site restriction) — mirrors
- * `auth.canAccessSite`'s own `if (!allowedSiteIds) return true` contract
- * (`middleware/auth.ts`'s `siteAccessCheck`).
+ * Site-restriction predicate shared by the list, the detail and
+ * `findVisibleTask`: a caller with a site limit sees a task only while its
+ * device is in one of the allowed sites. A task without a device (onboarding
+ * and offboarding, or one whose device was deleted or moved to another
+ * organization) belongs to no site, so only a caller without a site limit sees
+ * it — the rule `runSiteScopeCondition` applies to agent runs. Needs `devices`
+ * joined on the task's device. An `undefined` allowlist is the only
+ * "unrestricted"; anything malformed allows no site (`normalizeSiteAllowlist`).
  */
 function siteVisibilityCondition(allowedSiteIds: string[] | undefined): SQL | undefined {
-  if (!allowedSiteIds) return undefined;
-  return or(
-    isNull(aiOperatorTasks.deviceId),
-    allowedSiteIds.length > 0 ? inArray(devices.siteId, allowedSiteIds) : sql`false`,
-  );
+  const allowed = normalizeSiteAllowlist(allowedSiteIds);
+  if (allowed === undefined) return undefined;
+  return allowed.length > 0 ? inArray(devices.siteId, [...allowed]) : sql`false`;
 }
 
 export interface OperatorTaskListQuery {
@@ -303,11 +303,10 @@ export async function loadOperatorTaskDetail(auth: AuthContext, taskId: string):
         resolvedModel: aiAgentRuns.resolvedModel,
       })
       .from(aiAgentRuns)
-      // A device-less task IS visible to a site-restricted caller (see
-      // `siteVisibilityCondition`), but its linked runs carry their OWN
-      // device target, which the task's null site says nothing about. Reuse
-      // the run-scope predicate from `routes/aiAgents.ts` so this projection
-      // can never disclose a run against a device outside the caller's sites.
+      // A linked run carries its OWN device target, which the task's site says
+      // nothing about. Reuse the run-scope predicate from `routes/aiAgents.ts`
+      // so this projection can never disclose a run against a device outside
+      // the caller's sites.
       .where(and(
         eq(aiAgentRuns.taskId, task.id),
         eq(aiAgentRuns.orgId, task.orgId),
