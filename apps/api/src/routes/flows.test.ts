@@ -258,7 +258,7 @@ describe('flows routes', () => {
       expect(await res.json()).toEqual({ error: 'pre_approval_not_eligible', stepId: 's', reason: 'r' });
     });
 
-    it.each([['flow_not_found', 404], ['not_enabled', 409], ['partner_wide_forbidden', 403]])('disable maps %s to %i', async (error, status) => {
+    it.each([['flow_not_found', 404], ['not_enabled', 409], ['partner_wide_forbidden', 403], ['delegation_scope_restricted', 403]])('disable maps %s to %i', async (error, status) => {
       vi.mocked(disableFlow).mockResolvedValue({ ok: false, error } as never);
       expect((await post(`/${FLOW_ID}/disable`)).status).toBe(status);
     });
@@ -376,6 +376,10 @@ describe('flows routes', () => {
       expect((await res.json()).error).toBe('already_terminal');
       vi.mocked(cancelFlowRun).mockResolvedValueOnce({ ok: false, error: 'run_not_found' });
       expect((await post(`/runs/${RUN_ID}/cancel`)).status).toBe(404);
+      vi.mocked(cancelFlowRun).mockResolvedValueOnce({ ok: false, error: 'delegation_scope_restricted' });
+      res = await post(`/runs/${RUN_ID}/cancel`);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'delegation_scope_restricted' });
     });
   });
 

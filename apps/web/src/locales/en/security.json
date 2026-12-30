@@ -1192,8 +1192,13 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",
+    "endedWithAnother": "Ended early: another elevation on this device had to end.",
+    "notConfirmed": "Not confirmed by the device.",
+    "notDispatchedInTime": "Not sent in time. Will not start.",
+    "userDecisionPending": "No answer on the device",
     "userDeclined": "Declined on the device",
-    "userDecisionPending": "No answer on the device"
+    "waitingForDevice": "Not confirmed by the device yet. Breeze keeps trying.",
+    "waitingForOther": "Waiting for another elevation on this device to end."
   },
   "pamRespond": {
     "withdrawnConflict": "The user withdrew this request on the device."
@@ -2432,6 +2437,13 @@
       "pending": "Pending",
       "approved": "Approved",
       "rejected": "Rejected"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "The device moved to another organization before the change was sent."
+    },
+    "returned": {
+      "approval_expired": "The approval ran out before the change was sent. Approve it again.",
+      "approver_lacks_execute": "The person who approved it may no longer do so. Approve it again."
     },
     "actions": {
       "apply": "apply",

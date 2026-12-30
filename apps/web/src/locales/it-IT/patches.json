@@ -594,11 +594,16 @@
       "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali.",
       "deferred_by_decision": "Ignorata: qualcuno ha rimandato questa patch, che attende la data o una nuova decisione.",
       "declined": "Ignorata: qualcuno ha rifiutato questa patch.",
-      "all_patches_left_out_by_decision": "Saltato: tutti gli aggiornamenti di questo dispositivo sono stati rifiutati o rimandati, quindi non è stato installato nulla."
+      "all_patches_left_out_by_decision": "Saltato: tutti gli aggiornamenti di questo dispositivo sono stati rifiutati o rimandati, quindi non è stato installato nulla.",
+      "run_not_started_in_time": "Non inviato: l’esecuzione non è iniziata entro 30 minuti dal suo orario, quindi è stata chiusa.",
+      "run_stopped_before_device": "Non inviato: l’esecuzione è terminata o è stata interrotta prima del turno di questo dispositivo. Un’esecuzione avvia installazioni per un massimo di 6 ore, o fino alla successiva esecuzione pianificata, 10 alla volta in ogni sito.",
+      "maintenance_window": "Saltato: l’esecuzione è iniziata in ritardo e una finestra di manutenzione tratteneva le patch su questo dispositivo.",
+      "policy_no_longer_applies": "Saltato: quando è arrivato il turno di questo dispositivo, il criterio di patch dell’esecuzione non gli si applicava più."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",
       "bitlocker_suspend_failed": "Riavvio trattenuto: non è stato possibile sospendere BitLocker, quindi il dispositivo non è stato riavviato.",
+      "install_recorded_late": "Riavvio trattenuto: l’installazione è terminata più di 15 minuti prima della registrazione del risultato, quindi il dispositivo non è stato riavviato in ritardo. Riavvialo quando è opportuno.",
       "unknown": "Riavvio trattenuto."
     },
     "errors": {

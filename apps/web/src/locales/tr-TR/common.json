@@ -2639,6 +2639,7 @@
           "decommissioned": "Cihaz çıkarıldı",
           "timeout": "30 dakika sonra zaman aşımına uğradı",
           "dispatchEnqueueFailed": "Hiçbir zaman gönderilmedi — sıraya alma işlemi başarısız oldu",
+          "notSentInTime": "Zamanında gönderilmedi — hâlâ gerekiyorsa yeniden başlatın",
           "maintenanceWindow": "Cihaz bir bakım penceresinde"
         },
         "viewProgress": "İlerlemeyi görüntüle",
