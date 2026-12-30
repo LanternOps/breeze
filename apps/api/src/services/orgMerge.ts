@@ -93,6 +93,7 @@ import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { invalidateStatusGroupPresence } from './statusGroupPresence';
 import { lockFlowSlugsForPartner } from './flows/slugLock';
+import { erasureHasBegun } from './orgJobRequests';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -622,6 +623,12 @@ export async function assertNotBothHaveLiveHourBlock(loserOrgId: string, survivo
   if (rows.length >= 2) throw new MergeValidationError(DUAL_LIVE_HOUR_BLOCK_MESSAGE);
 }
 
+async function assertNoErasureHasBegun(loserOrgId: string, survivorOrgId: string): Promise<void> {
+  if (await erasureHasBegun([loserOrgId, survivorOrgId])) {
+    throw new MergeValidationError('One of the organizations is being erased');
+  }
+}
+
 /** Load both orgs under a system context and validate the pair. Throws `MergeValidationError`. */
 export async function loadAndValidate(
   input: Pick<ExecuteOrgMergeInput, 'loserOrgId' | 'survivorOrgId' | 'partnerId'>,
@@ -657,7 +664,11 @@ export async function loadAndValidate(
   const reason = validateMergePair(loser, survivor);
   if (reason) throw new MergeValidationError(reason);
   await dbModule.runOutsideDbContext(() =>
-    dbModule.withSystemDbAccessContext(() => assertNotBothHaveLiveHourBlock(loser.id, survivor.id)),
+    dbModule.withSystemDbAccessContext(async () => {
+      await assertNotBothHaveLiveHourBlock(loser.id, survivor.id);
+      // Before the fence, which cuts off the devices and users of the loser.
+      await assertNoErasureHasBegun(loser.id, survivor.id);
+    }),
   );
   return { loser, survivor };
 }
@@ -975,6 +986,9 @@ export async function assertPairStillMergeable(
     throw new MergeValidationError(`${reason} (re-checked inside the merge transaction)`);
   }
   await assertNotBothHaveLiveHourBlock(loser.id, survivor.id);
+  // An erasure that has begun checked this organization under its row lock, so
+  // from here either it sees this merge or this merge sees it.
+  await assertNoErasureHasBegun(loser.id, survivor.id);
 }
 
 async function exec(statement: SQL): Promise<number> {
@@ -1668,6 +1682,10 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
             survivorOrgId: survivor.id,
             actorUserId: input.performedBy,
             summary: eventSummary,
+            // The time of this insert, not of the start of the transaction: an
+            // erasure confirmed in between must see that the merge came after it
+            // (adminErasureRefusal in orgJobRequests.ts).
+            createdAt: sql`clock_timestamp()`,
           })
           .returning({ id: orgMergeEvents.id });
         if (!event) throw new Error('[orgMerge] org_merge_events insert returned no row');

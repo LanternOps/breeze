@@ -2639,6 +2639,7 @@
           "decommissioned": "El dispositivo está quitado",
           "timeout": "Se agotó el tiempo tras 30 minutos",
           "dispatchEnqueueFailed": "Nunca se envió: falló el encolado",
+          "notSentInTime": "No se envió a tiempo: inícielo de nuevo si aún es necesario",
           "maintenanceWindow": "El dispositivo está en una ventana de mantenimiento"
         },
         "viewProgress": "Ver progreso",

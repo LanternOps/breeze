@@ -183,7 +183,7 @@ describe('DR plan writes and execution start serialise on the plan row', () => {
 
     const outcome = await withSystemDbAccessContext(() => reconcileDrExecution(execution.id));
 
-    expect(outcome.pending).toEqual([]);
+    expect(outcome.deliveries).toEqual([]);
     expect(outcome.nextDelayMs).toBeNull();
     expect(outcome.execution).toMatchObject({
       status: 'failed',

@@ -173,7 +173,7 @@ vi.mock('./remote/vncConsentGate', () => ({ checkVncConsentGate }));
 
 vi.mock('../services/viewerTokenRevocation', () => ({
   revokeViewerSession: vi.fn(async () => undefined),
-  isViewerSessionRevoked: vi.fn(async () => false),
+  lookupViewerSessionRevocation: vi.fn(async () => 'clear'),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -187,7 +187,7 @@ vi.mock('../services/redis', () => ({
 // etc.) rather than tripping this unrelated check.
 vi.mock('../services/tokenRevocation', () => ({
   isUserTokenRevoked: vi.fn(async () => false),
-  isTimestampRevoked: vi.fn(async () => false),
+  lookupTimestampRevocation: vi.fn(async () => 'clear'),
 }));
 
 vi.mock('../services/rate-limit', () => ({
@@ -211,7 +211,9 @@ import { captureException } from '../services/sentry';
 import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { getRedis } from '../services/redis';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
-import { isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
+import { lookupViewerSessionRevocation, revokeViewerSession } from '../services/viewerTokenRevocation';
+import { REMOTE_LIVE_CHECK_GRACE_MS } from '../services/remoteLiveCheck';
+import { expiringTestLeases } from '../__tests__/helpers/expiringTestLeases';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import {
   __setTunnelConnectionForTest,
@@ -249,6 +251,7 @@ function registerLiveConnection(
   tunnelId: string,
   ws: { close: ReturnType<typeof vi.fn> },
   sharedLeases?: Record<string, unknown>,
+  startedAt = new Date(),
 ) {
   __setTunnelConnectionForTest(tunnelId, {
     userWs: ws as never,
@@ -257,7 +260,7 @@ function registerLiveConnection(
     deviceId: 'dev-1',
     orgId: 'org-1',
     tunnelType: 'vnc',
-    startedAt: new Date(),
+    startedAt,
     lastPongAt: Date.now(),
     ...(sharedLeases ? { sharedLeases: sharedLeases as never } : {}),
   });
@@ -327,7 +330,7 @@ beforeEach(() => {
   setPlainSelectOverride(null);
   setPartnerRow({ id: 'partner-1', status: 'active', deletedAt: null });
   vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: true });
-  vi.mocked(isViewerSessionRevoked).mockResolvedValue(false);
+  vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('clear');
   vi.mocked(isAgentConnected).mockReturnValue(true);
   vi.mocked(sendCommandToAgent).mockReturnValue(true);
   vi.mocked(consumeWsTicket).mockResolvedValue({
@@ -404,6 +407,50 @@ describe('exact tunnel relay ownership', () => {
 
     expect(ws.send).not.toHaveBeenCalledWith(earlyFrame);
     await handlers.onClose({}, ws as never);
+  });
+
+  async function openTunnelWithExpiringLease() {
+    vi.useFakeTimers();
+    __resetTunnelRelayStateForTest();
+    registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
+    let plainSelectCount = 0;
+    setPlainSelectOverride(async () => {
+      plainSelectCount += 1;
+      if (plainSelectCount === 1) return [{ id: 'user-1', status: 'active' }];
+      return [{ id: 'tunnel-1', status: 'connecting' }];
+    });
+    const lease = expiringTestLeases(testSharedLeases(0) as never);
+    const handlers = await captureTunnelHandlers(lease.leases as never);
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+    setPlainSelectOverride(null);
+    ws.close.mockClear();
+    return { lease, ws };
+  }
+
+  it('a tick inside a slow ownership renewal is skipped; the next ones still see removed rights', async () => {
+    const { lease, ws } = await openTunnelWithExpiringLease();
+    await vi.advanceTimersByTimeAsync(9_000);
+    lease.hold(); // last renewal at 5 s: forwarding ends at 25 s
+    await vi.advanceTimersByTimeAsync(21_500);
+    handleTunnelDataFromAgent('tunnel-1', new Uint8Array([1]));
+    expect(ws.send).not.toHaveBeenCalledWith(new Uint8Array([1]));
+    expect(ws.close).not.toHaveBeenCalled();
+    lease.release();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    setPartnerRow({ id: 'partner-1', status: 'suspended', deletedAt: null });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(ws.close).toHaveBeenCalledWith(4003, 'Access revoked');
+  });
+
+  it('a tunnel whose ownership renewal never answers ends at the second tick without a deadline', async () => {
+    const { lease } = await openTunnelWithExpiringLease();
+    lease.hold();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(revokeViewerSession).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(revokeViewerSession).toHaveBeenCalledWith('tunnel-1');
   });
 
   it('with slots, an activated tunnel records that its generation took it over (#14399 item 2)', async () => {
@@ -704,9 +751,9 @@ describe('enforceTunnelRevocation', () => {
   });
 
   it('closes 4003 and tears down on the cross-instance Redis revoke flag', async () => {
-    // The currently-dead branch: isViewerSessionRevoked → true. This must close
+    // The currently-dead branch: the teardown flag is set. This must close
     // even though the DB revalidation would otherwise pass.
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(true);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('revoked');
     const ws = makeFakeWs();
     registerLiveConnection('tunnel-1', ws);
 
@@ -745,7 +792,7 @@ describe('enforceTunnelRevocation', () => {
 
   it('still closes the exact socket when viewer revocation persistence fails', async () => {
     vi.useFakeTimers();
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(true);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('revoked');
     vi.mocked(revokeViewerSession).mockRejectedValueOnce(
       new Error('redis unavailable'),
     );
@@ -774,7 +821,7 @@ describe('enforceTunnelRevocation', () => {
 
   it('safety-detaches and retries when exact close ownership is unavailable', async () => {
     vi.useFakeTimers();
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(true);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('revoked');
     const sharedLeases = {
       beginClose: vi.fn(async () => ({
         ok: false as const,
@@ -797,7 +844,7 @@ describe('enforceTunnelRevocation', () => {
   });
 
   it('does not let a foreign socket revoke or tear down the owned tunnel', async () => {
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(true);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('revoked');
     const ownerWs = makeFakeWs();
     const foreignWs = makeFakeWs();
     registerLiveConnection('tunnel-1', ownerWs);
@@ -813,7 +860,7 @@ describe('enforceTunnelRevocation', () => {
 
   it('closes 4003 and tears down when the DB predicate revokes (device offline)', async () => {
     // Redis flag clear, but revalidateTunnelSession returns not-ok.
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(false);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('clear');
     setJoinRow({
       session: { userId: 'user-1', status: 'active', deviceId: 'dev-1', createdAt: new Date() },
       device: { id: 'dev-1', status: 'offline' },
@@ -833,7 +880,7 @@ describe('enforceTunnelRevocation', () => {
   });
 
   it('closes 4003 and tears down when the DB predicate revokes (user inactive)', async () => {
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(false);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('clear');
     setUserRow({ id: 'user-1', status: 'suspended' });
     const ws = makeFakeWs();
     registerLiveConnection('tunnel-1', ws);
@@ -846,7 +893,7 @@ describe('enforceTunnelRevocation', () => {
   });
 
   it('closes the exact socket and leaves no relay after the owning partner is suspended', async () => {
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(false);
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('clear');
     setPartnerRow({ id: 'partner-1', status: 'suspended', deletedAt: null });
     const ws = makeFakeWs();
     registerLiveConnection('tunnel-1', ws);
@@ -865,17 +912,61 @@ describe('enforceTunnelRevocation', () => {
     expect(ws.send).not.toHaveBeenCalled();
   });
 
-  it('FAILS CLOSED: closes 4003 when the revalidation lookup throws', async () => {
-    // A DB error mid-check must NOT leave the tunnel relaying.
-    vi.mocked(isViewerSessionRevoked).mockResolvedValue(false);
+  it('keeps a tunnel through a database outage shorter than the grace, counted from the last answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const ws = makeFakeWs();
+      registerLiveConnection('tunnel-1', ws);
+      vi.advanceTimersByTime(4 * 60_000);
+      await expect(enforceTunnelRevocation('tunnel-1', ws as never)).resolves.toBe(false);
+
+      setThrowOnJoin(true);
+      vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('unavailable');
+      vi.advanceTimersByTime(REMOTE_LIVE_CHECK_GRACE_MS - 1);
+      await expect(enforceTunnelRevocation('tunnel-1', ws as never)).resolves.toBe(false);
+      expect(ws.close).not.toHaveBeenCalled();
+
+      // Back again, and the access is gone meanwhile: the first answer decides.
+      setThrowOnJoin(false);
+      setPartnerRow({ id: 'partner-1', status: 'suspended', deletedAt: null });
+      await expect(enforceTunnelRevocation('tunnel-1', ws as never)).resolves.toBe(true);
+      expect(ws.close).toHaveBeenCalledWith(4003, 'Access revoked');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a database that never answers cannot hide the end of the grace', async () => {
+    vi.useFakeTimers();
+    try {
+      setPlainSelectOverride(() => new Promise(() => undefined) as never);
+      const ws = makeFakeWs();
+      registerLiveConnection('tunnel-1', ws);
+      const early = enforceTunnelRevocation('tunnel-1', ws as never);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(early).resolves.toBe(false);
+
+      vi.setSystemTime(Date.now() + REMOTE_LIVE_CHECK_GRACE_MS);
+      const late = enforceTunnelRevocation('tunnel-1', ws as never);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(late).resolves.toBe(true);
+      expect(ws.close).toHaveBeenCalledWith(4003, 'Access could not be verified');
+    } finally {
+      setPlainSelectOverride(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it('FAILS CLOSED: closes 4003 when no lookup got an answer for the whole grace', async () => {
+    vi.mocked(lookupViewerSessionRevocation).mockResolvedValue('clear');
     setThrowOnJoin(true);
     const ws = makeFakeWs();
-    registerLiveConnection('tunnel-1', ws);
+    registerLiveConnection('tunnel-1', ws, undefined, new Date(Date.now() - REMOTE_LIVE_CHECK_GRACE_MS));
 
     const closed = await enforceTunnelRevocation('tunnel-1', ws as never);
 
     expect(closed).toBe(true);
-    expect(ws.close).toHaveBeenCalledWith(4003, 'Access revoked');
+    expect(ws.close).toHaveBeenCalledWith(4003, 'Access could not be verified');
     // Even on the fail-closed path the lifecycle teardown runs.
     expect(sendCommandToAgent).toHaveBeenCalledWith(
       'agent-1',

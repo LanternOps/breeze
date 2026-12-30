@@ -7,7 +7,7 @@ import { attemptCollection } from '../../services/autopay/collectionEngine';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { authMiddleware, requireInteractiveSession, requireMfa, requirePermission, withAuthDbAccessContext } from '../../middleware/auth';
+import { authMiddleware, requireInteractiveSession, requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { autopayChargeNowResourceDigest } from '../../services/mfaStepUpGrant';
 import { requireBillingStepUp } from '../billingStepUp';
 import { PERMISSIONS } from '../../services/permissions';
@@ -18,7 +18,9 @@ import { setInvoiceAutopayExcluded } from '../../services/autopay/invoiceControl
 import { invoiceActorFrom, handleServiceError } from './invoices';
 export const invoiceAutopayRoutes = new Hono();
 invoiceAutopayRoutes.use('*', authMiddleware);
-invoiceAutopayRoutes.patch('/:id/autopay',
+// Per route: this router is mounted at /invoices before the others, so a use('*') would run for theirs too.
+const scopes = requireScope('partner', 'system');
+invoiceAutopayRoutes.patch('/:id/autopay', scopes,
   requirePermission(PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action),
   requireAutopayEnabled(), zValidator('param', z.object({ id: z.string().uuid() })),
   zValidator('json', z.object({ excluded: z.boolean() }).strict()), async c => {
@@ -39,7 +41,7 @@ const chargeNowBody = z.object({ stepUpGrant: z.string().uuid().optional() }).st
  * bound to this invoice, consumed after the read-only checks below and before
  * any provider call.
  */
-invoiceAutopayRoutes.post('/:id/autopay/charge-now',
+invoiceAutopayRoutes.post('/:id/autopay/charge-now', scopes,
   requireInteractiveSession(), requireMfa(),
   requirePermission(PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action),
   requireAutopayEnabled(), zValidator('param', z.object({ id: z.string().uuid() })), async c => {
