@@ -18,6 +18,9 @@ const (
 	failoverStartRetry = 10 * time.Minute
 	// failoverQueryInterval bounds how often the service manager is asked.
 	failoverQueryInterval = 30 * time.Second
+	// failoverMaxQueryGap is the longest pause between two queries that slow
+	// server requests in the main loop can explain.
+	failoverMaxQueryGap = 3 * time.Minute
 )
 
 // failoverSelfStart decides when a watchdog in FAILOVER should start a stopped
@@ -35,7 +38,9 @@ func (f *failoverSelfStart) due(now time.Time, query func() watchdog.AgentServic
 	if !f.lastQuery.IsZero() && now.Sub(f.lastQuery) < failoverQueryInterval {
 		return false
 	}
-	if !f.lastQuery.IsZero() && loopStalled(f.lastQuery, now) {
+	// Stalls seen while the loop waits are reported through reset. This catches
+	// one that struck while the loop was busy.
+	if !f.lastQuery.IsZero() && now.Round(0).Sub(f.lastQuery.Round(0)) > failoverMaxQueryGap {
 		f.stoppedSince = time.Time{}
 	}
 	f.lastQuery = now

@@ -666,6 +666,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	noteStall := func(beforeWait time.Time) {
 		if now := time.Now(); loopStalled(beforeWait, now) {
 			healthChecker.NoteResume(now)
+			selfStart.reset()
 			journal.Log(watchdog.LevelInfo, "power.stall_detected", map[string]any{
 				"seconds": int(now.Round(0).Sub(beforeWait.Round(0)).Seconds()),
 			})

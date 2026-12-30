@@ -74,3 +74,17 @@ func TestLoopStalled(t *testing.T) {
 		t.Fatal("a 28 minute doze was not detected")
 	}
 }
+
+func TestFailoverSelfStart_SlowServerDoesNotPostponeTheStart(t *testing.T) {
+	var f failoverSelfStart
+	now := time.Date(2026, 12, 29, 20, 31, 0, 0, time.UTC)
+	stopped := serviceIn(watchdog.AgentServiceStopped)
+	// A heartbeat and a command poll that both wait out their timeouts hold
+	// the loop for over a minute between two queries.
+	for at := now; !at.After(now.Add(20 * time.Minute)); at = at.Add(90 * time.Second) {
+		if f.due(at, stopped) {
+			return
+		}
+	}
+	t.Fatal("slow server requests were taken for doze time on every pass")
+}
