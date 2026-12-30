@@ -591,7 +591,11 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   // request-long wrap cost) around its database work only, so these numbers
   // did not move.
   'POST /agents/:id/process-sample': { transactions: 2, statements: 8 },
-  'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
+  // #15700: 10 -> 13 to announce changed security facts to the device's groups:
+  // the lock of the device's own report row, taken before the upsert that takes
+  // it anyway, and one read of the facts on each side of the upsert. An
+  // unchanged report queues nothing (its Redis budget below did not move).
+  'PUT /agents/:id/security/status': { transactions: 2, statements: 13 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
   // #8959 W3b: 23 -> 25. An accepted complete report adds the savepoint and
   // one indexed read of the device's uninstalled removal targets (none in a
