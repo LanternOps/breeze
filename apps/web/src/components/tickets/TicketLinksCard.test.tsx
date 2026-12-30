@@ -107,6 +107,10 @@ describe('TicketLinksCard — list', () => {
     const anchor = within(row).getByTestId('ticket-link-open-l1');
     // By id, not `/tickets#<number>`: the queue only lists open tickets.
     expect(anchor).toHaveAttribute('href', '/tickets/a');
+    expect(anchor).toHaveAccessibleName('T-2026-0010 DNS outage');
+    // A plain click goes through the page's own navigation, which asks about text not sent yet.
+    fireEvent.click(anchor);
+    expect(navigateTo).toHaveBeenCalledWith('/tickets/a');
   });
 
   it('shows an error with retry when the load fails (not the empty state)', async () => {

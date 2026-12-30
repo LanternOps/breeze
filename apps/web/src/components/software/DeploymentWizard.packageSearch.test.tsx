@@ -7,7 +7,8 @@ import { DEVICE_A, DEVICE_B, ORG, next, reply, sentDeployment, serveWizard } fro
 // The library has more packages than one page: the wizard searches and pages on the server.
 
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
-vi.mock('../../hooks/useOrgScope', () => ({
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null }),
 }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));

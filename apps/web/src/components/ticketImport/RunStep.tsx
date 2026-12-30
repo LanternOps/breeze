@@ -8,7 +8,8 @@ import { PARTNER_WIDE, isRunActive, type ImportRun, type ImportSourceDetail, typ
 import { useRunPolling } from './useRunPolling';
 import RunReport, { stateLabel, stopReasonLabel } from './RunReport';
 import CreatedContactsPanel from './CreatedContactsPanel';
-import { Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * Steps 4, 6 and 7 (#8313 W6; spec 2026-10-19 §5.11, §7): the dry run, the
@@ -179,7 +180,7 @@ export default function RunStep({ kind, source, runs, openWindow, latestWindow =
               <span className="rounded-md border px-2 py-0.5 font-medium" data-testid="ticket-import-run-state">{stateLabel(t, run)}</span>
               {active && (
                 <span className="text-muted-foreground" data-testid="ticket-import-run-progress">
-                  {t('run.progress', { seen: formatCount(run.counters.tickets.seen), phase: t(/* i18n-dynamic */ `run.phase.${run.phase}`) })}
+                  {t('run.progress', { seen: formatNumber(run.counters.tickets.seen), phase: t(/* i18n-dynamic */ `run.phase.${run.phase}`) })}
                 </span>
               )}
               {run.stopReason && (

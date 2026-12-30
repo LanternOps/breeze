@@ -15,6 +15,18 @@ const STATUS_KEYS: Record<string, string> = {
   unencrypted: "securityEncryptionPage.unencrypted",
   unknown: "securityEncryptionPage.unknown",
   fully_encrypted: "securityEncryptionPage.fullyEncrypted",
+  // BitLocker's volume states.
+  fullyencrypted: "securityEncryptionPage.fullyEncrypted",
+  fullydecrypted: "securityEncryptionPage.fullyDecrypted",
+  encryptioninprogress: "securityEncryptionPage.encryptionInProgress",
+  decryptioninprogress: "securityEncryptionPage.decryptionInProgress",
+  encryptionsuspended: "securityEncryptionPage.encryptionPaused",
+  decryptionsuspended: "securityEncryptionPage.decryptionPaused",
+  fullyencryptedwipeinprogress: "securityEncryptionPage.wipeInProgress",
+  fullyencryptedwipesuspended: "securityEncryptionPage.wipePaused",
+  // What `fdesetup status` prints.
+  "filevault_is_on.": "securityEncryptionPage.encrypted",
+  "filevault_is_off.": "securityEncryptionPage.unencrypted",
 };
 
 function normalize(raw: string): string {

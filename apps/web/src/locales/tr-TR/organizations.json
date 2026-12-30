@@ -68,6 +68,7 @@
       },
       "refusals": {
         "partnerMember": "Bu kişi kendi ekibinizde yer alıyor ve bir ekip üyesi aynı zamanda bir kuruluşun üyesi olamaz. Onu buraya getirmek için aşağıda veya Ayarlar > Kullanıcılar bölümünde kişinin satırında sunulan “Kuruluşa taşı…” seçeneğini kullanın. Bunun için tüm kuruluşlara erişim ile kullanıcı davet etme ve kaldırma izni gerekir.",
+        "partnerSelf": "Bu sizin kendi hesabınız. Ekibinizin bir üyesi aynı zamanda bir kuruluşun üyesi olamaz. Kendinizi taşıyamazsınız: bunu ekibinizdeki başka bir yöneticiden isteyin veya farklı bir e-posta adresi davet edin.",
         "otherOrgMember": "Bu kişi zaten kuruluşlarınızdan bir diğerinin üyesi. Bir hesap yalnızca bir kuruluşa ait olabilir: önce oradan kaldırın veya farklı bir e-posta adresi davet edin.",
         "alreadyMember": "Bu kişi zaten bu kuruluşun üyesi.",
         "outsideAccess": "Bu kişinin bu kuruluş dışında da erişimi var; örneğin ekibinizde veya başka bir kuruluşta. Değişiklik hesabın tamamını etkilediği için buradan yapılamaz. Destek ekibiyle iletişime geçin.",
@@ -191,8 +192,7 @@
       },
       "newTicket": "Yeni bilet",
       "loadFailed": "Biletler yüklenemedi.",
-      "forbidden": "Biletleri görüntüleme izniniz yok.",
-      "truncated": "{{total}} biletten {{shown}} tanesi gösteriliyor."
+      "forbidden": "Biletleri görüntüleme izniniz yok."
     },
     "billing": {
       "sections": {
@@ -613,8 +613,6 @@
       "subtitle": "Bu kuruluşa ait runbook'lar, taban çizgileri, politikalar ve teslimat kanıtları.",
       "empty": "Henüz belge yok. Kitaplığı başlatmak için bir runbook, taban çizgisi veya imzalı bir politika yükleyin.",
       "emptyPortalHint": "Müşteriniz, portalda Görünür olarak işaretlenen belgeleri görür. İmzalı bir teklif veya sözleşme ile bir güvenlik taban çizgisi iyi ilk belgelerdir.",
-      "emptyFiltered": "Bu kategoride belge yok.",
-      "loadFailed": "Belgeler yüklenemedi.",
       "upload": "Belge yükle",
       "uploading": "Yükleniyor…",
       "replace": "Değiştir",
@@ -683,8 +681,7 @@
         "category": "Kategori",
         "size": "Boyut",
         "uploaded": "Yükleme tarihi",
-        "portal": "Müşteri portalı",
-        "actions": "İşlemler"
+        "portal": "Müşteri portalı"
       },
       "badge": {
         "superseded": "Önceki sürüm",
@@ -716,14 +713,12 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} kuruluş)",
     "partnerOption_one": "{{id}}… ({{count}} kuruluş)",
-    "partnerScopeHint": "Tek bir iş ortağının hesapları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
+    "partnerScopeHint": "Tek bir iş ortağının kuruluşları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
     "title": "Kuruluşlar",
     "description": "Her müşteri, hâlâ neye ihtiyacı olduğu ve neyin açık olduğu.",
-    "loading": "Kuruluşlar yükleniyor…",
     "actions": {
       "addOrganization": "Kuruluş ekle",
       "tryAgain": "Tekrar deneyin",
-      "clearFilters": "Filtreleri temizle",
       "openRecord": "Kaydı aç",
       "contact": "{{name}} ile iletişime geç",
       "newTicket": "Yeni bilet",
@@ -734,24 +729,20 @@
       "restore": "Geri yükle",
       "restoring": "Geri yükleniyor…"
     },
-    "rowMenu": { "label": "{{name}} için işlemler" },
     "search": { "label": "Kuruluş, kişi ve e-posta ara" },
-    "lens": { "label": "Görünüm", "setup": "Kurulum", "account": "Hesap", "both": "Her ikisi" },
     "filters": {
-      "label": "Filtrele",
-      "all": "Tümü",
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
       "openTickets": "Açık biletler",
       "trial": "Deneme",
       "archived": "Arşivlenenler",
-      "unlinked": "Bağlı olmayan"
+      "unlinked": "Bağlı olmayan",
+      "notHere": "Kuruluşlar listesi buna göre filtrelenemez"
     },
-    "sort": { "label": "Sırala", "manual": "Elle sıralama", "name": "A'dan Z'ye", "tickets": "Açık biletler" },
-    "columns": { "organization": "Kuruluş", "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "actions": "Satır işlemleri", "integrations": "Entegrasyonlar" },
+    "columns": { "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "integrations": "Entegrasyonlar", "order": "Sıra", "name": "Kuruluş", "status": "Durum", "devices": "Cihazlar", "sites": "Siteler", "contact": "Birincil kişi" },
     "band": {
-      "label": "Hesap hazırlığı",
-      "all": "Hesaplar",
+      "label": "Kuruluş hazırlığı",
+      "all": "Kuruluşlar",
       "allSub": "{{trial}} deneme · {{suspended}} askıda",
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
@@ -782,7 +773,6 @@
       "complete": "Tamam",
       "notApplicable": "Uygulanamaz",
       "unavailable": "Kullanılamıyor",
-      "stillNeeded": "Hâlâ gerekli",
       "link": "{{orgName}} için {{chip}}",
       "noActiveContract": "Etkin sözleşme yok",
       "noBackup": "Yedekleme yapılandırılmamış"
@@ -843,25 +833,21 @@
     },
     "reorder": {
       "handle": "{{name}} sırasını değiştir",
-      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın.",
+      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın; sonraki veya önceki sayfaya da taşıyabilirsiniz.",
       "dragToReorder": "Yeniden sıralamak için sürükleyin",
-      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı"
+      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı",
+      "notSaved": "{{name}} taşınmadı: yeni sıralama kaydedilmedi."
     },
     "footer": {
-      "summary": "{{accounts}} etkin hesap · {{devices}} cihaz",
-      "summaryWithTickets": "{{accounts}} etkin hesap · {{devices}} cihaz · {{tickets}} açık bilet",
-      "manualHint": "Elle sıralama: bir satırı sürükleyin veya tutamacında ok tuşlarını kullanın."
+      "summary": "{{organizations}} etkin kuruluş · {{devices}} cihaz",
+      "summaryWithTickets": "{{organizations}} etkin kuruluş · {{devices}} cihaz · {{tickets}} açık bilet",
+      "manualHint": "Elle sıralama: bir satırı kendi sayfası içinde sürükleyin veya tutamacında ok tuşlarını kullanın; başka bir sayfaya da böyle geçirebilirsiniz."
     },
     "empty": {
       "title": "Henüz kuruluş yok",
-      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin.",
-      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok.",
-      "noCheckedMatches": "Denetlenen kuruluşların hiçbiri eşleşmiyor."
+      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin."
     },
     "archived": {
-      "loading": "Arşivlenen kuruluşlar yükleniyor…",
-      "empty": "Arşivlenmiş kuruluş yok.",
-      "noMatches": "Aramanızla eşleşen arşivlenmiş kuruluş yok.",
       "truncatedNote": "İlk {{count}} arşivlenmiş kuruluş gösteriliyor. Listeyi daraltmak için arama yapın.",
       "fetchError": "Arşivlenen kuruluşlar yüklenemedi"
     },
@@ -869,10 +855,13 @@
       "success": "{{name}} geri yüklendi — durum: {{status}}.",
       "recreateRequiredNote": "Tekrar tam olarak kullanılabilir olmadan önce: {{items}}",
       "suspendedNote": "Arşivlenmeden önce askıya alınmıştı, bu nedenle askıya alınmış olarak geri yüklendi — normal erişimi sürdürmeden önce bunu çözün.",
+      "erasureWithdrawnNote": "Bu kuruluş için kalıcı silme onaylanmıştı ve henüz başlamamıştı. Geri çekildi ve hiçbir şey silinmedi. Hâlâ isteniyorsa yeniden talep edilmelidir.",
       "errors": {
         "restore": "Kuruluş geri yüklenemedi",
         "mfaRequired": "Kuruluşları geri yüklemek çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA'yı etkinleştirin ve tekrar deneyin.",
-        "purging": "Bu kuruluş zaten kalıcı olarak siliniyor ve artık geri yüklenemez."
+        "purging": "Bu kuruluş zaten kalıcı olarak siliniyor ve artık geri yüklenemez.",
+        "erasureBegun": "{{name}} geri yüklenemez: kalıcı silme işlemi başladı ve verilerinin bir kısmı zaten silinmiş olabilir.",
+        "partlyErased": "{{name}} geri yüklenemez: kalıcı silme işlemi kesintiye uğradı ve verilerinin bir kısmı zaten silinmiş olabilir."
       }
     },
     "add": {
@@ -885,13 +874,13 @@
       "fetchOrganizations": "Kuruluşlar getirilemedi",
       "generic": "Bir hata oluştu",
       "saveOrder": "Kuruluş sırası kaydedilemedi",
-      "saveOrganization": "Kuruluş kaydedilemedi",
-      "readiness": "Bazı kuruluşların hesap hazırlığı denetlenemedi."
+      "saveOrganization": "Kuruluş kaydedilemedi"
     },
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",
       "title_other": "{{count}} kuruluş denetlenemedi",
-      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
+      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar.",
+      "object": "denetlenen kuruluşlar"
     },
     "mergeNotice": {
       "dismiss": "Kapat",

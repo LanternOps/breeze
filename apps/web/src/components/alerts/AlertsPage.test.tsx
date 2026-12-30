@@ -288,7 +288,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
-  it('shows grouped incident count and noise reduction in the alert list', async () => {
+  it('shows grouped alert count and noise reduction in the alert list', async () => {
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -315,11 +315,13 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    expect(await screen.findByText('Grouped incident: 3 related · 75% noise cut')).toBeInTheDocument();
+    // The link opens that group, not only the page.
+    expect((await screen.findByText('Alert group: 3 related · 75% noise cut')).closest('a'))
+      .toHaveAttribute('href', expect.stringMatching(/^\/alerts\/correlations#group=.+/));
     expect(screen.getByRole('link', { name: 'SRV-01' })).toHaveAttribute('href', '/devices/device-1');
   });
 
-  it('labels grouped incidents without linking when alert correlation is disabled', async () => {
+  it('labels alert groups without linking when alert correlation is disabled', async () => {
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -347,9 +349,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    const disabledBadge = (await screen.findByText('Grouped incident unavailable: alert correlation disabled')).closest('[aria-disabled]');
+    const disabledBadge = (await screen.findByText('Alert group unavailable: alert correlation disabled')).closest('[aria-disabled]');
     expect(disabledBadge).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: /Grouped incident/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Alert group/i })).toBeNull();
   });
 
   it('renders promoted metric anomaly context in the alert list and details panel', async () => {

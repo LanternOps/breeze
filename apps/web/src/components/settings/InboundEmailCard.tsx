@@ -167,10 +167,14 @@ export default function InboundEmailCard() {
       : t('inboundEmail.changeAddressConfirm', addresses);
   };
 
-  const copyAddress = useCallback(() => {
-    if (cfg?.address) {
-      void navigator.clipboard?.writeText(cfg.address);
+  const copyAddress = useCallback(async () => {
+    if (!cfg?.address) return;
+    try {
+      // No clipboard at all on a page served without HTTPS: that throws too.
+      await navigator.clipboard.writeText(cfg.address);
       showToast({ type: 'success', message: t('inboundEmail.addressCopied') });
+    } catch {
+      showToast({ type: 'error', message: t('inboundEmail.addressNotCopied') });
     }
   }, [cfg, t]);
 
@@ -378,7 +382,7 @@ export default function InboundEmailCard() {
             </button>
             <button
               type="button"
-              onClick={copyAddress}
+              onClick={() => void copyAddress()}
               className="rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-address-copy"
             >

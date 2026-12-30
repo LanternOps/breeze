@@ -108,6 +108,18 @@ describe("BackupProviderCustomerMapping", () => {
     expect(screen.queryByTestId("backup-mapping-auto-cust-1")).toBeNull();
   });
 
+  it("tells an account nobody decided on apart from one that was kept unmapped on purpose", () => {
+    render(
+      <BackupProviderCustomerMapping
+        connectionId="conn-1"
+        customers={[customer(), customer({ id: "cust-2", mappingSource: "manual_unmapped" })]}
+        onChanged={onChanged}
+      />,
+    );
+    expect(screen.getByTestId("backup-mapping-status-cust-1")).toHaveTextContent("Not decided yet");
+    expect(screen.getByTestId("backup-mapping-status-cust-2")).toHaveTextContent("Unmapped (kept)");
+  });
+
   it("selects Unmapped (kept) for a manual_unmapped customer, not the placeholder", () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ mappingSource: "manual_unmapped" })]} onChanged={onChanged} />);
     expect((screen.getByTestId("backup-mapping-select-cust-1") as HTMLSelectElement).value).toBe("__unmapped__");

@@ -28,6 +28,10 @@ export interface NavGate {
   requiresFlows?: boolean;
   /** Gated on the SERVER's PRE_ASSIGNMENT_ENROLLMENT_ENABLED via /config. */
   requiresPreAssignment?: boolean;
+  /** The Patches page's Vendor updates tab: gated on the SERVER's `features.vendorUpdates` via /config. */
+  requiresVendorUpdates?: boolean;
+  /** The Correlations page: off while the header's organization has alert correlation switched off. */
+  requiresAlertCorrelation?: boolean;
   /** Hidden unless the user holds this permission (hidden while loading). */
   requiredPermission?: PermissionGrant;
   /** Additional permissions the user must ALL hold (hidden while loading). */
@@ -80,6 +84,10 @@ export interface NavGateContext {
   aiOperatorTasksEnabled?: boolean;
   /** Only consulted for `requiresPreAssignment` entries; unknown ⇒ hidden. */
   preAssignmentEnabled?: boolean;
+  /** Only consulted for `requiresVendorUpdates` entries; unknown ⇒ hidden. */
+  vendorUpdatesEnabled?: boolean;
+  /** Only consulted for `requiresAlertCorrelation` entries; unknown ⇒ hidden. */
+  alertCorrelationEnabled?: boolean;
   aiForOfficeEnabled: boolean;
   /** Only consulted for `requiresWisp` entries; unknown ⇒ hidden. */
   wispEnabled?: boolean;
@@ -116,6 +124,8 @@ export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.requiresToolSources && !ctx.toolSourcesEnabled) return false;
   if (gate.requiresFlows && ctx.flowsEnabled !== true) return false;
   if (gate.requiresPreAssignment && ctx.preAssignmentEnabled !== true) return false;
+  if (gate.requiresVendorUpdates && ctx.vendorUpdatesEnabled !== true) return false;
+  if (gate.requiresAlertCorrelation && ctx.alertCorrelationEnabled !== true) return false;
   if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;

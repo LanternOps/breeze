@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -62,6 +63,17 @@ export function uninstallNotConfirmedState(err: unknown): UninstallState | null 
   return typeof state === 'string' && KNOWN_STATES.has(state) ? (state as UninstallState) : 'none';
 }
 
+/** Why the server did not delete the device, in one sentence. */
+export function uninstallReason(t: TFunction<'devices'>, state: UninstallState): string {
+  return {
+    failed: t('deviceActions.confirm.forcePermanentDelete.reason.failed'),
+    expired: t('deviceActions.confirm.forcePermanentDelete.reason.expired'),
+    cancelled: t('deviceActions.confirm.forcePermanentDelete.reason.cancelled'),
+    agent_returned: t('deviceActions.confirm.forcePermanentDelete.reason.agentReturned'),
+    none: t('deviceActions.confirm.forcePermanentDelete.reason.none'),
+  }[state];
+}
+
 interface Props {
   hostname: string;
   state: UninstallState;
@@ -78,13 +90,7 @@ export default function ForcePermanentDeleteDialog({
   confirmTestId,
 }: Props) {
   const { t } = useTranslation('devices');
-  const reason = {
-    failed: t('deviceActions.confirm.forcePermanentDelete.reason.failed'),
-    expired: t('deviceActions.confirm.forcePermanentDelete.reason.expired'),
-    cancelled: t('deviceActions.confirm.forcePermanentDelete.reason.cancelled'),
-    agent_returned: t('deviceActions.confirm.forcePermanentDelete.reason.agentReturned'),
-    none: t('deviceActions.confirm.forcePermanentDelete.reason.none'),
-  }[state];
+  const reason = uninstallReason(t, state);
 
   return (
     <ConfirmDialog

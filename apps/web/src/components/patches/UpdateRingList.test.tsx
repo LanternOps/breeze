@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import UpdateRingList, { type UpdateRingItem } from './UpdateRingList';
 
@@ -169,5 +169,25 @@ describe('UpdateRingList held indefinitely column (#13079)', () => {
     expect(cell('Ring Zero')).toHaveTextContent(/^0$/);
     expect(cell('Ring Unread')).toHaveTextContent(/^—$/);
     expect(screen.queryByRole('link')).toBeNull();
+  });
+});
+
+describe('UpdateRingList columns', () => {
+  it('has no Compliance column: no answer brings a value for it', () => {
+    render(<UpdateRingList rings={[makeRing()]} />);
+    expect(screen.queryByRole('columnheader', { name: 'Compliance' })).toBeNull();
+    const row = screen.getAllByRole('row')[1]!;
+    expect(within(row).getAllByRole('cell')).toHaveLength(screen.getAllByRole('columnheader').length);
+  });
+
+  it('writes the date of the last change in the language of the console', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<UpdateRingList rings={[makeRing({ updatedAt: '2026-10-05T12:00:00.000Z' })]} />);
+      expect(screen.getByText('5.10.2026')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

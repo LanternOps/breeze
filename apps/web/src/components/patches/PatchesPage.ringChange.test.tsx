@@ -19,6 +19,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { encodeListFilter } from '../shared/list/useListHashState';
@@ -38,7 +39,7 @@ const CATALOG = [
 type Answer = () => Promise<Response>;
 const ok = (body: unknown): Answer => async () => new Response(JSON.stringify(body), { status: 200 });
 let answers: Record<string, Answer>;
-const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?limit=200${held ? '&held=indefinitely' : ''}`;
+const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?view=catalog${held ? '&held=indefinitely' : ''}`;
 const posted = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([asked]) => String(asked) === url).map(([, init]) => JSON.parse(String(init?.body)));
 
 const filtersOf = (...conditions: Array<[string, unknown, string?]>) =>
@@ -65,12 +66,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   answers = {
     '/update-rings': ok({ data: [ring(A, 'Broad'), ring(B, 'Pilot')] }),
-    '/patches?limit=200': ok({ data: CATALOG }),
+    '/patches?view=catalog': ok({ data: CATALOG }),
     [listOf(A)]: ok({ data: CATALOG }),
     [listOf(B)]: ok({ data: CATALOG.slice(0, 2) }),
     [listOf(A, true)]: ok({ data: CATALOG.slice(0, 2) }),
   };
-  vi.mocked(fetchWithAuth).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
 });
 
 const back = () => act(async () => { window.history.back(); await new Promise((done) => setTimeout(done, 60)); });
@@ -93,7 +94,7 @@ const later = (url: string) => {
 
 describe('the question of a review', () => {
   const openQuestionThenBack = async () => {
-    answers['/patches?limit=200'] = ok({ data: [...CATALOG, patch('done', { approvalStatus: 'approved' })] });
+    answers['/patches?view=catalog'] = ok({ data: [...CATALOG, patch('done', { approvalStatus: 'approved' })] });
     await open('patches');
     await waitFor(() => expect(rows()).toHaveLength(5));
     await follow(`#patches&held=${A}`);
@@ -152,7 +153,7 @@ describe('the answer to a review that comes after another ring was chosen', () =
     await approveInRing('win');
     chooseRing(B);
     await shows('win', 'win-low');
-    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === listOf(B)).length;
+    const reads = () => listsRead(vi.mocked(fetchWithAuth)).filter((list) => list === listOf(B)).length;
     expect(reads()).toBe(1);
     await answer({ success: true });
     await waitFor(() => expect(reads()).toBe(2));
@@ -268,6 +269,7 @@ describe('a bulk run', () => {
     await waitFor(() => expect(rows()).toHaveLength(25));
     tick('000');
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
+    await screen.findByText('201 selected');
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() => expect(posted('/patches/bulk-approve')).toHaveLength(1));
@@ -295,9 +297,9 @@ describe('ticked rows while the list is read again', () => {
     tick('deb');
     const buttons = () => ['patch-bulk-approve', 'patch-bulk-decline', 'patch-bulk-deploy'].map((id) => screen.getByTestId(id));
     for (const button of buttons()) expect(button).toBeEnabled();
-    const answer = later('/patches?limit=200');
+    const answer = later('/patches?view=catalog');
     await scan();
-    await screen.findByTestId('patch-list-loading');
+    await waitFor(() => expect(screen.getByTestId('patch-list-rows')).toHaveAttribute('aria-busy', 'true'));
     for (const button of buttons()) expect(button).toBeDisabled();
     await answer({ data: CATALOG });
     await shows('win', 'win-low', 'mac', 'deb');
@@ -305,7 +307,10 @@ describe('ticked rows while the list is read again', () => {
   });
 
   it('one that its new status took out of the filter is not ticked when it comes back', async () => {
-    answers['/patches/bulk-approve'] = ok({ approved: ['win'], failed: ['win-low'] });
+    answers['/patches/bulk-approve'] = () => {
+      answers['/patches?view=catalog'] = ok({ data: CATALOG.map((row) => (row.id === 'win' ? { ...row, approvalStatus: 'approved' } : row)) });
+      return ok({ approved: ['win'], failed: ['win-low'] })();
+    };
     await open(`patches&${filtersOf(['status', 'pending'])}`);
     await shows('win', 'win-low', 'mac');
     tick('win');
@@ -313,6 +318,7 @@ describe('ticked rows while the list is read again', () => {
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await shows('win-low', 'mac');
+    answers['/patches?view=catalog'] = ok({ data: CATALOG });
     await scan();
     await shows('win', 'win-low', 'mac');
     expect(screen.getByText(/\d+ selected/)).toHaveTextContent('1 selected');

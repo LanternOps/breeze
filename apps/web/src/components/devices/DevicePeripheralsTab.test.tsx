@@ -54,3 +54,22 @@ describe('DevicePeripheralsTab — Active Policies (#9621)', () => {
     expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain('/peripherals/policies');
   });
 });
+
+describe('DevicePeripheralsTab — the numbers of the last 24 hours', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('counts every event, not only the 50 in the list, and says that the list is cut', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/effective')) return json({ data: [] });
+      const type = new URLSearchParams(url.split('?')[1]).get('eventType');
+      const total = type === 'blocked' ? 31 : type === 'connected' ? 120 : 480;
+      const row = (i: number) => ({ id: `e${i}`, eventType: 'connected', peripheralType: 'storage', occurredAt: new Date().toISOString() });
+      return json({ data: Array.from({ length: type ? 1 : 50 }, (_, i) => row(i)), pagination: { total, limit: 50, offset: 0 } });
+    });
+    render(<DevicePeripheralsTab deviceId={deviceId} />);
+    await waitFor(() => expect(screen.getByTestId('peripheral-events-24h')).toHaveTextContent('480'));
+    await waitFor(() => expect(screen.getByTestId('peripheral-blocked-24h')).toHaveTextContent('31'));
+    await waitFor(() => expect(screen.getByTestId('peripheral-connected-24h')).toHaveTextContent('120'));
+    expect(screen.getByText('The newest 50 of 480 events are shown.')).toBeInTheDocument();
+  });
+});

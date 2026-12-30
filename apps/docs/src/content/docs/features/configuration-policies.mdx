@@ -22,7 +22,7 @@ Breeze Defaults  (lowest priority — read-only, always present)
 
 **Managed by** says who owns a policy and can edit it. A policy is managed at one of two scopes:
 
-- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list shows **Managed by &lt;organization&gt;** under its name.
+- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list names it in the **Managed by** column.
 - **Your MSP** (MSP-managed): the policy belongs to your partner account and can apply across **every** organization you manage. Use this for fleet-wide standards you want enforced everywhere without recreating the policy per customer. An MSP-managed policy applies to nothing until you choose where it applies (see [Where a policy applies](#where-a-policy-applies)).
 
 A new policy is managed by a sensible default, shown on the **Managed by** line before you first save it:
@@ -78,6 +78,8 @@ Remove and Reset to parent ask first, and say how many devices the change reache
 </Aside>
 
 ### Deleting a baseline
+
+Delete a policy from its row in the list, or with **More actions → Delete Policy** on its own page. The question names the policy and says how many devices it targets directly.
 
 A policy that other policies inherit from cannot be deleted while those children still reference it — the delete is refused with a list of the policies that need to be moved off it first (deleted, or given a different or no parent) before the baseline itself can be removed. This prevents deleting a widely-used baseline from silently un-configuring every policy built on it.
 
@@ -189,12 +191,12 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action, or with a linked software policy that uninstalls software by itself, needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action, or with a linked software policy that uninstalls or installs software by itself, needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
 - A copy that carries **Privileged Access** settings, or chooses a parent that carries them, needs the `pam:manage_policy` permission and MFA, as setting them directly does (see [Privileged access management](/features/pam/#who-can-approve-and-manage-pam)).
 
 ## Activating a policy
 
-A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are buttons in the policy header, and each states its reach.
+A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are in the policy header, and in the **More actions** menu of its row in the list. Each states its reach.
 
 - **Activate** on a policy that already applies somewhere reads **Activate · reaches N devices** and switches it on.
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
@@ -297,7 +299,7 @@ Saving **Automation** settings that run a script or a command (a **Run script** 
 
 The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
 
-A linked **Software Policy** that uninstalls software by itself needs `devices:execute` and MFA on the same occasions: when it is linked, when a policy that carries the link, its own or its parent's, starts reaching devices it did not reach before, and when such a policy is copied or gets a child policy. [Remediation Options](/features/software-policies/#remediation-options) says when a software policy uninstalls by itself.
+A linked **Software Policy** that uninstalls or installs software by itself needs `devices:execute` and MFA when it is linked, when a policy that carries the link, its own or its parent's, is activated, gets a target, a higher priority, or a wider role or OS filter, and when such a policy is copied or gets a child policy. The same holds when you remove, narrow or deactivate a policy, or remove its link, and such a policy is the next one that applies to the devices. [Remediation Options](/features/software-policies/#remediation-options) says when a software policy does either by itself.
 
 Saving **Security** settings with IOC auto-quarantine turned on needs `devices:execute` and MFA, and scheduled scans quarantine only under a user who still holds that permission; otherwise they run detect-only. See [Auto-quarantine runs under an approving user](/features/security/#auto-quarantine-runs-under-an-approving-user).
 
@@ -522,14 +524,14 @@ GET /policies/compliance/device/:deviceId
 
 Every Breeze deployment ships with a built-in set of **Breeze Defaults** that sit at the bottom of the resolution hierarchy. These defaults are read-only — you cannot edit or delete them — but every policy you create at any level overrides them.
 
-To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy) or **Not enforced** (the feature is present in defaults but not turned on by default).
+To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy), **Off by default** (a default that switches the feature off), or **Not enforced** (the feature is present in defaults but not turned on by default). Search finds a feature by name or description.
 
 Examples of shipped defaults:
 
 | Setting | Default state |
 |---------|---------------|
 | Remote Access | Active (on) |
-| PAM / UAC capture | Not enforced (off by default) |
+| PAM / UAC capture | Off by default |
 | Vulnerability Scanning | Not enforced (off by default) |
 
 Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.

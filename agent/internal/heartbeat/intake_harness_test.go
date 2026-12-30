@@ -33,6 +33,8 @@ type hookedStore struct {
 	before func(call, id string) error
 	// after runs when the store has returned, before the caller hears of it.
 	after func(call, id string)
+	// asked runs when somebody asks whether the store is degraded, before the answer.
+	asked func()
 }
 
 func (s *hookedStore) hook(before func(call, id string) error, after func(call, id string)) {
@@ -78,7 +80,15 @@ func (s *hookedStore) Acked(id string) (err error) {
 	return err
 }
 
-func (s *hookedStore) Degraded() bool { return s.degraded.Load() || s.Store.Degraded() }
+func (s *hookedStore) Degraded() bool {
+	s.mu.Lock()
+	asked := s.asked
+	s.mu.Unlock()
+	if asked != nil {
+		asked()
+	}
+	return s.degraded.Load() || s.Store.Degraded()
+}
 
 func (s *hookedStore) Disown(id, requestID string) (identity cmdstore.Identity, err error) {
 	if hooked := s.around("Disown", id, func() { identity, err = s.Store.Disown(id, requestID) }); hooked != nil {

@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "Il computer ponte è offline, quindi la pagina non può essere aperta. Riprova quando il computer sarà di nuovo online.",
       "closeFailed": "Impossibile chiudere il tunnel",
       "invalidProxyUrl": "Il server ha restituito un indirizzo proxy non valido.",
       "invalidTicket": "Questo link non è valido o è scaduto.",
@@ -426,6 +427,41 @@
     "closedByUser": {
       "title": "Hai chiuso questa sessione",
       "body": "La connessione alla pagina del dispositivo è terminata. “Riconnetti” apre una nuova sessione."
+    },
+    "targetErrors": {
+      "tryHttp": "Prova la porta 80 (HTTP)",
+      "tryHttps": "Prova la porta 443 (HTTPS)",
+      "portNotAllowed": "La porta {{port}} di questo dispositivo non è ancora consentita.",
+      "allowPort": "Apri il dispositivo di rete e connettiti da lì per consentirla",
+      "timeout": {
+        "title": "Il dispositivo non ha risposto sulla porta {{port}}",
+        "body": "Il computer ponte ha provato a connettersi. Il dispositivo potrebbe essere spento o non avere una pagina web su questa porta.",
+        "bodyBridgeOnline": "Il computer ponte {{name}} è online e ha provato a connettersi. Il dispositivo potrebbe essere spento o non avere una pagina web su questa porta."
+      },
+      "refused": {
+        "title": "Il dispositivo ha rifiutato la connessione sulla porta {{port}}",
+        "body": "Il dispositivo è in rete, ma nessun servizio è in ascolto su questa porta."
+      },
+      "unreachable": {
+        "title": "Il computer ponte non riesce a raggiungere il dispositivo",
+        "body": "Il dispositivo potrebbe essere spento, oppure il computer ponte non ha un percorso per raggiungerlo. Controlla anche che l'indirizzo sia corretto."
+      },
+      "tlsFailed": {
+        "title": "La connessione sicura sulla porta {{port}} non è riuscita",
+        "body": "La porta risponde, ma non è stato possibile stabilire una connessione sicura. Il dispositivo potrebbe usare HTTP non cifrato su questa porta o solo una vecchia versione di cifratura."
+      },
+      "notHttp": {
+        "title": "La porta {{port}} non offre una pagina web",
+        "body": "La porta risponde, ma non con una pagina web. Potrebbe essere usata da un altro servizio."
+      },
+      "responseTimeout": {
+        "title": "Il dispositivo non ha completato la risposta sulla porta {{port}}",
+        "body": "Il computer ponte si è connesso, ma non è arrivata in tempo una risposta completa. Il dispositivo potrebbe essere occupato o ancora in avvio."
+      },
+      "connectionClosed": {
+        "title": "Il dispositivo ha chiuso la connessione sulla porta {{port}}",
+        "body": "La connessione è terminata prima che il dispositivo inviasse una pagina completa. Potrebbe essere in fase di riavvio o non accettare questo tipo di connessione."
+      }
     }
   },
   "registryEditor": {

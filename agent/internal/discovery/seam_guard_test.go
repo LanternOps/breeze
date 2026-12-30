@@ -67,6 +67,10 @@ var allowedOpens = map[string][]string{
 	// The probes of the scan, all behind the openers variable.
 	"netops.go": {"net.DialTimeout", "net.LookupAddr", "icmp.ListenPacket", "procspawn.Command", "snmppoll.CollectMetrics", "snmppoll.NewClient"},
 	"arp.go":    {"pcap.OpenLive"},
+	// TLS on a connection that openers.dialTCP made, and the look at its certificate. The
+	// system may fetch something for that one; trustOf leaves it out where a guarded scan
+	// would not allow it.
+	"webcheck.go": {"import crypto/x509", "tls.Client"},
 	// The upload to the Breeze API, through the heartbeat's client and after the
 	// last proof. It is no probe of the network.
 	"adjacency_transport.go": {"http.Client", "http.DefaultClient", "httputil.Do"},
@@ -320,7 +324,8 @@ func TestSystemOpenersAreReachedOnlyThroughTheVariable(t *testing.T) {
 	}
 	// Only a test replaces the real functions.
 	seams := map[string]bool{"openers": true, "scanARP": true, "pingSweep": true, "scanPorts": true, "discoverSNMP": true, "readARPCache": true,
-		"openPhysicalSession": true, "collectPhysicalFor": true, "physicalTargetWorkers": true, "physicalTargetBudget": true}
+		"openPhysicalSession": true, "collectPhysicalFor": true, "physicalTargetWorkers": true, "physicalTargetBudget": true, "webRoots": true,
+		"webCheckLimit": true, "webFirstLimit": true, "webTotalLimit": true, "webAddedLimit": true, "webScanLimit": true, "webVerifySlots": true, "systemMayFetch": true}
 	for _, path := range sourceFiles(t, "*.go") {
 		ast.Inspect(parseFile(t, path), func(n ast.Node) bool {
 			switch n := n.(type) {

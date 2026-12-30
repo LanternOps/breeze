@@ -151,6 +151,8 @@ type DevicePatchStatusTabProps = {
   deviceId: string;
   timezone?: string;
   osType?: OSType;
+  /** The device is offline: an installation waits until it reports again. */
+  offline?: boolean;
 };
 
 // Minimal shape of the resolved `patch` feature from
@@ -912,7 +914,7 @@ function readPendingList(data: PatchPayload | null): PatchItem[] | null {
 const RECENT_LINUX_INSTALL_HISTORY_LIMIT = 100;
 const RECENT_LINUX_INSTALL_WINDOW_MS = RECENT_LINUX_INSTALL_DAYS * 24 * 60 * 60 * 1000;
 
-export default function DevicePatchStatusTab({ deviceId, timezone, osType }: DevicePatchStatusTabProps) {
+export default function DevicePatchStatusTab({ deviceId, timezone, osType, offline = false }: DevicePatchStatusTabProps) {
   const fetchWithAuth = useRecordFetch();
   const { can, permissions } = usePermissions();
   const { t } = useTranslation('devices');
@@ -941,7 +943,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
   // patches is destructive (queues installs that may reboot the device), so it
   // must be confirmed before firing rather than firing on a single click.
   const [pendingInstall, setPendingInstall] = useState<
-    { action: 'install-native' | 'install-third-party'; patchIds: string[]; label: string } | null
+    | { action: 'install-native' | 'install-third-party'; patchIds: string[]; label: string }
+    | { action: 'one'; patchId: string; patchName: string }
+    | null
   >(null);
 
   // Track polling state after install
@@ -1856,7 +1860,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                                   type="button"
                                   aria-label={installTitle}
                                   disabled={isBusy || isInstalling || !canInstall}
-                                  onClick={() => queueSinglePatchInstall(patchId, patchName)}
+                                  onClick={() => setPendingInstall({ action: 'one', patchId, patchName })}
                                   className="inline-flex items-center justify-center rounded-md border p-1.5 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {isInstalling ? (
@@ -2029,7 +2033,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                                   type="button"
                                   aria-label={installTitle}
                                   disabled={isBusy || isInstalling || !canInstall}
-                                  onClick={() => queueSinglePatchInstall(patchId, patchName)}
+                                  onClick={() => setPendingInstall({ action: 'one', patchId, patchName })}
                                   className="inline-flex items-center justify-center rounded-md border p-1.5 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {isInstalling ? (
@@ -2187,26 +2191,32 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
 
       <PatchInstallHistory deviceId={deviceId} />
 
-      {/* Destructive batch-install confirmation. Installing pending patches may
+      {/* One question for one patch and for all of them (#14905). Installing pending patches may
           reboot the device, so it must be confirmed before firing. */}
       <ConfirmDialog
         open={pendingInstall !== null}
         onClose={() => setPendingInstall(null)}
         onConfirm={() => {
           if (!pendingInstall) return;
-          const { action, patchIds, label } = pendingInstall;
+          const asked = pendingInstall;
           setPendingInstall(null);
-          void queuePatchInstall(action, patchIds, label);
+          if (asked.action === 'one') void queueSinglePatchInstall(asked.patchId, asked.patchName);
+          else void queuePatchInstall(asked.action, asked.patchIds, asked.label);
         }}
-        title={t('devicePatchStatusTab.confirm.title')}
+        title={pendingInstall?.action === 'one' ? t('devicePatchStatusTab.confirm.titleOne') : t('devicePatchStatusTab.confirm.title')}
         variant="warning"
         confirmLabel={t('devicePatchStatusTab.confirm.install')}
         confirmTestId="confirm-install-patches"
         isLoading={controlAction !== null}
         message={
-          pendingInstall
-            ? t('devicePatchStatusTab.confirm.message', { count: pendingInstall.patchIds.length })
-            : ''
+          pendingInstall ? (
+            <>
+              {pendingInstall.action === 'one'
+                ? t('devicePatchStatusTab.confirm.messageOne', { name: pendingInstall.patchName })
+                : t('devicePatchStatusTab.confirm.message', { count: pendingInstall.patchIds.length })}
+              {offline && <> {t('recordWords.waitsWhileOffline')}</>}
+            </>
+          ) : ''
         }
       />
       {/* #14134: the server refused an install because a version is held. Confirming repeats it with

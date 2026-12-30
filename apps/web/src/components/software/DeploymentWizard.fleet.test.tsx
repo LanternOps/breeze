@@ -16,7 +16,10 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
-vi.mock('../../hooks/useOrgScope', () => ({ useOrgScope: () => h.scope }));
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
+  useOrgScope: () => h.scope,
+}));
 vi.mock('../../lib/randomUuid', () => ({ randomUuid: () => h.uuid() }));
 vi.mock('../../lib/api/softwareDeploymentRequests', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api/softwareDeploymentRequests')>()),
@@ -90,20 +93,12 @@ beforeEach(() => {
 });
 
 describe('DeploymentWizard fleet mode', () => {
-  it('hides the all-orgs notice and lists only partner-owned packages with a note', async () => {
+  it('does not ask for an organization and lists only partner-owned packages with a note', async () => {
     render(<DeploymentWizard />);
     await waitFor(() => expect(screen.getAllByText('Partner Pkg').length).toBeGreaterThan(0));
-    expect(screen.queryByTestId('deployment-all-orgs-notice')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-needs-org')).not.toBeInTheDocument();
     expect(screen.queryByText('Org Pkg')).not.toBeInTheDocument();
     expect(screen.getByTestId('deployment-fleet-package-note')).toBeInTheDocument();
-  });
-
-  it('a selected-access user still sees the notice and every package', async () => {
-    h.fleet = { eligible: false, active: false };
-    render(<DeploymentWizard />);
-    await waitFor(() => expect(screen.getAllByText('Org Pkg').length).toBeGreaterThan(0));
-    expect(screen.getByTestId('deployment-all-orgs-notice')).toBeInTheDocument();
-    expect(screen.queryByTestId('deployment-fleet-package-note')).not.toBeInTheDocument();
   });
 
   it('opened from a package of one organization it chooses nothing and says why; the picked one is sent', async () => {
@@ -136,7 +131,7 @@ describe('DeploymentWizard fleet mode', () => {
     h.fleet = { eligible: true, active: false };
     h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
     fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/software/catalog' ? res({ data: [...CATALOG].reverse() }) : route(url)));
-    const view = render(<DeploymentWizard initialDeviceIds={['d1']} />);
+    const view = render(<DeploymentWizard />);
     await waitFor(() => expect(screen.getAllByText('Org Pkg').length).toBeGreaterThan(1));
     next();
     if (where === 'the last step') {
@@ -148,7 +143,7 @@ describe('DeploymentWizard fleet mode', () => {
     }
     h.fleet = { eligible: true, active: true };
     h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
-    view.rerender(<DeploymentWizard initialDeviceIds={['d1']} />);
+    view.rerender(<DeploymentWizard />);
     const notice = await screen.findByTestId('deployment-asked-package-notice');
     expect(notice).toHaveTextContent('“Org Pkg” is no longer selected');
     expect(notice).toHaveTextContent(/belongs to one organization/i);

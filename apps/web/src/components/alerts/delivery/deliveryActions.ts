@@ -124,7 +124,9 @@ export const isPartnerRail = (row: RoutingRule | EscalationPolicy): boolean => r
 export type EditableEscalationPolicy = { inherited?: false; id: string; orgId: string | null; partnerId: string | null; name: string; steps: Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }> };
 export type InheritedEscalationPolicy = { id: string; name: string; stepCount: number; inherited: true };
 export type EscalationPolicy = EditableEscalationPolicy | InheritedEscalationPolicy;
-export const isEditableEscalationPolicy = (row: EscalationPolicy): row is EditableEscalationPolicy => row.inherited !== true;
+/** A policy of the whole partner is edited in the view of all organizations only. */
+export const canEditEscalationPolicy = (row: EscalationPolicy, view: { currentOrgId: string | null; isPartnerScope: boolean }): row is EditableEscalationPolicy =>
+  row.inherited !== true && (row.orgId !== null || (view.isPartnerScope && view.currentOrgId === null));
 
 export async function runDefaultRowSave(
   data: { ownerScope?: 'organization' | 'partner'; channelIds: string[]; escalationPolicyId: string | null },

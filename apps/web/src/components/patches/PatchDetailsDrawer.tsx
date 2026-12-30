@@ -7,6 +7,7 @@ import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, use
 import { normalizePatch } from './patchHelpers';
 import '../../lib/i18n';
 import { formatDateOnly, parseDateOnly } from '../../lib/dateOnly';
+import { formatDate as formatInstantDate } from '@/lib/dateTimeFormat';
 import type { Patch } from './PatchList';
 import type { UpdateRingItem } from './UpdateRingList';
 
@@ -66,10 +67,8 @@ export function projectRingAutoApproval(patch: Patch, ring: UpdateRingItem): Rin
   return { kind: 'date', at: new Date(anchor.getTime() + days * DAY_MS), days };
 }
 
-function formatDate(value: string | Date): string {
-  if (typeof value === 'string') return formatDateOnly(value);
-  return Number.isNaN(value.getTime()) ? String(value) : value.toLocaleDateString();
-}
+const formatDate = (value: string | Date): string =>
+  typeof value === 'string' ? formatDateOnly(value) : formatInstantDate(value);
 
 type Props = {
   /** The patch the address names, or null while the drawer is closed. */

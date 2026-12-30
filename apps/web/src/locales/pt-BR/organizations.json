@@ -68,6 +68,7 @@
       },
       "refusals": {
         "partnerMember": "Esta pessoa faz parte da sua equipe, e um membro da equipe não pode ser também membro de uma organização. Para trazê-la para cá, use “Mover para organização…”, oferecido abaixo ou na linha da pessoa em Configurações > Usuários. É preciso ter acesso a todas as organizações e permissão para convidar e remover usuários.",
+        "partnerSelf": "Esta é a sua própria conta. Um membro da sua equipe não pode ser também membro de uma organização. Você não pode mover a si mesmo: peça a outro administrador da sua equipe ou convide outro endereço de e-mail.",
         "otherOrgMember": "Esta pessoa já é membro de outra das suas organizações. Uma conta só pode pertencer a uma organização: remova-a de lá primeiro ou convide outro endereço de e-mail.",
         "alreadyMember": "Esta pessoa já é membro desta organização.",
         "outsideAccess": "Esta pessoa também tem acesso fora desta organização, por exemplo na sua equipe ou em outra organização. A alteração afeta a conta inteira, por isso não pode ser feita aqui. Entre em contato com o suporte.",
@@ -191,8 +192,7 @@
       },
       "newTicket": "Novo chamado",
       "loadFailed": "Falha ao carregar chamados.",
-      "forbidden": "Você não tem permissão para visualizar chamados.",
-      "truncated": "Exibindo {{shown}} de {{total}} chamados."
+      "forbidden": "Você não tem permissão para visualizar chamados."
     },
     "billing": {
       "sections": {
@@ -613,8 +613,6 @@
       "subtitle": "Runbooks, baselines, políticas e evidências de entrega desta organização.",
       "empty": "Ainda não há documentos. Envie um runbook, uma baseline ou uma política assinada para iniciar a biblioteca.",
       "emptyPortalHint": "Seu cliente vê os documentos marcados como Visível no portal. Uma proposta ou um contrato assinado e uma baseline de segurança são bons primeiros documentos.",
-      "emptyFiltered": "Nenhum documento nesta categoria.",
-      "loadFailed": "Não foi possível carregar os documentos.",
       "upload": "Enviar documento",
       "uploading": "Enviando…",
       "replace": "Substituir",
@@ -683,8 +681,7 @@
         "category": "Categoria",
         "size": "Tamanho",
         "uploaded": "Enviado",
-        "portal": "No portal",
-        "actions": "Ações"
+        "portal": "No portal"
       },
       "badge": {
         "superseded": "Versão anterior",
@@ -716,14 +713,12 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizações)",
     "partnerOption_one": "{{id}}… ({{count}} organização)",
-    "partnerScopeHint": "Exibindo as contas de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
+    "partnerScopeHint": "Exibindo as organizações de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
     "title": "Organizações",
     "description": "Cada cliente, o que ainda falta e o que está em aberto.",
-    "loading": "Carregando organizações…",
     "actions": {
       "addOrganization": "Adicionar organização",
       "tryAgain": "Tente novamente",
-      "clearFilters": "Limpar filtros",
       "openRecord": "Abrir registro",
       "contact": "Contatar {{name}}",
       "newTicket": "Novo chamado",
@@ -734,24 +729,20 @@
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "rowMenu": { "label": "Ações para {{name}}" },
     "search": { "label": "Buscar organizações, contatos e e-mails" },
-    "lens": { "label": "Visão", "setup": "Configuração", "account": "Conta", "both": "Ambas" },
     "filters": {
-      "label": "Filtrar",
-      "all": "Todas",
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
       "openTickets": "Chamados abertos",
       "trial": "Avaliação",
       "archived": "Arquivadas",
-      "unlinked": "Sem vínculo"
+      "unlinked": "Sem vínculo",
+      "notHere": "A lista de organizações não pode ser filtrada por isto"
     },
-    "sort": { "label": "Ordenar", "manual": "Ordem manual", "name": "De A a Z", "tickets": "Chamados abertos" },
-    "columns": { "organization": "Organização", "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "actions": "Ações da linha", "integrations": "Integrações" },
+    "columns": { "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "integrations": "Integrações", "order": "Ordem", "name": "Organização", "status": "Status", "devices": "Dispositivos", "sites": "Locais", "contact": "Contato principal" },
     "band": {
-      "label": "Prontidão das contas",
-      "all": "Contas",
+      "label": "Prontidão das organizações",
+      "all": "Organizações",
       "allSub": "{{trial}} em avaliação · {{suspended}} suspensas",
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
@@ -782,7 +773,6 @@
       "complete": "Completo",
       "notApplicable": "Não se aplica",
       "unavailable": "Indisponível",
-      "stillNeeded": "Ainda pendente",
       "link": "{{chip}} de {{orgName}}",
       "noActiveContract": "Nenhum contrato ativo",
       "noBackup": "Nenhum backup configurado"
@@ -843,25 +833,21 @@
     },
     "reorder": {
       "handle": "Reordenar {{name}}",
-      "hint": "Use as setas para cima e para baixo para mover esta organização.",
+      "hint": "Use as setas para cima e para baixo para mover esta organização, também para a página seguinte ou anterior.",
       "dragToReorder": "Arraste para reordenar",
-      "moved": "{{name}} movida para a posição {{position}} de {{total}}"
+      "moved": "{{name}} movida para a posição {{position}} de {{total}}",
+      "notSaved": "{{name}} não foi movida: a nova ordem não foi salva."
     },
     "footer": {
-      "summary": "{{accounts}} contas ativas · {{devices}} dispositivos",
-      "summaryWithTickets": "{{accounts}} contas ativas · {{devices}} dispositivos · {{tickets}} chamados abertos",
-      "manualHint": "Ordem manual: arraste uma linha ou use as setas na sua alça."
+      "summary": "{{organizations}} organizações ativas · {{devices}} dispositivos",
+      "summaryWithTickets": "{{organizations}} organizações ativas · {{devices}} dispositivos · {{tickets}} chamados abertos",
+      "manualHint": "Ordem manual: arraste uma linha dentro da sua página ou use as setas na sua alça, também para passar a outra página."
     },
     "empty": {
       "title": "Ainda não há organizações",
-      "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta.",
-      "noMatches": "Nenhuma organização corresponde à sua busca ou filtro.",
-      "noCheckedMatches": "Nenhuma das organizações verificadas corresponde."
+      "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta."
     },
     "archived": {
-      "loading": "Carregando organizações arquivadas…",
-      "empty": "Nenhuma organização arquivada.",
-      "noMatches": "Nenhuma organização arquivada corresponde à sua pesquisa.",
       "truncatedNote": "Mostrando as primeiras {{count}} organizações arquivadas. Pesquise para restringir a lista.",
       "fetchError": "Falha ao carregar as organizações arquivadas"
     },
@@ -869,10 +855,13 @@
       "success": "{{name}} restaurada — status: {{status}}.",
       "recreateRequiredNote": "Antes que ela esteja totalmente utilizável de novo: {{items}}",
       "suspendedNote": "Ela estava suspensa antes de ser arquivada, então foi restaurada como suspensa — resolva isso antes que ela retome o acesso normal.",
+      "erasureWithdrawnNote": "Uma exclusão definitiva desta organização estava confirmada e ainda não havia começado. Ela foi retirada e nada foi excluído. Se ainda for desejada, precisa ser solicitada novamente.",
       "errors": {
         "restore": "Falha ao restaurar a organização",
         "mfaRequired": "Restaurar organizações requer autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",
-        "purging": "Esta organização já está sendo excluída definitivamente e não pode mais ser restaurada."
+        "purging": "Esta organização já está sendo excluída definitivamente e não pode mais ser restaurada.",
+        "erasureBegun": "{{name}} não pode ser restaurada: a exclusão definitiva já começou e parte dos dados pode já ter sido excluída.",
+        "partlyErased": "{{name}} não pode ser restaurada: a exclusão definitiva foi interrompida e parte dos dados pode já ter sido excluída."
       }
     },
     "add": {
@@ -885,13 +874,13 @@
       "fetchOrganizations": "Falha ao buscar organizações",
       "generic": "Ocorreu um erro",
       "saveOrder": "Falha ao salvar a ordem das organizações",
-      "saveOrganization": "Falha ao salvar a organização",
-      "readiness": "Não foi possível verificar a prontidão de algumas organizações."
+      "saveOrganization": "Falha ao salvar a organização"
     },
     "unchecked": {
       "title_one": "Não foi possível verificar {{count}} organização",
       "title_other": "Não foi possível verificar {{count}} organizações",
-      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela."
+      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela.",
+      "object": "organizações verificadas"
     },
     "mergeNotice": {
       "dismiss": "Dispensar",

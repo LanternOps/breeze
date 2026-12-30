@@ -1,0 +1,3 @@
+# Empty on purpose. The findings report in security.yml uses this file in place of
+# the root .trivyignore, which hides advisories that had no fix when they were
+# added. The report has to show them once a fix ships.

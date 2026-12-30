@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Korrektur eines früheren Eintrags",
       "script.execute_group_target": "Skriptausführung für Gerätegruppen angefordert",
       "automation.run.cancel": "Automatisierungslauf abgebrochen",
       "alert.suppress": "Warnung unterdrückt",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
       "subtitle": "{{action}} für {{resource}}",
-      "close": "Schließen",
       "activitySummary": "Aktivitätsübersicht",
       "changesSnapshot": "Momentaufnahme der Änderungen",
       "before": "Vorher",
@@ -1478,6 +1478,17 @@
         "session": "Sitzung:",
         "result": "Ergebnis:"
       }
+    },
+    "correction": {
+      "notSaved": "Anfrage nicht gespeichert",
+      "unknown": "Ausgang der Anfrage unbekannt",
+      "notSavedSentence": "Die Anfrage, die dies aufgezeichnet hat, hat ihre Datenbankänderungen nicht gespeichert.",
+      "partNotSavedSentence": "Der Teil der Anfrage, der dies aufgezeichnet hat, hat seine Datenbankänderungen nicht gespeichert.",
+      "unknownSentence": "Es ist nicht bekannt, ob die Anfrage, die dies aufgezeichnet hat, ihre Datenbankänderungen gespeichert hat.",
+      "correctsAction": "Korrigiert den Eintrag: {{action}}",
+      "showCorrecting": "Korrigierenden Eintrag anzeigen",
+      "showCorrected": "Korrigierten Eintrag anzeigen",
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
@@ -1509,13 +1520,6 @@
         "fieldsUpdated_other": "{{count}} Felder aktualisiert",
         "reviewFullSnapshot": "Vollständige Momentaufnahme prüfen"
       },
-      "pagination": {
-        "showingRange": "{{from}}-{{to}} werden angezeigt",
-        "showingOf": "{{from}}-{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "page": "Seite {{page}}",
-        "next": "Weiter"
-      },
       "results": {
         "success": "Erfolgreich",
         "failure": "Fehlgeschlagen",
@@ -1529,39 +1533,6 @@
         "addDates": "Mit einem Zeitraum geht die Suche schneller.",
         "lastSevenDays": "Die letzten 7 Tage anzeigen",
         "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
-      }
-    },
-    "userActivityReport": {
-      "title": "Benutzeraktivitätsbericht",
-      "description": "Aktivitätstrends und Exportverlauf prüfen.",
-      "allUsers": "Alle Benutzer",
-      "unknown": "Unbekannt",
-      "retry": "Erneut versuchen",
-      "exportActivity": "Aktivität exportieren",
-      "selectedActivity": "Aktivität von {{user}}",
-      "totalActions": "Aktionen insgesamt",
-      "topAction": "Häufigste Aktion",
-      "notApplicable": "k. A.",
-      "occurrences": "{{count}} Vorkommen",
-      "occurrences_one": "{{count}} Vorkommen",
-      "occurrences_other": "{{count}} Vorkommen",
-      "distinctActions": "Unterschiedliche Aktionen",
-      "activityTimeline": "Aktivitätsverlauf",
-      "noActivity": "Keine Aktivität gefunden.",
-      "actionsByType": "Aktionen nach Typ",
-      "noActionsRecorded": "Keine Aktionen erfasst.",
-      "recentActions": "Letzte Aktionen",
-      "noRecentActions": "Keine kürzlich ausgeführten Aktionen gefunden.",
-      "errors": {
-        "fetchUsers": "Benutzer konnten nicht abgerufen werden",
-        "fetchActivity": "Aktivität konnte nicht abgerufen werden",
-        "loadData": "Daten konnten nicht geladen werden"
-      },
-      "table": {
-        "time": "Zeit",
-        "action": "Aktion",
-        "resource": "Ressource",
-        "ip": "IP"
       }
     }
   },

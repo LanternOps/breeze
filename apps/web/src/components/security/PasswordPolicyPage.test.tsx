@@ -17,7 +17,8 @@ vi.mock('@/lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
-import PasswordPolicyPage from './PasswordPolicyPage';
+import PasswordPolicyPage, { PASSWORD_POLICY_TILES } from './PasswordPolicyPage';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -196,6 +197,160 @@ describe('PasswordPolicyPage on the shared device list', () => {
       // A setting the agent did not read is Unknown, not Fail.
       'LockoutUnknownUnknown1-5',
     ]);
+  });
+
+  it('writes the checks and the common failures in the user\'s language', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const check = (rule: string, key: string, current: string, required: string) => ({ rule, key, pass: false, result: 'fail' as const, current, required });
+      serve({
+        rows: [device(2, { passwordPolicyCompliant: false, passwordPolicyChecks: [
+          check('Minimum length (12+)', 'min_length', '8 chars', '12 chars'),
+          check('Complexity required', 'complexity', 'Disabled', 'Enabled'),
+          check('Maximum age (90 days)', 'max_age', 'Never expires', '90 days'),
+          check('Account lockout (5 attempts)', 'lockout', '10 attempts', '1-5 attempts'),
+          check('Password history (5)', 'history', '0', '5+'),
+        ] })],
+        other: (url) => (url.startsWith('/security/password-policy')
+          ? json({ data: [], summary: { ...SUMMARY, commonFailures: [{ rule: 'Complexity required', count: 3 }, { rule: 'Password history (5)', count: 1 }] } })
+          : undefined),
+      });
+      render(<PasswordPolicyPage />);
+      await table();
+      const failures = await screen.findByTestId('password-common-failures');
+      expect(failures).toHaveTextContent('Komplexität erforderlich3 Geräte');
+      expect(failures).toHaveTextContent('Kennwortverlauf (5)1 Gerät');
+      fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(2)}`)[0]!);
+      const drawer = await screen.findByTestId('password-policy-details');
+      expect(within(drawer).getAllByTestId(/^password-check-/).map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent).filter((_, c) => c !== 1))).toEqual([
+        ['Mindestlänge (12+)', '8 Zeichen', '12 Zeichen'],
+        ['Komplexität erforderlich', 'Aus', 'Ein'],
+        ['Höchstalter (90 Tage)', 'Läuft nie ab', '90 Tage'],
+        ['Kontosperrung (5 Versuche)', '10 Versuche', '1 bis 5 Versuche'],
+        ['Kennwortverlauf (5)', '0', '5+'],
+      ]);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  describe('the details in the address', () => {
+    const open = () => fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(2)}`)[0]!);
+
+    it('name the open device beside the list\'s own keys, and leave when it closes', async () => {
+      window.history.replaceState(null, '', '/security/password-policy#q=host');
+      serve();
+      render(<PasswordPolicyPage />);
+      await table();
+      open();
+      await screen.findByTestId('password-policy-details');
+      expect(window.location.hash).toMatch(/^#q=host(&|$)/);
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('details')).toBe(uuid(2));
+      fireEvent.click(within(screen.getByTestId('password-policy-details')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(screen.queryByTestId('password-policy-details')).toBeNull());
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.hash).toMatch(/^#q=host/);
+      expect(window.location.hash).not.toContain('details');
+    });
+
+    it('close with Back, and closing them takes their step with it: the next Back leaves the page', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/password-policy');
+      serve();
+      render(<PasswordPolicyPage />);
+      await table();
+      const details = () => screen.queryByTestId('password-policy-details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      act(() => window.history.back());
+      await waitFor(() => expect(details()).toBeNull());
+      expect(window.location.hash).not.toContain('details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      fireEvent.click(within(details()!).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(details()).toBeNull();
+      expect(window.location.pathname).toBe('/security/password-policy');
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/before'));
+    });
+
+    it('step back once when they are closed twice', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/password-policy');
+      serve();
+      render(<PasswordPolicyPage />);
+      await table();
+      open();
+      const drawer = await screen.findByTestId('password-policy-details');
+      const back = vi.spyOn(window.history, 'back');
+      const close = within(drawer).getByRole('button', { name: /close/i });
+      act(() => { close.click(); close.click(); });
+      expect(back).toHaveBeenCalledTimes(1);
+      back.mockRestore();
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/password-policy');
+      // And they open and close again.
+      open();
+      fireEvent.click(within(await screen.findByTestId('password-policy-details')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/password-policy');
+    });
+
+    it('stay on the page when details opened by a link are closed', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', `/security/password-policy#details=${uuid(2)}`);
+      serve();
+      render(<PasswordPolicyPage />);
+      const drawer = await screen.findByTestId('password-policy-details');
+      fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/password-policy');
+    });
+
+    it('ignore an address that names no device', async () => {
+      window.history.replaceState(null, '', '/security/password-policy#details=..%2F..%2Fusers');
+      serve();
+      render(<PasswordPolicyPage />);
+      await table();
+      expect(screen.queryByTestId('security-details-not-listed')).toBeNull();
+    });
+
+    it('open that device again from a copied link, its name leading to the device', async () => {
+      window.history.replaceState(null, '', `/security/password-policy#details=${uuid(2)}`);
+      serve();
+      render(<PasswordPolicyPage />);
+      const drawer = await screen.findByTestId('password-policy-details');
+      expect(within(drawer).getByRole('link', { name: 'host-2' })).toHaveAttribute('href', `/devices/${uuid(2)}`);
+    });
+
+    it('say so when the list of the link does not hold the device', async () => {
+      window.history.replaceState(null, '', `/security/password-policy#details=${uuid(99)}`);
+      serve();
+      render(<PasswordPolicyPage />);
+      const drawer = await screen.findByTestId('security-details-not-listed');
+      expect(drawer).toHaveTextContent('This device is not on the page of the list that this link opens.');
+      expect(within(drawer).getByRole('link', { name: 'Open the device' })).toHaveAttribute('href', `/devices/${uuid(99)}`);
+    });
+  });
+
+  it('each tile opens the devices it counts, in the list below', async () => {
+    const server = serve();
+    render(<PasswordPolicyPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('password-stat-total')).toHaveTextContent('13'));
+    for (const [testId, key] of [
+      ['password-stat-compliant', 'compliant'], ['password-stat-noncompliant', 'nonCompliant'], ['password-stat-unknown', 'unknown'],
+      ['password-stat-not-reported', 'notReported'], ['password-stat-total', 'total'],
+    ]) {
+      const link = screen.getByTestId(testId).closest('a')!;
+      fireEvent.click(link);
+      const condition = PASSWORD_POLICY_TILES[key as keyof typeof PASSWORD_POLICY_TILES];
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(condition ? { operator: 'AND', conditions: [condition] } : undefined));
+    }
   });
 
   it('a list the user may not read is the access-denied state, with no tiles', async () => {

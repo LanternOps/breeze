@@ -50,6 +50,19 @@ describe('ScriptProposalDetail', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/ai/script-proposals/proposal-1');
   });
 
+  it('links the script that was saved from the proposal, and shows no link before that', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { status: 'promoted', promotedScriptId: 's-9' } })));
+    const { unmount } = render(<ScriptProposalDetail proposalId="proposal-1" />);
+    expect(await screen.findByRole('link', { name: 'Open the script' })).toHaveAttribute('href', '/scripts/s-9');
+    expect(screen.getByText('Saved to the library')).toBeInTheDocument();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { status: 'verified' } })));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    await screen.findByText('Restart the print spooler');
+    expect(screen.queryByText('Saved to the library')).toBeNull();
+  });
+
   it('renders "evidence erased" when the proposal 404s with error: not_found (source org merged/erased)', async () => {
     // The real route (routes/ai/scriptProposals.ts) returns exactly this
     // body for a genuinely gone row.

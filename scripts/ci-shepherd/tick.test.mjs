@@ -680,7 +680,7 @@ function webRun(env, { id, event = 'pull_request', pr = 500, head, base = '34'.r
     created_at: iso(T0 - 25 * MIN),
     updated_at: iso(T0 - 20 * MIN),
     pull_requests: event === 'pull_request' && pr ? [{ number: pr, head: { sha: head }, base: { sha: base, ref: 'main' } }] : [],
-    jobs: [{ id: id * 10, name: 'Test Web (shard 3/4)', run_attempt: 1, conclusion: 'failure', started_at: iso(T0 - 24 * MIN), completed_at: iso(T0 - 20 * MIN), steps: [{ name: 'Run tests', conclusion: 'failure' }], annotations: [], log }],
+    jobs: [{ id: id * 10, name: 'Test Web (shard 3/6)', run_attempt: 1, conclusion: 'failure', started_at: iso(T0 - 24 * MIN), completed_at: iso(T0 - 20 * MIN), steps: [{ name: 'Run tests', conclusion: 'failure' }], annotations: [], log }],
   });
 }
 
@@ -767,7 +767,7 @@ test('merge queue: a test the first entry broke is touched for every entry stack
   const { issueWorthy } = await import('./flake-issues.mjs');
   const { proposeLedger } = await import('./ledger-proposals.mjs');
   assert.equal(issueWorthy(kept), false);
-  const other = { runner: 'vitest-web', id: WEB_TEST, file: 'apps/web/src/x/widget.test.tsx', kind: 'fail_pass', run: 9200, attempt: 1, job: 'Test Web (shard 3/4)', pr: 700, event: 'pull_request', sha: 'd4'.repeat(20), at: iso(T0 - 10 * MIN), untouched: true };
+  const other = { runner: 'vitest-web', id: WEB_TEST, file: 'apps/web/src/x/widget.test.tsx', kind: 'fail_pass', run: 9200, attempt: 1, job: 'Test Web (shard 3/6)', pr: 700, event: 'pull_request', sha: 'd4'.repeat(20), at: iso(T0 - 10 * MIN), untouched: true };
   const p = proposeLedger({ ledger: [], records: [{ runner: 'vitest-web', id: WEB_TEST, file: other.file, issue: 900, quarantine_days: 0, sightings: [...kept, other] }], today: '2026-11-08', fileExists: () => true });
   assert.deepEqual(p.add, []);
 });

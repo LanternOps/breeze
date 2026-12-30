@@ -46,7 +46,7 @@ Imported tickets carry an **Imported** chip in the ticket list and in the ticket
 
 2. **Preflight.** Checks object storage, who the token acts as and what it may do, the help desk version and clock, and lists every group, flagging inactive groups and groups the token cannot read. Their tickets will not be imported.
 
-3. **Mappings.** Map each source organization to a Breeze organization, or skip it. A **fallback organization** receives the tickets of skipped organizations and of tickets with none. Map groups to categories, choose how priorities and custom states translate, and set the options:
+3. **Mappings.** Map each source organization to a Breeze organization, or skip it. A **fallback organization** receives the tickets of skipped organizations and of tickets with none. The search above the list finds an organization by its name in either system. Map groups to categories, choose how priorities and custom states translate, and set the options:
    - **Create missing requester contacts** (off by default), optionally **only for tickets updated since** a date.
    - Whether Zammad's system articles are skipped or kept as internal notes.
    - Whether the accounted time is added as an internal note.

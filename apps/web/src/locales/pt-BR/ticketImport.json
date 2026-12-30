@@ -151,6 +151,8 @@
     "locked": "Os mapeamentos ficam bloqueados enquanto houver uma execução em andamento.",
     "orgsTitle": "Organizações",
     "orgsHelp": "{{mapped}} de {{total}} mapeadas. Os chamados de uma organização ignorada não são importados, a menos que haja uma organização padrão.",
+    "searchOrgs": "Buscar organizações",
+    "noOrgMatch": "Nenhuma organização corresponde a esta busca.",
     "skip": "Ignorar",
     "inactive": "inativa",
     "fallback": "Organização padrão",
@@ -194,6 +196,8 @@
     "saving": "Salvando…",
     "saved": "Mapeamentos salvos.",
     "saveFailed": "Não foi possível salvar os mapeamentos.",
+    "replacedText": "Os mapeamentos salvos foram alterados depois que você os abriu. Se você salvar agora, suas escolhas os substituem.",
+    "loadStored": "Descartar minhas escolhas e carregar os mapeamentos salvos",
     "goneOrg": "não está mais na origem",
     "goneOrgsHelp": "Mapeamentos salvos de organizações que a origem não lista mais. Eles são mantidos, a menos que você os remova.",
     "removeMap": "Remover este mapeamento"
@@ -314,8 +318,8 @@
     "contactsToCreateTitle_one": "Contatos que seriam criados: {{count}}",
     "contactsToCreateTitle_other": "Contatos que seriam criados: {{count}}",
     "contactsToCreateNone": "Nenhum. Ligue \"Criar contatos de solicitantes ausentes\" para criá-los.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} contato",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} contatos",
+    "contactsToCreateOrg_one": "<org/>: {{count}} contato",
+    "contactsToCreateOrg_other": "<org/>: {{count}} contatos",
     "contactsOverCap": "Acima de 5.000 endereços distintos, a contagem deixa de eliminar repetições: {{count}} endereços foram contados sem essa verificação, então estes números são um limite máximo.",
     "customAttributes": "Atributos personalizados preenchidos (não importados)",
     "issuesDropped": "Mais {{count}} ocorrências foram contadas, mas não listadas."
@@ -386,7 +390,7 @@
     "opened": "Janela de migração aberta.",
     "openFailed": "Não foi possível abrir a janela de migração.",
     "isOpen": "A janela está aberta até {{ends}}, com {{rate}} gravações por hora.",
-    "orgs": "Organizações: {{list}}",
+    "orgs": "Organizações: <orgList/>",
     "stepUp": {
       "heading": "Confirme com seu segundo fator",
       "intro": "Abrir uma janela de migração permite que a importação grave chamados nestas organizações.",

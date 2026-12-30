@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitoringPage from './MonitoringPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 // #14512 — the page follows the site in its hash: resolved before any read,
@@ -66,7 +67,9 @@ const open = (hash: string) => {
   window.history.replaceState({}, '', `/monitoring${hash}`);
   return render(<MonitoringPage />);
 };
-const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+giveTabsRoom();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -120,7 +123,7 @@ describe.each([
     // A refresh for the site is still in flight when the chip is removed.
     let late!: (r: Response) => void;
     wire({ list: () => new Promise((resolve) => { late = resolve; }) });
-    tab('Refresh');
+    press('Refresh');
     wire();
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
     expect((await screen.findAllByText(other)).length).toBeGreaterThan(0);
@@ -144,7 +147,7 @@ describe.each([
     await screen.findAllByText(mine);
     let late!: (r: Response) => void;
     wire({ list: () => new Promise((resolve) => { late = resolve; }) });
-    tab('Refresh');
+    press('Refresh');
     wire();
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
     await screen.findAllByText(other);
@@ -194,7 +197,7 @@ describe('Network page: the site stays in the hash', () => {
     fireEvent.click(screen.getByTestId('monitoring-page-add-network-asset'));
     expect(window.location.hash).toBe(`#add-network-asset&site=${SITE}`);
     expect(screen.getByTestId('asset-label')).toBeInTheDocument();
-    tab('Cancel');
+    press('Cancel');
     expect(window.location.hash).toBe(`#assets&site=${SITE}`);
     expect(screen.queryByTestId('asset-label')).toBeNull();
     expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');

@@ -16,6 +16,8 @@ export interface SiteRecordSite {
   address?: { line1?: string; line2?: string; city?: string; state?: string; postalCode?: string; country?: string } | null;
   contact?: { name?: string; email?: string; phone?: string } | null;
   deviceCount?: number;
+  /** Removed devices that still belong to the site; the server refuses to delete it while there are any. */
+  removedDeviceCount?: number;
 }
 
 /** This list keeps its own column and page-size settings, apart from the Devices page and an organization's tab. */

@@ -99,6 +99,7 @@
       "thirdParty": "Tercero",
       "critical": "Crítico",
       "lastActivity": "Última actividad",
+      "lastInstalled": "Última instalación de parches",
       "reboot": "Reiniciar"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "hace {{count}}d"
     },
     "activity": {
+      "never": "Nunca",
+      "neverHint": "No hay ninguna instalación de parches con fecha registrada",
       "noActivity": "Ninguna actividad registrada",
       "installed": "Instalado {{time}}",
       "scanned": "Escaneado {{time}}",
@@ -283,6 +286,10 @@
       "bulkInRing": "En el anillo {{ring}}: {{message}}",
       "bulkInAllRings": "Para todos los anillos: {{message}}",
       "loadFailed": "No se pudieron cargar los parches.",
+      "selectAllMatching": "No se pudieron seleccionar los parches coincidentes. Tu selección no cambió.",
+      "tooManyToSelect": "Hay demasiados parches coincidentes para seleccionarlos a la vez. Reduce la lista con una búsqueda o un filtro.",
+      "checkFailed": "No se pudieron comprobar los parches seleccionados, por lo que no se cambió nada. Inténtalo de nuevo.",
+      "tooManyToCheck": "La lista es demasiado larga para comprobar los parches seleccionados, por lo que no se cambió nada. Redúcela con una búsqueda o un filtro y vuelve a seleccionarlos.",
       "staleList": "{{message}} Se muestra la lista cargada anteriormente, que puede estar desactualizada."
     },
     "severity": {
@@ -338,10 +345,6 @@
       "actions": "Acciones"
     },
     "releaseUnknown": "Desconocida",
-    "pagination": {
-      "rowsPerPage": "Filas por página",
-      "pageStatus": "Página {{current}} de {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "La instalación falló en {{count}} dispositivo",
       "badgeDevices_other": "La instalación falló en {{count}} dispositivos",
@@ -366,6 +369,14 @@
       "id": "ID de catálogo {{id}}",
       "title": "Otra entrada del catálogo tiene el mismo título. Cada una se aprueba por separado."
     },
+    "bulkTitles": {
+      "more": "y {{count}} más"
+    },
+    "ticksLost": {
+      "line_one": "Mientras tanto se decidió o eliminó {{count}} parche, que ya no está seleccionado.",
+      "line_other": "Mientras tanto se decidieron o eliminaron {{count}} parches, que ya no están seleccionados.",
+      "nothingLeft": "Mientras tanto se decidieron o eliminaron todos los parches de esta acción. No se cambió nada."
+    },
     "bulkDecline": {
       "titleOne": "¿Rechazar {{count}} parche?",
       "titleMany": "¿Rechazar {{count}} parches?",
@@ -386,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Parche",
-    "search": "Buscar por nombre, ID de paquete, KB o CVE",
+    "search": "Buscar por nombre, proveedor, ID de paquete, KB o CVE",
     "fields": {
       "severity": "Gravedad",
       "status": "Estado de aprobación",
@@ -437,7 +448,6 @@
       "scanning": "Analizando...",
       "newRing": "Nuevo anillo",
       "scan": "Escanear",
-      "close": "Cerrar",
       "saving": "Guardando...",
       "creating": "Creando...",
       "saveChanges": "Guardar cambios",
@@ -493,9 +503,7 @@
       "editTitle": "Editar anillo de actualización",
       "createTitle": "Crear anillo de actualización"
     },
-    "truncatedNotice": "Se muestran {{shown}} de {{total}} parches. Los filtros de aquí solo acotan lo ya cargado, así que el resto no se puede alcanzar desde esta vista: usa la API de parches para recorrer el catálogo completo.",
     "emptyRingSeverityNotice": "Este anillo aún no tiene dispositivos. La severidad informada por los dispositivos aparece cuando se asignan dispositivos, así que hasta entonces la mayoría de los parches figuran como Sin calificar.",
-    "shiftedNotice": "Se muestran {{shown}} de {{total}} parches: el catálogo cambió mientras se cargaba. Vuelve a cargar para ver el resto.",
     "ringDelete": {
       "messageNone": "Ninguna política usa este anillo. Sus reglas de aprobación y su configuración de programación se eliminarán y no se podrán restaurar.",
       "title": "¿Eliminar {{name}}?",
@@ -520,6 +528,7 @@
     "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
     "columns": {
       "name": "Trabajo",
+      "organization": "Organización",
       "status": "Estado",
       "devices": "Dispositivos",
       "createdBy": "Creado por",
@@ -537,6 +546,7 @@
     "devicesSummary": "{{completed}}/{{total}} completados",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completados, {{failed}} fallidos",
     "createdBySystem": "Sistema",
+    "unknownOrganization": "Organización desconocida",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Anterior",
@@ -584,11 +594,16 @@
       "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales.",
       "deferred_by_decision": "Omitido: alguien difirió este parche, así que espera hasta su fecha o una nueva decisión.",
       "declined": "Omitido: alguien rechazó este parche.",
-      "all_patches_left_out_by_decision": "Omitido: todas las actualizaciones de este dispositivo fueron rechazadas o diferidas, así que no se instaló nada."
+      "all_patches_left_out_by_decision": "Omitido: todas las actualizaciones de este dispositivo fueron rechazadas o diferidas, así que no se instaló nada.",
+      "run_not_started_in_time": "No enviado: la ejecución no comenzó dentro de los 30 minutos posteriores a su hora, así que se cerró.",
+      "run_stopped_before_device": "No enviado: la ejecución terminó o se interrumpió antes de que llegara el turno de este dispositivo. Una ejecución inicia instalaciones durante un máximo de 6 horas, o hasta la siguiente ejecución programada, 10 a la vez en cada sitio.",
+      "maintenance_window": "Omitido: la ejecución comenzó tarde y una ventana de mantenimiento retenía los parches en este dispositivo.",
+      "policy_no_longer_applies": "Omitido: cuando llegó el turno de este dispositivo, la política de parches de la ejecución ya no se le aplicaba."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",
       "bitlocker_suspend_failed": "Reinicio retenido: no se pudo suspender BitLocker, por lo que el dispositivo no se reinició.",
+      "install_recorded_late": "Reinicio retenido: la instalación terminó más de 15 minutos antes de que se registrara su resultado, así que el dispositivo no se reinició tarde. Reinícielo cuando sea conveniente.",
       "unknown": "Reinicio retenido."
     },
     "errors": {
@@ -734,7 +749,6 @@
       "deferral": "Aplazamiento",
       "deadline": "Fecha límite",
       "devices": "Dispositivos",
-      "compliance": "Cumplimiento",
       "updated": "Actualizado",
       "actions": "Acciones",
       "autoApprove": "Aprobación automática",

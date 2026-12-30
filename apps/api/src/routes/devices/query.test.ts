@@ -156,6 +156,49 @@ describe('POST /devices/query', () => {
     expect(body).not.toHaveProperty('data');
   });
 
+  describe('the log line of a timeout', () => {
+    const RING = '33333333-3333-4333-8333-333333333333';
+    const logged = async (error: Error, body: unknown) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        run.impl = async () => { throw error; };
+        const res = await post(body);
+        return { res, lines: warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('device_list_query_timeout')) };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+
+    it('one line: the read, the projection names, the sort key and the time, and nothing the caller typed', async () => {
+      const { res, lines } = await logged(listQueryTimeout(new Error('canceling statement'), 'page'), {
+        ...QUERY,
+        scope: { orgIds: [ORG_A] },
+        search: 'secret-search',
+        filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'secret-host' }] },
+        include: [{ name: 'patch', args: { ringId: RING } }],
+        sort: { key: 'patch.attention', dir: 'desc' },
+      });
+      expect(res.status).toBe(503);
+      expect(await res.json()).not.toHaveProperty('read');
+      expect(lines).toHaveLength(1);
+      const { elapsedMs, ...line } = JSON.parse(lines[0]!);
+      expect(line).toEqual({ event: 'device_list_query_timeout', read: 'page', cancelled: true, projections: ['patch'], sortKey: 'patch.attention' });
+      expect(elapsedMs).toBeGreaterThanOrEqual(0);
+      for (const text of ['secret', RING, ORG_A]) expect(lines[0]).not.toContain(text);
+    });
+
+    it('a custom field sort is logged without the field\'s name; no sort and no projection are empty', async () => {
+      const custom = await logged(listQueryTimeout(undefined, 'counts'), { ...QUERY, sort: { key: 'custom.secret_field', dir: 'asc' } });
+      expect(JSON.parse(custom.lines[0]!)).toMatchObject({ read: 'counts', cancelled: false, projections: [], sortKey: 'custom' });
+      const plain = await logged(listQueryTimeout(), QUERY);
+      expect(JSON.parse(plain.lines[0]!)).toMatchObject({ read: null, projections: [], sortKey: null });
+    });
+
+    it('any other refusal logs no such line', async () => {
+      expect((await logged(deviceGroupNotFound(), QUERY)).lines).toEqual([]);
+    });
+  });
+
   it('an unexpected error is not turned into a list answer', async () => {
     run.impl = async () => { throw new Error('connection lost'); };
     const res = await post(QUERY);

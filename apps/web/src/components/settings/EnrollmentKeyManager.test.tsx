@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
+const AUTH = vi.hoisted(() => ({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(AUTH), { getState: () => AUTH }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -931,8 +934,8 @@ describe('EnrollmentKeyManager — row installer download device count (#9615)',
 
   async function openInstallerDialog(platform: 'Windows (.msi)' | 'macOS (.zip)', row = 0) {
     await screen.findAllByText('Prod key');
-    fireEvent.click(screen.getAllByTitle('Download pre-configured installer')[row]);
-    fireEvent.click(screen.getByText(platform));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Download pre-configured installer' })[row]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: platform }));
     return (await screen.findByTestId('installer-device-count')) as HTMLInputElement;
   }
 

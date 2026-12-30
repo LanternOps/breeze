@@ -151,6 +151,8 @@
     "locked": "Le mappature sono bloccate mentre un'esecuzione è in corso.",
     "orgsTitle": "Organizzazioni",
     "orgsHelp": "{{mapped}} di {{total}} mappate. I ticket di un'organizzazione saltata non vengono importati, a meno che non sia impostata un'organizzazione di riserva.",
+    "searchOrgs": "Cerca organizzazioni",
+    "noOrgMatch": "Nessuna organizzazione corrisponde a questa ricerca.",
     "skip": "Salta",
     "inactive": "inattiva",
     "fallback": "Organizzazione di riserva",
@@ -194,6 +196,8 @@
     "saving": "Salvataggio…",
     "saved": "Mappature salvate.",
     "saveFailed": "Impossibile salvare le mappature.",
+    "replacedText": "Le mappature salvate sono state modificate dopo che le hai aperte. Se salvi ora, le tue scelte le sostituiscono.",
+    "loadStored": "Scarta le mie scelte e carica le mappature salvate",
     "goneOrg": "non più nella sorgente",
     "goneOrgsHelp": "Mappature salvate di organizzazioni che la sorgente non elenca più. Restano, a meno che tu non le rimuova.",
     "removeMap": "Rimuovi questa mappatura"
@@ -314,8 +318,8 @@
     "contactsToCreateTitle_one": "Contatti che creerebbe: {{count}}",
     "contactsToCreateTitle_other": "Contatti che creerebbe: {{count}}",
     "contactsToCreateNone": "Nessuno. Attiva \"Crea i contatti dei richiedenti mancanti\" per crearli.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} contatto",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} contatti",
+    "contactsToCreateOrg_one": "<org/>: {{count}} contatto",
+    "contactsToCreateOrg_other": "<org/>: {{count}} contatti",
     "contactsOverCap": "Oltre 5.000 indirizzi distinti il conteggio non elimina più i duplicati: {{count}} indirizzi sono stati contati senza farlo, quindi questi numeri sono un tetto massimo.",
     "customAttributes": "Attributi personalizzati valorizzati (non importati)",
     "issuesDropped": "Altri {{count}} problemi sono stati contati ma non elencati."
@@ -386,7 +390,7 @@
     "opened": "Finestra di migrazione aperta.",
     "openFailed": "Impossibile aprire la finestra di migrazione.",
     "isOpen": "La finestra è aperta fino al {{ends}}, con {{rate}} scritture all'ora.",
-    "orgs": "Organizzazioni: {{list}}",
+    "orgs": "Organizzazioni: <orgList/>",
     "stepUp": {
       "heading": "Conferma con il tuo secondo fattore",
       "intro": "Aprire una finestra di migrazione consente all'importazione di scrivere ticket in queste organizzazioni.",

@@ -11,6 +11,8 @@ const {
   claimActionDispatchesMock,
   stampClaimedActionOutcomeMock,
   readActionStateMock,
+  claimFailureNotificationMock,
+  skipLaterMock,
 } = vi.hoisted(() => ({
   resolveOwnedAutomationReferencesMock: vi.fn(),
   seedActionResultsMock: vi.fn(),
@@ -22,6 +24,8 @@ const {
   claimActionDispatchesMock: vi.fn(),
   stampClaimedActionOutcomeMock: vi.fn(),
   readActionStateMock: vi.fn(),
+  claimFailureNotificationMock: vi.fn(),
+  skipLaterMock: vi.fn(),
 }));
 
 vi.mock('./automationActionResults', () => ({
@@ -32,6 +36,8 @@ vi.mock('./automationActionResults', () => ({
   claimAutomationActionDispatches: claimActionDispatchesMock,
   stampClaimedAutomationActionOutcome: stampClaimedActionOutcomeMock,
   readAutomationActionState: readActionStateMock,
+  claimAutomationFailureNotification: claimFailureNotificationMock,
+  skipLaterAutomationActionsInDispatch: skipLaterMock,
 }));
 
 vi.mock('./automationReferenceAuthorization', () => ({
@@ -1010,6 +1016,82 @@ describe('executeConfigPolicyAutomationRun', () => {
       runId: 'run-1', deviceId: 'dev-1', actionIndex: 1, status: 'skipped',
       message: expect.stringContaining('maintenance window'),
     }));
+  });
+
+  it.each(['stop', 'notify', 'continue'] as const)('an offline device under Skip with %s leaves the run completed and notifies nobody; only continue goes on (#15407)', async (onFailure) => {
+    const automation = makeConfigPolicyAutomation({
+      actions: [
+        { type: 'execute_command', command: 'echo one', whenOffline: 'skip' },
+        { type: 'execute_command', command: 'echo two', whenOffline: 'skip' },
+      ],
+      onFailure,
+    });
+
+    let selectCallCount = 0;
+    vi.mocked(db.select).mockImplementation(() => {
+      selectCallCount++;
+      if (selectCallCount === 1) {
+        return {
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ orgId: 'org-1' }]),
+              }),
+            }),
+          }),
+        } as any;
+      }
+      if (selectCallCount === 2) {
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              { id: 'dev-1', hostname: 'host-1', displayName: null, osType: 'linux', status: 'offline' },
+            ]),
+          }),
+        } as any;
+      }
+      return {
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as any;
+    });
+
+    const run = { id: 'run-1', automationId: null, status: 'running', logs: [] };
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([run]),
+        onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
+      }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+
+    vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+      ok: false,
+      code: 'device_offline',
+      error: 'Device is offline, cannot execute command',
+    } as any);
+
+    const result = await executeConfigPolicyAutomationRun(automation, 'cp-1', ['dev-1'], 'scheduler');
+
+    expect(result).toMatchObject({ status: 'completed', devicesFailed: 0 });
+    const attempted = onFailure === 'continue' ? [0, 1] : [0];
+    expect(dispatchScriptToDevice).toHaveBeenCalledTimes(attempted.length);
+    for (const actionIndex of attempted) {
+      expect(recordActionDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
+        runId: 'run-1', deviceId: 'dev-1', actionIndex, status: 'skipped',
+        message: 'Device is offline, cannot execute command',
+      }));
+    }
+    if (onFailure === 'continue') {
+      expect(skipLaterMock).not.toHaveBeenCalled();
+    } else {
+      expect(skipLaterMock).toHaveBeenCalledWith({
+        runId: 'run-1', deviceId: 'dev-1', afterActionIndex: 0,
+        message: 'Skipped: the device was offline at an earlier action',
+      });
+    }
+    expect(claimFailureNotificationMock).not.toHaveBeenCalled();
   });
 
   it('does not dispatch a later command after an earlier software refusal with stop', async () => {

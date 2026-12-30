@@ -49,11 +49,13 @@ beforeEach(() => {
     const [path, query] = String(url).split('?');
     if (path === '/api/users') return respond({ data: [DANA] });
     const page = new URLSearchParams(query).get('page');
-    return respond({ data: [entry(`p${page}`)], pagination: { total: 60, totalPages: 3 } });
+    // A full read: only then are there more.
+    const lines = Array.from({ length: 25 }, (_, i) => entry(i === 0 ? `p${page}` : `p${page}-${i}`));
+    return respond({ data: lines, pagination: { total: 60, totalPages: 3 } });
   });
 });
 
-describe('the audit trail keeps its filters and page in the hash', () => {
+describe('the audit trail keeps its filters and length in the hash', () => {
   it('writes them, and a reload shows the same view', async () => {
     render(<AuditLogViewer />);
     await openPanel();
@@ -65,7 +67,7 @@ describe('the audit trail keeps its filters and page in the hash', () => {
     await screen.findByText(DANA.name);
     apply();
     await screen.findByText('Person p1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Person p2');
 
     expect(window.location.search).toBe('');
@@ -76,7 +78,8 @@ describe('the audit trail keeps its filters and page in the hash', () => {
     fetchMock.mockClear();
     render(<AuditLogViewer />);
     await screen.findByText('Person p2');
-    expect(listQueries()).toHaveLength(1);
+    expect(screen.getByText('Person p1')).toBeInTheDocument();
+    expect(listQueries().map((query) => query.get('page'))).toEqual(['1', '2']);
     const query = lastQuery();
     expect(query.get('page')).toBe('2');
     expect(query.get('userId')).toBe('u1');
@@ -95,13 +98,14 @@ describe('the audit trail keeps its filters and page in the hash', () => {
     window.history.replaceState(null, '', '/audit#action=script');
     render(<AuditLogViewer />);
     await screen.findByText('Person p1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Person p2');
     expect(window.location.hash).toBe('#action=script&page=2');
+    fireEvent.click(screen.getByTestId('audit-clear-filters'));
+    await waitFor(() => expect(screen.queryByText('Person p2')).toBeNull());
 
-    await goBack('#action=script');
-    expect(await screen.findByText('Person p1')).toBeInTheDocument();
-    expect(lastQuery().get('page')).toBe('1');
+    await goBack('#action=script&page=2');
+    expect(await screen.findByText('Person p2')).toBeInTheDocument();
     expect(lastQuery().get('action')).toBe('script');
   });
 
@@ -110,7 +114,7 @@ describe('the audit trail keeps its filters and page in the hash', () => {
     render(<AuditLogViewer />);
     await screen.findByText('Person p2');
     fireEvent.click(screen.getByTestId('audit-clear-filters'));
-    await screen.findByText('Person p1');
+    await waitFor(() => expect(screen.queryByText('Person p2')).toBeNull());
     expect(window.location.hash).toBe('');
     expect(lastQuery().has('from')).toBe(false);
   });
@@ -118,25 +122,60 @@ describe('the audit trail keeps its filters and page in the hash', () => {
   it('reads the present hash when another arrives while an answer is on its way', async () => {
     let finish!: (value: Response) => void;
     const answer = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (url, init) => (String(url).includes('page=1')
+    fetchMock.mockImplementation(async (url, init) => (String(url).startsWith('/audit-logs') && !String(url).includes('action=')
       ? new Promise<Response>((resolve) => { finish = resolve; })
       : answer(url, init)));
     render(<AuditLogViewer />);
     await waitFor(() => expect(listQueries()).toHaveLength(1));
-    act(() => { window.location.hash = '#page=2'; });
-    await screen.findByText('Person p2');
+    act(() => { window.location.hash = '#action=script'; });
+    await screen.findByText('Person p1');
     await act(async () => finish(respond({ data: [entry('late')], pagination: { total: 60, totalPages: 3 } })));
     expect(screen.queryByText('Person late')).toBeNull();
-    expect(screen.getByText('Person p2')).toBeInTheDocument();
+    expect(screen.getByText('Person p1')).toBeInTheDocument();
   });
 
-  it('on an organization record neither reads nor writes the hash of that page', async () => {
-    window.history.replaceState(null, '', '/organizations/o1#activity&page=3&action=device');
-    render(<AuditLogViewer orgId="o1" />);
-    await screen.findByText('Person p1');
-    expect(lastQuery().has('action')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByText('Person p2');
-    expect(window.location.hash).toBe('#activity&page=3&action=device');
+  describe('on an organization record', () => {
+    it('keeps filters and length in the address under names of its own, beside the open tab', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#activity&page=3&activity.action=device');
+      const first = render(<AuditLogViewer orgId="o1" />);
+      await screen.findByText('Person p1');
+      expect(lastQuery().get('action')).toBe('device');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText('Person p2');
+      expect(window.location.hash).toBe('#activity&page=3&activity.action=device&activity.page=2');
+      first.unmount();
+      render(<AuditLogViewer orgId="o1" />);
+      expect(await screen.findByText('Person p2')).toBeInTheDocument();
+      expect(lastQuery().get('action')).toBe('device');
+    });
+
+    it.each([
+      ['another tab of the record', '/organizations/o1#overview', true],
+      ['another page, with this one still on screen', '/devices#status=offline', false],
+    ])('a late answer past the last page does not write into the address of %s', async (_what, next, unmounts) => {
+      let finish!: (value: Response) => void;
+      fetchMock.mockImplementation(async () => new Promise<Response>((done) => { finish = done; }));
+      window.history.replaceState(null, '', '/organizations/o1#activity&activity.page=9');
+      const { unmount } = render(<AuditLogViewer orgId="o1" />);
+      await waitFor(() => expect(listQueries()).toHaveLength(1));
+      if (unmounts) unmount();
+      window.history.replaceState(null, '', next);
+      await act(async () => finish(respond({ data: [], pagination: { total: 60, totalPages: 3 } })));
+      expect(window.location.pathname + window.location.hash).toBe(next);
+    });
+
+    it('has no page title: the tab is the title, and the record has one already', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#activity');
+      const first = render(<AuditLogViewer orgId="o1" />);
+      expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+      await screen.findByText('Person p1');
+      expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+      expect(screen.getByRole('button', { name: /Export/ })).toBeInTheDocument();
+      first.unmount();
+      window.history.replaceState(null, '', '/audit');
+      render(<AuditLogViewer />);
+      await screen.findByText('Person p1');
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
   });
 });

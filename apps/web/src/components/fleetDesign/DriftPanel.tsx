@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import type { FleetDesignDrift } from "@breeze/shared";
 import { formatDate } from "@/lib/dateTimeFormat";
+import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
 
 /**
  * Fleet Designer W05 (#5655): the server-computed drift between the approved
@@ -9,15 +10,34 @@ import { formatDate } from "@/lib/dateTimeFormat";
  * scheduled re-run. Nothing here is actionable — drift is a finding for the
  * technician; the design below it is what they review and apply.
  */
-export default function DriftPanel({ drift }: { drift: FleetDesignDrift }) {
+/** `functionLabels`: the names the design gives its custom functions, by key. */
+export default function DriftPanel({ drift, functionLabels = {} }: { drift: FleetDesignDrift; functionLabels?: Record<string, string> }) {
   const { t } = useTranslation("fleetDesign");
+  const functionName = (key: string) => getDeviceFunctionLabel(key, functionLabels[key]);
+  /** The fields the server compares; another one is shown as sent. */
+  const change = ({ field, approved, live }: FleetDesignDrift["changed"][number]): string => {
+    switch (field) {
+      case "enabled": {
+        const word = (value: string) => (value === "true" ? t("drift.values.on") : t("drift.values.off"));
+        return `${t("drift.fields.enabled")}: ${word(approved)} → ${word(live)}`;
+      }
+      case "severity": {
+        const word = (value: string) => t(/* i18n-dynamic */ `devices:recordWords.severity.${value}`, { defaultValue: value });
+        return `${t("drift.fields.severity")}: ${word(approved)} → ${word(live)}`;
+      }
+      case "cooldownMinutes":
+        return `${t("drift.fields.cooldownMinutes")}: ${approved} → ${live}`;
+      default:
+        return `${field}: ${approved} → ${live}`;
+    }
+  };
   const rows: Array<{ key: string; kind: string; item: string; scope: string; detail: string; drift: string }> = [
     ...drift.missing.map((m, i) => ({
-      key: `missing-${i}`, drift: t("drift.rows.missing"), kind: m.kind, item: m.name, scope: m.functionKey, detail: "—",
+      key: `missing-${i}`, drift: t("drift.rows.missing"), kind: m.kind, item: m.name, scope: functionName(m.functionKey), detail: "—",
     })),
     ...drift.changed.map((c, i) => ({
-      key: `changed-${i}`, drift: t("drift.rows.changed"), kind: c.kind, item: c.name, scope: c.functionKey,
-      detail: `${c.field}: ${c.approved} → ${c.live}`,
+      key: `changed-${i}`, drift: t("drift.rows.changed"), kind: c.kind, item: c.name, scope: functionName(c.functionKey),
+      detail: change(c),
     })),
     ...drift.extra.map((e, i) => ({
       key: `extra-${i}`, drift: t("drift.rows.extra"), kind: e.kind, item: e.name, scope: e.policyName,

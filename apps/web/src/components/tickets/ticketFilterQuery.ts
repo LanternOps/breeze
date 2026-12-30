@@ -4,7 +4,7 @@
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import type { FilterSupports } from '../shared/filter/types';
-import type { TicketPriority } from './ticketConfig';
+import type { TicketPriority, TicketStatus } from './ticketConfig';
 import { isTicketType, type TicketType } from './ticketType';
 import { FLAG_FIELDS, isUuid, parseQueueHash, tabQuery, type LiveTab, type Tab, type TicketSort } from './ticketsPageHash';
 
@@ -12,6 +12,15 @@ type Entry = FilterConditionGroup['conditions'][number];
 type Translate = (key: string) => string;
 
 export const PRIORITY_ORDER: readonly TicketPriority[] = ['low', 'normal', 'high', 'urgent'];
+
+const OPEN_STATUSES: readonly TicketStatus[] = ['new', 'open', 'pending', 'on_hold'];
+const CLOSED_STATUSES: readonly TicketStatus[] = ['resolved', 'closed'];
+export const STATUS_ORDER: readonly TicketStatus[] = [...OPEN_STATUSES, ...CLOSED_STATUSES];
+
+/** The statuses `tab` lists. The endpoint takes a status in place of the tab's own, so the filter may not name another.
+ *  Asked for unread replies, an open tab lists every status: a reply leaves a resolved ticket resolved. */
+const statusesOn = (tab: Tab, unreadReplies: boolean): readonly TicketStatus[] =>
+  (tab === 'closed' ? CLOSED_STATUSES : tab === 'archived' || unreadReplies ? STATUS_ORDER : OPEN_STATUSES);
 
 const isFlag = (field: unknown): boolean => (FLAG_FIELDS as readonly unknown[]).includes(field);
 
@@ -24,7 +33,8 @@ function isSendable({ field, operator, value }: FilterCondition): boolean {
   if (operator !== 'equals') return false;
   if (field === 'type') return isTicketType(value);
   if (field === 'priority') return (PRIORITY_ORDER as readonly unknown[]).includes(value);
-  if (field === 'category' || field === 'assignee') return typeof value === 'string' && isUuid(value);
+  if (field === 'status') return (STATUS_ORDER as readonly unknown[]).includes(value);
+  if (field === 'category' || field === 'assignee' || field === 'device') return typeof value === 'string' && isUuid(value);
   // A picker of fixed values asks with the text; `normalizeTicketFilter` makes it a yes.
   return isFlag(field) && (value === true || value === 'true');
 }
@@ -35,6 +45,7 @@ export function ticketFilterSupports(t: Translate, tab: Tab): FilterSupports {
     const unsupported: Array<{ path: number[]; reason: string }> = [];
     const refuse = (path: number[], reason: string) => unsupported.push({ path, reason });
     const seen = new Set<string>();
+    const unreadReplies = filter.conditions.some((entry) => !isGroup(entry) && entry.field === 'unreadReplies' && isSendable(entry));
     const walk = (entry: Entry, path: number[], nested: boolean): void => {
       if (isGroup(entry)) entry.conditions.forEach((c, i) => walk(c, [...path, i], true));
       else if (nested) refuse(path, t('tickets:ticketFilters.refused.nested'));
@@ -43,6 +54,7 @@ export function ticketFilterSupports(t: Translate, tab: Tab): FilterSupports {
         seen.add(entry.field);
         if (!isSendable(entry)) refuse(path, t('tickets:ticketFilters.refused.notHere'));
         else if (entry.field === 'assignee' && tabSetsAssignee(tab)) refuse(path, t('tickets:ticketsPage.assigneeLockedTitle'));
+        else if (entry.field === 'status' && !(statusesOn(tab, unreadReplies) as readonly unknown[]).includes(entry.value)) refuse(path, t('tickets:ticketFilters.refused.statusNotInTab'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));
@@ -57,11 +69,25 @@ export function normalizeTicketFilter(filter: FilterConditionGroup | null): Filt
   return { ...filter, conditions };
 }
 
-/** The filter without its conditions on the assignee; the rest stays as it is. */
-export function withoutAssignee(filter: FilterConditionGroup): FilterConditionGroup | null {
+/** The filter without its conditions on `field`; the rest stays as it is. */
+export function withoutField(filter: FilterConditionGroup, field: string): FilterConditionGroup | null {
   if (isAnyOf(filter)) return filter;
-  const conditions = filter.conditions.filter((entry) => isGroup(entry) || entry.field !== 'assignee');
+  const conditions = filter.conditions.filter((entry) => isGroup(entry) || entry.field !== field);
   return conditions.length > 0 ? { ...filter, conditions } : null;
+}
+
+/** The fields a tab can be in the way of. */
+const HELD_FIELDS = ['assignee', 'status'] as const;
+export type HeldField = (typeof HELD_FIELDS)[number];
+
+/** The condition to take away so that the list can be asked for; with two in the way, the first of them. */
+export function heldFilterField(filter: FilterConditionGroup, supports: FilterSupports): HeldField | undefined {
+  const sendable = (rest: FilterConditionGroup | null) => rest === null || supports(rest).ok;
+  const present = HELD_FIELDS.filter((field) => withoutField(filter, field)?.conditions.length !== filter.conditions.length);
+  const alone = present.find((field) => sendable(withoutField(filter, field)));
+  if (alone) return alone;
+  const withoutAll = present.reduce<FilterConditionGroup | null>((rest, field) => rest && withoutField(rest, field), filter);
+  return sendable(withoutAll) ? present[0] : undefined;
 }
 
 const conditionOn = (filter: FilterConditionGroup | null, field: string): FilterCondition[] =>
@@ -87,10 +113,12 @@ export function ticketListQuery({ tab, filter, search, sort, showMerged, siteId 
     for (const { value } of conditionOn(filter, field)) params.set(param, String(value));
   };
   if (search) params.set('search', search);
+  send('status', 'status');
   send('priority', 'priority');
   send('categoryId', 'category');
   send('ticketType', 'type');
   send('assignee', 'assignee');
+  send('deviceId', 'device');
   // 'triage' is the server default, so it's omitted, which also lets the
   // closed tab keep its tabQuery() sort=newest until the user picks a sort.
   if (sort !== 'triage') params.set('sort', sort);

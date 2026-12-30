@@ -1,7 +1,7 @@
 /**
  * #12777: a failed Add/Edit Version submit must surface the error beside the
- * submit button (where the user is looking) and as a toast — not only in the
- * banner above the long form.
+ * submit button (where the user is looking), once: not in the banner above the
+ * long form, and not in a toast that repeats it.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,7 +31,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
     fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({ data: [] })));
   });
 
-  it('shows a failed upload next to the submit button and toasts it', async () => {
+  it('shows a failed upload next to the submit button, once', async () => {
     uploadMock.mockResolvedValue(jsonResponse({}, false, 502));
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
@@ -51,9 +51,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
     // Same action area as the Cancel/submit buttons, inside the form.
     const actionRow = screen.getByTestId('version-form-cancel').closest('form')!;
     expect(within(actionRow).getByTestId('version-form-error')).toBe(inline);
-    expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', message: expect.stringContaining('HTTP 502') }),
-    );
+    expect(toastMock).not.toHaveBeenCalled();
     // Shown once (inline), not duplicated in the banner above the form.
     expect(screen.getAllByText(/HTTP 502/)).toHaveLength(1);
   });
@@ -88,15 +86,13 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
       );
     }
 
-    it('shows an edit PATCH failure inline and toasts it', async () => {
+    it('shows an edit PATCH failure inline, once', async () => {
       await renderWithVersion();
       fireEvent.click(screen.getByTestId('version-edit-ver-1'));
       fireEvent.submit(screen.getByPlaceholderText('e.g. 1.0.0').closest('form')!);
 
       expect(await screen.findByTestId('version-form-error')).toHaveTextContent('patch refused');
-      expect(toastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: 'patch refused' }),
-      );
+      expect(toastMock).not.toHaveBeenCalled();
     });
 
     it('does not carry a failed create error into the edit form', async () => {

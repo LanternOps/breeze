@@ -17,6 +17,8 @@ import { flowFilterFields, flowFilterSupports, flowQuickFilters, flowStatusOf, o
 import { useFlowListActions } from './flowListActions';
 import { FlowsUnavailable } from './FlowsUnavailable';
 import { useListFocus } from './useListFocus';
+import { useMayChangeFlow } from './useMayChangeFlow';
+import { TabIntro } from '../shared/TabIntro';
 
 /** `read` is not sent: another number is another read of the same rows. */
 type FlowQuery = { limit: number; offset: number; status?: FlowStatus; read: number };
@@ -54,9 +56,9 @@ async function readPage(query: FlowQuery, signal: AbortSignal): Promise<FlowPage
 
 /**
  * Flows list (#5218 W3 PR B). A flow is built in the manual editor (New
- * automation, `/flows/new`, Flows completion W01e #12438), drafted in AI chat,
+ * flow, `/flows/new`, Flows completion W01e #12438), drafted in AI chat,
  * or moved from a Job, then reviewed here. The page is still tagged as a
- * preview, and its empty state explains flows (#12310). New automation needs
+ * preview, and its empty state explains flows (#12310). New flow needs
  * `automations.write` (UX only: the API re-checks). The list is the shared
  * `ObjectList` (#14661): Enable, Disable and Delete draft act on a selection
  * through `POST /flows/bulk`, each flow with the version the list showed;
@@ -78,7 +80,7 @@ export default function FlowsPage() {
     keepFocus();
   }, [keepFocus]);
   const rowFor = useCallback((id: string) => seen.current.get(id), []);
-  const { actions, element: dialogs, notice, dismiss, dismissStale } = useFlowListActions({ rowFor, refresh });
+  const { actions, element: dialogs, notice, dismiss, dismissStale } = useFlowListActions({ rowFor, refresh, mayChange: useMayChangeFlow() });
 
   // A question asked about one list is not answered over another. The rows of the
   // status before stay, with their menus, until the new ones are read: `load` closes what was asked meanwhile.
@@ -192,21 +194,9 @@ export default function FlowsPage() {
   }
 
   return (
-    <div className="space-y-4 p-4" data-testid="flows-page">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
-            {t('title')}
-            <span
-              data-testid="flows-preview-tag"
-              className="rounded border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-            >
-              {t('common:nav.previewTag')}
-            </span>
-          </h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-6" data-testid="flows-page">
+      <TabIntro actions={(
+        <>
           <a className="text-sm text-primary hover:underline" href="/settings/flow-limits" data-testid="flows-limits-link">
             {t('usage.limitsLink')}
           </a>
@@ -219,8 +209,10 @@ export default function FlowsPage() {
               {t('flowEditor.titleNew')}
             </a>
           )}
-        </div>
-      </header>
+        </>
+      )}>
+        {t('subtitle')}
+      </TabIntro>
 
       {notice}
 

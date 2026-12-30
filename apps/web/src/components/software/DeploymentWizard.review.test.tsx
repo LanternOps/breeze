@@ -14,7 +14,10 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
-vi.mock('../../hooks/useOrgScope', () => ({ useOrgScope: () => h.scope }));
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
+  useOrgScope: () => h.scope,
+}));
 vi.mock('../filters/DeviceTargetSelector', () => ({
   DeviceTargetSelector: (props: { onChange: (v: unknown) => void; onCanSubmitChange?: (v: boolean) => void }) => (
     <button type="button" data-testid="pick-target" onClick={() => { props.onCanSubmitChange?.(true); props.onChange(h.target); }}>
@@ -229,14 +232,5 @@ describe('words of the wizard', () => {
     expect(screen.getByTestId('deployment-review-organization')).toHaveTextContent('Acme');
     expect(document.body).toHaveTextContent('All selected targets belong to this organization.');
     expect(document.body).not.toHaveTextContent(/customer/i);
-  });
-
-  it('asks for an organization when all of them are in view', async () => {
-    h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
-    serveWizard(fetchMock);
-    render(<DeploymentWizard />);
-    const notice = await screen.findByTestId('deployment-all-orgs-notice');
-    expect(notice).toHaveTextContent('Pick an organization');
-    expect(notice).not.toHaveTextContent(/customer/i);
   });
 });

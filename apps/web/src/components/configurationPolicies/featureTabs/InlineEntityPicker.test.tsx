@@ -156,11 +156,11 @@ describe('InlineEntityPicker with the search of the server', () => {
     mount();
     fireEvent.click(trigger());
     await screen.findByText('Alpha 1');
-    expect(screen.getByRole('textbox')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
     type('Zulu');
     await waitFor(() => expect(screen.queryByText('Alpha 1')).toBeNull());
     await screen.findByText('Zulu');
-    expect(screen.getByRole('textbox')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
   });
 
   it('never lets an older answer replace a newer one', async () => {
@@ -302,11 +302,11 @@ describe('InlineEntityPicker for a route without a search', () => {
     listRoute(rowsOf(2400, 'Mail'));
     mount();
     fireEvent.click(trigger());
-    // Twenty requests, one after the other.
-    const notice = await screen.findByTestId('inline-entity-picker-partial', {}, { timeout: 10_000 });
+    // Twenty requests, one after the other: 2 s here, over 10 s on a slow CI machine.
+    const notice = await screen.findByTestId('inline-entity-picker-partial', {}, { timeout: 40_000 });
     expect(notice).toHaveTextContent('2000 of 2400');
     expect(notice).toHaveTextContent(/search looks only at these/i);
-  }, 15_000);
+  }, 45_000);
 });
 
 describe('InlineEntityPicker finds what the rows show', () => {

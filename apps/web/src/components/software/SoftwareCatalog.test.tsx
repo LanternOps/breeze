@@ -113,6 +113,8 @@ vi.mock('../../lib/permissions', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 // The deployments are read for one organization.
 beforeEach(() => useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never));
+// The library's search, filters and open package stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/software'));
 
 const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -349,7 +351,7 @@ describe('SoftwareCatalog finds everything in the library (#14905)', () => {
 
     answer!(jsonResponse({}, false));
     await screen.findByTestId('software-library-error');
-    expect(next).toHaveFocus();
+    await waitFor(() => expect(next).toHaveFocus());
     fireEvent.click(screen.getByTestId('software-library-pager-prev'));
     await waitFor(() => expect(cards()).toHaveLength(50));
 
@@ -1099,13 +1101,13 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     });
   });
 
-  it('consumes #versions=<catalogId> (#6960 W04 deep link): opens that package on its Versions tab and clears the hash', async () => {
+  it('#versions=<catalogId> (#6960 W04 deep link) opens that package on its Versions tab, and stands for a reload', async () => {
     routeDeployments();
     setHash('versions=cat-1');
     render(<SoftwareCatalog />);
 
     expect(await screen.findByTestId('version-manager-probe')).toHaveTextContent('versions:cat-1');
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#versions=cat-1');
   });
 
   it('#versions=<id> outside the loaded page is fetched by id and opened', async () => {
@@ -1119,7 +1121,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     render(<SoftwareCatalog />);
 
     expect(await screen.findByTestId('version-manager-probe')).toHaveTextContent('versions:cat-far');
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#versions=cat-far');
   });
 
   it('#versions=<unknown id> opens nothing and is cleared (by-id lookup 404s)', async () => {
@@ -1135,7 +1137,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/software/catalog/cat-unknown'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#catalog');
     expect(screen.queryByTestId('version-manager-probe')).not.toBeInTheDocument();
   });
 

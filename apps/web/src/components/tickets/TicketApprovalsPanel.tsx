@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 import { handleActionError } from '../../lib/runAction';
 import { useTicketAction } from './ticketActionContext';
 import {
@@ -29,11 +30,6 @@ const METHOD_KEY: Record<string, string> = {
   signed_document: 'signedDocument',
   other: 'other',
 };
-
-function when(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-}
 
 interface Props {
   summary: ApprovalSummary;
@@ -138,13 +134,13 @@ export default function TicketApprovalsPanel({ summary, onChanged, readOnly = fa
               {ask && <p data-testid={`approval-ask-${r.id}`}>{t('ticketApproval.panel.ask', { ask })}</p>}
               {r.coverageStartsAt && r.coverageEndsAt && (
                 <p className="text-muted-foreground">
-                  {t('ticketApproval.panel.window', { from: when(r.coverageStartsAt), to: when(r.coverageEndsAt) })}
+                  {t('ticketApproval.panel.window', { from: formatDateTime(r.coverageStartsAt), to: formatDateTime(r.coverageEndsAt) })}
                 </p>
               )}
               {r.message && <p className="text-muted-foreground">{r.message}</p>}
               {pending && (
                 <p className="text-muted-foreground" data-testid={`approval-expires-${r.id}`}>
-                  {t('ticketApproval.panel.expires', { when: when(r.expiresAt) })}
+                  {t('ticketApproval.panel.expires', { when: formatDateTime(r.expiresAt) })}
                 </p>
               )}
               {r.heldEntryCount > 0 && (

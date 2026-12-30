@@ -33,3 +33,9 @@ it('keeps "no domain" apart from a named domain', () => {
   expect(readFleetHash('noDomain=1&domain=example.com')).toMatchObject({ domain: 'example.com', noDomain: '' });
   expect(readFleetHash('noDomain=yes').noDomain).toBe('');
 });
+it('takes a search up to the length the API takes, and sends none that is blank', () => {
+  expect(readFleetHash(`q=${'a'.repeat(255)}`).q).toHaveLength(255);
+  expect(readFleetHash(`q=${'a'.repeat(256)}`).q).toBe('');
+  expect(fleetQuery(readFleetHash('q=+desk+'), null).get('search')).toBe('desk');
+  expect(fleetQuery(readFleetHash('q=++'), null).has('search')).toBe(false);
+});

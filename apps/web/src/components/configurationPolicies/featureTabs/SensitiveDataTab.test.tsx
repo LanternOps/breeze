@@ -105,3 +105,14 @@ describe('SensitiveDataTab inheritance (#5080)', () => {
     expect(payload.featurePolicyId).toBeNull();
   });
 });
+
+describe('SensitiveDataTab — the last detection class', () => {
+  it('says why it cannot be cleared', () => {
+    render(<SensitiveDataTab {...baseProps} existingLink={{ id: 'l', featureType: 'sensitive_data', featurePolicyId: null, inlineSettings: { detectionClasses: ['pii'] } }} />);
+    const pressed = screen.getAllByRole('button', { pressed: true });
+    expect(pressed).toHaveLength(1);
+    fireEvent.click(pressed[0]!);
+    expect(screen.getByTestId('sensitive-data-last-class')).toHaveTextContent('At least one detection class must stay selected.');
+    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
+  });
+});

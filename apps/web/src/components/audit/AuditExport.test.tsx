@@ -45,6 +45,7 @@ describe('AuditExport', () => {
       'action',
       'category',
       'result',
+      'correction',
       'resourceType',
       'resourceId',
       'resourceName',

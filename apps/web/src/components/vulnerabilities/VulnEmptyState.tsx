@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { FleetVulnStats, VulnFleetFilters } from '../../lib/api/vulnerabilities';
 import '@/lib/i18n';
+import { formatDate } from '@/lib/dateTimeFormat';
 
 /** The page's baseline filter state — anything else counts as "filtered". */
 export const DEFAULT_FILTERS: VulnFleetFilters = {
@@ -94,7 +95,7 @@ export function VulnEmptyState({
           </p>
           {lastDetectedAt && (
             <p className="mt-3 text-xs">
-              {t('vulnEmptyState.clean.lastDetected', { date: new Date(lastDetectedAt).toLocaleDateString() })}
+              {t('vulnEmptyState.clean.lastDetected', { date: formatDate(lastDetectedAt) })}
             </p>
           )}
         </div>

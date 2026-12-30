@@ -306,6 +306,12 @@ function DeviceResultRow({ result, t }: { result: DeviceRunResult; t: ScriptsT }
             {result.error && (
               <p className="text-xs text-red-600">{result.error}</p>
             )}
+            {/* #15407: a skipped device has no error; its reason is in the output. */}
+            {result.status === 'skipped' && result.output && (
+              <p className="whitespace-pre-line text-xs text-muted-foreground" data-testid="device-skip-reason">
+                {result.output}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-3">

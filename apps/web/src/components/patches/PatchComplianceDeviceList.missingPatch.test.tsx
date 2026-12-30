@@ -124,7 +124,7 @@ describe('the compliance list for one patch', () => {
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
     expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
     await waitFor(() => expect(within(section()).getByRole('heading').textContent).toBe('Devices missing Chrome 140'));
-    expect(document.activeElement).toBe(within(section()).getByRole('heading'));
+    await waitFor(() => expect(document.activeElement).toBe(within(section()).getByRole('heading')));
   });
 
   it('"all matching" and the export ask for the narrowed list', async () => {

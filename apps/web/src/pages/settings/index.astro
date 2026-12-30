@@ -1,5 +1,6 @@
 ---
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { PageHeader } from '../../components/shared/PageHeader';
 import SettingsCatalog from '../../components/settings/SettingsCatalog';
 import { tServer } from '../../lib/i18n/server';
 
@@ -8,10 +9,7 @@ const locale = Astro.locals.locale;
 
 <DashboardLayout titleKey="titles.settings">
   <div class="space-y-6">
-    <div>
-      <h1 class="text-xl font-semibold tracking-tight">{tServer(locale, 'settingsIndex.heading')}</h1>
-      <p class="text-muted-foreground">{tServer(locale, 'settingsIndex.description')}</p>
-    </div>
+    <PageHeader title={tServer(locale, 'settingsIndex.heading')} description={tServer(locale, 'settingsIndex.description')} />
 
     <!--
       #6220: every settings screen is listed here (lib/settingsCatalog.ts), grouped

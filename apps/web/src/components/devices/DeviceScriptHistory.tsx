@@ -19,6 +19,7 @@ import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import ScriptExecutionModal from '../scripts/ScriptExecutionModal';
 import {
@@ -127,6 +128,16 @@ function ScriptSourceBadge({ execution, testId }: { execution: ScriptExecution; 
     />
   );
 }
+
+/** The script's name, a link to its record while there is one (a deleted script has no ownership left). */
+function ScriptName({ execution, name }: { execution: ScriptExecution; name: string }) {
+  return typeof execution.scriptIsSystem === 'boolean' && execution.scriptId
+    ? <EntityLink kind="script" id={execution.scriptId} name={name} />
+    : <>{name}</>;
+}
+
+/** The route sends the newest 50 and no total. */
+const SERVER_LIMIT = 50;
 
 // #4767 — the only statuses a Stop request is meaningful against. `cancelling`
 // gets the disabled "Stopping…" affordance instead of a new stop.
@@ -623,7 +634,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
           }}
         >
           <td className="px-4 py-3 font-medium">
-            {row.name}
+            <ScriptName execution={row.raw} name={row.name} />
             {/* A nested run (rowTestId set) sits under its script's group row,
                 which already carries the badge. */}
             {!rowTestId && <ScriptSourceBadge execution={row.raw} testId={`device-script-source-${row.id}`} />}
@@ -747,6 +758,11 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
             </button>
           ))}
         </div>
+        {executions.length >= SERVER_LIMIT && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {t('deviceScriptHistory.newestShown', { count: executions.length })}
+          </p>
+        )}
         {view === 'latest' ? (
           <div className="mt-4 overflow-hidden rounded-md border">
             <table className="min-w-full divide-y">
@@ -780,17 +796,18 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                               type="button"
                               data-testid={`device-script-latest-toggle-${group.key}`}
                               aria-expanded={expanded}
+                              aria-label={t('deviceScriptHistory.runsOf', { name: group.name })}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 toggleScript(group.key);
                               }}
-                              className="inline-flex items-center gap-1.5 text-left"
+                              className="mr-1.5 inline-flex align-middle"
                             >
                               {expanded
                                 ? <ChevronDown className="h-4 w-4 text-muted-foreground" />
                                 : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                              {group.name}
                             </button>
+                            <ScriptName execution={group.latest.raw} name={group.name} />
                             <ScriptSourceBadge execution={group.latest.raw} testId={`device-script-latest-source-${group.key}`} />
                             <span className="ml-2 text-xs font-normal text-muted-foreground">
                               {t('deviceScriptHistory.runCount', { count: group.runs.length })}

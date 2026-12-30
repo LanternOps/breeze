@@ -10,6 +10,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 
 import RuleSetPicker, { attachableRuleSets } from './RuleSetPicker';
 import { FeatureDirtyContext } from './featureEditing';
+import { parseDetectionRulesHash } from '../../security/detectionRules/DetectionRulesPage';
 import type { YaraRuleSetSummary } from '../../security/detectionRules/ruleSetsApi';
 
 const json = (status: number, payload: unknown) =>
@@ -141,6 +142,17 @@ describe('RuleSetPicker', () => {
     expect(row(A_STALE.id).querySelector('[data-testid="rule-set-option-badge-errors"]')).not.toBeNull();
     expect(row(A_NEW.id).querySelector('[data-testid="rule-set-option-badge-unpublished"]')).not.toBeNull();
     expect(row(A_OFF.id).querySelector('[data-testid="rule-set-option-badge-disabled"]')).not.toBeNull();
+  });
+
+  it('each set opens its own rules, and that ticks nothing', async () => {
+    renderPicker();
+    await settle();
+    const link = screen.getByRole('link', { name: 'Open A one' });
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    expect(path).toBe('/security/detection-rules');
+    expect(parseDetectionRulesHash(hash!)).toEqual({ setId: A1.id, tab: 'rules' });
+    fireEvent.click(link);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('selecting and clearing an option calls onChange', async () => {

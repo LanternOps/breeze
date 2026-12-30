@@ -1,8 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
+import { formatNumber } from '@/lib/i18n/format';
 
 export interface SparkPoint {
   label: string;
   value: number;
+  /** The list of what this point counts: its part of the chart opens it. */
+  href?: string | null;
 }
 
 const VIEW_W = 240;
@@ -19,18 +22,22 @@ const PAD_Y = 6;
  * distort under the non-uniform stretch — and so the pointer→point mapping
  * (which assumes viewBox x spans the full container width) stays exact.
  * The container height is fixed to VIEW_H, so y coordinates map 1:1.
+ * A point with an `href` is a link over the part of the chart nearest to it, so
+ * it takes a click where the tooltip names it; focus shows the same tooltip.
  */
 export default function Sparkline({
   points,
   color,
   min = 0,
   max = 100,
+  linkTestId,
 }: {
   points: SparkPoint[];
   /** CSS color for line/fill, e.g. 'hsl(var(--success))'. */
   color: string;
   min?: number;
   max?: number;
+  linkTestId?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -117,6 +124,24 @@ export default function Sparkline({
           <span className="text-muted-foreground"> · {activePoint.label}</span>
         </div>
       )}
+      {points.map((point, i) => {
+        if (!point.href) return null;
+        const from = i === 0 ? 0 : (coords[i - 1].x + coords[i].x) / 2;
+        const to = i === points.length - 1 ? VIEW_W : (coords[i].x + coords[i + 1].x) / 2;
+        return (
+          <a
+            key={i}
+            href={point.href}
+            data-testid={linkTestId}
+            className="absolute inset-y-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ left: `${(from / VIEW_W) * 100}%`, width: `${((to - from) / VIEW_W) * 100}%` }}
+            onFocus={() => setHover(i)}
+            onBlur={() => setHover(null)}
+          >
+            <span className="sr-only">{point.label} {formatNumber(point.value)}</span>
+          </a>
+        );
+      })}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { rateLimiter } from './rate-limit';
 import { TOOL_RATE_LIMITS, resolveToolRateLimitMultiplier, scaleToolRateLimit, type ToolRateLimitScope } from './aiToolRateLimits';
 export { listEffectiveToolRateLimits, type EffectiveToolRateLimit } from './aiToolRateLimits';
 import { getRedis } from './redis';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { describePax8Action, describePax8Submit, humanizeToolAction, patchInstallHeadline } from './actionIntents/actionLabel';
 import { isSecretBearingTool } from './actionIntents/secretBearingTools';
 import { isWispLanePromotion } from './actionIntents/selfApprovalPolicy';
@@ -385,7 +386,6 @@ export const TIER1_ACTIONS: Record<string, string[]> = {
   // tools that read the same tables (manage_software_policies list/get). The
   // writes stay at the base tier 3, classified per action below.
   manage_software_policy: ['list', 'get'],
-  manage_browser_policy: ['list'],
 };
 
 /**
@@ -1029,7 +1029,6 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   // irreversible but single-device and tenant-internal (sup by the class
   // rule); the three finding status flips have no reopen path (kept sup).
   manage_software_policy: ['create', 'update', 'delete'],
-  manage_browser_policy: ['create', 'update', 'apply'],
   manage_peripheral_policy: ['create', 'update', 'disable', 'add_exception', 'remove_exception'],
   remediate_sensitive_data: ['encrypt', 'quarantine', 'secure_delete', 'accept_risk', 'false_positive', 'mark_remediated'],
   // W03 (#6757) — see the TIER3_ACTIONS notes for each. manage_hyperv_vm is
@@ -1215,7 +1214,7 @@ export const TIER3_SUPERVISED_TOOLS = new Set<string>([
   'manage_startup_items',
   'take_screenshot', 'analyze_screen',
   'apply_cis_remediation', 'manage_hyperv_vm', 'manage_peripheral_policy',
-  'manage_software_policy', 'manage_browser_policy',
+  'manage_software_policy',
   // Full-control W12 (#6782): bootstrap_homebrew has no action (whole tool); manage_device_software's two actions are
   // enumerated in TIER3_SUPERVISED_ACTIONS — this is the backstop.
   'bootstrap_homebrew', 'manage_device_software',
@@ -1872,7 +1871,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     void: { resource: 'invoices', action: 'send' },
     record_payment: { resource: 'invoices', action: 'send' },
     void_payment: { resource: 'invoices', action: 'send' },
-    create_pay_link: { resource: 'invoices', action: 'write' },
+    create_pay_link: { resource: 'invoices', action: 'send' }, // POST /invoices/:id/pay-link (routes/invoices/stripe.ts)
   },
   search_catalog: { resource: 'catalog', action: 'read' },
   get_catalog_item: { resource: 'catalog', action: 'read' },
@@ -2066,11 +2065,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     restore: { resource: 'devices', action: 'execute' },
     vulnerabilities: { resource: 'devices', action: 'read' },
   },
-  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, create/cancel
+  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, preview/create/cancel
   // devices:execute) and routes/security/yaraIocImport.ts (devices:write).
   ioc_hunt: {
     list_rule_sets: { resource: 'devices', action: 'read' },
-    preview_sweep: { resource: 'devices', action: 'read' },
+    preview_sweep: { resource: 'devices', action: 'execute' }, // POST /security/sweeps/preview
     list_sweeps: { resource: 'devices', action: 'read' },
     sweep_status: { resource: 'devices', action: 'read' },
     sweep: { resource: 'devices', action: 'execute' },
@@ -2082,7 +2081,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // /devices/:id/filesystem/scan).
   analyze_disk_usage: { resource: 'devices', action: 'read' },
   disk_cleanup: {
-    preview: { resource: 'devices', action: 'read' },
+    preview: { resource: 'devices', action: 'execute' }, // POST /devices/:id/filesystem/cleanup-preview
     execute: { resource: 'devices', action: 'execute' },
   },
   system_cleanup: {
@@ -2232,7 +2231,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // the old mapping let a seeded role generate reports it cannot generate
     // over HTTP (2026-09-17 audit §2.5).
     generate: { resource: 'reports', action: 'export' },
-    data: { resource: 'reports', action: 'read' },
+    data: { resource: 'reports', action: 'export' }, // GET /reports/data/* (routes/reports/data.ts)
     create: { resource: 'reports', action: 'write' },
     update: { resource: 'reports', action: 'write' },
     delete: { resource: 'reports', action: 'write' },
@@ -2270,7 +2269,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Event log tools
   search_logs: { resource: 'devices', action: 'read' },
   get_log_trends: { resource: 'devices', action: 'read' },
-  detect_log_correlations: { resource: 'devices', action: 'read' },
+  detect_log_correlations: { resource: 'devices', action: 'execute' }, // POST /logs/correlation/detect (routes/logs.ts)
   // Execution plane
   export_dataset: { resource: 'devices', action: 'read' },
   // Configuration policy tools
@@ -2584,7 +2583,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // bootstrap tool omits an entry here. configure_defaults touches three product
   // surfaces (device groups, alert rules, notification channels), so its extra
   // permissions live in TOOL_EXTRA_PERMISSIONS below.
-  send_deployment_invites: { resource: 'devices', action: 'write' },
+  // POST /enrollment-keys/:id/installer-link (routes/enrollmentKeys.ts).
+  send_deployment_invites: { resource: 'organizations', action: 'write' },
   configure_defaults: { resource: 'organizations', action: 'write' },
 
   // Registration-debt payoff: RBAC entries for tools that were registered in
@@ -2630,14 +2630,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Security visibility (analogy: get_security_posture devices:read; PAM entries mirror
   // routes/pam.ts requirePamRead/Execute)
   get_dns_security: { resource: 'devices', action: 'read' },
-  manage_dns_policy: { resource: 'devices', action: 'write' },
-  get_browser_security: { resource: 'devices', action: 'read' },
-  manage_browser_policy: {
-    list: { resource: 'devices', action: 'read' },
-    create: { resource: 'devices', action: 'write' },
-    update: { resource: 'devices', action: 'write' },
-    apply: { resource: 'devices', action: 'execute' },   // queues real deviceCommands (parity: apply_cis_remediation)
-  },
+  // PATCH /dns-security/policies/:id/domains (routes/dnsSecurity.ts): an organization-wide filter, not a device setting.
+  manage_dns_policy: { resource: 'organizations', action: 'write' },
   get_sensitive_data_overview: { resource: 'devices', action: 'read' },
   remediate_sensitive_data: {
     encrypt: { resource: 'devices', action: 'execute' },
@@ -3479,6 +3473,12 @@ export function checkGuardrails(
   // undefined, which falls through to the base tier (fail-closed).
   const action = resolveActionForTool(toolName, input);
 
+  // Before every tier: nobody is asked to approve an action that never runs.
+  const refusedAction = refusedToolAction(toolName, action);
+  if (refusedAction) {
+    return { tier: 4, allowed: false, requiresApproval: false, reason: refusedAction };
+  }
+
   // Tier 1 downgrade: read-only actions on otherwise-high-tier tools
   if (action && TIER1_ACTIONS[toolName]?.includes(action)) {
     return {
@@ -3678,7 +3678,7 @@ const SITE_ARRAY_INPUT_KEYS = ['siteIds', 'site_ids'];
  *
  * `{ level: 'site', targetId }` (apply_configuration_policy,
  * preview_configuration_change), `{ targetType: 'site', targetIds: [...] }`
- * (manage_software_policies, manage_browser_policy) and
+ * (manage_software_policies) and
  * `{ target_type: 'site', target_ids: { siteIds: [...] } }` (the peripheral
  * policy tools) all name a site with no site-shaped KEY anywhere, so the
  * site-named lookup above sees nothing at all. 2026-09-17 audit §2.8.

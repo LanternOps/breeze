@@ -5,8 +5,10 @@ import type { DeviceListPatchProjection, DeviceSummary } from '@breeze/shared';
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 import { decodeListFilter } from '../shared/list/useListHashState';
+import { listPreferencesStorageKey } from '../shared/list/useListPreferences';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 
@@ -23,6 +25,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
+import { PATCH_COMPLIANCE_DEFAULT_COLUMNS, PATCH_COMPLIANCE_LIST_ID } from './patchDeviceList';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'patch-compliance-list';
@@ -156,6 +159,71 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
       fireEvent.click(within(header).getByRole('button'));
       await waitFor(() => expect(lastQuery(server).sort?.key).toBe(key));
     }
+  });
+
+  describe('Last patch installed (#15498)', () => {
+    const INSTALLED = new Date(Date.now() - 3 * 24 * 3_600_000).toISOString();
+    const SCANNED = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    // The default columns before this one was added, as a saved choice holds them.
+    const SAVED_BEFORE = [
+      'hostname', 'os', 'patchStatus', 'patchApproved', 'patchAwaitingApproval', 'patchFailed', 'patchOs',
+      'patchThirdParty', 'patchCritical', 'patchLastActivity', 'pendingReboot', 'lastSeen',
+    ];
+    const cellOf = (n: number) => within(screen.getByTestId(`${LIST}-table`)).getByTestId(`compliance-${uuid(n)}-last-installed`);
+    const show = () => window.localStorage.setItem(listPreferencesStorageKey('u1', PATCH_COMPLIANCE_LIST_ID), JSON.stringify({
+      v: 1, pageSize: 50, columns: ['hostname', 'patchLastActivity', 'patchLastInstalled'].map((id) => ({ id, visible: true })),
+    }));
+
+    it('shows the relative time with the exact one on hover, and Never without an install', async () => {
+      show();
+      serve({ rows: [
+        device(1, { lastInstalledAt: INSTALLED, lastScannedAt: SCANNED, lastActivity: SCANNED }),
+        device(2, { lastScannedAt: SCANNED, lastActivity: SCANNED }),
+      ] });
+      render(<PatchComplianceDeviceList ringId={null} />);
+      await table();
+      expect(cellOf(1)).toHaveTextContent(/^3d ago$/);
+      expect(cellOf(1)).toHaveAttribute('title', formatDateTime(INSTALLED));
+      expect(cellOf(2)).toHaveTextContent(/^Never$/);
+      expect(cellOf(2)).toHaveAttribute('title', 'No patch installation with a date on record');
+      // Last Activity keeps its own text.
+      expect(screen.getAllByTestId(`compliance-${uuid(1)}-activity`)[0]).toHaveTextContent('Scanned 2h ago');
+    });
+
+    it('sorts on the server in both directions', async () => {
+      show();
+      const server = serve();
+      render(<PatchComplianceDeviceList ringId={null} />);
+      const dirs = new Set<string | undefined>();
+      for (let i = 0; i < 2; i += 1) {
+        const header = within(await table()).getByRole('columnheader', { name: /^Last patch installed/ });
+        const before = server.queries.length;
+        fireEvent.click(within(header).getByRole('button'));
+        await waitFor(() => expect(server.queries.length).toBeGreaterThan(before));
+        expect(lastQuery(server).sort?.key).toBe('patch.lastInstalledAt');
+        dirs.add(lastQuery(server).sort?.dir);
+      }
+      expect([...dirs].sort()).toEqual(['asc', 'desc']);
+    });
+
+    it('is offered in the column picker and not drawn by default', async () => {
+      serve();
+      render(<PatchComplianceDeviceList ringId={null} />);
+      expect(within(await table()).queryByRole('columnheader', { name: /^Last patch installed/ })).toBeNull();
+      expect(PATCH_COMPLIANCE_DEFAULT_COLUMNS).toEqual(SAVED_BEFORE);
+      fireEvent.click(screen.getByTestId(`${LIST}-columns-trigger`));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Last patch installed/ }));
+      expect(await within(await table()).findByRole('columnheader', { name: /^Last patch installed/ })).toBeInTheDocument();
+    });
+
+    it('does not change a column choice saved before the column existed', async () => {
+      window.localStorage.setItem(listPreferencesStorageKey('u1', PATCH_COMPLIANCE_LIST_ID), JSON.stringify({
+        v: 1, pageSize: 50, columns: SAVED_BEFORE.map((id) => ({ id, visible: true })),
+      }));
+      serve();
+      render(<PatchComplianceDeviceList ringId={null} />);
+      expect(within(await table()).queryByRole('columnheader', { name: /^Last patch installed/ })).toBeNull();
+    });
   });
 
   it('keeps an offline device’s pending reboot visible, marked as of its last check-in (#2219)', async () => {

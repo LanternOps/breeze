@@ -20,6 +20,11 @@ describe('WispIdentityCard', () => {
     expect(line.textContent).not.toContain('Active');
   });
 
+  it('says when the live activity could not be read, beside the status', () => {
+    render(<WispIdentityCard wisp={mkWisp()} orgName="Acme" currentActivity={null} currentUnread />);
+    expect(screen.getByTestId('wisp-state-line').textContent).toBe("Active · Acme · Couldn't read what Wisp is checking now");
+  });
+
   it('uses the unnamed checking copy when the org name is empty', () => {
     render(<WispIdentityCard wisp={mkWisp()} orgName={null} currentActivity={{ orgId: 'o1', orgName: '', startedAt: new Date().toISOString() }} />);
     expect(screen.getByTestId('wisp-state-line').textContent?.toLowerCase()).toContain('checking');

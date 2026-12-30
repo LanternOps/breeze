@@ -63,9 +63,9 @@ describe('ChannelsSection delete confirm (#12002)', () => {
     let answer!: (value: { emptied: never[]; reduced: never[] }) => void;
     vi.mocked(fetchChannelRoutingImpact).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     openDeleteConfirm();
-    expect(screen.getByTestId('channel-delete-confirm')).toBeDisabled();
+    expect(screen.getByTestId('channel-delete-confirm')).toHaveAttribute('aria-disabled', 'true');
     answer({ emptied: [], reduced: [] });
-    await waitFor(() => expect(screen.getByTestId('channel-delete-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('channel-delete-confirm')).toHaveAttribute('aria-disabled', 'false'));
     expect(screen.queryByTestId('channel-delete-emptied-rules')).toBeNull();
     expect(screen.queryByTestId('channel-delete-reduced-rules')).toBeNull();
     expect(screen.queryByTestId('channel-delete-impact-failed')).toBeNull();
@@ -75,7 +75,7 @@ describe('ChannelsSection delete confirm (#12002)', () => {
     vi.mocked(fetchChannelRoutingImpact).mockResolvedValue(null);
     openDeleteConfirm();
     expect(await screen.findByTestId('channel-delete-impact-failed')).toHaveTextContent('Could not check which routing rules use this channel');
-    expect(screen.getByTestId('channel-delete-confirm')).toBeEnabled();
+    expect(screen.getByTestId('channel-delete-confirm')).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByTestId('channel-delete-emptied-rules')).toBeNull();
   });
 });

@@ -88,6 +88,11 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
         </div>
       )}
       <ContactResponsibilitiesCard orgId={site.orgId} siteId={site.id} />
+      {!canWrite && (
+        <p role="note" data-testid="site-details-read-only" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          {t('siteDetailPage.details.readOnly')}
+        </p>
+      )}
       <fieldset disabled={!canWrite} className="space-y-6 border-0 p-0">
         <section className="rounded-lg border bg-card p-6 shadow-xs">
           <h2 className="text-lg font-semibold">{t('siteDetailPage.details.title')}</h2>

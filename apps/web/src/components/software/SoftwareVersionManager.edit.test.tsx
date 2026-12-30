@@ -71,7 +71,7 @@ describe('SoftwareVersionManager edit & prefill', () => {
     expect(await screen.findByRole('button', { name: /1\.2\.3$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add version/i })).toBeNull();
     expect(screen.queryByTestId('version-edit-ver-1')).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /set as latest/i })).toBeNull();
     expect(screen.queryByTestId('builtin-versions-readonly')).toBeNull();
   });
 

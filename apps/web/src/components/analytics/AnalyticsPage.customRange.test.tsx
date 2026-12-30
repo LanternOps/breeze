@@ -5,7 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import AnalyticsPage from './AnalyticsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } })
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -38,6 +42,7 @@ const queriesFor = (path: string) =>
 // its 30-day default under a "Custom range" label.
 describe('AnalyticsPage custom range (#9649)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/analytics');
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => okResponse());
   });
@@ -128,6 +133,7 @@ const switchToCustom = async () => {
 // (~9 requests). Edits are now a draft; only Apply (or Enter) loads a range.
 describe('AnalyticsPage custom range is applied explicitly (#9942)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/analytics');
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => okResponse());
   });
@@ -287,7 +293,7 @@ describe('AnalyticsPage weekly enrollments with a single week (#9942)', () => {
     respondWithTrend([{ timestamp: '2026-10-19T00:00:00.000Z', value: 5 }]);
     render(<AnalyticsPage />);
     const single = await screen.findByTestId('analytics-trend-single-week');
-    expect(single).toHaveTextContent(/^5Week of Oct 19$/);
+    expect(single).toHaveTextContent(/^5 Week of Oct 19$/);
     expect(within(screen.getByTestId('analytics-trend-card')).queryByText('No data available')).not.toBeInTheDocument();
   });
 

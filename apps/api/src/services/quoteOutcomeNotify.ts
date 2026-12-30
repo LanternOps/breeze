@@ -14,8 +14,8 @@ import { captureException } from './sentry';
  * Close the loop on a quote outcome (2026-08-21 decline-completion spec §A):
  * email the MSP tech who created the quote — before this, both outcomes were
  * silent (the decline handler wrote the row and returned, and `decline_reason`
- * was write-only). Also emits quote.accepted / quote.declined on the reserved
- * quote-events bus.
+ * was write-only). Also calls the quote.accepted / quote.declined event
+ * (`quoteEvents.ts`; nothing reads it yet).
  *
  * `source` keeps the attribution honest: 'customer' renders "<Org> has
  * declined…"; 'msp' (a tech marking their own quote declined — the AI tool or

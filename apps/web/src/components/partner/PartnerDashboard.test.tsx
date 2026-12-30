@@ -5,7 +5,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 // same auth store module, so one mock serves the portfolio payload AND the
 // reporting-totals stub.
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+}));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+// The device list has its own tests (PartnerDashboard.organizations.test.tsx).
+vi.mock('./PartnerDevices', () => ({ default: () => null }));
 
 import PartnerDashboard from './PartnerDashboard';
 import { resetApproximateTotalCache } from '@/lib/useApproximateTotal';
@@ -19,10 +25,9 @@ type Group = { currencyCode: string; amount: string };
 const org = (id: string, name: string, mrrByCurrency: Group[]) => ({
   id,
   name,
-  healthScore: 90,
   deviceCount: 3,
   alertCount: 0,
-  compliancePercent: 100,
+  compliance: 100,
   mrr: 0, // deprecated wave-7 field: always 0, must never reach the UI
   mrrByCurrency,
   devices: [],
@@ -56,13 +61,12 @@ beforeEach(() => {
   resetApproximateTotalCache();
 });
 
-describe('PartnerDashboard filter selects accessible name (#7156)', () => {
-  it('gives the health and sort selects a real accessible name', async () => {
+describe('PartnerDashboard filter select accessible name (#7156)', () => {
+  it('gives the sort select a real accessible name', async () => {
     wire([org('o1', 'Acme', [{ currencyCode: 'EUR', amount: '410.00' }])]);
     render(<PartnerDashboard />);
 
     await screen.findByTestId('partner-dashboard-mrr-o1');
-    expect(screen.getByRole('combobox', { name: 'Health' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();
   });
 });
@@ -111,7 +115,7 @@ describe('PartnerDashboard MRR (multi-currency, wave 7)', () => {
     // A bundle talking to an older API (or a payload that simply omits the new
     // field) must render "no MRR" — never the deprecated scalar under an
     // assumed USD label. This is the whole reason the scalar is not a fallback.
-    wire([{ id: 'o1', name: 'Acme', healthScore: 90, deviceCount: 1, alertCount: 0, compliancePercent: 100, mrr: 999, devices: [] }]);
+    wire([{ id: 'o1', name: 'Acme', deviceCount: 1, alertCount: 0, compliance: 100, mrr: 999, devices: [] }]);
     render(<PartnerDashboard />);
 
     const cell = await screen.findByTestId('partner-dashboard-mrr-o1');
@@ -121,7 +125,7 @@ describe('PartnerDashboard MRR (multi-currency, wave 7)', () => {
   });
 
   it('reads the groups from a nested `billing.mrrByCurrency` payload shape', async () => {
-    wire([{ id: 'o1', name: 'Acme', healthScore: 90, deviceCount: 1, alertCount: 0, compliancePercent: 100, mrr: 0, billing: { mrr: 0, mrrByCurrency: [{ currencyCode: 'GBP', amount: '77.50' }] }, devices: [] }]);
+    wire([{ id: 'o1', name: 'Acme', deviceCount: 1, alertCount: 0, compliance: 100, mrr: 0, billing: { mrr: 0, mrrByCurrency: [{ currencyCode: 'GBP', amount: '77.50' }] }, devices: [] }]);
     render(<PartnerDashboard />);
 
     expect((await screen.findByTestId('partner-dashboard-mrr-o1')).textContent).toBe('£77.50');

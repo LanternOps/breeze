@@ -2042,6 +2042,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     baselineId: uuid.optional(),
     baselineResultId: uuid.optional(),
     checkIds: z.array(z.string().min(1).max(120)).min(1).max(100),
+    // `rollback` is offered nowhere; it stays valid here so that an approval filed
+    // earlier ends in the handler's refusal, not in a schema error (#15501).
     action: z.enum(['apply', 'rollback']).default('apply'),
     reason: z.string().max(1000).optional(),
   }),
@@ -2740,30 +2742,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     (d) => d.action === 'list' || (Array.isArray(d.tags) && d.tags.length > 0),
     { message: 'tags array is required for add/remove' },
   ),
-
-  get_browser_security: z.object({
-    orgId: uuid.optional(),
-    deviceId: uuid.optional(),
-    browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'brave', 'other']).optional(),
-    riskLevel: z.enum(['low', 'medium', 'high', 'critical']).optional(),
-    includeViolations: z.boolean().optional(),
-    limit: z.number().int().min(1).max(500).optional(),
-  }),
-
-  manage_browser_policy: z.object({
-    action: z.enum(['list', 'create', 'update', 'apply']),
-    policyId: uuid.optional(),
-    orgId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    targetType: z.enum(['org', 'site', 'group', 'device', 'tag']).optional(),
-    targetIds: z.array(z.string().min(1).max(255)).max(500).optional(),   // plain strings: 'tag' targets tag NAMES
-    allowedExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    blockedExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    requiredExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    settings: z.record(z.string(), z.unknown()).optional(),
-    isActive: z.boolean().optional(),
-    deviceIds: z.array(uuid).max(1000).optional(),
-  }),
 
   query_compliance_policies: z.object({
     enabled: z.boolean().optional(),

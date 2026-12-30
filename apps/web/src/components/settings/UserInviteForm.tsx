@@ -8,6 +8,7 @@ import { Dialog } from '../shared/Dialog';
 import type { AccessOption } from './AccessPicker';
 import OrgAccessFields from './OrgAccessFields';
 import SiteAccessFields from './SiteAccessFields';
+import { useDiscardGuard } from './useDiscardGuard';
 
 const createInviteSchema = (t: (key: string) => string) => z
   .object({
@@ -92,7 +93,7 @@ export default function UserInviteForm({
     handleSubmit,
     watch,
     setValue,
-    formState: { errors, isSubmitting }
+    formState: { errors, isDirty, isSubmitting }
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: {
@@ -110,6 +111,11 @@ export default function UserInviteForm({
   });
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: isDirty,
+    busy: isLoading,
+    onClose: () => onCancel?.(),
+  });
   const resolvedTitle = title ?? t('userInviteForm.title');
   const resolvedDescription = description ?? t('userInviteForm.description');
   const resolvedSubmitLabel = submitLabel ?? t('userInviteForm.actions.sendInvite');
@@ -125,9 +131,10 @@ export default function UserInviteForm({
   );
 
   return (
+    <>
     <Dialog
       open={isOpen}
-      onClose={() => onCancel?.()}
+      onClose={requestClose}
       title={resolvedTitle}
       labelledBy="invite-title"
       alignTop
@@ -214,10 +221,10 @@ export default function UserInviteForm({
               organizations={organizations}
               onChange={(access, ids) => {
                 if (access !== orgAccessValue) {
-                  setValue('orgAccess', access);
+                  setValue('orgAccess', access, { shouldDirty: true });
                 }
                 if (ids !== selectedOrgIds) {
-                  setValue('orgIds', ids.join(','), { shouldValidate: true });
+                  setValue('orgIds', ids.join(','), { shouldValidate: true, shouldDirty: true });
                 }
               }}
               orgIdsError={errors.orgIds?.message}
@@ -234,10 +241,10 @@ export default function UserInviteForm({
               onRetry={onRetrySites}
               onChange={(access, ids) => {
                 if (access !== siteAccessValue) {
-                  setValue('siteAccess', access);
+                  setValue('siteAccess', access, { shouldDirty: true });
                 }
                 if (ids !== siteIdsValue) {
-                  setValue('siteIds', ids, { shouldValidate: true });
+                  setValue('siteIds', ids, { shouldValidate: true, shouldDirty: true });
                 }
               }}
               siteIdsError={errors.siteIds?.message}
@@ -256,7 +263,8 @@ export default function UserInviteForm({
               type="button"
               data-testid="invite-cancel"
               onClick={() => onCancel?.()}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              disabled={isLoading}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t('common:actions.cancel')}
             </button>
@@ -272,5 +280,7 @@ export default function UserInviteForm({
         </form>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

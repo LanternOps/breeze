@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Pencil, Trash2, LayoutTemplate } from 'lucide-react';
@@ -26,12 +26,18 @@ import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ti
 import type { DeliverableCadence, DeliverableCompletionMode } from '../../lib/api/serviceDeliverables';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { usePermissions } from '../../lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { UnsavedFormsContext, useUnsavedForm, useUnsavedForms } from './unsavedForms';
+import { useDiscardGuard } from './useDiscardGuard';
 
-type SetModalMode = 'closed' | 'create' | 'edit' | 'delete';
+type SetModalMode = 'closed' | 'create' | 'edit';
 
 interface LoadFailure {
   failed: LoadError;
@@ -105,9 +111,13 @@ function checklistTemplateOptionsFor(set: TemplateSet, all: ChecklistTemplate[])
     : all.filter((tpl) => tpl.orgId === set.orgId || tpl.orgId === null);
 }
 
-function intOr(value: string, fallback: number): number {
-  const n = Number.parseInt(value, 10);
-  return Number.isFinite(n) ? n : fallback;
+/** What the API takes for lead and grace days. */
+const validDays = (value: string) => /^\d+$/.test(value.trim()) && Number(value) <= 365;
+
+/** Tells the page's guard about text that is not saved. */
+function UnsavedText({ dirty }: { dirty: boolean }) {
+  useUnsavedForm(dirty);
+  return null;
 }
 
 const inputClass = 'h-9 w-full rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
@@ -153,8 +163,16 @@ export default function DeliverableTemplatesPage() {
   const [itemForm, setItemForm] = useState<ItemFormState>(blankItemForm());
   const [itemSubmitting, setItemSubmitting] = useState(false);
   const [itemError, setItemError] = useState<string | null>(null);
+  // Set by a refused save; the message goes once the number is right.
+  const [daysChecked, setDaysChecked] = useState(false);
+  const leadDaysRef = useRef<HTMLInputElement>(null);
+  const graceDaysRef = useRef<HTMLInputElement>(null);
+  const [setToDelete, setSetToDelete] = useState<TemplateSet | null>(null);
+  const [itemToRemove, setItemToRemove] = useState<{ set: TemplateSet; item: TemplateItem } | null>(null);
 
-  const canMutateSet = (set: TemplateSet) => set.orgId !== null || canManagePartnerWide;
+  const { can } = usePermissions();
+  const canWrite = can('contracts', 'write');
+  const canMutateSet = (set: TemplateSet) => canWrite && (set.orgId !== null || canManagePartnerWide);
 
   const load = useCallback(async () => {
     try {
@@ -210,11 +228,6 @@ export default function DeliverableTemplatesPage() {
     setFormDescription(set.description ?? '');
     setFormError(null);
     setModalMode('edit');
-  };
-
-  const openDelete = (set: TemplateSet) => {
-    setSelectedSet(set);
-    setModalMode('delete');
   };
 
   const closeModal = () => {
@@ -277,19 +290,17 @@ export default function DeliverableTemplatesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!selectedSet) return;
+  const handleDelete = async (set: TemplateSet) => {
     setSubmitting(true);
-    setFormError(null);
     try {
-      await runClientAction(() => deleteTemplateSet(fetchWithAuth, selectedSet.id), {
+      await runClientAction(() => deleteTemplateSet(fetchWithAuth, set.id), {
         errorFallback: t('templates.errors.deleteFailed'),
         successMessage: t('templates.toast.setDeleted'),
       });
-      setSets((prev) => (Array.isArray(prev) ? prev.filter((s) => s.id !== selectedSet.id) : prev));
-      closeModal();
+      setSets((prev) => (Array.isArray(prev) ? prev.filter((s) => s.id !== set.id) : prev));
+      if (itemEditor?.setId === set.id) closeItemEditor();
+      setSetToDelete(null);
     } catch (err) {
-      if (err instanceof ActionError && err.status !== 401) setFormError(err.message);
       handleActionError(err, t('templates.errors.deleteFailed'));
     } finally {
       setSubmitting(false);
@@ -298,21 +309,39 @@ export default function DeliverableTemplatesPage() {
 
   // ---- Item management --------------------------------------------------
 
-  const openAddItem = (setId: string) => {
-    setItemEditor({ setId, item: null });
-    setItemForm(blankItemForm());
-    setItemError(null);
+  // One editor at a time: opening another one drops what was typed, so it asks.
+  const nextEditor = useRef<{ setId: string; item: TemplateItem | null } | null>(null);
+  const openEditor = (next: { setId: string; item: TemplateItem | null } | null) => {
+    nextEditor.current = next;
+    requestItemClose();
   };
-
-  const openEditItem = (setId: string, item: TemplateItem) => {
-    setItemEditor({ setId, item });
-    setItemForm(itemFormFrom(item));
-    setItemError(null);
-  };
+  const itemOpened = itemEditor?.item ? itemFormFrom(itemEditor.item) : blankItemForm();
+  const itemDirty = itemEditor !== null
+    && (Object.keys(itemOpened) as Array<keyof ItemFormState>).some((key) => key !== 'portalTouched' && itemForm[key] !== itemOpened[key]);
+  const { requestClose: requestItemClose, discardDialog: itemDiscardDialog } = useDiscardGuard({
+    dirty: itemDirty,
+    busy: itemSubmitting,
+    onClose: () => {
+      const next = nextEditor.current;
+      setItemEditor(next);
+      setItemForm(next?.item ? itemFormFrom(next.item) : blankItemForm());
+      setItemError(null);
+      setDaysChecked(false);
+    },
+  });
+  const setDirty = modalMode !== 'closed'
+    && (formName !== (selectedSet?.name ?? '') || formDescription !== (selectedSet?.description ?? ''));
+  const { requestClose: requestSetClose, discardDialog: setDiscardDialog } = useDiscardGuard({
+    dirty: setDirty,
+    busy: submitting,
+    onClose: closeModal,
+  });
+  const { register } = useUnsavedForms();
 
   const closeItemEditor = () => {
     setItemEditor(null);
     setItemError(null);
+    setDaysChecked(false);
   };
 
   const applyItemToSets = (setId: string, item: TemplateItem, remove = false) => {
@@ -335,6 +364,11 @@ export default function DeliverableTemplatesPage() {
     if (!itemEditor) return;
     const trimmedName = itemForm.name.trim();
     if (!trimmedName) return;
+    if (!validDays(itemForm.leadDays) || !validDays(itemForm.graceDays)) {
+      setDaysChecked(true);
+      (validDays(itemForm.leadDays) ? graceDaysRef : leadDaysRef).current?.focus();
+      return;
+    }
 
     setItemSubmitting(true);
     setItemError(null);
@@ -349,8 +383,8 @@ export default function DeliverableTemplatesPage() {
       const common = {
         name: trimmedName,
         cadence: itemForm.cadence,
-        leadDays: intOr(itemForm.leadDays, 7),
-        graceDays: intOr(itemForm.graceDays, 14),
+        leadDays: Number(itemForm.leadDays),
+        graceDays: Number(itemForm.graceDays),
         artifactRequired: itemForm.artifactRequired,
         completionMode: itemForm.completionMode,
         instructions: itemForm.instructions.trim() || null,
@@ -383,36 +417,45 @@ export default function DeliverableTemplatesPage() {
   };
 
   const handleRemoveItem = async (setId: string, item: TemplateItem) => {
+    setSubmitting(true);
     try {
       await runClientAction(() => removeTemplateItem(fetchWithAuth, setId, item.id), {
         errorFallback: t('templates.errors.itemDeleteFailed'),
         successMessage: t('templates.toast.itemDeleted'),
       });
       applyItemToSets(setId, item, true);
+      if (itemEditor?.item?.id === item.id) closeItemEditor();
+      setItemToRemove(null);
     } catch (err) {
       handleActionError(err, t('templates.errors.itemDeleteFailed'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  const daysError = (field: 'lead' | 'grace', value: string, setId: string) =>
+    daysChecked && !validDays(value) ? `${uid}-item-${field}-error-${setId}` : undefined;
+
   return (
     <div className="space-y-6" data-testid="deliverable-templates-page">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('templates.pageTitle')}</h1>
-          <p className="text-muted-foreground">{t('templates.pageDescription')}</p>
-        </div>
-        {Array.isArray(sets) && (
+      <UnsavedFormsContext.Provider value={register}>
+        <UnsavedText dirty={itemDirty || setDirty} />
+      </UnsavedFormsContext.Provider>
+      <PageHeader
+        title={t('templates.pageTitle')}
+        description={t('templates.pageDescription')}
+        actions={Array.isArray(sets) && canWrite ? (
           <button
             type="button"
             data-testid="deliverable-template-add"
             onClick={openCreate}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" />
             {t('templates.actions.newSet')}
           </button>
-        )}
-      </div>
+        ) : undefined}
+      />
 
       <StateRegion label={t('templates.pageTitle')}>
       {sets === null ? (
@@ -455,7 +498,7 @@ export default function DeliverableTemplatesPage() {
                     <button
                       type="button"
                       data-testid="deliverable-template-delete"
-                      onClick={() => openDelete(set)}
+                      onClick={() => setSetToDelete(set)}
                       className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
                       title={t('templates.actions.delete')}
                     >
@@ -477,10 +520,11 @@ export default function DeliverableTemplatesPage() {
                         <PortalVisibilityBadge visible={item.portalVisible} testId={`deliverable-template-item-portal-${item.id}`} />
                       </span>
                     </div>
-                    <div className="flex items-center gap-1">
+                    {canMutateSet(set) && (
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => openEditItem(set.id, item)}
+                        onClick={() => openEditor({ setId: set.id, item })}
                         className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                         title={t('templates.actions.edit')}
                         data-testid={`deliverable-template-item-edit-${item.id}`}
@@ -489,7 +533,7 @@ export default function DeliverableTemplatesPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleRemoveItem(set.id, item)}
+                        onClick={() => setItemToRemove({ set, item })}
                         className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
                         title={t('templates.actions.delete')}
                         data-testid={`deliverable-template-item-remove-${item.id}`}
@@ -497,11 +541,12 @@ export default function DeliverableTemplatesPage() {
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
+                    )}
                   </div>
                 ))}
 
                 {itemEditor?.setId === set.id ? (
-                  <form onSubmit={(e) => void handleItemSubmit(e)} className="space-y-2 px-4 py-3" data-testid="deliverable-template-item-form">
+                  <form noValidate onSubmit={(e) => void handleItemSubmit(e)} className="space-y-2 px-4 py-3" data-testid="deliverable-template-item-form">
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div>
                         <label htmlFor={`${uid}-item-name-${set.id}`} className={labelClass}>{t('templates.form.itemName')}</label>
@@ -544,9 +589,17 @@ export default function DeliverableTemplatesPage() {
                           max={365}
                           className={inputClass}
                           data-testid="deliverable-template-item-lead-days"
+                          ref={leadDaysRef}
+                          aria-invalid={!!daysError('lead', itemForm.leadDays, set.id)}
+                          aria-describedby={daysError('lead', itemForm.leadDays, set.id)}
                           value={itemForm.leadDays}
                           onChange={(e) => setItemForm((f) => ({ ...f, leadDays: e.target.value }))}
                         />
+                        {daysError('lead', itemForm.leadDays, set.id) && (
+                          <p id={daysError('lead', itemForm.leadDays, set.id)} className="mt-1 text-xs text-destructive">
+                            {t('templates.errors.daysRange')}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label htmlFor={`${uid}-item-grace-${set.id}`} className={labelClass}>{t('templates.form.graceDays')}</label>
@@ -557,9 +610,17 @@ export default function DeliverableTemplatesPage() {
                           max={365}
                           className={inputClass}
                           data-testid="deliverable-template-item-grace-days"
+                          ref={graceDaysRef}
+                          aria-invalid={!!daysError('grace', itemForm.graceDays, set.id)}
+                          aria-describedby={daysError('grace', itemForm.graceDays, set.id)}
                           value={itemForm.graceDays}
                           onChange={(e) => setItemForm((f) => ({ ...f, graceDays: e.target.value }))}
                         />
+                        {daysError('grace', itemForm.graceDays, set.id) && (
+                          <p id={daysError('grace', itemForm.graceDays, set.id)} className="mt-1 text-xs text-destructive">
+                            {t('templates.errors.daysRange')}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label htmlFor={`${uid}-item-mode-${set.id}`} className={labelClass}>{t('templates.form.completionMode')}</label>
@@ -582,7 +643,7 @@ export default function DeliverableTemplatesPage() {
                           data-testid="deliverable-template-item-artifact-required"
                           onChange={(e) => setItemForm((f) => ({ ...f, artifactRequired: e.target.checked }))}
                         />
-                        {t('templates.form.artifactRequired')}
+                        {t('form.artifactRequired')}
                       </label>
                       <label className="mt-5 flex items-center gap-2 text-sm">
                         <input
@@ -676,7 +737,7 @@ export default function DeliverableTemplatesPage() {
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
-                        onClick={closeItemEditor}
+                        onClick={() => openEditor(null)}
                         disabled={itemSubmitting}
                         className="h-8 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
                       >
@@ -692,12 +753,12 @@ export default function DeliverableTemplatesPage() {
                       </button>
                     </div>
                   </form>
-                ) : (
+                ) : canMutateSet(set) && (
                   <div className="px-4 py-2">
                     <button
                       type="button"
                       data-testid="deliverable-template-item-add"
-                      onClick={() => openAddItem(set.id)}
+                      onClick={() => openEditor({ setId: set.id, item: null })}
                       className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -713,11 +774,16 @@ export default function DeliverableTemplatesPage() {
       </StateRegion>
 
       {/* Create/Edit set modal */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-          <div className="w-full max-w-lg my-8 rounded-lg border bg-card p-6 shadow-lg">
+      {modalMode !== 'closed' && (
+        <Dialog
+          open
+          onClose={requestSetClose}
+          title={modalMode === 'create' ? t('templates.actions.newSet') : t('templates.actions.editSet')}
+          maxWidth="lg"
+          className="p-6"
+        >
             <h2 className="text-lg font-semibold">
-              {modalMode === 'create' ? t('templates.actions.newSet') : t('templates.actions.edit')}
+              {modalMode === 'create' ? t('templates.actions.newSet') : t('templates.actions.editSet')}
             </h2>
 
             <form onSubmit={(e) => void handleSetSubmit(e)} className="mt-4 space-y-4">
@@ -784,7 +850,7 @@ export default function DeliverableTemplatesPage() {
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={closeModal}
+                  onClick={requestSetClose}
                   className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('templates.actions.cancel')}
@@ -793,50 +859,37 @@ export default function DeliverableTemplatesPage() {
                   type="submit"
                   data-testid="deliverable-template-submit"
                   disabled={submitting || !formName.trim()}
-                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {t('templates.actions.save')}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+      {setDiscardDialog}
+      {itemDiscardDialog}
 
-      {/* Delete confirmation */}
-      {modalMode === 'delete' && selectedSet && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">{t('templates.actions.delete')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{selectedSet.name}</p>
-
-            {formError && (
-              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                {t('templates.actions.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="deliverable-template-delete-confirm"
-                onClick={() => void handleDelete()}
-                disabled={submitting}
-                className="h-10 rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {t('templates.actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={setToDelete !== null}
+        onClose={() => { if (!submitting) setSetToDelete(null); }}
+        onConfirm={() => { if (setToDelete) void handleDelete(setToDelete); }}
+        title={t('templates.deleteSet.title', { name: setToDelete?.name })}
+        message={t('templates.deleteSet.message', { count: setToDelete?.items.length ?? 0 })}
+        confirmLabel={t('templates.actions.delete')}
+        isLoading={submitting}
+        confirmTestId="deliverable-template-delete-confirm"
+      />
+      <ConfirmDialog
+        open={itemToRemove !== null}
+        onClose={() => { if (!submitting) setItemToRemove(null); }}
+        onConfirm={() => { if (itemToRemove) void handleRemoveItem(itemToRemove.set.id, itemToRemove.item); }}
+        title={t('templates.removeItem.title', { name: itemToRemove?.item.name })}
+        message={t('templates.removeItem.message', { set: itemToRemove?.set.name })}
+        confirmLabel={t('templates.removeItem.confirm')}
+        isLoading={submitting}
+        confirmTestId="deliverable-template-item-remove-confirm"
+      />
     </div>
   );
 }

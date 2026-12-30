@@ -238,6 +238,39 @@ describe('attachWorkerObservability — failure classification', () => {
     consoleSpy.mockRestore();
   });
 
+  it('logs but never sends a failure the worker already records for the customer (BREEZE-51)', () => {
+    const worker = makeFakeWorker();
+    attachWorkerObservability(worker, 'testWorker', {
+      isRecordedElsewhere: (err) => err.message.includes('401'),
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const emitter = worker as unknown as EventEmitter;
+
+    // The whole error is logged: a vendor's reason can sit on a property, not in the message.
+    const rejected = Object.assign(new Error('request failed (401)'), { body: 'client revoked' });
+    emitter.emit('failed', failedJob(1, 3), rejected);
+    expect(captureException).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]).toContain(rejected);
+
+    emitter.emit('failed', failedJob(1, 3), new Error('request failed (500)'));
+    expect(captureException).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('reports the failure when isRecordedElsewhere itself throws', () => {
+    const worker = makeFakeWorker();
+    attachWorkerObservability(worker, 'testWorker', {
+      isRecordedElsewhere: () => { throw new Error('predicate bug'); },
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (worker as unknown as EventEmitter).emit('failed', failedJob(1, 3), new Error('x'));
+    expect(captureException).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
   it('holds an exhaust-only report until the final attempt, then reports it once', () => {
     const worker = makeFakeWorker();
     attachWorkerObservability(worker, 'desktopSessionFinalizationWorker', {

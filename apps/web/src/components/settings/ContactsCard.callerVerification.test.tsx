@@ -5,7 +5,7 @@ import ContactsCard from './ContactsCard';
 const fetchWithAuthMock = vi.fn();
 vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const enabled = vi.hoisted(() => ({ value: true }));
@@ -39,6 +39,17 @@ it('opens the verification drawer for a row via the hash and closes back to the 
   await act(async () => { fireEvent.click(screen.getByText('close-drawer')); });
   expect(window.location.hash).toBe('#contacts');
   expect(screen.queryByTestId('cv-drawer-stub')).toBeNull();
+});
+
+it('keeps the filters when the drawer opens and closes', async () => {
+  window.location.hash = 'contacts&contacts.role=billing';
+  render(<ContactsCard orgId={ORG} />);
+  fireEvent.click(await screen.findByTestId(`org-contacts-verify-${ADA}`));
+  expect(window.location.hash).toBe(`#contacts/${ADA}/verification&contacts.role=billing`);
+  await screen.findByTestId('cv-drawer-stub');
+  await act(async () => { fireEvent.click(screen.getByText('close-drawer')); });
+  expect(window.location.hash).toBe('#contacts&contacts.role=billing');
+  expect(screen.getByTestId('org-contacts-filter-role')).toHaveValue('billing');
 });
 
 it('opens from a deep link', async () => {

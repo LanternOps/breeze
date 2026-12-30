@@ -25,7 +25,7 @@ import {
 } from '../../services/configurationPolicy';
 import { checkHpCmslWriteAllowed, policyStartsHpCmslCollection } from './hpCmslGate';
 import { checkExecutableRulesArmAllowed, policyBringsExecutableRules } from './executableRulesGate';
-import { checkAutomaticUninstallArmAllowed, policyBringsAutomaticUninstall } from './automaticUninstallGate';
+import { checkAutomaticSoftwareChangeAllowed, policySoftwareChange } from './automaticSoftwareChangeGate';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
 import { checkPatchBitLockerArmAllowed, policyArmsPatchBitLocker } from './patchBitLockerGate';
 import { checkSecurityAgentsArmAllowed, policyArmsSecurityAgents } from './securityAgentsGate';
@@ -96,10 +96,10 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   software policy whose executable allow/deny rules are in force needs
  *   pam.manage_policy + MFA (`executableRulesGate.ts`). Unresolvable parent
  *   fails closed.
- * - Automatic uninstall: a software_policy link (own, else inherited whole) to
- *   a software policy that uninstalls software by itself needs devices.execute
- *   + MFA, the same as arming it (`automaticUninstallGate.ts`). Unresolvable
- *   parent fails closed.
+ * - Automatic software change: a software_policy link (own, else inherited
+ *   whole) to a software policy that uninstalls or installs software by itself
+ *   needs devices.execute + MFA, the same as arming it
+ *   (`automaticSoftwareChangeGate.ts`). Unresolvable parent fails closed.
  * - PAM: a `pam` link (own, else inherited whole), whichever way it is set,
  *   decides elevation capture on every device reached, so it needs
  *   pam.manage_policy + MFA (`pamLinkGate.ts`). Unresolvable parent fails
@@ -125,7 +125,7 @@ export type GatedFeaturePolicyLike = {
 export async function policyArmsGatedFeature(policy: GatedFeaturePolicyLike): Promise<boolean> {
   return policyArmsPersonOnlyFeature(policy)
     || (await policyBringsExecutableRules(policy))
-    || (await policyBringsAutomaticUninstall(policy))
+    || (await policySoftwareChange(policy)) !== null
     || policyCarriesPamLink(policy)
     || policyRunsDeviceActingAutomation(policy);
 }
@@ -171,8 +171,9 @@ export async function checkAddArming(
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 
-  if (await policyBringsAutomaticUninstall(policy)) {
-    const gate = checkAutomaticUninstallArmAllowed(auth, permissions);
+  const softwareChange = await policySoftwareChange(policy);
+  if (softwareChange) {
+    const gate = checkAutomaticSoftwareChangeAllowed(auth, permissions, softwareChange);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 

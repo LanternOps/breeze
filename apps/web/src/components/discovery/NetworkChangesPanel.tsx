@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
+import { EntityLink } from '../shared/EntityLink';
 import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
@@ -126,6 +127,11 @@ export default function NetworkChangesPanel({
   const [linkRefused, setLinkRefused] = useState(false);
   const canLinkDevice = can('devices', 'write') && !linkRefused;
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
+  const [startAtLink, setStartAtLink] = useState(false);
+  const openEvent = (id: string, atLink = false) => {
+    setStartAtLink(atLink);
+    setDetailEventId(id);
+  };
   const linkedDeviceIds = useMemo(
     () => [...new Set(changes.map((change) => change.linkedDeviceId).filter((id): id is string => !!id))],
     [changes]
@@ -475,10 +481,17 @@ export default function NetworkChangesPanel({
           <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${type.color}`}>
             {t(/* i18n-dynamic */ `networkEvents.type.${change.eventType}`)}
           </span>
-          <span className="font-mono text-sm">{change.ipAddress}</span>
+          <span className="font-mono text-sm">
+            {/* The name is the link; an asset without one is opened by its address. */}
+            {change.assetId && !change.hostname
+              ? <EntityLink kind="networkDevice" id={change.assetId} name={change.ipAddress} />
+              : change.ipAddress}
+          </span>
         </div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {change.hostname ?? t('networkChangesPanel.unknownHost')} • {change.macAddress ?? t('networkChangesPanel.noMac')}
+          {change.assetId && change.hostname
+            ? <EntityLink kind="networkDevice" id={change.assetId} name={change.hostname} tone="muted" />
+            : (change.hostname || t('networkChangesPanel.unknownHost'))} • {change.macAddress ?? t('networkChangesPanel.noMac')}
         </div>
       </>
     );
@@ -500,7 +513,7 @@ export default function NetworkChangesPanel({
     <div className="flex items-center justify-end gap-2">
       <button
         type="button"
-        onClick={() => setDetailEventId(change.id)}
+        onClick={() => openEvent(change.id)}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
       >
         <Info className="h-3.5 w-3.5" />
@@ -523,7 +536,7 @@ export default function NetworkChangesPanel({
       {canLinkDevice && (
         <button
           type="button"
-          onClick={() => setDetailEventId(change.id)}
+          onClick={() => openEvent(change.id, true)}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
         >
           <Link2 className="h-3.5 w-3.5" />
@@ -972,6 +985,7 @@ export default function NetworkChangesPanel({
       <NetworkChangeDetailModal
         open={detailEvent !== null}
         event={detailEvent}
+        startAtLink={startAtLink}
         timezone={timezone}
         currentOrgId={currentOrgId}
         canAcknowledge={canAcknowledge}

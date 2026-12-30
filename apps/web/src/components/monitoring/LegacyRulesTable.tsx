@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import '../../lib/i18n';
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
@@ -41,8 +42,12 @@ async function loadRules(): Promise<ListLoadResult<LegacyRule>> {
   return { data: all.filter((rule) => rule.managedByMonitorId == null && rule.systemManaged !== true), truncated };
 }
 
+const TARGETS = ['all', 'org', 'site', 'group', 'device'];
+
 export default function LegacyRulesTable({ onConverted }: { onConverted?: () => void }) {
   const { t } = useTranslation(['monitoring', 'common']);
+  const organizations = useOrgStore((s) => s.organizations);
+  const targetLabel = (type: string) => type === 'site' ? t('common:labels.site') : (TARGETS.includes(type) ? t(/* i18n-dynamic */ `monitoring:legacy.targets.${type}`) : type);
   const { data: rows, status, truncated, reload } = useListLoad(loadRules);
   const [converting, setConverting] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
@@ -126,9 +131,9 @@ export default function LegacyRulesTable({ onConverted }: { onConverted?: () => 
                 <tr key={rule.id} data-testid={`legacy-rules-row-${rule.id}`}>
                   <td className="px-4 py-3">{rule.name}</td>
                   <td className="px-4 py-3">{rule.templateName ?? '—'}</td>
-                  <td className="px-4 py-3">{rule.targetType}</td>
+                  <td className="px-4 py-3">{targetLabel(rule.targetType)}</td>
                   <td className="px-4 py-3">
-                    <ScopeBadge orgId={rule.orgId} partnerId={rule.partnerId} isSystem={false} />
+                    <ScopeBadge orgId={rule.orgId} partnerId={rule.partnerId} isSystem={false} orgName={(organizations ?? []).find((org) => org.id === rule.orgId)?.name} />
                   </td>
                   <td className="px-4 py-3">{rule.isActive ? '✓' : '—'}</td>
                   <td className="px-4 py-3 text-right">

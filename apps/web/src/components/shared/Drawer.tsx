@@ -6,10 +6,6 @@ import { useToastDrawerOffset } from './toastDrawerOffset';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-// Chrome/animation/a11y were copied from settings/CatalogItemEditorDrawer.tsx,
-// which still carries its own inline copy and was NOT migrated onto this
-// primitive — the two are independent duplicates; changes here do not
-// propagate there.
 export interface DrawerProps {
   open: boolean;
   onClose: () => void;

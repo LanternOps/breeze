@@ -26,6 +26,8 @@ interface MenuProps {
   /** What the person calls the device. */
   name: string;
   testId: string;
+  /** Devices of other organizations stand beside this one: questions and messages say whose it is. */
+  nameOrganization?: boolean;
   /** Actions the place already has elsewhere. */
   leaveOut?: readonly DeviceRegistryActionId[];
 }
@@ -36,7 +38,7 @@ interface MenuProps {
  * reads the device again, and also (`look`) each time the menu opens: the page
  * may have been open for hours. What is known stays on screen meanwhile.
  */
-export default function DeviceMenu({ device, reload, look, name, testId, leaveOut, defaultOpen }: MenuProps & {
+export default function DeviceMenu({ device, reload, look, name, testId, leaveOut, nameOrganization, defaultOpen }: MenuProps & {
   device: Device;
   reload: () => unknown;
   /** Settles once its answer is on screen, or could not be had. */
@@ -51,6 +53,7 @@ export default function DeviceMenu({ device, reload, look, name, testId, leaveOu
     reload,
     onRemoved: () => void reload(),
     onActed: () => void reload(),
+    nameOrganization,
   });
   const [checking, setChecking] = useState(false);
   const newestLook = useRef(0);
@@ -71,6 +74,7 @@ export default function DeviceMenu({ device, reload, look, name, testId, leaveOu
           triggerClassName: TRIGGER,
           leaveOut: leaveOut ? [...NEEDS_THE_RECORD, ...leaveOut] : NEEDS_THE_RECORD,
           defaultOpen,
+          nameOrganization,
           checking,
           onOpenChange: (open) => { if (open) lookAgain(); },
         }}
@@ -85,12 +89,15 @@ export default function DeviceMenu({ device, reload, look, name, testId, leaveOu
  * read when somebody opens its menu, and again after an action. It opens when
  * the answer comes, unless the person went on to something else: then it is
  * only ready. `onRead` hands every answer to the row, with the number of its
- * request; `null` means that the device is no longer there.
+ * request; `null` means that the device is no longer there. `before` is this
+ * menu's answer before that one, and undefined for the first: a device found
+ * removed then keeps its menu, for Restore is in it. `acted` says that the
+ * answer follows an action, not only another opening of the menu.
  * A person who may run none of its actions gets no menu.
  */
 export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   deviceId: string;
-  onRead: (device: Device | null, asked: number) => void;
+  onRead: (device: Device | null, asked: number, before?: Device, acted?: boolean) => void;
 }): JSX.Element | null {
   const { t } = useTranslation(["common", "remote", "devices"]);
   const mayAct = useMayActOnDevices(menu.leaveOut ? [...NEEDS_THE_RECORD, ...menu.leaveOut] : NEEDS_THE_RECORD);
@@ -120,6 +127,14 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   const report = useRef(onRead);
   report.current = onRead;
 
+  const before = useRef<Device | undefined>(undefined);
+  // Kept until an answer comes: a read that fails, or gives way to a newer one, does not lose it.
+  const acted = useRef(false);
+  const tell = useCallback((answer: Device | null, asked: number, earlier?: Device) => {
+    const after = acted.current;
+    acted.current = false;
+    report.current(answer, asked, earlier, after);
+  }, []);
   const read = useCallback(async (first: boolean) => {
     const turn = ++newest.current;
     if (first) setOpening(true);
@@ -133,7 +148,9 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
         hadFocus.current = wentOn && Boolean(place.current?.contains(document.activeElement));
       }
       setDevice(answer);
-      report.current(answer, asked);
+      const earlier = before.current;
+      before.current = answer;
+      tell(answer, asked, earlier);
     } catch (err) {
       if (turn !== newest.current) return;
       const failure = loadErrorFromThrown(err);
@@ -141,7 +158,8 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
       if (!failure) return;
       if (!first && failure.kind === "notFound") {
         setDevice(null);
-        report.current(null, asked);
+        tell(null, asked, before.current);
+        before.current = undefined;
         return;
       }
       if (!here.current) return;
@@ -154,13 +172,13 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
       if (first) press.current?.stop();
       if (turn === newest.current) setOpening(false);
     }
-  }, [deviceId, menu.name, t]);
+  }, [deviceId, menu.name, t, tell]);
 
   if (device) {
     const again = () => untilNewestRead(newestRead, read(false));
     return (
       <div ref={place} className="contents">
-        <DeviceMenu {...menu} device={device} reload={again} look={again} defaultOpen={openNow} />
+        <DeviceMenu {...menu} device={device} reload={() => { acted.current = true; return again(); }} look={again} defaultOpen={openNow} />
       </div>
     );
   }

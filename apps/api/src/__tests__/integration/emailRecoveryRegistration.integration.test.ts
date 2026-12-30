@@ -35,7 +35,7 @@ import './setup';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { and, eq, sql } from 'drizzle-orm';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 
 import { withSystemDbAccessContext } from '../../db';
 import {
@@ -45,20 +45,29 @@ import {
   partners,
   organizations,
   sites,
+  mailLinks,
 } from '../../db/schema';
 import { consumeVerificationToken, generateVerificationToken } from '../../services/emailVerification';
 import { requestPendingEmailChange } from '../../services/pendingEmail';
 import { hashPassword } from '../../services/password';
 import { mintRefreshTokenFamily } from '../../services/refreshTokenFamily';
+import { attachToken, claimMail, peekMailLink } from '../../services/mailLinks/store';
+import { sweepMailLinks } from '../../services/mailLinks/sweep';
 import { createPendingRegistration } from '../../services/pendingRegistration';
 import { Worker, type Job } from 'bullmq';
-import { handleAuthEmailJob, processAuthEmailJob } from '../../jobs/authEmailWorker';
+import { handleAuthEmailJob } from '../../jobs/authEmailWorker';
 import { AUTH_EMAIL_QUEUE, type AuthEmailJob } from '../../services/authEmailQueue';
 import { getBullMQConnection } from '../../services/redis';
 import { reserveAccountAttempt } from '../../services/rate-limit';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
-import { openServerSealedGrant } from '../../services/serverSealedGrant';
+
+// routes/auth/schemas.ts reads these once, when it is first imported, and the
+// mail worker imported above reaches it: so they are set before any import.
+vi.hoisted(() => {
+  process.env.ENABLE_REGISTRATION = 'true';
+  process.env.ENABLE_2FA = 'true';
+});
 
 // Only the email BOUNDARY is stubbed (no SMTP in CI); DB + Redis are real. The
 // real module's other exports are preserved via importOriginal so nothing in
@@ -432,7 +441,7 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
 
   async function park(companyName: string, email: string, signupIntent?: { intent: 'cloud' | 'wisp'; offer?: string }) {
     signupHash ??= hashPassword(SIGNUP_PASSWORD);
-    return createPendingRegistration({
+    const id = await createPendingRegistration({
       ...(signupIntent ? { signupIntent } : {}),
       email,
       companyName,
@@ -444,6 +453,10 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
       signupIp: STEP1_IP,
       signupUserAgent: STEP1_UA,
     });
+    // The link, as the worker stores it when it sends the mail.
+    const rawToken = randomBytes(32).toString('base64url');
+    expect(await attachToken((await claimMail(id))!, rawToken, {})).toBe(true);
+    return { rawToken };
   }
 
   // /auth/verify-email mints the auto-login session on success, so it now
@@ -620,8 +633,18 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
   });
 });
 
-describe('sign-up link secrecy — real Redis and the real mail queue', () => {
+describe('sign-up link secrecy — real Postgres, real Redis and the real mail queue', () => {
   const SIGNUP_PASSWORD = 'Sup3rSecure!Passw0rd';
+
+  /** Every stored request, as somebody reads it who has the database but not the key. */
+  async function everythingInMailLinks(): Promise<string> {
+    const rows = JSON.stringify(await getTestDb().select().from(mailLinks));
+    const parts = [...rows.matchAll(/enc:[A-Za-z0-9:._-]+/g)]
+      .flatMap((m) => m[0].split(/[:.]/))
+      .flatMap((part) => [Buffer.from(part, 'base64').toString('latin1'), Buffer.from(part, 'base64url').toString('utf8')]);
+    expect(parts.length).toBeGreaterThan(0);
+    return [rows, ...parts].join('\n');
+  }
 
   /** Every readable copy of every value in Redis; sealed values are also decoded, with no key. */
   async function everythingInRedis(): Promise<string> {
@@ -675,7 +698,7 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
       };
       worker = new Worker<AuthEmailJob>(
         AUTH_EMAIL_QUEUE,
-        async (job: Job<AuthEmailJob>, token?: string) => processAuthEmailJob(job, token),
+        async (job: Job<AuthEmailJob>) => handleAuthEmailJob(job.data),
         { connection: getBullMQConnection(), concurrency: 1 },
       );
       worker.on('completed', done);
@@ -689,7 +712,7 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
     mailBox.failNextVerification = false;
   });
 
-  it('the mailed link verifies, and no key, value, queued job or retained job in Redis carries its token', async () => {
+  it('the mailed link verifies, and neither the database nor any key, value or job in Redis carries its token', async () => {
     const marker = uniq();
     const email = `secret-${marker}@example.com`;
     const companyName = `SecretCo-${marker}`;
@@ -701,7 +724,10 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
     await runWorker(1);
     expect(mailBox.verifications).toHaveLength(0);
 
-    // The retry sends; the completed job is retained too.
+    // A minute later the timer queues it again, and this attempt sends.
+    const failedJob = await everythingInRedis();
+    await getTestDb().update(mailLinks).set({ mailNotBefore: new Date(0) });
+    expect((await sweepMailLinks()).queued).toBe(1);
     await runWorker(1);
     expect(mailBox.verifications).toHaveLength(1);
     const { to, verificationUrl } = mailBox.verifications[0]!;
@@ -709,12 +735,15 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
     const rawToken = new URL(verificationUrl).searchParams.get('token')!;
     expect(Buffer.from(rawToken, 'base64url').length).toBe(32);
 
-    const dump = await everythingInRedis();
-    // The scan reads the queue's job records: the failed attempt's reason is there.
-    expect(dump).toContain('mail transport unavailable');
-    expect(dump).toContain(createHash('sha256').update(rawToken).digest('hex'));
+    // The scan reads the queue's job records, and a job names a stored request only.
+    const [request] = await getTestDb().select().from(mailLinks);
+    expect(failedJob).toContain(request!.id);
+    const stored = await everythingInMailLinks();
+    expect(stored).toContain(createHash('sha256').update(rawToken).digest('hex'));
     for (const form of tokenForms(rawToken)) {
-      expect(dump).not.toContain(form);
+      expect(stored).not.toContain(form);
+      expect(failedJob).not.toContain(form);
+      expect(await everythingInRedis()).not.toContain(form);
     }
 
     // The honest flow still works end to end.
@@ -747,18 +776,9 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
     await runWorker(1);
     expect(mailBox.verifications).toHaveLength(1);
     const rawToken = new URL(mailBox.verifications[0]!.verificationUrl).searchParams.get('token')!;
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
 
-    // The stored sign-up as a reader of the store sees it: the value, its seal
-    // decoded with no key, and the decoded parts of the ciphertext inside.
-    const storedValue = (await getTestRedis().get(`pending-reg:${tokenHash}`))!;
-    expect(storedValue.startsWith('sg1.')).toBe(true);
-    const decoded = Buffer.from(storedValue.split('.')[1]!, 'base64url').toString('utf8');
-    const ciphertextParts = [...decoded.matchAll(/enc:[A-Za-z0-9:._-]+/g)]
-      .flatMap((m) => m[0].split(/[:.]/))
-      .flatMap((part) => [Buffer.from(part, 'base64').toString('latin1'), Buffer.from(part, 'base64url').toString('utf8')]);
-    expect(ciphertextParts.length).toBeGreaterThan(0);
-    const storedRenderings = [storedValue, decoded, ...ciphertextParts].join('\n');
+    // The stored sign-up as somebody sees it who can read the database.
+    const storedRenderings = await everythingInMailLinks();
     const dumpBeforeVerify = await everythingInRedis();
 
     const binding = await bootstrapAuthBinding();
@@ -781,8 +801,10 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
     expect(account!.partnerName).toBe(companyName);
     expect(account!.passwordHash.startsWith('$argon2')).toBe(true);
 
-    // None of it was readable in the stored sign-up; the password hash and the
-    // token were readable nowhere in the store.
+    // None of it was readable in the stored sign-up, and nothing of it is left
+    // once the account exists. Nor was the password hash or the token in Redis.
+    const [used] = await getTestDb().select().from(mailLinks);
+    expect(used!.payload).toBeNull();
     for (const value of [email, companyName, 'New Admin', 'integration-test/1.0', account!.passwordHash, rawToken]) {
       for (const form of encodedForms(value)) {
         expect(storedRenderings).not.toContain(form);
@@ -797,15 +819,15 @@ describe('sign-up link secrecy — real Redis and the real mail queue', () => {
 });
 
 describe('SR2-22 forgot-password — real Postgres', () => {
-  it('the REQUEST advances no epoch and writes no reset key; the WORKER does both', async () => {
+  it('the REQUEST advances no epoch and makes no link; the WORKER does both', async () => {
     const partner = await createPartner({ status: 'active' });
     const email = `fp-${uniq()}@example.com`;
     const user = await createUser({ partnerId: partner.id, status: 'active', email, withMembership: true });
 
     const epochBefore = await resetEpoch(user.id);
 
-    // THE REQUEST: does no conditional work — it enqueues an opaque job and
-    // returns a fixed body. No epoch advance, no reset:<hash> envelope.
+    // THE REQUEST: does no conditional work — it stores a request and returns a
+    // fixed body. No epoch advance, no link.
     const res = await app.request('/auth/forgot-password', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -817,21 +839,19 @@ describe('SR2-22 forgot-password — real Postgres', () => {
       message: 'If this email exists, a reset link will be sent.',
     });
     expect(await resetEpoch(user.id)).toBe(epochBefore);
-    expect(await getTestRedis().keys('reset:*')).toHaveLength(0);
+    const [request, ...others] = await getTestDb().select().from(mailLinks);
+    expect(others).toEqual([]);
+    expect(request).toMatchObject({ purpose: 'password_reset', tokenHash: null, mailState: 'waiting' });
 
     // THE WORKER (out of the observable path) does BOTH: advances the generation
-    // and writes exactly one generation-bound reset envelope.
-    await handleAuthEmailJob({ kind: 'password-reset', email });
+    // and gives the request its one link, bound to that generation.
+    await handleAuthEmailJob({ kind: 'mail-link', id: request!.id });
 
     expect(await resetEpoch(user.id)).toBe(epochBefore + 1);
-    const keys = await getTestRedis().keys('reset:*');
-    expect(keys).toHaveLength(1);
-    const opened = openServerSealedGrant('password-reset', keys[0]!, (await getTestRedis().get(keys[0]!)) as string);
-    expect(opened.ok).toBe(true);
-    expect(opened.ok && opened.claims).toEqual({
-      userId: user.id,
-      passwordResetEpoch: epochBefore + 1,
-      email,
+    const [linked] = await getTestDb().select().from(mailLinks);
+    expect(await peekMailLink('password_reset', linked!.tokenHash!)).toMatchObject({
+      status: 'ok',
+      claims: { userId: user.id, passwordResetEpoch: epochBefore + 1, email },
     });
   });
 
@@ -855,10 +875,10 @@ describe('SR2-22 forgot-password — real Postgres', () => {
       body: JSON.stringify({ email: unknown }),
     });
     expect(res.status).toBe(200);
-    await expect(handleAuthEmailJob({ kind: 'password-reset', email: unknown })).resolves.toBeUndefined();
+    const [request] = await getTestDb().select().from(mailLinks);
+    await expect(handleAuthEmailJob({ kind: 'mail-link', id: request!.id })).resolves.toBeUndefined();
 
     expect(await resetEpoch(bystander.id)).toBe(epochBefore);
-    expect(await getTestRedis().keys('reset:*')).toHaveLength(0);
   });
 });
 
@@ -906,17 +926,12 @@ describe('SR2-23 login lockout — real Postgres', () => {
 });
 
 // ---------------------------------------------------------------------------
-// App bootstrap. routes/auth/schemas.ts freezes ENABLE_REGISTRATION / ENABLE_2FA
-// as module-eval consts, so the env must be set BEFORE the route modules are
-// first imported — hence dynamic import in beforeAll (the registerPartnerMfaPolicy
-// pattern). getConfig() (hit by the step-2 registration hook) throws unless
+// App bootstrap. getConfig() (hit by the step-2 registration hook) throws unless
 // validateConfig() ran at "startup", so run it here with throwaway key material.
 // ---------------------------------------------------------------------------
 let app: Hono;
 
 beforeAll(async () => {
-  process.env.ENABLE_REGISTRATION = 'true';
-  process.env.ENABLE_2FA = 'true';
   process.env.IS_HOSTED = 'true';
   process.env.APP_ENCRYPTION_KEY ||= 'integration-test-app-encryption-key-not-a-real-secret';
   process.env.MFA_ENCRYPTION_KEY ||= 'integration-test-mfa-encryption-key-not-a-real-secret';

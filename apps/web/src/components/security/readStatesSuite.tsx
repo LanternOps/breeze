@@ -18,10 +18,12 @@ export interface FailedReadCase {
   shown: string;
   /** What the page says when there is nothing: it may not stand under a failure. */
   empty: RegExp;
+  /** How many reads of `url` a Retry sends: more than one when the page counts apart from its list. */
+  readsAgain?: number;
 }
 
 export function describeFailedReads(fetchWithAuth: Mock, cases: FailedReadCase[]): void {
-  describe.each(cases)('$name', ({ el, url, others, id, full, shown, empty }) => {
+  describe.each(cases)('$name', ({ el, url, others, id, full, shown, empty, readsAgain = 1 }) => {
     it.each(FAULTS)('shows only the failure after %s; Retry reads again and keeps the focus', async (_name, fault) => {
       const routes: Record<string, Handler> = { ...others, [url]: fault };
       serve(fetchWithAuth, routes);
@@ -35,7 +37,7 @@ export function describeFailedReads(fetchWithAuth: Mock, cases: FailedReadCase[]
       fireEvent.click(retry);
       expect((await screen.findAllByText(shown)).length).toBeGreaterThan(0);
       expect(screen.queryByTestId(`${id}-error`)).toBeNull();
-      expect(reads(fetchWithAuth, url)).toBe(before + 1);
+      expect(reads(fetchWithAuth, url)).toBe(before + readsAgain);
       await waitFor(() => expect(document.body).not.toHaveFocus());
     });
 

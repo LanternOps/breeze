@@ -20,6 +20,7 @@ import { groupReference, referencedGroupId } from './deviceGroupMenuData';
 import type { ListFilters } from './deviceListFilters';
 import { FilterPreviewFooter } from './FilterPreviewFooter';
 import { FilterValueEditor, summarizeCondition, type NamedRef } from './FilterValueEditor';
+import { EVERY_ORGANIZATION } from '../../lib/deviceList/optionsOrg';
 import { useListOptionsOrgId } from './listOptionsOrg';
 import { activeListStateNotSaved, notSavedLabel } from './listStateNotSaved';
 import { useFilterFieldLookup } from './pageFilterFields';
@@ -120,7 +121,7 @@ export function DeviceFilterToolbar({
   // Creating a group needs devices.write, as the group routes check.
   const canCreateGroup = usePermissions().can('devices', 'write');
   // A list pinned to an organization other than the switcher's creates the
-  // group there (#14310); null leaves the owner to the dialog.
+  // group there (#14310); any other list leaves the owner to the dialog.
   const listOrgId = useListOptionsOrgId();
 
   // Save as group and New group (#13184 W3b): the shared group dialog, opened
@@ -239,7 +240,7 @@ export function DeviceFilterToolbar({
           mode="create"
           initialFilter={groupDialog.initialFilter}
           notSaved={groupDialog.notSaved}
-          ownerOrgId={listOrgId ?? undefined}
+          ownerOrgId={listOrgId === null || listOrgId === EVERY_ORGANIZATION ? undefined : listOrgId}
           onClose={() => setGroupDialog(null)}
           onSaved={handleGroupSaved}
         />

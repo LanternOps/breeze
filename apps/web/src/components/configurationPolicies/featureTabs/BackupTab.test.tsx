@@ -312,6 +312,82 @@ describe('BackupTab', () => {
     await screen.findByText(unsupportedMessage);
     expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Failed$/i })).not.toBeInTheDocument();
+    // Not tested is not a success: no green box.
+    expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
+  });
+
+  it.each(['passes', 'fails to arrive'])('ignores a test of the older details that %s after they were changed', async (end) => {
+    const fallback = fetchMock.getMockImplementation()!;
+    let answer!: () => Promise<void>;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method;
+      if (url === '/backup/configs/config-1/test' && method === 'POST') {
+        return new Promise((resolve, reject) => {
+          answer = async () => (end === 'passes' ? resolve(await fallback(input, init)) : reject(new Error('offline')));
+        });
+      }
+      if (url === '/backup/configs/config-1' && method === 'PATCH') {
+        return makeJsonResponse({ ...baseConfig, name: 'Second S3', details: { ...baseConfig.details, bucket: 'other' } });
+      }
+      return fallback(input, init);
+    });
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
+    fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await screen.findByText(/Second S3/i);
+    await act(async () => { await answer(); });
+    expect(screen.getByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Connection succeeded|test failed/i)).toBeNull();
+    // The list keeps the details that were saved.
+    expect(screen.getByText(/Second S3/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Primary S3/i)).toBeNull();
+  });
+
+  it('a destination whose details were changed after a passed test is not shown as tested', async () => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/backup/configs/config-1' && (init as RequestInit | undefined)?.method === 'PATCH'
+        ? makeJsonResponse({ ...baseConfig, details: { ...baseConfig.details, bucket: 'other' } })
+        : fallback(input, init),
+    );
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await screen.findByText(/Connection succeeded/i);
+    fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
+    fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    expect(await screen.findByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Connection succeeded/i)).toBeNull();
+  });
+
+  it.each([
+    ['hyperv', 'VM-Dev-01, VM-Test-02', 'excludeVms', ['VM-A', 'VM-B']],
+    ['mssql', 'tempdb, model', 'excludeDatabases', ['VM-A', 'VM-B']],
+  ])('%s: a second name can be typed after a comma', async (mode, placeholder, key, names) => {
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={{ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, backupMode: mode, targets: {} } }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+    await screen.findByText(/Primary S3/i);
+    const field = screen.getByPlaceholderText(placeholder) as HTMLInputElement;
+    for (const text of ['VM-A', 'VM-A,', 'VM-A, ', 'VM-A, VM-B']) {
+      fireEvent.change(field, { target: { value: text } });
+      expect(field.value).toBe(text);
+    }
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(JSON.stringify(saveMock.mock.calls[0])).toContain(JSON.stringify({ [key]: names }).slice(1, -1));
   });
 
   it('blocks raw save for invalid provider mode and allows downgrade save', async () => {

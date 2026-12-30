@@ -1,10 +1,12 @@
 // Deep-telemetry collector config per UniFi host (cloud). Split out of
 // UnifiIntegration.tsx (#2382) — verbatim move, no behavior change.
 
-import { Loader2, Plug } from "lucide-react";
+import { useState } from "react";
+import { Loader2, Plug, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { agentOptionLabel, collectorStatusClasses } from "./unifiHelpers";
 import type {
   AgentDevice,
@@ -25,6 +27,8 @@ interface TelemetryCollectorsCardProps {
   savingCollector: string | null;
   updateDraft: (hostId: string, patch: Partial<CollectorDraft>) => void;
   onSaveCollector: (hostId: string) => void;
+  removingCollector: string | null;
+  onRemoveCollector: (hostId: string, hostName: string) => void;
 }
 
 export default function TelemetryCollectorsCard({
@@ -38,8 +42,12 @@ export default function TelemetryCollectorsCard({
   savingCollector,
   updateDraft,
   onSaveCollector,
+  removingCollector,
+  onRemoveCollector,
 }: TelemetryCollectorsCardProps) {
   const { t } = useTranslation("integrations");
+  // Keeps the console it was opened for, whatever the list does meanwhile.
+  const [removal, setRemoval] = useState<{ hostId: string; name: string; url: string } | null>(null);
   return (
     <div
       className="rounded-xl border bg-card p-5 shadow-xs"
@@ -197,11 +205,12 @@ export default function TelemetryCollectorsCard({
                   />
                 </label>
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void onSaveCollector(h.id)}
-                disabled={savingCollector === h.id}
-                className="mt-3 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                disabled={savingCollector === h.id || removingCollector === h.id}
+                className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 data-testid="unifi-collector-save"
               >
                 {savingCollector === h.id ? (
@@ -213,10 +222,42 @@ export default function TelemetryCollectorsCard({
                   ? t("unifiIntegration.updateCollector")
                   : t("unifiIntegration.enableDeepTelemetry")}
               </button>
+              {collector && (
+                <button
+                  type="button"
+                  onClick={() => setRemoval({ hostId: h.id, name: h.name, url: collector.controllerUrl })}
+                  disabled={savingCollector === h.id || removingCollector === h.id}
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                  data-testid="unifi-collector-remove"
+                >
+                  {removingCollector === h.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
+                  {t("unifiIntegration.removeCollector")}
+                </button>
+              )}
+              </div>
             </div>
           );
         })}
       </div>
+      {removal && (
+        <ConfirmDialog
+          open
+          onClose={() => setRemoval(null)}
+          onConfirm={() => {
+            setRemoval(null);
+            onRemoveCollector(removal.hostId, removal.name);
+          }}
+          title={t("unifiIntegration.removeCollectorConfirm.title", { name: removal.name })}
+          message={t("unifiIntegration.removeCollectorConfirm.message", { name: removal.name, url: removal.url })}
+          confirmLabel={t("unifiIntegration.removeCollector")}
+          confirmTestId="unifi-collector-remove-confirm"
+          dialogTestId="unifi-collector-remove-dialog"
+        />
+      )}
     </div>
   );
 }

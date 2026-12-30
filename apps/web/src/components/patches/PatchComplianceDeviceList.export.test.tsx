@@ -24,6 +24,7 @@ vi.mock('../../stores/orgStore', () => {
   return { useOrgStore: Object.assign(read, { getState: () => read(), subscribe: () => () => {} }) };
 });
 
+import en from '../../locales/en/patches.json';
 import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -109,6 +110,28 @@ describe('PatchComplianceDeviceList report export', () => {
       const callsAfterExpiry = statusCalls();
       await vi.advanceTimersByTimeAsync(6100);
       expect(statusCalls()).toBe(callsAfterExpiry);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that the check failed when it gets no answer, not the words of the browser', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      orgState.currentOrgId = 'org-1';
+      fetchMock.mockImplementation(
+        emptyComplianceImpl((url) => {
+          if (url.startsWith('/patches/compliance/report?')) return makeJsonResponse({ reportId: 'rep-1' });
+          if (url === '/patches/compliance/report/rep-1') throw new TypeError('Failed to fetch');
+          return null;
+        }),
+      );
+      render(<PatchComplianceDeviceList ringId={null} />);
+      fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+      await screen.findByText(/Compliance report rep-1 queued/i);
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(await screen.findByText(en.patchComplianceView.export.checkFailed)).toBeInTheDocument();
+      expect(screen.queryByText('Failed to fetch')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

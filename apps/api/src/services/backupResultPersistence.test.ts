@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
 import { backupProcessResultSchema } from '../jobs/queueSchemas';
+import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // #3036: the diagnostic re-read runs on a NESTED transaction (a postgres.js
@@ -233,6 +234,10 @@ function chainMock(resolvedValue: unknown = []) {
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
 }
+
+/** The JSON a write puts on the job, next to what it keeps of the stored one. */
+const writtenResult = (value: SQL): Record<string, unknown> =>
+  JSON.parse(new PgDialect().sqlToQuery(value).params.at(-1) as string);
 
 describe('backup result persistence', () => {
   beforeEach(() => {
@@ -1368,10 +1373,11 @@ describe('backup result persistence', () => {
       },
     });
 
-    const setArg = updateChain.set.mock.calls[0][0] as { errorLog: null; seedResult: { warning: string } };
+    const setArg = updateChain.set.mock.calls[0][0] as { errorLog: null; seedResult: SQL };
     expect(setArg.errorLog).toBeNull();
-    expect(setArg.seedResult.warning).toContain('[PRIVATE_KEY_REDACTED]');
-    expect(setArg.seedResult.warning).not.toContain('BEGIN RSA PRIVATE KEY');
+    const { warning } = writtenResult(setArg.seedResult);
+    expect(warning).toContain('[PRIVATE_KEY_REDACTED]');
+    expect(warning).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
   it('still completes a run the device skipped, which has no snapshot to name', async () => {
@@ -1393,9 +1399,9 @@ describe('backup result persistence', () => {
     await applyBackupCommandResultToJob({
       jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus: payload.data.status, result: payload.data,
     });
-    const stored = updateChain.set.mock.calls[0][0] as { status: string; seedResult: unknown };
+    const stored = updateChain.set.mock.calls[0][0] as { status: string; seedResult: SQL };
     expect(stored.status).toBe('completed');
-    expect(backupJobWarning(stored)).toBe(warning);
+    expect(backupJobWarning({ ...stored, seedResult: writtenResult(stored.seedResult) })).toBe(warning);
   });
 
   it.each(['completed', 'partial', undefined])('fails a run called completed (agent status %s) that names no snapshot', async (agentStatus) => {
@@ -3461,7 +3467,7 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
     resultStatus: 'completed',
     result: { snapshotId: 'provider-snap-1', filesBackedUp: 17950, warning, snapshot: { id: 'provider-snap-1', files: [] } } as any,
   });
-  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown; seedResult: import('drizzle-orm').SQL };
+  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown; seedResult: SQL };
   const snapshotValues = () => vi.mocked(db.insert).mock.results[0]?.value?.values.mock.calls[0][0] as { metadata: Record<string, unknown> };
 
   it('a completed result carrying only the note persists no error log, records the count, and counts once', async () => {
@@ -3479,14 +3485,16 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
   it('a warning with other text keeps that text', async () => {
     mockSuccessPath();
     await complete(`vss warning || bounded: ${NOTE}`);
-    expect(jobSet()).toMatchObject({ errorLog: null, seedResult: { warning: 'vss warning' } });
+    expect(jobSet().errorLog).toBeNull();
+    expect(writtenResult(jobSet().seedResult)).toEqual({ warning: 'vss warning' });
     expect(snapshotValues().metadata.fileIndexInlineDroppedEntries).toBe(17950);
   });
 
   it('a result without the note records no count and no metadata key', async () => {
     mockSuccessPath();
     await complete('vss warning');
-    expect(jobSet()).toMatchObject({ errorLog: null, seedResult: { warning: 'vss warning' } });
+    expect(jobSet().errorLog).toBeNull();
+    expect(writtenResult(jobSet().seedResult)).toEqual({ warning: 'vss warning' });
     expect(snapshotValues().metadata).not.toHaveProperty('fileIndexInlineDroppedEntries');
     expect(onSnapshotFileIndex).not.toHaveBeenCalled();
   });

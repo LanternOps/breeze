@@ -14,7 +14,7 @@ test('processing fees display and save through the actual Payments page',async({
   });
   const fees = new AutopayProcessingFeesPage(page);
   await fees.goto();
-  await fees.cardFee.fill('300');
+  await fees.cardFee.fill('3');
   await fees.achFee.fill('2.50');
   await fees.notified.check();
   await expect(fees.save).toBeDisabled();

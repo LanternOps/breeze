@@ -81,6 +81,8 @@ beforeEach(() => {
 async function openRunOverDrawer() {
   render(<FleetOrchestrationPage />);
   const remediate = await screen.findByTestId('finding-remediate');
+  // The drawer takes the focus one frame after it opens. No person starts a run before that.
+  await waitFor(() => expect(screen.getByTestId('finding-drawer')).toContainElement(document.activeElement as HTMLElement));
   // A real click focuses the button; the remediation dialog hands focus back
   // to it when the run starts.
   remediate.focus();

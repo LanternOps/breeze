@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchMock, runActionMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), runActionMock: vi.fn() }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchMock,
+  registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/runAction', () => ({
   runAction: runActionMock,
   handleActionError: vi.fn(),

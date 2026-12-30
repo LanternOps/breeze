@@ -579,6 +579,18 @@ describe('StartRecipeForm — identity_onboarding review fixes', () => {
     expect(posts('/ai/operator/task-drafts')[0]!.inputs.modelAfterContactId).toBeNull();
   });
 
+  it('lists a site or a contact without a name in words, not by its id', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/orgs/sites')) return json({ data: [{ id: 'site-1', name: null }] });
+      if (String(input).startsWith(`/orgs/organizations/${ORG}/contacts`)) return json({ data: [{ id: MANAGER, name: null, email: null, phone: null, siteId: null }], pagination: { total: 1 } });
+      return base(input, init);
+    });
+    renderForm();
+    expect(await within(await screen.findByTestId('start-recipe-site')).findByText('Site without a name')).toHaveValue('site-1');
+    expect((await screen.findAllByText('Contact without a name'))[0]).toHaveValue(MANAGER);
+  });
+
   it('a failed site list says so and offers a retry', async () => {
     const base = fetchMock.getMockImplementation()!;
     let sitesFail = true;

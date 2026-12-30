@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
+import ReadFailed from '../shared/ReadFailed';
 import type { Script } from './ScriptList';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from './ScriptFormSchema';
 import type { DeviceOption, FilterConditionGroup } from '@breeze/shared';
@@ -46,6 +47,12 @@ type ScriptExecutionModalProps = {
   script: Script & { parameters?: ScriptParameter[]; content?: string };
   devices?: Device[];
   sites?: Site[];
+  /** Set when the sites could not be read: without them there is no choice of sites. */
+  onRetrySites?: () => Promise<void>;
+  /** Set when the person may not read the sites. */
+  sitesForbidden?: boolean;
+  /** Whether something was chosen or typed here, or a run was started: closing would lose it. */
+  onTouchedChange?: (touched: boolean) => void;
   isOpen: boolean;
   onClose: () => void;
   onExecute: (
@@ -85,6 +92,9 @@ export default function ScriptExecutionModal({
   script,
   devices,
   sites = [],
+  onRetrySites,
+  sitesForbidden,
+  onTouchedChange,
   isOpen,
   onClose,
   onExecute,
@@ -106,6 +116,7 @@ export default function ScriptExecutionModal({
     () => new Set(initialDeviceIds ?? [])
   );
   const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({});
+  const [parametersEdited, setParametersEdited] = useState(false);
   const [runAs, setRunAs] = useState<'system' | 'user'>('system');
   const mayChooseRunAs = useMayChooseRunContext();
   const [executionState, setExecutionState] = useState<ExecutionState>('idle');
@@ -124,6 +135,14 @@ export default function ScriptExecutionModal({
     operator: 'AND',
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
+
+  const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
+    || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
+    || selectedDeviceIds.size !== (initialDeviceIds?.length ?? 0) || (initialDeviceIds ?? []).some((id) => !selectedDeviceIds.has(id));
+  useEffect(() => {
+    onTouchedChange?.(touched);
+    return () => onTouchedChange?.(false);
+  }, [touched, onTouchedChange]);
 
   // An unfinished condition is never sent: the dialog says so, and offers no
   // device until the filter is complete or closed.
@@ -289,20 +308,19 @@ export default function ScriptExecutionModal({
   }, [devices, script.osTypes, statusFilter]);
 
   // Server-options path: an exact count from a one-row probe with the status
-  // filter lifted. `page.total` is the full match count, so limit 1 is enough,
-  // and `enabled` keeps this to a single extra request on the empty+filtered
-  // path only.
+  // filter lifted. `page.total` is the full match count, so limit 1 is enough.
   //
   // The endpoint takes one `osType`, so a MULTI-OS script cannot narrow the
   // probe (neither can the primary query above, which filters OS client-side
   // after fetching). An un-narrowed total would let us claim N hidden
   // "compatible" devices when none of them can run this script, and the reset
   // would then land the operator on a blank pane. Over-fetching is survivable;
-  // over-asserting is not — so a multi-OS script does not probe at all and
-  // says nothing, leaving the picker's own neutral empty text.
+  // over-asserting is not — so a multi-OS script does not probe at all, and
+  // only the filter itself is named above its list.
   const probeEnabled = devices === undefined
     && isOpen
-    && pickerEmpty
+    && !groupMode
+    && !showAdvancedFilter
     && statusFilterActive
     && script.osTypes.length === 1;
   const unfilteredProbe = useDeviceOptions({
@@ -336,6 +354,22 @@ export default function ScriptExecutionModal({
         ? null
         : probeTotal > 0 ? 'statusFilter' : 'osMismatch';
   const hiddenCompatibleCount = legacyCompatible ? legacyCompatible.count : probeTotal ?? 0;
+
+  // Above a list that is not empty: how many more devices could take the script
+  // but for the status filter. Null: it is on, and the number is not known.
+  const listedCount = deviceOptions.page?.total ?? null;
+  // A chosen device is listed whatever its status, and `total` does not count it.
+  const listedAnyway = deviceOptions.options.filter((device) => device.status !== statusFilter).length;
+  // Behind a search it need not be one that `probeTotal` counts, so there is no number then.
+  const leftOut = devices !== undefined || (query.trim() !== '' && listedAnyway > 0) || probeTotal === null || listedCount === null || showAdvancedFilter
+    ? null
+    : Math.max(0, probeTotal - listedCount - listedAnyway);
+  const probePending = probeEnabled && (unfilteredProbe.state === 'loading' || unfilteredProbe.state === 'stale');
+  const saysLeftOut = statusFilterActive && !pickerEmpty && deviceOptions.options.length > 0
+    && deviceOptions.state !== 'loading' && deviceOptions.state !== 'stale' && !probePending && leftOut !== 0;
+  const statusFilterLabel = statusFilter === 'maintenance'
+    ? t('scriptExecutionModal.status.maintenance')
+    : t(/* i18n-dynamic */ `common:states.${statusFilter}`);
 
   // Initialize parameters with defaults. Runtime parameters only (#3409 PR3):
   // a bound parameter is resolved per target device by the server, so it is
@@ -416,6 +450,7 @@ export default function ScriptExecutionModal({
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    setParametersEdited(true);
     // The values were checked when the question was asked; another value is checked and asked about again.
     setShowConfirm(false);
     // What was said about the value before is not about this one. While Execute
@@ -706,6 +741,25 @@ export default function ScriptExecutionModal({
               </select>
             </div>
 
+            {sitesForbidden && (
+              <p data-testid="script-run-sites-unread" className="text-xs text-muted-foreground">{t('scriptExecutionModal.errors.sitesForbidden')}</p>
+            )}
+            {onRetrySites && (
+              <ReadFailed message={t('scriptExecutionModal.errors.sitesUnread')} onRetry={onRetrySites} testId="script-run-sites-unread" />
+            )}
+
+            {saysLeftOut && (
+              <p role="status" data-testid="script-run-left-out" className="text-xs text-muted-foreground">
+                {leftOut === null
+                  ? t('scriptExecutionModal.leftOut.some', { status: statusFilterLabel })
+                  : t('scriptExecutionModal.leftOut.counted', { count: leftOut, formatted: formatNumber(leftOut), status: statusFilterLabel })}
+                {' '}
+                <button type="button" onClick={() => setStatusFilter('all')} className="font-medium text-primary hover:underline">
+                  {t('scriptExecutionModal.empty.showAllDevices')}
+                </button>
+              </p>
+            )}
+
             {/* Advanced Filter Toggle */}
             <div>
               <button
@@ -763,6 +817,7 @@ export default function ScriptExecutionModal({
               outsideLabel={allMatchesLoaded
                 ? t('scriptExecutionModal.advancedFilter.outside')
                 : t('scriptExecutionModal.advancedFilter.notLoaded')}
+              errorText={showAdvancedFilter ? deviceOptions.error?.message : undefined}
             />
 
             {removedOutside > 0 && (
@@ -794,9 +849,7 @@ export default function ScriptExecutionModal({
                 <p>
                   {t('scriptExecutionModal.empty.offlineFiltered', {
                     count: hiddenCompatibleCount,
-                    status: statusFilter === 'maintenance'
-                      ? t('scriptExecutionModal.status.maintenance')
-                      : t(/* i18n-dynamic */ `common:states.${statusFilter}`)
+                    status: statusFilterLabel
                   })}
                 </p>
                 <button

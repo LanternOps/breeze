@@ -42,6 +42,13 @@
     "entry_mismatch": "Il numero di file non corrisponde a quello del punto di ripristino precedente. Ripeti il backup per creare un punto di ripristino.",
     "newer_backup": "Un backup più recente è terminato prima. Breeze ha conservato il risultato più recente. Non è necessario intervenire."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Ricominciato dall’inizio",
+    "startedOver": "Il backup precedente, non completato, aveva più di 4,5 giorni e non è stato possibile continuarlo. Questo backup è ricominciato dall’inizio.",
+    "startedOverHelp": "Cosa aiuta: avviare prima l’esecuzione successiva (una pianificazione più frequente o “{{button}}”), salvare meno dati, usare una connessione più veloce, riavviare meno spesso il dispositivo.",
+    "willNotFinishLabel": "Tempo insufficiente per finire",
+    "willNotFinish": "Alla velocità attuale questo backup richiede ancora circa {{need}}, ma l’ultima esecuzione che può continuarlo deve iniziare entro {{left}} e può durare al massimo 24 ore."
+  },
   "seedJobs": {
     "checkpointed": "Punto di controllo caricato",
     "uploading": "Caricamento in corso",
@@ -213,7 +220,6 @@
     "storageUsageTrendByProviderOverTime": "Andamento dell'utilizzo dello storage per provider nel tempo",
     "providerUsageHistoryChart": "Grafico della cronologia di utilizzo del provider",
     "total": "Totale",
-    "backupOverview": "Panoramica backup",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Monitora copertura della protezione, andamento dello storage e attività recente.",
     "runAllBackups": "Esegui tutti i backup",
     "noBackupMetricsYetConfigureABackupPolicy": "Nessuna metrica di backup disponibile. Configura un criterio di backup per iniziare a monitorare la copertura della protezione.",

@@ -144,4 +144,75 @@ describe('Pax8CatalogDrawer', () => {
     fireEvent.click(screen.getByText('Retry'));
     expect(partnerCurrency.retry).toHaveBeenCalled();
   });
+
+  it('imports as taxable unless the box is cleared, and says which default does not count', async () => {
+    const { rerender } = render(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    await openAndSearch();
+    const box = screen.getByRole('checkbox', { name: 'Taxable' });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/“Auto-tax hardware items” does not apply/);
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(1));
+    expect(pax8Import.mock.calls[0]![0].item.taxable).toBe(true);
+
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.getByTestId('pax8-product-add-p1')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(2));
+    expect(pax8Import.mock.calls[1]![0].item.taxable).toBe(false);
+
+    rerender(<Pax8CatalogDrawer open={false} onClose={vi.fn()} onImported={vi.fn()} />);
+    rerender(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Taxable' })).toBeChecked();
+  });
+
+  it('is a dialog: Escape closes it, also after a search, but asks before a typed price is lost', async () => {
+    const onClose = vi.fn();
+    render(<Pax8CatalogDrawer open onClose={onClose} onImported={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await openAndSearch();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const price = screen.getByTestId('pax8-product-price-p1');
+    fireEvent.change(price, { target: { value: '42' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(price).toHaveValue(42);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes without a question once a new search took the typed price away', async () => {
+    const onClose = vi.fn();
+    render(<Pax8CatalogDrawer open onClose={onClose} onImported={vi.fn()} />);
+    await openAndSearch();
+    fireEvent.change(screen.getByTestId('pax8-product-price-p1'), { target: { value: '42' } });
+    pax8Search.mockResolvedValue(ok([]));
+    fireEvent.click(screen.getByTestId('pax8-product-search-btn-pax8-catalog'));
+    await waitFor(() => expect(screen.queryByTestId('pax8-product-price-p1')).toBeNull());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('cannot be closed while an import is on its way, neither by Escape, nor beside it, nor by the X', async () => {
+    let answer = (_: Response) => {};
+    pax8Import.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    const onClose = vi.fn();
+    render(<Pax8CatalogDrawer open onClose={onClose} onImported={vi.fn()} />);
+    await openAndSearch();
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalled());
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    fireEvent.click(screen.getByTestId('pax8-catalog-close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    answer(ok({ id: 'item-1', name: 'Imported' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
 });

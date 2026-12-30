@@ -17,6 +17,8 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: <T,>(fn: () => Promise<T>) => fn(),
   runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  getCurrentDbAccessContext: vi.fn(() => undefined),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 import { __testOnly } from './scriptDispatch';

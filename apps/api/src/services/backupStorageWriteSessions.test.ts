@@ -727,6 +727,7 @@ describe('decideResumeTarget', () => {
     state: 'abandoned', currentJobId: 'job-old', publishedSnapshotDbId: null,
     uploadsSweptAt: new Date('2026-11-09T00:00:00Z'), createdAt: new Date('2026-11-08T00:00:00Z'),
   };
+  const tooOld = { createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS - 1) };
   const prior: { status: string; baseSnapshotId: string | null } = { status: 'failed', baseSnapshotId: 'snapshot-base' };
   const own: { status: string; baseSnapshotId: string | null } = { status: 'running', baseSnapshotId: 'snapshot-base' };
   const decide = (t: Partial<ResumeTargetView> = {}, p: Partial<typeof prior> | null = {}, o: Partial<typeof own> = {}, s: Partial<typeof session> = {}) =>
@@ -748,9 +749,17 @@ describe('decideResumeTarget', () => {
     ['an id given up by a resume (no job)', { currentJobId: null }],
     ['an id that already has a snapshot row', { publishedSnapshotDbId: 'snap-row' }],
     ['a retired id', { state: 'retired' }],
-    ['an id older than the takeover limit', { createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS - 1) }],
   ])('refuses %s', (_label, patch) => {
     expect(decide(patch as Partial<ResumeTargetView>)).toEqual({ kind: 'refuse' });
+    // Also when it is too old: only an id that age alone stops gets the reason.
+    expect(decide({ ...tooOld, ...patch } as Partial<ResumeTargetView>)).toEqual({ kind: 'refuse' });
+  });
+
+  it('refuses an id older than the takeover limit, and says that its age is the reason', () => {
+    expect(decide(tooOld)).toEqual({ kind: 'refuse', reason: 'too_old' });
+    expect(decide({ ...tooOld, state: 'reserved' })).toEqual({ kind: 'refuse', reason: 'too_old' });
+    expect(decide({ createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS) })).toEqual({ kind: 'write', takeover: true });
+    expect(decide(tooOld, { baseSnapshotId: 'snapshot-other' })).toEqual({ kind: 'refuse' });
   });
 
   it('refuses another dispatched base, and an earlier job whose base cannot be read', () => {

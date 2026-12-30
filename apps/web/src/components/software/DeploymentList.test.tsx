@@ -372,7 +372,7 @@ describe("DeploymentList", () => {
 
       answer!(jsonResponse({}, false));
       await screen.findByTestId("deployment-list-error");
-      expect(next).toHaveFocus();
+      await waitFor(() => expect(next).toHaveFocus());
       fireEvent.click(screen.getByTestId("deployment-page-prev"));
       expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
     });
@@ -387,7 +387,7 @@ describe("DeploymentList", () => {
       next.focus();
       fireEvent.click(next);
       await screen.findByText("Firefox Patch");
-      expect(next).toHaveFocus();
+      await waitFor(() => expect(next).toHaveFocus());
       expect(next).toHaveAttribute("aria-disabled", "true");
       choose("deployment-status-filter", "failed");
       expect(screen.queryByTestId("deployment-page-next")).not.toBeInTheDocument();

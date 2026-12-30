@@ -99,6 +99,7 @@
       "thirdParty": "Drittanbieter",
       "critical": "Kritisch",
       "lastActivity": "Letzte Aktivität",
+      "lastInstalled": "Letzte Patch-Installation",
       "reboot": "Neustart"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "vor {{count}} T."
     },
     "activity": {
+      "never": "Nie",
+      "neverHint": "Keine Patch-Installation mit Datum erfasst",
       "noActivity": "Keine Aktivität erfasst",
       "installed": "Installiert {{time}}",
       "scanned": "Gescannt {{time}}",
@@ -283,6 +286,10 @@
       "bulkInRing": "Im Ring {{ring}}: {{message}}",
       "bulkInAllRings": "Für alle Ringe: {{message}}",
       "loadFailed": "Die Patches konnten nicht geladen werden.",
+      "selectAllMatching": "Die passenden Patches konnten nicht ausgewählt werden. Ihre Auswahl wurde nicht geändert.",
+      "tooManyToSelect": "Es gibt zu viele passende Patches, um sie auf einmal auszuwählen. Grenzen Sie die Liste mit einer Suche oder einem Filter ein.",
+      "checkFailed": "Die ausgewählten Patches konnten nicht geprüft werden, daher wurde nichts geändert. Versuchen Sie es erneut.",
+      "tooManyToCheck": "Die Liste ist zu lang, um die ausgewählten Patches zu prüfen, daher wurde nichts geändert. Grenzen Sie sie mit einer Suche oder einem Filter ein und wählen Sie die Patches erneut aus.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },
     "severity": {
@@ -338,10 +345,6 @@
       "actions": "Aktionen"
     },
     "releaseUnknown": "Unbekannt",
-    "pagination": {
-      "rowsPerPage": "Zeilen pro Seite",
-      "pageStatus": "Seite {{current}} von {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Installation auf {{count}} Gerät fehlgeschlagen",
       "badgeDevices_other": "Installation auf {{count}} Geräten fehlgeschlagen",
@@ -366,6 +369,14 @@
       "id": "Katalog-ID {{id}}",
       "title": "Ein anderer Katalogeintrag hat denselben Titel. Jeder wird separat freigegeben."
     },
+    "bulkTitles": {
+      "more": "und {{count}} weitere"
+    },
+    "ticksLost": {
+      "line_one": "{{count}} Patch wurde inzwischen entschieden oder entfernt und ist nicht mehr ausgewählt.",
+      "line_other": "{{count}} Patches wurden inzwischen entschieden oder entfernt und sind nicht mehr ausgewählt.",
+      "nothingLeft": "Über alle Patches, um die es ging, wurde inzwischen entschieden, oder sie wurden entfernt. Es wurde nichts geändert."
+    },
     "bulkDecline": {
       "titleOne": "{{count}} Patch ablehnen?",
       "titleMany": "{{count}} Patches ablehnen?",
@@ -386,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Nach Name, Paket-ID, KB oder CVE suchen",
+    "search": "Nach Name, Hersteller, Paket-ID, KB oder CVE suchen",
     "fields": {
       "severity": "Schweregrad",
       "status": "Genehmigungsstatus",
@@ -437,7 +448,6 @@
       "scanning": "Scan läuft...",
       "newRing": "Neuer Ring",
       "scan": "Scannen",
-      "close": "Schließen",
       "saving": "Wird gespeichert...",
       "creating": "Wird erstellt...",
       "saveChanges": "Änderungen speichern",
@@ -493,9 +503,7 @@
       "editTitle": "Updatering bearbeiten",
       "createTitle": "Updatering erstellen"
     },
-    "truncatedNotice": "Es werden {{shown}} von {{total}} Patches angezeigt. Die Filter hier grenzen nur das bereits Geladene ein, der Rest ist über diese Ansicht nicht erreichbar — verwenden Sie die Patches-API für den vollständigen Katalog.",
     "emptyRingSeverityNotice": "Diesem Ring sind noch keine Geräte zugewiesen. Von Geräten gemeldete Schweregrade erscheinen erst nach der Zuweisung von Geräten, daher sind die meisten Patches bis dahin „Unbewertet“.",
-    "shiftedNotice": "Es werden {{shown}} von {{total}} Patches angezeigt — der Katalog hat sich während des Ladens geändert. Laden Sie neu, um den Rest zu sehen.",
     "ringDelete": {
       "messageNone": "Keine Richtlinie verwendet diesen Ring. Seine Genehmigungsregeln und Zeitplaneinstellungen werden gelöscht und können nicht wiederhergestellt werden.",
       "title": "{{name}} löschen?",
@@ -520,6 +528,7 @@
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
     "columns": {
       "name": "Job",
+      "organization": "Organisation",
       "status": "Status",
       "devices": "Geräte",
       "createdBy": "Erstellt von",
@@ -537,6 +546,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
+    "unknownOrganization": "Unbekannte Organisation",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Zurück",
@@ -584,11 +594,16 @@
       "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln.",
       "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung.",
       "declined": "Ausgelassen: Jemand hat diesen Patch abgelehnt.",
-      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert."
+      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert.",
+      "run_not_started_in_time": "Nicht gesendet: Der Lauf hat nicht innerhalb von 30 Minuten nach seiner Zeit begonnen und wurde geschlossen.",
+      "run_stopped_before_device": "Nicht gesendet: Der Lauf endete oder wurde unterbrochen, bevor dieses Gerät an der Reihe war. Ein Lauf startet bis zu 6 Stunden lang oder bis zum nächsten geplanten Lauf Installationen, an jedem Standort 10 gleichzeitig.",
+      "maintenance_window": "Übersprungen: Der Lauf begann verspätet, und ein Wartungsfenster hielt Patches auf diesem Gerät zurück.",
+      "policy_no_longer_applies": "Übersprungen: Als dieses Gerät an der Reihe war, galt die Patch-Richtlinie des Laufs nicht mehr für das Gerät."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",
       "bitlocker_suspend_failed": "Neustart zurückgehalten: BitLocker konnte nicht ausgesetzt werden, daher wurde das Gerät nicht neu gestartet.",
+      "install_recorded_late": "Neustart zurückgehalten: Die Installation endete mehr als 15 Minuten, bevor ihr Ergebnis erfasst wurde, daher wurde das Gerät nicht verspätet neu gestartet. Starten Sie es neu, wenn es passt.",
       "unknown": "Neustart zurückgehalten."
     },
     "errors": {
@@ -734,7 +749,6 @@
       "deferral": "Zurückstellung",
       "deadline": "Frist",
       "devices": "Geräte",
-      "compliance": "Compliance",
       "updated": "Aktualisiert",
       "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",

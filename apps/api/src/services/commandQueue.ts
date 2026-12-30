@@ -3,6 +3,7 @@ import {
   assertInTransaction,
   db,
   getCurrentDbAccessContext,
+  runAfterDbContextCommit,
   runOutsideDbContext,
   withDbAccessContext,
   withSystemDbAccessContext,
@@ -37,6 +38,7 @@ import {
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
 import { authorizationSubjectFor, type RequesterToRecheck } from './commandAuthorizationSubject';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import { assertDeviceExecuteAllowedOnHeldTransaction } from './orgTrustSnapshot';
 import {
   assertNoRestartSuspendKey,
   payloadCarriesRestartSuspendKey,
@@ -58,6 +60,7 @@ import {
 } from './unassignedPool/deliveryEligibility';
 import {
   TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  TenantInactiveCommandRefusedError,
   assertDeviceTenantAcceptsCommand,
   deviceTenantAcceptsCommand,
 } from './tenantWorkEligibility';
@@ -789,6 +792,16 @@ function persistableCommandPayload(
   };
 }
 
+/** See `queueCommand`'s `preread` option. */
+export interface QueueCommandPreread {
+  /** `deviceTenantAcceptsCommand` for this device and command type. */
+  tenantAccepts: boolean;
+  /** The device's organization, for the partner trust read. */
+  orgId: string;
+  /** The acting id when it is a `users` row, else null (`resolveCommandCreatedBy`). */
+  createdBy: string | null;
+}
+
 /**
  * Queue a command for execution on a device
  */
@@ -821,6 +834,11 @@ export async function queueCommand(
      */
     suppressAiCommandAudit?: boolean;
     /**
+     * The caller's transaction decides whether this command exists: write its
+     * audit rows once that has committed, and none when it has not.
+     */
+    auditAfterCommit?: boolean;
+    /**
      * #13202 — SERVER-ONLY. The restart decision (services/restartBitLocker.ts,
      * called by `prepareDeviceCommand`) asks this restart to suspend BitLocker:
      * the key is added to the payload here, after the fence below has checked
@@ -836,6 +854,14 @@ export async function queueCommand(
      * id; ignored when the id is not a `users` row.
      */
     requester?: RequesterToRecheck;
+    /**
+     * #15416 — SERVER-ONLY. Facts `dispatchScriptToDevice` has already read.
+     * It holds a transaction with locks on the device by now, so the tenant and
+     * requester reads below must not open a second connection. The
+     * checks themselves still run here; partner trust is read on the held
+     * transaction. Never map a route or tool input onto it.
+     */
+    preread?: QueueCommandPreread;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
@@ -868,13 +894,20 @@ export async function queueCommand(
   // A device of a tenant that is not active receives removal and teardown
   // only. Before trust (nothing about trust is revealed for such a device) and
   // before any payload is sealed or row written.
-  await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
-
-  await assertDeviceExecuteAllowed(deviceId, type, userId);
+  const { preread } = options;
+  if (preread) {
+    if (!preread.tenantAccepts) throw new TenantInactiveCommandRefusedError(deviceId, type);
+    await assertDeviceExecuteAllowedOnHeldTransaction({ id: deviceId, orgId: preread.orgId }, type, userId);
+  } else {
+    await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
+    await assertDeviceExecuteAllowed(deviceId, type, userId);
+  }
 
   // Never stamp `userId` verbatim — it may be a synthetic-auth id with no
   // `users` row, which would fail the created_by FK with 23503 (#3978).
-  const safeUserId = await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
+  const safeUserId = preread
+    ? preread.createdBy
+    : await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
 
   // An inline storage destination is never persisted in plaintext: it is
   // sealed under an AAD bound to this command's id, so the id is reserved
@@ -936,6 +969,10 @@ export async function queueCommand(
   // users row is not a human actor, so labelling it 'user' would misreport the
   // dispatch (and, below, write an audit row claiming a user acted).
   const dispatchActor: 'user' | 'system' = safeUserId ? 'user' : 'system';
+  const whenWritten = (audit: () => void): void => {
+    if (options.auditAfterCommit) runAfterDbContextCommit('commandQueue.audit', audit);
+    else audit();
+  };
   if (!AUDITED_COMMANDS.has(type)) {
     recordCommandDispatch(type, dispatchActor);
   }
@@ -956,7 +993,7 @@ export async function queueCommand(
     const aiOrigin = options.aiOrigin;
     const aiCommandId = command.id;
     const aiActorId = safeUserId ?? (userId ?? null);
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -982,7 +1019,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   if (command && AUDITED_COMMANDS.has(type)) {
@@ -990,7 +1027,7 @@ export async function queueCommand(
     // Claimed up front, like createAuditLogAsync: the write below is
     // fire-and-forget and may land after the request has returned.
     markRequestAuditWritten();
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1035,7 +1072,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   return command as QueuedCommand;
@@ -1300,6 +1337,8 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** See `DispatchDeviceCommandInput`. */
+    deliverWithinMs?: number;
     /** #5137 — see `DispatchDeviceCommandInput`. */
     requesterSession?: boolean;
     requesterScope?: 'partner';
@@ -1318,6 +1357,7 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.deliverWithinMs !== undefined ? { deliverWithinMs: options.deliverWithinMs } : {}),
     ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
     ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });

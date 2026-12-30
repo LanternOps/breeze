@@ -189,6 +189,7 @@ import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
 import { systemToolsRoutes } from './routes/systemTools';
+import { navCountRoutes } from './routes/navCounts';
 import { notificationRoutes } from './routes/notifications';
 import { metricsRoutes, metricsMiddleware } from './routes/metrics';
 import { groupRoutes } from './routes/groups';
@@ -265,7 +266,6 @@ import { unifiRoutes } from './routes/unifi';
 import { accountingRoutes } from './routes/accounting';
 import { sensitiveDataRoutes } from './routes/sensitiveData';
 import { peripheralControlRoutes } from './routes/peripheralControl';
-import { browserSecurityRoutes } from './routes/browserSecurity';
 import { c2cRoutes, m365CallbackRoute } from './routes/c2c';
 import { googleRoutes } from './routes/google';
 import { m365ActionsConsentCallbackRoutes, m365ConsentCallbackRoutes } from './routes/m365ConsentCallback';
@@ -800,6 +800,19 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   // summary on every load, the removal dialog the preview on every open (#14796).
   /^\/api\/v1\/software-inventory\/removals\/summary$/,
   /^\/api\/v1\/software-inventory\/remove\/preview$/,
+  // Read-only, sent as POST for their body: the device list's page, its counts, and
+  // the rows a bulk action would take. `/devices/query/export` is audited: it takes
+  // data out.
+  /^\/api\/v1\/devices\/query$/,
+  /^\/api\/v1\/devices\/query\/counts$/,
+  /^\/api\/v1\/devices\/query\/targets$/,
+  // Read-only previews and dry runs of an action whose own route is audited.
+  /^\/api\/v1\/patches\/install\/preview$/,
+  /^\/api\/v1\/ticket-routing-rules\/test$/,
+  /^\/api\/v1\/security\/sweeps\/preview$/,
+  /^\/api\/v1\/reports\/series\/recipients\/preview$/,
+  /^\/api\/v1\/devices\/custom-fields\/import\/preview$/,
+  /^\/api\/v1\/custom-fields\/import\/preview$/,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,
@@ -1259,6 +1272,7 @@ api.route('/vulnerabilities', vulnerabilityRoutes);
 api.route('/system', systemRoutes);
 api.route('/system-tools', systemToolsRoutes);
 api.route('/notifications', notificationRoutes);
+api.route('/nav', navCountRoutes);
 api.route('/groups', groupRoutes);
 api.route('/device-groups', groupRoutes);
 api.route('/integrations', integrationRoutes);
@@ -1355,7 +1369,6 @@ api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);
-api.route('/browser-security', browserSecurityRoutes);
 api.route('/', m365CallbackRoute); // Public callback (no auth) — must precede c2c group
 api.route('/c2c', c2cRoutes);
 api.route('/google', googleRoutes);

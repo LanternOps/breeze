@@ -918,9 +918,6 @@ export default function TimesheetPage() {
       {/* Days */}
       {sheet && (
         <div className="flex flex-col gap-3">
-          <div className="px-4 text-sm font-medium" data-testid="timesheet-header-work-type">
-            {t('tickets:timesheet.workTypeColumn')}
-          </div>
           {weekApprovable.length > 0 && (
             <div className="px-4">
               <SelectAll ids={weekApprovable} selected={selected} onChange={selectAll} label={t('longTail.time.TimesheetPage.selectWeek')} visibleLabel testId="timesheet-select-week" />
@@ -1042,7 +1039,7 @@ export default function TimesheetPage() {
                         // Normal row
                         <>
                           <span className="w-32 shrink-0 break-words text-sm text-muted-foreground" data-testid={`timesheet-work-type-${entry.id}`}>
-                            {entry.workType?.name ?? t('tickets:workType.none')}
+                            {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
                           <input
                             type="checkbox"

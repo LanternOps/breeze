@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { PageHeader } from '../shared/PageHeader';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 type Binding = {
@@ -110,10 +112,7 @@ export default function OfficeAddinBindingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('officeAddinBindings.title')}</h1>
-        <p className="text-muted-foreground">{t('officeAddinBindings.description')}</p>
-      </div>
+      <PageHeader title={t('officeAddinBindings.title')} description={t('officeAddinBindings.description')} />
 
       <div className="overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y" data-testid="office-addin-bindings-table">
@@ -160,34 +159,17 @@ export default function OfficeAddinBindingsPage() {
         </table>
       </div>
 
-      {confirmTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('officeAddinBindings.confirmTitle')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('officeAddinBindings.confirmBody', { name: confirmTarget.userName })}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeConfirm}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('officeAddinBindings.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-revoke-binding"
-                onClick={() => void confirmRevoke()}
-                disabled={revoking}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('officeAddinBindings.confirmRevoke')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmTarget !== null}
+        onClose={closeConfirm}
+        onConfirm={() => void confirmRevoke()}
+        isLoading={revoking}
+        title={t('officeAddinBindings.confirmTitle')}
+        message={t('officeAddinBindings.confirmBody', { name: confirmTarget?.userName ?? '' })}
+        cancelLabel={t('officeAddinBindings.cancel')}
+        confirmLabel={t('officeAddinBindings.confirmRevoke')}
+        confirmTestId="confirm-revoke-binding"
+      />
     </div>
   );
 }

@@ -17,7 +17,7 @@
  *      (`resolveMaintenanceConfigForDevice`, partner-wide visible), projected;
  *   2. otherwise the earliest legacy standalone `maintenance_windows` row that
  *      targets the device (all / device / site / group — the same predicate
- *      `checkStandaloneMaintenanceWindows` uses, including groups).
+ *      `activeStandaloneWindows` uses, including groups).
  *
  * `windowId` grammar (stable across runs; W05 / Operator P4-3 parse it):
  *   config policy — `<config_policy_maintenance_settings.id>@<startsAt ISO>`
@@ -39,7 +39,7 @@
  *
  * This module reads nothing without an org pin: every statement carries
  * `org_id = $org` (standalone windows: the org's own rows or partner-wide
- * rows of the org's partner, exactly like `checkStandaloneMaintenanceWindows`).
+ * rows of the org's partner, exactly like `activeStandaloneWindows`).
  */
 import { sql } from 'drizzle-orm';
 import { db } from '../db';

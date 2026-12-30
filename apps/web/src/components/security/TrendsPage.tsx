@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { TrendingDown, TrendingUp } from "lucide-react";
+import { Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import {
@@ -24,6 +24,9 @@ import {
   useRead,
 } from "../shared/states";
 import ReadFailed from "../shared/ReadFailed";
+import { replaceUrl } from "../../lib/replaceUrl";
+import { useHashTab } from "../../lib/useHashState";
+import { chartDate } from "./chartDate";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { trendLabel } from "./securityLabels";
@@ -58,10 +61,12 @@ const lineDotClasses: Record<string, string> = {
   patch_compliance: "bg-pink-500",
   vulnerability_management: "bg-orange-500",
 };
-type Period = "7d" | "30d" | "90d";
+const trendIcon = { improving: TrendingUp, declining: TrendingDown, stable: Minus };
+const PERIODS = ["7d", "30d", "90d"] as const;
+type Period = (typeof PERIODS)[number];
 export default function TrendsPage() {
   const { t } = useTranslation("security");
-  const [period, setPeriod] = useState<Period>("30d");
+  const [period, setPeriod] = useHashTab<Period>(PERIODS, "30d");
   const [visibleLines, setVisibleLines] = useState<Set<string>>(
     new Set(["overall", "antivirus", "firewall", "encryption"]),
   );
@@ -117,11 +122,15 @@ export default function TrendsPage() {
       />
 
       <div className="flex gap-2">
-        {(["7d", "30d", "90d"] as Period[]).map((p) => (
+        {PERIODS.map((p) => (
           <button
             key={p}
             type="button"
-            onClick={() => setPeriod(p)}
+            aria-pressed={period === p}
+            onClick={() => {
+              setPeriod(p);
+              replaceUrl(`${window.location.pathname}${window.location.search}#${p}`);
+            }}
             className={cn(
               "rounded-md border px-3 py-1.5 text-sm font-medium",
               period === p
@@ -168,7 +177,7 @@ export default function TrendsPage() {
           <>
       <div className="grid gap-4 sm:grid-cols-4">
         <SecurityStatCard
-          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          icon={trendIcon[data.summary.trend] ?? Minus}
           testId="security-trends-current-score"
           label={t("securityTrendsPage.currentScore")}
           value={data.summary.current}
@@ -181,12 +190,12 @@ export default function TrendsPage() {
           }
         />
         <SecurityStatCard
-          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          icon={trendIcon[data.summary.trend] ?? Minus}
           label={t("securityTrendsPage.previousScore")}
           value={data.summary.previous}
         />
         <SecurityStatCard
-          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          icon={trendIcon[data.summary.trend] ?? Minus}
           label={t("securityTrendsPage.change")}
           value={`${data.summary.change >= 0 ? "+" : ""}${data.summary.change}`}
           variant={
@@ -198,7 +207,7 @@ export default function TrendsPage() {
           }
         />
         <SecurityStatCard
-          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          icon={trendIcon[data.summary.trend] ?? Minus}
           label={t("securityTrendsPage.trend")}
           value={trendLabel(data.summary.trend, t)}
           variant={
@@ -241,6 +250,7 @@ export default function TrendsPage() {
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
                 dataKey="timestamp"
+                tickFormatter={chartDate}
                 tick={{ fontSize: 10 }}
                 className="text-muted-foreground"
               />
@@ -249,7 +259,7 @@ export default function TrendsPage() {
                 tick={{ fontSize: 10 }}
                 className="text-muted-foreground"
               />
-              <Tooltip wrapperClassName="chart-tooltip" />
+              <Tooltip wrapperClassName="chart-tooltip" labelFormatter={chartDate} />
               <Legend />
               {Object.entries(lineColors).map(([key, color]) =>
                 visibleLines.has(key) ? (

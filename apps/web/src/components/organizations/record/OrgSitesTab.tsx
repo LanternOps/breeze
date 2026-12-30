@@ -63,6 +63,8 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         </div>
       ) : (
         <SiteList
+          listId="organization.sites"
+          hashPrefix="sites"
           sites={siteCrud.sites}
           onAddSite={canWrite ? siteCrud.openAdd : undefined}
           onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}

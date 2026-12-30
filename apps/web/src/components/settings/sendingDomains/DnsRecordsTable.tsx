@@ -25,9 +25,14 @@ export default function DnsRecordsTable({ records, showPendingNote }: DnsRecords
   const { t } = useTranslation('settings');
   if (records.length === 0) return null;
 
-  const copy = (value: string) => {
-    void navigator.clipboard?.writeText(value);
-    showToast({ type: 'success', message: t('partnerSendingDomains.recordsCopied') });
+  const copy = async (value: string) => {
+    try {
+      // Missing on a plain HTTP origin: the call throws, as a refused copy does.
+      await navigator.clipboard.writeText(value);
+      showToast({ type: 'success', message: t('partnerSendingDomains.recordsCopied') });
+    } catch {
+      showToast({ type: 'error', message: t('partnerSendingDomains.recordsCopyFailed') });
+    }
   };
 
   return (
@@ -64,7 +69,7 @@ export default function DnsRecordsTable({ records, showPendingNote }: DnsRecords
                 <td className="py-1.5">
                   <button
                     type="button"
-                    onClick={() => copy(record.value)}
+                    onClick={() => void copy(record.value)}
                     className="rounded-md border px-2 py-1 text-xs"
                     data-testid={`sending-domain-record-${index}-copy`}
                   >

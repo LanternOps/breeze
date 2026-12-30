@@ -146,7 +146,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('backupHealth.title')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('backupHealth.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('backupHealth.subtitle')}</p>
       </div>
 

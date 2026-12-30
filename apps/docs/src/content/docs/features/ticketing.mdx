@@ -27,7 +27,7 @@ Across the top, view tabs slice the queue:
 | **Closed** | Resolved and closed tickets, newest first |
 | **Archived** | Deleted tickets, with a **Restore** action -- only visible to Partner Admins and Org Admins (see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)) |
 
-Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
+Below the tabs, a filter bar narrows any view by **organization**, **status**, **priority**, **category**, **assignee**, and **device**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low. The menu at the end of a row holds what you can do without opening the ticket first, such as **Assign to me**, and opens the ticket's organization and device.
 
 ### Finding replies
 
@@ -182,7 +182,7 @@ While live, the console refreshes the visible thread every 3 seconds and renews 
 
 ### Deleting and Restoring Tickets
 
-Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is available from the bulk action bar for a batch of selected tickets.
+Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is in the menu at the end of each queue row, and in the bulk action bar for a batch of selected tickets.
 
 A deleted ticket disappears immediately from every list, from stats, from the customer portal, from AI tools, and from email threading -- a customer replying to an old email about a deleted ticket can't reopen it. No notification is sent to the requester when a ticket is deleted.
 
@@ -244,7 +244,7 @@ A ticket can carry a **Checklist** of steps to tick off as the work is done. Ste
 
 ### Checklist templates
 
-Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones.
+Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones. Steps can be renamed, moved and deleted in the template; checklists already on tickets keep the steps they have.
 
 Two shortcuts arrived in v0.124.0:
 
@@ -458,7 +458,7 @@ Instead of forwarding to your Breeze inbound address, you can connect a Microsof
 
 1. Enter the shared mailbox address and an optional display name, then click **Connect**. Breeze redirects you to Microsoft, where a **Global Administrator** grants one-time admin consent.
 2. Scope Breeze's access to **only** this mailbox. The card shows an exact **Application Access Policy** snippet (a `New-DistributionGroup` plus `New-ApplicationAccessPolicy` pair) to run in Exchange Online PowerShell as a tenant admin. Until you do this, the connection shows **Needs attention**, because the underlying mail permission is tenant-wide by default.
-3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**.
+3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**. If it can't, the message says why.
 
 </Steps>
 
@@ -550,7 +550,7 @@ Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA
 
 Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the workbench status picker, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
 
-Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on any row to reorder statuses, which sets the order they appear in the picker.
+Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
 
 ### Priority labels and partner-wide SLA defaults
 
@@ -576,7 +576,7 @@ The built-in **Partner Viewer** role does not include `time_entries:read` on new
 
 A **work type** says *what* the work was -- Remote, On-site, Project, After hours. The technician picks it on the time entry; Breeze decides what the customer pays for it by looking the work type up on the organization's billing profile -- see [Rates](/features/rates/) for how profiles, coverage, minimums and rounding work, and how to manage the work-type list itself. Work types are partner-wide, so one list covers every customer organization you manage, and a ticket category can name a default one for entries logged without a pick.
 
-The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which also gains a **Work Type** column), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
+The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which shows each entry's work type), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
 
 ### Rates
 

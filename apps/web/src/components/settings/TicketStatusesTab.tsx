@@ -32,15 +32,16 @@ const CORE_STATUS_ORDER = Object.keys(statusConfig) as TicketStatus[];
 const byRank = (a: StatusRow, b: StatusRow) =>
   a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
 
-// Compute the new id order after a one-step move in the FLAT list (all statuses
-// regardless of coreStatus, sorted by current sortOrder). Returns null when the
-// move would fall off either edge. Exported for testing.
-export function moveFlatList(statuses: StatusRow[], id: string, dir: -1 | 1): string[] | null {
+// The new id order of ALL statuses (what the endpoint ranks) after `id` trades
+// places with its neighbour in its own table, the group of its core status.
+// Null at the end of the group. Exported for testing.
+export function moveWithinGroup(statuses: StatusRow[], id: string, dir: -1 | 1): string[] | null {
   const sorted = [...statuses].sort(byRank);
   const idx = sorted.findIndex((s) => s.id === id);
   if (idx === -1) return null;
-  const swap = idx + dir;
-  if (swap < 0 || swap >= sorted.length) return null;
+  let swap = idx + dir;
+  while (sorted[swap] && sorted[swap].coreStatus !== sorted[idx].coreStatus) swap += dir;
+  if (!sorted[swap]) return null;
   const order = sorted.map((s) => s.id);
   [order[idx], order[swap]] = [order[swap], order[idx]];
   return order;
@@ -156,6 +157,9 @@ export default function TicketStatusesTab() {
             body: JSON.stringify({ isActive: !s.isActive }),
           }),
         errorFallback: t('ticketStatusesTab.updateFailedRetry'),
+        successMessage: s.isActive
+          ? t('ticketStatusesTab.statusDeactivated', { name: s.name })
+          : t('ticketStatusesTab.statusActivated', { name: s.name }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
@@ -167,7 +171,7 @@ export default function TicketStatusesTab() {
   }, [load]);
 
   const move = useCallback(async (s: StatusRow, dir: -1 | 1) => {
-    const order = moveFlatList(statuses, s.id, dir);
+    const order = moveWithinGroup(statuses, s.id, dir);
     if (!order) return;
     // Optimistic: apply the new ranks locally, restore on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
@@ -180,6 +184,7 @@ export default function TicketStatusesTab() {
             body: JSON.stringify({ ids: order }),
           }),
         errorFallback: t('ticketStatusesTab.reorderFailedRetry'),
+        successMessage: t('ticketStatusesTab.orderSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
@@ -196,8 +201,6 @@ export default function TicketStatusesTab() {
       statuses: statuses.filter((s) => s.coreStatus === coreStatus).sort(byRank),
     }));
   }, [statuses]);
-
-  const flatSorted = useMemo(() => [...statuses].sort(byRank), [statuses]);
 
   return (
     <div className="max-w-3xl" data-testid="ticket-statuses-tab">
@@ -330,7 +333,7 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => void move(s, -1)}
-                              disabled={moveFlatList(flatSorted, s.id, -1) === null}
+                              disabled={moveWithinGroup(statuses, s.id, -1) === null}
                               className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveUp', { name: s.name })}
                               data-testid={`status-up-${s.id}`}
@@ -340,7 +343,7 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => void move(s, 1)}
-                              disabled={moveFlatList(flatSorted, s.id, 1) === null}
+                              disabled={moveWithinGroup(statuses, s.id, 1) === null}
                               className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveDown', { name: s.name })}
                               data-testid={`status-down-${s.id}`}

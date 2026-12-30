@@ -30,6 +30,7 @@ import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashb
 import BackupJobDataSummary from './BackupJobDataSummary';
 import DeviceVaultStatus from './DeviceVaultStatus';
 import ReparseSkipNotice from './ReparseSkipNotice';
+import UnfinishedBackupNotice, { hasUnfinishedNotice, type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import {
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
@@ -79,7 +80,7 @@ type VssMetadata = {
   warnings?: string[] | null;
 } | VssWriter[];
 
-type BackupJob = JobPhaseFields & LaterPartFields & {
+type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   id: string;
   deviceId: string;
@@ -967,7 +968,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                               {errorCount}
                             </span>
                           ) : (
-                            !job.failureCategory && !jobRowText && <span className="text-muted-foreground">0</span>
+                            !job.failureCategory && !jobRowText && !hasUnfinishedNotice(job) && <span className="text-muted-foreground">0</span>
                           )}
                           {jobRowText && (
                             <>
@@ -1001,6 +1002,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                               <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDetail}</p>
                             </details>
                           )}
+                          <UnfinishedBackupNotice job={job} variant="disclosure" className="basis-full" />
                         </div>
                       </td>
                     </tr>
@@ -1034,7 +1036,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           {lastJobCancelled
             ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-          <div>
+          <div className="min-w-0">
             <p className="font-medium">
               {lastJobFailed
                 ? lastFailureCategory
@@ -1058,6 +1060,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           </div>
         </div>
       )}
+      {/* A running job says it on its own card above. */}
+      {lastJob && !IN_FLIGHT_STATUSES.includes(lastJob.status) && <UnfinishedBackupNotice job={lastJob} />}
       {lastJobReparseSkipped && <ReparseSkipNotice summary={lastJobReparseSkipped} />}
 
       {/* VSS Status */}

@@ -51,9 +51,9 @@
       "devices_other": "Cihazlar ({{count}} bulgular)"
     },
     "selection": {
-      "selectAll": "Tümünü seç",
-      "selectAllAria": "Tüm bulguları seç",
-      "deselectAllAria": "Tüm bulguların seçimini kaldır",
+      "selectAll": "Tüm açık olanları seç",
+      "selectAllAria": "Tüm açık bulguları seç",
+      "deselectAllAria": "Tüm açık bulguların seçimini kaldır",
       "selectFindingAria": "{{deviceName}} ile ilgili bulguyu seçin",
       "selected": "{{count}} seçildi",
       "selected_one": "{{count}} seçildi",
@@ -84,6 +84,43 @@
       "accepted": "kabul edildi",
       "mitigated": "hafifletildi",
       "patched": "yamalı"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Hiçbir şey zamanlanmadı",
+    "scheduled_one": "{{findings}} için {{count}} yükleme zamanlandı",
+    "scheduled_other": "{{findings}} için {{count}} yükleme zamanlandı",
+    "findings_one": "{{count}} bulgu",
+    "findings_other": "{{count}} bulgu",
+    "withQueued": "{{text}} ({{count}} zaten kuyrukta)",
+    "withSkipped": "{{text}}; {{count}} atlandı: {{reasons}}",
+    "installsWait": "Her yükleme, cihazının Yamalar sekmesinde bekler.",
+    "openInstalls": "Bu cihazın yüklemelerini aç",
+    "partialRemediate": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{scheduled}} tanesi zamanlandı; başarısız gruptan bazıları da zamanlanmış olabilir. Yeniden denemek, zaten kuyrukta olanlar için ikinci bir yükleme oluşturmaz.",
+    "partialAccepted": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{succeeded}} tanesi kabul edildi; kalanlar denenmedi. Yeniden denemeden önce sayfayı yenileyin.",
+    "partialMitigated": "{{total}} bulgudan {{done}} tanesinden sonra durdu. En az {{succeeded}} tanesi hafifletildi; kalanlar denenmedi. Yeniden denemeden önce sayfayı yenileyin.",
+    "accepted": "{{count}} kabul edildi",
+    "mitigated": "{{count}} hafifletildi",
+    "riskAccepted": "Risk kabul edildi",
+    "markedMitigated": "Hafifletildi olarak işaretlendi",
+    "reopened": "Bulgu yeniden açıldı",
+    "tooManyForTicket": "Bilet başına en fazla {{limit}} bulgu seçin ({{count}} seçildi). Her kuruluş için bir bilet oluşturulur; isteği bölmek yinelenen biletler oluşturur.",
+    "ticketsCreated_one": "Bilet oluşturuldu",
+    "ticketsCreated_other": "{{count}} bilet oluşturuldu (kuruluş başına bir)",
+    "skipReasons": {
+      "not_found": "bulgu bulunamadı",
+      "device_not_found": "cihaz bulunamadı",
+      "site_access_denied": "site erişimi reddedildi",
+      "org_access_denied": "kuruluşa erişim reddedildi",
+      "not_open": "açık bir güvenlik açığı değil",
+      "no_available_patch": "kullanılabilir yama yok",
+      "patch_not_approved": "yama onaylanmadı",
+      "queue_failed": "yükleme komutu kuyruğa alınamadı",
+      "tenant_inactive": "kuruluş veya iş ortağı etkin değil",
+      "restore_point_policy_failed": "Sistem Geri Yükleme noktası politikası belirlenemedi",
+      "held_version": "sürüm bekletiliyor",
+      "ticket_create_failed": "bilet oluşturulamadı",
+      "unknown": "bilinmiyor"
     }
   },
   "kevBadge": {

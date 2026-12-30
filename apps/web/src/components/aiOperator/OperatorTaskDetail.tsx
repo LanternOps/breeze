@@ -25,6 +25,7 @@ import type {
   AiOperatorTaskPhase,
 } from '@breeze/shared';
 import { usePermissions } from '@/lib/permissions';
+import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { EntityLink } from '../shared/EntityLink';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
@@ -279,7 +280,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   // A contact-targeted task (W06) has no inline device target; name its contact.
   const contactTarget = task.targets.find((x) => x.targetKind === 'contact');
   const target = task.target.deviceId
-    ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} />
+    ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? t('common:labels.device')} />
     : contactTarget?.label ?? t('operatorTaskDetail.target.none');
   const ticket = can('tickets', 'read')
     ? task.targets.find((x) => x.targetKind === 'ticket' && x.ticketId && !x.detachedAt)
@@ -319,6 +320,10 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.target.label')}</dt>
           <dd data-testid="operator-task-target">{target}</dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase text-muted-foreground">{t('common:labels.organization')}</dt>
+          <dd data-testid="operator-task-org"><OrgNameLink orgId={task.orgId} /></dd>
         </div>
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.label')}</dt>
@@ -405,7 +410,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
         <div role="tabpanel" id={overflowPanelId(shownPanel, TAB_PREFIX)} aria-labelledby={overflowTabId(shownPanel, TAB_PREFIX)}>
           {shownPanel === 'steps' && <OperatorTaskSteps task={task} />}
           {shownPanel === 'plan' && <OperatorTaskPlan plan={task.plan} />}
-          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} />}
+          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} workflowKey={task.workflowKey} />}
           {shownPanel === 'accounts' && <OperatorTaskAccounts accounts={accounts} />}
         </div>
       </div>
@@ -442,14 +447,15 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           </p>
         ) : (
           <ul className="divide-y rounded-md border" data-testid="operator-task-runs-list">
-            {task.runs.map((run) => (
+            {task.runs.map((run, i) => (
               <li key={run.id}>
                 <a
                   href={`/ai-agents/runs/${run.id}`}
                   data-testid={`operator-task-run-${run.id}`}
                   className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
                 >
-                  <span className="font-mono text-xs text-muted-foreground">{run.id}</span>
+                  {/* The server sends the newest first. */}
+                  <span className="font-medium">{t('operatorTaskDetail.runs.numbered', { number: task.runs.length - i })}</span>
                   <span>{t(/* i18n-dynamic */ `settings:aiAgentsPage.runs.statuses.${run.status}`, { defaultValue: run.status })}</span>
                 </a>
               </li>

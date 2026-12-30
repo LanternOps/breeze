@@ -40,7 +40,11 @@ export interface WorkerReadinessRegistry {
    */
   attach(name: string, worker: Worker, options?: { replace?: boolean }): void;
   recordInitializationFailure(name: string, error: unknown): void;
-  attachedWorkers(): Worker[];
+  /**
+   * A required condition that is not a queue consumer and can recover (the
+   * recurring jobs, #13592): not runnable while `error` is set.
+   */
+  report(name: string, error: unknown): void;
   snapshot(): Readonly<Record<string, ConsumerReadinessState>>;
   requiredConsumersRunnable(): boolean;
 }
@@ -339,8 +343,11 @@ export function createWorkerReadinessRegistry(options: {
       recordInitializationFailure(name, error);
     },
 
-    attachedWorkers(): Worker[] {
-      return [...attached.values()];
+    report(name, error): void {
+      if (!consumers.has(name)) createExpected(name, true);
+      const ok = error === null || error === undefined;
+      if (!ok) recordError(name, error);
+      updateLifecycle(name, ok ? 'running' : 'failed', ok, ok);
     },
 
     snapshot(): Readonly<Record<string, ConsumerReadinessState>> {

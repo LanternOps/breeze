@@ -8,18 +8,20 @@ vi.mock('../db', () => ({
 vi.mock('../db/schema', () => ({ auditLogs: {} }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 import { createAuditLog, createAuditLogAsync } from './auditService';
+const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const id = expect.stringMatching(V4); // made by the writer (#14783)
 const base = { actorId: 'u1', action: 'script.execute', resourceType: 'device', result: 'success' as const };
 beforeEach(() => { vi.clearAllMocks(); values.mockResolvedValue(undefined); });
 describe('audit trigger envelope', () => {
   it.each([createAuditLog, createAuditLogAsync])('merges top-level provenance without changing caller details', async (write) => {
     const details = { deviceId: 'd1' };
     await write({ ...base, details, trigger: { kind: 'sweep_finding', refId: 'r1', key: 'sweep:service_down:Spooler' } });
-    expect(values).toHaveBeenCalledWith({ ...base, actorType: 'user', partnerId: null, details: { deviceId: 'd1', triggerKind: 'sweep_finding', triggerRefId: 'r1', triggerKey: 'sweep:service_down:Spooler' } });
+    expect(values).toHaveBeenCalledWith({ ...base, id, actorType: 'user', partnerId: null, details: { deviceId: 'd1', triggerKind: 'sweep_finding', triggerRefId: 'r1', triggerKey: 'sweep:service_down:Spooler' } });
     expect(details).toEqual({ deviceId: 'd1' });
   });
   it('preserves legacy details', async () => {
     await createAuditLog({ ...base, details: { deviceId: 'd1' } });
-    expect(values).toHaveBeenCalledWith({ ...base, actorType: 'user', partnerId: null, details: { deviceId: 'd1' } });
+    expect(values).toHaveBeenCalledWith({ ...base, id, actorType: 'user', partnerId: null, details: { deviceId: 'd1' } });
   });
   // Review fix (PR #5780) — a bare `{ kind: 'automation' }` trigger (no
   // `refId`/`key`) must write both as explicit `null`, not omit them: a
@@ -30,6 +32,7 @@ describe('audit trigger envelope', () => {
     await createAuditLog({ ...base, details: {}, trigger: { kind: 'automation' } });
     expect(values).toHaveBeenCalledWith({
       ...base,
+      id,
       actorType: 'user',
       partnerId: null,
       details: { triggerKind: 'automation', triggerRefId: null, triggerKey: null },

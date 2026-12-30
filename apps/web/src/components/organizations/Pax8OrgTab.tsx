@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Building2, PackagePlus, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '../../lib/navigation';
@@ -32,6 +32,8 @@ import { PAX8_ORDER_STATUS_I18N_KEYS, displayQuantity } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
+// The API answers with at most this many orders, the newest first, and no total.
+const ORDERS_READ = 100;
 const mutableStatuses = new Set(['draft', 'awaiting_details']);
 
 function selectedOrderFromHash(hash: string): string | undefined {
@@ -90,6 +92,10 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const [integrationId, setIntegrationId] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Pax8Company[]>([]);
   const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
+  const [subscriptionTotal, setSubscriptionTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The last page of subscriptions that was read, and the read of the whole tab it belongs to.
+  const subscriptionPage = useRef({ read: 0, page: 1 });
   const [orders, setOrders] = useState<Pax8Order[]>([]);
   const [products, setProducts] = useState<Pax8ProductOption[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useHashState<string | null>(null, selectedOrderFromHash);
@@ -101,6 +107,9 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const [cancelCandidate, setCancelCandidate] = useState<{ subscription: Pax8Subscription; commitment: Pax8Commitment } | null>(null);
 
   const load = useCallback(async () => {
+    const read = subscriptionPage.current.read + 1;
+    subscriptionPage.current = { read, page: 1 };
+    const isCurrent = () => subscriptionPage.current.read === read;
     setLoading(true);
     setLoadError(null);
     try {
@@ -109,23 +118,42 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
       ]);
       const companyPayload = await companiesResponse.json().catch(() => null) as { data?: Pax8Company[]; integrationId?: string | null; error?: string } | null;
       if (!companiesResponse.ok) throw new Error(companyPayload?.error || stableT('pax8.errors.load'));
-      const subscriptionPayload = await subscriptionsResponse.json().catch(() => null) as { data?: Pax8Subscription[]; integrationId?: string | null; error?: string } | null;
+      const subscriptionPayload = await subscriptionsResponse.json().catch(() => null) as { data?: Pax8Subscription[]; integrationId?: string | null; pagination?: { total?: number }; error?: string } | null;
       if (!subscriptionsResponse.ok) throw new Error(subscriptionPayload?.error || stableT('pax8.errors.load'));
       const [nextOrders, nextProducts] = await Promise.all([
         readData<Pax8Order[]>(ordersResponse, stableT('pax8.errors.load')),
         readData<Pax8ProductOption[]>(productsResponse, stableT('pax8.errors.load')),
       ]);
+      if (!isCurrent()) return;
       setCompanies(Array.isArray(companyPayload?.data) ? companyPayload.data : []);
       setIntegrationId(companyPayload?.integrationId ?? subscriptionPayload?.integrationId ?? null);
       setSubscriptions(Array.isArray(subscriptionPayload?.data) ? subscriptionPayload.data : []);
-      setOrders(nextOrders.slice(0, 100));
-      setProducts(nextProducts.slice(0, 200));
+      setSubscriptionTotal(subscriptionPayload?.pagination?.total ?? 0);
+      setOrders(nextOrders);
+      setProducts(nextProducts);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : stableT('pax8.errors.load'));
+      if (isCurrent()) setLoadError(error instanceof Error ? error.message : stableT('pax8.errors.load'));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [orgId, stableT]);
+
+  const loadMoreSubscriptions = async () => {
+    const { read, page } = subscriptionPage.current;
+    setLoadingMore(true); setActionError(null);
+    try {
+      const next = await listPax8Subscriptions(orgId, page + 1)
+        .then((response) => readData<Pax8Subscription[]>(response, t('pax8.errors.load')));
+      if (subscriptionPage.current.read !== read) return;
+      subscriptionPage.current.page = page + 1;
+      // The list can move between two reads, so a row can come twice.
+      setSubscriptions((shown) => [...shown, ...next.filter((row) => !shown.some((known) => known.id === row.id))]);
+      // Nothing more came: do not offer it again.
+      if (next.length === 0) setSubscriptionTotal(0);
+    } catch (error) {
+      if (subscriptionPage.current.read === read) setActionError(error instanceof Error ? error.message : t('pax8.errors.load'));
+    } finally { setLoadingMore(false); }
+  };
 
   const loadBundle = useCallback(async () => {
     if (!selectedOrderId) { setBundle(null); return; }
@@ -246,8 +274,8 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     {actionError && <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100"><AlertTriangle className="mr-2 inline h-4 w-4"/>{actionError}</div>}
     {cancelCandidate && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4"><p className="font-medium text-amber-900 dark:text-amber-100">{t('pax8.subscriptions.confirmCancel', { product: cancelCandidate.subscription.productName || cancelCandidate.subscription.pax8SubscriptionId })}</p>{cancelCandidate.commitment.cancellationFeeApplied && <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">{t('pax8.subscriptions.feeWarning')}</p>}<div className="mt-3 flex gap-2"><button type="button" onClick={() => void confirmCancel()} disabled={busy !== null} className="rounded-md bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50">{t('pax8.subscriptions.confirm')}</button><button type="button" onClick={() => setCancelCandidate(null)} className="rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted">{t('pax8.subscriptions.keep')}</button></div></div>}
 
-    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.subscriptions.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.subscriptions.description')}</p></div><Pax8SubscriptionTable subscriptions={subscriptions} onChangeQuantity={(subscription, next) => void stageQuantity(subscription, next)} onCancel={(subscription) => void prepareCancel(subscription)} busyId={busy}/></section>
+    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.subscriptions.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.subscriptions.description')}</p></div><Pax8SubscriptionTable subscriptions={subscriptions} onChangeQuantity={(subscription, next) => void stageQuantity(subscription, next)} onCancel={(subscription) => void prepareCancel(subscription)} busyId={busy}/>{subscriptions.length < subscriptionTotal && <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span role="status" data-testid="pax8-subscriptions-shown">{t('pax8.subscriptions.shown', { shown: subscriptions.length, total: subscriptionTotal })}</span><button type="button" data-testid="pax8-subscriptions-more" disabled={loadingMore} onClick={() => void loadMoreSubscriptions()} className="rounded-md border px-3 py-1.5 text-foreground hover:bg-muted disabled:opacity-50">{t('pax8.actions.showMore')}</button></div>}</section>
 
-    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.orders.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.orders.description')}</p></div>{orders.length === 0 ? <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('pax8.orders.empty')}</div> : <div className="divide-y rounded-lg border bg-card">{orders.map((order) => <button type="button" key={order.id} onClick={() => selectOrder(order.id)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{order.source === 'quote' ? t('pax8.orders.quoteOrder') : t('pax8.orders.directOrder')}</span><span className="block text-xs text-muted-foreground">{formatDateTime(order.updatedAt)}</span></span><span className="rounded-full border bg-muted px-2 py-0.5 text-xs">{t(/* i18n-dynamic */ PAX8_ORDER_STATUS_I18N_KEYS[order.status])}</span></button>)}</div>}</section>
+    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.orders.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.orders.description')}</p></div>{orders.length === 0 ? <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('pax8.orders.empty')}</div> : <div className="divide-y rounded-lg border bg-card">{orders.map((order) => <button type="button" key={order.id} onClick={() => selectOrder(order.id)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{order.source === 'quote' ? t('pax8.orders.quoteOrder') : t('pax8.orders.directOrder')}</span><span className="block text-xs text-muted-foreground">{formatDateTime(order.updatedAt)}</span></span><span className="rounded-full border bg-muted px-2 py-0.5 text-xs">{t(/* i18n-dynamic */ PAX8_ORDER_STATUS_I18N_KEYS[order.status])}</span></button>)}</div>}{orders.length >= ORDERS_READ && <p className="text-sm text-muted-foreground" data-testid="pax8-orders-shown">{t('pax8.orders.shown', { shown: orders.length })}</p>}</section>
   </div>;
 }

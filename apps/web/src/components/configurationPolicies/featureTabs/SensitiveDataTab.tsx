@@ -4,6 +4,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
@@ -140,10 +141,13 @@ export default function SensitiveDataTab({
     key: K,
     value: SensitiveDataSettings[K],
   ) => setSettings((prev) => ({ ...prev, [key]: value }));
+  const [lastClassKept, setLastClassKept] = useState(false);
   const toggleClass = (cls: string) => {
     const current = settings.detectionClasses;
+    const isLast = current.length === 1 && current.includes(cls);
+    setLastClassKept(isLast);
+    if (isLast) return;
     if (current.includes(cls)) {
-      if (current.length <= 1) return;
       update(
         "detectionClasses",
         current.filter((c) => c !== cls),
@@ -223,6 +227,7 @@ export default function SensitiveDataTab({
             <button
               key={cls.value}
               type="button"
+              aria-pressed={settings.detectionClasses.includes(cls.value)}
               onClick={() => toggleClass(cls.value)}
               className={`flex flex-col items-start rounded-md border px-4 py-3 text-left transition ${
                 settings.detectionClasses.includes(cls.value)
@@ -237,6 +242,11 @@ export default function SensitiveDataTab({
             </button>
           ))}
         </div>
+        {lastClassKept && (
+          <p role="status" data-testid="sensitive-data-last-class" className="mt-2 text-sm text-muted-foreground">
+            {i18n.t("policies:configurationPolicies.featureTabs.sensitiveDataTab.lastClassKept")}
+          </p>
+        )}
       </div>
 
       {/* Scan Scope */}
@@ -307,14 +317,11 @@ export default function SensitiveDataTab({
               "policies:configurationPolicies.featureTabs.sensitiveDataTab.maximumFileSizeToScanMB",
             )}
           </p>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={1024}
             value={Math.round(settings.maxFileSizeBytes / (1024 * 1024))}
-            onChange={(e) =>
-              update("maxFileSizeBytes", Number(e.target.value) * 1024 * 1024)
-            }
+            onValueChange={(n) => update("maxFileSizeBytes", n * 1024 * 1024)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-32"
           />
         </div>
@@ -442,14 +449,11 @@ export default function SensitiveDataTab({
                   "policies:configurationPolicies.featureTabs.sensitiveDataTab.intervalMinutes",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={5}
                 max={10080}
                 value={settings.intervalMinutes ?? 60}
-                onChange={(e) =>
-                  update("intervalMinutes", Number(e.target.value))
-                }
+                onValueChange={(n) => update("intervalMinutes", n)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>

@@ -50,6 +50,7 @@ func discoveryScanConfig(payload map[string]any) discovery.ScanConfig {
 		DeepScan:         tools.GetPayloadBool(payload, "deepScan", false),
 		IdentifyOS:       tools.GetPayloadBool(payload, "identifyOS", false),
 		ResolveHostnames: tools.GetPayloadBool(payload, "resolveHostnames", false),
+		WebCheck:         tools.GetPayloadBool(payload, "webCheck", false),
 	}
 }
 

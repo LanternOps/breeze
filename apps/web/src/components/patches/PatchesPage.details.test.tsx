@@ -7,6 +7,7 @@ const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
@@ -30,7 +31,7 @@ describe('PatchesPage patch details drawer (#9544)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.history.replaceState({}, '', '/#patches');
-    vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
+    withCatalog(vi.mocked(fetchWithAuth)).mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') {
         return json({
@@ -42,7 +43,7 @@ describe('PatchesPage patch details drawer (#9544)', () => {
           ],
         });
       }
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return json({
           data: [
             { id: 'patch-1', title: 'Critical Security Update', severity: 'critical', severitySource: 'derived',
@@ -89,7 +90,7 @@ describe('PatchesPage patch details drawer — catalog category (#13576)', () =>
   beforeEach(() => {
     vi.clearAllMocks();
     window.history.replaceState({}, '', '/#patches');
-    vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
+    withCatalog(vi.mocked(fetchWithAuth)).mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') {
         return json({
@@ -99,7 +100,7 @@ describe('PatchesPage patch details drawer — catalog category (#13576)', () =>
           ],
         });
       }
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return json({
           data: [
             { id: 'mac-major', title: 'macOS Tahoe 26', severity: 'critical', source: 'apple', os: 'macos',

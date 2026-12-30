@@ -99,6 +99,7 @@
       "thirdParty": "3. Taraf",
       "critical": "Kritik",
       "lastActivity": "Son Etkinlik",
+      "lastInstalled": "Son yama kurulumu",
       "reboot": "Yeniden başlat"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}d önce"
     },
     "activity": {
+      "never": "Hiçbir zaman",
+      "neverHint": "Tarihi olan bir yama kurulumu kaydı yok",
       "noActivity": "Hiçbir aktivite kaydedilmedi",
       "installed": "Yüklendi {{time}}",
       "scanned": "Tarandı {{time}}",
@@ -283,6 +286,10 @@
       "bulkInRing": "{{ring}} halkasında: {{message}}",
       "bulkInAllRings": "Tüm halkalar için: {{message}}",
       "loadFailed": "Yamalar yüklenemedi.",
+      "selectAllMatching": "Eşleşen yamalar seçilemedi. Seçiminiz değiştirilmedi.",
+      "tooManyToSelect": "Eşleşen yama sayısı tek seferde seçilemeyecek kadar fazla. Listeyi bir arama veya filtreyle daraltın.",
+      "checkFailed": "Seçili yamalar denetlenemedi, bu nedenle hiçbir şey değiştirilmedi. Yeniden deneyin.",
+      "tooManyToCheck": "Liste, seçili yamaları denetlemek için çok uzun; bu nedenle hiçbir şey değiştirilmedi. Listeyi bir arama veya filtreyle daraltıp yamaları yeniden seçin.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
     "severity": {
@@ -338,10 +345,6 @@
       "actions": "Eylemler"
     },
     "releaseUnknown": "Bilinmiyor",
-    "pagination": {
-      "rowsPerPage": "Sayfa başına satır",
-      "pageStatus": "Sayfa {{current}} / {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Kurulum {{count}} cihazda başarısız oldu",
       "badgeDevices_other": "Kurulum {{count}} cihazda başarısız oldu",
@@ -366,6 +369,14 @@
       "id": "Katalog kimliği {{id}}",
       "title": "Başka bir katalog girdisi aynı başlığa sahip. Her biri ayrı ayrı onaylanır."
     },
+    "bulkTitles": {
+      "more": "ve {{count}} tane daha"
+    },
+    "ticksLost": {
+      "line_one": "Bu arada {{count}} yama için karar verildi veya yama kaldırıldı; artık seçili değil.",
+      "line_other": "Bu arada {{count}} yama için karar verildi veya yamalar kaldırıldı; artık seçili değiller.",
+      "nothingLeft": "Bu işlemin kapsadığı tüm yamalar için bu arada karar verildi veya yamalar kaldırıldı. Hiçbir şey değiştirilmedi."
+    },
     "bulkDecline": {
       "titleOne": "{{count}} yama reddedilsin mi?",
       "titleMany": "{{count}} yama reddedilsin mi?",
@@ -386,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Yama",
-    "search": "Ad, paket kimliği, KB veya CVE ile ara",
+    "search": "Ad, üretici, paket kimliği, KB veya CVE ile ara",
     "fields": {
       "severity": "Önem derecesi",
       "status": "Onay durumu",
@@ -437,7 +448,6 @@
       "scanning": "Taranıyor...",
       "newRing": "Yeni Yüzük",
       "scan": "Tara",
-      "close": "Kapat",
       "saving": "Kaydediliyor...",
       "creating": "Oluşturuluyor...",
       "saveChanges": "Değişiklikleri Kaydet",
@@ -493,9 +503,7 @@
       "editTitle": "Güncelleme halkasını düzenle",
       "createTitle": "Güncelleme halkası oluştur"
     },
-    "truncatedNotice": "{{total}} yamalardan {{shown}} gösteriliyor. Buradaki filtreler yalnızca önceden yüklenmiş olanları daraltır, dolayısıyla geri kalanlara bu görünümden erişilemez; kataloğun tamamı üzerinde çalışmak için API yamalarını kullanın.",
     "emptyRingSeverityNotice": "Bu halkada henüz cihaz yok. Cihazların bildirdiği önem derecesi cihazlar atandığında görünür; o zamana kadar yamaların çoğu Derecelendirilmemiş olarak görünür.",
-    "shiftedNotice": "{{total}} yamasından {{shown}} gösteriliyor — katalog yüklenirken değişti. Gerisini görmek için yeniden yükleyin.",
     "ringDelete": {
       "messageNone": "Bu halkayı kullanan ilke yok. Onay kuralları ve zamanlama ayarları silinecek ve geri yüklenemeyecek.",
       "title": "{{name}} silinsin mi?",
@@ -520,6 +528,7 @@
     "empty": "Henüz yama işi yok. Politikalar, güncelleme halkaları veya Breeze AI tarafından oluşturulan işler burada görünecek.",
     "columns": {
       "name": "İş",
+      "organization": "Kuruluş",
       "status": "Durum",
       "devices": "Cihazlar",
       "createdBy": "Oluşturan",
@@ -537,6 +546,7 @@
     "devicesSummary": "{{completed}}/{{total}} tamamlandı",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} tamamlandı, {{failed}} başarısız",
     "createdBySystem": "Sistem",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Önceki",
@@ -584,11 +594,16 @@
       "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın.",
       "deferred_by_decision": "Atlandı: biri bu yamayı erteledi; tarihine veya yeni bir karara kadar bekler.",
       "declined": "Atlandı: biri bu yamayı reddetti.",
-      "all_patches_left_out_by_decision": "Atlandı: bu cihazın tüm güncellemeleri reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi."
+      "all_patches_left_out_by_decision": "Atlandı: bu cihazın tüm güncellemeleri reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi.",
+      "run_not_started_in_time": "Gönderilmedi: çalıştırma, zamanından sonraki 30 dakika içinde başlamadığı için kapatıldı.",
+      "run_stopped_before_device": "Gönderilmedi: çalıştırma, sıra bu cihaza gelmeden sona erdi veya kesintiye uğradı. Bir çalıştırma en fazla 6 saat boyunca veya bir sonraki planlı çalıştırmaya kadar, her sitede aynı anda 10 olmak üzere yükleme başlatır.",
+      "maintenance_window": "Atlandı: çalıştırma geç başladı ve bir bakım penceresi bu cihazda yamaları bekletiyordu.",
+      "policy_no_longer_applies": "Atlandı: Sıra bu cihaza geldiğinde çalıştırmanın yama ilkesi artık bu cihaz için geçerli değildi."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
       "bitlocker_suspend_failed": "Yeniden başlatma tutuldu: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
+      "install_recorded_late": "Yeniden başlatma tutuldu: yükleme, sonucu kaydedilmeden 15 dakikadan daha önce bittiği için cihaz geç yeniden başlatılmadı. Uygun olduğunda yeniden başlatın.",
       "unknown": "Yeniden başlatma tutuldu."
     },
     "errors": {
@@ -734,7 +749,6 @@
       "deferral": "Erteleme",
       "deadline": "Son tarih",
       "devices": "Cihazlar",
-      "compliance": "Uyumluluk",
       "updated": "Güncellendi",
       "actions": "Eylemler",
       "autoApprove": "Otomatik onaylama",

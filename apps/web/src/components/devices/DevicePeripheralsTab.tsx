@@ -66,13 +66,19 @@ function formatDateTime(value?: string, timezone?: string) {
   return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d, timezone ? { timeZone: timezone } : undefined);
 }
 
-async function readEvents(deviceId: string, orgId?: string): Promise<PeripheralEvent[]> {
-  const body = await readBody<{ data?: PeripheralEvent[] } | PeripheralEvent[]>(
-    await fetchForOrg(orgId, `/peripherals/activity?deviceId=${deviceId}&limit=50`),
+const LIST_SIZE = 50;
+
+type EventsPage = { rows: PeripheralEvent[]; total: number };
+
+/** The last 24 hours, which is what the route answers without a start; `total` counts all of them. */
+async function readEvents(deviceId: string, orgId?: string, eventType?: 'blocked' | 'connected'): Promise<EventsPage> {
+  // A number alone needs no list.
+  const query = eventType ? `limit=1&eventType=${eventType}` : `limit=${LIST_SIZE}`;
+  const body = await readBody<{ data?: PeripheralEvent[]; pagination?: { total?: number } }>(
+    await fetchForOrg(orgId, `/peripherals/activity?deviceId=${deviceId}&${query}`),
   );
-  const rows = Array.isArray(body) ? body : body.data;
-  if (!Array.isArray(rows)) throw new Error('Unexpected peripheral events response');
-  return rows;
+  if (!Array.isArray(body.data)) throw new Error('Unexpected peripheral events response');
+  return { rows: body.data, total: body.pagination?.total ?? body.data.length };
 }
 
 // The device's EFFECTIVE set (site/group/device targeting + partner-wide
@@ -93,7 +99,7 @@ async function readPolicies(deviceId: string, orgId?: string): Promise<Periphera
 }
 
 /** A number of a read: a dash while it is on its way, "Unknown" when it failed. Never a zero nobody counted. */
-function Count<T>({ read, of }: { read: Read<T[]>; of: (rows: T[]) => number }) {
+function Count<T>({ read, of }: { read: Read<T>; of: (data: T) => number }) {
   if (read.data) return <>{of(read.data)}</>;
   return read.error ? <MissingValue reason="unknown" /> : <>—</>;
 }
@@ -132,9 +138,16 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
   const { t } = useTranslation('devices');
   const orgId = useRecordOrgId();
   const events = useRead(deviceId, (id) => readEvents(id, orgId));
+  const blocked = useRead(deviceId, (id) => readEvents(id, orgId, 'blocked'));
+  const connected = useRead(deviceId, (id) => readEvents(id, orgId, 'connected'));
   const policies = useRead(deviceId, (id) => readPolicies(id, orgId));
-  const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  const recent = (rows: PeripheralEvent[]) => rows.filter((e) => new Date(e.occurredAt).getTime() > oneDayAgo);
+  const total = (page: EventsPage) => page.total;
+  const listed: Read<PeripheralEvent[]> = {
+    ...events,
+    data: events.data?.rows ?? null,
+    // The numbers beside the list are of the same events.
+    reload: () => { events.reload(); blocked.reload(); connected.reload(); },
+  };
 
   return (
     <div className="space-y-6">
@@ -145,21 +158,21 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
             <Activity className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.events24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).length} /></p>
+          <p data-testid="peripheral-events-24h" className="mt-2 text-2xl font-bold"><Count read={events} of={total} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <ShieldAlert className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.blocked24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).filter((e) => e.eventType === 'blocked').length} /></p>
+          <p data-testid="peripheral-blocked-24h" className="mt-2 text-2xl font-bold"><Count read={blocked} of={total} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Usb className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.connected24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).filter((e) => e.eventType === 'connected').length} /></p>
+          <p data-testid="peripheral-connected-24h" className="mt-2 text-2xl font-bold"><Count read={connected} of={total} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -174,9 +187,14 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
       <div className="rounded-lg border bg-card shadow-xs">
         <div className="border-b px-4 py-3">
           <h3 className="text-sm font-semibold">{t('devicePeripheralsTab.recentEvents')}</h3>
+          {events.data && events.data.total > events.data.rows.length && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t('devicePeripheralsTab.newestShown', { shown: events.data.rows.length, count: events.data.total })}
+            </p>
+          )}
         </div>
         <ReadList
-          read={events}
+          read={listed}
           label={t('devicePeripheralsTab.recentEvents')}
           errorTitle={t('devicePeripheralsTab.eventsLoadFailed')}
           emptyText={t('devicePeripheralsTab.emptyEvents')}

@@ -78,7 +78,7 @@ const OPTION_PATHS = ['/custom-fields', '/device-groups?ownerScope=all', '/filte
  */
 function orgOf(init: unknown): string | null {
   const override = (init as FetchWithAuthOptions | undefined)?.orgIdOverride;
-  if (typeof override === 'string') return override;
+  if (override !== undefined) return override;
   return useOrgStore.getState().currentOrgId ?? null;
 }
 
@@ -164,13 +164,25 @@ describe('DeviceListView: the organization the filter options are read for (#142
     expect(await screen.findByTestId('filter-add-field-custom.switcher_field')).toBeInTheDocument();
   });
 
-  it('a list over all organizations leaves the options to the switcher', async () => {
+  it('a list over all organizations reads its options for all of them, whatever organization the switcher names', async () => {
     useOrgStore.setState({ currentOrgId: SWITCHER_ORG, allOrgs: false } as never);
     const optionReads = serve();
     renderList({ scope: 'all' });
     await screen.findAllByText('host-1');
-    await expectEveryOptionReadIn(optionReads, SWITCHER_ORG);
-    // No read names an organization of its own: each runs in the switcher's scope.
+    await expectEveryOptionReadIn(optionReads, null);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const menu = await screen.findByTestId('device-group-menu');
+    expect(await within(menu).findByText('Group of all')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(await screen.findByTestId('filter-add-field-custom.all_field')).toBeInTheDocument();
+    expect(screen.queryByTestId('filter-add-field-custom.switcher_field')).toBeNull();
+  });
+
+  it('a list over all organizations makes the reads it made before while the switcher names none', async () => {
+    const optionReads = serve();
+    renderList({ scope: 'all' });
+    await screen.findAllByText('host-1');
+    await expectEveryOptionReadIn(optionReads, null);
     expectNoOverride();
   });
 

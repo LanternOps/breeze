@@ -81,7 +81,7 @@ function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
     hardwareModel: null,
     lastSeenAt: null,
     enrolledAt: null,
-    agentVersion: null,
+    agentVersion: '0.140.0',
     watchdogVersion: null,
     helperVersion: null,
     agentServerUrl: null,
@@ -363,12 +363,24 @@ describe('row menus', () => {
     expect(rowMenu(row())).toContain('decommission');
     expect(rowMenu(row({ status: 'maintenance' }))).toContain('maintenance-off');
     expect(rowMenu(row({ status: 'maintenance' }))).not.toContain('maintenance-on');
-    // Wake stays on the bulk bar until the summary says whether the server can wake a device.
-    expect(rowMenu(row({ status: 'offline' }))).not.toContain('wake');
+    // Offline: Wake, and no Shut down, which would wait and turn the device off as it returns.
+    expect(rowMenu(row({ status: 'offline' }))).toContain('wake');
+    expect(rowMenu(row({ status: 'offline' }))).not.toContain('shutdown');
+    expect(rowMenu(row())).not.toContain('wake');
+    expect(rowMenu(row())).toEqual(expect.arrayContaining(['shutdown', 'lock', 'send-message', 'deploy-software', 'add-to-group']));
     const removed = rowMenu(row({ status: 'decommissioned' }));
     expect(removed).toEqual(expect.arrayContaining(['restore', 'permanent-delete']));
     expect(removed).not.toContain('decommission');
     expect(removed).not.toContain('maintenance-on');
+  });
+
+  it.each([
+    ['a Mac', { os: 'macos', agentVersion: '0.140.0' }, 'macOS'],
+    ['an old agent', { os: 'windows', agentVersion: '0.1.0' }, 'agent'],
+  ])('%s cannot be locked: its row says why, the bulk bar still takes it and skips it with the reason', (_name, device, reason) => {
+    expect(action('lock').appliesTo(row(device))).toEqual({ reason: expect.stringContaining(reason) });
+    expect(action('lock').appliesToFacts!(deviceRowFacts(row(device)))).toBe(true);
+    expect(action('lock').appliesTo(row({ os: 'windows', agentVersion: '0.140.0' }))).toBe(true);
   });
 
   it('does not hide bulk eligibility behind visibleFor', () => {
@@ -565,10 +577,13 @@ describe('individual menus', () => {
     const menu = deviceMenuEntries(actions, facts, 'row');
     expect(menu[0]).toMatchObject({ id: 'terminal', icon: DEVICE_ACTION_ICONS.terminal,
       disabledReason: deviceLiveSessionReason('offline', t) });
-    expect(menu.map(a => a.id)).not.toContain('wake');
     expect(menu.at(-1)).toMatchObject({ id: 'decommission', group: 'removal', tone: 'destructive' });
-    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: true } }, 'row').map(a => a.id))
-      .toEqual(['terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
+    expect(menu.map(a => a.id)).toEqual([
+      'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'lock', 'send-message', 'deploy-software',
+      'edit-details', 'move-site', 'add-to-group', 'maintenance-on', 'decommission',
+    ]);
+    // The server knows that nothing can wake it.
+    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: false } }, 'row').map(a => a.id)).not.toContain('wake');
   });
 });
 

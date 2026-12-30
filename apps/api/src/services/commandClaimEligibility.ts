@@ -6,7 +6,7 @@ import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
-import { type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
+import { DR_COMMAND_TOO_LATE, DR_COMMAND_TOO_LATE_MESSAGE, type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
   commandStoredAsCancelled,
@@ -19,9 +19,8 @@ import { CommandTypes } from './commandTypes';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
-  type DeviceExecuteTrustSnapshot,
 } from './partnerTrust.commands';
-import type { PartnerTrustState } from '../db/schema/orgs';
+import { readOrgTrustSnapshot } from './orgTrustSnapshot';
 import { captureException } from './sentry';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../config/env';
 import { commandsWithLiveVerification } from './callerVerification/commandEligibility';
@@ -67,6 +66,12 @@ export type ClaimCancelReason =
   /** A per-type revalidation found the authority the row was issued under gone. */
   | 'scope_changed'
   /**
+   * #15470: a CIS fix has no active approver who holds devices:execute for the
+   * device, its organization and its site
+   * (services/deviceActionCommandRevalidation.ts).
+   */
+  | 'approver_not_authorized'
+  /**
    * #12493: a queued install from a job that names its patches (the AI
    * `manage_patches` install) has at least one patch that is no longer
    * eligible on the device under its live policy and ring. The approval
@@ -96,6 +101,8 @@ export type ClaimCancelReason =
    * (services/softwareUninstallRevalidation.ts).
    */
   | 'removal_no_longer_applies'
+  /** The deployment an install belongs to was cancelled for the device (services/softwareInstallRevalidation.ts). */
+  | 'deployment_cancelled'
   /**
    * #12321: the row carries the server-only BitLocker-suspend key without the
    * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
@@ -133,6 +140,8 @@ export type ClaimCancelReason =
   | typeof REHEARSAL_NOT_SUPPORTED
   /** A restore command of a DR run that a person stopped (same module). */
   | typeof DR_RUN_STOPPED
+  /** A restore of a DR run that its device did not collect in time (services/drRehearsalDelivery.ts). */
+  | typeof DR_COMMAND_TOO_LATE
   /** The row carries its own absolute expiry and it has passed. */
   | 'expired'
   /** A type that REQUIRES revalidation had none registered — fail closed. */
@@ -153,6 +162,12 @@ export type ClaimCancelReason =
 /** Why a claim candidate was withheld this heartbeat but left `pending`. */
 export type ClaimHoldReason =
   | 'held_maintenance_suppression'
+  /** The end of an elevation that waits for another one on the device (services/pamCleanupHold.ts). */
+  | 'held_other_elevation_open'
+  /** A new elevation that waits for the end of another one on its way to the device (services/pamCleanupHold.ts). */
+  | 'held_cleanup_first'
+  /** An install of a patch run whose site has no free place for it (services/patchSiteInstalls.ts). */
+  | 'held_site_installs'
   /** A feature-gated type whose feature is currently dark; recoverable when re-enabled. */
   | 'held_feature_disabled'
   | 'power_state_barrier'
@@ -356,7 +371,8 @@ export type TypeHoldRow = {
   payload: unknown;
   createdBy: string | null;
 };
-export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
+/** `true` holds for maintenance; another reason is named. */
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean | ClaimHoldReason>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -538,6 +554,11 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // An elevation goes out only while it is still wanted and inside its window
+  // (services/pamApplyRevalidation.ts).
+  'pam_apply_v2',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
 const NO_SUBJECT = { kind: 'none' } as const;
@@ -778,6 +799,7 @@ export async function revalidateCommandForDelivery(
     if (refusal) return refusal;
   }
   const drRunRefusal = await drRunDeliveryRefusal(reader, row);
+  if (drRunRefusal === DR_COMMAND_TOO_LATE) return { cancel: drRunRefusal, detail: {}, error: DR_COMMAND_TOO_LATE_MESSAGE };
   if (drRunRefusal) return drRunRefusal;
   const revalidate = commandRevalidations[row.type];
   if (!revalidate) {
@@ -826,36 +848,12 @@ export function __resetEligibilityFaultThrottleForTests(): void {
  * has not migrated) leaves the claim transaction usable and the caller can
  * hold the row instead of aborting the whole heartbeat.
  */
-async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Promise<boolean> {
+export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId: string, orgId: string): Promise<boolean> {
   return tx.transaction(async (sp) => {
     const rows = (await sp.execute(
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,
     )) as unknown as Array<{ active: boolean | null }>;
     return rows[0]?.active === true;
-  });
-}
-
-/**
- * The device org's partner and that partner's trust state, read on the CLAIM
- * TRANSACTION's own connection through `breeze_org_partner_trust_state`
- * (migration 2026-12-05-110000). The agent's org-scoped context cannot read
- * `partners`, and the alternative — the system-context readers in
- * `partnerTrust.repo` — borrows a second pooled connection while the claim
- * still holds this one, which deadlocks the pool under concurrent heartbeats
- * (#1105). Savepointed like `resolveRequesterActive`, so a failure leaves the
- * claim transaction usable and the caller holds the gated rows.
- */
-async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecuteTrustSnapshot> {
-  return tx.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT partner_id, trust_state FROM public.breeze_org_partner_trust_state(${orgId}::uuid)`,
-    )) as unknown as Array<{ partner_id: string | null; trust_state: string | null }>;
-    return {
-      partnerId: rows[0]?.partner_id ?? null,
-      // Any value other than 'trusted' is denied by the gate, so an
-      // unexpected string can only fail closed.
-      trustState: (rows[0]?.trust_state ?? null) as PartnerTrustState | null,
-    };
   });
 }
 
@@ -1224,7 +1222,7 @@ export async function partitionClaimable(
 
     const hold = typeHolds[row.type];
     if (hold) {
-      let holdIt: boolean;
+      let holdIt: boolean | ClaimHoldReason;
       try {
         // A hold reads the maintenance window through the ambient `db`, so it
         // runs in its own savepoint with the ambient executor rebound to that
@@ -1260,7 +1258,7 @@ export async function partitionClaimable(
         continue;
       }
       if (holdIt) {
-        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        held.push({ id: row.id, reason: holdIt === true ? 'held_maintenance_suppression' : holdIt });
         continue;
       }
     }

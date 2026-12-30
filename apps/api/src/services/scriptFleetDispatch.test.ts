@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
   finishRow: vi.fn(),
   markQueued: vi.fn(),
   dispatch: vi.fn(),
+  readDevice: vi.fn(),
+  prepare: vi.fn(),
   inTx: false,
 }));
 
@@ -30,15 +32,24 @@ vi.mock('./scriptFleetDispatchStore', () => ({
   readRunFence: m.fence,
   findDeviceStepRow: (...a: unknown[]) => { m.order.push('row:find'); return m.findRow(...a); },
   lockRunOrgDevice: (...a: unknown[]) => { m.order.push('device:lock'); return m.lockDevice(...a); },
+  readRunOrgDevice: (run: { orgId: string }, id: string) => m.readDevice(run.orgId, id),
   readCommandStatus: m.commandStatus,
   insertDeviceStepRow: (...a: unknown[]) => { m.order.push('row:insert'); return m.insertRow(...a); },
   finishDeviceStepRow: (...a: unknown[]) => { m.order.push(`row:finish:${(a[1] as { status: string }).status}`); return m.finishRow(...a); },
   markExecutionQueued: m.markQueued,
 }));
+vi.mock('./scriptDispatchPreparation', async (importOriginal) => ({
+  StaleScriptPreparationError: (await importOriginal<typeof import('./scriptDispatchPreparation')>()).StaleScriptPreparationError,
+  prepareScriptDispatches: async (run: unknown, devices: ReadonlyArray<{ id: string }>) => {
+    m.order.push(m.inTx ? 'prepare:in-tx' : 'prepare');
+    return m.prepare(run, devices);
+  },
+}));
 vi.mock('./aiDispatch', () => ({
   aiDispatchScriptToDevice: (...a: unknown[]) => { m.order.push(m.inTx ? 'dispatch:in-tx' : 'dispatch:outside'); return m.dispatch(...a); },
 }));
 
+import { StaleScriptPreparationError } from './scriptDispatchPreparation';
 import { dispatchScriptToDevices, type FleetDispatchArgs } from './scriptFleetDispatch';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -74,11 +85,14 @@ const okDispatch = (delivered: boolean) => ({
 
 beforeEach(() => {
   m.order.length = 0;
-  for (const k of ['fence', 'findRow', 'lockDevice', 'insertRow', 'finishRow', 'markQueued', 'dispatch', 'commandStatus'] as const) m[k].mockReset();
+  for (const k of ['fence', 'findRow', 'lockDevice', 'insertRow', 'finishRow', 'markQueued', 'dispatch', 'commandStatus', 'readDevice', 'prepare'] as const) m[k].mockReset();
   m.commandStatus.mockResolvedValue('pending');
   m.fence.mockResolvedValue(null);
   m.findRow.mockResolvedValue(null);
   m.lockDevice.mockImplementation(async (_orgId: string, id: string) => device(id));
+  m.readDevice.mockImplementation(async (_orgId: string, id: string) => device(id));
+  m.prepare.mockImplementation(async (_run: unknown, devices: ReadonlyArray<{ id: string }>) => (
+    new Map(devices.map((d) => [d.id, { ok: true, facts: { device: d } }]))));
   m.insertRow.mockResolvedValue('row-id');
   m.finishRow.mockResolvedValue(undefined);
   m.dispatch.mockImplementation(async () => okDispatch(true));
@@ -88,9 +102,31 @@ describe('dispatchScriptToDevices (flow lane)', () => {
   it('flow lane writes the per-device row before dispatch, dispatches inside the transaction and delivers after commit', async () => {
     const out = await dispatchScriptToDevices(args({ deviceIds: [D1] }));
     // The device lock comes BEFORE the claim lookup, so a concurrent attempt waits and then sees the claim.
-    expect(m.order).toEqual(['tx:begin', 'device:lock', 'row:find', 'row:insert', 'dispatch:in-tx', 'row:finish:completed', 'tx:commit', 'deliver']);
+    expect(m.order).toEqual(['prepare', 'tx:begin', 'device:lock', 'row:find', 'row:insert', 'dispatch:in-tx', 'row:finish:completed', 'tx:commit', 'deliver']);
     expect(out.perDevice).toEqual([{ deviceId: D1, outcome: 'dispatched', executionId: 'exe', commandId: 'cmd', error: null }]);
     expect(m.insertRow.mock.calls[0]![0]).toMatchObject({ runId: 'run-1', orgId: ORG, stepId: 'a0_run_script', itemIndex: 0, deviceId: D1 });
+  });
+
+  // #15416: the transaction locks the device row, so nothing in it may need a second connection.
+  it('hands dispatch the preparation read before the transaction', async () => {
+    await dispatchScriptToDevices(args({ deviceIds: [D1] }));
+    expect(m.prepare).toHaveBeenCalledWith(
+      { source: { kind: 'saved', script }, triggeredBy: 'user-1', createdBy: 'user-1' }, [device(D1)]);
+    expect(m.dispatch.mock.calls[0]![2]).toMatchObject({ preparation: { ok: true, facts: { device: { id: D1 } } } });
+    expect(m.order).not.toContain('prepare:in-tx');
+  });
+
+  it('prepares again when the device changed before it was locked, and gives up after three attempts', async () => {
+    m.dispatch.mockRejectedValueOnce(new StaleScriptPreparationError(D1));
+    const out = await dispatchScriptToDevices(args({ deviceIds: [D1] }));
+    expect(m.prepare).toHaveBeenCalledTimes(2);
+    expect(out.perDevice[0]).toMatchObject({ outcome: 'dispatched' });
+
+    m.prepare.mockClear();
+    m.dispatch.mockRejectedValue(new StaleScriptPreparationError(D1));
+    const failed = await dispatchScriptToDevices(args({ deviceIds: [D1] }));
+    expect(m.prepare).toHaveBeenCalledTimes(3);
+    expect(failed.perDevice[0]).toMatchObject({ outcome: 'failed' });
   });
 
   it('flow lane stamps ai_initiator_kind flow (dispatch goes through the AI lane with the flow principal)', async () => {

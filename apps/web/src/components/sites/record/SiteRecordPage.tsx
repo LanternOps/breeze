@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { FileText, LayoutDashboard, MapPin, Monitor } from 'lucide-react';
@@ -8,6 +8,8 @@ import SendMessageDialog from '@/components/endpointMessages/SendMessageDialog';
 import { useUnsavedGuard } from '@/components/settings/partnerSettings/useUnsavedGuard';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useJwtClaims } from '@/lib/authScope';
+import { navigateTo } from '@/lib/navigation';
+import { runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
 import SiteDetailsTab from './SiteDetailsTab';
 import SiteDevicesTab, { type SiteRecordSite } from './SiteDevicesTab';
@@ -52,7 +54,27 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
   // The Details draft lives here, not in the tab, so it survives a tab switch (rule 14).
   const source = useRecordSource(siteId, loadSite);
   const siteDraft = useSiteDraft(source.record);
-  useUnsavedGuard(siteDraft.hasUnsavedChanges, t('partnerSettingsPage.unsavedConfirm'));
+  // A site that is gone has nothing left to save, so leaving its page does not ask.
+  const [deleted, setDeleted] = useState(false);
+  useUnsavedGuard(siteDraft.hasUnsavedChanges && !deleted, t('partnerSettingsPage.unsavedConfirm'));
+  useEffect(() => {
+    if (deleted) void navigateTo(SITES_HREF);
+  }, [deleted]);
+
+  const deleteSite = async (site: SiteRecordSite) => {
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/orgs/sites/${site.id}`, { method: 'DELETE', orgIdOverride: site.orgId }),
+        errorFallback: t('organizationsPage.errors.deleteSite'),
+        successMessage: t('sites.toasts.deleted', { name: site.name }),
+      });
+      setDeleted(true);
+    } catch (err) {
+      // Refused: a device may have arrived meanwhile. The header reports the error itself.
+      void source.reload({ silent: true });
+      throw err;
+    }
+  };
 
   return (
     <>
@@ -72,6 +94,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
             onEdit: () => ctx.openTab('details'),
             onOpenDetails: () => ctx.openTab('details'),
             onSendMessage: () => setSendMessageOpen(true),
+            onDelete: () => deleteSite(site),
             // A pending edit shows on every tab; "Saved at" only while Details is selected.
             saveStatus: siteDraft.hasUnsavedChanges
               ? { unsaved: true, label: t('siteDetailPage.saveStatus.unsaved') }

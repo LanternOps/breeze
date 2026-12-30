@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
 import type { LoadError } from '../shared/states';
 
@@ -87,17 +88,18 @@ export function ImportReadFailed({ error, message, onRetry, testId, retryTestId 
   return <ReadFailed variant={variant} message={message} onRetry={onRetry} testId={testId} retryTestId={retryTestId} />;
 }
 
-export function formatCount(value: number): string {
-  return new Intl.NumberFormat(i18n.language || undefined).format(value);
+/** An organization as a link to its record; an id without a known name stays text. */
+export function OrgName({ orgId, nameOf }: { orgId: string; nameOf: (orgId: string) => string }) {
+  const name = nameOf(orgId);
+  return name === orgId ? <>{name}</> : <EntityLink kind="org" id={orgId} name={name} />;
 }
 
-export function formatBytes(value: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let size = value;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${new Intl.NumberFormat(i18n.language || undefined, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(size)} ${units[unit]}`;
+export function OrgNames({ orgIds, nameOf }: { orgIds: string[]; nameOf: (orgId: string) => string }) {
+  return (
+    <>
+      {orgIds.map((orgId, i) => (
+        <Fragment key={orgId}>{i > 0 && ', '}<OrgName orgId={orgId} nameOf={nameOf} /></Fragment>
+      ))}
+    </>
+  );
 }

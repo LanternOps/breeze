@@ -272,20 +272,21 @@ func desktopStartGenerationForHelper(payload map[string]any) string {
 // arrives inside that window finds nothing to stop (ownership is recorded
 // only after the helper answers), so without this check the capture it was
 // meant to prevent comes up right after it.
-func (h *Heartbeat) desktopSessionTerminalAfterStart(sessionID string) bool {
+func (h *Heartbeat) desktopSessionTerminalAfterStart(sessionID string, hold *desktopLeaseHold) bool {
 	if !h.desktopStartFence.isTerminal(sessionID) {
 		return false
 	}
 	log.Warn("a terminal decision landed while this desktop start was in flight; tearing it down",
 		"sessionId", sessionID)
-	h.teardownStartedDesktop(sessionID)
+	h.teardownStartedDesktop(sessionID, hold)
 	return true
 }
 
 // teardownStartedDesktop stops a desktop session whose start completed but
 // must not stand (a terminal decision landed mid-start, or its consent no
-// longer holds), and releases its target and leases.
-func (h *Heartbeat) teardownStartedDesktop(sessionID string) {
+// longer holds), and releases its target and leases (hold is nil outside
+// on-demand mode).
+func (h *Heartbeat) teardownStartedDesktop(sessionID string, hold *desktopLeaseHold) {
 	if h.sessionBroker != nil {
 		if session := h.desktopOwnerSession(sessionID); session != nil {
 			req := ipc.DesktopStopRequest{SessionID: sessionID}
@@ -308,8 +309,7 @@ func (h *Heartbeat) teardownStartedDesktop(sessionID string) {
 	if h.desktopMgr != nil {
 		h.desktopMgr.StopSession(sessionID)
 	}
-	h.releaseDesktopLeases(sessionID)
-	h.takeDesktopTarget(sessionID)
+	h.releaseTornDownDesktop(sessionID, hold)
 }
 
 // desktopStartTombstonedError is what the refused start reports.

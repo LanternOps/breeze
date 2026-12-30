@@ -81,10 +81,18 @@ vi.mock('./featureTabs/MonitorsTab', () => ({
     <div data-testid="monitors-tab-editor" data-sibling-types={(props.siblingLinks ?? []).map((l) => l.featureType).join(',')} />
   ),
 }));
-vi.mock('./appliesTo/AppliesToPanel', () => ({ default: () => <div data-testid="applies-to-panel" /> }));
+vi.mock('./appliesTo/AppliesToPanel', () => ({
+  default: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => (
+    <div data-testid="applies-to-panel">
+      <button type="button" data-testid="stub-change-targets" onClick={() => onDirtyChange(true)} />
+    </div>
+  ),
+}));
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
+import * as navigation from '../../lib/navigation';
+import { confirmLeave } from '../../lib/unsavedWork';
 import * as Toast from '../shared/Toast';
 import { i18n, loadLocale } from '../../lib/i18n';
 
@@ -883,6 +891,34 @@ describe('ConfigPolicyDetailPage — unsaved-changes guard (#12469)', () => {
     confirm.mockRestore();
   });
 
+  it('a change of the targets that is not applied yet also guards leaving the page', async () => {
+    mockPolicy({ orgId: 'org-1', partnerId: null });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-edit'));
+    fireEvent.click(await screen.findByTestId('stub-change-targets'));
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it('cancelling the activation drawer throws its targets away: leaving asks nothing any more', async () => {
+    mockPolicy({ orgId: 'org-1', partnerId: null }, [], { status: 'inactive', appliesTo: { assignmentCount: 0, allOrganizations: false, targets: [], childPolicyCount: 0 } });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    fireEvent.click(screen.getByTestId('config-policy-activate'));
+    fireEvent.click(await screen.findByTestId('stub-change-targets'));
+    const leaves = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return !e.defaultPrevented;
+    };
+    expect(leaves()).toBe(false);
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    await waitFor(() => expect(screen.queryByTestId('stub-change-targets')).toBeNull());
+    expect(leaves()).toBe(true);
+  });
+
   it('unsaved details also guard leaving the page', async () => {
     mockPolicy({ orgId: 'org-1', partnerId: null });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
@@ -976,6 +1012,38 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     expect(patches()).toEqual([{ status: 'inactive' }]);
   });
 
+  it('Delete asks with the number of devices, then leads back to the policies', async () => {
+    let heldBack: boolean | undefined;
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const navigate = vi.spyOn(navigation, 'navigateTo').mockImplementation(async () => {
+      // What the real one asks first: nothing may hold the user on the page.
+      heldBack = !confirmLeave();
+      return 'soft';
+    });
+    withReach('active', { direct: 5, throughChildren: 0, organizations: 1 });
+    const base = fetchMock.getMockImplementation()!;
+    const deletes: string[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/configuration-policies/reach')) return json({ data: { 'pol-1': { direct: 5, throughChildren: 0, organizations: 1 } } });
+      if ((init as RequestInit | undefined)?.method !== 'DELETE') return base(input, init);
+      deletes.push(String(input));
+      return json({ success: true });
+    });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    // Typed and not saved: it belongs to the policy that goes.
+    fireEvent.change(screen.getByTestId('patch-field'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('config-policy-record-more'));
+    fireEvent.click(screen.getByTestId('config-policy-delete'));
+    expect(await screen.findByTestId('config-policy-delete-impact')).toHaveTextContent('5 devices');
+    expect(deletes).toEqual([]);
+    fireEvent.click(screen.getByTestId('config-policy-delete-confirm'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/configuration-policies', { replace: true }));
+    expect(heldBack).toBe(false);
+    expect(deletes).toEqual(['/configuration-policies/pol-1']);
+    navigate.mockRestore();
+  });
+
   it('a refused Activate leaves its reason on the page', async () => {
     withReach('inactive', { direct: 5, throughChildren: 0, organizations: 1 });
     const base = fetchMock.getMockImplementation()!;
@@ -998,6 +1066,7 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     await screen.findByRole('heading', { name: 'Test Policy' });
     expect(screen.queryByTestId('config-policy-state-actions')).toBeNull();
     expect(screen.queryByTestId('config-policy-deactivate')).toBeNull();
+    expect(screen.queryByTestId('config-policy-record-more')).toBeNull();
   });
 });
 

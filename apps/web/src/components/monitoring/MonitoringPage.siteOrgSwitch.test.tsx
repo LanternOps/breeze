@@ -13,6 +13,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('./MonitoringAssetsDashboard', () => ({ default: () => <div data-testid="assets-tab" /> }));
 vi.mock('../monitors/NetworkMonitorList', () => ({ default: () => null }));
 
@@ -122,17 +123,42 @@ describe('Templates tab with a site of another organization', () => {
     expect(screen.getByTestId('site-scope-chip-remove')).toBeInTheDocument();
   });
 
-  it('Retry holds the tab again until the organization is settled', async () => {
+  const failedThenRetry = async (type?: string) => {
     siteAnswer = () => Promise.resolve(res({}, 500));
     open(`#templates&site=${SITE_B}`);
     await waitFor(() => expect(nameField()).toHaveValue('Alpha one'));
+    if (type) fireEvent.change(nameField()!, { target: { value: type } });
     let answer!: (r: Response) => void;
     siteAnswer = () => new Promise((resolve) => { answer = resolve; });
     fireEvent.click(screen.getByTestId('site-scope-chip-retry'));
     await waitFor(() => expect(chip()).toHaveAttribute('data-status', 'pending'));
-    expect(nameField()).toBeNull();
-    await act(async () => answer(res({ id: SITE_B, name: 'Bravo HQ', orgId: ORG_B })));
+    return (site: object, status = 200) => act(async () => answer(res(site, status)));
+  };
+
+  it('Retry keeps the open editor until the organization changes', async () => {
+    const answer = await failedThenRetry();
+    expect(nameField()).toHaveValue('Alpha one');
+    await answer({ id: SITE_B, name: 'Bravo HQ', orgId: ORG_B });
     await waitFor(() => expect(nameField()).toHaveValue('Bravo one'));
+  });
+
+  it('typed text survives Retry', async () => {
+    const answer = await failedThenRetry('Half typed');
+    expect(nameField()).toHaveValue('Half typed');
+    await answer({}, 500);
+    expect(chip()).toHaveAttribute('data-status', 'error');
+    expect(nameField()).toHaveValue('Half typed');
+  });
+
+  it('asks before the organization of the site replaces typed text, and keeps both on Stay', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const answer = await failedThenRetry('Half typed');
+    await answer({ id: SITE_B, name: 'Bravo HQ', orgId: ORG_B });
+    await waitFor(() => expect(chip()).toHaveAttribute('data-status', 'mismatch'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nameField()).toHaveValue('Half typed');
+    expect(useOrgStore.getState().currentOrgId).toBe(ORG_A);
+    confirm.mockRestore();
   });
 
   it('a site of an organization the header does not offer is a mismatch over the current templates', async () => {

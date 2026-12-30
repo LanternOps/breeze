@@ -25,6 +25,12 @@ export function formSecretValue(value: unknown): string {
   return '';
 }
 
+/** Whether a value read from the API is the redaction marker object that it returns in place of a secret. */
+export function isRedactedSecret(value: unknown): boolean {
+  return value !== null && typeof value === 'object'
+    && (value as { redacted?: unknown }).redacted === true && 'hasSecret' in value;
+}
+
 /**
  * Whether a value read from the API is the masked marker standing in for a
  * saved secret. Any run of asterisks counts, matching the API's own check, so

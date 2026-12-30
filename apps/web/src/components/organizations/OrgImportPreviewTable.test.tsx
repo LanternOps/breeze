@@ -229,7 +229,7 @@ describe('OrgImportPreviewTable rendering', () => {
     expect(screen.getByTestId('x-import-badge-0')).toHaveTextContent('New');
     expect(screen.getByTestId('x-import-badge-1')).toHaveTextContent('Already linked');
     expect(screen.getByTestId('x-import-badge-2')).toHaveTextContent('Name match — confirm');
-    expect(screen.getByTestId('x-import-badge-3')).toHaveTextContent('Deleted org match');
+    expect(screen.getByTestId('x-import-badge-3')).toHaveTextContent('Deleted organization match');
     expect(screen.getByTestId('x-import-badge-4')).toHaveTextContent('Conflict');
 
     expect(screen.getByTestId('x-import-row-2')).toHaveTextContent('Old Co');

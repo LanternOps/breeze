@@ -188,6 +188,7 @@ it('column actions reuse the single work type manager', async () => {
   fireEvent.click(screen.getByTestId('billing-work-type-add-remote'));
   expect(screen.getByTestId('work-type-new-name')).toHaveFocus();
   fireEvent.click(screen.getByTestId('billing-work-type-archive-remote'));
+  fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
   await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/work-types/remote', expect.objectContaining({ method: 'DELETE' })));
 });
 
@@ -450,5 +451,68 @@ it('asks before leaving while the open profile is changed, not once it is put ba
   expect(asksBeforeLeaving()).toBe(false);
   fireEvent.change(name, { target: { value: 'Revised' } });
   fireEvent.click(screen.getByTestId('billing-profile-cancel'));
+  fireEvent.click(screen.getByTestId('settings-discard-confirm'));
   expect(asksBeforeLeaving()).toBe(false);
+});
+it.each([
+  ['Cancel', () => fireEvent.click(screen.getByTestId('billing-profile-cancel'))],
+  ['the X', () => fireEvent.click(screen.getByTestId('billing-profile-drawer-close'))],
+  ['Escape', () => fireEvent.keyDown(screen.getByTestId('billing-profile-name'), { key: 'Escape' })],
+])('asks before %s closes a changed profile, and keeps the edits', async (_, close) => {
+  render(<BillingRatesTab />);
+  fireEvent.click(await screen.findByTestId('billing-profile-edit-p1'));
+  fireEvent.change(screen.getByTestId('billing-profile-name'), { target: { value: 'Revised' } });
+  close();
+  expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+  expect(screen.getByTestId('billing-profile-name')).toHaveValue('Revised');
+  fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('billing-profile-name')).toBeNull());
+});
+const withProfiles = (profiles: unknown[], usage: Response) => vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+  if (init?.method) return response({ profile });
+  if (String(url).endsWith('/organizations')) return usage;
+  return response(String(url).includes('work-types') ? { workTypes: [] } : { profiles });
+});
+it('looks up which organizations use a profile when its menu is opened', async () => {
+  withProfiles([profile], response({ organizations: [{ id: 'o1', name: 'Alpha' }], total: 1 }));
+  render(<BillingRatesTab />);
+  const menu = await screen.findByTestId('billing-profile-menu-p1');
+  expect(fetchWithAuth).not.toHaveBeenCalledWith('/billing-profiles/p1/organizations');
+  fireEvent.click(menu);
+  const usage = await screen.findByTestId('billing-profile-usage-p1');
+  await waitFor(() => expect(usage).toHaveTextContent('1 organization uses it:Alpha'));
+  expect(usage).toHaveTextContent('every USD organization that has no profile of its own');
+});
+it('says in the menu when the organizations could not be read, and why the default cannot be archived', async () => {
+  withProfiles([profile], response({ error: 'x' }, 500));
+  render(<BillingRatesTab />);
+  fireEvent.click(await screen.findByTestId('billing-profile-menu-p1'));
+  expect(await screen.findByText('The organizations that use it could not be read.')).toBeInTheDocument();
+  expect(screen.getByTestId('billing-profile-archive-p1')).toBeDisabled();
+  expect(screen.getByTestId('billing-profile-archive-p1')).toHaveAccessibleDescription('This is the default for USD. Set another USD profile as default before you archive it.');
+});
+it('says whether a profile was archived or made the default', async () => {
+  withProfiles([{ ...profile, isDefault: false }], response({ organizations: [], total: 0 }));
+  render(<BillingRatesTab />);
+  fireEvent.click(await screen.findByTestId('billing-profile-default-p1'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Standard” is now the default for USD.' }));
+  await waitFor(() => expect(screen.getByTestId('billing-profile-archive-p1')).toBeEnabled());
+  fireEvent.click(screen.getByTestId('billing-profile-archive-p1'));
+  await screen.findByText('No organization uses it.');
+  fireEvent.click(screen.getByTestId('billing-profile-archive-confirm'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Standard” is archived.' }));
+});
+it('lists archived profiles and restores one after saying who gets its rates again', async () => {
+  withProfiles([profile, { ...profile, id: 'p2', name: 'Old', isDefault: false, isActive: false }],
+    response({ organizations: [{ id: 'o1', name: 'Alpha' }], total: 1 }));
+  render(<BillingRatesTab />);
+  const archived = await screen.findByTestId('billing-profiles-archived');
+  expect(archived).toHaveTextContent('Old');
+  expect(archived).not.toHaveTextContent('Standard');
+  fireEvent.click(within(archived).getByTestId('billing-profile-restore-p2'));
+  const dialog = await screen.findByTestId('billing-profile-restore-dialog');
+  await waitFor(() => expect(dialog).toHaveTextContent('1 organization still has it and gets its rates again:Alpha'));
+  fireEvent.click(screen.getByTestId('billing-profile-restore-confirm'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Old” is restored.' }));
+  expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/p2', { method: 'PATCH', body: '{"isActive":true}' });
 });

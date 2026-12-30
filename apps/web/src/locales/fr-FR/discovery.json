@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Informations sur les actifs",
     "confirmUnlink": "Déconnecter cet appareil ?",
-    "detailsUnavailableDescription": "Nous n’avons pas pu charger le dossier de cet appareil. Il se peut qu’il ait été supprimé ou que vous n’y ayez peut-être pas accès.",
+    "detailsUnavailableDescription": "Nous n’avons pas pu charger cet actif réseau. Il a peut-être été supprimé ou vous n’y avez pas accès.",
     "detailsUnavailableTitle": "Détails indisponibles",
-    "deviceDetailsTitle": "Détails de l’appareil",
+    "deviceDetailsTitle": "Détails de l’actif réseau",
     "errors": {
       "generic": "Une erreur s’est produite"
     },
@@ -17,13 +17,13 @@
       "tags": "Étiquettes (séparées par des virgules)"
     },
     "lastSeen": "Dernière détection {{time}}",
-    "loadingDetails": "Chargement des détails de l’appareil…",
+    "loadingDetails": "Chargement des détails de l’actif réseau…",
     "networkDetailsTitle": "Détails du réseau",
     "noOpenPorts": "Aucun port ouvert détecté.",
-    "noSnmpData": "Aucune donnée SNMP n’a été collectée — l’appareil n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
+    "noSnmpData": "Aucune donnée SNMP n’a été collectée — l’actif n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
     "openPorts": "Ports ouverts",
     "proxy": {
-      "manageOnDevicePage": "Gérer l'accès proxy sur la page de l'appareil réseau",
+      "manageOnDevicePage": "Gérer l'accès proxy sur la page de l'actif réseau",
       "title": "Accès par procuration"
     },
     "snmpDataTitle": "Données SNMP",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Même appareil que {{name}}",
     "peek": {
       "manageTitle": "Gérer cet actif",
-      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’appareil.",
-      "openDevicePage": "Ouvrir la page de l’appareil",
+      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’actif.",
+      "openDevicePage": "Ouvrir l’actif réseau",
       "settings": "Paramètres…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Dernière détection · {{source}} {{age}}",
@@ -73,6 +73,7 @@
       "lastSeen": "Dernière apparition"
     },
     "description": "Examinez les actifs détectés dans votre environnement.",
+    "search": "Rechercher un nom, une adresse IP ou MAC",
     "empty": "Aucun bien découvert pour l’instant.",
     "emptyFiltered": "Aucun élément ne correspond aux filtres actuels.",
     "errors": {
@@ -198,15 +199,16 @@
       "description": "Configurez le périmètre réseau, les méthodes de balayage et les paramètres de planification.",
       "editTitle": "Modifier le profil de découverte",
       "newTitle": "Nouveau profil de découverte",
+      "unsaved": {
+        "title": "Abandonner les modifications non enregistrées ?",
+        "message": "Les modifications du profil de découverte « {{name}} » ne sont pas enregistrées. Fermer le formulaire les abandonne.",
+        "messageNew": "Le nouveau profil de découverte n’est pas enregistré. Fermer le formulaire l’abandonne.",
+        "discard": "Abandonner les modifications",
+        "keep": "Continuer la modification",
+        "leave": "Les modifications du profil de découverte ne sont pas enregistrées. Quitter la page ?"
+      },
       "updateProfile": "Mettre à jour le profil",
       "updating": "Mise à jour..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d",
-      "hoursAgo": "{{count}}h",
-      "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m",
-      "monthsAgo": "{{count}}mo"
     },
     "schedule": {
       "cron": "Calendrier de Cron",
@@ -234,8 +236,8 @@
       "profileUpdated": "Profil de découverte « {{name}} » mis à jour",
       "profileDeleted": "Profil de découverte « {{name}} » supprimé",
       "profileMoved": "Profil déplacé vers {{site}}.",
-      "assetsMoved_one": "{{count}} appareil réseau déplacé",
-      "assetsMoved_other": "{{count}} appareils réseau déplacés",
+      "assetsMoved_one": "{{count}} actif réseau déplacé",
+      "assetsMoved_other": "{{count}} actifs réseau déplacés",
       "agentLinksRemoved_one": "{{count}} lien d'agent supprimé",
       "agentLinksRemoved_other": "{{count}} liens d'agent supprimés",
       "monitorsReattached_one": "{{count}} moniteur rattaché",
@@ -259,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Appareils modifiés",
-      "alertOnDisappeared": "Appareils disparus",
-      "alertOnNew": "Nouveaux dispositifs",
-      "description": "Alertez lorsque des appareils nouveaux ou modifiés sont détectés sur ce sous-réseau.",
+      "alertOnChanged": "Actifs modifiés",
+      "alertOnDisappeared": "Actifs disparus",
+      "alertOnNew": "Nouveaux actifs",
+      "description": "Alertez lorsque des actifs nouveaux ou modifiés sont détectés sur ce sous-réseau.",
       "enable": "Activer l’alerte réseau",
       "title": "Alerte réseau"
     },
@@ -357,10 +359,10 @@
       "portScan": "Analyse des ports TCP"
     },
     "siteMove": {
-      "notice": "Ce profil analysera désormais depuis le nouveau site. Les appareils déjà découverts restent sur le site actuel sauf si vous les déplacez.",
-      "moveAssets_one": "Déplacer aussi le {{count}} appareil réseau découvert par ce profil vers le nouveau site",
-      "moveAssets_other": "Déplacer aussi les {{count}} appareils réseau découverts par ce profil vers le nouveau site",
-      "moveAssetsUnknown": "Déplacer aussi les appareils réseau découverts par ce profil vers le nouveau site"
+      "notice": "Ce profil analysera désormais depuis le nouveau site. Les actifs réseau déjà découverts restent sur le site actuel sauf si vous les déplacez.",
+      "moveAssets_one": "Déplacer aussi le {{count}} actif réseau découvert par ce profil vers le nouveau site",
+      "moveAssets_other": "Déplacer aussi les {{count}} actifs réseau découverts par ce profil vers le nouveau site",
+      "moveAssetsUnknown": "Déplacer aussi les actifs réseau découverts par ce profil vers le nouveau site"
     },
     "scanAgentHelp": {
       "automatic": "Un agent en ligne de ce site ayant une adresse dans l'un des sous-réseaux est privilégié.",
@@ -447,10 +449,10 @@
       "viewChanges": "Changements de vue"
     },
     "alertLabels": {
-      "changed": "Changement du dispositif",
-      "disappeared": "Appareil disparu",
-      "newDevice": "Nouveau dispositif",
-      "rogue": "Dispositif clandestin"
+      "changed": "Actif modifié",
+      "disappeared": "Actif disparu",
+      "newDevice": "Nouvel actif",
+      "rogue": "Actif clandestin"
     },
     "alertNames": {
       "changed": "modifié",
@@ -460,7 +462,7 @@
     },
     "alertsSummary": "Alertes : {{alerts}}",
     "columns": {
-      "knownDevices": "Dispositifs connus",
+      "knownDevices": "Actifs connus",
       "lastScan": "Dernier scan",
       "schedule": "Calendrier",
       "subnet": "Sous-réseau"
@@ -551,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Dispositif géré par le lien",
     "noNotes": "Aucune note enregistrée.",
-    "noStates": "Rien n’a été enregistré sur cet appareil avant ou après la modification.",
+    "noStates": "Rien n’a été enregistré sur cet actif avant ou après la modification.",
     "notLinked": "Non lié",
     "notesTitle": "Notes",
     "options": {
@@ -609,7 +611,7 @@
       "enableAlerting": "Activer l’alerte",
       "filtered": "Aucun événement de changement ne correspond aux filtres sélectionnés.",
       "noEventsTitle": "Aucun événement n’a encore été enregistré.",
-      "noProfilesDescription": "Les événements de changement de réseau sont créés par les profils de découverte. Créez un profil et activez Alerting pour enregistrer les appareils nouveaux, modifiés ou disparus.",
+      "noProfilesDescription": "Les événements de changement de réseau sont créés par les profils de découverte. Créez un profil et activez Alerting pour enregistrer les actifs nouveaux, modifiés ou disparus.",
       "noProfilesTitle": "Configurez un profil de découverte réseau pour commencer à suivre les changements.",
       "profileAlertingDisabled": "Les scans de découverte sur « {{profile}} » n’enregistreront pas les modifications tant que l’alerte n’est pas activée sur ce profil.",
       "enableAlertingSuffix": "dans les paramètres du profil (onglet Profils) pour commencer à suivre les changements réseau.",
@@ -666,7 +668,7 @@
     "type": {
       "device_changed": "Modifié",
       "device_disappeared": "Disparu",
-      "new_device": "Nouveau dispositif",
+      "new_device": "Nouvel actif",
       "rogue_device": "Voleur"
     }
   },
@@ -757,7 +759,7 @@
     "pickAgentHint": "Choisissez un agent sur le même réseau que {{ip}}.",
     "scheme": "Protocole",
     "allowSelfSignedHint": "Ignore la vérification du certificat uniquement pour cette session.",
-    "throughAgentHelp": "Le trafic vers cet appareil est relayé par l'agent Breeze sélectionné, qui doit se trouver sur le même réseau."
+    "throughAgentHelp": "Le trafic vers cet actif est relayé par l'agent Breeze sélectionné, qui doit se trouver sur le même réseau."
   },
   "assetTypes": {
     "workstation": "Poste de travail",

@@ -88,13 +88,20 @@ export function SoftwareGroupDrawer({
   const canMitigate = can('devices', 'write');
   const canCreateTicket = can('tickets', 'write');
 
+  // Only the last read's answer is shown, of the group and of each device in it.
+  const reads = useRef(0);
+  const deviceReads = useRef(new Map<string, number>());
   const loadDeviceFindings = useCallback(
     async (deviceId: string) => {
+      const mine = (deviceReads.current.get(deviceId) ?? 0) + 1;
+      deviceReads.current.set(deviceId, mine);
       setExpanded((prev) => ({ ...prev, [deviceId]: { status: 'loading' } }));
       try {
         const findings = await fetchSoftwareGroupDeviceFindings(groupKey, deviceId);
+        if (mine !== deviceReads.current.get(deviceId)) return;
         setExpanded((prev) => (deviceId in prev ? { ...prev, [deviceId]: { status: 'ready', findings } } : prev));
       } catch (err) {
+        if (mine !== deviceReads.current.get(deviceId)) return;
         const failure = loadErrorFromThrown(err);
         if (!failure) return;
         setExpanded((prev) => (deviceId in prev ? { ...prev, [deviceId]: { status: 'error', failure } } : prev));
@@ -104,9 +111,11 @@ export function SoftwareGroupDrawer({
   );
 
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     if (readFor.current !== groupKey) setFailure(null);
     try {
       const d = await fetchSoftwareGroupDetail(groupKey);
+      if (mine !== reads.current) return;
       setDetail(d);
       readFor.current = groupKey;
       setFailure(null);
@@ -120,6 +129,7 @@ export function SoftwareGroupDrawer({
         if (stillPresent.has(deviceId)) void loadDeviceFindings(deviceId);
       }
     } catch (err) {
+      if (mine !== reads.current) return;
       const next = loadErrorFromThrown(err);
       // Null: the session ended and the auth redirect takes over.
       if (!next) return;
@@ -567,7 +577,7 @@ export function SoftwareGroupDrawer({
           onSubmit={(payload) => {
             setModalError(null);
             if (modal === 'remediate') {
-              void runBulk('remediate', () => remediateVuln(selectedIds), t('softwareGroupDrawer.errors.scheduleRemediation'));
+              void runBulk('remediate', () => remediateVuln(selectedIds, undefined, selectedDevices.map((d) => d.deviceId)), t('softwareGroupDrawer.errors.scheduleRemediation'));
             } else if (modal === 'accept') {
               void runBulk(
                 'accept',

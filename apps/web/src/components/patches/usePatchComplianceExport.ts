@@ -71,7 +71,7 @@ export function usePatchComplianceExport({ ringId, canExport, setError, setSucce
           try {
             const statusResponse = await fetchWithAuth(`/patches/compliance/report/${reportId}`);
             if (!statusResponse.ok) {
-              throw new Error(t('patches:patchComplianceView.export.checkFailed'));
+              throw new ActionError(t('patches:patchComplianceView.export.checkFailed'), 0);
             }
             const payload = await statusResponse.json();
             const report = payload?.data ?? payload;
@@ -83,7 +83,7 @@ export function usePatchComplianceExport({ ringId, canExport, setError, setSucce
               // the download URL reaches authMiddleware without a bearer (#8306).
               const downloadResponse = await fetchWithAuth(`/patches/compliance/report/${reportId}/download`);
               if (!downloadResponse.ok) {
-                throw new Error(t('patches:patchComplianceView.export.downloadFailed', { reportId }));
+                throw new ActionError(t('patches:patchComplianceView.export.downloadFailed', { reportId }), 0);
               }
               downloadBlob(await downloadResponse.blob(), `patch-compliance-${reportId}.csv`);
             } else if (report?.status === 'failed') {
@@ -103,7 +103,8 @@ export function usePatchComplianceExport({ ringId, canExport, setError, setSucce
             stopPolling();
             // Superseded by a newer export: don't overwrite its banner.
             if (!isCurrentPoll()) return;
-            setError(err instanceof Error ? err.message : t('patches:patchComplianceView.export.checkFailed'));
+            // Any other error is the browser's, in English in every language.
+            setError(err instanceof ActionError ? err.message : t('patches:patchComplianceView.export.checkFailed'));
             setSuccess(undefined);
           }
         }, 3000);
@@ -115,7 +116,7 @@ export function usePatchComplianceExport({ ringId, canExport, setError, setSucce
       // 401 already redirected; ActionError was already toasted by runAction —
       // mirror it in the inline banner. Plain errors fall through to the banner.
       if (err instanceof ActionError && err.status === 401) return;
-      setError(err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('patches:patchComplianceView.export.generateFailed'));
+      setError(err instanceof ActionError ? err.message : t('patches:patchComplianceView.export.generateFailed'));
     } finally {
       setExporting(false);
     }

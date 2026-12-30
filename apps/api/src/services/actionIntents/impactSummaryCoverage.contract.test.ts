@@ -60,7 +60,7 @@ const INPUT_AWARE_SAMPLES: Record<string, Record<string, unknown>> = {
  * Never add one.
  */
 const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
-  apply_cis_remediation: ['apply', 'rollback'],
+  apply_cis_remediation: ['apply'],
   apply_topology_template: ['apply'],
   browse_device_event_log: ['get_event', 'query'],
   computer_control: [
@@ -78,7 +78,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
   manage_ai_agent_schedules: ['create', 'delete', 'update'],
   manage_ai_agents: ['authorize_supervised_key'],
   manage_audit_baselines: ['create'],
-  manage_automations: ['create', 'delete', 'run', 'update'],
+  manage_automations: ['create', 'delete', 'update'],
   manage_backup_profiles: ['create', 'delete', 'update'],
   manage_billing_catalog: [
     'archive_item', 'remove_org_price', 'remove_price', 'set_bundle_components', 'set_org_price', 'set_price',
@@ -89,7 +89,6 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
     'update_work_type',
   ],
   manage_billing_settings: ['update_org', 'update_partner'],
-  manage_browser_policy: ['apply', 'create', 'update'],
   manage_compliance_policies: ['deactivate'],
   manage_configuration_policy: ['create', 'delete', 'update'],
   manage_contract_documents: ['link'],
@@ -171,7 +170,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
  * this number that a reviewer sees. When you remove entries, lower it to the
  * new count. Never raise it: write an impact line for the new action instead.
  */
-const IMPACT_SUMMARY_BASELINE_MAX = 253;
+const IMPACT_SUMMARY_BASELINE_MAX = 251;
 const BASELINE_KEYS: ReadonlySet<string> = new Set(
   Object.entries(IMPACT_SUMMARY_BASELINE).flatMap(([toolName, actions]) => actions.map((a) => `${toolName}:${a}`)),
 );

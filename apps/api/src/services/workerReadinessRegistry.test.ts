@@ -254,7 +254,6 @@ describe('createWorkerReadinessRegistry', () => {
       await Promise.resolve();
       second.emitter.emit('ready');
       expect(registry.requiredConsumersRunnable()).toBe(true);
-      expect(registry.attachedWorkers()).toEqual([second.worker]);
 
       // The old worker's late events change nothing.
       first.emitter.emit('closed');
@@ -282,6 +281,18 @@ describe('createWorkerReadinessRegistry', () => {
       registry.attach('relay', makeFakeWorker().worker);
       expect(() => registry.attach('relay', makeFakeWorker().worker)).toThrow(/already attached/);
     });
+  });
+
+  it('a reported condition is not runnable while it has an error, and recovers', () => {
+    const onTransition = vi.fn();
+    const registry = createWorkerReadinessRegistry({ onTransition });
+    registry.report('jobSchedulers', new RangeError('lost'));
+    expect(registry.requiredConsumersRunnable()).toBe(false);
+    expect(registry.snapshot().jobSchedulers).toMatchObject({ state: 'failed', lastErrorCode: 'RangeError' });
+    onTransition.mockClear();
+    registry.report('jobSchedulers', null);
+    expect(registry.requiredConsumersRunnable()).toBe(true);
+    expect(onTransition).toHaveBeenCalledTimes(1);
   });
 
   it('does not refresh last-success time for a failed consumer', async () => {

@@ -105,6 +105,9 @@ const baseScript = {
   updatedAt: '2026-02-09T10:00:00.000Z'
 };
 
+// An open dialog of the page is in the address.
+beforeEach(() => window.history.replaceState(null, '', '/scripts'));
+
 describe('ScriptsPage admission refresh', () => {
   beforeEach(() => {
     vi.clearAllMocks();

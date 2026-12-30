@@ -204,4 +204,21 @@ describe('EventLogTab application providers', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(saveMock.mock.calls[0][1].inlineSettings.applicationProviders).toEqual([]);
   });
+
+  it('says why the last ticked category cannot be cleared', () => {
+    render(
+      <EventLogTab
+        policyId="policy-1"
+        existingLink={{ id: 'l', featureType: 'event_log', featurePolicyId: null, inlineSettings: { collectCategories: ['security'] } }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('event-log-last-category')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+    expect(screen.getByTestId('event-log-last-category')).toHaveTextContent('At least one category must stay selected.');
+    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'System' }));
+    expect(screen.queryByTestId('event-log-last-category')).toBeNull();
+  });
 });

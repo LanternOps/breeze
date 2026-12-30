@@ -9,11 +9,12 @@ const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), '
 describe('Beta label placements without a render harness', () => {
   it.each([
     ['pages/settings/connected-apps.astro', 'mcp_oauth'],
+    // The title above the tabs is the area's, so the page's own label stands in its first row.
     ['pages/alerts/correlations.astro', 'alert_correlations'],
   ])('%s heading carries %s through the Astro badge', (path, key) => {
     const source = read(path);
     expect(source).toMatch(/import MaturityBadge from '[./]+components\/shared\/MaturityBadge\.astro';/);
-    const heading = source.match(/<(h1|PageHeader)\b[\s\S]*?<\/\1>/)?.[0] ?? '';
+    const heading = source.match(/<(h1|PageHeader|TabIntro)\b[\s\S]*?<\/\1>/)?.[0] ?? '';
     expect(heading).toContain(`<MaturityBadge feature="${key}"`);
   });
 });

@@ -38,4 +38,28 @@ describe('ConfigPolicyList — zero-data vs no-search-results', () => {
     expect(onFiltersChange).toHaveBeenCalledWith(atRest);
     expect(screen.queryByRole('link', { name: /new policy/i })).not.toBeInTheDocument();
   });
+
+  // The list holds only what applies to the organization in the header. Policies
+  // that are not assigned to it can exist, so "none yet" would be untrue.
+  const ORG = '11111111-2222-4333-8444-555555555555';
+  it('names the organization when the list only follows the header, and offers all policies', () => {
+    render(
+      <ConfigPolicyList policies={[]} total={0} filters={{ ...atRest, org: ORG }} filtersAtRest
+        orgOptions={[{ id: ORG, name: 'Contoso' }]} />,
+    );
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent('No policy applies to Contoso');
+    // The list also holds what the organization owns, assigned or not.
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent(
+      'Policies of other organizations, and policies of your MSP that apply only to other organizations, are not in this list.');
+    expect(screen.queryByText(/no configuration policies yet/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show all policies' })).toHaveAttribute('href', '#org=all');
+    expect(screen.getByRole('link', { name: /new policy/i })).toBeInTheDocument();
+  });
+
+  it('says "this organization" while its name is not known', () => {
+    render(<ConfigPolicyList policies={[]} total={0} filters={{ ...atRest, org: ORG }} filtersAtRest canCreate={false} />);
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent('No policy applies to this organization');
+    expect(screen.getByRole('link', { name: 'Show all policies' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /new policy/i })).not.toBeInTheDocument();
+  });
 });

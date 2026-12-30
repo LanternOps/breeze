@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Copy,
   Eye,
@@ -18,7 +18,9 @@ import {
   suppressSecondFactorStepUpToast,
   useSecondFactorStepUp,
 } from "../shared/useSecondFactorStepUp";
+import { usePermissions } from "@/lib/permissions";
 import AccessDenied from "../shared/AccessDenied";
+import { Dialog } from "../shared/Dialog";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
@@ -69,6 +71,9 @@ export default function RecoveryKeysPanel(props: RecoveryKeysPanelProps) {
 function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("security");
+  const { can } = usePermissions();
+  const canExecute = can("devices", "execute");
+  const rotateTitleId = useId();
   const [data, setData] = useState<PanelData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<LoadError | null>(null);
@@ -262,8 +267,13 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
     );
   }
   const os = data?.device.os ?? "";
-  const canRotate = os === "windows" || os === "macos";
-  const canCollect = os === "windows";
+  // Both routes ask for the right to run things on the device.
+  const canRotate = canExecute && (os === "windows" || os === "macos");
+  const canCollect = canExecute && os === "windows";
+  // The server rotates the key of a volume it holds one for.
+  const nothingToRotate = os === "windows" && escrowedVolumes.length === 0;
+  const credentialsMissing =
+    os === "macos" && !((rotateForm.username && rotateForm.password) || rotateForm.currentRecoveryKey);
   return (
     <div className="space-y-4" data-testid="recovery-keys-panel">
       <div className="flex items-center justify-between">
@@ -287,7 +297,8 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
             <button
               type="button"
               onClick={() => setRotateOpen(true)}
-              disabled={os === "windows" && escrowedVolumes.length === 0}
+              disabled={nothingToRotate}
+              aria-describedby={nothingToRotate ? "recovery-rotate-blocked" : undefined}
               data-testid="recovery-rotate-open"
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted/40 disabled:opacity-50"
             >
@@ -297,6 +308,12 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
           )}
         </div>
       </div>
+
+      {canRotate && nothingToRotate && (
+        <p id="recovery-rotate-blocked" className="text-xs text-muted-foreground">
+          {t("securityRecoveryKeysPanel.rotateNeedsEscrowedKey")}
+        </p>
+      )}
 
       {secondFactor.prompt}
 
@@ -351,7 +368,9 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                         : "bg-muted text-muted-foreground",
                     )}
                   >
-                    {k.status}
+                    {k.status === "active"
+                      ? t("securityRecoveryKeysPanel.statusActive")
+                      : t("securityRecoveryKeysPanel.statusSuperseded")}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -431,18 +450,19 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
       )}
 
       {rotateOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          data-testid="recovery-rotate-dialog"
-          onClick={() => !rotating && setRotateOpen(false)}
+        <Dialog
+          open
+          onClose={() => !rotating && setRotateOpen(false)}
+          title={t("securityRecoveryKeysPanel.rotateRecoveryKey")}
+          labelledBy={rotateTitleId}
+          maxWidth="md"
+          className="p-5"
         >
-          <div
-            className="w-full max-w-md rounded-lg border bg-card p-5 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h4 className="text-sm font-semibold">
+          <div data-testid="recovery-rotate-dialog">
+            <h2 id={rotateTitleId} className="text-sm font-semibold">
               {t("securityRecoveryKeysPanel.rotateRecoveryKey")}
-            </h4>
+            </h2>
+            <p className="text-sm">{data?.device.hostname}</p>
             {os === "macos" ? (
               <>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -451,34 +471,44 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                   )}
                 </p>
                 <div className="mt-3 space-y-2">
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.filevaultUsername")}
+                    </span>
                   <input
+                    autoComplete="off"
                     type="text"
-                    placeholder={t(
-                      "securityRecoveryKeysPanel.filevaultUsername",
-                    )}
                     value={rotateForm.username}
                     onChange={(e) =>
                       setRotateForm((f) => ({ ...f, username: e.target.value }))
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.password")}
+                    </span>
                   <input
+                    autoComplete="new-password"
                     type="password"
-                    placeholder={t("securityRecoveryKeysPanel.password")}
                     value={rotateForm.password}
                     onChange={(e) =>
                       setRotateForm((f) => ({ ...f, password: e.target.value }))
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
                   <p className="text-center text-xs text-muted-foreground">
                     {t("securityRecoveryKeysPanel.or")}
                   </p>
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.currentRecoveryKey")}
+                    </span>
                   <input
+                    autoComplete="off"
                     type="text"
-                    placeholder={t(
-                      "securityRecoveryKeysPanel.currentRecoveryKey",
-                    )}
                     value={rotateForm.currentRecoveryKey}
                     onChange={(e) =>
                       setRotateForm((f) => ({
@@ -488,6 +518,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
                 </div>
               </>
             ) : (
@@ -518,6 +549,11 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                 )}
               </>
             )}
+            {credentialsMissing && (
+              <p id="recovery-rotate-needs" className="mt-3 text-xs text-muted-foreground">
+                {t("securityRecoveryKeysPanel.rotateNeedsCredentials")}
+              </p>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
@@ -531,15 +567,8 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
               <button
                 type="button"
                 data-testid="recovery-rotate-confirm"
-                disabled={
-                  rotating ||
-                  (os === "windows" && !volumeChoice) ||
-                  (os === "macos" &&
-                    !(
-                      (rotateForm.username && rotateForm.password) ||
-                      rotateForm.currentRecoveryKey
-                    ))
-                }
+                disabled={rotating || (os === "windows" && !volumeChoice) || credentialsMissing}
+                aria-describedby={credentialsMissing ? "recovery-rotate-needs" : undefined}
                 onClick={rotate}
                 className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
               >
@@ -551,7 +580,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

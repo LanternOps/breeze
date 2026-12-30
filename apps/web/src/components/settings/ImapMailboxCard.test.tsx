@@ -4,7 +4,11 @@ import ImapMailboxCard from './ImapMailboxCard';
 import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+const account = vi.hoisted(() => ({ canManagePartnerWide: true }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth, registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: account }),
+}));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -15,7 +19,41 @@ const row = {
 };
 
 describe('IMAP mailbox settings', () => {
-  beforeEach(() => fetchWithAuth.mockReset());
+  beforeEach(() => { fetchWithAuth.mockReset(); account.canManagePartnerWide = true; });
+
+  describe('without access to all organizations', () => {
+    const reason = 'Adding, changing or disabling a mailbox requires full partner org access.';
+    const isOff = (name: string) => {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(reason);
+    };
+
+    it('Add, Edit and Disable are off, with the reason', async () => {
+      account.canManagePartnerWide = false;
+      fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [row] }));
+      render(<ImapMailboxCard />);
+      await screen.findByText('help@example.com');
+      ['Add IMAP mailbox', 'Edit connection', 'Disable mailbox'].forEach(isOff);
+    });
+
+    it('Add is off, with the reason, with no mailbox connected', async () => {
+      account.canManagePartnerWide = false;
+      fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [] }));
+      render(<ImapMailboxCard />);
+      await screen.findByRole('button', { name: 'Add IMAP mailbox' });
+      isOff('Add IMAP mailbox');
+    });
+
+    it('Save is off, with the reason, in a form that is open when the access ends', async () => {
+      fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [row] }));
+      const { rerender } = render(<ImapMailboxCard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit connection' }));
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+      account.canManagePartnerWide = false;
+      rerender(<ImapMailboxCard />);
+      isOff('Test and save');
+    });
+  });
 
   it('does not offer mailbox setup when the operator has not enabled it', async () => {
     fetchWithAuth.mockResolvedValueOnce(Response.json({ connections: [row] }));

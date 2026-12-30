@@ -13,6 +13,7 @@
     "empty": "Ainda não há designs de frota para esta organização.",
     "loadError": "Falha ao carregar os designs de frota.",
     "detailLoadError": "Falha ao carregar este design de frota.",
+    "detailStale": "Não foi possível ler este design novamente, portanto o que você vê aqui pode estar desatualizado.",
     "loadingDesign": "Carregando design…",
     "downloadPdf": "Baixar PDF",
     "downloadFailed": "Falha ao baixar o PDF.",
@@ -82,6 +83,9 @@
   "items": {
     "none": "Nada aqui.",
     "applied": "Aplicado",
+    "unnamedDevice": "Um dispositivo",
+    "functionGroup": "Grupo de dispositivos “{{name}}”",
+    "functionPolicy": "Política “{{name}}”",
     "findingCount": "{{title}} — {{count}} dispositivos",
     "functionMeta": "{{count}} dispositivos · {{pct}}% de confiança",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -134,7 +138,14 @@
   "result": {
     "applied": "{{count}} item(ns) aplicado(s).",
     "skipped": "{{count}} item(ns) já aplicado(s) ignorado(s).",
-    "partial": "Aplicado parcialmente — falhou na etapa {{step}}: {{reason}}",
+    "partial": "Apenas parte do design foi aplicada.",
+    "stoppedAt": {
+      "groups": "Parou nos grupos de dispositivos: nenhum foi criado ou alterado, nem nada do que vem depois.",
+      "policies": "Parou nas políticas de monitoramento: nenhuma foi criada ou alterada, nem nada do que vem depois.",
+      "scripts": "Parou nos scripts: nenhum foi criado, nem nada do que vem depois.",
+      "roles": "Parou nas correções de função: nenhuma foi feita.",
+      "other": "Não foi possível aplicar o restante."
+    },
     "rollback": "Reverter o que foi aplicado",
     "rollbackDone": "{{count}} item(ns) revertido(s).",
     "rollbackRefused": "Alguns itens não puderam ser revertidos:",
@@ -151,6 +162,24 @@
     "no_designer_agent": "Nenhum agente projetista está configurado para esta organização.",
     "not_found": "Este design de frota não foi encontrado.",
     "scripts_write_required": "Criar scripts requer a permissão de escrita em Scripts. Remova a seleção dos scripts propostos ou peça a um administrador."
+  },
+  "reasons": {
+    "notInDesign": "não faz parte deste design",
+    "olderFormat": "está escrito em um formato antigo; crie um novo design para aplicá-lo",
+    "functionNotSelected": "a função à qual pertence não está selecionada",
+    "retiredGone": "não está mais na sua política",
+    "partnerWide": "está em uma política para todas as organizações, que sua conta não pode alterar",
+    "sourceRetired": "usa um tipo antigo de monitoramento que não pode mais ser alterado aqui",
+    "scriptNotAllowed": "sua conta não pode criar scripts para esta organização",
+    "scriptInvalid": "o script não é válido",
+    "scriptSecret": "o script usa uma variável secreta, o que um design não pode fazer",
+    "deviceGone": "o dispositivo não existe mais",
+    "unknownRole": "o Breeze não conhece a função proposta",
+    "roleByHand": "sua função foi definida manualmente",
+    "changedSince": "foi alterado depois que o design foi aplicado, ou não é possível descartar isso",
+    "groupInUse": "seu grupo de dispositivos agora também contém outros dispositivos",
+    "policyGone": "sua política não existe mais",
+    "needsScriptsWrite": "é necessária a permissão de gravação em Scripts"
   },
   "drift": {
     "banner": "Desvio desde o design aplicado em {{date}}: {{missing}} ausentes, {{extra}} extras, {{changed}} alterados.",
@@ -173,6 +202,15 @@
       "rule": "Regra",
       "assignment": "Atribuição",
       "group_member": "Membro do grupo"
+    },
+    "fields": {
+      "enabled": "Habilitado",
+      "severity": "Gravidade",
+      "cooldownMinutes": "Intervalo de espera (minutos)"
+    },
+    "values": {
+      "on": "Sim",
+      "off": "Não"
     }
   },
   "evidence": {

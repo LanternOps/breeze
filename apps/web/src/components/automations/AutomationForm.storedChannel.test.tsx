@@ -93,8 +93,10 @@ describe('what a failed action does', () => {
     expect(choice(/notify/i)).not.toMatch(/continue/i);
     const meaning = screen.getByTestId('automation-failed-step-meaning');
     expect(meaning).toHaveTextContent(/only an action that cannot be started or sent counts as failed/i);
-    expect(meaning).toHaveTextContent(/skipped for a maintenance window, an unsupported system or an already current version does not/i);
-    // "Skip" for an offline device is a failure on the server: no general word about skipping.
+    expect(meaning).toHaveTextContent(/skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not/i);
+    // An offline skip is no failure, yet Stop and Notify still end that device's run (#15407).
+    expect(meaning).toHaveTextContent(/after an offline device set to Skip, the remaining actions run on that device only with Continue/i);
+    // Only the listed skips are not failures: no general word about skipping.
     expect(meaning).not.toHaveTextContent(/a skipped action/i);
     expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
   });

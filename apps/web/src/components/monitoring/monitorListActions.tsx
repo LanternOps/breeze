@@ -8,6 +8,8 @@ import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showBulkResult, type BulkResultAction } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { MONITOR_ATTACH_MAX } from './attachMonitors';
+import DeployMonitorDialog from './DeployMonitorDialog';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import '../../lib/i18n';
 
@@ -36,7 +38,7 @@ const idsOf = <Q,>(targets: ActionTargets<Q>): string[] => (targets.mode === 'id
 const unless = (asked: string[]) => (now: string[] | null) => (now === asked ? null : now);
 
 /**
- * Enable and Disable (ticked rows, one bulk request) and Delete (row menu and
+ * Enable and Disable (ticked rows, one bulk request), Attach to a policy and Delete (row menu and
  * bulk bar, confirmed as destructive) for the Monitors list (#7947 W7b).
  * Disable asks first, and both questions say how many of the monitors are
  * attached to policies, because their alerts stop.
@@ -57,7 +59,10 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
   const [disabling, setDisabling] = useState<string[] | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
+  // The monitors whose Attach dialog is open.
+  const [attaching, setAttaching] = useState<string[] | null>(null);
   const dropQuestions = () => {
+    setAttaching(null);
     setPendingDelete(null);
     setPendingDisable(null);
   };
@@ -94,6 +99,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         await runAction({
           request: () => fetchWithAuth(`/monitor-definitions/${first}`, { method: 'DELETE' }),
           errorFallback: fallbackFor('delete'),
+          successMessage: t('monitoring:list.deleted', { name: rowById.get(first!)?.name ?? '' }),
           onUnauthorized: UNAUTHORIZED,
         });
         refresh();
@@ -143,6 +149,15 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
     toggle('disable', t('common:actions.disable'), setPendingDisable),
     {
+      id: 'attach',
+      label: t('monitoring:deploy.attachToPolicy'),
+      permission: WRITE,
+      appliesTo: () => true,
+      maxTargets: MONITOR_ATTACH_MAX,
+      surfaces: ['row', 'bulk'],
+      run: async (targets) => setAttaching(idsOf(targets)),
+    },
+    {
       id: 'delete',
       label: t('monitoring:editor.actions.delete'),
       permission: WRITE,
@@ -168,8 +183,20 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const disableNote = attachedNote(pendingDisable);
   const disableCount = pendingDisable?.length ?? 0;
 
+  const attachRows = (attaching ?? []).flatMap((id) => rowById.get(id) ?? []);
   const element = (
     <>
+      {attachRows.length > 0 && (
+        <DeployMonitorDialog
+          open
+          monitors={attachRows}
+          onClose={() => setAttaching(null)}
+          onDeployed={() => {
+            setAttaching(unless(attaching!));
+            refresh();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!pendingDisable}
         variant="warning"

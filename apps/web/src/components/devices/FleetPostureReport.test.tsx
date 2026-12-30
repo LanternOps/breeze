@@ -1,5 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { i18n, loadLocale } from '../../lib/i18n';
+import { downloadBlob } from '../../lib/downloadBlob';
 import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
@@ -8,6 +10,8 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
+
+vi.mock('../../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) =>
@@ -279,5 +283,57 @@ describe('FleetPostureReport across an organization switch (#14316)', () => {
     window.location.hash = '#posture.page=3';
     render(<FleetPostureReport />);
     expect(orgSwitchKeptHash()).toBeNull();
+  });
+});
+
+describe('FleetPostureReport names, export and language', () => {
+  it('links the organization of each section and of each remote-access finding', async () => {
+    const org = (products: unknown[]) => ({ orgId: 'org-1', ...emptyTotals, totalDevices: 3, detectedDevices: 1, products });
+    mockSummaries(
+      summaryPayload({ orgs: [org([])] }),
+      { data: { ...raEmpty.data, orgs: [org([{ product: 'Splashtop', status: 'active', deviceCount: 1, freshDeviceCount: 1 }])] } },
+    );
+    render(<FleetPostureReport />);
+    const section = await screen.findByTestId('posture-org-section');
+    expect(within(section).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(screen.getByTestId('posture-orphan-callout')).getByRole('link', { name: 'Acme Corp' }))
+      .toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('says why Export cannot be used while there is no report', async () => {
+    let fail!: (reason: Error) => void;
+    fetchWithAuthMock.mockImplementation((url: string) => (url.includes('category=remoteAccess')
+      ? Promise.resolve(makeJsonResponse(raEmpty))
+      : new Promise<Response>((_resolve, reject) => { fail = reject; })));
+    render(<FleetPostureReport />);
+    const button = screen.getByTestId('posture-export-csv');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'The report is still loading.');
+    fail(new Error('boom'));
+    await waitFor(() => expect(button).toHaveAttribute('title', 'There is no report to export. Load it again first.'));
+    expect(button).toBeDisabled();
+  });
+
+  describe('in German', () => {
+    beforeEach(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
+    afterEach(async () => { await i18n.changeLanguage('en'); });
+
+    it('names the categories and writes the file in the language of the page', async () => {
+      const blobs: Blob[] = [];
+      vi.mocked(downloadBlob).mockImplementation((blob) => { blobs.push(blob); });
+      mockSummaries(summaryPayload({
+        orgs: [{ orgId: 'org-1', ...emptyTotals, totalDevices: 3, products: [{ product: 'NinjaOne', status: 'installed', deviceCount: 2, freshDeviceCount: 1 }] }],
+      }));
+      render(<FleetPostureReport />);
+      await screen.findByTestId('posture-org-section');
+      expect(screen.getByRole('option', { name: 'Fernzugriff' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Remote Access' })).toBeNull();
+      fireEvent.click(screen.getByTestId('posture-export-csv'));
+      const csv = await blobs[0]!.text();
+      expect(csv).toContain('Organisation');
+      expect(csv).toContain('Erkennungsstatus');
+      expect(csv).toContain('Installiert');
+      expect(csv).not.toMatch(/Organization|Detection status|Total devices|Never scanned|installed/);
+    });
   });
 });

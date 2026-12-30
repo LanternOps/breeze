@@ -55,6 +55,15 @@ import {
   resolveAutoPrepareConfig,
   stopAutoPrepareLog,
 } from './autoPrepare';
+import {
+  classifyNotCommitted,
+  createTransactionScope,
+  exitScope,
+  runInSavepointFrame,
+  runInScope,
+  type NotSaved,
+  type TransactionScope,
+} from './transactionScope';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -195,6 +204,11 @@ const dbContextMetaStorage = new AsyncLocalStorage<DbAccessContext>();
 // contexts and savepoints share it.
 type AfterContextExitTask = { label: string; run: () => unknown; commitOnly?: boolean };
 const afterContextExitStorage = new AsyncLocalStorage<AfterContextExitTask[]>();
+// The transaction of the OUTERMOST context, for work that joins it
+// (joinHeldTransaction). `open` ends in the same turn in which COMMIT or
+// ROLLBACK is decided, so nothing can be sent on the connection after it.
+type HeldTransaction = { open: boolean; joined?: Set<Promise<unknown>> };
+const heldTransactionStorage = new AsyncLocalStorage<HeldTransaction>();
 // #8143. The pool permit of the OUTERMOST context in this async scope.
 // Deliberately NOT exited by runOutsideDbContext: a context opened from inside
 // runOutsideDbContext while this permit is still held is a NESTED acquisition
@@ -703,7 +717,7 @@ interface PoolSlotOptions {
 function runInPoolSlot<T>(
   opener: string,
   context: DbAccessContext,
-  open: (acquisition: PoolAcquisition, slot: PoolSlot) => Promise<T>,
+  open: (acquisition: PoolAcquisition, slot: PoolSlot, transactionScope: TransactionScope) => Promise<T>,
   slotOptions: PoolSlotOptions = {},
 ): Promise<T> {
   const label = prologueLabel(opener, context);
@@ -748,20 +762,30 @@ function runInPoolSlot<T>(
         throw new DbPoolAcquireAbortedError(label);
       }
       const pending: AfterContextExitTask[] = [];
+      const transactionScope = createTransactionScope();
       // Deferred work held by an abandoned transaction runs only when it
       // settles, which may be much later (or never, with reclaim disabled).
       // Name it once, at abandonment, so a missing side effect is traceable.
+      // The audit entries it remembers are corrected only then, too (#14783).
       slot.abandonment.catch(() => {
-        if (pending.length === 0) return;
-        console.warn(
-          `[db-pool-admission] ${label} was abandoned holding ${pending.length} after-exit task(s) `
-            + `[${pending.map((task) => task.label).join(', ')}]; they run only when its transaction settles (#8143).`,
-        );
+        if (pending.length > 0) {
+          console.warn(
+            `[db-pool-admission] ${label} was abandoned holding ${pending.length} after-exit task(s) `
+              + `[${pending.map((task) => task.label).join(', ')}]; they run only when its transaction settles (#8143).`,
+          );
+        }
+        if (transactionScope.remembered > 0) {
+          console.warn(
+            `[db-pool-admission] ${label} was abandoned with ${transactionScope.remembered} audit entr(ies) recorded `
+              + 'during it; they are corrected only when its transaction settles (#14783).',
+          );
+        }
       });
       let transaction: Promise<T>;
       try {
         transaction = afterContextExitStorage.run(pending, () =>
-          poolSlotStorage.run(slot, () => open(acquisition, slot)),
+          poolSlotStorage.run(slot, () =>
+            runInScope(transactionScope, () => open(acquisition, slot, transactionScope))),
         );
       } catch (err) {
         slot.release(classifyPoolSlotSettlement(err));
@@ -773,13 +797,18 @@ function runInPoolSlot<T>(
       // a connection closed by the reclaimer. Deferred work starts after it.
       // #7277: `commitOnly` tasks run only when the transaction COMMITTED.
       let committed = false;
+      let end: 'committed' | NotSaved = 'committed';
       void transaction
         .then(
           () => {
             committed = true;
             slot.release('resolved');
           },
-          (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
+          (err: unknown) => {
+            // The permit first: nothing that follows may keep it.
+            slot.release(classifyPoolSlotSettlement(err));
+            end = classifyNotCommitted(transactionScope.commitReached, err);
+          },
         )
         // One hop, not two (#14533 round 5): the readiness hook runs in the
         // same callback as settle, so deferred work below starts on the same
@@ -796,10 +825,16 @@ function runInPoolSlot<T>(
         })
         .finally(() => {
           dbContextMemos.set(pending, null);
+          transactionScope.state = 'settled';
           for (const task of pending.splice(0)) {
             if (task.commitOnly && !committed) continue;
             startAfterContextExitTask(task);
           }
+          // #14783. After the deferred work, so that starts no later than before.
+          const { onEnd } = transactionScope;
+          transactionScope.onEnd = undefined; // releases what it remembered
+          const run = onEnd?.(end);
+          if (run) startAfterContextExitTask({ label: 'audit.corrections', run });
         })
         // Terminal: nobody awaits this chain, so a throw from release/drain or
         // a task start must be logged here, never become an unhandled rejection.
@@ -1144,7 +1179,7 @@ async function openDbAccessContext<T>(
   // serialization, and only when the tripwire is armed at all.
   const opener = warnMs > 0 ? new Error('withDbAccessContext opened here') : undefined;
 
-  return runInPoolSlot('withDbAccessContext', context, (acquisition, slot) =>
+  return runInPoolSlot('withDbAccessContext', context, (acquisition, slot, transactionScope) =>
     baseDb.transaction(async (tx) => {
       // FIRST, before any statement: the pool has handed us a connection, so
       // the prologue clock starts here, not at call time (#8229). Throws — and
@@ -1165,17 +1200,22 @@ async function openDbAccessContext<T>(
       // one on a pooled connection, which only starts once the transaction owns
       // one. Time spent waiting for the pool is a different problem.
       const startedAt = warnMs > 0 ? Date.now() : 0;
+      const held: HeldTransaction = { open: true };
       try {
         const result = await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
-          dbContextMetaStorage.run(context, fn),
+          dbContextMetaStorage.run(context, () => heldTransactionStorage.run(held, fn)),
         );
+        // Joined work is part of this transaction: it ends before the COMMIT.
+        while (held.joined?.size) await Promise.all(held.joined);
         // #8143: an abandoned transaction must never COMMIT. Its caller already
         // has a typed error; a caller that swallowed an inner timeout and
         // returned normally would otherwise commit work nobody is waiting for,
         // on a connection whose RLS context may not be the one it believes.
         slot.throwIfAbandoned();
+        transactionScope.commitReached = true;
         return result;
       } finally {
+        held.open = false;
         reportHeldContextIfNeeded({
           scope: context.scope,
           label: context.label,
@@ -1596,7 +1636,7 @@ export async function withArchivedOrgReadContext<T>(
   // Captured at entry, before any await — see withDbAccessContext for why.
   const opener = warnMs > 0 ? new Error('withArchivedOrgReadContext opened here') : undefined;
 
-  return runInPoolSlot('withArchivedOrgReadContext', context, (acquisition, slot) =>
+  return runInPoolSlot('withArchivedOrgReadContext', context, (acquisition, slot, transactionScope) =>
     baseDb.transaction(async (tx) => {
       // Before any statement — see withDbAccessContext (#8229).
       const deadline = acquisition.acquired();
@@ -1617,6 +1657,7 @@ export async function withArchivedOrgReadContext<T>(
           dbContextMetaStorage.run(context, fn),
         );
         slot.throwIfAbandoned(); // #8143: never commit an abandoned transaction
+        transactionScope.commitReached = true;
         return result;
       } finally {
         reportHeldContextIfNeeded({
@@ -1665,6 +1706,27 @@ export function assertInTransaction(label: string): void {
   }
 }
 
+/**
+ * Run `fn` as a part of the transaction that the caller holds: it commits or
+ * rolls back with it, and the COMMIT waits for it. Undefined, and `fn` is not
+ * called, when no transaction is held, or when it has ended already. That
+ * happens in work that nobody awaited: `hasDbAccessContext()` still answers yes
+ * there, but the connection may belong to someone else by now.
+ *
+ * For a write that must go with the caller's change although the caller may not
+ * await it. `fn` must send its statement at once, and a statement that fails
+ * spoils the whole transaction, as any other does.
+ */
+export function joinHeldTransaction<T>(fn: () => Promise<T>): Promise<T> | undefined {
+  const held = dbContextStorage.getStore() ? heldTransactionStorage.getStore() : undefined;
+  if (!held?.open) return undefined;
+  const work = fn();
+  const joined = held.joined ??= new Set();
+  const settled: Promise<unknown> = work.then(() => undefined, () => undefined).then(() => { joined.delete(settled); });
+  joined.add(settled);
+  return work;
+}
+
 /** Compose ambient-db services inside a real driver-owned savepoint. Rebind
  * only the executor: the caller's RLS GUCs and access metadata are unchanged.
  * Using raw SQL SAVEPOINT here is insufficient: postgres.js also tracks errors
@@ -1678,7 +1740,10 @@ export function assertInTransaction(label: string): void {
 export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
   assertInTransaction('withDbTransaction');
   const executor = dbContextStorage.getStore()!;
-  return executor.transaction(tx => dbContextStorage.run(tx as unknown as typeof baseDb, fn));
+  // The frame wraps the whole promise, not the callback (#14783): the driver may
+  // still roll the savepoint back after the callback returned.
+  return runInSavepointFrame(() =>
+    executor.transaction(tx => dbContextStorage.run(tx as unknown as typeof baseDb, fn)));
 }
 
 /**
@@ -1792,12 +1857,13 @@ export type RunOutsideDbContextFn = <T>(fn: () => T) => T;
  * ensuring `db` resolves to `baseDb` (the connection pool) rather
  * than a request-scoped transaction. Use this for long-lived background
  * tasks that outlive the originating HTTP request. Exits the tx-routing
- * store, the metadata store and the after-exit deferral list, so a nested
+ * store, the metadata store, the after-exit deferral list and the transaction
+ * scope (#14783), so a nested
  * withSystemDbAccessContext opens a genuinely fresh context (with its own
  * deferral list) and getCurrentDbAccessContext reflects reality.
  */
 export const runOutsideDbContext: RunOutsideDbContextFn = <T>(fn: () => T): T => {
-  return dbContextStorage.exit(() => dbContextMetaStorage.exit(() => afterContextExitStorage.exit(fn)));
+  return dbContextStorage.exit(() => dbContextMetaStorage.exit(() => afterContextExitStorage.exit(() => exitScope(fn))));
 };
 
 /**
@@ -2059,6 +2125,14 @@ const proxiedDb = new Proxy(baseDb, {
         }
         return bound(...args);
       };
+    }
+
+    // A savepoint of the held context (#14783). With none held this is a
+    // transaction of its own, which belongs to no frame.
+    if (prop === 'transaction') {
+      return (...args: unknown[]) => hasDbAccessContext()
+        ? runInSavepointFrame(() => bound(...args) as Promise<unknown>)
+        : bound(...args);
     }
 
     return bound;
