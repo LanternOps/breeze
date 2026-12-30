@@ -1081,6 +1081,35 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     expect(unchangedStatements.filter((s) => s.includes('learned_network'))).toEqual([]);
   });
 
+  // #15690: the agent sends its OneDrive state again with every beat once a OneDrive policy applied to it.
+  runDb('a steady-state beat with an unchanged OneDrive state adds one savepoint: the lock, two reads and the write', async () => {
+    const withState = {
+      ...CURRENT_AGENT_HEARTBEAT,
+      onedriveDeviceState: {
+        signedIn: true, filesOnDemandOn: true, kfmFolderStates: { Desktop: 'redirected' }, mountedLibraries: ['a'], entitledLibraries: ['a'], driftEntries: [],
+      },
+    };
+    // Two orgs with the same history, so the measured beats differ only in whether they carry the unchanged state.
+    const steadyAfterReport = async (label: string, body: Record<string, unknown>) => {
+      const org = await seedOrg(label);
+      const device = await enrollDevice(org, 'target');
+      const sibling = await enrollDevice(org, 'sibling');
+      expect((await heartbeat(device, withState)).status).toBe(200);
+      advanceClock(NEXT_BEAT_MS);
+      expect((await heartbeat(sibling)).status).toBe(200);
+      await dropDeviceRedisCaches(device.deviceId);
+      const measured = await measure(() => heartbeat(device, body));
+      expect(measured.status).toBe(200);
+      return measured;
+    };
+    const unchanged = await steadyAfterReport('onedrive-unchanged', withState);
+    const without = await steadyAfterReport('onedrive-absent', CURRENT_AGENT_HEARTBEAT);
+    expect(unchanged.transactions).toBe(without.transactions);
+    expect(unchanged.savepoints).toBe(without.savepoints + 1);
+    // savepoint, lock, read, write, read, release: nothing more.
+    expect(unchanged.statements).toBe(without.statements + 6);
+  });
+
   runDb('POST /agents/:id/heartbeat: a beat whose per-org caches (probe, helper legacy, PAM fallback) all miss — e.g. a single-device org — still costs 2 transactions; each miss loads in its own savepoint inside the policy context', async () => {
     const org = await seedOrg('permiss');
     const device = await enrollDevice(org, 'target');
