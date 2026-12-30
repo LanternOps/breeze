@@ -19,10 +19,16 @@ ALTER TABLE public.cipp_integrations
   ADD COLUMN IF NOT EXISTS graph_override boolean NOT NULL DEFAULT false;
 
 -- Backfill: every contact the CIPP sync added and nobody has confirmed yet.
+-- CIPP contacts carry no integration_id on contacts itself; the link lives in
+-- contact_external_links (system='cipp'), and the integration comes in through
+-- the org's tenant mapping.
 UPDATE public.contacts c
 SET requester_confirmed_at = now()
-FROM public.cipp_integrations i
-WHERE c.integration_id = i.id
+FROM public.contact_external_links l
+JOIN public.cipp_tenant_mappings m ON m.org_id = l.org_id
+JOIN public.cipp_integrations i ON i.id = m.integration_id
+WHERE l.system = 'cipp'
+  AND l.contact_id = c.id
   AND i.auto_confirm_contacts
   AND c.requester_confirmed_at IS NULL;
 
