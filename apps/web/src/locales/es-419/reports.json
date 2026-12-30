@@ -999,6 +999,9 @@
         "created": "Creado \"{{name}}\". Generarlo desde la lista de Informes."
       },
       "syncing": "Sincronizando plantillas...",
+      "search": "Buscar plantillas e informes guardados",
+      "searchOnShown": "La búsqueda y el filtro de tipo solo miran los informes guardados cargados hasta ahora.",
+      "objects": "plantillas",
       "template": "Plantilla",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Negocio",
         "general": "Otros",
+        "saved": "Informes guardados",
+        "savedDescription": "Inicie un informe nuevo con las opciones de uno guardado.",
         "businessDescription": "Cifras del propio negocio del MSP, no de los dispositivos de los clientes — solo para el personal."
       },
       "delivery": {

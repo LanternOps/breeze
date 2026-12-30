@@ -999,6 +999,9 @@
         "created": "\"{{name}}\" creato. Generalo dall'elenco Report."
       },
       "syncing": "Sincronizzazione template...",
+      "search": "Cerca modelli e report salvati",
+      "searchOnShown": "La ricerca e il filtro per tipo considerano solo i report salvati caricati finora.",
+      "objects": "modelli",
       "template": "Template",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Attività",
         "general": "Generale",
+        "saved": "Report salvati",
+        "savedDescription": "Inizia un nuovo report con le opzioni di uno salvato.",
         "businessDescription": "Numeri sull’attività dell’MSP stesso, non sui dispositivi dei clienti — riservati al personale."
       },
       "delivery": {

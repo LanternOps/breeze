@@ -60,7 +60,7 @@ describe('ReportsList schedule cell', () => {
 
   it('shows next-run time and recipient count for a recurring report', async () => {
     mountWith([monthlyReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('Monthly Inventory')).toBeInTheDocument());
     expect(screen.getByText(/^Next: .+/)).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('ReportsList schedule cell', () => {
 
   it('renders no next-run line for a one-time report', async () => {
     mountWith([oneTimeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('One-off Alert Summary')).toBeInTheDocument());
     expect(screen.queryByText(/^Next: .+/)).not.toBeInTheDocument();

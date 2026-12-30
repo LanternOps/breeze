@@ -999,6 +999,9 @@
         "created": "Erstellt „{{name}}“. Generieren Sie es aus der Berichtsliste."
       },
       "syncing": "Vorlagen werden synchronisiert...",
+      "search": "Vorlagen und gespeicherte Berichte suchen",
+      "searchOnShown": "Die Suche und der Typfilter berücksichtigen nur die bisher geladenen gespeicherten Berichte.",
+      "objects": "Vorlagen",
       "template": "Vorlage",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Geschäftlich",
         "general": "Allgemein",
+        "saved": "Gespeicherte Berichte",
+        "savedDescription": "Neuen Bericht mit den Optionen eines gespeicherten beginnen.",
         "businessDescription": "Kennzahlen zu Ihrem eigenen MSP-Geschäft statt zu den Geräten Ihrer Kunden — nur für Mitarbeitende."
       },
       "delivery": {

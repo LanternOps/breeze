@@ -32,7 +32,7 @@ describe('ReportsList templates entry point', () => {
 
   it('links to the report templates gallery', async () => {
     render(
-      <ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />
+      <ReportsList />
     );
 
     const link = await waitFor(() =>

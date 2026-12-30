@@ -32,7 +32,7 @@ describe('ReportsList header (#7151)', () => {
   });
 
   it('stacks the title and action buttons below md via the shared PageHeader', async () => {
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     const newReportLink = await waitFor(() => screen.getByRole('link', { name: /new report/i }));
     const headerRow = newReportLink.closest('[class*="flex-col"]');

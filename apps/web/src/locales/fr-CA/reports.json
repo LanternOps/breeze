@@ -999,6 +999,9 @@
         "created": "Créé « {{name}} ». Générez-le à partir de la liste des Rapports."
       },
       "syncing": "Synchronisation des modèles...",
+      "search": "Rechercher des modèles et des rapports enregistrés",
+      "searchOnShown": "La recherche et le filtre de type ne portent que sur les rapports enregistrés chargés jusqu'ici.",
+      "objects": "modèles",
       "template": "Modèle",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Affaires",
         "general": "Général",
+        "saved": "Rapports enregistrés",
+        "savedDescription": "Commencez un nouveau rapport avec les options d'un rapport enregistré.",
         "businessDescription": "Chiffres sur l’activité du MSP lui-même, et non sur les appareils des clients — réservés au personnel."
       },
       "delivery": {

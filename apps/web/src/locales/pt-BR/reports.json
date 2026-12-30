@@ -999,6 +999,9 @@
         "created": "\"{{name}}\" criado. Gere-o na lista de Relatórios."
       },
       "syncing": "Sincronizando modelos...",
+      "search": "Pesquisar modelos e relatórios salvos",
+      "searchOnShown": "A pesquisa e o filtro de tipo consideram apenas os relatórios salvos carregados até agora.",
+      "objects": "modelos",
       "template": "Modelo",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Negócio",
         "general": "Geral",
+        "saved": "Relatórios salvos",
+        "savedDescription": "Comece um novo relatório com as opções de um relatório salvo.",
         "businessDescription": "Números do próprio negócio do MSP, não dos dispositivos dos clientes — apenas para a equipe."
       },
       "delivery": {

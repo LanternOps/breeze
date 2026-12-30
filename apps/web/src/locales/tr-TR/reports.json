@@ -999,6 +999,9 @@
         "created": "\"{{name}}\" oluşturuldu. Raporlar listesinden oluşturun."
       },
       "syncing": "Şablonlar senkronize ediliyor...",
+      "search": "Şablonlarda ve kayıtlı raporlarda ara",
+      "searchOnShown": "Arama ve tür filtresi yalnızca şimdiye kadar yüklenen kayıtlı raporlara bakar.",
+      "objects": "şablon",
       "template": "Şablon",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "İş",
         "general": "Genel",
+        "saved": "Kayıtlı raporlar",
+        "savedDescription": "Kayıtlı bir raporun seçenekleriyle yeni bir rapor başlatın.",
         "businessDescription": "Müşteri cihazlarına değil, MSP'nin kendi işine ait rakamlar — yalnızca personel için."
       },
       "delivery": {

@@ -999,6 +999,9 @@
         "created": "Created \"{{name}}\". Generate it from the Reports list."
       },
       "syncing": "Syncing templates...",
+      "search": "Search templates and saved reports",
+      "searchOnShown": "The search and the type filter look only at the saved reports read so far.",
+      "objects": "templates",
       "template": "Template",
       "templates": {
         "alert_summary": {
@@ -1080,6 +1083,8 @@
       "groups": {
         "business": "Business",
         "general": "General",
+        "saved": "Saved reports",
+        "savedDescription": "Start a new report with the options of one you saved.",
         "businessDescription": "Numbers about your own MSP business rather than your clients’ devices — for staff only."
       },
       "delivery": {
