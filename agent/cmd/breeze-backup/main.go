@@ -1286,7 +1286,7 @@ func fail(msg string) backupipc.BackupCommandResult {
 
 // marshalRunSummary only sees jobs without an inline file list.
 func marshalRunSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
-	job = withoutSecurityDescriptorTable(job)
+	job = withoutManifestTables(job)
 	if err == nil {
 		return marshalResult(job, nil)
 	}

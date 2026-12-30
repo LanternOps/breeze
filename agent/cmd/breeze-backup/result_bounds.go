@@ -95,9 +95,9 @@ const (
 	maxResultNoteBytes = 512
 
 	// maxResultNotesBytes is the tail of the warning reserved for bounding
-	// notes. Tiers 2-4 emit at most four (snapshot index, bulk fields, tier-3
-	// containers, tier-4 last resort), so this is several times the realizable
-	// total; it is a backstop, not a working limit.
+	// notes. Tiers 2-4 emit at most six (snapshot index, bulk fields twice, the
+	// dropped attestation, tier-3 containers, tier-4 last resort), and six notes
+	// at their own cap still fit; it is a backstop, not a working limit.
 	maxResultNotesBytes = 4 * 1024
 
 	// maxTruncationSuffixBytes is the worst-case length of the marker
@@ -300,6 +300,7 @@ func fitResultWithIndex(result backupipc.BackupCommandResult, server deliveryLim
 	if fits(result) {
 		return finishBounding(result, notes, limit)
 	}
+	_, attested := obj["attestation"]
 	for _, key := range dropBulkFields(obj, limit, nil) {
 		notes = append(notes, fmt.Sprintf("%s dropped (bulk field)", key))
 		// A snapshot attestation names the control manifests the result
@@ -312,6 +313,9 @@ func fitResultWithIndex(result backupipc.BackupCommandResult, server deliveryLim
 				notes = append(notes, "attestation dropped (it names "+key+")")
 			}
 		}
+	}
+	if _, present := obj["attestation"]; attested && !present {
+		noteAttestationDropped(obj, limit)
 	}
 	result.Stdout = encodeStdoutObject(obj, result.Stdout)
 	if fits(result) {
@@ -606,21 +610,26 @@ func boundObjectWarning(obj map[string]json.RawMessage) int {
 	return dropped
 }
 
-// withoutSecurityDescriptorTable returns the job as the backup_run result
-// should carry it: identical, except the snapshot's NTFS security-descriptor
-// table (Snapshot.SecurityDescriptors, W06a) is dropped. That table lives in
-// snapshots/<id>/manifest.json, which is what restore reads; the server
-// discards it from the result, and on a whole-machine run it is the one
-// snapshot field besides Files that grows with the tree. Shallow copies only —
-// job.Snapshot, the manifest source, is never mutated. SnapshotFile.SDIndex
-// stays: it is a small integer per file and meaningless without the table.
-func withoutSecurityDescriptorTable(job *backup.BackupJob) *backup.BackupJob {
-	if job == nil || job.Snapshot == nil || job.Snapshot.SecurityDescriptors == nil {
+// withoutManifestTables returns the job as the backup_run result should carry
+// it: identical, except the snapshot's NTFS security-descriptor table
+// (Snapshot.SecurityDescriptors, W06a) and its directory junctions
+// (Snapshot.Junctions) are dropped. Both live in snapshots/<id>/manifest.json,
+// which is what restore reads; the server discards them from the result, and
+// on a whole-machine run they are the snapshot fields besides Files that grow
+// with the tree. No tier can drop them alone, so a long list of junctions used
+// to cost the result its attestation, and with it the base of the next backup.
+// Shallow copies only — job.Snapshot, the manifest source, is never mutated.
+// SnapshotFile.SDIndex stays: it is a small integer per file and meaningless
+// without the table.
+func withoutManifestTables(job *backup.BackupJob) *backup.BackupJob {
+	if job == nil || job.Snapshot == nil ||
+		(job.Snapshot.SecurityDescriptors == nil && job.Snapshot.Junctions == nil) {
 		return job
 	}
 	jobCopy := *job
 	snapCopy := *job.Snapshot
 	snapCopy.SecurityDescriptors = nil
+	snapCopy.Junctions = nil
 	jobCopy.Snapshot = &snapCopy
 	return &jobCopy
 }
@@ -704,6 +713,20 @@ func dropBulkFields(obj map[string]json.RawMessage, limit deliveryLimit, keep ma
 	return dropped
 }
 
+// noteAttestationDropped records in `warning` what losing the attestation
+// means for the operator: the server only hands out a base it could verify, so
+// the next run cannot build on this snapshot. An earlier verified snapshot can
+// still serve, which only the server knows. SQL Server and Hyper-V results
+// (the ones with a backupType) never build on a snapshot, so they get no note.
+func noteAttestationDropped(obj map[string]json.RawMessage, limit deliveryLimit) {
+	if _, other := obj["backupType"]; other {
+		return
+	}
+	obj["warning"] = mustRawString(appendResultWarning(obj["warning"], fmt.Sprintf(
+		"the next backup will be a full backup (unless an earlier verified backup can be its base), because the verification data of this one did not fit: the result exceeded the %s",
+		limit.describe())))
+}
+
 // isJSONContainer reports whether raw encodes a JSON array or object — the only
 // shapes that can grow without bound. Scalars are always kept: they are the
 // summary counters the server persists (filesRestored, filesFailed, errorCount).
@@ -780,6 +803,9 @@ func reduceToScalars(stdout string, limit deliveryLimit) (string, bool) {
 		kept["warning"] = mustRawString(appendResultWarning(kept["warning"], fmt.Sprintf(
 			"detail field(s) omitted (%s): the result exceeded the %s",
 			strings.Join(containers, ", "), limit.describe())))
+	}
+	if isJSONContainer(obj["attestation"]) {
+		noteAttestationDropped(kept, limit)
 	}
 	return encodeStdoutObject(kept, stdout), true
 }
