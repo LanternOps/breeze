@@ -342,6 +342,11 @@ export async function syncCippIntegration(integrationId: string, onlyTenantId?: 
       await runOutsideDbContext(() =>
         withSystemDbAccessContext(async () => {
           for (const d of [...domainSet].sort()) {
+            // TEMP DIAGNOSTIC: log the live RLS GUC state before the insert.
+            try {
+              const gucs = await db.execute(sql`SELECT current_setting('breeze.scope', true) AS scope, current_setting('breeze.accessible_partner_ids', true) AS partners`);
+              console.log('[cipp-sync-diag] domain insert gucs:', JSON.stringify(gucs), 'domain:', d);
+            } catch (e) { console.log('[cipp-sync-diag] guc read failed:', String(e)); }
             await db.execute(
               sql`INSERT INTO customer_email_domains (partner_id, org_id, domain, auto_create_contact, is_active, created_at, updated_at)
                 VALUES (${integration.partner_id}, ${orgId}, ${d}, true, true, now(), now())
