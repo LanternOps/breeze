@@ -132,6 +132,7 @@
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Nessuna azione che richiede approvazione in questo periodo, tra le chiamate agli strumenti e le richieste che puoi vedere.",
+    "linkedMissing": "La voce aperta non è in questo elenco. Potrebbe essere precedente al periodo scelto o appartenere a un’altra organizzazione.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {

@@ -214,9 +214,27 @@ export default function AiRiskDashboard() {
   // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
-  useEffect(() => keepHashAcrossOrgSwitch(() => activeTabRef.current), []);
+  // The approval entry that the address names (`approvalEntryHref`), until it was opened once.
+  const [linkedIntentId] = useHashState<string | null>(null, (hash) => {
+    const { tab, params } = parseHashGrammar(hash, TAB_IDS);
+    return (tab === "approvals" && params.intent?.[0]) || null;
+  });
+  const [openedIntentId, setOpenedIntentId] = useState<string | null>(null);
+  // Choosing the organization that the page asks for keeps it; leaving one does not.
+  const waitsForOrganization = useRef(false);
+  useEffect(() => keepHashAcrossOrgSwitch(() =>
+    waitsForOrganization.current ? window.location.hash.slice(1) || activeTabRef.current : activeTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
+  const [rangeFor, setRangeFor] = useState<string | null>(null);
+  if (rangeFor !== linkedIntentId) {
+    // The entry can be older than the usual period, and have any status.
+    setRangeFor(linkedIntentId);
+    if (linkedIntentId) {
+      setTimeRange("30d");
+      setApprovalStatus("all");
+    }
+  }
   const [denialStatus, setDenialStatus] = useState<DenialStatusFilter>("all");
   // Bumped by Refresh, so that every read moves to a fresh window.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -309,6 +327,9 @@ export default function AiRiskDashboard() {
     : [];
   const loading = shown.some((r) => r.loading);
   const lastUpdated = shown.length > 0 && shown.every((r) => r.loadedAt) ? shown[0].loadedAt : null;
+
+  waitsForOrganization.current = activeTab === "approvals" && linkedIntentId !== null &&
+    approvalSources.some((source) => source.read.data?.organizationRequired);
 
   const orgRequired = <OrgRequiredState description={t("aiRiskAiRiskDashboard.chooseOrganization")} testId="ai-risk-org-required" />;
 
@@ -486,6 +507,8 @@ export default function AiRiskDashboard() {
                 incomplete={incomplete}
                 completeSince={completeSince}
                 conversationOf={conversationOf}
+                linkedIntentId={linkedIntentId === openedIntentId ? null : linkedIntentId}
+                onLinkedOpened={setOpenedIntentId}
               />
             ),
           )}

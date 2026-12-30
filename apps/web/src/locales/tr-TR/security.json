@@ -132,6 +132,7 @@
     "error": "Hata",
     "exec": "Yönetici: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Bu dönemde, görebildiğiniz araç çağrıları ve istekler arasında onay gerektiren eylem yok.",
+    "linkedMissing": "Açtığınız kayıt bu listede yok. Seçilen dönemden eski olabilir veya başka bir kuruluşa ait olabilir.",
     "pending": "Beklemede",
     "rejected": "Reddedildi",
     "status": {

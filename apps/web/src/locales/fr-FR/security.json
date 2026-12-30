@@ -132,6 +132,7 @@
     "error": "Erreur",
     "exec": "Cadre : {{duration}}ms",
     "noTier3ToolExecutionsFound": "Aucune action nécessitant une approbation sur cette période, parmi les appels d'outils et les demandes que vous pouvez voir.",
+    "linkedMissing": "L’entrée que vous avez ouverte ne figure pas dans cette liste. Elle peut être plus ancienne que la période choisie ou appartenir à une autre organisation.",
     "pending": "En attente",
     "rejected": "Refusé",
     "status": {

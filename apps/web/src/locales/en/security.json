@@ -132,6 +132,7 @@
     "error": "Error",
     "exec": "Exec: {{duration}}ms",
     "noTier3ToolExecutionsFound": "No actions that need approval in this period, among the tool calls and requests you can see.",
+    "linkedMissing": "The entry you opened is not in this list. It may be older than the chosen period, or belong to another organization.",
     "pending": "Pending",
     "rejected": "Denied",
     "status": {
