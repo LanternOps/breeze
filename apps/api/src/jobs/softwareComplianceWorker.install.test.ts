@@ -77,6 +77,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));
@@ -391,7 +392,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
-      1,
+      1,      expect.any(Date),
     );
     // and it must stamp only the devices that actually got a job, incrementing
     // the counter IN SQL rather than writing back the value read at the top of
@@ -445,7 +446,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
-      1,
+      1,      expect.any(Date),
     );
     expect(result.remediationQueued).toBe(1);
     expect(result.installRemediationQueued).toBe(1);

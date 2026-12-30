@@ -12,6 +12,7 @@ import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu'
 import { usePermissions } from '../../lib/permissions';
 import AlertActionDialogs from '../alerts/AlertActionDialogs';
 import { useAlertActions, type ActionableAlert } from '../alerts/useAlertActions';
+import { severityConfig, severityOrder, type AlertSeverity } from '../alerts/alertConfig';
 import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
@@ -19,12 +20,18 @@ import { metricHref } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
-const severityConfig: Record<string, { icon: typeof Info; chipClass: string; iconClass: string }> = {
-  critical: { icon: XCircle, chipClass: 'bg-destructive/10', iconClass: 'text-destructive' },
-  high: { icon: AlertCircle, chipClass: 'bg-destructive/10', iconClass: 'text-destructive' },
-  medium: { icon: AlertTriangle, chipClass: 'bg-warning/15', iconClass: 'text-warning-strong' },
-  low: { icon: Info, chipClass: 'bg-muted', iconClass: 'text-muted-foreground' },
-  info: { icon: Info, chipClass: 'bg-muted', iconClass: 'text-muted-foreground' },
+/** Colours come from the Alerts page (`severityConfig`); the icon is this panel's own. */
+const severityIcon: Record<AlertSeverity, typeof Info> = {
+  critical: XCircle,
+  high: AlertCircle,
+  medium: AlertTriangle,
+  low: Info,
+  info: Info,
+};
+
+const toSeverity = (value: string | null | undefined): AlertSeverity => {
+  const key = value?.toLowerCase();
+  return severityOrder.find((severity) => severity === key) ?? 'low';
 };
 
 /**
@@ -87,9 +94,9 @@ export default function AlertsFeed({
   const open = summary.data?.openBySeverity;
   const counts = open
     ? ([
-        { key: 'critical', metric: 'alerts.criticalCount', count: open.critical, label: t('dashboard.stats.critical'), dot: 'bg-destructive' },
-        { key: 'high', metric: 'alerts.highCount', count: open.high, label: t('dashboard.stats.high'), dot: 'bg-warning-strong' },
-        { key: 'medium', metric: 'alerts.mediumCount', count: open.medium, label: t('dashboard.stats.medium'), dot: 'bg-warning' },
+        { key: 'critical', metric: 'alerts.criticalCount', count: open.critical, label: t('dashboard.stats.critical') },
+        { key: 'high', metric: 'alerts.highCount', count: open.high, label: t('dashboard.stats.high') },
+        { key: 'medium', metric: 'alerts.mediumCount', count: open.medium, label: t('dashboard.stats.medium') },
       ] as const).filter((entry) => entry.count > 0)
     : [];
   const rows = alerts.data?.rows ?? [];
@@ -102,12 +109,11 @@ export default function AlertsFeed({
           {t('dashboard.attention.title')}
         </h3>
         {counts.length > 0 && (
-          <span className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
             {counts.map((entry) => (
-              <span key={entry.key} className="inline-flex items-center gap-1.5" title={entry.label}>
-                <span className={cn('h-2 w-2 rounded-full', entry.dot)} aria-hidden="true" />
-                <span className="sr-only">{entry.label}</span>
-                <DashboardMetric metric={entry.metric}>{entry.count}</DashboardMetric>
+              <span key={entry.key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className={cn('h-2 w-2 rounded-full', severityConfig[entry.key].dotColor)} aria-hidden="true" />
+                <DashboardMetric metric={entry.metric} label={entry.label}>{entry.count}</DashboardMetric>
               </span>
             ))}
           </span>
@@ -232,8 +238,9 @@ export default function AlertsFeed({
       ) : (
         <div className="-mx-2 divide-y divide-border/60">
           {rows.map((alert) => {
-            const config = severityConfig[alert.severity?.toLowerCase()] ?? severityConfig.low;
-            const Icon = config.icon;
+            const severity = toSeverity(alert.severity);
+            const config = severityConfig[severity];
+            const Icon = severityIcon[severity];
             const title = resolveAlertTitle(
               alert.title || alert.message,
               alert.subjectName || alert.deviceHostname,
@@ -244,8 +251,8 @@ export default function AlertsFeed({
             const items = menuItems({ id: alert.id, title, status });
             const inner = (
               <>
-                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', config.chipClass)}>
-                  <Icon className={cn('h-4 w-4', config.iconClass)} aria-hidden="true" />
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', config.bg)}>
+                  <Icon className={cn('h-4 w-4', config.color)} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">

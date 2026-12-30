@@ -250,7 +250,7 @@
     "invalidUuid": "{{name}} deve ser um ID válido.",
     "inputsInvalid": "Algumas entradas não são válidas:",
     "notEnabled": "Este fluxo não está ativado, então não pode ser executado.",
-    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode executar um fluxo que atua em toda a organização.",
+    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode executar, interromper nem desativar um fluxo que atua em toda a organização.",
     "interactiveUserRequired": "Apenas uma pessoa conectada pode iniciar uma execução manual. Entre no aplicativo web e tente novamente.",
     "orgForbidden": "Você não tem acesso a essa organização.",
     "notManual": "Este fluxo não é executado manualmente. Ele começa pelo seu gatilho."
