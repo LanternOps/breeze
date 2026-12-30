@@ -419,6 +419,58 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
   });
 });
 
+describe('GET /vulnerabilities — By-CVE ranking and cap', () => {
+  const group = (vulnerabilityId: string, riskScore: number) =>
+    ({ vulnerabilityId, deviceCount: 1, riskScore: String(riskScore), statuses: ['open'] });
+  const catalog = (id: string, cveId: string, patchAvailable: boolean) => ({
+    id, cveId, cvssScore: '9.0', cvssVector: null, severity: 'critical', knownExploited: false, epssScore: null, patchAvailable,
+  });
+  // Aggregate, catalog, then the open findings (`openWhere` records which CVEs are asked for).
+  const mockList = (groups: unknown[], catalogRows: unknown[], openWhere = vi.fn((_condition: unknown) => Promise.resolve([]))) => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: () => ({ where: () => whereRows(groups) }) } as never)
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never)
+      .mockReturnValueOnce({ from: () => ({ where: openWhere }) } as never);
+    return openWhere;
+  };
+
+  beforeEach(() => {
+    granted.clear();
+    delete permissionsState.allowedSiteIds;
+    granted.add('devices:read');
+    vi.mocked(db.select).mockReset();
+    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set());
+  });
+
+  it('breaks score ties by CVE ID, whatever order the rows arrive in', async () => {
+    mockList(
+      [group('v-1', 90), group('v-2', 90)],
+      [catalog('v-1', 'CVE-2026-2002', false), catalog('v-2', 'CVE-2026-2001', false)],
+    );
+    const body = await (await app().request('/vulnerabilities')).json();
+    expect(body.items.map((r: any) => r.cveId)).toEqual(['CVE-2026-2001', 'CVE-2026-2002']);
+  });
+
+  it('works out Ready only for the CVEs it returns, unless filtering on patch availability', async () => {
+    // 501 CVEs with a vendor fix, v-500 ranked last: one past the cap.
+    const ids = Array.from({ length: 501 }, (_, i) => `v-${i}`);
+    const groups = ids.map((id, i) => group(id, 1000 - i));
+    const catalogRows = ids.map((id, i) => catalog(id, `CVE-2026-${3000 + i}`, true));
+
+    const capped = mockList(groups, catalogRows);
+    const body = await (await app().request('/vulnerabilities')).json();
+    expect(body.items).toHaveLength(500);
+    expect(body.hasMore).toBe(true);
+    expect(JSON.stringify(capped.mock.calls[0]?.[0])).toContain('"v-499"');
+    expect(JSON.stringify(capped.mock.calls[0]?.[0])).not.toContain('"v-500"');
+
+    // The patch-ready filter needs every answer before it can cap.
+    const all = mockList(groups, catalogRows);
+    await app().request('/vulnerabilities?patchAvailable=true');
+    expect(JSON.stringify(all.mock.calls[0]?.[0])).toContain('"v-500"');
+  });
+});
+
 import { enqueueVulnCorrelation } from '../jobs/vulnerabilityJobs';
 import { writeRouteAudit } from '../services/auditEvents';
 
