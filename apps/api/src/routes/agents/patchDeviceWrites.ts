@@ -139,14 +139,8 @@ export async function upsertInstalledDeviceRows(
     // flip a genuinely-still-pending row (reintroducing the #2725 downgrade
     // bug), or a stale high one strand the row forever (failing to fix
     // #2736). `patches.version` is only the fallback for a device_patches row
-    // that has no version of its own — same COALESCE precedence patchApprovalEvaluator
+    // that doesn't exist yet — same COALESCE precedence patchApprovalEvaluator
     // already uses for pin targets.
-    //
-    // Locked until the write below: a report of this device that commits in
-    // between would leave the whole batch judged against old versions. Locked
-    // in catalog key order, the order every report writes its rows in, so this
-    // adds no deadlock with another report's write.
-    const patchIds = batch.map(({ row }) => row.patchId);
     const storedRows = await executor
       .select({
         patchId: devicePatches.patchId,
@@ -154,24 +148,19 @@ export async function upsertInstalledDeviceRows(
         installedVersion: devicePatches.installedVersion,
       })
       .from(devicePatches)
-      .where(and(eq(devicePatches.deviceId, deviceId), inArray(devicePatches.patchId, patchIds)))
-      .orderBy(sql`array_position(${sqlUuidArray(patchIds)}, ${devicePatches.patchId})`)
-      .for('update');
+      .where(and(eq(devicePatches.deviceId, deviceId), inArray(devicePatches.patchId, batch.map(({ row }) => row.patchId))));
     const stored = new Map(storedRows.map((row) => [row.patchId, row]));
     const meetsTargetIds: string[] = [];
     const updatedIds: string[] = [];
     for (const { row: { patchId, installedVersion: version }, catalogVersion } of batch) {
       if (version === null) continue;
-      const row = stored.get(patchId);
-      // Nothing to lock yet, so the insert stores 'installed'. If it finds a
-      // row after all, an overlapping report just stored it: a pending one stays.
-      if (!row) continue;
-      const targetVersion = row.availableVersion ?? catalogVersion;
+      const targetVersion = stored.get(patchId)?.availableVersion ?? catalogVersion;
       if (targetVersion !== null && compareBuilds(version, targetVersion) >= 0) meetsTargetIds.push(patchId);
       // An app keeps one row across versions. When it was updated and a newer
       // version is already out, the row never leaves 'pending', but what is
       // outstanding now is another update: its clock starts again (#15191).
-      if (row.installedVersion !== null && compareBuilds(version, row.installedVersion) > 0) updatedIds.push(patchId);
+      const storedVersion = stored.get(patchId)?.installedVersion ?? null;
+      if (storedVersion !== null && compareBuilds(version, storedVersion) > 0) updatedIds.push(patchId);
     }
     const staysPending = sql`${devicePatches.status} = 'pending' AND NOT (${patchIdIn(meetsTargetIds)})`;
 

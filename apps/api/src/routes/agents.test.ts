@@ -136,7 +136,8 @@ vi.mock('../db', () => ({
     delete: vi.fn(() => ({
       where: vi.fn(() => Promise.resolve())
     })),
-    transaction: vi.fn()
+    transaction: vi.fn(),
+    execute: vi.fn()
   },
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
@@ -152,8 +153,8 @@ vi.mock('../db', () => ({
 }));
 
 // #9521: the enrollment transaction takes the org's partner-export lock via
-// tx.execute; the transaction mock here hands over the bare db mock, which has
-// no execute. The lock's own behaviour is covered by enrollment.test.ts and
+// tx.execute; the transaction mock here hands over the bare db mock, whose
+// execute does nothing. The lock's own behaviour is covered by enrollment.test.ts and
 // enrollmentDeadlock.integration.test.ts.
 vi.mock('../db/partnerExportLock', () => ({
   lockPartnerExportOrg: vi.fn(async () => undefined),
@@ -1602,7 +1603,6 @@ describe('agent routes', () => {
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
-              orderBy: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([]) }),
               limit: vi.fn().mockResolvedValue([])
             }))
           })

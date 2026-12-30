@@ -1007,6 +1007,23 @@ describe('patch ingest — a report is stored with few statements (real Postgres
     expect(rows.every((row) => row.availableVersion === '2.0' && row.installedVersion === '1.0' && row.pendingSince)).toBe(true);
   });
 
+  runDb('an installed report and a pending one do not deadlock when the device has only some of the patches', async () => {
+    const { dev, put } = await setup();
+    const tag = uniq('mixed');
+    const report = (version: string) => ['a', 'b', 'c'].map((key) => ({ name: `App ${key}`, source: 'third_party', externalId: `${tag}-${key}`, version }));
+    await put('installed', report('1.0'));
+    const stored = await rowsOf(dev.id);
+    const idOf = (key: string) => stored.find((row) => row.externalId === `${tag}-${key}`)!.id;
+    // The catalog knows `a`, the device does not. The gate is `c`, the installed report's last row.
+    await withSystemDbAccessContext(() => db.delete(devicePatches).where(eq(devicePatches.id, idOf('a'))));
+
+    await overlap(idOf('c'), () => put('installed', report('1.0')), () => put('pending', report('2.0')));
+
+    const rows = await rowsOf(dev.id);
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(row).toMatchObject({ status: 'pending', availableVersion: '2.0', installedVersion: '1.0' });
+  });
+
   runDb('an installed report that overlaps another does not restart the pending clock a second time', async () => {
     const { dev, put } = await setup();
     const tag = uniq('clock');

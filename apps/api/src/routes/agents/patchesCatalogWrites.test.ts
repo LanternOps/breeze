@@ -96,6 +96,7 @@ vi.mock('../../db', () => ({
   db: {
     select: vi.fn(),
     transaction: vi.fn(),
+    execute: vi.fn(),
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
   },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -135,7 +136,6 @@ vi.mock('./helpers', () => ({
 function selectRows(rows: unknown[]) {
   return Object.assign(Promise.resolve(rows), {
     limit: vi.fn().mockResolvedValue(rows),
-    orderBy: vi.fn(() => ({ for: vi.fn().mockResolvedValue(rows) })),
   });
 }
 
@@ -154,7 +154,7 @@ type ExistingRow = { id: string; source: string; externalId: string; version: st
  * an INSERT returns a new row unless its key is in `insertReturnsNothing` (a
  * concurrent writer inserted it first and nothing changed).
  */
-function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: string[] = [], deviceRows: unknown[] = []) {
+function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: string[] = []) {
   const ops: CatalogOp[] = [];
   const deviceStatements: string[][] = [];
   const deviceSets: Array<Record<string, unknown>> = [];
@@ -164,7 +164,7 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
     select: vi.fn(() => ({
       from: vi.fn((table) => ({
         where: vi.fn((condition: unknown) => {
-          if (table !== patches) return selectRows(deviceRows);
+          if (table !== patches) return selectRows([]);
           const cond = condition as MockAnd | MockSql;
           if (cond.op === 'and') {
             const eqs = cond.conds as MockEq[];
@@ -419,10 +419,10 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
     ['below', '1.0', false],
     ['at', '2.0', true],
   ] as const)('installed report %s the catalog version of an existing, unchanged row uses the pre-read version as its target', async (_label, installedVersion, flips) => {
-    // The device's row has no version, so the target falls back to the catalog version (#2736).
+    // No device_patches row yet, so the target falls back to the catalog version (#2736).
     const { deviceSets } = mockCatalogTx([
       { id: 'existing-app', source: 'third_party', externalId: 'pkg.app', version: '2.0', osTypes: ['windows'] },
-    ], [], [{ patchId: 'existing-app', availableVersion: null, installedVersion: null }]);
+    ]);
     const res = await put('/patches/installed', {
       installed: [{ source: 'third_party', externalId: 'pkg.app', name: 'App', version: installedVersion }],
     });

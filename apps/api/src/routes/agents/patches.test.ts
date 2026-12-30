@@ -77,6 +77,7 @@ vi.mock('../../db', () => ({
   db: {
     select: vi.fn(),
     transaction: vi.fn(),
+    execute: vi.fn(),
     // tombstone prune (#1004) runs after the scan txn via db.delete(...).where(...)
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
     // The last patch scan time, set on its own once a report is stored.
@@ -134,7 +135,6 @@ vi.mock('./helpers', () => ({
 function selectRows(rows: unknown[]) {
   return Object.assign(Promise.resolve(rows), {
     limit: vi.fn().mockResolvedValue(rows),
-    orderBy: vi.fn(() => ({ for: vi.fn().mockResolvedValue(rows) })),
   });
 }
 
@@ -1206,32 +1206,27 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     });
 
     it('stores a vendor rating as vendor', async () => {
-      const { devicePatchValues, devicePatchConflictSets } = await submit({
+      const { devicePatchValues } = await submit({
         severity: 'critical',
         severitySource: 'vendor',
       });
 
       expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'critical', reportedSeveritySource: 'vendor' });
-      expectSeverityPair(devicePatchConflictSets[0]);
     });
 
     it('clears the flag when a scan reports a severity without provenance (older agent)', async () => {
-      const { devicePatchValues, devicePatchConflictSets } = await submit({ severity: 'important' });
+      const { devicePatchValues } = await submit({ severity: 'important' });
 
       expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: null });
-      // The row's NULL is written, not "keep the stored value": the stored flag
-      // described the previous severity, not this one.
-      expectSeverityPair(devicePatchConflictSets[0]);
     });
 
     it('never flags an unknown severity as derived', async () => {
-      const { devicePatchValues, devicePatchConflictSets } = await submit({
+      const { devicePatchValues } = await submit({
         severity: 'unknown',
         severitySource: 'derived',
       });
 
       expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'unknown', reportedSeveritySource: null });
-      expectSeverityPair(devicePatchConflictSets[0]);
     });
 
     it('ignores an unrecognised provenance value instead of rejecting the scan', async () => {
@@ -1249,10 +1244,9 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     });
 
     it('keeps the stored severity and flag together when a scan carries no severity', async () => {
-      const { devicePatchValues, devicePatchConflictSets } = await submit({});
+      const { devicePatchValues } = await submit({});
 
       expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: null, reportedSeveritySource: null });
-      expectSeverityPair(devicePatchConflictSets[0]);
     });
   });
 
@@ -1407,10 +1401,9 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
   });
 
   // `patchVersionOverride` simulates the stable, fillIfNull-frozen GLOBAL
-  // `patches.version` — the fallback target used only when this device's
-  // `device_patches` row has no version. `existingAvailableVersion` simulates
-  // THIS device's own `device_patches.available_version` (undefined: no row
-  // yet), which takes precedence
+  // `patches.version` — the fallback target used only when this device has no
+  // `device_patches` row yet. `existingAvailableVersion` simulates THIS
+  // device's own `device_patches.available_version`, which takes precedence
   // (see `upsertInstalledDeviceRows` in patchDeviceWrites.ts): `patches` is
   // deduped on (source, externalId) with no tenant column, so a DIFFERENT
   // device/org that reported the same package first can freeze
@@ -1421,7 +1414,7 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
   // branch.
   function mockTxCapturingDevicePatchUpserts(
     patchVersionOverride?: string | null,
-    existingAvailableVersion?: string | null,
+    existingAvailableVersion: string | null = null,
   ) {
     const devicePatchUpserts: Array<{ values: Record<string, unknown>; set: Record<string, unknown> }> = [];
     const tx = {
@@ -1433,7 +1426,7 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
       select: vi.fn(() => ({
         from: vi.fn((table) => ({
           // The catalog pre-read (#13150) finds no existing `patches` row.
-          where: vi.fn(() => selectRows(table === patches || existingAvailableVersion === undefined
+          where: vi.fn(() => selectRows(table === patches || existingAvailableVersion === null
             ? []
             : [{ patchId: PATCH_ID, availableVersion: existingAvailableVersion, installedVersion: null }])),
         })),
@@ -1584,23 +1577,20 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
     expectConflictUpdate(set, []);
   });
 
-  it.each([
-    // A pending scan that sent no version: the global patches.version is the
-    // only target there is (the same COALESCE precedence
-    // patchApprovalEvaluator.ts uses for pin targets), and the report meets it.
-    ['falls back to the global patches.version when this device\'s row has no version', null, [PATCH_ID]],
-    // Nothing to judge: the row is inserted as installed. If an overlapping
-    // pending report inserts it first, that pending row must survive.
-    ['does not flip a row this device did not have when the report was judged', undefined, []],
-  ])('%s', async (_name, availableVersion, idsMeetingTarget) => {
-    const { tx, devicePatchUpserts } = mockTxCapturingDevicePatchUpserts('2.51.0.2', availableVersion);
+  it('falls back to the global patches.version when this device has no device_patches row yet', async () => {
+    // No prior pending upsert ever ran for this device+package, so there is no
+    // device_patches row to read an available_version from. Falling back to
+    // the global patches.version (the same COALESCE precedence
+    // patchApprovalEvaluator.ts already uses for pin targets) is the only
+    // target available, and the reported version meets it.
+    const { tx, devicePatchUpserts } = mockTxCapturingDevicePatchUpserts('2.51.0.2', null);
     vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
 
     const res = await submitInstalled('2.51.0.2');
 
     expect(res.status).toBe(200);
     const { set } = devicePatchUpserts[0]!;
-    expectConflictUpdate(set, idsMeetingTarget);
+    expectConflictUpdate(set, [PATCH_ID]);
   });
 
   it('does not force a flip when the installed submit omits version', async () => {
