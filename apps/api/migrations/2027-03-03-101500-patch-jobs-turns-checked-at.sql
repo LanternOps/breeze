@@ -1,0 +1,12 @@
+-- turns_checked_at: when the patch scheduler last looked after the devices of a
+--   running patch job that wait for their turn (jobs/patchRunTurns.ts). The
+--   worker that starts a job writes it first. A job nobody looked after for
+--   half an hour does not go on in the middle of the day. NULL on every job
+--   that the version before this one started.
+--
+-- Nullable with no default: a worker of the version before this one neither
+-- reads nor writes it.
+--
+-- Tenancy: patch_jobs keeps its policies; no row is written here. Idempotent;
+-- no inner BEGIN/COMMIT.
+ALTER TABLE patch_jobs ADD COLUMN IF NOT EXISTS turns_checked_at timestamptz;
