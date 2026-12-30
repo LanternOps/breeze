@@ -374,6 +374,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // future importer must resolve or null a dangling parent.
   "configuration_policies": tablePolicy("org_id", {"included":["id","org_id","partner_id","parent_policy_id","name","description","status","created_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "connection_health_incidents": tablePolicy("org_id", {"included":["id","partner_id","org_id","owner_user_id","source_kind","source_id","condition","severity","display_name","fix_href","owner_fix_href","view_permission","repair_permission","first_failed_at","opened_at","last_observed_at","healthy_streak","flap_count","resolved_at","resolution","pending_notice","notified_user_ids","event_state"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["detail"]}),
+  "contact_custom_field_values": tablePolicy("org_id", {"included":["id","contact_id","org_id","field_key","value","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "contact_external_links": tablePolicy("org_id", {"included":["id","contact_id","org_id","system","external_id","created_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "contact_roles": tablePolicy("org_id", {"included":["id","contact_id","org_id","role","is_primary","site_id","device_group_id","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // Every column `included` is the POINT of #3258: the same PII sat in
@@ -789,6 +790,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "oauth_refresh_tokens": tablePolicy("org_id", {"included":["id","user_id","client_id","partner_id","org_id","expires_at","revoked_at","created_at","last_used_at","rotated_at"],"reviewedIncluded":[],"excludedSensitive":["successor_sealed"],"excludedOpen":["payload"]}),
   "onedrive_device_state": tablePolicy("org_id", {"included":["device_id","org_id","signed_in","onedrive_version","files_on_demand_on","last_reported_at","updated_at","kfm_folder_count","kfm_redirected_count","mounted_library_count","entitled_library_count","drift_entry_count"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["kfm_folder_states","mounted_libraries","entitled_libraries","signed_in_upns","drift_entries"]}),
   "org_billing_profile_assignments": tablePolicy("org_id", {"included":["id","org_id","partner_id","billing_profile_id","assigned_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  "org_custom_field_values": tablePolicy("org_id", {"included":["id","org_id","field_key","value","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // org_documents (W03): `data` is bytea -> excludedOpen by the open-container
   // rule. storage_key is an opaque `org-documents/<id>` path with no tenant
   // identifier (precedent: ticket_attachments.storage_key, included). sha256 is

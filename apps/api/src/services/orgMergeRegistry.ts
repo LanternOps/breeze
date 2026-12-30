@@ -818,6 +818,11 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // on a (user_id, role_id) collision, silently discarding its site_ids /
   // device_group_ids arrays (per-org access scoping) instead of carrying
   // that access forward to the survivor.
+  // org_custom_field_values: repoint-dedupe on field_key. Its unique key
+  // (org_id, field_key) includes the repointed org_id, so a loser row whose
+  // field_key the survivor already holds would raise 23505 on a plain repoint;
+  // the dedupe drops the loser's value for that key and keeps the survivor's.
+  org_custom_field_values: { kind: 'repoint-dedupe', key: ['field_key'] }, // verified: org_custom_field_values_org_def_uq (org_id, field_key)
   organization_users: { kind: 'custom', note: "union the loser row's site_ids/device_group_ids arrays into the surviving membership row, then delete the loser row" },
   // ai_agents — dual-owner config table (org_id XOR partner_id). Only the
   // org-owned rows are in merge scope; the partner-wide ones (org_id IS NULL)
@@ -1000,6 +1005,10 @@ const REPOINT_TABLES: readonly string[] = [
   // repoint. A connection the merge deduplicates disappears from its source,
   // and the next reconcile retires the incident (spec §2.1).
   "connection_health_incidents",
+  // contact_custom_field_values: plain repoint. Its unique key (contact_id,
+  // field_key) is per contact, and a contact belongs to one org, so repointing
+  // org_id cannot manufacture a collision.
+  "contact_custom_field_values",
   "contract_billing_period_outcomes",
   "contract_billing_periods",
   "contract_documents",

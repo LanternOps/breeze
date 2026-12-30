@@ -54,7 +54,11 @@ export const createCustomFieldSchema = z.object({
   deviceTypes: z.array(z.enum(['windows', 'macos', 'linux'])).nullable().optional(),
   // #2698 — may a script running on a device write this field via the
   // ::breeze:custom-fields:: marker? Default false: opting in is deliberate.
-  scriptWrite: z.boolean().default(false)
+  scriptWrite: z.boolean().default(false),
+  // Which entity this field targets. Fixed at creation: changing scope would
+  // orphan existing values in the other scope's value table, so it is not in
+  // updateCustomFieldSchema.
+  scope: z.enum(['device', 'contact', 'org']).optional()
 });
 
 export const updateCustomFieldSchema = z.object({
@@ -75,6 +79,7 @@ export type CustomFieldDefinition = {
   name: string;
   fieldKey: string;
   type: string;
+  scope: string;
   options: unknown;
   required: boolean;
   defaultValue: unknown;
@@ -165,6 +170,7 @@ export function mapCustomFieldRow(
     name: field.name,
     fieldKey: field.fieldKey,
     type: field.type,
+    scope: field.scope,
     options: field.options ?? null,
     required: field.required,
     defaultValue: field.defaultValue ?? null,

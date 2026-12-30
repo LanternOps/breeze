@@ -126,6 +126,10 @@ END $$;
 
 -- Promote the former org-scoped extension connection into a partner
 -- integration (one per partner, first org wins if several were set up).
+-- Elects system scope first: the INSERT reads RLS-scoped cipp_connections and
+-- writes partner-scoped cipp_integrations, so on a connection that does not
+-- bypass RLS the write would otherwise abort with 42501.
+SELECT set_config('breeze.scope', 'system', true);
 INSERT INTO cipp_integrations (
   partner_id, name, base_url, client_id, client_secret_encrypted,
   tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active

@@ -19,6 +19,7 @@ const customFieldQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   deviceType: z.enum(['windows', 'macos', 'linux']).optional(),
   type: customFieldTypeSchema.optional(),
+  scope: z.enum(['device', 'contact', 'org']).optional(),
   search: z.string().optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(50)
@@ -105,6 +106,9 @@ customFieldRoutes.get(
 
     if (query.type) {
       conditions.push(eq(customFieldDefinitions.type, query.type));
+    }
+    if (query.scope) {
+      conditions.push(eq(customFieldDefinitions.scope, query.scope));
     }
 
     const whereCondition = conditions.length ? and(...conditions) : undefined;
@@ -241,7 +245,8 @@ customFieldRoutes.post(
             required: payload.required,
             defaultValue: payload.defaultValue,
             deviceTypes: payload.deviceTypes,
-            scriptWrite: payload.scriptWrite
+            scriptWrite: payload.scriptWrite,
+            scope: payload.scope ?? 'device'
           })
           .returning()
       );
