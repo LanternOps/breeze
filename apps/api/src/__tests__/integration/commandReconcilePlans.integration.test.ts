@@ -88,9 +88,9 @@ const isPrepared = ({ query, params }: Sent) => {
 };
 
 /** The index each read of `device_commands` uses, which its name says; "Seq Scan" when none. */
-async function readsOf({ query, params }: Sent): Promise<string[]> {
+async function readsOf({ query, params }: Sent, on: postgres.ISql = client): Promise<string[]> {
   type Plan = { 'Relation Name'?: string; 'Node Type': string; 'Index Name'?: string; Plans?: Plan[] };
-  const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
+  const [row] = await on.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
   const reads: string[] = [];
   const visit = (node: Plan): void => {
     if (node['Index Name']?.includes('device_commands')) reads.push(node['Index Name']);
@@ -113,7 +113,6 @@ async function finishedElsewhere(type: string, since: Date): Promise<void> {
 
 const DEVICE_SCOPED = [
   'device_commands_pkey',
-  'idx_device_commands_device',
   'idx_device_commands_device_open',
   'idx_device_commands_keep_newest',
   'idx_device_commands_latest_wins',
@@ -134,7 +133,12 @@ describe('the look for a newer command before a re-send', () => {
 
       const take = await sentBy('update "device_commands" set "redelivered_at"', () => socket!.answer(request, 'never_accepted'));
       expect((await rowOf(id)).redeliveredAt).not.toBeNull();
-      const reads = await readsOf(take);
+      const reads = await client.begin(async (tx) => {
+        await tx`DROP INDEX idx_device_commands_device`; // would hide that a type has no partial index of its own
+        const planned = await readsOf(take, tx);
+        await tx`ROLLBACK AND CHAIN`; // the index is back
+        return planned;
+      });
       expect(reads.length).toBeGreaterThan(1);
       expect(reads.filter((read) => !DEVICE_SCOPED.includes(read))).toEqual([]);
       expect(isPrepared(take)).toBe(false);
