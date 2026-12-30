@@ -114,7 +114,7 @@ The review ran before deviation 2, which my own wider test run asked for; no rev
 
 ## Checks
 
-All on the final code unless marked.
+All on the final code unless marked. The last merge of `main` came after them; the fact, projection and engine fact tests were run again on it and passed.
 
 | Check | Result |
 |---|---|
