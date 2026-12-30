@@ -896,6 +896,8 @@
     "refresh": "Yenile",
     "howThisDeviceFaresAcrossEvery": "Bu cihazın, kendisine atanan her Yapılandırma Politikası uyumluluk kuralında nasıl performans gösterdiği.",
     "check": "Kontrol et",
+    "policy": "İlke",
+    "policyNotNamed": "Bu denetimin ilkesi burada adlandırılamadı.",
     "status": "Durum",
     "remediation": "Düzeltme",
     "lastChecked": "Son Kontrol Edildi",

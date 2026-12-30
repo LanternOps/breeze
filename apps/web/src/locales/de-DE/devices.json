@@ -896,6 +896,8 @@
     "refresh": "Aktualisieren",
     "howThisDeviceFaresAcrossEvery": "Wie dieses Gerät bei allen ihm zugewiesenen Konfigurationsrichtlinien-Konformitätsregeln abschneidet.",
     "check": "Überprüfen",
+    "policy": "Richtlinie",
+    "policyNotNamed": "Die Richtlinie dieser Prüfung konnte hier nicht benannt werden.",
     "status": "Status",
     "remediation": "Behebung",
     "lastChecked": "Zuletzt überprüft",

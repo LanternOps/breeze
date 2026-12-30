@@ -896,6 +896,8 @@
     "refresh": "Actualizar",
     "howThisDeviceFaresAcrossEvery": "Cómo le va a este dispositivo en cada regla de cumplimiento de la Política de configuración que se le asigna.",
     "check": "Comprobar",
+    "policy": "Política",
+    "policyNotNamed": "No se pudo indicar aquí la política de esta comprobación.",
     "status": "Estado",
     "remediation": "Remediación",
     "lastChecked": "Última comprobación",

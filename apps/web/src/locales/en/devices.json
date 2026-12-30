@@ -896,6 +896,8 @@
     "refresh": "Refresh",
     "howThisDeviceFaresAcrossEvery": "How this device fares across every Configuration Policy compliance rule assigned to it.",
     "check": "Check",
+    "policy": "Policy",
+    "policyNotNamed": "The policy of this check could not be named here.",
     "status": "Status",
     "remediation": "Remediation",
     "lastChecked": "Last Checked",

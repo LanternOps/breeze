@@ -896,6 +896,8 @@
     "refresh": "Actualiser",
     "howThisDeviceFaresAcrossEvery": "Comment cet appareil se comporte à chaque règle de conformité des Politiques de Configuration qui lui est assignée.",
     "check": "Vérifié",
+    "policy": "Stratégie",
+    "policyNotNamed": "La stratégie de cette vérification n’a pas pu être indiquée ici.",
     "status": "Statut",
     "remediation": "Assainissement",
     "lastChecked": "Dernière vérification",

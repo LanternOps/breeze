@@ -896,6 +896,8 @@
     "refresh": "Aggiorna",
     "howThisDeviceFaresAcrossEvery": "Stato di questo dispositivo per ogni regola di conformità Configuration Policy assegnata.",
     "check": "Controllo",
+    "policy": "Criterio",
+    "policyNotNamed": "Qui non è stato possibile indicare il criterio di questo controllo.",
     "status": "Stato",
     "remediation": "Correzione",
     "lastChecked": "Ultimo controllo",
