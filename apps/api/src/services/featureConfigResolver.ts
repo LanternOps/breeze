@@ -1467,7 +1467,9 @@ export async function resolveSoftwarePolicyWinnerForDevice(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the batch resolver.
+      configPolicyAssignments.id
     );
 
   const candidates = await keepExecutionGroupRows(deviceId, rows, { scope: 'group', ...options });
@@ -1485,11 +1487,12 @@ export async function resolveSoftwarePolicyWinnerForDevice(
 }
 
 /**
- * {@link resolveSoftwarePolicyWinnerForDevice} for many devices: each batch of
- * 50 judges its devices' groups in one shared-reader call
- * (`executionGroupsForDevices`, whole groups, `scan` shared across batches),
- * then ranks each device's candidates over those execution groups. A device
- * no software policy reaches (or that does not exist) maps to null.
+ * {@link resolveSoftwarePolicyWinnerForDevice} for many devices, with a fixed
+ * number of statements per chunk of 500 instead of four per device: the
+ * execution-safe chunk resolver ({@link resolveFeatureLinkWinnerChunk}), with
+ * `scan` shared across chunks. A device no software policy reaches (or that
+ * does not exist) maps to null. softwarePolicyWinnersBatch.integration.test.ts
+ * pins it against the per-device resolver on real Postgres.
  */
 export async function resolveSoftwarePolicyWinnersForDevices(
   deviceIds: readonly string[],
@@ -1498,18 +1501,19 @@ export async function resolveSoftwarePolicyWinnersForDevices(
   const winners = new Map<string, SoftwarePolicyWinner | null>();
   const unique = Array.from(new Set(deviceIds));
   const scan = options.scan ?? createExecutionTargetScan();
-  // Batches bound the parallel per-device queries.
-  const BATCH_SIZE = 50;
-  for (let i = 0; i < unique.length; i += BATCH_SIZE) {
-    const batch = unique.slice(i, i + BATCH_SIZE);
-    const groups = await executionGroupsForDevices(batch, { scope: 'group', scan });
-    const results = await Promise.all(batch.map(async (deviceId) => ({
-      deviceId,
-      winner: await resolveSoftwarePolicyWinnerForDevice(deviceId, {
-        executionGroupIds: groups.get(deviceId)?.executionGroupIds ?? [],
-      }),
-    })));
-    for (const { deviceId, winner } of results) winners.set(deviceId, winner);
+  const CHUNK = 500;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = await resolveFeatureLinkWinnerChunk('software_policy', unique.slice(i, i + CHUNK), { groups: 'executionSafe', scan });
+    for (const [deviceId, winner] of chunk) {
+      winners.set(deviceId, winner && {
+        featurePolicyId: winner.featurePolicyId,
+        configPolicyId: winner.assignedPolicyId,
+        assignmentId: winner.assignmentId,
+        assignmentLevel: winner.assignmentLevel,
+        assignmentPriority: winner.assignmentPriority,
+        assignmentCreatedAt: winner.assignmentCreatedAt,
+      });
+    }
   }
   return winners;
 }
@@ -1849,7 +1853,12 @@ type FeatureLinkWinner = {
   sourcePolicyId: string;
   /** The policy whose assignment won for this device. */
   assignedPolicyId: string;
+  featurePolicyId: string | null;
   inlineSettings: unknown;
+  assignmentId: string;
+  assignmentLevel: ConfigAssignmentLevel;
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
 };
 
 /**
@@ -1902,7 +1911,9 @@ async function resolveFeatureLinkWinnerChunk(
     .select({
       linkId: configPolicyEffectiveFeatureLinks.id,
       sourcePolicyId: configPolicyEffectiveFeatureLinks.sourcePolicyId,
+      featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
+      assignmentId: configPolicyAssignments.id,
       assignedPolicyId: configurationPolicies.id,
       policyOrgId: configurationPolicies.orgId,
       policyPartnerId: configurationPolicies.partnerId,
@@ -1931,7 +1942,12 @@ async function resolveFeatureLinkWinnerChunk(
     )
     // Same ORDER BY as the per-device walk, so sortByHierarchy breaks a full
     // tie the same way in both.
-    .orderBy(configPolicyAssignments.level, configPolicyAssignments.priority, configPolicyAssignments.createdAt);
+    .orderBy(
+      configPolicyAssignments.level,
+      configPolicyAssignments.priority,
+      configPolicyAssignments.createdAt,
+      ...(featureType === 'software_policy' ? [configPolicyAssignments.id] : []),
+    );
 
   for (const device of deviceRows) {
     const partnerId = partnerByOrg.get(device.orgId) ?? null;
@@ -1954,7 +1970,12 @@ async function resolveFeatureLinkWinnerChunk(
       linkId: winner.linkId,
       sourcePolicyId: winner.sourcePolicyId,
       assignedPolicyId: winner.assignedPolicyId,
+      featurePolicyId: winner.featurePolicyId,
       inlineSettings: winner.inlineSettings,
+      assignmentId: winner.assignmentId,
+      assignmentLevel: winner.assignmentLevel,
+      assignmentPriority: winner.assignmentPriority,
+      assignmentCreatedAt: winner.assignmentCreatedAt,
     });
   }
   return result;
@@ -1991,7 +2012,9 @@ export type ResolvedWakeOnLanWinner = {
   assignedPolicyId: string;
 };
 
-function parseWakeOnLanWinner(winner: FeatureLinkWinner): ResolvedWakeOnLanWinner {
+function parseWakeOnLanWinner(
+  winner: Pick<FeatureLinkWinner, 'linkId' | 'sourcePolicyId' | 'assignedPolicyId' | 'inlineSettings'>,
+): ResolvedWakeOnLanWinner {
   const parsed = wakeOnLanInlineSettingsSchema.safeParse(winner.inlineSettings);
   if (!parsed.success && !warnedUnparseableWakeOnLanLinks.has(winner.linkId)) {
     warnedUnparseableWakeOnLanLinks.add(winner.linkId);
