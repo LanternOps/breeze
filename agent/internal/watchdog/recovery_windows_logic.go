@@ -114,6 +114,10 @@ const (
 	// flight (#2763 — the field's `transition_timeout failed during
 	// wait_stopped, elapsed_ms:0` on every kill cycle).
 	windowsControlAckGrace = 5 * time.Second
+
+	// windowsDozeGap is a pause between two polls long enough to mean the
+	// process was not running (Windows Modern Standby), not that SCM was slow.
+	windowsDozeGap = 30 * time.Second
 )
 
 // errUnexpectedTerminalState means SCM settled in a definite state that is not
@@ -513,11 +517,17 @@ func (c *windowsRecoveryController) verifyNewProcess(result RecoveryResult, conf
 // (SCM already did) is legitimate, and the caller decides.
 func (c *windowsRecoveryController) waitForSettled(req RecoveryRequest, timeout time.Duration) (serviceSnapshot, error) {
 	deadline := c.clk.Now().Add(timeout)
+	lastPoll := c.clk.Now()
 	var last serviceSnapshot
 	for {
 		if err := req.Context.Err(); err != nil {
 			return last, err
 		}
+		// Time spent dozing is not time SCM had to finish: restart the window.
+		if now := c.clk.Now(); now.Sub(lastPoll) > windowsDozeGap {
+			deadline = now.Add(timeout)
+		}
+		lastPoll = c.clk.Now()
 		snapshot, err := c.backend.Query()
 		if err != nil {
 			return last, fmt.Errorf("%w: %w", errSettleQueryFailed, err)
@@ -761,11 +771,18 @@ func (c *windowsRecoveryController) waitForState(req RecoveryRequest, want servi
 	start := c.clk.Now()
 	deadline := start.Add(timeout)
 	ackDeadline := start.Add(c.ackGrace)
+	lastPoll := start
 	var last serviceSnapshot
 	for {
 		if err := req.Context.Err(); err != nil {
 			return last, err
 		}
+		// Time spent dozing is not time SCM had to act: restart both windows.
+		if now := c.clk.Now(); now.Sub(lastPoll) > windowsDozeGap {
+			deadline = now.Add(timeout)
+			ackDeadline = now.Add(c.ackGrace)
+		}
+		lastPoll = c.clk.Now()
 		snapshot, err := c.backend.Query()
 		if err != nil {
 			return last, err
