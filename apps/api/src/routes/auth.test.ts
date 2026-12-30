@@ -9,6 +9,10 @@ import * as tokenRevocation from '../services/tokenRevocation';
 import { openApiSpec } from '../openapi';
 import { authRoutes } from './auth';
 
+// New mailed links live in Postgres; an empty store makes these routes look at
+// the Redis keys of the previous version, which the reset cases below set up.
+vi.mock('../services/mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
+
 // Mock all services
 vi.mock('../services', () => {
   const createTokenPair = vi.fn().mockResolvedValue({
@@ -758,6 +762,7 @@ describe('auth routes', () => {
         get: vi.fn(async (key: string) => (key.startsWith('invite-user:')
           ? hashInviteToken('raw-invite-token')
           : sealedInviteGrantFor('raw-invite-token', '00000000-0000-4000-8000-0000000000a1'))),
+        ttl: vi.fn(async () => 604_800),
         del: vi.fn()
       } as any);
       vi.mocked(db.select).mockReturnValue({

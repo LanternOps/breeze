@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchWithAuth }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
 const nav = vi.hoisted(() => vi.fn());

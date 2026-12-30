@@ -867,6 +867,45 @@ describe('processResults — type_source', () => {
     expect(where.sql).not.toContain(`not in ('manual', 'ai')`);
   });
 
+  it('the device_role propagation leaves out a move into or out of a privileged role, in SQL', async () => {
+    const updateCalls: Array<{ table: unknown; args: Record<string, unknown>; where: unknown }> = [];
+
+    selectQueue = [
+      ...baseSelectQueue(),
+      [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }], // [6] existing
+      [{ linkedDeviceId: null }],                                          // [7] not yet linked
+      [{ deviceId: 'device-1' }],                                          // [8] auto-link match found
+    ];
+
+    vi.mocked(mockDb.update).mockImplementation((table: unknown) => {
+      const chain: Record<string, unknown> = {};
+      let args: Record<string, unknown> = {};
+      chain.set = (a: Record<string, unknown>) => { args = a; return chain; };
+      chain.where = (w: unknown) => {
+        updateCalls.push({ table, args, where: w });
+        return updateResult();
+      };
+      return chain;
+    });
+
+    await processResults(makeData([
+      { ip: '192.168.1.55', mac: 'aa:bb:cc:dd:ee:55', assetType: 'server', methods: [] },
+    ]));
+
+    const roleUpdate = updateCalls.find((c) => c.table === devices && 'deviceRole' in c.args);
+    expect(roleUpdate).toBeDefined();
+    const where = renderSqlQuery(roleUpdate!.where);
+    const normalized = where.sql.replace(/\s+/g, ' ');
+    const deviceSide = normalized.match(/\$(\d+)::text not in \(\$(\d+)\)/);
+    expect(deviceSide).not.toBeNull();
+    expect(where.params[Number(deviceSide![1]) - 1]).toBe('devices.deviceRole');
+    expect(where.params[Number(deviceSide![2]) - 1]).toBe('server');
+    const assetSide = normalized.match(/and \$(\d+)::text not in \(\$(\d+)\)\)/);
+    expect(assetSide).not.toBeNull();
+    expect(where.params[Number(assetSide![1]) - 1]).toBe('discoveredAssets.assetType');
+    expect(where.params[Number(assetSide![2]) - 1]).toBe('server');
+  });
+
   it('reconciles placement in automatic mode inside the same savepoint as the auto-link write (#8134)', async () => {
     selectQueue = [
       ...baseSelectQueue(),

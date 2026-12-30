@@ -13,15 +13,14 @@ import { nanoid } from 'nanoid';
 import { ERROR_CODES } from '@breeze/shared';
 import { jsonError } from '../../lib/jsonError';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
-import { db, runOutsideDbContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
-import { users, partnerUsers, organizationUsers, organizations, partners } from '../../db/schema';
+import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+import { users, partnerUsers, organizationUsers, organizations } from '../../db/schema';
 import { clearPermissionCache } from '../../services/permissions';
 import { validateAssignableRole, assertCanManageTarget, type ScopeContext } from '../../services/roleAssignment';
 import { getEmailService } from '../../services/email';
-import { partnerEmailCustomFromSettings, type PartnerEmailCustom } from '../../services/emailTemplates/renderPartnerEmail';
-import { getRedis } from '../../services';
-import { INVITE_TOKEN_TTL_SECONDS } from '../auth/schemas';
+import { describeError, settleFailedSend, settleMail } from '../../services/mailLinks';
 import { issueStaffInviteGrant } from '../../services/staffInviteGrant';
+import { buildInviteUrl, composeStaffInvite } from '../../services/staffInviteMail';
 import { resetAllFactorsAndInvalidate } from '../../services/mfaFactorReset';
 import { assertNoMembershipOutsideScope, listAccountMemberships, MembershipOutsideScopeError } from '../../services/membershipOutsideScope';
 import { getScopedUser } from '../../services/userDirectory';
@@ -143,152 +142,63 @@ class InviteeAccountChangedError extends Error {
   }
 }
 
-function buildInviteUrl(inviteToken: string): string {
-  const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
-  return `${appBaseUrl}/accept-invite?token=${encodeURIComponent(inviteToken)}`;
-}
-
-export async function generateInviteToken(userId: string): Promise<string | null> {
-  const redis = getRedis();
-  if (!redis) {
-    console.warn('[UsersRoute] Redis unavailable; cannot generate invite token');
-    return null;
-  }
-
-  try {
-    // Revokes the user's previous invite, then stores the new one sealed by
-    // the API (services/staffInviteGrant.ts).
-    return await issueStaffInviteGrant(redis, userId);
-  } catch (err) {
-    console.error('[UsersRoute] Failed to store invite token in Redis:', err);
-    return null;
-  }
-}
-
-async function resolveInviteOrgName(scopeContext: ScopeContext): Promise<string | undefined> {
-  if (scopeContext.scope !== 'organization') {
-    return undefined;
-  }
-
-  const [org] = await db
-    .select({ name: organizations.name })
-    .from(organizations)
-    .where(eq(organizations.id, scopeContext.orgId))
-    .limit(1);
-
-  return org?.name || undefined;
-}
+type Inviter = { name?: string; email?: string };
 
 /**
- * The partner that owns the invite's scope: its name brands the email footer and
- * its saved `staff_invite` override (if any) replaces the default copy (#7468).
- * Best-effort: a lookup failure sends the default Breeze-branded email rather
- * than blocking the invite.
+ * Make the invitation's link. Null when it could not be stored: the invite
+ * itself stands, and the answer asks to resend it. The savepoint inside keeps the
+ * request's transaction usable (#11203).
  */
-async function resolveInvitePartnerBranding(
-  scopeContext: ScopeContext,
-): Promise<{ partnerName?: string; custom: PartnerEmailCustom | null }> {
+async function issueInvite(userId: string, scopeContext: ScopeContext, inviter: Inviter): Promise<IssuedInvite | null> {
   try {
-    let partnerId: string | null = null;
-    if (scopeContext.scope === 'partner') {
-      partnerId = scopeContext.partnerId;
-    } else {
-      // Savepoint so a failed lookup rolls back and the request transaction survives (#11203).
-      const [org] = await withDbTransaction(async () => db
-        .select({ partnerId: organizations.partnerId })
-        .from(organizations)
-        .where(eq(organizations.id, scopeContext.orgId))
-        .limit(1));
-      partnerId = org?.partnerId ?? null;
-    }
-    if (!partnerId) return { custom: null };
-    // `partners` is forced-RLS and an org-scoped session has no accessible
-    // partners, so read it in system context. Safe: the id is derived from the
-    // verified auth scope above, never from request input.
-    const [partner] = await runOutsideDbContext(() =>
-      withSystemDbAccessContext(() =>
-        db
-          .select({ name: partners.name, settings: partners.settings })
-          .from(partners)
-          .where(eq(partners.id, partnerId))
-          .limit(1),
-      ),
-    );
-    return {
-      partnerName: partner?.name || undefined,
-      custom: partnerEmailCustomFromSettings(partner?.settings, 'staff_invite'),
-    };
-  } catch (error) {
-    console.error(
-      `[UsersRoute] Failed to resolve partner branding for the staff invite email (scope=${scopeContext.scope}); sending the default Breeze template:`,
-      error,
-    );
-    return { custom: null };
+    return await issueStaffInviteGrant(userId, { scope: scopeContext, inviterName: inviter.name || inviter.email });
+  } catch (err) {
+    console.error(`[UsersRoute] Failed to store an invitation userId=${userId}:`, describeError(err));
+    return null;
   }
 }
 
-async function sendInviteEmail(
+type IssuedInvite = Awaited<ReturnType<typeof issueStaffInviteGrant>>;
+
+/**
+ * Mail the invitation and record whether that worked. Without a mail the answer
+ * carries the link, for the inviter to hand over, so nothing is sent later: a
+ * second mail would end that link.
+ */
+async function deliverInvite(
   scopeContext: ScopeContext,
   invitee: { email: string; name: string },
-  inviter: { name?: string; email?: string },
-  inviteToken: string
-): Promise<boolean> {
-  const emailService = getEmailService();
-  if (!emailService) {
-    console.warn('[UsersRoute] Email service not configured; invite email was not sent');
-    return false;
-  }
-
-  const orgName = await resolveInviteOrgName(scopeContext);
-  const { partnerName, custom } = await resolveInvitePartnerBranding(scopeContext);
-  const inviterName = inviter.name || inviter.email;
-
-  try {
-    await emailService.sendInvite({
-      to: invitee.email,
-      name: invitee.name,
-      inviterName,
-      orgName,
-      inviteUrl: buildInviteUrl(inviteToken),
-      partnerName,
-      expiresDays: Math.round(INVITE_TOKEN_TTL_SECONDS / 86400),
-      custom,
-    });
-    return true;
-  } catch (error) {
-    console.error(`[UsersRoute] Failed to send invite email to ${invitee.email}:`, error);
-    return false;
-  }
-}
-
-async function generateAndDeliverInvite(
-  userId: string,
-  scopeContext: ScopeContext,
-  invitee: { email: string; name: string },
-  inviter: { name?: string; email?: string }
-): Promise<{ inviteEmailSent: boolean; inviteUrl?: string; warning?: string }> {
-  return deliverInvite(scopeContext, invitee, inviter, await generateInviteToken(userId));
-}
-
-export async function deliverInvite(
-  scopeContext: ScopeContext,
-  invitee: { email: string; name: string },
-  inviter: { name?: string; email?: string },
-  inviteToken: string | null
+  inviter: Inviter,
+  invite: IssuedInvite | null,
 ): Promise<InviteDelivery> {
-  if (!inviteToken) {
+  if (!invite) {
     return {
       inviteEmailSent: false,
       warning: 'Invite token could not be generated. Please resend the invite later.',
     };
   }
-
-  const inviteEmailSent = await sendInviteEmail(scopeContext, invitee, inviter, inviteToken);
-
-  return {
-    inviteEmailSent,
-    inviteUrl: inviteEmailSent ? undefined : buildInviteUrl(inviteToken),
+  const { token, claim } = invite;
+  const userId = String(claim.payload.claims?.userId);
+  const notSent = async (reason: string): Promise<InviteDelivery> => {
+    console.warn(`[UsersRoute] invite email was not sent userId=${userId} (${reason})`);
+    await settleFailedSend(claim, null, { kind: 'permanent' });
+    return { inviteEmailSent: false, inviteUrl: buildInviteUrl(token) };
   };
+
+  const emailService = getEmailService();
+  if (!emailService) return notSent('email service not configured');
+  try {
+    // A savepoint, with the catch outside it: a failed lookup must not take the
+    // invitation, which the answer hands over, with it (#11203).
+    await withDbTransaction(async () =>
+      emailService.sendInvite(await composeStaffInvite({ scope: scopeContext, inviterName: inviter.name || inviter.email }, invitee, token)));
+  } catch (error) {
+    return notSent(describeError(error));
+  }
+  await settleMail(claim, { kind: 'sent' }).catch((error: unknown) => {
+    console.error(`[UsersRoute] could not record a sent invitation userId=${userId}:`, describeError(error));
+  });
+  return { inviteEmailSent: true };
 }
 
 type InviteDelivery = { inviteEmailSent: boolean; inviteUrl?: string; warning?: string };
@@ -296,14 +206,10 @@ type InviteDelivery = { inviteEmailSent: boolean; inviteUrl?: string; warning?: 
 /**
  * The delivery fields a real invite would report in this deployment, for an
  * invite that sends nothing (an address another tenant holds). Same branches
- * as `deliverInvite`: no Redis gives the token warning, no email service gives
- * a link (built from a token of the real shape that nothing stores), and
- * otherwise the email counts as sent.
+ * as `deliverInvite`: no email service gives a link (built from a token of the
+ * real shape that nothing stores), and otherwise the email counts as sent.
  */
 function deliveryWithoutSending(): InviteDelivery {
-  if (!getRedis()) {
-    return { inviteEmailSent: false, warning: 'Invite token could not be generated. Please resend the invite later.' };
-  }
   if (!getEmailService()) return { inviteEmailSent: false, inviteUrl: buildInviteUrl(nanoid(48)) };
   return { inviteEmailSent: true };
 }
@@ -774,11 +680,11 @@ export async function handleInvite(
   }
   await clearPermissionCache(result.user.id);
 
-  const invite = await generateAndDeliverInvite(
-    result.user.id,
+  const invite = await deliverInvite(
     scopeContext,
     { email: result.user.email, name: result.user.name },
-    auth.user
+    auth.user,
+    await issueInvite(result.user.id, scopeContext, auth.user),
   );
 
   writeUserAudit(c, auth, scopeContext, {
@@ -841,9 +747,9 @@ export async function handleResendInvite(
   // takes the same row lock, so the check and the token issue are atomic.
   // System context for the FOR UPDATE, as in the MFA reset; the WHERE pins
   // the caller's own partner/org.
-  let inviteToken: string | null;
+  let issued: IssuedInvite | null;
   try {
-    inviteToken = await runOutsideDbContext(() =>
+    issued = await runOutsideDbContext(() =>
       withSystemDbAccessContext(() =>
         db.transaction(async (tx) => {
           if (opts.lockCaller) await opts.lockCaller(tx);
@@ -851,7 +757,7 @@ export async function handleResendInvite(
           // Accepting the link activates the whole account, including any
           // membership outside the caller's tenant.
           await assertNoMembershipOutsideScope(tx, record.id, scopeContext);
-          return generateInviteToken(record.id);
+          return issueInvite(record.id, scopeContext, auth.user);
         })
       )
     );
@@ -874,7 +780,7 @@ export async function handleResendInvite(
     scopeContext,
     { email: record.email, name: record.name },
     auth.user,
-    inviteToken
+    issued
   );
 
   writeUserAudit(c, auth, scopeContext, {

@@ -37,6 +37,8 @@ describe('alertFilterParams', () => {
     ['triggeredAt, 2 weeks', and(last(2, 'weeks')), { startDate: '2026-03-17T12:00:00.000Z' }],
     ['triggeredAt, a month back from the 31st', and(last(1, 'months')), { startDate: '2026-02-28T12:00:00.000Z' }],
     ['aiNoise', and(is('aiNoise', false)), { hideAiNoise: 'true' }],
+    ['stale alerts', and(is('stale', 'true')), { stale: 'true' }],
+    ['alerts that are not stale', and(is('stale', 'false')), { stale: 'false' }],
   ])('sends each field as its parameter: %s', (_name, filter, params) => {
     expect(supports(filter)).toEqual({ ok: true });
     expect(alertFilterParams(filter, NOW)).toEqual(params);
@@ -120,6 +122,9 @@ describe('alertFilterSupports', () => {
     ['another operator', { field: 'status', operator: 'notEquals', value: 'active' }],
     ['a device that is no id', is('deviceId', 'srv-01')],
     ['noise asked for instead of hidden', is('aiNoise', true)],
+    ['a stale value that is not one of the two', is('stale', 'maybe')],
+    // The page compares with the text to decide whether Resolve re-checks: a second spelling would slip past it.
+    ['stale as a yes/no value', is('stale', true)],
     ['a field alerts do not have', is('hostname', 'srv')],
     ['a prefix with no field', is('device.', 'x')],
   ])('refuses %s', (_name, condition) => {

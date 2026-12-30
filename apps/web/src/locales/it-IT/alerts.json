@@ -152,6 +152,20 @@
     },
     "dismissHint": "Ignora: toglie questo avviso dall’elenco. Non può essere riattivato; filtra per Stato per vederlo."
   },
+  "alertStale": {
+    "badge": "Dispositivo offline",
+    "since": "Offline dal {{date}}",
+    "explain": "Finché il dispositivo è offline non arrivano nuove letture, quindi questo avviso potrebbe non essere aggiornato.",
+    "filter": "Non verificato mentre è offline",
+    "filterActive": "Solo avvisi non verificati mentre il dispositivo è offline",
+    "yes": "sì",
+    "no": "no",
+    "summary_one": "{{count}} su un dispositivo offline",
+    "summary_other": "{{count}} su dispositivi offline",
+    "notStaleCount_one": "{{count}} resta aperto perché il dispositivo non è più offline",
+    "notStaleCount_other": "{{count}} restano aperti perché i dispositivi non sono più offline",
+    "bulkResolve": "Un avviso il cui dispositivo è nel frattempo tornato online resta aperto. Una condizione ancora vera al ritorno del dispositivo genera un nuovo avviso dopo il periodo di cooldown. Un avviso su un evento ritorna solo se l’evento si verifica di nuovo."
+  },
   "alertFilters": {
     "category": "Avviso",
     "ofDevice": "Dispositivo: {{name}}",
