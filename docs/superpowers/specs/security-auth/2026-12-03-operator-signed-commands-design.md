@@ -116,7 +116,8 @@ records that primitive next to each type, and a type whose handler changes gets 
   - Agent self-change: `dev_update`, `agent_rollback_v1`, `set_auto_update`, `self_uninstall`.
   - Privilege and policy: `actuate_elevation`, `pam_apply_v2`, `pam_cleanup_v2`, `pam_reconcile_v2`,
     `apply_cis_remediation`, `apply_audit_policy_baseline`, `manage_startup_item`,
-    `peripheral_policy_sync*`, `vault_configure`.
+    `peripheral_policy_sync*`, `vault_configure`, `task_enable`, `task_disable`. The task pair is
+    here because `schtasks /change` stores the new state, so it outlasts a restart.
   - File and registry change: `file_write`, `file_copy`, `file_rename`, `file_mkdir`, `file_delete`,
     `secure_delete_file`, `encrypt_file`, `file_trash_purge`, `file_trash_restore`, `registry_set`,
     `registry_delete`, `registry_key_create`, `registry_key_delete`.
@@ -138,11 +139,12 @@ records that primitive next to each type, and a type whose handler changes gets 
     backups need no extra approval.
   - Time: `time_apply_policy`, `time_set_timezone`, `time_resync` (the clock protects expiry, §3).
 - **Tier B, unsigned in v1 (availability only):** reboot/shutdown/lock family (including
-  `reboot_safe_mode`), start/stop/restart service, kill process, task enable/disable,
-  `support_end`, cancel commands. Availability here means the device or a service stops, restarts or
+  `reboot_safe_mode`), start/stop/restart service, kill process, `support_end`,
+  cancel commands. Availability here means the device or a service stops, restarts or
   runs without something; a Tier B handler never alters, moves, destroys or sends data. Stated
-  limit: stopping a service, killing a process, disabling a task or booting to safe mode can switch
-  off security tools for a while; it cannot run code or install anything in their place.
+  limit: stopping a service, killing a process or booting to safe mode can switch off security tools
+  for a while; it cannot run code or install anything in their place. None of these stores a lasting
+  setting: the agent clears the safe-mode boot flag when it starts in safe mode.
 - **Tier C, unsigned:** reads and telemetry. Reads of secrets (for example
   `encryption_collect_keys`) stay Tier C in v1, with the other confidentiality reads (Non-goals).
 
@@ -166,6 +168,9 @@ field without a row, and an unknown key is Tier A. Placement by the same rule as
 | `hardware_monitoring_settings`, `event_log_settings`, `warranty_settings`, `workload_inventory_settings`, `policy_registry_state_probes`, `policy_config_state_probes` | None: choose what the agent collects |
 
 The plan places the remaining keys and fields the same way; until a row exists, the test fails.
+`applyConfigUpdate` accepts most keys in two spellings (`patch_source_settings` and
+`patchSourceSettings`). Both map to the snake_case name before the tier lookup and the
+`config:<key>` rule (§3), and a block that carries both spellings is refused.
 
 ### 2. Trust root on the agent
 
@@ -260,6 +265,29 @@ the download, and under `audit` it is reported. The app refuses to sign such a p
 server marks the software version as needing a checksum. Installs through a package manager have no
 `downloadUrl`; their whole payload is hashed and they need no checksum.
 
+**Binding table.** For some commands the queued payload holds a reference, and the server or a
+package source decides later what it points to. The hash then covers the reference only. Each such
+Tier A type has a row here: what the operator approves, what the agent checks before it acts, and
+what can still change. A bound value is a field of the queued payload, so it is hashed and the app
+shows it. A field set at delivery is excluded from the hash and compared with the bound value.
+
+| Types | Operator approves (in the hash) | Agent checks under `enforce` | Can still change (stated limit) |
+|---|---|---|---|
+| `backup_run`, `mssql_backup`, `hyperv_backup` | Paths or databases, and `storageIdentity`: `s3\|<endpoint>\|<region>\|<bucket>`, or the path of a local destination | The delivered destination equals the approved one. For S3, the session's `storageIdentity` must be present and equal, **and** every object URL the control plane returns is on that endpoint and bucket, because the session's own value is only the server's word | The session, its token and the snapshot id. Credentials are not bound: the server holds them, so it can read or delete what is already in the bucket |
+| `backup_restore`, `backup_test_restore`, `mssql_restore`, `hyperv_restore`, `vm_restore_from_backup`, `vm_instant_boot`, `bmr_recover`, `bare_metal_rebuild` | Snapshot id, target, and the SHA-256 and size of each control object the snapshot has (manifest, layout, system-state manifest) | The downloaded control objects match the approved digests, not only the `integrity` block set at delivery; each file then matches its checksum in the approved manifest | Where the bytes come from. The digests reach the phone through the server, so they fix the content from the approval on and do not prove that it was unchanged before. Files the manifest marks volatile or lists without a checksum are not bound; the result lists them |
+| `vault_sync` | Snapshot id, its manifest SHA-256, and the vault path | The delivered source holds a manifest with that digest; the configured vault path is the approved one | Where the source is |
+| `software_install` with a `downloadUrl` | Name, version, install arguments and `checksum` | The downloaded bytes match `checksum` | Whether those bytes are the product the operator had in mind: the checksum proves the bytes, not the product. The app shows name, version and SHA-256, so the operator can compare them with the vendor's |
+| Homebrew installs and patches | Formula or cask name | The name has no `/`, and the tap that `brew` resolves it to is `homebrew/core` or `homebrew/cask`; anything else is refused | The version and content that Homebrew serves for that name at install time |
+| Other package-manager installs and third-party patches | Provider and package id | The resolved provider and id are the approved ones | The content the package source serves for that id at install time |
+| `oem_update_run` | The whole payload | The agent's own list of vendor publishers and hosts, and the download's SHA-256 | Which updates the vendor's tool then selects |
+
+- **A snapshot without recorded digests** can still be restored: the payload says so in the hashed
+  field, and the app shows "content not verified" before the operator signs. The server cannot turn
+  an approval with digests into one without them.
+- A unit test on each side keeps the table complete: the API test fails when a Tier A type registers
+  a delivery refresher (`registerDeliveryRefresher`) and has no row, and the agent test fails when a
+  type's exclusion list names a field that has no bound value.
+
 **Action approval** (one tap; per-device entries because some values, like sourced script
 parameters, are resolved per device):
 
@@ -294,8 +322,8 @@ keyId
 
 - Rules are allowed only for: scheduled scripts, software deployment, patching (`install_patches`,
   `download_patches`), scheduled backups (`backup_run`, `hyperv_backup`, `mssql_backup`, matched by
-  payload hash, so the paths, destination and credentials are bound), remediation scripts, and
-  Tier A heartbeat settings (next bullet).
+  payload hash, so the paths and the storage identity are bound; see the binding table), remediation
+  scripts, and Tier A heartbeat settings (next bullet).
   **Not** for destructive file/registry types, restores, containment, uninstall, identity or
   session starts: those are action approvals only.
 - **Heartbeat settings are approved by rule.** The server sends the same block on every beat and to
@@ -445,7 +473,8 @@ in the gated list. Today's call sites, by how the asset is verified:
   `DownloadAndVerify`; also off unless the device's local config sets `allow_dev_update`),
   `software_install`, `homebrew_bootstrap`, `oem_update_run`. These never reach the verify step, so
   the gate in `dispatchCommand` (§6) is their only check: they are Tier A, and the approval binds
-  the URL and the SHA-256 through the payload hash. `dev_update` also checks `minAgentVersion`
+  the SHA-256 through the payload hash. It binds the URL too, except for `software_install`, whose
+  `downloadUrl` is set at delivery (§3). `dev_update` also checks `minAgentVersion`
   before it replaces anything.
 - **Hash compiled into the agent** (the OpenH264 codec download, the winget bootstrap): the server
   cannot choose the content. Listed so the test knows them; not gated.
@@ -473,7 +502,8 @@ The server sends the app the envelope **and** the full payloads. The app:
 
 1. Parses the envelope; refuses unknown kinds or domains.
 2. Recomputes every payload hash from the payloads itself; any mismatch means refuse.
-3. Renders the decoded action: script text, URLs + checksums, file paths, device names, rule scope,
+3. Renders the decoded action: script text, URLs + checksums, file paths, the bound values and stated
+   limits from the binding table (§3), device names, rule scope,
    expiry, and for bundle changes the exact key fingerprints added/removed.
 4. Only after the operator confirms with biometrics, signs with the operator signing key.
 
@@ -490,8 +520,9 @@ field (§1), before they change anything. Steps:
 3. Find the `operatorApproval` field (action envelope, or rule envelope attached at delivery).
 4. Verify signature against a pinned key of a role allowed for this kind; check partner, own
    deviceId + hostname, reset counter (action), command type, payload hash recomputed from **this**
-   payload, expiry against the high-water time and the local clock, and expiry not too far ahead
-   (§3).
+   payload, the bound values the type has (§3, binding table), expiry against the high-water time
+   and the local clock, and expiry not too far ahead (§3). A bound value that is known only during
+   the work (an object URL, a manifest) is checked there, before its bytes are used.
 5. Action: record `approvalId`; refuse reuse. Rule: refuse older `ruleEpoch`; honor `once`.
 6. `audit`: log + report, allow. `enforce`: refuse with `E_OPSIGN_*`.
 
@@ -574,6 +605,11 @@ keeps running (Goals 3 and 4).
      package-manager install without either is not.
    - A changed `feature_update_settings` or `patch_source_settings` block without a matching rule is
      reported (refused, with the old policy left in place, from wave 8); an unchanged block is not.
+     The camelCase spelling of the same block gives the same result.
+   - Each row of the binding table has a case where the delivered value differs from the approved one:
+     a backup session for another bucket, a session with the right identity whose object URL is on
+     another bucket, a restore whose manifest has another digest, a Homebrew name with a tap, and a
+     short Homebrew name that resolves to a third-party tap.
 5. Standing rules + the five producers and the Tier A heartbeat settings.
 6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
    keys.
