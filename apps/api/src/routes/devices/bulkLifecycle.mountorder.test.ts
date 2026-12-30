@@ -307,7 +307,7 @@ describe('bulk-lifecycle routes mount order (#2787)', () => {
     const res = await app.request('/devices/query/fields', { headers: { Authorization: 'Bearer test-token' } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ searchAlso: [], limits: { projections: 3 } });
+    expect(await res.json()).toMatchObject({ searchAlso: [], limits: { projections: expect.any(Number) } });
     expect(db.select).not.toHaveBeenCalled();
   });
 

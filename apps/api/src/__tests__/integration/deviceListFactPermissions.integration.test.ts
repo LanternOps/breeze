@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { DEVICE_FACTS } from '@breeze/shared';
 import { organizationUsers, partnerUsers, securityStatus } from '../../db/schema';
+import { DEVICE_FACTS_WIDE_LIMITS } from '../../services/deviceFacts/open';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { app, insertDevices, insertNetworkAssets, listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
@@ -197,7 +198,12 @@ describe('the families of this release', () => {
     for (const ask of callers) {
       const res = await ask('/query/fields');
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ searchAlso: [], limits: { projections: 3, exportProjectionColumns: 24, classAllSort: false } });
+      expect(await res.json()).toMatchObject({
+        searchAlso: [],
+        limits: DEVICE_FACTS_WIDE_LIMITS
+          ? { projections: 8, exportProjectionColumns: 64, classAllSort: true }
+          : { projections: 3, exportProjectionColumns: 24, classAllSort: false },
+      });
     }
   });
 });
