@@ -103,6 +103,7 @@ describe('createAutomationStyleAlert', () => {
         },
       },
       triggeredAt: expect.any(Date),
+      noticesDueAt: expect.anything(),
     });
     // Announced after COMMIT by the outbox, never inline.
     expect(m.publish).not.toHaveBeenCalled();

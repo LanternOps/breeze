@@ -2639,6 +2639,7 @@
           "decommissioned": "L’appareil est retiré",
           "timeout": "Expiré après 30 minutes",
           "dispatchEnqueueFailed": "Jamais envoyé — la mise en file d'attente a échoué",
+          "notSentInTime": "Non envoyé à temps — relancez si nécessaire",
           "maintenanceWindow": "Appareil dans une fenêtre de maintenance"
         },
         "viewProgress": "Voir la progression",

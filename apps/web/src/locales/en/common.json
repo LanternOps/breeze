@@ -2639,6 +2639,7 @@
           "decommissioned": "Device is removed",
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
+          "notSentInTime": "Not sent in time — start it again if it is still needed",
           "maintenanceWindow": "Device is in a maintenance window"
         },
         "viewProgress": "View progress",

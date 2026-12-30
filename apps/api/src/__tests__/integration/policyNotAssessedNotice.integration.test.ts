@@ -166,7 +166,9 @@ describe('policy.not_assessed → partner notice (real DB)', () => {
     expect(afterFirst[0]!.message).toContain('probe list is full');
 
     // Every later scan publishes the event again; the owner is told once a week.
-    await __processEvaluatePolicy(s.policyId);
+    await asSystem(() => db
+      .update(automationPolicies).set({ lastEvaluatedAt: null }).where(eq(automationPolicies.id, s.policyId)));
+    expect(await __processEvaluatePolicy(s.policyId)).toMatchObject({ devicesEvaluated: 1 });
     expect(await notices()).toHaveLength(1);
   });
 });

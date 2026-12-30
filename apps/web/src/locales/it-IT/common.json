@@ -2639,6 +2639,7 @@
           "decommissioned": "Il dispositivo è rimosso",
           "timeout": "Scaduto dopo 30 minuti",
           "dispatchEnqueueFailed": "Mai inviato: accodamento non riuscito",
+          "notSentInTime": "Non inviato in tempo: riavvialo se serve ancora",
           "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione"
         },
         "viewProgress": "Vedi avanzamento",
