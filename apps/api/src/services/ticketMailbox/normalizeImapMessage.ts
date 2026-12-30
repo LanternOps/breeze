@@ -41,18 +41,14 @@ function stringHeader(headers: Map<string, HeaderValue>, name: string): string |
   return typeof value === 'string' ? value : undefined;
 }
 
-// DKIM-Signature parses to a StructuredHeader (the tag list), not a plain
-// string; stampsUnreadableReason wants the tag-list strings.
-function dkimSignatureStrings(headers: Map<string, HeaderValue>): string[] {
-  const value = headers.get('dkim-signature');
-  if (value === undefined) return [];
-  return (Array.isArray(value) ? value : [value]).map((v) =>
-    typeof v === 'string'
-      ? v
-      : typeof v === 'object' && v !== null && 'value' in v && typeof v.value === 'string'
-        ? v.value
-        : '',
-  );
+// DKIM-Signature parses to a StructuredHeader whose `value` keeps only the
+// text before the first `;` (mailparser leaves the remaining tags in
+// `params`), so the DKIM identity guard in stampsUnreadableReason would never
+// see the `i=` tag and a signer-chosen identity could re-split the trusted
+// operator stamp. Read the unfolded raw header lines instead — the way the
+// Gmail, Graph and Mailgun paths pass them.
+function dkimSignatureStrings(headerLines: HeaderLines): string[] {
+  return headerLines.filter((h) => h.key === 'dkim-signature').map((h) => rawHeaderValue(h.line));
 }
 
 // A BOM before the first header hides all headers (same guard as the
@@ -145,7 +141,7 @@ export async function normalizeImapMessage(
   const unreadable = stampsUnreadableReason({
     envelope: returnPath,
     envelopeRequired: true,
-    dkimSignatures: dkimSignatureStrings(headers),
+    dkimSignatures: dkimSignatureStrings(parsed.headerLines),
   });
 
   const stamp = operatorStamp(headerValues(headers, 'authentication-results'));

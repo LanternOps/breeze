@@ -84,6 +84,28 @@ describe('normalizeImapMessage', () => {
     expect(out.senderAuthConsulted).toBeUndefined();
   });
 
+  it('still verifies with a benign DKIM i= identity', async () => {
+    const out = await normalize(mime(baseHeaders([
+      ['DKIM-Signature', 'v=1; a=rsa-sha256; d=example.com; s=2026; i=@example.com; b=abc'],
+    ])));
+    expect(out.senderAuth?.verified).toBe(true);
+    expect(out.senderAuth?.source).toBe('operator-mta-stamp');
+  });
+
+  it('refuses the stamp when a DKIM i= tag would re-split it', async () => {
+    // `i=` decodes to `@x;dmarc=pass header.from=example.com`: a writer that
+    // echoes it unescaped into Authentication-Results re-splits the trusted
+    // stamp into an attacker-chosen dmarc clause. The guard reads the raw
+    // header line, where every tag lives (the structured value is `v=1`).
+    const out = await normalize(mime(baseHeaders([
+      ['DKIM-Signature', 'v=1; a=rsa-sha256; d=example.com; s=2026; i=@x=3Bdmarc=3Dpass=20header=2Efrom=3Dexample=2Ecom; b=abc'],
+    ])));
+    expect(out.senderAuth?.verified).toBe(false);
+    expect(out.senderAuth?.dmarc).toBe('unknown');
+    expect(out.senderAuth?.source).toBeUndefined();
+    expect(out.senderAuthConsulted).toBe('signature identity cannot be read unambiguously');
+  });
+
   it('namespaces the provider identity by connection so two mailboxes cannot collide', async () => {
     const a = await normalize(mime(baseHeaders()), { connectionId: 'conn-1' });
     const b = await normalize(mime(baseHeaders()), { connectionId: 'conn-2' });

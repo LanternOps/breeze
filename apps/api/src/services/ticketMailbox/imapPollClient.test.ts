@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LookupFunction } from 'node:net';
 import { ImapPollError, pollImapMailbox, type ImapPollResult } from './imapPollClient';
+import { MAX_IMAP_MESSAGE_BYTES } from './normalizeImapMessage';
 
 const client = vi.hoisted(() => ({
-  connect: vi.fn(), mailboxOpen: vi.fn(), search: vi.fn(), fetchAll: vi.fn(), close: vi.fn(), on: vi.fn(),
+  connect: vi.fn(), mailboxOpen: vi.fn(), search: vi.fn(), fetchOne: vi.fn(), close: vi.fn(), on: vi.fn(),
 }));
 vi.mock('imapflow', () => ({
   ImapFlow: vi.fn(function () { return client; }),
@@ -25,10 +26,11 @@ describe('pollImapMailbox', () => {
     client.connect.mockResolvedValue(undefined);
     client.mailboxOpen.mockResolvedValue({ uidValidity: 42n, uidNext: 106 });
     client.search.mockResolvedValue([101, 102]);
-    client.fetchAll.mockResolvedValue([
-      { uid: 101, internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.from('first') },
-      { uid: 102, internalDate: '2026-12-29T11:00:00Z', source: Buffer.from('second') },
-    ]);
+    client.fetchOne.mockImplementation(async (uid: string) =>
+      uid === '101'
+        ? { uid: 101, internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.from('first') }
+        : { uid: 102, internalDate: '2026-12-29T11:00:00Z', source: Buffer.from('second') },
+    );
   });
 
   it('searches above the cursor, fetches sources read-only and reports the mailbox state', async () => {
@@ -38,7 +40,9 @@ describe('pollImapMailbox', () => {
     }));
     expect(client.mailboxOpen).toHaveBeenCalledWith('Support', { readOnly: true });
     expect(client.search).toHaveBeenCalledWith({ uid: '101:*' }, { uid: true });
-    expect(client.fetchAll).toHaveBeenCalledWith('101,102', { uid: true, internalDate: true, source: true }, { uid: true });
+    const sourceQuery = { uid: true, internalDate: true, source: { maxLength: MAX_IMAP_MESSAGE_BYTES + 1 } };
+    expect(client.fetchOne).toHaveBeenNthCalledWith(1, '101', sourceQuery, { uid: true });
+    expect(client.fetchOne).toHaveBeenNthCalledWith(2, '102', sourceQuery, { uid: true });
     expect(result.uidValidity).toBe('42');
     expect(result.uidNext).toBe(106);
     expect(result.messages).toEqual([
@@ -51,10 +55,10 @@ describe('pollImapMailbox', () => {
   it('caps the sweep to the oldest messages up to the limit', async () => {
     client.search.mockResolvedValue([105, 101, 103, 102, 104]);
     await pollImapMailbox(destination, pollOptions);
-    expect(client.fetchAll.mock.calls[0]?.[0]).toBe('101,102,103,104,105');
+    expect(client.fetchOne.mock.calls.map((call) => call[0])).toEqual(['101', '102', '103', '104', '105']);
     client.search.mockResolvedValue(Array.from({ length: 60 }, (_, i) => 200 + i));
     await pollImapMailbox(destination, pollOptions);
-    const capped = client.fetchAll.mock.calls[1]?.[0].split(',') ?? [];
+    const capped = client.fetchOne.mock.calls.slice(5).map((call) => call[0]);
     expect(capped).toHaveLength(50);
     expect(capped[0]).toBe('200');
     expect(capped[49]).toBe('249');
@@ -64,17 +68,40 @@ describe('pollImapMailbox', () => {
     client.search.mockResolvedValue(false);
     const result = await pollImapMailbox(destination, pollOptions);
     expect(result).toEqual({ uidValidity: '42', uidNext: 106, messages: [] });
-    expect(client.fetchAll).not.toHaveBeenCalled();
+    expect(client.fetchOne).not.toHaveBeenCalled();
     expect(client.close).toHaveBeenCalledOnce();
   });
 
   it('skips fetched messages without a source and maps an unparseable INTERNALDATE to null', async () => {
-    client.fetchAll.mockResolvedValue([
-      { uid: 101, source: undefined },
-      { uid: 102, internalDate: 'not-a-date', source: Buffer.from('second') },
-    ]);
+    client.fetchOne
+      .mockResolvedValueOnce({ uid: 101, source: undefined })
+      .mockResolvedValueOnce({ uid: 102, internalDate: 'not-a-date', source: Buffer.from('second') });
     const result = await pollImapMailbox(destination, pollOptions);
     expect(result.messages).toEqual([{ uid: 102, internalDate: null, source: Buffer.from('second') }]);
+  });
+
+  it('stops fetching once the shared byte budget is spent', async () => {
+    client.search.mockResolvedValue(Array.from({ length: 10 }, (_, i) => 200 + i));
+    client.fetchOne.mockImplementation(async (uid: string) => ({
+      uid: Number(uid), internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.alloc(20 * 1024 * 1024),
+    }));
+    const result = await pollImapMailbox(destination, pollOptions);
+    expect(client.fetchOne).toHaveBeenCalledTimes(2);
+    expect(result.messages.map((msg) => msg.uid)).toEqual([200, 201]);
+  });
+
+  it('lets an over-cap source through at the cap so the sweep refuses it', async () => {
+    const capped = Buffer.alloc(MAX_IMAP_MESSAGE_BYTES + 1);
+    client.fetchOne.mockImplementation(async (uid: string) =>
+      uid === '101'
+        ? { uid: 101, internalDate: new Date('2026-12-29T10:00:00Z'), source: capped }
+        : { uid: 102, internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.from('second') },
+    );
+    const result = await pollImapMailbox(destination, pollOptions);
+    // Compare lengths, not the buffers: a deep-equality walk would iterate a
+    // 25 MiB Buffer entry by entry and exhaust the heap.
+    expect(result.messages.map((msg) => msg.uid)).toEqual([101, 102]);
+    expect(result.messages.map((msg) => msg.source.length)).toEqual([MAX_IMAP_MESSAGE_BYTES + 1, 6]);
   });
 
   it('classifies a failed login as an auth error and does not leak the password', async () => {

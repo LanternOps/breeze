@@ -1,6 +1,7 @@
 import { ImapFlow } from 'imapflow';
 import { assertOutsideHeldDbContext } from '../../db';
 import type { getImapDestination } from './imapDestination';
+import { MAX_IMAP_MESSAGE_BYTES } from './normalizeImapMessage';
 
 export interface ImapPollOptions {
   username: string;
@@ -30,6 +31,14 @@ export class ImapPollError extends Error {
 }
 
 const IMAP_POLL_TIMEOUT_MS = 60_000;
+
+// One sweep's shared source budget. The per-message cap is 25 MiB, so this
+// lets at least one full message through with headroom; fetchAll would
+// materialise the whole batch of full sources before the sweep's per-message
+// cap runs (up to 50 x 25 MiB in the worker process). Fetching one message
+// at a time under this budget bounds the batch to roughly the budget plus
+// the one in-flight message.
+const IMAP_FETCH_BUDGET_BYTES = 32 * 1024 * 1024;
 
 function isAuthenticationFailure(error: unknown): boolean {
   return typeof error === 'object' && error !== null
@@ -84,16 +93,21 @@ export async function pollImapMailbox(
       const found = await client.search({ uid: `${afterUid + 1}:*` }, { uid: true });
       const uids = (Array.isArray(found) ? [...found] : []).sort((a, b) => a - b).slice(0, limit);
       const messages: ImapPolledMessage[] = [];
-      if (uids.length) {
-        const fetched = await client.fetchAll(
-          uids.join(','),
-          { uid: true, internalDate: true, source: true },
+      // maxLength keeps an over-cap message readable at cap+1 bytes so the
+      // sweep refuses it and moves the cursor past it, as before; the budget
+      // stops the batch while it lasts and the cursor simply covers less of
+      // the folder this tick.
+      let budget = IMAP_FETCH_BUDGET_BYTES;
+      for (const uid of uids) {
+        if (budget <= 0) break;
+        const msg = await client.fetchOne(
+          String(uid),
+          { uid: true, internalDate: true, source: { maxLength: MAX_IMAP_MESSAGE_BYTES + 1 } },
           { uid: true },
         );
-        for (const msg of fetched) {
-          if (!msg.source) continue;
-          messages.push({ uid: msg.uid, internalDate: toMessageDate(msg.internalDate), source: msg.source });
-        }
+        if (msg === false || !msg.source) continue;
+        budget -= msg.source.length;
+        messages.push({ uid: msg.uid, internalDate: toMessageDate(msg.internalDate), source: msg.source });
       }
       return { uidValidity: String(mailbox.uidValidity), uidNext: mailbox.uidNext, messages };
     };
