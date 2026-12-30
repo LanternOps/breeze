@@ -471,14 +471,15 @@ async function storePatchReport<T>(
 ): Promise<T | null> {
   const attempt = (granted: ReadonlySet<string> | null) =>
     withDbAccessContext(agentOrgDbContext(agent), async () => {
-      const device = await getDeviceForPatchIngest(agentId);
-      if (!device) return { step: 'device_missing' as const };
-
       // One report of a device at a time, from here to commit: the sweeps and
       // writes lock rows in different orders, and an installed report judges
       // versions it reads before it writes. Taken before any row lock, so a
-      // report that waits here blocks no other device.
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`patch-report:${device.id}`}, 0))`);
+      // report that waits here blocks no other device, and before the device is
+      // read, so a report that waited stores under the device's current org.
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`patch-report:${agentId}`}, 0))`);
+
+      const device = await getDeviceForPatchIngest(agentId);
+      if (!device) return { step: 'device_missing' as const };
 
       if (granted) {
         const result = await store(device, async (executor) => ({
