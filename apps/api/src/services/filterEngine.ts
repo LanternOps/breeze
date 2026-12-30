@@ -15,7 +15,9 @@ import type {
   FilterPreviewResult,
   FilterPreviewDevice
 } from '@breeze/shared/types/filters';
+import { DEVICE_FACT_KEYS, deviceFactField } from '@breeze/shared';
 import { softwareVersionValueSchema } from '@breeze/shared/validators';
+import { deviceFactCompiler, deviceFactRead } from './deviceFacts';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
 import {
@@ -26,6 +28,8 @@ import {
   getFieldsByCategory,
   validateFilterDefinition,
 } from './filterFieldCatalog';
+import { compileRule, FilterValueError, joinRuleReads, jsTrimSql, type CompiledRulePart } from './filterSqlBase';
+export { FilterValueError, jsTrimSql };
 export { FILTER_FIELDS, getAllFilterableFields, getFieldDefinition, getFieldsByCategory };
 export type {
   FilterOperator,
@@ -107,6 +111,7 @@ export function escapeLikePattern(value: string): string {
 // | patches.pending/alerts.critical/system.rebootRequired | derived server-side signals, not a raw agent string | allowed |
 // | logShippingFailing             | derived from the agent's own heartbeat `logShipping` report (`devices.log_shipping_*`, #8607); the device chooses what it reports, so it can opt itself in or out of the set at will | refused |
 // | hasBrokenInstall               | an open `device_broken_installs` row (#14129), opened from the agent's own install-outcome report (`missing`); the device can report its way into the set | refused |
+// | device facts (`securityStatus.*`, `onedrive.*`, #15690) | the agent's security report and heartbeat state, and the recovery keys it escrows; the device decides whether it reports and what | refused |
 //
 // A per-group acknowledged override (letting an admin explicitly accept a
 // self-reported field for one specific group) is intentionally NOT built
@@ -153,6 +158,8 @@ const EXECUTION_REFUSED_AGENT_FIELDS: ReadonlySet<string> = new Set([
   // #14129: an open broken-install record is opened from the agent's own
   // install-outcome report, so the device can put itself in the set.
   'hasBrokenInstall',
+  // #15690: every device fact comes from the device's own report.
+  ...DEVICE_FACT_KEYS,
 ]);
 
 export function isAgentReportedFilterField(fieldKey: string): boolean {
@@ -348,14 +355,21 @@ export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
   return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
 }
 
-/** `btrim` of the whitespace JS `String.prototype.trim()` removes, tabs and Unicode spaces included. */
-export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
-  const trimChars = sql.raw("'\u0009\u000A\u000B\u000C\u000D\u0020\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'");
-  return sql`btrim(${expr}, ${trimChars})`;
+/** One condition of a rule, with the read it tests when it is a device fact that shares one. */
+export function compileRuleCondition(condition: FilterCondition): CompiledRulePart {
+  const fact = deviceFactCompiler(condition.field);
+  if (!fact) return { condition: buildConditionSQL(condition), reads: new Set() };
+  const compiled = fact.compile(condition.operator, condition.value);
+  if (!fact.sharedRead) return { condition: compiled, reads: new Set() };
+  const read = deviceFactRead(fact.family);
+  if (!read) throw new Error(`Device fact ${condition.field} shares a read its family does not have`);
+  return { condition: compiled, reads: new Set([read]) };
 }
 
 export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   const { field, operator, value } = condition;
+
+  if (deviceFactCompiler(field)) return joinRuleReads({ ...compileRuleCondition(condition), own: [] });
 
   // Virtual boolean predicates resolved as self-contained EXISTS subqueries.
   // The outer query selects from `devices` only (no joins), so each correlates
@@ -604,21 +618,6 @@ export function tagsContainsSQL(tags: SQL<unknown>, value: FilterValue): SQL<unk
   return sql`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
 }
 
-/**
- * A filter value the engine refuses to compile (#8773 sweep): today, a value
- * outside a pg enum column's set. Thrown instead of letting Postgres raise an
- * opaque 22P02 ("invalid input value for enum os_type") 500. validateFilter
- * reports the same condition up front, so the preview and group write routes
- * answer 400; this throw covers callers that evaluate without validating
- * (group membership turns it into GroupEvaluationError('engine_error')).
- */
-export class FilterValueError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'FilterValueError';
-  }
-}
-
 const ENUM_CHECKED_OPERATORS: ReadonlySet<FilterOperator> = new Set(['equals', 'notEquals', 'in', 'notIn']);
 
 // The pg enum values of a column, or undefined for a non-enum column (drizzle
@@ -808,6 +807,8 @@ const VALUE_KIND_TEXT: Record<ColumnValueKind, string> = {
 // The kind, and for a column the SQL type its column declares (whole numbers
 // take that type's range).
 function columnValueType(field: string): { kind: ColumnValueKind; sqlType?: string } | null {
+  // A device fact has no column here: its own compiler reads the value.
+  if (deviceFactField(field)) return null;
   const definition = getFieldDefinition(field);
   if (!definition || definition.category === 'custom') return null;
   let info: ReturnType<typeof getColumnForField>;
@@ -1079,26 +1080,13 @@ function getIntervalSQL(amount: number, unit: string): SQL<unknown> {
   }
 }
 
+/**
+ * A rule as one condition on `devices`. The conditions on device facts that
+ * share a read are joined to it once (`joinRuleReads`); a rule without one is
+ * its conditions joined by AND and OR.
+ */
 export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
-  if (group.conditions.length === 0) {
-    return sql`TRUE`;
-  }
-
-  const conditionSQLs = group.conditions.map(condition => {
-    if ('operator' in condition && (condition.operator === 'AND' || condition.operator === 'OR')) {
-      // It's a nested group
-      return buildGroupSQL(condition as FilterConditionGroup);
-    } else {
-      // It's a single condition
-      return buildConditionSQL(condition as FilterCondition);
-    }
-  });
-
-  if (group.operator === 'AND') {
-    return sql.join(conditionSQLs, sql` AND `);
-  } else {
-    return sql`(${sql.join(conditionSQLs, sql` OR `)})`;
-  }
+  return joinRuleReads(compileRule(group, compileRuleCondition));
 }
 
 // ============================================

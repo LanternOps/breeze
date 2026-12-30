@@ -47,6 +47,7 @@ import { z } from 'zod';
 import type { DeviceListPatchProjection, DeviceListPatchProjectionArgs } from '@breeze/shared';
 import { devicePatches, devices, patches, patchPolicies } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
+import { countValue } from '../../filterSqlBase';
 import { bulkInstallableDeviceSql } from '../../patchBulkInstall';
 import { failedInstallAttemptPatchesSql } from '../../patchInstallAttemptSql';
 import { patchScanEvidenceSql } from '../../patchScanEvidence';
@@ -69,6 +70,8 @@ import {
   type RowBucket,
 } from './patchRows';
 import { PATCH_SORT_VALUES } from './patchSort';
+
+export { countValue };
 
 /** The alias of the projection's lateral join in the page statement. */
 export const PATCH_PROJECTION_ALIAS = 'list_proj_patch';
@@ -149,25 +152,6 @@ const isoText = (column: string): SQL => sql`to_char(${alias}.${sql.raw(column)}
 // ---------------------------------------------------------------------------
 // Filter fields
 // ---------------------------------------------------------------------------
-
-const COUNT_OPERATORS: Record<string, string> = {
-  equals: '=',
-  notEquals: '<>',
-  greaterThan: '>',
-  greaterThanOrEquals: '>=',
-  lessThan: '<',
-  lessThanOrEquals: '<=',
-};
-const INT_MAX = 2 ** 31 - 1;
-
-export function countValue(field: string, operator: string, value: unknown): { symbol: string; n: number } {
-  const symbol = COUNT_OPERATORS[operator];
-  if (!symbol) throw new FilterValueError(`${field} does not take the ${operator} operator`);
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > INT_MAX) {
-    throw new FilterValueError(`${field} ${operator} takes a whole number of 0 or more`);
-  }
-  return { symbol, n: value };
-}
 
 /** The rows a count is over: `counted` for a counted comparison, `any` (the same rows) when the first one decides. */
 interface CountedRows {
