@@ -244,6 +244,35 @@ runDb('a report without the value: "is not" on a yes/no finds it, on a number it
   expect(await matches('onedrive.kfmFolders', 3)).toBe(false);
 });
 
+runDb('a device that never sent a state matches through the plain half of an OR, and not by the fact', async () => {
+  const f = await seedTwoPartners();
+  const { orgA: orgId, siteA1: siteId } = f.p1;
+  const [silentWindows, silentLinux, drifted, inStep] = await insertDevices([
+    { orgId, siteId, osType: 'windows' }, { orgId, siteId, osType: 'linux' }, { orgId, siteId, osType: 'linux' }, { orgId, siteId, osType: 'linux' },
+  ]) as [string, string, string, string];
+  await getTestDb().insert(onedriveDeviceState).values([
+    { deviceId: drifted, orgId, signedIn: true, driftEntries: [{ libraryId: 'a' }] as never }, { deviceId: inStep, orgId, signedIn: true, driftEntries: [] as never },
+  ]);
+  const DRIFT = is('onedrive.driftCount', 0, 'notEquals');
+  const actor = await partnerActor(f.p1.id);
+  /** The devices of a rule: evaluated, as a group's members, on the list, and asked one by one. */
+  const devicesOf = async (rule: FilterConditionGroup) => {
+    const evaluated = await withDbAccessContext(partnerContext(f), async () => ({
+      all: (await evaluateFilter(rule, { orgId })).deviceIds.sort(),
+      silent: [await deviceMatchesFilter(silentWindows, rule), await deviceMatchesFilter(silentLinux, rule)],
+    }));
+    expect(evaluated.silent).toEqual([silentWindows, silentLinux].map((id) => evaluated.all.includes(id)));
+    const g = await group({ orgId }, rule, { fields: extractFieldsFromFilter(rule) });
+    await withSystemDbAccessContext(() => evaluateGroupMembership(g.id));
+    expect(await members(g.id)).toEqual(evaluated.all);
+    const listed = await json<{ data: Array<{ id: string }> }>(await call(actor, 'POST', '/devices/query', listQuery({ scope: { orgIds: [orgId] }, filter: rule })));
+    expect(listed.data.map((row) => row.id).sort()).toEqual(evaluated.all);
+    return evaluated.all;
+  };
+  expect(await devicesOf(any(WINDOWS, DRIFT))).toEqual([silentWindows, drifted].sort());
+  expect(await devicesOf(all(DRIFT))).toEqual([drifted]);
+});
+
 describe('who asks decides the devices of a rule on facts', () => {
   const RULE = any(WEAK, ADMINS);
   const preview = (actor: Actor, orgId?: string) => call(actor, 'POST', `/filters/preview${orgId ? `?orgId=${orgId}` : ''}`, { conditions: RULE, idsOnly: true });
@@ -420,6 +449,26 @@ describe('while groups are closed, no rule may hold a fact', () => {
     const stored = await group({ orgId }, RULE, { fields: extractFieldsFromFilter(RULE) });
     await withSystemDbAccessContext(() => evaluateGroupMembership(stored.id));
     expect(await members(stored.id)).toEqual([device]);
+  });
+
+  runDb('a static group sent with such a rule stores it without effect, and cannot be made dynamic', async () => {
+    const { data } = await json<{ data: { id: string } }>(
+      await client.post('/groups', { orgId, name: unique('Static'), type: 'static', filterConditions: RULE }), 201);
+    const stored = async () => (await getTestDb().select({ type: deviceGroups.type, rule: deviceGroups.filterConditions })
+      .from(deviceGroups).where(eq(deviceGroups.id, data.id)))[0];
+    expect(await stored()).toEqual({ type: 'static', rule: RULE });
+    // The device matches the rule and is no member, after an evaluation of the group too.
+    await withSystemDbAccessContext(() => evaluateGroupMembership(data.id));
+    expect(await members(data.id)).toEqual([]);
+
+    const toDynamic = () => client.patch(`/groups/${data.id}`, { type: 'dynamic' });
+    await refused('static to dynamic', toDynamic, false);
+    expect(await stored()).toEqual({ type: 'static', rule: RULE });
+    expect(await members(data.id)).toEqual([]);
+    // The rule is what was refused: once groups open, the same request only asks to confirm the review such a rule needs.
+    state.open = true;
+    const asked = await json<{ code: string }>(await toDynamic(), 409);
+    expect(asked.code).toBe('GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED');
   });
 
   runDb('partner-wide groups: create and update', async () => {
