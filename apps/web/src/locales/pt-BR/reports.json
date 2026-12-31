@@ -344,7 +344,30 @@
       "loading": "Carregando relatório...",
       "notFound": "Relatório não encontrado",
       "reportsBreadcrumb": "Relatórios",
-      "title": "Editar Relatório"
+      "title": "Editar Relatório",
+      "runs": {
+        "title": "Últimas execuções",
+        "description": "“Gerar agora” usa a última versão salva, não as alterações abaixo.",
+        "open": "Abrir execução"
+      }
+    },
+    "reportActions": {
+      "menu": "Ações de {{name}}",
+      "scopeDenied": "Seu acesso não abrange tudo o que há neste relatório.",
+      "deleteTitle": "Excluir o relatório?",
+      "deleteMessage": "“{{name}}” é excluído com todas as suas execuções. Esta ação não pode ser desfeita.",
+      "locked": {
+        "aiSchedule": "O agendamento de IA gerencia este relatório.",
+        "portal": "Os clientes o veem no portal do cliente. Ele não pode ser alterado enquanto Relatórios estiver ativado nas configurações do portal da organização.",
+        "series": "Esta cópia pertence a um relatório de várias organizações. Exclua a organização por lá.",
+        "permission": "Sua função não tem a permissão necessária.",
+        "allOrganizations": "Somente um usuário com acesso a todas as organizações pode alterar isso."
+      }
+    },
+    "createLost": {
+      "message": "A conexão caiu antes de o servidor responder. O relatório pode ter sido criado. Verifique a lista antes de criá-lo novamente.",
+      "openList": "Abrir a lista de relatórios em uma nova guia",
+      "continue": "Não está lá, continuar"
     },
     "reportPreview": {
       "charts": {
@@ -519,7 +542,6 @@
         "managedBySchedule": "Gerenciado pela programação de IA",
         "openLatest": "Abrir a mais recente"
       },
-      "confirmDelete": "Tem certeza de que deseja excluir \"{{name}}\"?",
       "createReport": "Criar Relatório",
       "description": "Gere e agende relatórios para sua infraestrutura.",
       "download": "Baixar",
@@ -546,6 +568,10 @@
         "pdf": "PDF"
       },
       "loading": "Carregando relatórios...",
+      "search": "Pesquisar por nome ou organização",
+      "allTypes": "Todos os tipos",
+      "allSchedules": "Todos os agendamentos",
+      "objects": "relatórios",
       "never": "Nunca",
       "notGeneratedYet": "Ainda não gerado",
       "success": {
@@ -636,7 +662,7 @@
       "nextZoneUnknown": "A próxima execução não é mostrada: o fuso horário dela não está disponível para você.",
       "shownOfTotal": "Mostrando {{shown}} de {{total}}.",
       "loadMore": "Carregar mais",
-      "filterOnShown": "O filtro procura apenas nos relatórios mostrados.",
+      "filterOnShown": "A pesquisa, a ordenação e o filtro “Mostrar” consideram apenas os relatórios exibidos.",
       "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo.",
       "oneReport": {
         "note": "Somente as execuções de um relatório.",
@@ -653,7 +679,12 @@
         "updateReport": "Atualizar relatório"
       },
       "addRecipient": "Adicionar destinatario",
+      "blocked": {
+        "options": "Uma das opções acima não é válida. Corrija-a para continuar.",
+        "period": "O período não é válido. Corrija-o para continuar."
+      },
       "dayOfMonth": "Dia do mes",
+      "lastDayOfMonth": "Último dia do mês",
       "dayOfWeek": "Dia da semana",
       "emailDistributionList": "Lista de distribuicao de e-mail",
       "errors": {
@@ -761,12 +792,13 @@
       },
       "recipients": {
         "contacts": "Contatos da organização",
+        "whenSaved": "Sua escolha é salva com o relatório, não antes.",
+        "limit": "São exibidos apenas os primeiros {{max}} contatos e quem já recebe o relatório. Adicione outros pelo endereço de e-mail.",
         "legacy": "Endereços de e-mail legados",
         "convert": "Converter em contato",
-        "added": "Destinatário do relatório adicionado",
-        "removed": "Destinatário do relatório removido",
         "converted": "Endereço de e-mail convertido em contato",
         "updateFailed": "Não foi possível atualizar os destinatários do relatório",
+        "partFailed": "O relatório foi salvo, mas não foi possível alterar estes contatos: {{names}}. {{reason}}",
         "convertFailed": "Não foi possível converter este endereço de e-mail",
         "mfaRequired": "A conversão de um destinatário exige autenticação multifator. Ative o MFA no seu perfil e tente novamente.",
         "loadFailed": "Não foi possível carregar os destinatários do relatório",
@@ -798,6 +830,12 @@
         }
       },
       "runTime": "Horário de execução",
+      "runTimeZone": {
+        "org": "O horário segue o fuso horário da organização. Se ela não tiver um, vale o da sua empresa e, na falta dele, UTC.",
+        "series": "O horário segue o fuso horário de cada organização. Se ela não tiver um, vale o da sua empresa e, na falta dele, UTC.",
+        "partner": "O horário segue o fuso horário da sua empresa. Se ela não tiver um, vale UTC."
+      },
+      "storedTime": "O valor salvo é \"{{value}}\". O relatório é executado às 09:00 até você definir um horário.",
       "schedule": "Agenda",
       "scheduleDetail": {
         "day": "Dia {{date}}",
@@ -914,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure um relatório do zero ou comece com uma configuração em branco.",
       "newReport": "Novo relatório",
+      "copyLimited_one": "Esta cópia abrange apenas o {{count}} site abrangido pelo relatório salvo.",
+      "copyLimited_other": "Esta cópia abrange apenas os {{count}} sites abrangidos pelo relatório salvo.",
       "custom": "Personalizado",
       "description": "Comece com modelos selecionados e ajuste os detalhes antes de publicar.",
       "errors": {
@@ -966,10 +1006,10 @@
         "asOfRunDate": "Na data de execução",
         "format": "Formato"
       },
-      "success": {
-        "created": "\"{{name}}\" criado. Gere-o na lista de Relatórios."
-      },
       "syncing": "Sincronizando modelos...",
+      "search": "Pesquisar modelos e relatórios salvos",
+      "searchOnShown": "A pesquisa e o filtro de tipo consideram apenas os relatórios salvos carregados até agora.",
+      "objects": "modelos",
       "template": "Modelo",
       "templates": {
         "alert_summary": {
@@ -1051,14 +1091,15 @@
       "groups": {
         "business": "Negócio",
         "general": "Geral",
+        "saved": "Relatórios salvos",
+        "savedDescription": "Comece um novo relatório com as opções de um relatório salvo.",
         "businessDescription": "Números do próprio negócio do MSP, não dos dispositivos dos clientes — apenas para a equipe."
       },
       "delivery": {
         "contactsLoading": "Carregando os contatos da organização…",
         "contactsFailed": "Não foi possível carregar os contatos desta organização. Você ainda pode adicionar endereços de e-mail.",
         "noContacts": "Esta organização não tem contatos com endereço de e-mail.",
-        "removeEmail": "Remover {{email}}",
-        "recipientsFailed": "O relatório \"{{name}}\" foi criado, mas não foi possível adicionar todos os destinatários. Adicione-os pelo relatório."
+        "removeEmail": "Remover {{email}}"
       },
       "standardRange": "Padrão"
     },
@@ -1292,7 +1333,6 @@
           "single": "Organização única",
           "combined": "Combinado"
         },
-        "noMatches": "Nenhum relatório corresponde a este filtro.",
         "loadFailed": "Não foi possível carregar os relatórios multiorganização. Os demais relatórios são exibidos.",
         "multiOrgBadge": "Multiorganização",
         "multiOrgBadgeTitle": "Parte do relatório multiorganização “{{name}}”",
@@ -1412,6 +1452,8 @@
       "editPage": {
         "title": "Editar relatório multiorganização",
         "description": "As alterações valem para a cópia de cada organização de “{{name}}”.",
+        "orgsTitle": "Organizações",
+        "orgsDescription": "A situação da cópia de cada organização. “Executar agora” usa a última versão salva, não as alterações abaixo.",
         "breadcrumb": "Relatórios",
         "back": "Voltar para Relatórios",
         "loading": "Carregando relatório multiorganização…",

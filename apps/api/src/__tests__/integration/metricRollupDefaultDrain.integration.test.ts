@@ -27,7 +27,10 @@ import { getTestDb } from './setup';
  * Runs as breeze_app, exactly as production.
  */
 
-const RETENTION = { fiveMinute: 30, hourly: 5000, daily: 6000 } as const;
+// A year for 5-minute rows, not the production 30 days: on the 31st of a month
+// all of the previous month is older than 30 days, so a run with today's date
+// would drop that month's real `_5m` leaf from the shared test database.
+const RETENTION = { fiveMinute: 365, hourly: 5000, daily: 6000 } as const;
 // Far-future months: nothing else in the suite partitions them.
 const BLOCKED = { start: '2035-01-01 00:00:00', end: '2035-02-01 00:00:00', name: 'metric_rollups_y2035m01' };
 const BLOCKED_2 = { start: '2035-03-01 00:00:00', end: '2035-04-01 00:00:00', name: 'metric_rollups_y2035m03' };
@@ -130,7 +133,7 @@ describe('metric_rollups_default drain (#7541, real DB, breeze_app)', () => {
       rollup('2035-01-01T00:00:00Z', 3600, 3),
       rollup('2035-01-01T00:00:00Z', 86400, 4),
       rollup('2035-03-10T00:00:00Z', 3600, 5),
-      // Expired 5-minute rows (2019 is far past the 30 day cutoff).
+      // Expired 5-minute rows (2019 is far past the 5-minute cutoff).
       rollup('2019-07-01T00:00:00Z', 300, 9),
       rollup('2019-07-01T00:05:00Z', 300, 9),
     ]);
@@ -349,7 +352,7 @@ describe('metric_rollups_default drain (#7541, real DB, breeze_app)', () => {
 
     const result = await runMetricRollupMaintenance({
       now: new Date(),
-      retentionDays: { fiveMinute: 30, hourly: 365, daily: 730 },
+      retentionDays: { fiveMinute: 365, hourly: 365, daily: 730 },
     });
 
     expect(result.failures).toEqual([]);

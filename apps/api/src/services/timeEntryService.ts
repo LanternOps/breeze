@@ -1454,6 +1454,8 @@ async function lockEntryForWrite(id: string, actor: TimeEntryActor, input: { tic
   return { entry, link };
 }
 
+const sameMinute = (a: Date, b: Date): boolean => Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
+
 export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, actor: TimeEntryActor) {
   assertRoutineBillingStatus(input.billingStatus);
   // Global lock order: org SHARE -> tickets (current + relink target, ascending) -> the entry row.
@@ -1614,7 +1616,9 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
         hourlyRate: pick('hourlyRate'), currencyCode: pick('currencyCode'), billingStatus: pick('billingStatus'),
         minutes: endedAt ? gateMinutes(nextDurationMinutes, pick('billableMinutes')) : null,
       },
-      afterHoursFactsUnchanged: pick('workTypeId') === entry.workTypeId && startedAt.getTime() === entry.startedAt.getTime(),
+      // By the minute: the web form edits minutes, so a corrected end sends the
+      // stored start along without its seconds (#15546).
+      afterHoursFactsUnchanged: pick('workTypeId') === entry.workTypeId && sameMinute(startedAt, entry.startedAt),
     }));
     Object.assign(set, planColumns(plan));
     if (plan.billingStatus !== entry.billingStatus && !changed.includes('billingStatus')) changed.push('billingStatus');

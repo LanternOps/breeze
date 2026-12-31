@@ -138,7 +138,19 @@ type DeviceInput = {
   };
 };
 
-type DeviceSnapshotRecord = typeof securityPostureSnapshots.$inferSelect;
+type DeviceSnapshotRecord = Pick<
+  typeof securityPostureSnapshots.$inferSelect,
+  | 'overallScore'
+  | 'riskLevel'
+  | 'patchComplianceScore'
+  | 'encryptionScore'
+  | 'avHealthScore'
+  | 'firewallScore'
+  | 'openPortsScore'
+  | 'passwordPolicyScore'
+  | 'osCurrencyScore'
+  | 'adminExposureScore'
+>;
 
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -698,12 +710,8 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
 }
 
 async function getLatestDeviceSnapshotsForOrg(orgId: string): Promise<Map<string, DeviceSnapshotRecord>> {
-  const rankedSnapshots = db
+  const latest = db
     .select({
-      id: securityPostureSnapshots.id,
-      orgId: securityPostureSnapshots.orgId,
-      deviceId: securityPostureSnapshots.deviceId,
-      capturedAt: securityPostureSnapshots.capturedAt,
       overallScore: securityPostureSnapshots.overallScore,
       riskLevel: securityPostureSnapshots.riskLevel,
       patchComplianceScore: securityPostureSnapshots.patchComplianceScore,
@@ -713,42 +721,35 @@ async function getLatestDeviceSnapshotsForOrg(orgId: string): Promise<Map<string
       openPortsScore: securityPostureSnapshots.openPortsScore,
       passwordPolicyScore: securityPostureSnapshots.passwordPolicyScore,
       osCurrencyScore: securityPostureSnapshots.osCurrencyScore,
-      adminExposureScore: securityPostureSnapshots.adminExposureScore,
-      factorDetails: securityPostureSnapshots.factorDetails,
-      recommendations: securityPostureSnapshots.recommendations,
-      rn: sql<number>`row_number() over (partition by ${securityPostureSnapshots.deviceId} order by ${securityPostureSnapshots.capturedAt} desc)`.as('rn')
+      adminExposureScore: securityPostureSnapshots.adminExposureScore
     })
     .from(securityPostureSnapshots)
-    .where(eq(securityPostureSnapshots.orgId, orgId))
-    .as('ranked_security_posture_snapshots');
+    // Tie org_id to the device, not to the constant: with stale statistics the
+    // constant can make Postgres walk the org's whole history for each device.
+    .where(and(eq(securityPostureSnapshots.orgId, devices.orgId), eq(securityPostureSnapshots.deviceId, devices.id)))
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
 
   const rows = await db
     .select({
-      id: rankedSnapshots.id,
-      orgId: rankedSnapshots.orgId,
-      deviceId: rankedSnapshots.deviceId,
-      capturedAt: rankedSnapshots.capturedAt,
-      overallScore: rankedSnapshots.overallScore,
-      riskLevel: rankedSnapshots.riskLevel,
-      patchComplianceScore: rankedSnapshots.patchComplianceScore,
-      encryptionScore: rankedSnapshots.encryptionScore,
-      avHealthScore: rankedSnapshots.avHealthScore,
-      firewallScore: rankedSnapshots.firewallScore,
-      openPortsScore: rankedSnapshots.openPortsScore,
-      passwordPolicyScore: rankedSnapshots.passwordPolicyScore,
-      osCurrencyScore: rankedSnapshots.osCurrencyScore,
-      adminExposureScore: rankedSnapshots.adminExposureScore,
-      factorDetails: rankedSnapshots.factorDetails,
-      recommendations: rankedSnapshots.recommendations
+      deviceId: devices.id,
+      overallScore: latest.overallScore,
+      riskLevel: latest.riskLevel,
+      patchComplianceScore: latest.patchComplianceScore,
+      encryptionScore: latest.encryptionScore,
+      avHealthScore: latest.avHealthScore,
+      firewallScore: latest.firewallScore,
+      openPortsScore: latest.openPortsScore,
+      passwordPolicyScore: latest.passwordPolicyScore,
+      osCurrencyScore: latest.osCurrencyScore,
+      adminExposureScore: latest.adminExposureScore
     })
-    .from(rankedSnapshots)
-    .where(eq(rankedSnapshots.rn, 1));
+    .from(devices)
+    .innerJoinLateral(latest, sql`true`)
+    .where(eq(devices.orgId, orgId));
 
-  const latest = new Map<string, DeviceSnapshotRecord>();
-  for (const row of rows) {
-    latest.set(row.deviceId, row as DeviceSnapshotRecord);
-  }
-  return latest;
+  return new Map(rows.map(({ deviceId, ...snapshot }) => [deviceId, snapshot]));
 }
 
 function changedTopFactors(previous: DeviceSnapshotRecord, next: SecurityPostureItem): boolean {
