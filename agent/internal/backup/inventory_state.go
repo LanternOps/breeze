@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +61,24 @@ func RemoveInventory(state, layout string) error {
 
 func removeInventory(state *os.Root, layout string) error {
 	_, err := removeInventoryBefore(state, inventoryDir("", layout), nil)
+	return err
+}
+
+// removeUnownedInventory drops the list in the place of the next one. If its
+// owner is unknown, a reconciliation keeps the volumes that the list recorded:
+// without them, files of a volume that is missing now would look deleted. The
+// volumes of another series can only keep more.
+func removeUnownedInventory(state *os.Root, next *SeedBlock, keepVolumes bool) error {
+	if !keepVolumes || next.SliceKind != "reconcile" {
+		return removeInventory(state, next.LayoutFingerprint)
+	}
+	dir, unlock, err := lockInventoryLayout(state, next.LayoutFingerprint)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	defer unlock()
+	_, err = removeInventoryFiles(dir, nil, "directories")
 	return err
 }
 
@@ -121,7 +140,7 @@ func removeInventoryBefore(state *os.Root, name string, cutoff *time.Time) (bool
 }
 
 // Delete only known regular files. Never traverse subdirectories or links.
-func removeInventoryFiles(dir *os.Root, cutoff *time.Time) (bool, error) {
+func removeInventoryFiles(dir *os.Root, cutoff *time.Time, keep ...string) (bool, error) {
 	var files []string
 	for _, name := range seedinventory.StateFiles() {
 		info, err := dir.Lstat(name)
@@ -129,7 +148,7 @@ func removeInventoryFiles(dir *os.Root, cutoff *time.Time) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if exists {
+		if exists && !slices.Contains(keep, name) {
 			if cutoff != nil && info.ModTime().After(*cutoff) {
 				return false, nil
 			}

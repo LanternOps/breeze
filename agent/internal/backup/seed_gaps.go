@@ -23,19 +23,24 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	if stat == nil {
 		stat = os.Lstat
 	}
-	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
+	gap := func(path string, cause error) error {
 		live := livePathForVSS(path, r.shadows)
 		r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
 		return r.seed.volumeGap(live)
-	})
+	}
+	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, gap)
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return nil, errBackupStopped
 	}
 	if errors.Is(err, seedinventory.ErrTorn) {
-		// As on a helper without a saved list: the volumes are unknown.
-		dir := r.seed.crashes.dir
-		log.Warn("a saved backup state file is damaged, continuing without it", "path", filepath.Join(dir.Name(), "directories"), "error", err)
-		checks, err = map[int]seedinventory.RootIdentity{}, dir.Remove("directories")
+		// Nothing tells whether a volume is missing now. Keep the old copy of
+		// everything that the walk does not find. The damaged list stays, so
+		// that the next slice of this series does the same.
+		log.Warn("a saved backup state file is damaged, continuing without it", "path", filepath.Join(r.seed.crashes.dir.Name(), "directories"), "error", err)
+		checks, err = map[int]seedinventory.RootIdentity{}, nil
+		for _, path := range paths {
+			err = errors.Join(err, gap(cleanBackupRoot(path), seedinventory.ErrTorn))
+		}
 	}
 	if err != nil || len(checks) == len(paths) || r.base == nil {
 		return checks, err

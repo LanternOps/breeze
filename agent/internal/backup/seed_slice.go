@@ -146,19 +146,19 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 		// A saved list proves its selection, but not its series. Without the
 		// owner, make the list again: files that are only in the selection of
 		// another series would be missing from the backup without a word.
-		removed := true
-		switch {
-		case known:
-			removed, err = removeInventoryBefore(dir, inventoryDir("", prior.Layout), cutoff)
-		case next != nil:
-			err = removeInventory(dir, next.LayoutFingerprint)
-		case found:
-			removed, err = removeOtherInventories(dir, "", cutoff)
-		default:
-			return nil
-		}
-		if err != nil || !removed {
-			return err
+		if next == nil {
+			if removed, err := removeOtherInventories(dir, "", cutoff); err != nil || !removed {
+				return err
+			}
+		} else {
+			if known {
+				if err := removeInventory(dir, prior.Layout); err != nil {
+					return err
+				}
+			}
+			if err := removeUnownedInventory(dir, next, !known); err != nil {
+				return err
+			}
 		}
 		if found {
 			if err := dir.Remove(marker); err != nil {

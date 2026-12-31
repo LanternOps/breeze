@@ -2,6 +2,8 @@ package seedinventory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -39,6 +41,14 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	s := store{Options: Options{Roots: roots}}
 	s.queue.File = f
 	s.QueueEnd = fi.Size()
+	// A cut between two entries leaves a valid list without its last mounts.
+	var c cursor
+	if b, err := securefs.ReadRegularInRoot(dir, "cursor"); err == nil && len(b) > sha256.Size {
+		_ = json.Unmarshal(b[sha256.Size:], &c)
+	}
+	if s.QueueEnd == 0 || s.QueueEnd < c.QueueEnd {
+		return nil, errTorn
+	}
 	for pos := int64(0); pos < s.QueueEnd; {
 		q, next, err := s.directory(pos)
 		if err != nil {
@@ -48,9 +58,9 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// Zero bytes read as entries of the first root without any identity.
-		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: q.fileRoot || q.id != (directoryID{})}
+		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true}
 		if q.rel == "" {
+			// Each root is there once. Zero bytes read as the first one again.
 			if _, again := checks[q.root]; again {
 				return nil, errTorn
 			}

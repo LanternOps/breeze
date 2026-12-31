@@ -181,6 +181,46 @@ func TestSeedPowerCutBusyLayout(t *testing.T) {
 	}
 }
 
+// leftover makes a series own the layout "changed" while a list of an earlier
+// series still lies in the place of the first layout.
+func leftover(t *testing.T) (s *seriesServer, old, first string) {
+	t.Helper()
+	s = newSeriesServer(t, 3)
+	first = s.next.LayoutFingerprint
+	s.slice(t, 1, "", "")
+	old = inventoryDir(seedStateDir(s.stage, "cfg"), first)
+	s.next.LayoutFingerprint = "changed"
+	damageFile(t, filepath.Join(filepath.Dir(old), "active.json"), "zeroed")
+	release, err := AcquireFileLock(filepath.Join(old, "inventory.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	s.slice(t, 1, "", "")
+	return s, old, first
+}
+
+func TestSeedPowerCutLeftoverReused(t *testing.T) {
+	s, _, first := leftover(t)
+	settledFile(t, s.root, "added", "later")
+	other := *s.next.SeriesID + "-next"
+	s.next.SeriesID, s.next.LayoutFingerprint = &other, first
+	s.holdsAll(t, s.slice(t, 20, "", "inventory_exhausted"))
+}
+
+func TestSeedPowerCutLeftoverRetired(t *testing.T) {
+	s, old, _ := leftover(t)
+	s.seedNow = func() time.Time { return time.Now().Add(31 * 24 * time.Hour) }
+	if _, err := s.run(t, 20, "ordinary"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{old, filepath.Join(filepath.Dir(old), "active.json")} {
+		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s stays forever: %v", name, err)
+		}
+	}
+}
+
 // Ordinary backups remove the state of a series that nobody continues.
 func TestSeedPowerCutRetention(t *testing.T) {
 	for days, retire := range map[int]bool{29: false, 31: true} {
@@ -220,24 +260,55 @@ func TestSeedStateReadError(t *testing.T) {
 	}
 }
 
-// Without the recorded volumes, a folder that was emptied can be a volume that
-// is not mounted. Its files must stay in the backup.
+// A volume that is missing at the last part leaves a plain folder, perhaps with
+// a file of its own. Without the recorded volumes nothing tells this from a
+// deletion. The old copy must stay, and the result must say so.
 func TestSeedPowerCutVolumes(t *testing.T) {
-	for how := range powerCuts {
-		t.Run(how, func(t *testing.T) {
-			s := newSeriesServer(t, 3)
-			child := createTempFileIn(t, filepath.Join(s.root, "volume"), "data", "keep")
-			s.slice(t, 20, "", "inventory_exhausted")
-			s.next.SliceKind = "reconcile"
-			damageFile(t, filepath.Join(inventoryDir(seedStateDir(s.stage, "cfg"), s.next.LayoutFingerprint), "directories"), how)
-			if err := os.Remove(child); err != nil {
-				t.Fatal(err)
-			}
-			last := s.slice(t, 20, "", "inventory_exhausted")
-			if !slices.ContainsFunc(last.Files, func(f SnapshotFile) bool { return f.SourcePath == child }) || len(last.Coverage.UnknownSubtrees) != 1 {
-				t.Fatalf("dropped without a word: %+v", last.Coverage)
-			}
-		})
+	for _, file := range []string{"directories", "directories between entries", "active.json"} {
+		for how := range powerCuts {
+			t.Run(file+"/"+how, func(t *testing.T) {
+				s := newSeriesServer(t, 3)
+				child := createTempFileIn(t, filepath.Join(s.root, "v"), "data", "keep")
+				s.slice(t, 20, "", "inventory_exhausted")
+				s.next.SliceKind = "reconcile"
+				dir := seedStateDir(s.stage, "cfg")
+				volumes := filepath.Join(inventoryDir(dir, s.next.LayoutFingerprint), "directories")
+				data, err := os.ReadFile(volumes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch file {
+				case "directories":
+					damageFile(t, volumes, how)
+				case "directories between entries":
+					// The entry of the selected folder has 33 bytes.
+					if err := os.WriteFile(volumes, data[:33], 0600); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					// The list is whole, and the selection was on another volume.
+					data[8] ^= 1
+					if err := os.WriteFile(volumes, data, 0600); err != nil {
+						t.Fatal(err)
+					}
+					damageFile(t, filepath.Join(dir, file), how)
+				}
+				if err := os.Remove(child); err != nil {
+					t.Fatal(err)
+				}
+				createTempFileIn(t, filepath.Dir(child), "stray", "local")
+				job, err := s.run(t, 20, "")
+				if err != nil || job.Status != jobStatusPartial {
+					t.Fatalf("not reported: %+v %v", job, err)
+				}
+				last := s.promote(t, job)
+				s.holdsAll(t, last)
+				if last.CoverageKind != selectionComplete || len(last.Coverage.UnknownSubtrees) == 0 ||
+					!slices.ContainsFunc(last.Files, func(f SnapshotFile) bool { return f.SourcePath == child }) {
+					t.Fatalf("dropped without a word: %+v", last.Coverage)
+				}
+			})
+		}
 	}
 }
 
