@@ -127,7 +127,8 @@ function columnsOf(t: TFunction<'backup'>, openId: string): ListColumn<TokenRow>
   ];
 }
 
-const DEFAULT_COLUMNS = ['device', 'token', 'status', 'type', 'snapshot', 'created', 'expires'];
+/** "Created" waits in the column chooser: with it, the actions cover "Expires" beside an open sidebar. */
+const DEFAULT_COLUMNS = ['device', 'token', 'status', 'type', 'snapshot', 'expires'];
 
 interface RecoveryTokenListProps {
   /** The tokens that are loaded. */
@@ -261,7 +262,9 @@ export function RecoveryTokenList({
                 ...api,
                 // The search is kept in the address: a pasted secret must not get there.
                 setSearch: (text) => {
-                  const secret = holdsRecoverySecret(text);
+                  // What a row says is no secret, whatever its shape: the name of a device can look like a code.
+                  const known = rows.some((row) => row.searchText.includes(text.trim().toLowerCase()));
+                  const secret = !known && holdsRecoverySecret(text);
                   setSecretTyped(secret);
                   api.setSearch(secret ? '' : text);
                 },

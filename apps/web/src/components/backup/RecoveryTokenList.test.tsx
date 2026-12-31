@@ -207,6 +207,26 @@ describe('the address of the list (SF7)', () => {
   });
 });
 
+it('finds a device whose name has the shape of a one-time code', async () => {
+  answers[FIRST] = page([token(1), token(2, { device: { displayName: 'LAB-SRV-001', hostname: null } })]);
+  await start();
+  fireEvent.change(screen.getByTestId('recovery-tokens-filter-search'), { target: { value: 'lab-srv-001' } });
+  await waitFor(() => expect(shown()).toEqual(['token-2']));
+  expect(screen.queryByTestId('recovery-search-secret')).toBeNull();
+});
+
+describe('the list when its first read failed', () => {
+  it('offers no order and says that it covers only what is loaded, although a linked token is there', async () => {
+    window.location.hash = '#recovery-bootstrap&tokens.open=token-99';
+    answers[FIRST] = () => json({}, 503);
+    answers['GET /backup/bmr/tokens/token-99'] = () => json(token(99));
+    await start();
+    await waitFor(() => expect(shown()).toEqual(['token-99']));
+    expect(within(await table()).queryByRole('button', { name: /Sort by Device/ })).toBeNull();
+    expect(screen.getByTestId('recovery-search-cut')).toBeInTheDocument();
+  });
+});
+
 describe('what the token actions say (SF6)', () => {
   const NO_ANSWER = () => Promise.reject(new TypeError('Failed to fetch'));
 
@@ -263,6 +283,59 @@ describe('what the token actions say (SF6)', () => {
     choose('token-7', 'Preview');
     await waitFor(() => expect(toasts()).toEqual([toast]));
     expect(asked('GET /backup/bmr/tokens/token-7')).toBe(reads);
+  });
+
+  /** A 200 whose body cannot be read, such as the page of a proxy. */
+  const UNREADABLE = () => ({ ok: true, status: 200, statusText: '', json: async () => { throw new SyntaxError('Unexpected token <'); } }) as unknown as Response;
+
+  it('Refresh does not call an unreadable answer a success', async () => {
+    answers[FIRST] = page([token(1, { status: 'revoked' })]);
+    await start();
+    answers['GET /backup/bmr/tokens/token-1'] = UNREADABLE;
+    choose('token-1', 'Refresh');
+    await waitFor(() => expect(toasts()).toEqual(['error: Failed to refresh token']));
+    expect(rowOf('token-1')).toHaveTextContent('Revoked');
+  });
+
+  it('Preview does not call an unreadable answer a success: whether the token signed in is not known', async () => {
+    withNewToken();
+    answers['GET /backup/bmr/tokens/token-7'] = () => json(token(7));
+    await start();
+    await createToken();
+    vi.mocked(showToast).mockClear();
+    answers['POST /backup/bmr/recover/authenticate'] = UNREADABLE;
+    choose('token-7', 'Preview');
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]).toContain('not known whether it signed in');
+  });
+
+  it('Create bundle does not call an unreadable answer a success', async () => {
+    await start();
+    answers['POST /backup/bmr/media'] = UNREADABLE;
+    fireEvent.click(screen.getByRole('button', { name: 'Create bundle' }));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]).toContain('not known whether the bundle build started');
+  });
+
+  it.each([
+    ['Refresh', 'GET /backup/bmr/tokens/token-1', json(token(1))],
+    ['Refresh', 'GET /backup/bmr/tokens/token-1', json({ error: 'no' }, 404)],
+    ['Revoke', 'DELETE /backup/bmr/tokens/token-1', json({ id: 'token-1', status: 'revoked' })],
+    ['Revoke', 'DELETE /backup/bmr/tokens/token-1', json({ error: 'no' }, 403)],
+    ['Create bundle', 'POST /backup/bmr/media', json({ id: 'm1', status: 'pending' }, 202)],
+    ['Create bundle', 'POST /backup/bmr/media', json({ error: 'no' }, 409)],
+  ])('%s says nothing in the organization that came into view meanwhile (%s)', async (action, key, late) => {
+    await start();
+    let answer!: (response: Response) => void;
+    answers[key] = () => new Promise((resolve) => { answer = resolve; });
+    if (action === 'Revoke') await revoke('token-1');
+    else if (action === 'Refresh') choose('token-1', 'Refresh');
+    else fireEvent.click(screen.getByRole('button', { name: 'Create bundle' }));
+    await waitFor(() => expect(asked(key)).toBe(1));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    await table();
+    await act(async () => { answer(late); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(toasts()).toEqual([]);
   });
 
   it('Preview says why it cannot run for a token made earlier', async () => {

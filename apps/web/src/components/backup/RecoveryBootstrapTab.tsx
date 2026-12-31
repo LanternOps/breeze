@@ -533,7 +533,8 @@ function RecoveryBootstrap() {
     }
   }, [changeCatalog]);
   // How many different tokens are loaded decides whether some are missing, not how far the pages got.
-  const tokensMissing = tokenPaging.total === null ? tokenPaging.more : catalog.length < tokenPaging.total;
+  // While the first read has failed, any token shown came from elsewhere: a link, a lookup or the form.
+  const tokensMissing = tokensFailed === 'first' ? catalog.length > 0 : tokenPaging.total === null ? tokenPaging.more : catalog.length < tokenPaging.total;
 
   useEffect(() => {
     void loadSnapshots();
@@ -744,6 +745,16 @@ function RecoveryBootstrap() {
     });
   }, [loadTokenId, upsertToken, openToken, requests.ask, requests.run, requests.takes]);
 
+  // Once the organization in view has changed, an action of the former one says nothing more.
+  const say = useCallback((toast: Parameters<typeof showToast>[0]) => {
+    if (mounted.current) showToast(toast);
+  }, []);
+  const sayFailed = useCallback((err: unknown, fallback: string) => {
+    if (mounted.current) handleActionError(err, fallback);
+  }, []);
+  const gone = useCallback(() => !mounted.current, []);
+  const goneOrNoAnswer = useCallback((status: number) => !mounted.current || suppressNoAnswer(status), []);
+
   const handleRefreshToken = useCallback(
     (tokenId: string) => requests.run('read', tokenId, async () => {
       const asked = requests.ask();
@@ -752,13 +763,15 @@ function RecoveryBootstrap() {
         const payload = normalizeApiResponse(await runAction({
           request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`),
           errorFallback,
+          suppressErrorToast: gone,
         }));
+        if (!payload.id) throw new Error('The answer holds no token');
         if (!mounted.current || !requests.takes(tokenId, asked)) return;
         updateToken(tokenId, (current) => toTokenRecord(payload, current));
         const status = tokenStatusLabel(tokenStatus(toTokenRecord(payload)));
-        showToast({ type: 'success', message: t('recoveryBootstrapTab.tokenRefreshed', { id: tokenId, status }) });
+        say({ type: 'success', message: t('recoveryBootstrapTab.tokenRefreshed', { id: tokenId, status }) });
       } catch (err) {
-        handleActionError(err, errorFallback);
+        sayFailed(err, errorFallback);
       }
     }),
     [t, updateToken, requests.ask, requests.run, requests.takes]
@@ -771,6 +784,7 @@ function RecoveryBootstrap() {
       const response = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
       if (!response.ok) return null;
       const payload = normalizeApiResponse(await response.json());
+      if (!payload.id) return null;
       if (mounted.current && requests.takes(tokenId, asked)) updateToken(tokenId, (current) => toTokenRecord(payload, current));
       return toTokenRecord(payload);
     } catch (err) {
@@ -820,7 +834,7 @@ function RecoveryBootstrap() {
     async (tokenId: string) => {
       const token = catalog.find((item) => item.id === tokenId);
       if (!token?.token) {
-        showToast({ type: 'error', message: t('recoveryBootstrapTab.blocked.noPlaintext') });
+        say({ type: 'error', message: t('recoveryBootstrapTab.blocked.noPlaintext') });
         return;
       }
       // A blocked Preview selects the token instead: its detail pane shows the
@@ -828,7 +842,7 @@ function RecoveryBootstrap() {
       const blocked = previewBlockReason(token);
       if (blocked) {
         openToken(tokenId);
-        showToast({ type: 'warning', message: previewBlockMessage(blocked) });
+        say({ type: 'warning', message: previewBlockMessage(blocked) });
         return;
       }
 
@@ -844,7 +858,9 @@ function RecoveryBootstrap() {
           const latestPayload = normalizeApiResponse(await runAction({
             request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`),
             errorFallback: t('recoveryBootstrapTab.failedToRefreshToken'),
+            suppressErrorToast: gone,
           }));
+          if (!latestPayload.id) throw new Error('The answer holds no token');
           if (!mounted.current) return;
           if (requests.takes(tokenId, asked)) updateToken(tokenId, (current) => toTokenRecord(latestPayload, current));
           // What is shown now counts: the token can have been revoked meanwhile.
@@ -852,7 +868,7 @@ function RecoveryBootstrap() {
           const nowBlocked = checked && previewBlockReason(checked);
           if (!checked || nowBlocked) {
             openToken(tokenId);
-            if (nowBlocked) showToast({ type: 'warning', message: previewBlockMessage(nowBlocked) });
+            if (nowBlocked) say({ type: 'warning', message: previewBlockMessage(nowBlocked) });
             return;
           }
 
@@ -868,13 +884,13 @@ function RecoveryBootstrap() {
             errorFallback,
             // The token signs in here, not the person: a 401 is its refusal, with the reason.
             treatUnauthorizedAsError: true,
-            suppressErrorToast: suppressNoAnswer,
+            suppressErrorToast: goneOrNoAnswer,
           }));
+          // An answer that cannot be read leaves open whether the token signed in.
+          if (!isRecord(payload.bootstrap)) throw new Error('The answer holds no bootstrap');
           if (!mounted.current || !requests.takes(tokenId, signedIn)) return;
           const authenticatedAt = toText(payload.authenticatedAt, null as unknown as string) || null;
-          const bootstrapPreview = isRecord(payload.bootstrap)
-            ? (toTokenRecord(payload, token).bootstrapPreview ?? null)
-            : token.bootstrapPreview ?? null;
+          const bootstrapPreview = toTokenRecord(payload, token).bootstrapPreview ?? null;
           updateToken(tokenId, (current) => ({
             ...current,
             authenticatedAt: authenticatedAt ?? current.authenticatedAt ?? null,
@@ -886,14 +902,14 @@ function RecoveryBootstrap() {
           }));
           openToken(tokenId);
           setPreviewedTokenIds((prev) => (prev.includes(tokenId) ? prev : [...prev, tokenId]));
-          showToast({ type: 'success', message: t('recoveryBootstrapTab.previewLoaded') });
+          say({ type: 'success', message: t('recoveryBootstrapTab.previewLoaded') });
         } catch (err) {
           if (!signingIn || !mayHaveHappened(err)) {
-            handleActionError(err, errorFallback);
+            sayFailed(err, errorFallback);
             return;
           }
           await readAgain(tokenId);
-          if (mounted.current) showToast({ type: 'warning', message: t('recoveryBootstrapTab.previewUnknown', { id: tokenId }) });
+          say({ type: 'warning', message: t('recoveryBootstrapTab.previewUnknown', { id: tokenId }) });
         }
       });
     },
@@ -913,23 +929,23 @@ function RecoveryBootstrap() {
       await requests.run('revoke', tokenId, () => runAction({
         request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
         errorFallback,
-        successMessage: t('recoveryBootstrapTab.tokenRevoked'),
-        suppressErrorToast: suppressNoAnswer,
+        suppressErrorToast: goneOrNoAnswer,
       }));
       if (mounted.current) takeRevoked(tokenId);
+      say({ type: 'success', message: t('recoveryBootstrapTab.tokenRevoked') });
       return true;
     } catch (err) {
       if (!mayHaveHappened(err)) {
-        handleActionError(err, errorFallback);
+        sayFailed(err, errorFallback);
         return false;
       }
       const now = await readAgain(tokenId);
       if (!mounted.current) return true;
       if (now?.status === 'revoked') {
         takeRevoked(tokenId);
-        showToast({ type: 'success', message: t('recoveryBootstrapTab.tokenRevoked') });
+        say({ type: 'success', message: t('recoveryBootstrapTab.tokenRevoked') });
       } else {
-        showToast({
+        say({
           type: 'warning',
           message: now
             ? t('recoveryBootstrapTab.revokeUnknown', { id: tokenId })
@@ -971,29 +987,28 @@ function RecoveryBootstrap() {
             }),
           }),
           errorFallback,
-          successMessage: t('recoveryBootstrapTab.bundleStarted'),
-          suppressErrorToast: suppressNoAnswer,
+          suppressErrorToast: goneOrNoAnswer,
         }));
+        if (!payload.id) throw new Error('The answer holds no bundle');
         if (!mounted.current) return;
-        if (isRecord(payload) && payload.id) {
-          const nextArtifact = asRevoked(toMediaRecord(payload));
-          setMediaCatalog((prev) => {
-            const existing = prev.findIndex((item) => item.id === nextArtifact.id);
-            if (existing === -1) return [nextArtifact, ...prev];
-            const copy = [...prev];
-            copy[existing] = nextArtifact;
-            return copy;
-          });
-        }
+        say({ type: 'success', message: t('recoveryBootstrapTab.bundleStarted') });
+        const nextArtifact = asRevoked(toMediaRecord(payload));
+        setMediaCatalog((prev) => {
+          const existing = prev.findIndex((item) => item.id === nextArtifact.id);
+          if (existing === -1) return [nextArtifact, ...prev];
+          const copy = [...prev];
+          copy[existing] = nextArtifact;
+          return copy;
+        });
         await refreshArtifacts();
       } catch (err) {
         if (!mayHaveHappened(err)) {
-          handleActionError(err, errorFallback);
+          sayFailed(err, errorFallback);
           return;
         }
         const read = await refreshArtifacts();
         if (!mounted.current) return;
-        showToast({
+        say({
           type: 'warning',
           message: read ? t('recoveryBootstrapTab.bundleUnknown') : t('recoveryBootstrapTab.bundleUnknownUnread'),
         });
