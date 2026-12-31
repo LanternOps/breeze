@@ -43,8 +43,11 @@ export type ListedPatchJobResult<T extends PatchJobResultFacts> = T & {
 const isHoldOnly = (row: PatchJobResultFacts): boolean =>
   row.patchId === null && row.restartHoldReason !== null && row.status === 'completed' && !row.hasError && !row.rebootRequired;
 
+/** A device that restarted since is not held any more. */
+const holdOf = (row: PatchJobResultFacts): string | null => (row.restartedAt === null ? row.restartHoldReason : null);
+
 function stateOf(row: PatchJobResultFacts): PatchJobResultState {
-  if (isHoldOnly(row)) return 'restartHeld';
+  if (isHoldOnly(row)) return holdOf(row) === null ? 'completed' : 'restartHeld';
   // A skipped or failed row can carry the flag of an update that was never installed.
   if (row.status === 'completed' && row.rebootRequired && row.rebootedAt === null && row.restartedAt === null) return 'restartNeeded';
   return (PATCH_JOB_RESULT_STATES as readonly string[]).includes(row.status) ? (row.status as PatchJobResultState) : 'other';
@@ -53,7 +56,10 @@ function stateOf(row: PatchJobResultFacts): PatchJobResultState {
 /** One row for each device and patch, with the held restart of its device. */
 export function listedPatchJobResults<T extends PatchJobResultFacts>(rows: readonly T[]): ListedPatchJobResult<T>[] {
   const holds = new Map<string, string>();
-  for (const row of rows) if (row.restartHoldReason !== null && !holds.has(row.deviceId)) holds.set(row.deviceId, row.restartHoldReason);
+  for (const row of rows) {
+    const hold = holdOf(row);
+    if (hold !== null && !holds.has(row.deviceId)) holds.set(row.deviceId, hold);
+  }
   const listed = new Set(rows.filter((row) => !isHoldOnly(row)).map((row) => row.deviceId));
   const results: ListedPatchJobResult<T>[] = [];
   for (const row of rows) {
@@ -111,20 +117,24 @@ export function sortPatchJobResults<R extends ListedPatchJobResult<PatchJobResul
 }
 
 /**
- * When the device last started, from its newest reported start or, without one,
- * from the uptime it reported. The agent's socket moves `lastSeenAt` without a
- * new uptime (`oemUpdates/bootReading.ts`), so an uptime is read at the time of
- * the heartbeat that brought it where that is known.
+ * When the device last started. The uptime of a heartbeat whose time is known
+ * says it best: a reported start can be missing for the last one, and has the
+ * clock of the device. The agent's socket moves `lastSeenAt` without a new
+ * uptime (`oemUpdates/bootReading.ts`), so the uptime is read at the time of its
+ * heartbeat. Without that time it is the newest reported start, and without one
+ * of those the uptime at the last contact.
  */
 export function lastDeviceStart(
   device: { lastSeenAt: Date | null; uptimeSeconds: number | null; powerReportedAt: string | null },
   reportedStart: Date | null,
 ): Date | null {
-  if (reportedStart !== null) return reportedStart;
-  if (!device.lastSeenAt || device.uptimeSeconds === null) return null;
+  if (!device.lastSeenAt || device.uptimeSeconds === null) return reportedStart;
   const heartbeat = device.powerReportedAt ? Date.parse(device.powerReportedAt) : Number.NaN;
-  const readAt = Number.isFinite(heartbeat) ? Math.min(heartbeat, device.lastSeenAt.getTime()) : device.lastSeenAt.getTime();
-  return new Date(readAt - device.uptimeSeconds * 1000);
+  if (!Number.isFinite(heartbeat)) return reportedStart ?? new Date(device.lastSeenAt.getTime() - device.uptimeSeconds * 1000);
+  const start = Math.min(heartbeat, device.lastSeenAt.getTime()) - device.uptimeSeconds * 1000;
+  // The reported start of the same boot does not move with each heartbeat.
+  if (reportedStart !== null && Math.abs(reportedStart.getTime() - start) <= RESTART_CLOCK_TOLERANCE_MS) return reportedStart;
+  return new Date(start);
 }
 
 /** The device's last start when it was after the result, beyond what two clocks may differ; else null. */

@@ -75,12 +75,13 @@ async function job(t: Tenant, name: string, deviceIds: string[], over: { status?
   return id;
 }
 
-async function result(jobId: string, deviceId: string, over: { patchId?: string; status?: string; completedAt?: Date; reboot?: boolean; hold?: string; createdAt?: Date } = {}): Promise<string> {
+async function result(jobId: string, deviceId: string, over: { patchId?: string; status?: string; completedAt?: Date; reboot?: boolean; hold?: string; createdAt?: Date; error?: string; exitCode?: number } = {}): Promise<string> {
   const id = randomUUID();
   await getTestDb().execute(sql`
-    INSERT INTO patch_job_results (id, job_id, device_id, patch_id, status, completed_at, reboot_required, restart_hold_reason, created_at, output)
+    INSERT INTO patch_job_results (id, job_id, device_id, patch_id, status, completed_at, reboot_required, restart_hold_reason, created_at, output, error_message, exit_code)
     VALUES (${id}, ${jobId}, ${deviceId}, ${over.patchId ?? null}, ${over.status ?? 'completed'}, ${over.completedAt?.toISOString() ?? null}::timestamp,
-      ${over.reboot ?? false}, ${over.hold ?? null}, ${(over.createdAt ?? new Date('2026-12-01T00:00:00Z')).toISOString()}::timestamp, 'log')
+      ${over.reboot ?? false}, ${over.hold ?? null}, ${(over.createdAt ?? new Date('2026-12-01T00:00:00Z')).toISOString()}::timestamp, 'log',
+      ${over.error ?? null}, ${over.exitCode ?? null})
   `);
   return id;
 }
@@ -223,6 +224,15 @@ describe('GET /patches/jobs/:id', () => {
     expect(held.body.data.resultCounts).toMatchObject({ total: 2, failed: 1, restartHeld: 2, completed: 0 });
   });
 
+  it('the rows of a page bring their own error, exit code and output', async () => {
+    const d = await device(t, t.siteA, 'a');
+    const id = await job(t, 'j', [d]);
+    const one = await result(id, d, { patchId: await patch('KB1'), status: 'failed', error: 'disk full', exitCode: 112 });
+    const two = await result(id, d, { patchId: await patch('KB2'), status: 'skipped', error: 'not approved' });
+    const { results } = (await t.all(`/jobs/${id}?limit=10&sort=patch&order=asc`)).body.data;
+    expect(results.map((r: any) => [r.id, r.errorMessage, r.exitCode, r.output])).toEqual([[one, 'disk full', 112, 'log'], [two, 'not approved', null, 'log']]);
+  });
+
   it('a person of one site gets the rows, counts, totals and names of that site only', async () => {
     const [a, b] = [await device(t, t.siteA, 'host-a'), await device(t, t.siteB, 'host-b')];
     const id = await job(t, 'j', [a, b]);
@@ -280,7 +290,7 @@ describe('whether a device restarted since its result', () => {
   });
 
   it.each([['before it', -60], ['within 5 minutes of it', 4]])('is not a start %s', async (_name, n) => {
-    // The uptime would say otherwise; a device with starts of its own is read by them.
+    // The uptime would say otherwise; without the time of its heartbeat the reported start counts.
     const d = await device(t, t.siteA, 'a', { lastSeenAt: minutes(-1), uptime: 60 });
     await boot(d, after(n));
     expect(await read(d)).toEqual(WAITS);
@@ -299,6 +309,26 @@ describe('whether a device restarted since its result', () => {
     expect(await start(97)).toEqual(WAITS);
     expect(await start(300)).toEqual(WAITS);
     expect(await read(await device(t, t.siteA, 'b'))).toEqual(WAITS);
+  });
+
+  it('comes from the uptime of the last heartbeat when the reported starts miss it or their clock is wrong', async () => {
+    const seen = { lastSeenAt: after(100), uptime: 40 * 60, reportedAt: after(100) };
+    const missed = await device(t, t.siteA, 'missed', seen);
+    await boot(missed, after(-6000));
+    expect(await read(missed)).toEqual(restarted(after(60)));
+    const wrongClock = await device(t, t.siteA, 'wrong', { ...seen, uptime: 130 * 60 });
+    await boot(wrongClock, after(30));
+    expect(await read(wrongClock)).toEqual(WAITS);
+  });
+
+  it('ends the held restart of the device', async () => {
+    const d = await device(t, t.siteA, 'a');
+    await boot(d, after(30));
+    const id = await job(t, 'j', [d]);
+    await result(id, d, { completedAt: DONE, hold: 'bitlocker_suspend_failed' });
+    const { results, resultCounts } = (await t.all(`/jobs/${id}?limit=10`)).body.data;
+    expect(results[0]).toMatchObject({ state: 'completed', deviceRestartHoldReason: null, restartHoldReason: 'bitlocker_suspend_failed', restartedAt: after(30).toISOString() });
+    expect(resultCounts).toMatchObject({ total: 1, restartHeld: 0, completed: 1 });
   });
 
   it('is not claimed by an uptime from before the device came back', async () => {
