@@ -2,7 +2,7 @@ import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, lt, lte, sql, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, eq, lt, lte, ne, sql, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction, withDbTransactionIfHeld } from '../db';
 import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
@@ -61,6 +61,7 @@ import { lockExpiredMessage } from '../services/deviceLock';
 
 import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
+import { lockInstallRowOfCommand } from '../services/softwareInstallRowLock';
 import {
   batchIdFromPayload,
   finalizeScriptExecutionTerminal,
@@ -538,7 +539,35 @@ const LEGACY_SOFTWARE_INSTALL_QUEUE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ── Reap functions ────────────────────────────────────────────────
 
+/** Every type but `software_install`, which has a domain and so a transaction of its own. */
 export async function reapStaleDeviceCommands(): Promise<number> {
+  return reapStaleCommands('others');
+}
+
+/**
+ * Installs. A path that takes an install's deployment result row and then its
+ * command must never meet this one waiting, so it waits for neither: what is
+ * busy is left for the next run.
+ */
+export async function reapStaleSoftwareInstallCommands(): Promise<number> {
+  return reapStaleCommands('installs');
+}
+
+/**
+ * Row, then command, without waiting. False: one of them is held by another
+ * transaction, or the command is no longer as it was read.
+ */
+async function lockInstallForReap(commandId: string, asObserved: SQL | undefined): Promise<boolean> {
+  if ((await lockInstallRowOfCommand(db, commandId, { skipLocked: true })).kind === 'busy') return false;
+  const locked = await db
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(asObserved)
+    .for('update', { skipLocked: true });
+  return locked.length > 0;
+}
+
+async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> {
   const now = Date.now();
   const conservativeCutoff = new Date(now - SHORTEST_TIMEOUT_MS);
   const excludedTypes = [...EXCLUDED_COMMAND_TYPES];
@@ -663,6 +692,9 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         AND ${deviceCommands.deviceRemoveExpiresAt} > now()
       )
     ), FALSE)`,
+    which === 'installs'
+      ? eq(deviceCommands.type, CommandTypes.SOFTWARE_INSTALL)
+      : ne(deviceCommands.type, CommandTypes.SOFTWARE_INSTALL),
   );
 
   const staleCommands = await db
@@ -806,6 +838,8 @@ export async function reapStaleDeviceCommands(): Promise<number> {
           )
         : and(eq(deviceCommands.id, cmd.id), eq(deviceCommands.status, 'pending'));
 
+    if (which === 'installs' && !(await lockInstallForReap(cmd.id, observedGuard))) continue;
+
     const updated = await db
       .update(deviceCommands)
       .set({
@@ -852,7 +886,7 @@ export async function reapStaleDeviceCommands(): Promise<number> {
   }
 
   if (staleCommands.length === MAX_REAP_PER_RUN) {
-    console.warn(`[StaleCommandReaper] deviceCommands hit ${MAX_REAP_PER_RUN}-item cap — backlog may be growing`);
+    console.warn(`[StaleCommandReaper] ${which === 'installs' ? 'softwareInstallCommands' : 'deviceCommands'} hit ${MAX_REAP_PER_RUN}-item cap — backlog may be growing`);
   }
 
   return reaped;
@@ -1535,6 +1569,7 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
     const completedAt = new Date();
 
     // Guarded on status='pending' so a concurrent real result always wins.
+    // The row is taken without waiting first: a busy one is left for the next run.
     const updated = await db
       .update(deploymentResults)
       .set({
@@ -1546,6 +1581,9 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
         and(
           eq(deploymentResults.id, row.id),
           eq(deploymentResults.status, 'pending'),
+          sql`${deploymentResults.id} IN (
+            SELECT free.id FROM ${deploymentResults} AS free WHERE free.id = ${row.id} FOR UPDATE SKIP LOCKED
+          )`,
         ),
       )
       .returning({ id: deploymentResults.id });
@@ -2192,6 +2230,7 @@ async function closeSettledPatchInstallRows(): Promise<number> {
 
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
+  ['softwareInstallCommands', reapStaleSoftwareInstallCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
   ['scriptCancellations', reapStaleCancellations],
   ['patchJobResults', reapStalePatchJobResults],
