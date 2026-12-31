@@ -15,7 +15,7 @@ import { createMigratedScratchDatabase, type ScratchDatabase } from './policyPre
 
 const NEW = 'discovered_assets_partner_export_idx';
 const OLD = 'discovered_assets_partner_export_site_idx';
-const migration = readFileSync(path.join(__dirname, '../../../migrations/2027-03-05-140000-discovered-assets-partner-export-idx.sql'), 'utf8');
+const migration = readFileSync(path.join(__dirname, '../../../migrations/2027-03-05-150700-discovered-assets-partner-export-idx.sql'), 'utf8');
 const route = (name: string) => readFileSync(path.join(__dirname, `../../routes/partnerApi/${name}.ts`), 'utf8');
 /** Every asset type list the route's SQL asks for, as written. */
 const typeLists = (name: string) => [...route(name).matchAll(/asset_type IN \(([^)]*)\)/g)].map((m) => m[1]!);
