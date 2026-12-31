@@ -265,7 +265,7 @@ function partner(f: TwoPartners): { auth: DeviceListAuth; context: DbAccessConte
 /** `name: n`, when `n` is over its bound; the tests expect the list of these to be empty. */
 const over = (name: string, n: number, bound: number): string[] => (n <= bound ? [] : [`${name}: ${n} > ${bound}`]);
 
-describe('POST /devices/query: the Compliance list inside its budget (#14489)', () => {
+describe('POST /devices/query: the plan work of the Compliance list (#14489)', () => {
   runDb('all rings: one pass over each device\'s install attempts, one parse per outstanding patch', async () => {
     const f = await seedReal();
     const { auth, context } = partner(f);

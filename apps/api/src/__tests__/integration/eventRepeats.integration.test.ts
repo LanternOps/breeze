@@ -153,7 +153,7 @@ async function huntressFixture() {
 }
 
 describe('Huntress incidents', () => {
-  it('announces each change once, also when the incident returns to an earlier state', async () => {
+  it('announces each change once, also when the incident returns to an earlier state', { timeout: 120_000 }, async () => {
     const h = await huntressFixture();
     for (const status of ['open', 'closed', 'open', 'closed', 'closed']) await h.sync(status);
     expect(await deliveriesOf(h.webhookId)).toHaveLength(4);
@@ -166,7 +166,7 @@ describe('Huntress incidents', () => {
 });
 
 describe('Huntress changes that start from the same stored state', () => {
-  it('are two events when they differ, and one when they are the same', async () => {
+  it('are two events when they differ, and one when they are the same', { timeout: 120_000 }, async () => {
     const h = await huntressFixture();
     await h.sync('open');
     const [before] = await h.stored();

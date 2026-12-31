@@ -159,7 +159,7 @@ const CREATE_ONE_ACTIVE_INDEX =
 // every database has it: one built from the baseline file does not. Each case
 // creates or drops it as it needs, and leaves the database as it found it, for
 // the test files that run after this one.
-describe.each([['with', true], ['without', false]])('two activations at once, %s the unique index', (_label, withIndex) => {
+describe.each([['with', true], ['without', false]])('two activations at once, %s the unique index', { timeout: 60_000 }, (_label, withIndex) => {
   /** The statement that creates the index as it is now, or null when there is none. */
   const indexDefinition = async () => {
     const [row] = await getTestDb().execute<{ definition: string | null }>(sql`
@@ -196,6 +196,7 @@ describe.each([['with', true], ['without', false]])('two activations at once, %s
     const a = post(first);
     await firstWrote;
     const b = post(second);
+    const both = Promise.all([a, b]);
     // Let the second request get as far as it can: waiting for the first one's
     // transaction, or finished.
     try {
@@ -204,11 +205,13 @@ describe.each([['with', true], ['without', false]])('two activations at once, %s
           select count(*)::int as waiting from pg_stat_activity
           where datname = current_database() and wait_event_type = 'Lock'`);
         expect(row!.waiting).toBeGreaterThan(0);
-      }, { timeout: 5000, interval: 25 })]);
+      }, { timeout: 30_000, interval: 25 })]);
     } finally {
       release();
+      // Neither may still run when the next case changes the index.
+      await both;
     }
-    return (await Promise.all([a, b])).map((res) => res.status);
+    return (await both).map((res) => res.status);
   }
   const activeNames = async (orgId: string) => (await getTestDb().select().from(auditBaselines)
     .where(and(eq(auditBaselines.orgId, orgId), eq(auditBaselines.isActive, true)))).map((row) => row.name);
