@@ -152,6 +152,20 @@
     },
     "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
+  "alertStale": {
+    "badge": "Cihaz çevrimdışı",
+    "since": "{{date}} tarihinden beri çevrimdışı",
+    "explain": "Cihaz çevrimdışıyken yeni ölçüm gelmez, bu yüzden bu uyarı güncel olmayabilir.",
+    "filter": "Çevrimdışıyken denetlenmiyor",
+    "filterActive": "Yalnızca çevrimdışıyken denetlenmeyen uyarılar",
+    "yes": "evet",
+    "no": "hayır",
+    "summary_one": "{{count}} çevrimdışı cihazlarda",
+    "summary_other": "{{count}} çevrimdışı cihazlarda",
+    "notStaleCount_one": "{{count}} uyarı, cihaz artık çevrimdışı olmadığı için açık kaldı",
+    "notStaleCount_other": "{{count}} uyarı, cihazlar artık çevrimdışı olmadığı için açık kaldı",
+    "bulkResolve": "Bu sırada cihazı yeniden çevrimiçi olan bir uyarı açık kalır. Cihaz döndüğünde hâlâ geçerli olan bir koşul, bekleme süresinden sonra yeni bir uyarı oluşturur. Bir olayla ilgili uyarı yalnızca olay yeniden gerçekleşirse geri gelir."
+  },
   "alertFilters": {
     "category": "Uyarı",
     "ofDevice": "Cihaz: {{name}}",

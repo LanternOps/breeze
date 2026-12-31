@@ -12,6 +12,7 @@ import { enqueueAlertCorrelation } from '../jobs/alertCorrelation';
 import { finishOfflineEffect, insertOfflineEffect, liveLease, lockCurrentOfflineObservation, offlineEffectId, withOfflineEffectLease } from './offlineEffectsStore';
 import type { OfflineObservation, OfflineRulePlan } from './offlineEffectsTypes';
 import { applyOfflineAlertPostprocess, readOfflineAlertRedisSuppression } from './offlineAlertPostprocess';
+import { noticesDueAfterInsert } from './alertNotices/marks';
 
 function hasOfflineCondition(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasOfflineCondition);
@@ -239,7 +240,7 @@ export async function admitOfflineAlertRule(effect: OfflineEffect): Promise<stri
         ...(rule.monitorId ? { monitorId: rule.monitorId } : {}),
         configPolicyId: null, configItemName: null,
         deviceId: device.id, orgId: device.orgId, severity: rule.severity, title, message,
-        status: 'active', triggeredAt: new Date(occurredAt),
+        status: 'active', triggeredAt: new Date(occurredAt), noticesDueAt: noticesDueAfterInsert(),
         context: { ...context, conditionsMet: prepared.conditionsMet, conditionsNotMet: prepared.conditionsNotMet,
           cooldownMinutes, templateId: rule.templateId },
       }).onConflictDoNothing().returning({ id: alerts.id });

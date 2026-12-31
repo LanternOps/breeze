@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 import { ErrorState } from '../shared/states/ErrorState';
 import '../../lib/i18n';
 
@@ -35,18 +37,25 @@ type SLAConfigDialogProps = {
 
 type ScopeMode = 'devices' | 'groups';
 
+/** A whole number of minutes, 1 or more; null while the field is empty or holds something else. */
+function readMinutes(input: string): number | null {
+  const minutes = Number(input);
+  return input.trim() !== '' && Number.isInteger(minutes) && minutes >= 1 ? minutes : null;
+}
+
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 // ── Component ─────────────────────────────────────────────────────
 
 export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProps) {
-  const { t } = useTranslation('backup');
-  const fieldId = useId();
+  const { t } = useTranslation(['backup', 'common']);
   const isEdit = !!config;
 
   const [name, setName] = useState(config?.name ?? '');
-  const [rpoMinutes, setRpoMinutes] = useState(config?.rpoTargetMinutes ?? 60);
-  const [rtoMinutes, setRtoMinutes] = useState(config?.rtoTargetMinutes ?? 120);
+  const [rpoInput, setRpoInput] = useState(String(config?.rpoTargetMinutes ?? 60));
+  const [rtoInput, setRtoInput] = useState(String(config?.rtoTargetMinutes ?? 120));
+  const rpoMinutes = readMinutes(rpoInput);
+  const rtoMinutes = readMinutes(rtoInput);
   const [graceInput, setGraceInput] = useState(String(config?.seedOverdueGraceDays ?? 30));
   const seedOverdueGraceDays = Number(graceInput);
   const graceValid = Number.isInteger(seedOverdueGraceDays) && seedOverdueGraceDays >= 1 && seedOverdueGraceDays <= 365;
@@ -91,18 +100,10 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   }, [fetchGroups]);
 
   const handleSave = useCallback(async () => {
-    if (!graceValid) return;
+    if (!graceValid || rpoMinutes === null || rtoMinutes === null) return;
     setError(undefined);
     if (!name.trim()) {
-      setError('Name is required');
-      return;
-    }
-    if (rpoMinutes < 1) {
-      setError('RPO target must be at least 1 minute');
-      return;
-    }
-    if (rtoMinutes < 1) {
-      setError('RTO target must be at least 1 minute');
+      setError(t('sLAConfigDialog.nameRequired'));
       return;
     }
     const scopeEmpty = (scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0;
@@ -116,7 +117,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       return;
     }
     if (scopeMode === 'devices' && !deviceOptions.canSubmit) {
-      setError('Device choices are not ready. Retry or finish loading devices before saving.');
+      setError(t('sLAConfigDialog.devicesNotReady'));
       return;
     }
 
@@ -167,20 +168,29 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     );
   };
 
+  const dirty = name !== (config?.name ?? '')
+    || rpoInput !== String(config?.rpoTargetMinutes ?? 60)
+    || rtoInput !== String(config?.rtoTargetMinutes ?? 120)
+    || graceInput !== String(config?.seedOverdueGraceDays ?? 30)
+    || alertOnBreach !== (config?.alertOnBreach ?? true)
+    || active !== (config?.isActive ?? true)
+    || !sameIds(selectedDeviceIds, config?.targetDevices ?? [])
+    || !sameIds(selectedGroupIds, config?.targetGroups ?? []);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: () => onClose() });
+  const title = isEdit ? t('sLAConfigDialog.editTitle') : t('sLAConfigDialog.addTitle');
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="max-h-dvh w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
+    <>
+      <Dialog open onClose={requestClose} title={title} maxWidth="lg" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-foreground">
-            {isEdit ? 'Edit SLA Configuration' : 'Add SLA Configuration'}
-          </h3>
-          <button type="button" aria-label={t('common:actions.close')} onClick={() => onClose()} className="rounded-md p-1 hover:bg-muted">
+          <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+          <button type="button" onClick={requestClose} aria-label={t('common:actions.close')} className="rounded-md p-1 hover:bg-muted">
             <X className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
 
         {error && (
-          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+          <div role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -206,10 +216,17 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                 id="sla-rpo"
                 type="number"
                 min={1}
-                value={rpoMinutes}
-                onChange={(e) => setRpoMinutes(Number(e.target.value) || 60)}
+                step={1}
+                required
+                aria-invalid={rpoMinutes === null}
+                aria-describedby={rpoMinutes === null ? 'sla-rpo-error' : undefined}
+                value={rpoInput}
+                onChange={(e) => setRpoInput(e.target.value)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
+              {rpoMinutes === null && (
+                <p id="sla-rpo-error" role="alert" className="mt-1 text-xs text-destructive">{t('sLAConfigDialog.minutesError')}</p>
+              )}
             </div>
             <div>
               <label htmlFor="sla-rto" className="text-xs font-medium text-muted-foreground">{t('sLAConfigDialog.rtoTargetMinutes')}</label>
@@ -217,10 +234,17 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                 id="sla-rto"
                 type="number"
                 min={1}
-                value={rtoMinutes}
-                onChange={(e) => setRtoMinutes(Number(e.target.value) || 120)}
+                step={1}
+                required
+                aria-invalid={rtoMinutes === null}
+                aria-describedby={rtoMinutes === null ? 'sla-rto-error' : undefined}
+                value={rtoInput}
+                onChange={(e) => setRtoInput(e.target.value)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
+              {rtoMinutes === null && (
+                <p id="sla-rto-error" role="alert" className="mt-1 text-xs text-destructive">{t('sLAConfigDialog.minutesError')}</p>
+              )}
             </div>
           </div>
 
@@ -258,6 +282,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
+                aria-pressed={scopeMode === 'devices'}
                 onClick={() => setScopeMode('devices')}
                 className={cn(
                   'rounded-md border px-3 py-1.5 text-xs font-medium transition',
@@ -267,6 +292,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                 {t('sLAConfigDialog.devices')} </button>
               <button
                 type="button"
+                aria-pressed={scopeMode === 'groups'}
                 onClick={() => setScopeMode('groups')}
                 className={cn(
                   'rounded-md border px-3 py-1.5 text-xs font-medium transition',
@@ -321,14 +347,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
           {/* Toggles */}
           <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
             <div>
-              <p id={`${fieldId}-alertOnBreach`} className="text-sm font-medium">{t('sLAConfigDialog.alertOnBreach')}</p>
+              <p className="text-sm font-medium">{t('sLAConfigDialog.alertOnBreach')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.sendAlertWhenSlaIsBreached')}</p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={alertOnBreach}
-              aria-labelledby={`${fieldId}-alertOnBreach`}
+              aria-label={t('sLAConfigDialog.alertOnBreach')}
               onClick={() => setAlertOnBreach(!alertOnBreach)}
               className={cn(
                 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -341,14 +367,14 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
 
           <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
             <div>
-              <p id={`${fieldId}-active`} className="text-sm font-medium">{t('sLAConfigDialog.active')}</p>
+              <p className="text-sm font-medium">{t('sLAConfigDialog.active')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.enableSlaMonitoring')}</p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={active}
-              aria-labelledby={`${fieldId}-active`}
+              aria-label={t('sLAConfigDialog.active')}
               onClick={() => setActive(!active)}
               className={cn(
                 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -371,20 +397,21 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         >
           <button
             type="button"
-            onClick={() => onClose()}
+            onClick={requestClose}
             className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
           >
             {t('sLAConfigDialog.cancel')} </button>
           <button
             type="submit"
-            disabled={saving || !graceValid || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
+            disabled={saving || !graceValid || rpoMinutes === null || rtoMinutes === null || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isEdit ? 'Update' : 'Create'}
+            {isEdit ? t('sLAConfigDialog.update') : t('common:actions.create')}
           </button>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

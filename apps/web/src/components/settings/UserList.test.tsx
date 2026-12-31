@@ -192,3 +192,29 @@ describe('UserList — move to an organization (#12683)', () => {
     expect(screen.queryByTestId('user-move-to-org-user-1')).toBeNull();
   });
 });
+
+// The API reports whether the mail of an open invitation went out.
+describe('UserList — invitation mail', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => cleanup());
+  const invited = (inviteMail: User['inviteMail']) => renderRow({ ...base, status: 'invited', inviteMail });
+
+  it('says beside the status that the mail did not go out, and what to do', () => {
+    invited('not_sent');
+    const chip = screen.getByTestId('user-invite-mail-user-1');
+    expect(chip).toHaveTextContent('Email not sent');
+    expect(chip).toHaveAttribute('title', expect.stringContaining('Resend the invite'));
+  });
+
+  it('says that it is still on its way', () => {
+    invited('pending');
+    expect(screen.getByTestId('user-invite-mail-user-1')).toHaveTextContent('Sending email');
+  });
+
+  it.each([['sent'], [null], [undefined]] as const)('says nothing for %s', (state) => {
+    invited(state);
+    expect(screen.queryByTestId('user-invite-mail-user-1')).toBeNull();
+  });
+});

@@ -615,7 +615,12 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   // org-partner and group reads outside the heartbeat's hierarchy pass-through.
   // #11225: 20 -> 22 for the savepoints around the settings read and the insert
   // batch, whose catches could not otherwise survive a statement failure.
-  'PUT /agents/:id/eventlogs': { transactions: 4, statements: 22 },
+  // 22 -> 26, 4 -> 5 transactions: whether the organization forwards its events
+  // (isForwardingOn) is asked before they are stored, because the rows are stored with
+  // the answer. It is one SELECT in a system-scope transaction, for the row of the
+  // partner: begin, set_config, SELECT, commit. Until v0.134.0 only an upload that
+  // stored something asked it, with six statements; this one repeats known event ids.
+  'PUT /agents/:id/eventlogs': { transactions: 5, statements: 26 },
   [COMMAND_RESULT_KEY]: { transactions: 4, statements: 18 },
   [WS_COMMAND_RESULT_KEY]: { transactions: 4, statements: 17 },
   // The per-frame credential re-check (one system-context device read): a pong
