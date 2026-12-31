@@ -1,10 +1,10 @@
 # Handoff: device record, Tickets and Alerts tabs
 
-Branch: `fix/device-ticket-and-alert-tabs` (tip `10c264d336`). Pull request: not opened, by instruction; the text is below.
+Branch: `fix/device-ticket-and-alert-tabs` (tip `496619a45a`). Pull request: not opened, by instruction; the text is below.
 
 | # | page | finding (its code, then a few words) | result | note |
 |---|---|---|---|---|
-| 1 | `/devices/[id]` | F12, the Alerts and Tickets tabs draw their own rows with fewer columns and actions than the lists | fixed | Tickets tab: complete, except Reply and Resolve in the row menu (left). Alerts tab: what its answer carries. Total, search and three marks need the API. Two small parts in `DeviceDetails.tsx`: left, other work |
+| 1 | `/devices/[id]` | F12, the Alerts and Tickets tabs draw their own rows with fewer columns and actions than the lists | fixed | Tickets tab: complete, except Reply and Resolve in the row menu (left). Alerts tab: what its answer carries. Total, search and three marks need the API. `DeviceDetails.tsx`: done in round 2 |
 
 The finding still held on today's `main`: the Tickets tab read the newest 50 tickets with no filter and no way to the older ones. The Alerts tab already had its actions, filters and "Show more", but not the message, the status colours or "Create ticket".
 
@@ -39,11 +39,77 @@ The finding still held on today's `main`: the Tickets tab read the newest 50 tic
 
 A later page that fails keeps the rows and says so. That was there for alerts and is new for tickets.
 
+## Round 2
+
+Merged, in this order, without a rebase: `origin/fix/ticket-list-and-timesheet-pages` (`c6365d12a84b`), then `origin/fix/record-pages-third` (`17a7ed7ac1b6`). The second had no conflict. Until both are on `main`, the diff of this branch against `main` holds their changes too.
+
+### Conflicts
+
+| file | what I kept |
+|---|---|
+| `CreateTicketFromAlertDialog.tsx` | theirs: shared ticket fields, guard for typed text, hint for the missing field. Added: it sends for the organization of the record, also the read of the categories (`useTicketCategories` takes an optional `send`) |
+| `TicketsPage.tsx` | theirs in full (bulk questions, tickets left out). Only the import lines conflicted; they had not changed the two requests that I moved |
+| `TicketQueueList.tsx`, `TicketRowSummary.tsx` | mine. Their only change was `hideDevice` and `linkSubject`, which served the device tab alone; nothing uses them now, so they are gone, with one test in `TicketQueueList.test.tsx`. The cells I had moved out were unchanged on their side |
+| `DeviceTicketsTab.tsx` | mine, see the next table |
+| `DeviceTicketsTab.test.tsx` | mine, with three of their tests added |
+| all 8 `tickets.json` | theirs, plus the texts of my tab. `deviceTicketsTab.loading`, which they removed, is back: my tab uses it |
+
+### Their device tab, line by line
+
+| their behaviour or test | now |
+|---|---|
+| request pinned to the organization of the device; not pinned without one | mine covers it |
+| owner, requester, own names, unread replies | mine covers it; test for the own name of a priority taken over |
+| no device or organization in the row | mine covers it |
+| a click on the row opens the ticket | mine covers it |
+| Enter on the row opens the ticket | the subject link has the focus and opens it with Enter |
+| subject is a link; a click with a modifier key stays with the browser | mine covers it; test taken over. The link is the tab stop, not the row |
+| older tickets on numbered pages, `tickets.page` in the address | replaced by "Show more" and `ticketRows` in the address |
+| goes to the last page when the list got shorter | not needed: there are no pages |
+| late answer of another device dropped | mine covers it |
+| former read stopped when the device moves to another organization | taken over, with a test |
+| Retry after a failure, none after a refusal | mine covers it |
+
+### The eight points
+
+| # | result |
+|---|---|
+| 1 | fixed. When the total differs between pages, or the rows are fewer than the total says, all pages are read again, at most twice. After that it shows what it has, "It may be incomplete" and Retry |
+| 2 | fixed. The status comes from the answer of the request, on `/tickets` too. A ticket that no longer fits the chosen status leaves the list of the tab, and the next row takes the focus. On `/tickets` the row stays until the list is read again, as before |
+| 3 | fixed. The rows stay, with "The list could not be refreshed." and Retry. The test that expected silence is corrected |
+| 4 | fixed. The keys are registered; tested with the real record: change of tab, change of tab right from the search field, Back, and a click on the open tab |
+| 5 | fixed. The tab numbers are read again after an assignment and after a deletion, also when its outcome is not known |
+| 6 | fixed. The vote is tied to the id of the verdict and follows a stored vote that changes. A vote that arrives late stays at its verdict |
+| 7 | fixed. On hold is `Suspendu` in both French files and `Askıda` in Turkish, the words that `ticketImport.json` already uses; Pending keeps its word. Same for the SLA texts, the other equal pair in the file. The two buttons "Set pending" and "Put on hold" now use the same words. Both statuses are now in `TERMINOLOGY.md` |
+| 8 | fixed. The dialog closes when the tab stops offering "Create ticket", and does not come back. Text typed in it is then lost |
+
+### Seen red
+
+- Points 2 to 6 and 8, on the code before the fix: 4 tests of the Tickets tab, 1 of the row menu on `/tickets`, 5 of the device record, 3 of the verdict badge, 2 of the dialog.
+- Point 1: 3 tests. My first version of them counted a read too many; after correcting that I saw them fail with the second and third read switched off.
+- The stopped read: 1 test.
+- Not seen red: the two tests taken over for the modifier key and the own name of a priority, and two that guard point 2 (own name of an unchanged status, "All open"). They passed at once. So did the one for the two buttons of point 7, whose texts differed already.
+- Point 7: `ticketStatusNames.test.ts`, 48 tests over all languages; 15 were red with the French and Turkish files of `main`.
+
+### Checks of round 2
+
+| check | result |
+|---|---|
+| `vitest run` on `tickets`, `alerts`, `devices`, `organizations/record`, `components/shared`, `lib/__tests__`, `lib/i18n`, `lib/ticketConfigApi`, `locales` | 789 files, 13,754 tests passed, 1 todo |
+| `vitest run` on `time`, `ticketImport`, `vulnerabilities`, `settings` (before the last merge of `main`) | 314 files, 5,359 tests passed |
+| `npx eslint src` in `apps/web` | clean |
+| `pnpm pre-pr` | 63 passed, 1 failed, 0 skipped. The failure is the typecheck of `@breeze/api`, which ran out of memory, also when it ran alone: it did not finish, so it is left to CI. It is in the run because the merged ticket branch changes one API test; this branch itself changes nothing in `apps/api` |
+| the whole web suite, all API suites, Playwright | not run, left to CI |
+
+### Not verified in round 2
+
+- No browser and no real API.
+- Playwright specs were not run.
+- The whole web suite and the API suites are left to CI. The suites of the two merged branches ran only where they are in the folders above.
+- Nobody whose first language it is has read the new translations.
+
 ## Left
 
-- `components/devices/DeviceDetails.tsx` (left: other work):
-  - `hashKeys: ["chat"]` of the Tickets tab should become `["chat", ...TAB_FILTER_KEYS.tickets]`. Until then the ticket filter stays in the address on the other tabs, comes back with the Tickets tab, and a click on the open tab does not clear it.
-  - The number on the Tickets tab is read again only on a change of tab, not after a deletion. It needs a callback like the `onChanged` of the Alerts tab.
 - Reply and Resolve in the ticket row menu: they open the composer inside the Tickets page and cannot be reused without moving large parts. "Open organization" is left out because the record is already in it.
 - No selection or bulk actions for tickets.
 
@@ -82,16 +148,16 @@ Review run: in-session reviewer subagent. It gave 8 findings:
 |---|---|
 | Offline note and verdict appear only with a severity, while the test put them into the device answer | test now uses the answer that carries them; the source is decision 1 |
 | Vote on a verdict offered without its permission | fixed |
-| Ticket filter keys not registered in `DeviceDetails.tsx` | left: other work |
+| Ticket filter keys not registered in `DeviceDetails.tsx` | fixed in round 2 |
 | A deletion that ends after a change of filter lowered the wrong total | fixed |
-| Number on the Tickets tab is old after a deletion | left: other work |
+| Number on the Tickets tab is old after a deletion | fixed in round 2 |
 | No Reply or Resolve in the ticket row menu | left, named above |
 | A search was lost when the person left within 300 ms | fixed: the shared `SearchBox` writes it on leaving the box and on Enter |
 | "Create ticket" did not name its alert to a screen reader | fixed |
 
 Found by me and fixed: at 1024 px the actions column covered the end of "Updated"; the tab had a search box of its own and now uses the shared `SearchBox`.
 
-## Checks
+## Checks of round 1
 
 | check | result |
 |---|---|
@@ -120,7 +186,7 @@ Docs: `features/ticketing.mdx`, "Tickets on a Device", describes the new tab. No
 
 ## Release note
 
-Device record: the Tickets tab now shows assignee, SLA and last update, can be searched and filtered, and loads older tickets. The Alerts tab shows the message and a coloured status, and can create a ticket from an alert.
+Device record: the Tickets tab now shows assignee, SLA and last update, can be searched and filtered, and loads older tickets. The Alerts tab shows the message and a coloured status, and can create a ticket from an alert. "Assign to me" on a new ticket shows its new status at once. French and Turkish have different words for the statuses Pending and On hold.
 
 ## Pull request text
 
@@ -131,7 +197,12 @@ Title: `fix(web): the Tickets and Alerts tabs of a device show what the lists sh
 
 - **Tickets tab:** number, subject, status, priority, assignee, SLA and last update, with the cells of the Tickets list. Search and a status filter, kept in the address. "Show more" with the total of the server. Rows are links. The row menu has Open ticket, Assign to me and Delete ticket, with the permissions and requests of the Tickets list.
 - **Alerts tab:** the message, the status colours of the Alerts list, and "Create ticket" with the dialog of that list. The offline note and the AI verdict appear when the answer carries them, which today is with a severity chosen.
-- A later page of tickets that fails keeps the rows and says that the rest is missing.
+- A read of tickets that fails keeps the rows and says so, with Retry. Tickets that move between the pages while they are read are read again.
+- "Assign to me" shows the status that the server gave the ticket, also on `/tickets`. The number on the Tickets tab follows an assignment or a deletion, and the filters leave the address with the tab.
+- The vote on an AI verdict stays at its verdict.
+- French and Turkish have two words for the statuses "Pending" and "On hold".
+
+Contains `fix/ticket-list-and-timesheet-pages` and `fix/record-pages-third`; merge after them.
 
 ## Linked Issues
 
@@ -143,7 +214,7 @@ One finding of these: the two tabs of the device record. Not in this PR: Reply a
 
 **Door:** two-way
 
-**Blast radius:** the Tickets and Alerts tabs of a device; the row cells, "Assign to me" and "Delete ticket" of the Tickets list, whose code moved into shared files
+**Blast radius:** the Tickets and Alerts tabs of a device; the row cells, "Assign to me" and "Delete ticket" of the Tickets list, whose code moved into shared files; the vote on an AI verdict on every page that shows it
 
 ## Type of Change
 
@@ -155,9 +226,11 @@ One finding of these: the two tabs of the device record. Not in this PR: Reply a
 
 | check | result |
 |---|---|
-| `vitest run` over `src/components/tickets`, `alerts`, `devices`, `organizations/record`, `shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/lib/ticketConfigApi`, `src/locales` | 786 files: 783 passed, 3 failed (hand-written search box, translation keys in a shared file, one repeated Italian word); 13,646 tests passed, 3 failed |
-| after fixing those three: `src/components/tickets`, `devices/DeviceDetails*`, `organizations/record`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 215 files passed, 4,412 tests passed, 0 failed |
-| `pnpm pre-pr`, complete, after the last code change | 62 passed, 0 failed, 0 skipped; with eslint and `astro check` of the web app and the typecheck of the docs |
+| `vitest run` on `tickets`, `alerts`, `devices`, `organizations/record`, `components/shared`, `lib/__tests__`, `lib/i18n`, `lib/ticketConfigApi`, `locales` | 789 files, 13,754 tests passed, 1 todo |
+| `vitest run` on `time`, `ticketImport`, `vulnerabilities`, `settings` (before the last merge of `main`) | 314 files, 5,359 tests passed |
+| `npx eslint src` in `apps/web` | clean |
+| `pnpm pre-pr` | 63 passed, 1 failed, 0 skipped. The failure is the typecheck of `@breeze/api`, which ran out of memory, also when it ran alone: it did not finish, so it is left to CI. It is in the run because the merged ticket branch changes one API test; this branch itself changes nothing in `apps/api` |
+| the whole web suite, all API suites, Playwright | not run, left to CI |
 
 Not verified:
 - No run against a real API. The layout was looked at in Chromium at 390, 1024 and 1280 px with made-up data.
