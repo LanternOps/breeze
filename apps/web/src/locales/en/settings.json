@@ -7325,7 +7325,8 @@
     },
     "products": {
       "emptyReason": "Map active catalog products to Pax8 before ordering.",
-      "shown": "Only the first {{shown}} products by name are listed."
+      "moreFailed": "The next products could not be loaded.",
+      "namesFailed": "The product names could not be loaded."
     },
     "enums": {
       "orderStatus": {
@@ -7404,7 +7405,7 @@
       "title": "Orders",
       "description": "Open staged work and order history for this organization.",
       "empty": "No Pax8 orders yet.",
-      "shown": "Only the {{shown}} most recent orders are shown.",
+      "pageFailed": "The other orders could not be loaded.",
       "quoteOrder": "Quote fulfillment order",
       "directOrder": "Direct order"
     },

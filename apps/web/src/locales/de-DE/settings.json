@@ -7264,7 +7264,8 @@
     },
     "products": {
       "emptyReason": "Vor der Bestellung aktive Katalogprodukte Pax8 zuordnen.",
-      "shown": "Nur die ersten {{shown}} Produkte nach Name sind aufgeführt."
+      "moreFailed": "Die nächsten Produkte konnten nicht geladen werden.",
+      "namesFailed": "Die Produktnamen konnten nicht geladen werden."
     },
     "enums": {
       "orderStatus": {
@@ -7343,7 +7344,7 @@
       "title": "Bestellungen",
       "description": "Offene Arbeit und Bestellverlauf dieser Organisation.",
       "empty": "Noch keine Pax8-Bestellungen.",
-      "shown": "Nur die {{shown}} neuesten Bestellungen werden angezeigt.",
+      "pageFailed": "Die weiteren Bestellungen konnten nicht geladen werden.",
       "quoteOrder": "Angebotserfüllung",
       "directOrder": "Direktbestellung"
     },
