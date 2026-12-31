@@ -197,7 +197,23 @@ Authenticated users can view and update their own profile at `GET /users/me` and
 
 `GET /users/me` also returns `siteRestricted`: `true` when the person is limited to a set of sites in the organization, also when that set is empty, otherwise `false`. The answer does not name the sites.
 
-Changing `email` does not move the address straight away: the new address is held as pending and a confirmation link is sent to it, and the change takes effect when that link is opened. A pending change is cancelled, and the link stops working, when any of the following happens before the link is opened. Request the change again afterwards.
+#### Change your email address
+
+On **Settings → Profile**, choose **Change** beside your email address. Enter the new address and your current password. If your account has a second factor, confirm with your passkey, authenticator app or text message as well. Breeze then sends a link to the new address and a notice to the old one.
+
+The change takes effect when the link is opened. Until then the old address stays the one to sign in with and to reset your password. The profile page shows the open change, and **Send a new link** asks for a fresh link when the first one was lost or has expired. Opening the link signs you out everywhere.
+
+You cannot change the address there when:
+
+- your organization signs in through single sign-on only. The address is then managed at the identity provider.
+- you still have to set up a second factor. Set it up first.
+- your account has neither a password nor a second factor.
+
+If no email service is set up, or it does not accept the message, the page says that the mail could not be sent.
+
+`PATCH /users/me` holds the new address as pending and answers `pendingEmail`, `pendingEmailRequestedAt` and `verificationSent`. `verificationSent` is `true` only when the mail with the link was handed to the email service; the status is `200` in both cases. `GET /users/me` returns `pendingEmail` and `pendingEmailRequestedAt` while the link can still be opened, otherwise `null`.
+
+A pending change is cancelled, and the link stops working, when any of the following happens before the link is opened. Request the change again afterwards.
 
 - the password is reset or changed
 - an administrator changes the account's status (for example disables or re-enables it)
