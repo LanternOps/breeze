@@ -72,8 +72,14 @@ vi.mock('../db/schema', () => ({
   },
 }));
 
+const { RetryQueued } = vi.hoisted(() => ({
+  RetryQueued: class extends Error {
+    constructor(readonly result: { grants: number; refreshTokens: number; affectedPeople?: number }) { super('queued'); }
+  },
+}));
 vi.mock('../oauth/revocationService', () => ({
   revokeClientFamilies: mocks.revokeClientFamilies,
+  OAuthRevocationRetryQueuedError: RetryQueued,
 }));
 
 vi.mock('../config/env', () => ({ MCP_OAUTH_ENABLED: true }));
@@ -423,6 +429,26 @@ describe('connectedAppsRoutes', () => {
 
     expect(res.status).toBe(503);
     expect(audit.writeRouteAudit).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('a revoke that was saved but whose cache markers were queued stays a 503, and its audit entry carries the number', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.revokeClientFamilies.mockRejectedValueOnce(new RetryQueued({ grants: 5, refreshTokens: 4, affectedPeople: 3 }));
+    queueSelect([{ clientId: 'client-1', partnerId: 'current-partner' }], 'limit');
+
+    const res = await loadApp().request('/api/v1/settings/connected-apps/client-1', { method: 'DELETE' });
+
+    expect(res.status).toBe(503);
+    expect(audit.writeRouteAudit).toHaveBeenCalledTimes(1);
+    expect(audit.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      action: 'oauth.client.partner_revoke',
+      resourceType: 'oauth_client',
+      resourceId: 'client-1',
+      details: { affectedPeople: 3, grantsRevoked: 5, refreshTokensRevoked: 4, retryQueued: true },
+      result: 'failure',
+    });
     errorSpy.mockRestore();
   });
 });

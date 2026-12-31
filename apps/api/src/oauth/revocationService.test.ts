@@ -134,6 +134,20 @@ describe('revokeClientFamilies', () => {
     expect(updateSetCalls).toContainEqual(expect.objectContaining({ disabledAt: expect.any(Date) }));
   });
 
+  it('a queued partner disconnect still tells the caller what was saved', async () => {
+    mockSelectRows([{ id: 'grant-A', accountId: USER }]); // grants
+    mockSelectRows([]); // refresh
+    mockSelectRows([{ people: 1 }]);
+    const returning = vi.fn(async () => [{ userId: USER }]);
+    insertMock.mockReturnValue({
+      values: vi.fn(() => ({ onConflictDoUpdate: vi.fn(() => ({ returning })) })),
+    } as unknown as ReturnType<typeof db.insert>);
+    revokeGrantMock.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(revokeClientFamilies(CLIENT, { kind: 'partner', partnerId: PARTNER }))
+      .rejects.toMatchObject({ result: { grants: 1, refreshTokens: 0, affectedPeople: 1 } });
+  });
+
   it('global scope revokes every family then disables the client LAST', async () => {
     mockSelectRows([
       { id: 'grant-A', accountId: USER },

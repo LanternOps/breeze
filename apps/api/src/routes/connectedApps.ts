@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { db } from '../db';
 import { oauthClients, oauthClientPartnerGrants } from '../db/schema';
-import { revokeClientFamilies } from '../oauth/revocationService';
+import { OAuthRevocationRetryQueuedError, revokeClientFamilies, type RevokeClientFamiliesResult } from '../oauth/revocationService';
 import { ERROR_IDS, logOauthError } from '../oauth/log';
 import { MCP_OAUTH_ENABLED } from '../config/env';
 import { PERMISSIONS } from '../services/permissions';
@@ -112,6 +112,20 @@ if (MCP_OAUTH_ENABLED) {
       .limit(1);
     if (!row) return c.body(null, 404);
 
+    const auditRevoke = (result: RevokeClientFamiliesResult, retryQueued = false) => writeRouteAudit(c, {
+      orgId: null,
+      action: 'oauth.client.partner_revoke',
+      resourceType: 'oauth_client',
+      resourceId: clientId,
+      details: {
+        affectedPeople: result.affectedPeople ?? 0,
+        grantsRevoked: result.grants,
+        refreshTokensRevoked: result.refreshTokens,
+        ...(retryQueued ? { retryQueued } : {}),
+      },
+      ...(retryQueued ? { result: 'failure' as const } : {}),
+    });
+
     // Partner disconnect of a shared DCR client. Grant discovery is
     // authoritative from oauth_grants (partner scope), so code-only grants —
     // auth-code access tokens minted without a refresh token — are revoked
@@ -121,10 +135,12 @@ if (MCP_OAUTH_ENABLED) {
     // rather than a hidden-but-partially-revoked app. Only this partner's
     // join row is removed; other partners on the same shared client keep
     // working.
-    let revoked: Awaited<ReturnType<typeof revokeClientFamilies>>;
+    let revoked: RevokeClientFamiliesResult;
     try {
       revoked = await revokeClientFamilies(clientId, { kind: 'partner', partnerId });
     } catch (err) {
+      // The disconnect is saved in this one case, although the answer is a 503.
+      if (err instanceof OAuthRevocationRetryQueuedError) auditRevoke(err.result, true);
       logOauthError({
         errorId: ERROR_IDS.OAUTH_REVOCATION_CACHE_WRITE_FAILED,
         message: 'connected-app partner revocation failed',
@@ -134,19 +150,7 @@ if (MCP_OAUTH_ENABLED) {
       throw new HTTPException(503, { message: 'revocation failed — the app may still have access; please retry' });
     }
 
-    const affectedPeople = revoked.affectedPeople ?? 0;
-    writeRouteAudit(c, {
-      orgId: null,
-      action: 'oauth.client.partner_revoke',
-      resourceType: 'oauth_client',
-      resourceId: clientId,
-      details: {
-        affectedPeople,
-        grantsRevoked: revoked.grants,
-        refreshTokensRevoked: revoked.refreshTokens,
-      },
-    });
-
-    return c.json({ affected_people: affectedPeople });
+    auditRevoke(revoked);
+    return c.json({ affected_people: revoked.affectedPeople ?? 0 });
   });
 }

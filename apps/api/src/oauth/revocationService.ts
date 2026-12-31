@@ -42,6 +42,17 @@ export interface RevokeClientFamiliesResult {
 }
 
 /**
+ * The revocation is saved, but at least one cache marker could not be written
+ * and was queued for a durable retry. `result` is what was saved.
+ */
+export class OAuthRevocationRetryQueuedError extends Error {
+  constructor(readonly result: RevokeClientFamiliesResult) {
+    super('OAuth revocation cache unavailable; durable retry queued');
+    this.name = 'OAuthRevocationRetryQueuedError';
+  }
+}
+
+/**
  * Central grant-family revocation.
  *
  * Grant discovery is authoritative from `oauth_grants` — refresh-token rows
@@ -80,7 +91,7 @@ export async function revokeClientFamilies(
     withSystemDbAccessContext(() => revokeClientFamiliesInSystemContext(clientId, scope, opts)),
   );
   if (outcome.retryQueued) {
-    throw new Error('OAuth revocation cache unavailable; durable retry queued');
+    throw new OAuthRevocationRetryQueuedError(outcome.result);
   }
   return outcome.result;
 }
