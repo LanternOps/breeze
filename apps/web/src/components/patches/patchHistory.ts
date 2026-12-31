@@ -10,6 +10,8 @@ export type PatchResult = {
   title?: string;
   kb?: string;
   externalId?: string;
+  /** The only name of a download. */
+  patchId?: string;
   /** `installed`, `skipped`, `failed` or `rolled_back`; a download has `success` in its place. */
   status?: string;
   success?: boolean;
@@ -157,7 +159,7 @@ export function patchCount(entry: PatchHistoryEntry): number | null {
 const withKb = (kb: string): string => (kb.toUpperCase().startsWith('KB') ? kb.toUpperCase() : `KB${kb}`);
 
 export function updateName(t: T, patch: PatchResult): string {
-  return patch.name || patch.title || (patch.kb && withKb(patch.kb)) || patch.installId || patch.externalId || t('patches:patchInstallHistory.unknownPatch');
+  return patch.name || patch.title || (patch.kb && withKb(patch.kb)) || patch.installId || patch.externalId || patch.patchId || t('patches:patchInstallHistory.unknownPatch');
 }
 
 export function updateKb(patch: PatchResult): string | null {

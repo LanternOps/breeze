@@ -50,6 +50,8 @@ export const PATCH_SKIP_REASONS: ReadonlySet<string> = new Set([
   'cancelled',
   'user_cancelled',
   'device_moved_org',
+  'tenant_offboarding',
+  'partner_suspended_for_abuse',
   'device_lifecycle',
   'requester_inactive',
   'authorization_revoked',

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
+import { encodeListFilter } from '../shared/list/useListHashState';
 import PatchJobDetail from './PatchJobDetail';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -67,7 +68,7 @@ describe('PatchJobDetail', () => {
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
     const results = await table();
     expect(results.getByRole('link', { name: 'WORKSTATION-1' })).toHaveAttribute('href', '/devices/device-1');
-    expect(results.getByRole('link', { name: 'Security Update KB123' })).toHaveAttribute('href', '#patches/patch-1');
+    expect(results.getByRole('link', { name: 'Security Update KB123' })).toHaveAttribute('href', '#patches/patch-1&from-job=job-1');
   });
 
   it('surfaces the per-device error message for a failed result', async () => {
@@ -135,40 +136,40 @@ describe('PatchJobDetail', () => {
 
     const results = await table();
     expect(results.getByTestId('patch-job-result-skip-reason-a')).toHaveTextContent(
-      'Cancelled before dispatch: the update ring was deleted.',
+      'Not sent to the device: the update ring was deleted.',
     );
     expect(results.getByTestId('patch-job-result-skip-reason-b')).toHaveTextContent(
-      'Cancelled before dispatch: the update ring was disabled.',
+      'Not sent to the device: the update ring was disabled. Enabling the ring does not bring this install back; run it again.',
     );
     expect(results.getByTestId('patch-job-result-skip-reason-c')).toHaveTextContent(
-      'Skipped: the update ring was deleted or disabled before this device was dispatched.',
+      'Not sent to the device: the update ring had been deleted or disabled.',
     );
     expect(results.getByTestId('patch-job-result-skip-reason-e')).toHaveTextContent(
-      'every pending update on this device is managed by Vendor updates',
+      'Nothing to install: every pending update on this device is managed by Vendor updates, so no approval is needed.',
     );
     // #11281: no_approved_patches gets a sentence too, not a bare "skipped".
     expect(results.getByTestId('patch-job-result-skip-reason-d')).toHaveTextContent(
-      'Skipped: none of the pending updates on this device are approved.',
+      'Nothing to install: no update was pending on this device, or its approvals and the rules of its ring or policy allowed none. Check its pending updates and approvals.',
     );
     // A job that names its updates (an AI-initiated install) says why on the device row.
     expect(results.getByTestId('patch-job-result-skip-reason-f')).toHaveTextContent(
-      'Skipped: none of the updates selected for this job can be installed on this device under its current update policy.',
+      'None of the updates selected for this job could be installed: they were already installed, replaced by newer ones, or not allowed by the current approvals and rules.',
     );
     expect(results.getByTestId('patch-job-result-skip-reason-g')).toHaveTextContent(
-      'Skipped: the list of updates selected for this job was not valid, so nothing was installed.',
+      'The list of updates saved with this job could not be read, so nothing was installed. Create a new job.',
     );
     // #12493: a queued AI install cancelled at delivery because a patch stopped being eligible.
     expect(results.getByTestId('patch-job-result-skip-reason-h')).toHaveTextContent(
-      'Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.',
+      'Not sent to the device: at least one update of this install was already installed, replaced or no longer allowed. Run the install again for the updates that are still needed.',
     );
     // Left out for a decision, which is not the same as nobody having approved it.
-    expect(results.getByTestId('patch-job-result-skip-reason-i')).toHaveTextContent('Skipped: somebody declined this patch.');
+    expect(results.getByTestId('patch-job-result-skip-reason-i')).toHaveTextContent('This update was declined. It is not installed unless somebody approves it.');
     expect(results.getByTestId('patch-job-result-skip-reason-j')).toHaveTextContent(
-      'Skipped: every update for this device was declined or deferred by somebody, so nothing was installed.',
+      'Every update that would have been installed was declined or deferred, so nothing was installed.',
     );
-    expect(results.getByTestId('patch-job-result-skip-reason-k')).toHaveTextContent('the run did not start within 30 minutes of its time');
+    expect(results.getByTestId('patch-job-result-skip-reason-k')).toHaveTextContent('Not sent: the run did not start within 30 minutes of its time, so it was closed.');
     expect(results.getByTestId('patch-job-result-skip-reason-l')).toHaveTextContent("the run ended or was interrupted before it was this device's turn");
-    expect(results.getByTestId('patch-job-result-skip-reason-m')).toHaveTextContent('a maintenance window was holding patches back');
+    expect(results.getByTestId('patch-job-result-skip-reason-m')).toHaveTextContent('The run started late, and a maintenance window was holding patches back on this device.');
   });
 
   it('shows an empty-results message when the job has no per-device results', async () => {
@@ -422,6 +423,28 @@ describe('PatchJobDetail results list', () => {
     expect(window.location.hash).toContain('job.filters=');
   });
 
+  it('the number on a quick filter is what a press shows, also when another state is chosen', async () => {
+    window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'state', operator: 'equals', value: 'completed' }] })}`);
+    load([result('a'), result('b', { status: 'failed' }), result('c', { status: 'failed' }), result('d', { status: 'skipped' })]);
+    await waitFor(async () => expect(await rowNames()).toEqual(['a']));
+    for (const [name, rows] of [['Failed', ['b', 'c']], ['Skipped', ['d']]] as const) {
+      const chip = screen.getByRole('button', { name: new RegExp(`^${name}\\b.*${rows.length}`) });
+      fireEvent.click(chip);
+      await waitFor(async () => expect((await rowNames()).sort()).toEqual([...rows]));
+    }
+  });
+
+  it('"Restart held" finds a device whose hold stands beside a failed update', async () => {
+    window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'state', operator: 'equals', value: 'restartHeld' }] })}`);
+    load([
+      result('a', { status: 'failed', deviceId: 'dev-1' }),
+      result('sum', { deviceId: 'dev-1', patchId: null, patchTitle: null, restartHoldReason: 'agent_too_old' }),
+      result('only', { deviceId: 'dev-2', patchId: null, patchTitle: null, restartHoldReason: 'agent_too_old' }),
+      result('free', { deviceId: 'dev-3' }),
+    ]);
+    await waitFor(async () => expect((await rowNames()).sort()).toEqual(['a', 'only']));
+  });
+
   it('draws one page of a job with many results', async () => {
     load(Array.from({ length: 120 }, (_, i) => result(String(i))));
     expect(await rowNames()).toHaveLength(50);
@@ -434,5 +457,73 @@ describe('PatchJobDetail results list', () => {
     window.history.replaceState(null, '', '/patches#jobs&job=job-1&job.q=HOST-2');
     load([result('1'), result('2')]);
     await waitFor(async () => expect(await rowNames()).toEqual(['2']));
+  });
+});
+
+describe('PatchJobDetail while the job is still going on', () => {
+  const RUNNING = { ...JOB_DETAIL, status: 'running', completedAt: null, results: [{ ...JOB_DETAIL.results[0], status: 'running', rebootRequired: false }] };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const visibility = (state: DocumentVisibilityState) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const stateText = async () => (await table()).getByTestId('patch-job-result-state-result-1').textContent;
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: RUNNING }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('is read again until it has ended', async () => {
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    expect(await stateText()).toBe('Installing');
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: JOB_DETAIL }));
+    await wait(30_000);
+    expect(await stateText()).toBe('Completed');
+    await wait(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a read that is on its way before the next one', async () => {
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    await table();
+    let answer: (value: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    await wait(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { answer(makeJsonResponse({ data: RUNNING })); });
+    await wait(29_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await wait(1_500);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('is not read while the browser tab is hidden, and at once when it is back', async () => {
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    await table();
+    act(() => visibility('hidden'));
+    await wait(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => visibility('visible'));
+    await wait(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed read keeps the results under a notice, and the next one takes it away', async () => {
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    await table();
+    fetchMock.mockResolvedValue(makeJsonResponse({}, false, 500));
+    await wait(30_000);
+    expect(await screen.findByTestId('patch-job-detail-stale')).toHaveTextContent('could not be refreshed');
+    expect(await stateText()).toBe('Installing');
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: JOB_DETAIL }));
+    await wait(30_000);
+    expect(screen.queryByTestId('patch-job-detail-stale')).toBeNull();
+    expect(await stateText()).toBe('Completed');
   });
 });

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { i18n } from '@/lib/i18n';
+import { patchOperationFilterFields } from './patchHistory';
+import { encodeListFilter } from '../shared/list/useListHashState';
 import PatchInstallHistory from './PatchInstallHistory';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -91,7 +94,7 @@ describe('PatchInstallHistory cancelled operations', () => {
     const row = await showCancelled({ status: 'cancelled', reason: 'all_patches_left_out_by_decision' });
     expect(row.textContent).toContain('Cancelled');
     expect(row.textContent).not.toContain('Pending');
-    expect(await screen.findByText(/every update for this device was declined or deferred/)).toBeTruthy();
+    expect(await screen.findByText(/Every update that would have been installed was declined or deferred/)).toBeTruthy();
     expect(screen.queryByText('No detailed patch results available.')).toBeNull();
   });
 
@@ -139,7 +142,7 @@ describe('PatchInstallHistory on the shared list', () => {
     fetchMock.mockResolvedValue(answer([entry({ installedCount: 4 })]));
     const first = render(<PatchInstallHistory deviceId="device-1" />);
     await table();
-    fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Failed or no answer' }));
     await waitFor(() => expect(requests().at(-1)).toBe('/devices/device-1/patches/history?limit=50&offset=0&status=failed'));
     await openOperation();
     expect(window.location.hash).toMatch(/^#patches&/);
@@ -292,6 +295,168 @@ describe('PatchInstallHistory while it is read again', () => {
   });
 });
 
+describe('PatchInstallHistory: an open operation that left the list', () => {
+  const answer = (history: unknown[], total = history.length, status = 200) => ({ ok: status < 400, status, json: async () => ({ history, total }) }) as unknown as Response;
+  const pending = { ...entry({}), status: 'pending', completedAt: null };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const FILTERED = `/devices/device-1#patches&history.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'pending' }] })}`;
+  const open = async () => {
+    window.history.replaceState({}, '', FILTERED);
+    fetchMock.mockResolvedValue(answer([pending]));
+    const view = render(<PatchInstallHistory deviceId="device-1" />);
+    await openOperation();
+    return view;
+  };
+  const drawer = () => within(screen.getByTestId('patch-history-drawer'));
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('is read without the filter, and shows that it ended', async () => {
+    await open();
+    fetchMock.mockImplementation(async (url) => (String(url).includes('status=pending') ? answer([]) : answer([entry({ installedCount: 7 })])));
+    await wait(30_000);
+    await waitFor(() => expect(drawer().getByText('Completed', { selector: 'span' })).toBeTruthy());
+    expect(drawer().queryByText('Pending')).toBeNull();
+    expect(screen.queryByTestId('patch-history-last-known')).toBeNull();
+    const asked = fetchMock.mock.calls.length;
+    await wait(120_000);
+    expect(fetchMock.mock.calls.length).toBe(asked);
+  });
+
+  it('is read again and again while it runs, although the list has no row that does', async () => {
+    await open();
+    let now: unknown = { ...pending, status: 'sent' };
+    fetchMock.mockImplementation(async (url) => (String(url).includes('status=pending') ? answer([]) : answer([now])));
+    await wait(30_000);
+    await waitFor(() => expect(drawer().getByText('Sent to the device')).toBeTruthy());
+    now = entry({});
+    await wait(30_000);
+    await waitFor(() => expect(drawer().getByText('Completed', { selector: 'span' })).toBeTruthy());
+  });
+
+  it('that cannot be read says that this is its last known state, with Retry', async () => {
+    await open();
+    fetchMock.mockImplementation(async (url) => (String(url).includes('status=pending') ? answer([]) : answer([], 0, 500)));
+    await wait(30_000);
+    const notice = await screen.findByTestId('patch-history-last-known');
+    expect(notice).toHaveTextContent('last known state');
+    expect(drawer().getByText('Pending')).toBeTruthy();
+    fetchMock.mockImplementation(async (url) => (String(url).includes('status=pending') ? answer([]) : answer([entry({})])));
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(drawer().getByText('Completed', { selector: 'span' })).toBeTruthy());
+    expect(screen.queryByTestId('patch-history-last-known')).toBeNull();
+  });
+
+  it('is never shown for another device', async () => {
+    const view = await open();
+    fetchMock.mockResolvedValue(answer([]));
+    view.rerender(<PatchInstallHistory deviceId="device-2" />);
+    expect(await screen.findByTestId('patch-history-not-found')).toBeTruthy();
+    expect(drawer().queryByText('Pending')).toBeNull();
+  });
+});
+
+describe('PatchInstallHistory: a page of 200 that changes while it is read', () => {
+  const answer = (history: unknown[], total: number) => ({ ok: true, status: 200, json: async () => ({ history, total }) }) as unknown as Response;
+  const row = (id: string) => ({ ...entry({}), id });
+  /** Each page is two answers: [rows, total] of the first and of the second part. */
+  const pages = (...reads: Array<[string[], number]>) => {
+    let n = 0;
+    fetchMock.mockImplementation(async () => { const [ids, total] = reads[Math.min(n, reads.length - 1)]!; n += 1; return answer(ids.map(row), total); });
+  };
+  beforeEach(() => {
+    fetchMock.mockReset();
+    window.history.replaceState({}, '', '/devices/device-1#patches&history.size=200');
+  });
+
+  it('is read once more when an operation started between its parts', async () => {
+    pages([['a', 'b'], 150], [['b', 'c'], 151], [['x', 'a', 'b'], 151], [['c'], 151]);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await waitFor(() => expect(screen.getByTestId('patch-history-table-row-x')).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(screen.queryByTestId('patch-history-changed')).toBeNull();
+  });
+
+  it('says that the history changed when the second try does not fit either, and Refresh reads it again', async () => {
+    pages([['a'], 150], [['b'], 149], [['a'], 149], [['a'], 149], [['a'], 149], [['b'], 149]);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    expect(await screen.findByTestId('patch-history-changed')).toHaveTextContent('changed while it was read');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    fireEvent.click(screen.getByTestId('patch-history-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('patch-history-changed')).toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe('PatchInstallHistory names what the device and the server said', () => {
+  const answer = (history: unknown[]) => ({ ok: true, status: 200, json: async () => ({ history, total: history.length }) }) as unknown as Response;
+  const show = async (over: Record<string, unknown>, name = 'Install') => {
+    fetchMock.mockResolvedValue(answer([{ ...entry({}), ...over }]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    return openOperation(name);
+  };
+  const updates = async () => within(await screen.findByTestId('patch-history-updates-table')).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  it.each([
+    [{ status: 'timeout', error: 'Server-side timeout', timedOutBy: 'server' }, 'No answer in time'],
+    [{ status: 'timeout', reason: 'not_delivered_before_deadline', clock: 'delivery' }, 'Not delivered'],
+    [{ status: 'timeout', reason: 'delivery_refused' }, 'Not delivered'],
+    [{ status: 'timeout', reason: 'operator_marked_failed' }, 'Marked as failed'],
+    [{ status: 'failed', error: '1 patch operations failed' }, 'Failed'],
+  ])('an operation stored as failed with %o reads "%s"', async (result, words) => {
+    const drawer = await show({ status: 'failed', result });
+    expect(drawer.getByText(words, { selector: 'span' })).toBeTruthy();
+    expect(drawer.queryByText(/what it did is not known/) !== null).toBe(words === 'No answer in time');
+  });
+
+  it('a rolled back update says so', async () => {
+    await show({ type: 'rollback_patches', result: { rolledBackCount: 1, results: [{ id: 'p', title: 'Update A', status: 'rolled_back' }] } }, 'Rollback');
+    expect((await updates())[0]).toContain('Rolled back');
+  });
+
+  it('a skipped update says why, in words for each reason the agent knows', async () => {
+    const reasons = ['already_current', 'already_installed', 'not_offered', 'version_held', 'version_unreadable'];
+    await show({ result: { installedCount: 0, stdout: { skippedCount: 6 }, results: [
+      ...reasons.map((skipReason) => ({ id: skipReason, title: skipReason, status: 'skipped', skipReason, message: 'agent words' })),
+      { id: 'later', title: 'later', status: 'skipped', skipReason: 'later_reason', message: 'agent words' },
+    ] } });
+    const rows = await updates();
+    expect(rows).toHaveLength(6);
+    for (const text of rows) expect(text).toContain('Skipped');
+    expect(rows.filter((text) => text.includes('agent words'))).toHaveLength(1);
+    expect(rows.find((text) => text.startsWith('version_held'))).toContain('is held');
+  });
+
+  it('a download says which updates came and which did not', async () => {
+    await show({ type: 'download_patches', result: { failedCount: 1, stdout: { downloadedCount: 1 }, results: [
+      { patchId: 'update-1', success: true, message: '' }, { patchId: 'update-2', success: false, message: 'disk full' },
+    ] } }, 'Download');
+    const rows = await updates();
+    expect(rows[0]).toMatch(/update-2.*Failed/);
+    expect(rows[0]).toContain('disk full');
+    expect(rows[1]).toMatch(/update-1.*Downloaded/);
+  });
+
+  it('a scan that did not cover everything says so', async () => {
+    await show({ type: 'patch_scan', result: { pendingCount: 2, stdout: { warning: 'winget is missing' } } }, 'Scan');
+    expect(await screen.findByTestId('patch-history-scan-warning')).toHaveTextContent('winget is missing');
+  });
+
+  it('offers no filter for a word that the server does not store, and says what "failed" finds', () => {
+    const status = patchOperationFilterFields(i18n.getFixedT('en', 'patches')).find((field) => field.key === 'status')!;
+    expect(status.enumValues).toEqual(['completed', 'failed', 'pending']);
+    expect(status.enumLabels?.failed).toBe('Failed or no answer');
+  });
+});
+
 describe('PatchInstallHistory pagination (#14189)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -359,7 +524,7 @@ describe('PatchInstallHistory reads that fail', () => {
       ? Promise.resolve(answer({ data: { history: [], total: 0 } })) : good()));
     render(<PatchInstallHistory deviceId="device-1" />);
     await table();
-    fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Failed or no answer' }));
     fireEvent.click(await screen.findByTestId('patch-history-state-clear-filters'));
     expect(await table()).toBeTruthy();
     expect(screen.queryByTestId('patch-history-empty')).toBeNull();
