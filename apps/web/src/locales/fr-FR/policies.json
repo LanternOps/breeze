@@ -3017,10 +3017,10 @@
       "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente.",
       "everything": "Breeze supprime tout ce que cette stratégie trouve sur ces appareils au moment où vous confirmez, y compris les titres qui ne figurent pas ici.",
       "managed": "Breeze gère ces logiciels sur ces appareils ; l'assainissement les laisse donc en place.",
-      "droppedTitles_one": "{{count}} désinstallation confirmée a été ignorée, car la stratégie ne trouve plus ce logiciel dans cette version sur l'appareil.",
-      "droppedTitles_other": "{{count}} désinstallations confirmées ont été ignorées, car la stratégie ne trouve plus ces logiciels dans ces versions sur l'appareil.",
-      "withoutTitles_one": "{{count}} appareil a été ignoré, car rien de ce qui devait être supprimé ne s'y trouve maintenant.",
-      "withoutTitles_other": "{{count}} appareils ont été ignorés, car rien de ce qui devait être supprimé ne s'y trouve maintenant."
+      "droppedTitles_one": "{{count}} désinstallation confirmée a été ignorée, car la stratégie ne trouve plus exactement ce logiciel sur l'appareil.",
+      "droppedTitles_other": "{{count}} désinstallations confirmées ont été ignorées, car la stratégie ne trouve plus exactement ces logiciels sur l'appareil.",
+      "withoutTitles_one": "{{count}} appareil a été ignoré, car rien de ce qui a été confirmé ne s'y trouve maintenant.",
+      "withoutTitles_other": "{{count}} appareils ont été ignorés, car rien de ce qui a été confirmé ne s'y trouve maintenant."
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",

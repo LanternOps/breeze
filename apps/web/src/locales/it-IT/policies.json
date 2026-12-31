@@ -3017,10 +3017,10 @@
       "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso.",
       "everything": "Breeze rimuove tutto ciò che questo criterio trova su questi dispositivi al momento della conferma, compresi i titoli non elencati qui.",
       "managed": "Breeze gestisce questo software su questi dispositivi, quindi la correzione lo lascia installato.",
-      "droppedTitles_one": "{{count}} disinstallazione confermata è stata esclusa, perché il criterio non trova più quel software in quella versione sul dispositivo.",
-      "droppedTitles_other": "{{count}} disinstallazioni confermate sono state escluse, perché il criterio non trova più quel software in quella versione sul dispositivo.",
-      "withoutTitles_one": "{{count}} dispositivo è stato escluso, perché ora non vi si trova più nulla di ciò che doveva essere rimosso.",
-      "withoutTitles_other": "{{count}} dispositivi sono stati esclusi, perché ora non vi si trova più nulla di ciò che doveva essere rimosso."
+      "droppedTitles_one": "{{count}} disinstallazione confermata è stata esclusa, perché il criterio non trova più esattamente quel software sul dispositivo.",
+      "droppedTitles_other": "{{count}} disinstallazioni confermate sono state escluse, perché il criterio non trova più esattamente quel software sul dispositivo.",
+      "withoutTitles_one": "{{count}} dispositivo è stato escluso, perché ora non vi si trova nulla di ciò che è stato confermato.",
+      "withoutTitles_other": "{{count}} dispositivi sono stati esclusi, perché ora non vi si trova nulla di ciò che è stato confermato."
     },
     "builtinPackagesPanel": {
       "title": "Pacchetti integrati",

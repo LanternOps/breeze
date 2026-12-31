@@ -3017,10 +3017,10 @@
       "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede.",
       "everything": "Breeze, onayladığınızda bu ilkenin bu cihazlarda bulduğu her şeyi kaldırır; burada listelenmeyen başlıklar da buna dahildir.",
       "managed": "Bu yazılımı bu cihazlarda Breeze yönetir, bu nedenle Düzelt onu yerinde bırakır.",
-      "droppedTitles_one": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke bu yazılımı bu sürümle cihazda artık bulmuyor.",
-      "droppedTitles_other": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke bu yazılımları bu sürümlerle cihazda artık bulmuyor.",
-      "withoutTitles_one": "{{count}} cihaz atlandı, çünkü kaldırılması gerekenlerden hiçbiri artık orada bulunmuyor.",
-      "withoutTitles_other": "{{count}} cihaz atlandı, çünkü kaldırılması gerekenlerden hiçbiri artık orada bulunmuyor."
+      "droppedTitles_one": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke tam olarak bu yazılımı cihazda artık bulmuyor.",
+      "droppedTitles_other": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke tam olarak bu yazılımları cihazda artık bulmuyor.",
+      "withoutTitles_one": "{{count}} cihaz atlandı, çünkü onaylananlardan hiçbiri artık orada bulunmuyor.",
+      "withoutTitles_other": "{{count}} cihaz atlandı, çünkü onaylananlardan hiçbiri artık orada bulunmuyor."
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",

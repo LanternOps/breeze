@@ -593,7 +593,9 @@ export default function ComplianceDashboard({
       values.mode === "allowlist" && (softwareEdited || values.allowUnknown !== before?.allowUnknown);
     const body = {
       name: values.name,
-      description: values.description || undefined,
+      // The server keeps the stored text when this is left out, so an edit
+      // sends an emptied field too.
+      description: isEdit ? values.description : values.description || undefined,
       mode: softwareEdited ? values.mode : undefined,
       // Ownership is immutable after create — only send the intent on create.
       // The server derives the partner from the caller's own token (#2126).
@@ -852,16 +854,20 @@ export default function ComplianceDashboard({
       ...(s.permittedOnly ? { permittedOnly: true } : {}),
       ...(s.literalName ? { literalName: true } : {}),
       ...(s.autoRemove ? { autoRemove: true } : {}),
-    })) ?? [
-      {
-        name: "",
-        vendor: "",
-        minVersion: "",
-        maxVersion: "",
-        reason: "",
-        catalogId: "",
-      },
-    ],
+    })) ??
+      // One blank row to fill in, unless approved or denied titles stand alone.
+      (policy.rules?.approved?.length || policy.rules?.denied?.length
+        ? []
+        : [
+            {
+              name: "",
+              vendor: "",
+              minVersion: "",
+              maxVersion: "",
+              reason: "",
+              catalogId: "",
+            },
+          ]),
     allowUnknown: policy.rules?.allowUnknown ?? false,
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
