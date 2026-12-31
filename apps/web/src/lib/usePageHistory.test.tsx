@@ -5,6 +5,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackupTabStrip, useBackupTab } from '../components/backup/BackupTabStrip';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 vi.mock('./featureMaturity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./featureMaturity')>()),
   useFeatureAvailable: () => ({ available: false, settled: true }),
@@ -21,7 +25,7 @@ describe('usePageHistory on a page with a tab strip', () => {
 
   it('gives the entry of the chosen tab the state without which the router ignores Back', async () => {
     render(<Strip />);
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Profiles' })));
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Profiles' })));
     expect(window.location.hash).toBe('#profiles');
     await waitFor(() => expect(window.history.state).toMatchObject({ index: expect.any(Number), scrollX: expect.any(Number) }));
   });

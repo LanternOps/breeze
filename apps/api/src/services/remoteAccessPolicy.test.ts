@@ -577,7 +577,14 @@ describe('checkRemoteAccess for a parked device', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await checkRemoteAccess('some-device', 'webrtcDesktop');
     expect(result.allowed).toBe(false);
+    // Told apart from a policy that says no: a running session is not ended by it.
+    expect(result.unverified).toBe(true);
     errSpy.mockRestore();
+  });
+
+  it('an answered refusal is not marked as unread', async () => {
+    vi.mocked(isParkedDevice).mockResolvedValueOnce(true);
+    expect(await checkRemoteAccess('parked-device', 'webrtcDesktop')).not.toHaveProperty('unverified');
   });
 
   it('keeps a customer-org device with no policy rows allowed (control)', async () => {

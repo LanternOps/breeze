@@ -65,6 +65,7 @@ vi.mock('../services/jwt', () => ({
 vi.mock('../services/viewerTokenRevocation', () => ({
   isViewerJtiRevoked: vi.fn(async () => false),
   isViewerSessionRevoked: vi.fn(async () => false),
+  lookupViewerSessionRevocation: vi.fn(async () => 'clear'),
   revokeViewerSession: vi.fn(async () => undefined),
 }));
 

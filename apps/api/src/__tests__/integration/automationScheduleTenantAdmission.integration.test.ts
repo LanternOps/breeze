@@ -14,7 +14,7 @@
 import './setup';
 
 import { createHmac, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,8 +83,7 @@ async function seedAutomation(owner: { orgId: string | null; partnerId: string |
   return row!.id;
 }
 
-async function admit(automationId: string) {
-  const now = new Date();
+async function admit(automationId: string, now = new Date()) {
   return __testOnly.processTriggerSchedule({
     type: 'trigger-schedule',
     automationId,
@@ -155,6 +154,43 @@ describe('scheduled automation admission and tenant status (real PostgreSQL)', (
     expect(runs[0]).toMatchObject({ status: 'running', devicesTargeted: 1 });
     expect(result).toEqual({ runId: runs[0]!.id });
     expect(executeRunJobs()).toEqual([expect.objectContaining({ runId: runs[0]!.id, targetDeviceIds: [activeDevice] })]);
+  });
+});
+
+describe('a schedule that is made up for after its minute', () => {
+  /** Two devices of one organization that have been in their place for an hour, and the minute five minutes ago. */
+  async function lateSchedule(conditions: (deviceIds: string[]) => unknown) {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const deviceIds = [await seedDevice(org!.id), await seedDevice(org!.id)];
+    await getTestDb().transaction(async (tx) => {
+      // The time that a trigger keeps for the last change of a device's place, set back here.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.update(devices).set({ partnerExportUpdatedAt: new Date(Date.now() - 3_600_000) }).where(inArray(devices.id, deviceIds));
+    });
+    const automationId = await seedAutomation({ orgId: org!.id, partnerId: null }, conditions(deviceIds));
+    const move = async (deviceId: string) => {
+      const site = await createSite({ orgId: org!.id });
+      await getTestDb().update(devices).set({ siteId: site!.id }).where(eq(devices.id, deviceId));
+    };
+    return { deviceIds, automationId, move, at: new Date(Date.now() - 5 * 60_000) };
+  }
+
+  runDb.each([
+    ['named devices', (deviceIds: string[]) => ({ type: 'devices', deviceIds })],
+    ['the whole organization', () => ({ type: 'all' })],
+  ] as const)('leaves out a device that moved to another site since (%s)', async (_which, conditions) => {
+    const { deviceIds: [moved, stayed], automationId, move, at } = await lateSchedule(conditions);
+    await move(moved!);
+    await admit(automationId, at);
+    expect(executeRunJobs().map((job) => job.targetDeviceIds)).toEqual([[stayed]]);
+  });
+
+  runDb('starts nothing when every device moved since', async () => {
+    const { deviceIds, automationId, move, at } = await lateSchedule((ids) => ({ type: 'devices', deviceIds: ids }));
+    for (const id of deviceIds) await move(id);
+    expect(await admit(automationId, at)).toEqual({ skipped: 'schedule_targets_all_moved_since' });
+    expect(await runsOf(automationId)).toEqual([]);
   });
 });
 

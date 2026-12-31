@@ -18,6 +18,7 @@
  */
 import './setup';
 
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
@@ -31,13 +32,16 @@ import {
   fleetRemediationRunTargets,
   fleetRemediationRuns,
   organizationUsers,
+  scripts,
 } from '../../db/schema';
 import { metricAnomalies } from '../../db/schema/analytics';
 import { logCorrelationRules, logCorrelations } from '../../db/schema/eventLogs';
 import { deviceReliability } from '../../db/schema/reliability';
 import type { AuthContext } from '../../middleware/auth';
+import { getFleetRemediationDispatchQueue } from '../../jobs/fleetRemediationDispatch';
 import { fleetFindingsRoutes } from '../../routes/fleetFindings';
-import { dispatchRunChunk, pollRunProgress } from '../../services/fleetFindings/dispatch';
+import { dispatchRunChunk, pollRunProgress, recalculateRunRollup } from '../../services/fleetFindings/dispatch';
+import { deriveRunStatus, summarizeRunTargets } from '../../services/fleetFindings/runProjection';
 import {
   applyFleetFindingLifecycle,
   getFleetFinding,
@@ -749,6 +753,113 @@ describe('fleet findings — end-to-end (Task 11)', () => {
     expect(movedOrgResponse.status).toBe(404);
   });
 
+  runDb('(b3.1) a site-restricted caller gets run progress from visible targets, no dismissal note', async () => {
+    const f = await buildFixture();
+    const app = buildApp();
+    const [findingRow] = await withSystemDbAccessContext(() =>
+      db
+        .select()
+        .from(fleetFindings)
+        .where(and(eq(fleetFindings.orgId, f.orgA.id), eq(fleetFindings.kind, 'metric_anomaly_pattern')))
+    );
+    if (!findingRow) throw new Error('metric_anomaly_pattern finding not found');
+    await getTestDb().update(fleetFindings)
+      .set({ status: 'dismissed', dismissNotes: 'H-NOTE' })
+      .where(eq(fleetFindings.id, findingRow.id));
+
+    const minute = (m: number) => new Date(Date.UTC(2026, 7, 7, 12, m));
+    const [run] = await getTestDb().insert(fleetRemediationRuns).values({
+      orgId: f.orgA.id, findingId: findingRow.id, findingRevision: findingRow.revision,
+      actionKind: 'command', commandType: 'restart_service', status: 'partial',
+      targetCount: 2, succeededCount: 1, failedCount: 1, createdBy: f.orgAUser.userId,
+      createdAt: minute(0), startedAt: minute(1), completedAt: minute(50),
+    }).returning({ id: fleetRemediationRuns.id });
+    const target = { runId: run!.id, orgId: f.orgA.id };
+    await getTestDb().insert(fleetRemediationRunTargets).values([
+      { ...target, targetDeviceUuid: f.devA2, status: 'succeeded', queuedAt: minute(5), completedAt: minute(9) },
+      { ...target, targetDeviceUuid: f.devA3, status: 'failed', queuedAt: minute(2), completedAt: minute(49) },
+    ]);
+
+    type RunBody = { status: string; startedAt: string | null; completedAt: string | null; createdBy: string };
+    const read = async (user: TokenSubject) => {
+      const headers = await tokenHeaders(user);
+      const detail = await app.request(`/fleet/findings/runs/${run!.id}`, { headers });
+      const finding = await app.request(`/fleet/findings/${findingRow.id}`, { headers });
+      expect([detail.status, finding.status]).toEqual([200, 200]);
+      const findingBody = (await finding.json()) as { dismissNotes: string | null; runs: RunBody[] };
+      return { detail: (await detail.json()) as RunBody, listed: findingBody.runs[0]!, note: findingBody.dismissNotes };
+    };
+
+    // The SQL aggregates of the list and the in-memory ones of the detail agree.
+    const visible = {
+      status: 'succeeded', startedAt: minute(5).toISOString(), completedAt: minute(9).toISOString(),
+      createdBy: f.orgAUser.userId,
+    };
+    const limited = await read(f.siteRestrictedUser);
+    expect(limited.detail).toMatchObject(visible);
+    expect(limited.listed).toMatchObject(visible);
+    expect(limited.note).toBeNull();
+
+    const stored = { status: 'partial', startedAt: minute(1).toISOString(), completedAt: minute(50).toISOString() };
+    const full = await read(f.orgAUser);
+    expect(full.detail).toMatchObject(stored);
+    expect(full.listed).toMatchObject(stored);
+    expect(full.note).toBe('H-NOTE');
+
+    // Only the hidden device has been started: the visible part is still queued.
+    await getTestDb().update(fleetRemediationRuns).set({ status: 'running', completedAt: null })
+      .where(eq(fleetRemediationRuns.id, run!.id));
+    await getTestDb().update(fleetRemediationRunTargets)
+      .set({ status: 'pending', queuedAt: null, completedAt: null })
+      .where(and(eq(fleetRemediationRunTargets.runId, run!.id), eq(fleetRemediationRunTargets.targetDeviceUuid, f.devA2)));
+    const waiting = { status: 'queued', startedAt: null, completedAt: null };
+    const later = await read(f.siteRestrictedUser);
+    expect(later.detail).toMatchObject(waiting);
+    expect(later.listed).toMatchObject(waiting);
+  });
+
+  runDb('(b3.2) script parameters and results of a run need scripts:read, and bound parameters stay masked', async () => {
+    const f = await buildFixture();
+    const app = buildApp();
+    const [findingRow] = await withSystemDbAccessContext(() =>
+      db.select().from(fleetFindings)
+        .where(and(eq(fleetFindings.orgId, f.orgA.id), eq(fleetFindings.kind, 'reliability_offenders')))
+    );
+    if (!findingRow) throw new Error('reliability_offenders finding not found');
+    // A partner-wide script, as shared libraries are; the run's reader is an org user.
+    const [script] = await getTestDb().insert(scripts).values({
+      orgId: null, partnerId: f.partner.id, name: uniq('ff-script'), osTypes: ['windows'],
+      language: 'powershell', content: 'exit 0', runAs: 'system',
+      parameters: [
+        { name: 'path', type: 'string', required: false, source: 'runtime' },
+        { name: 'licence', type: 'string', required: true, source: 'tenantSecret', variableKey: 'licence_key' },
+      ],
+    }).returning({ id: scripts.id });
+    const [run] = await getTestDb().insert(fleetRemediationRuns).values({
+      orgId: f.orgA.id, findingId: findingRow.id, findingRevision: findingRow.revision,
+      actionKind: 'script', scriptId: script!.id, status: 'succeeded', targetCount: 1, succeededCount: 1,
+      parameterSnapshot: { path: 'C:/Temp', licence: 'LIC-12345' }, createdBy: f.orgAUser.userId,
+    }).returning({ id: fleetRemediationRuns.id });
+    await getTestDb().insert(fleetRemediationRunTargets).values({
+      runId: run!.id, orgId: f.orgA.id, targetDeviceUuid: f.devA1, status: 'succeeded',
+      resultSummary: '{"exitCode":0,"stdout":"OUTPUT-MARKER"}',
+    });
+
+    const read = async (user: TokenSubject) => {
+      const res = await app.request(`/fleet/findings/runs/${run!.id}`, { headers: await tokenHeaders(user) });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { parameterSnapshot: unknown; targets: Array<{ status: string; resultSummary: unknown }> };
+      return { parameters: body.parameterSnapshot, status: body.targets[0]!.status, result: body.targets[0]!.resultSummary };
+    };
+    // devices:read only
+    expect(await read(f.readOnlyUser)).toEqual({ parameters: null, status: 'succeeded', result: null });
+    const full = {
+      parameters: { path: 'C:/Temp', licence: '[REDACTED]' }, status: 'succeeded', result: '{"exitCode":0,"stdout":"OUTPUT-MARKER"}',
+    };
+    expect(await read(f.orgAUser)).toEqual(full);
+    expect(await read(f.partnerUser)).toEqual(full);
+  });
+
   runDb('(b4) PATCH lifecycle requires MFA and access to every member device', async () => {
     const f = await buildFixture();
     const app = buildApp();
@@ -866,6 +977,31 @@ describe('fleet findings — end-to-end (Task 11)', () => {
     expect(stored?.status).toBe(winner === 'move' ? 'open' : 'acknowledged');
     const [device] = await getTestDb().select().from(devices).where(eq(devices.id, f.devA1));
     expect(device?.siteId).toBe(f.siteA2.id);
+  });
+
+  runDb('a remediation run is committed before its jobs are queued', async () => {
+    const f = await buildFixture();
+    const [findingRow] = await getTestDb().select().from(fleetFindings)
+      .where(and(eq(fleetFindings.orgId, f.orgA.id), eq(fleetFindings.kind, 'reliability_offenders')));
+    const queue = getFleetRemediationDispatchQueue();
+    const seenByAWorker: number[] = [];
+    // What a worker would read, on its own connection, once the first job exists.
+    const upsert = vi.spyOn(queue, 'upsertJobScheduler').mockImplementation((async (_id: string, _repeat: unknown, job: { data: { runId: string } }) => {
+      const rows = await getTestDb().select({ id: fleetRemediationRuns.id }).from(fleetRemediationRuns)
+        .where(eq(fleetRemediationRuns.id, job.data.runId));
+      seenByAWorker.push(rows.length);
+    }) as never);
+    try {
+      const res = await buildApp().request(`/fleet/findings/${findingRow!.id}/remediate`, {
+        method: 'POST',
+        headers: await tokenHeaders(f.orgAUser, { mfa: true }),
+        body: JSON.stringify({ actionKind: 'command', commandType: 'restart_service', parameters: {}, deviceIds: [f.devA1] }),
+      });
+      expect(res.status).toBe(202);
+      expect(seenByAWorker).toEqual([1]);
+    } finally {
+      upsert.mockRestore();
+    }
   });
 
   runDb('(c) createRemediationRun + dispatchRunChunk against the real device_commands table', async () => {
@@ -1094,6 +1230,38 @@ describe('fleet findings — end-to-end (Task 11)', () => {
       .from(fleetRemediationRuns)
       .where(eq(fleetRemediationRuns.id, runId));
     expect(afterCancel?.status).toBe('cancelled');
+  });
+
+  runDb('(c4) the status a limited caller gets follows the same rule as the stored roll-up', async () => {
+    const f = await buildFixture();
+    const [findingRow] = await withSystemDbAccessContext(() =>
+      db.select().from(fleetFindings)
+        .where(and(eq(fleetFindings.orgId, f.orgA.id), eq(fleetFindings.kind, 'reliability_offenders')))
+    );
+    if (!findingRow) throw new Error('reliability_offenders finding not found');
+
+    const statuses = ['pending', 'queued', 'succeeded', 'failed', 'skipped'] as const;
+    // Every set of target statuses, the empty one included.
+    for (let mask = 0; mask < 2 ** statuses.length; mask += 1) {
+      const present = statuses.filter((_, bit) => mask & (1 << bit));
+      const [run] = await getTestDb().insert(fleetRemediationRuns).values({
+        orgId: f.orgA.id, findingId: findingRow.id, findingRevision: findingRow.revision,
+        actionKind: 'command', commandType: 'restart_service', targetCount: present.length,
+      }).returning({ id: fleetRemediationRuns.id });
+      if (present.length > 0) {
+        await getTestDb().insert(fleetRemediationRunTargets).values(present.map((status) => ({
+          runId: run!.id, orgId: f.orgA.id, targetDeviceUuid: randomUUID(), status,
+        })));
+      }
+      await withSystemDbAccessContext(() => recalculateRunRollup(run!.id));
+      const [stored] = await getTestDb().select({ status: fleetRemediationRuns.status })
+        .from(fleetRemediationRuns).where(eq(fleetRemediationRuns.id, run!.id));
+
+      const targets = await getTestDb().select().from(fleetRemediationRunTargets)
+        .where(eq(fleetRemediationRunTargets.runId, run!.id));
+
+      expect(deriveRunStatus(summarizeRunTargets(targets)), `targets: ${present.join(', ') || 'none'}`).toBe(stored!.status);
+    }
   });
 
   runDb('(d) RLS forge: cross-tenant INSERT into fleet_findings fails with 42501', async () => {

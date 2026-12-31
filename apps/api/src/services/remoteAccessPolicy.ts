@@ -52,6 +52,8 @@ export interface RemoteAccessSettings {
 
 export interface PolicyCheckResult {
   allowed: boolean;
+  /** True when the policy could not be read. `allowed` is false then, so a start is refused; a running session is not ended by it. */
+  unverified?: true;
   reason?: string;
   /**
    * Machine-readable refusal; set only for a device parked in a holding org.
@@ -456,6 +458,7 @@ export async function checkRemoteAccess(
     );
     return {
       allowed: false,
+      unverified: true,
       reason: 'Unable to verify remote access policy. Please try again or contact your administrator.',
     };
   }

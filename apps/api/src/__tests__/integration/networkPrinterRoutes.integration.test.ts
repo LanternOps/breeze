@@ -4,19 +4,23 @@
  * through the admin connection.
  */
 import './setup';
+import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
 import { monitoringPrintersRoutes } from '../../routes/monitoringPrinters';
 import {
+  apiKeys,
   discoveredAssets,
   networkPrinterDailyReadings,
   networkPrinters,
   networkPrinterSupplies,
   organizationUsers,
+  partnerUsers,
   sites,
   snmpDevices,
+  users,
 } from '../../db/schema';
 import { clearPermissionCache } from '../../services/permissions';
 import { createIntegrationTestClient, createOrganization, createSite } from './db-utils';
@@ -140,5 +144,81 @@ describe('GET /monitoring/printers (real auth)', () => {
   it('returns 401 without a token', async () => {
     expect((await app.request('/monitoring/printers')).status).toBe(401);
     expect((await app.request(`/monitoring/printers/usage?${USAGE}`)).status).toBe(401);
+  });
+
+  it('returns 401 with only an API key', async () => {
+    // A live key with the scope, on the organization that a session would read.
+    const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
+    const rawKey = `brz_${randomBytes(32).toString('hex')}`;
+    await getTestDb().insert(apiKeys).values({
+      orgId: env.organization.id, createdBy: env.user.id, name: 'reader', status: 'active', scopes: ['devices:read'],
+      keyHash: createHash('sha256').update(rawKey).digest('hex'), keyPrefix: rawKey.slice(0, 12),
+    });
+    const init = { headers: { 'X-API-Key': rawKey } };
+    expect((await app.request('/monitoring/printers', init)).status).toBe(401);
+    expect((await app.request(`/monitoring/printers/usage?${USAGE}`, init)).status).toBe(401);
+  });
+
+  it('returns 403 to a role without devices:read', async () => {
+    const client = await createIntegrationTestClient(app, {
+      scope: 'organization', rolePermissions: [{ resource: 'organizations', action: 'read' }],
+    });
+    expect((await client.get('/monitoring/printers')).status).toBe(403);
+    expect((await client.get(`/monitoring/printers/usage?${USAGE}`)).status).toBe(403);
+  });
+
+  it('a partner user with some organizations sees those only and is refused another one', async () => {
+    const client = await createIntegrationTestClient(app, { scope: 'partner' });
+    const { organization, site, partner, user } = client.env;
+    const other = await createOrganization({ partnerId: partner.id });
+    const otherSite = await createSite({ orgId: other.id });
+    await seedPrinter(organization.id, site.id, 'Selected');
+    await seedPrinter(other.id, otherSite.id, 'Not selected');
+    await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [organization.id] })
+      .where(eq(partnerUsers.userId, user.id));
+    await clearPermissionCache(user.id);
+
+    const fleet = await fleetOf(await client.get('/monitoring/printers'));
+    expect(fleet.printers.map((p) => p.name)).toEqual(['Selected']);
+    expect(fleet.summary.monitored).toBe(1);
+    const usage = await usageOf(await client.get(`/monitoring/printers/usage?${USAGE}`));
+    expect(usage.orgs.map((o) => o.orgId)).toEqual([organization.id]);
+    expect((await client.get(`/monitoring/printers?orgId=${other.id}`)).status).toBe(403);
+    expect((await client.get(`/monitoring/printers/usage?${USAGE}&orgId=${other.id}`)).status).toBe(403);
+  });
+
+  it('a user with an empty site list gets an empty answer on both endpoints', async () => {
+    const client = await createIntegrationTestClient(app, { scope: 'organization' });
+    const { organization, site, user } = client.env;
+    await seedPrinter(organization.id, site.id, 'Hidden');
+    // Control: the printer is there before the limit is set.
+    expect((await fleetOf(await client.get('/monitoring/printers'))).printers).toHaveLength(1);
+    await getTestDb().update(organizationUsers).set({ siteIds: [] }).where(eq(organizationUsers.userId, user.id));
+    await clearPermissionCache(user.id);
+
+    const fleet = await fleetOf(await client.get('/monitoring/printers'));
+    expect(fleet.printers).toEqual([]);
+    expect(fleet.summary).toEqual({
+      monitored: 0, low: 0, critical: 0, runsOutSoon: 0, notReporting: 0, notMonitored: 0,
+    });
+    expect((await usageOf(await client.get(`/monitoring/printers/usage?${USAGE}`))).orgs).toEqual([]);
+  });
+
+  it('a system caller must name an organization and then sees that one', async () => {
+    const client = await createIntegrationTestClient(app, { scope: 'system' });
+    const { organization, site, partner, user } = client.env;
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, user.id));
+    await clearPermissionCache(user.id);
+    const other = await createOrganization({ partnerId: partner.id });
+    const otherSite = await createSite({ orgId: other.id });
+    await seedPrinter(organization.id, site.id, 'Named');
+    await seedPrinter(other.id, otherSite.id, 'Not named');
+
+    expect((await client.get('/monitoring/printers')).status).toBe(400);
+    expect((await client.get(`/monitoring/printers/usage?${USAGE}`)).status).toBe(400);
+    const fleet = await fleetOf(await client.get(`/monitoring/printers?orgId=${organization.id}`));
+    expect(fleet.printers.map((p) => p.name)).toEqual(['Named']);
+    const usage = await usageOf(await client.get(`/monitoring/printers/usage?${USAGE}&orgId=${organization.id}`));
+    expect(usage.orgs.map((o) => o.orgId)).toEqual([organization.id]);
   });
 });

@@ -18,6 +18,7 @@ const { addMock, resolveAuthorityMock, createDiscoveryJobMock, enqueueDiscoveryS
 vi.mock('bullmq', () => ({
   Queue: class {
     add = addMock;
+    getJob = vi.fn(async () => undefined);
     getRepeatableJobs = vi.fn(async () => []);
     removeRepeatableByKey = vi.fn(async () => undefined);
   },

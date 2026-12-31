@@ -594,11 +594,16 @@
       "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın.",
       "deferred_by_decision": "Atlandı: biri bu yamayı erteledi; tarihine veya yeni bir karara kadar bekler.",
       "declined": "Atlandı: biri bu yamayı reddetti.",
-      "all_patches_left_out_by_decision": "Atlandı: bu cihazın tüm güncellemeleri reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi."
+      "all_patches_left_out_by_decision": "Atlandı: bu cihazın tüm güncellemeleri reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi.",
+      "run_not_started_in_time": "Gönderilmedi: çalıştırma, zamanından sonraki 30 dakika içinde başlamadığı için kapatıldı.",
+      "run_stopped_before_device": "Gönderilmedi: çalıştırma, sıra bu cihaza gelmeden sona erdi veya kesintiye uğradı. Bir çalıştırma en fazla 6 saat boyunca veya bir sonraki planlı çalıştırmaya kadar, her sitede aynı anda 10 olmak üzere yükleme başlatır.",
+      "maintenance_window": "Atlandı: çalıştırma geç başladı ve bir bakım penceresi bu cihazda yamaları bekletiyordu.",
+      "policy_no_longer_applies": "Atlandı: Sıra bu cihaza geldiğinde çalıştırmanın yama ilkesi artık bu cihaz için geçerli değildi."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
       "bitlocker_suspend_failed": "Yeniden başlatma tutuldu: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
+      "install_recorded_late": "Yeniden başlatma tutuldu: yükleme, sonucu kaydedilmeden 15 dakikadan daha önce bittiği için cihaz geç yeniden başlatılmadı. Uygun olduğunda yeniden başlatın.",
       "unknown": "Yeniden başlatma tutuldu."
     },
     "errors": {
