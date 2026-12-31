@@ -455,8 +455,8 @@ export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
 /**
  * Findings with the start of the denials that cover each title NOW. A stored
  * finding knows the rules of the pass that wrote it; since then its denial may
- * have been taken away and given again, or a newer one added. A job judges the
- * wait (services/softwareRemovalWait.ts) on these.
+ * have been taken away and given again, or a newer one added. A job and the
+ * check at delivery judge the wait (services/softwareRemovalWait.ts) on these.
  */
 export function withLiveDenialStart<V extends UninstallViolationLike & { rule?: { since?: string }; waitsSince?: string }>(
   policy: SoftwareRuleArmingInput,
@@ -1001,10 +1001,10 @@ export async function upsertSoftwareComplianceStatuses(
  * Every path that locks many rows of a policy takes them in id order in one
  * statement (services/softwareComplianceRowLock.ts), so a pass, a scan and a
  * save that switches the policy off wait for each other. A pass that holds rows
- * still writes audits and rows that refer to the policy: every writer that
- * waits for rows while it holds the policy (the saves, a delete, Approve and
- * Clear in the inventory, "stop removing") locks it FOR NO KEY UPDATE, which
- * lets those through. "Keep removing" locks it FOR UPDATE and waits for no row
+ * still writes audits and rows that refer to the policy. The writers that wait
+ * for rows while they hold the policy (the saves, a delete, Approve and Clear
+ * in the inventory, "stop removing") lock it FOR NO KEY UPDATE, which lets
+ * those through. "Keep removing" locks it FOR UPDATE and waits for no row
  * (restartGivenUpDevices). The job holds the policy FOR SHARE before its row.
  */
 export async function settlePolicyForce(input: {

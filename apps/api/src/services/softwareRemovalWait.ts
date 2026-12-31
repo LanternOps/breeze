@@ -1,7 +1,7 @@
 /**
  * The waiting time before an automatic uninstall, for each title on its own
- * (#15435). Pure: the compliance pass and the remediation job both ask it, each
- * on the times it has just read.
+ * (#15435). Pure: the compliance pass, the remediation job and the check at
+ * delivery ask it, each on the times it has just read.
  *
  * The wait runs from the latest of the starts: the denial's `since`, the
  * finding, the moment the policy came into force on the device, and the start
