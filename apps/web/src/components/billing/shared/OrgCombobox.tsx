@@ -20,6 +20,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
 export interface OrgComboboxOption {
@@ -146,6 +147,10 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
+  // Arrow keys walk past the visible part of a long list.
+  const activeRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (open && activeRef.current) scrollWithinNearest(activeRef.current); }, [active, open]);
+
   const choose = (id: string) => {
     setOpen(false);
     triggerRef.current?.focus();
@@ -243,7 +248,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                 // value — that is what makes arrow navigation audible. The
                 // committed org is already carried by the trigger's accessible
                 // name, and is shown here visually by the bold weight.
-                <li key={o.id} id={optionId(o.id)} role="option" aria-selected={idx === active}>
+                <li key={o.id} ref={idx === active ? activeRef : undefined} id={optionId(o.id)} role="option" aria-selected={idx === active}>
                   <button
                     type="button"
                     tabIndex={-1}

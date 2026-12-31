@@ -436,6 +436,36 @@ describe('Pax8 orders by page', () => {
     expect(screen.queryByTestId(`pax8-order-${id(50)}`)).not.toBeInTheDocument();
   });
 
+  it('moves the focus on when a retry brought the page', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    vi.mocked(listPax8Orders).mockImplementation((_org, page) => (page === 2 && fail ? failed() : pageOf(page)));
+    render(<Pax8OrgTab orgId="org-1" />);
+    await user.click(await screen.findByTestId('pax8-orders-pager-next'));
+    const notice = await screen.findByTestId('pax8-orders-page-error');
+    fail = false;
+    await user.click(within(notice).getByRole('button'));
+    await screen.findByTestId(`pax8-order-${id(50)}`);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Orders' })).toHaveFocus());
+  });
+
+  it('does not let a late order replace the one opened after it', async () => {
+    let late: (value: Response) => void = () => {};
+    const quote = { ...order(id(2)), source: 'quote' };
+    vi.mocked(getPax8Order).mockImplementation((orderId) => (orderId === id(1)
+      ? new Promise<Response>((resolve) => { late = resolve; }) : response({ data: { order: quote, lines: [] } })));
+    window.location.hash = `#pax8/${id(1)}`;
+    render(<Pax8OrgTab orgId="org-1" />);
+    await waitFor(() => expect(getPax8Order).toHaveBeenCalledWith(id(1)));
+    act(() => {
+      window.location.hash = `#pax8/${id(2)}`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const shown = (await screen.findByTestId('pax8-order-builder')).textContent;
+    await act(async () => { late(await response({ data: { order: order(id(1)), lines: [] } })); });
+    expect(screen.getByTestId('pax8-order-builder').textContent).toBe(shown);
+  });
+
   it('draws no pager when all orders are on one page', async () => {
     vi.mocked(listPax8Orders).mockImplementation(() => paged([order(id(1))]));
     render(<Pax8OrgTab orgId="org-1" />);

@@ -132,10 +132,12 @@ export default function Pax8Integration() {
   const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
   const [subsSearch, setSubsSearch] = useState("");
   const [subsLoading, setSubsLoading] = useState(false);
-  const [subsError, setSubsError] = useState<(LoadError & { search: string }) | null>(null);
+  const [subsError, setSubsError] = useState<(LoadError & { page: number; search: string }) | null>(null);
   // What the rows on screen are the answer to; null before the first one.
   const [subsAnswer, setSubsAnswer] = useState<{ page: number; search: string; total: number } | null>(null);
   const subsQueryRef = useRef({ page: 1, search: "" });
+  // The query the rows on screen answer: what a reload reads.
+  const subsShownRef = useRef<{ page: number; search: string } | null>(null);
   const subsSeq = useRef(0);
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
   const [mappingCompanyId, setMappingCompanyId] = useState<string | null>(null);
@@ -198,6 +200,7 @@ export default function Pax8Integration() {
       } | null;
       if (seq !== subsSeq.current) return true;
       if (res.ok && Array.isArray(json?.data)) {
+        subsShownRef.current = { page, search };
         setSubscriptions(json.data);
         setSubsAnswer({ page, search, total: json.pagination?.total ?? json.data.length });
       } else {
@@ -207,7 +210,9 @@ export default function Pax8Integration() {
       if (seq !== subsSeq.current) return true;
       error = loadErrorFromThrown(err);
     }
-    setSubsError(error && { ...error, search });
+    // The rows of this list stay, so a row action reads their page again.
+    if (error && subsShownRef.current?.search === search) subsQueryRef.current = subsShownRef.current;
+    setSubsError(error && { ...error, page, search });
     setSubsLoading(false);
     return error === null;
   }, []);
@@ -1149,7 +1154,7 @@ export default function Pax8Integration() {
               <ReadFailed
                 message={t("pax8Integration.subscriptionsLoadFailed")}
                 retrying={subsLoading}
-                onRetry={() => loadSubscriptions()}
+                onRetry={() => loadSubscriptions(subsError?.page)}
                 testId="pax8-subscriptions-page-error"
               />
             </div>
@@ -1159,7 +1164,7 @@ export default function Pax8Integration() {
               title={t("pax8Integration.subscriptionsLoadFailed")}
               message={subsError.message}
               busy={subsLoading}
-              onRetry={subsError.retryable ? () => void loadSubscriptions() : undefined}
+              onRetry={subsError.retryable ? () => void loadSubscriptions(subsError.page) : undefined}
               testId="pax8-subscriptions-error"
             />
           ) : !subsAnswer ? (

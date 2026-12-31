@@ -66,12 +66,14 @@ export default function Pax8ProductPicker({ value, onChange }: {
   const { products, total, page, state } = found;
   const hasMore = page * LIMIT < total;
   const blank = { id: '', name: t('pax8.order.chooseProduct') };
-  const chosen = value && !products.some((product) => product.pax8ProductId === value.pax8ProductId)
-    ? [{ id: value.pax8ProductId, name: label(value) }] : [];
+  const chosen = value ? [{ id: value.pax8ProductId, name: label(value) }] : [];
   const matches = products.map((product) => ({ id: product.pax8ProductId, name: label(product) }));
-  // While searching the matches lead, and without a match the present choice does:
-  // Enter takes the best match or changes nothing.
-  const options = search ? [...matches, ...chosen, blank] : [blank, ...chosen, ...matches];
+  const without = (id: string | undefined) => (option: { id: string }) => option.id !== id;
+  // While searching the matches lead; else, and without a match, the present
+  // choice does: Enter takes the best match or changes nothing.
+  const options = search
+    ? [...matches, ...chosen.filter((option) => matches.every(without(option.id))), blank]
+    : [...chosen, blank, ...matches.filter(without(value?.pax8ProductId))];
 
   let note: string | undefined;
   if (state === 'reading') note = t('common:longTail.catalog.CatalogItemPicker.searching');
@@ -83,7 +85,10 @@ export default function Pax8ProductPicker({ value, onChange }: {
     <OrgCombobox
       options={options}
       value={value?.pax8ProductId ?? ''}
-      onSelect={(id) => onChange(products.find((product) => product.pax8ProductId === id) ?? (id && value?.pax8ProductId === id ? value : null))}
+      onSelect={(id) => {
+        // The same choice again keeps what was filled in for it.
+        if (id !== (value?.pax8ProductId ?? '')) onChange(products.find((product) => product.pax8ProductId === id) ?? null);
+      }}
       label={`${t('pax8.order.product')}: ${value ? label(value) : blank.name}`}
       testId="pax8-product-picker"
       onQueryChange={setQuery}

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Pax8ProductPicker from './Pax8ProductPicker';
 import { listPax8Products, type Pax8ProductOption } from '../../lib/api/pax8Orders';
@@ -118,11 +118,22 @@ describe('Pax8ProductPicker', () => {
     expect(option(50)).toBeNull();
   });
 
+  it('opens on the present choice, so that Enter does not take it away', async () => {
+    for (const chosen of [product(229), product(3)]) {
+      const onChange = open(chosen);
+      await waitFor(() => expect(option(0)).not.toBeNull());
+      fireEvent.keyDown(screen.getByTestId(`${id}-search`), { key: 'Enter' });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByTestId(`${id}-trigger`)).toHaveTextContent(chosen.catalogName);
+      cleanup();
+    }
+  });
+
   it('shows the name of a choice that is not among the products read', async () => {
     const onChange = open(product(229));
     await waitFor(() => expect(option(0)).not.toBeNull());
     expect(screen.getByTestId(`${id}-trigger`)).toHaveTextContent('Product 229');
     fireEvent.click(option(229)!);
-    expect(onChange).toHaveBeenLastCalledWith(product(229));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
