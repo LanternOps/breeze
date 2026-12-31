@@ -122,6 +122,31 @@ describe('putting such a software policy into force through a configuration poli
     expect(plainAssign.status, await plainAssign.clone().text()).toBe(201);
   });
 
+  it('one that installs software by itself needs the same right to link and to assign it', async () => {
+    const INSTALLS: PolicyValues = { mode: 'allowlist', remediationOptions: { autoInstall: true } };
+    for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
+      const env = await person(permissions);
+      const orgId = env.organization.id;
+      const installs = await softwarePolicy({ orgId }, INSTALLS);
+      const off = await softwarePolicy({ orgId }, { ...INSTALLS, name: 'Switched off', isActive: false });
+      const linkTo = async (featurePolicyId: string) => {
+        const id = await configPolicy({ orgId }, { name: `Links ${featurePolicyId}` });
+        return { id, res: await call(env, 'POST', `/configuration-policies/${id}/features`, { featureType: 'software_policy', featurePolicyId }) };
+      };
+      const linked = await linkTo(installs.id);
+      const carries = await configPolicy({ orgId }, { name: 'Carries it' });
+      await link(carries, installs.id);
+      const assigned = await call(env, 'POST', `/configuration-policies/${carries}/assignments`, { level: 'organization', targetId: orgId });
+      for (const res of [linked.res, assigned]) {
+        if (ok) expect(res.status, await res.clone().text()).toBe(201);
+        else await expectRefused(res, 'DEVICES_EXECUTE_REQUIRED');
+      }
+      expect(await linksOf(linked.id)).toHaveLength(ok ? 1 : 0);
+      expect(await assignmentsOf(carries)).toHaveLength(ok ? 1 : 0);
+      expect((await linkTo(off.id)).res.status).toBe(201);
+    }
+  });
+
   it('a partner-wide assignment needs it too', async () => {
     for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
       const env = await person(permissions, { scope: 'partner' });

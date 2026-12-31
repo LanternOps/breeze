@@ -6,6 +6,8 @@ import { devices, organizations } from '../db/schema';
 import { produceLogCorrelationFindings, produceMetricAnomalyPatterns, produceReliabilityOffenders } from '../services/fleetFindings/producers';
 import { reconcileOrgFindings, type ReconcileResult } from '../services/fleetFindings/reconcile';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
+import { recoverOpenRemediationRuns } from './fleetRemediationDispatch';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
@@ -97,6 +99,20 @@ export function isFleetFindingsEnabled(settings: unknown): boolean {
 }
 
 async function processScanOrgs(): Promise<{ queued: number }> {
+  try {
+    return await queueOrgScans();
+  } finally {
+    try {
+      await recoverOpenRemediationRuns();
+    } catch (error) {
+      // The next tick asks again.
+      console.error('[FleetFindingsWorker] Could not look for open remediation runs:', error);
+      captureException(error);
+    }
+  }
+}
+
+async function queueOrgScans(): Promise<{ queued: number }> {
   const orgRows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() => findFleetFindingsOrgRows())
   );

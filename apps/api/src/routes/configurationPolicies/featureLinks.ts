@@ -99,8 +99,8 @@ import {
   softwarePolicyLinkInEffect,
 } from './executableRulesGate';
 import {
-  checkAutomaticUninstallArmAllowed, linkBringsAutomaticUninstall, linkChangeBringsAutomaticUninstall,
-} from './automaticUninstallGate';
+  checkAutomaticSoftwareChangeAllowed, linkSoftwareChange, newLinkSoftwareChange,
+} from './automaticSoftwareChangeGate';
 import { LockedLinkWriteRefusal } from '../../services/configPolicySoftwarePolicyLink';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
@@ -482,12 +482,11 @@ featureLinkRoutes.post(
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
-    // Linking one that uninstalls software by itself needs devices.execute.
-    if (
-      data.featureType === 'software_policy'
-      && await linkChangeBringsAutomaticUninstall(data.featurePolicyId ?? null, softwarePolicyLinkInEffect(policy))
-    ) {
-      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+    // Linking one that uninstalls or installs software by itself needs devices.execute.
+    const softwareChange = data.featureType === 'software_policy'
+      && await newLinkSoftwareChange(data.featurePolicyId ?? null, softwarePolicyLinkInEffect(policy));
+    if (softwareChange) {
+      const gate = checkAutomaticSoftwareChangeAllowed(auth, c.get('permissions') as UserPermissions | undefined, softwareChange);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -1013,7 +1012,7 @@ featureLinkRoutes.patch(
 
     // Same as POST: repointing a software_policy link at a policy whose
     // executable rules are in force needs pam.manage_policy, and at one that
-    // uninstalls software by itself devices.execute.
+    // uninstalls or installs software by itself devices.execute.
     if (
       existingLink.featureType === 'software_policy'
       && data.featurePolicyId !== undefined
@@ -1022,12 +1021,11 @@ featureLinkRoutes.patch(
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
-    if (
-      existingLink.featureType === 'software_policy'
+    const softwareChange = existingLink.featureType === 'software_policy'
       && data.featurePolicyId !== undefined
-      && await linkChangeBringsAutomaticUninstall(data.featurePolicyId, existingLink.featurePolicyId ?? null)
-    ) {
-      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      && await newLinkSoftwareChange(data.featurePolicyId, existingLink.featurePolicyId ?? null);
+    if (softwareChange) {
+      const gate = checkAutomaticSoftwareChangeAllowed(auth, c.get('permissions') as UserPermissions | undefined, softwareChange);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
     // Keeping the reference the read above found is exempt only while the row
@@ -1041,11 +1039,12 @@ featureLinkRoutes.patch(
     ) {
       const perms = c.get('permissions') as UserPermissions | undefined;
       const rulesGate = checkExecutableRulesArmAllowed(auth, perms);
-      const uninstallGate = checkAutomaticUninstallArmAllowed(auth, perms);
       if (!rulesGate.allowed && await linkBringsExecutableRules(data.featurePolicyId)) {
         lockedSoftwarePolicyRefusal = rulesGate.body;
-      } else if (!uninstallGate.allowed && await linkBringsAutomaticUninstall(data.featurePolicyId)) {
-        lockedSoftwarePolicyRefusal = uninstallGate.body;
+      } else {
+        const change = await linkSoftwareChange(data.featurePolicyId);
+        const changeGate = change && checkAutomaticSoftwareChangeAllowed(auth, perms, change);
+        if (changeGate && !changeGate.allowed) lockedSoftwarePolicyRefusal = changeGate.body;
       }
     }
 
@@ -1370,7 +1369,7 @@ featureLinkRoutes.delete(
     // Deleting a software_policy override reverts to the parent's link; when
     // that names another software policy whose executable rules are in force
     // (or the parent cannot be resolved), it needs pam.manage_policy, and when
-    // that one uninstalls software by itself, devices.execute.
+    // that one uninstalls or installs software by itself, devices.execute.
     if (
       existingLink.featureType === 'software_policy'
       && await linkChangeBringsExecutableRules(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null)
@@ -1378,11 +1377,10 @@ featureLinkRoutes.delete(
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
-    if (
-      existingLink.featureType === 'software_policy'
-      && await linkChangeBringsAutomaticUninstall(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null)
-    ) {
-      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+    const softwareChange = existingLink.featureType === 'software_policy'
+      && await newLinkSoftwareChange(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null);
+    if (softwareChange) {
+      const gate = checkAutomaticSoftwareChangeAllowed(auth, c.get('permissions') as UserPermissions | undefined, softwareChange);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

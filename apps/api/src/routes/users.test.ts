@@ -3,7 +3,7 @@ vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
   findPartnerOwnedGroupIds: vi.fn(async () => [] as string[]),
 }));
-import { openServerSealedGrant } from '../services/serverSealedGrant';
+import { fakeMailLinks, fakeMailLinkStore, resetFakeMailLinks } from '../testUtils/fakeMailLinkStore';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
@@ -17,6 +17,7 @@ const { avatarStore } = vi.hoisted(() => ({
   avatarStore: new Map<string, { mime: 'image/png' | 'image/jpeg' | 'image/webp'; data: Buffer }>(),
 }));
 
+vi.mock('../services/mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
 vi.mock('../services/avatarStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/avatarStorage')>();
   const FIXED_MTIME = 1_700_000_000_000;
@@ -133,6 +134,7 @@ vi.mock('../db', () => ({
   // context. Default to system so route tests exercise the real service.
   getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system', orgId: null, accessibleOrgIds: null })),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(() => ({
@@ -414,6 +416,7 @@ describe('user routes', () => {
   }
 
   beforeEach(() => {
+    resetFakeMailLinks();
     vi.clearAllMocks();
     avatarStore.clear();
     // clearAllMocks only clears call history — it does NOT drain queued
@@ -1615,10 +1618,7 @@ describe('user routes', () => {
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ select: txSelect }));
       return forUpdate;
     }
-    function inviteTokenWrites() {
-      const redis = getRedis() as unknown as { setex: ReturnType<typeof vi.fn> };
-      return redis.setex.mock.calls.filter(([key]) => String(key).startsWith('invite:'));
-    }
+    const inviteTokenWrites = () => fakeMailLinks;
     function resend() {
       return app.request('/users/resend-invite', {
         method: 'POST',
@@ -1670,17 +1670,16 @@ describe('user routes', () => {
         { scope: 'partner', partnerId: 'partner-123' },
         { roleId: INVITE_ROLE, isSystem: false, siteIds: undefined }
       );
-      expect(inviteTokenWrites().length).toBeGreaterThan(0);
-      // The stored invite is sealed by the API for this token and names the invitee.
-      const [inviteKey, inviteTtl, inviteValue] = inviteTokenWrites()[0]! as [string, number, string];
-      expect(inviteTtl).toBe(7 * 24 * 60 * 60);
-      expect(openServerSealedGrant('staff-invite', inviteKey, inviteValue)).toEqual({ ok: true, claims: { userId: INVITEE } });
+            // One link, which names the invitee, and the outcome of its mail.
+      expect(inviteTokenWrites()).toEqual([expect.objectContaining({
+        purpose: 'staff_invite', claims: { userId: INVITEE }, outcome: { kind: 'sent' },
+        mail: expect.objectContaining({ scope: { scope: 'partner', partnerId: 'partner-123' } }),
+      })]);
       expect(sendInviteMock).toHaveBeenCalledTimes(1);
       // The membership row is locked (and its role re-read) before the new
       // token is written.
       expect(forUpdate).toHaveBeenCalledWith('update');
-      const redis = getRedis() as unknown as { setex: ReturnType<typeof vi.fn> };
-      expect(forUpdate.mock.invocationCallOrder[0]!).toBeLessThan(redis.setex.mock.invocationCallOrder[0]!);
+      expect(forUpdate.mock.invocationCallOrder[0]!).toBeLessThan(fakeMailLinkStore.createMailLink.mock.invocationCallOrder[0]!);
     });
 
     it('resend-invite applies the same role check as creating an invite', async () => {
@@ -1958,6 +1957,56 @@ describe('user routes', () => {
       });
       expect(res.status).toBe(200);
       expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-123', expected);
+    });
+
+    describe('siteRestricted', () => {
+      const SITE = '33333333-3333-4333-8333-333333333333';
+      const perms = (overrides: Record<string, unknown>) => ({
+        permissions: [{ resource: 'devices', action: 'read' }],
+        partnerId: null,
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'organization',
+        ...overrides,
+      }) as any;
+      const readMe = (query = '') =>
+        app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+
+      it.each([
+        ['a person limited to one site', perms({ orgId: 'org-9', allowedSiteIds: [SITE] }), true],
+        ['a person limited to an empty set of sites', perms({ orgId: 'org-9', allowedSiteIds: [] }), true],
+        ['a person of an organization without the limit', perms({ orgId: 'org-9' }), false],
+        ['a person of the MSP with full access', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'all' }), false],
+        ['a person of the MSP with selected organizations', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'selected', allowedOrgIds: ['org-9'] }), false],
+        ['a platform administrator', perms({ scope: 'system', permissions: [{ resource: '*', action: '*' }] }), false],
+        ['a person without a role', null, false],
+      ])('%s', async (_who, resolved, expected) => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(resolved);
+
+        const res = await readMe();
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(JSON.parse(text).siteRestricted).toBe(expected);
+        // The boolean only: neither the sites nor the field that holds them.
+        expect(text).not.toContain(SITE);
+        expect(text).not.toContain('allowedSiteIds');
+      });
+
+      it('takes nothing from the request', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(perms({ orgId: 'org-9', allowedSiteIds: [SITE] }));
+        const res = await readMe('?siteRestricted=false');
+        expect((await res.json() as { siteRestricted: boolean }).siteRestricted).toBe(true);
+      });
+
+      it('fails when the permissions cannot be read, and gives no answer about sites', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockRejectedValueOnce(new Error('permissions unavailable'));
+        const res = await readMe();
+        expect(res.status).toBe(500);
+        expect(await res.text()).not.toContain('siteRestricted');
+      });
     });
 
     // The web app hides billing nav and action buttons off this list. If /me

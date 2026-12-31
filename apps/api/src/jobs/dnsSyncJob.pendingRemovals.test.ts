@@ -22,8 +22,8 @@ vi.mock('../services/dnsProviders', async (importOriginal) => {
 vi.mock('../services/secretCrypto', () => ({
   decryptForColumn: (_t: string, _c: string, v: unknown) => v ?? 'decrypted',
 }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn().mockResolvedValue(undefined),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
@@ -45,6 +45,7 @@ function setup(domains: string[], pendingRemovals: unknown) {
     selectReturning([
       {
         policy: {
+          updatedAt: new Date('2027-03-01T00:00:00Z'),
           id: 'pol-1',
           type: 'blocklist',
           domains: domains.map((domain) => ({ domain })),
@@ -71,7 +72,8 @@ beforeEach(() => {
   mockDb.update.mockImplementation(() => ({
     set: vi.fn().mockImplementation((p: Record<string, unknown>) => {
       setCalls.push(p);
-      return { where: vi.fn().mockResolvedValue(undefined) };
+      // The row was not edited meanwhile, so the guarded update marks it.
+      return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'policy' }] })) };
     }),
   }));
 });

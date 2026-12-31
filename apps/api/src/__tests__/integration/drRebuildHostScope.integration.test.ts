@@ -305,7 +305,7 @@ describe('stopping a run', () => {
     await getTestDb().execute(sql`CREATE TRIGGER test_stop_run AFTER INSERT ON bare_metal_recoveries FOR EACH ROW EXECUTE FUNCTION public.test_stop_run()`);
     try {
       const outcome = await withSystemDbAccessContext(() => reconcileDrExecution(started.body.data.id));
-      expect(outcome).toMatchObject({ nextDelayMs: null, pending: [], execution: { status: 'aborted' } });
+      expect(outcome).toMatchObject({ nextDelayMs: null, deliveries: [], execution: { status: 'aborted' } });
     } finally {
       await getTestDb().execute(sql`DROP TRIGGER test_stop_run ON bare_metal_recoveries`);
       await getTestDb().execute(sql`DROP FUNCTION public.test_stop_run()`);
