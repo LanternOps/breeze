@@ -2448,7 +2448,8 @@
     "noneFailing": "No device in these results fails this check.",
     "request": "Request",
     "devices_one": "{{count}} device",
-    "devices_other": "{{count}} devices"
+    "devices_other": "{{count}} devices",
+    "noScored": "No scored results for this baseline."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Request remediation",
@@ -2456,10 +2457,11 @@
     "message_one": "A request to fix this check is stored for {{count}} device:",
     "message_other": "A request to fix this check is stored for {{count}} devices:",
     "approval": "Nothing changes on a device until another person approves the request on the Remediations tab.",
-    "more_one": "and {{count}} more",
-    "more_other": "and {{count}} more",
-    "waiting_one": "{{count}} of these devices already has a request for this check that waits for approval.",
-    "waiting_other": "{{count}} of these devices already have a request for this check that waits for approval.",
+    "devices": "Devices of the request",
+    "leftOut": "Left out of the request:",
+    "alreadyWaits": "A request for this check already waits for approval.",
+    "otherOs": "This baseline is for another operating system.",
+    "otherOwner": "This baseline does not apply to the organization of the device.",
     "waitingUnknown": "It is not known whether a request for this check already waits for approval.",
     "reason": "Reason (optional)",
     "confirm": "Request remediation",
@@ -2468,7 +2470,8 @@
     "partial": "Remediation of {{checkId}} requested for {{requested}} of {{total}} devices.",
     "failed": "Failed to request the remediation",
     "mfaRequired": "Requesting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
-    "unsure": "No answer came for {{devices}}. The request may be stored: look at the Remediations tab before you ask again.",
+    "refused": "Refused:",
+    "unsure": "No confirmation came for {{devices}}. The request may be stored: look at the Remediations tab before you ask again.",
     "notTried_one": "{{count}} device was not tried.",
     "notTried_other": "{{count}} devices were not tried."
   },

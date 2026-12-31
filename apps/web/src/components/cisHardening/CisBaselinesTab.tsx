@@ -18,6 +18,7 @@ import CisBaselineDrawer from './CisBaselineDrawer';
 import CisBaselineForm from './CisBaselineForm';
 import { CisBaselineLink, readOpenCisBaseline, writeOpenCisBaseline, type OpenCisBaseline } from './CisBaselineLink';
 import { CIS_ACTIONS_TD, CIS_ACTIONS_TH, CisListSearch, CisListView } from './CisListView';
+import { storedSchedule } from './cisSchedule';
 import type { Baseline } from './types';
 import { CIS_FILTERS, useCisList } from './useCisList';
 
@@ -271,8 +272,8 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
             </td>
             <td className="px-4 py-3 text-muted-foreground">{bl.benchmarkVersion}</td>
             <td className="px-4 py-3 text-muted-foreground">
-              {bl.scanSchedule?.enabled
-                ? t('cisHardeningCisBaselinesTab.schedule.everyHours', { hours: bl.scanSchedule.intervalHours })
+              {storedSchedule(bl).enabled
+                ? t('cisHardeningCisBaselinesTab.schedule.everyHours', { hours: storedSchedule(bl).intervalHours })
                 : t('cisHardeningCisBaselinesTab.schedule.manual')}
               {bl.scheduleApproval?.status === 'reapproval_required' && (
                 <span

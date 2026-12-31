@@ -2448,7 +2448,8 @@
     "noneFailing": "Kein Gerät in diesen Ergebnissen fällt bei dieser Prüfung durch.",
     "request": "Anforderung",
     "devices_one": "{{count}} Gerät",
-    "devices_other": "{{count}} Geräte"
+    "devices_other": "{{count}} Geräte",
+    "noScored": "Keine bewerteten Ergebnisse für diese Baseline."
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Behebung anfordern",
@@ -2456,10 +2457,11 @@
     "message_one": "Für {{count}} Gerät wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
     "message_other": "Für {{count}} Geräte wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
     "approval": "Auf keinem Gerät ändert sich etwas, bis eine andere Person die Anforderung auf der Registerkarte „Abhilfemaßnahmen“ genehmigt.",
-    "more_one": "und {{count}} weiteres",
-    "more_other": "und {{count}} weitere",
-    "waiting_one": "Für {{count}} dieser Geräte wartet bereits eine Anforderung zu dieser Prüfung auf Genehmigung.",
-    "waiting_other": "Für {{count}} dieser Geräte warten bereits Anforderungen zu dieser Prüfung auf Genehmigung.",
+    "devices": "Geräte der Anforderung",
+    "leftOut": "Nicht in der Anforderung enthalten:",
+    "alreadyWaits": "Eine Anforderung zu dieser Prüfung wartet bereits auf Genehmigung.",
+    "otherOs": "Diese Baseline gilt für ein anderes Betriebssystem.",
+    "otherOwner": "Diese Baseline gilt nicht für die Organisation des Geräts.",
     "waitingUnknown": "Es ist nicht bekannt, ob bereits eine Anforderung zu dieser Prüfung auf Genehmigung wartet.",
     "reason": "Grund (optional)",
     "confirm": "Behebung anfordern",
@@ -2468,7 +2470,8 @@
     "partial": "Behebung von {{checkId}} für {{requested}} von {{total}} Geräten angefordert.",
     "failed": "Behebung konnte nicht angefordert werden",
     "mfaRequired": "Zum Anfordern einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
-    "unsure": "Für {{devices}} kam keine Antwort. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Abhilfemaßnahmen“, bevor Sie sie erneut stellen.",
+    "refused": "Abgelehnt:",
+    "unsure": "Für {{devices}} kam keine Bestätigung. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Abhilfemaßnahmen“, bevor Sie sie erneut stellen.",
     "notTried_one": "{{count}} Gerät wurde nicht versucht.",
     "notTried_other": "{{count}} Geräte wurden nicht versucht."
   },

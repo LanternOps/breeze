@@ -6,7 +6,9 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { runAction, ActionError } from '@/lib/runAction';
+import { storedSchedule } from './cisSchedule';
 import type { Baseline } from './types';
+import { readCisBaselines } from './useCisList';
 import { Drawer } from '../shared/Drawer';
 import HelpTooltip from '../shared/HelpTooltip';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -39,12 +41,13 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
   const orgCount = useOrgStore((s) => s.organizations.length);
   const orgChoiceMissing =
     showOwnerScope && ownerScope === 'organization' && !currentOrgId && orgCount > 1;
+  const stored = baseline && storedSchedule(baseline);
   const [name, setName] = useState(baseline?.name ?? '');
   const [osType, setOsType] = useState(baseline?.osType ?? 'windows');
   const [level, setLevel] = useState(baseline?.level ?? 'l1');
   const [benchmarkVersion, setBenchmarkVersion] = useState(baseline?.benchmarkVersion ?? '');
-  const [scheduleEnabled, setScheduleEnabled] = useState(baseline?.scanSchedule?.enabled ?? false);
-  const [intervalHours, setIntervalHours] = useState(baseline?.scanSchedule?.intervalHours ?? 24);
+  const [scheduleEnabled, setScheduleEnabled] = useState(stored?.enabled ?? false);
+  const [intervalHours, setIntervalHours] = useState(stored?.intervalHours ?? 24);
   const [isActive, setIsActive] = useState(baseline?.isActive ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -55,9 +58,22 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
   useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
 
-  const stored = baseline?.scanSchedule;
   const exclusions = baseline?.customExclusions ?? [];
-  const sameSchedule = scheduleEnabled === (stored?.enabled ?? false) && intervalHours === (stored?.intervalHours ?? 24);
+  const sameSchedule = stored !== null && scheduleEnabled === stored.enabled && intervalHours === stored.intervalHours;
+
+  /**
+   * The time of the next scan to send back, for a schedule that was not changed: a
+   * save replaces the whole schedule, and without its time the next scan would move
+   * a full interval away. A time that has passed is a scan that is due, or one that
+   * ran while the form was open; sent back then, it would run a second time. So it
+   * is read again.
+   */
+  const nextScanAt = async (): Promise<string | null> => {
+    if (!baseline || !stored?.nextScanAt || !sameSchedule) return null;
+    if (!stored.enabled || Date.parse(stored.nextScanAt) > Date.now()) return stored.nextScanAt;
+    const now = (await readCisBaselines(baseline.orgId)).find((one) => one.id === baseline.id);
+    return now ? storedSchedule(now).nextScanAt : null;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,14 +87,6 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
         level,
         benchmarkVersion,
         isActive,
-        // A save replaces the whole schedule: without its time the next scan would
-        // move a full interval away. Another schedule, or a time that has passed since
-        // the form was opened, gets a new time from the server.
-        scanSchedule: {
-          enabled: scheduleEnabled,
-          intervalHours: scheduleEnabled ? intervalHours : stored?.intervalHours,
-          ...(sameSchedule && stored?.nextScanAt && Date.parse(stored.nextScanAt) > Date.now() ? { nextScanAt: stored.nextScanAt } : {}),
-        },
       };
       // The server clears the excluded checks when a save leaves them out.
       if (baseline?.customExclusions) body.customExclusions = baseline.customExclusions;
@@ -108,10 +116,19 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
       }
 
       await runAction({
-        request: () => fetchWithAuth('/cis/baselines', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
+        request: async () => {
+          const next = await nextScanAt();
+          // Another schedule gets its time from the server.
+          const scanSchedule = {
+            enabled: scheduleEnabled,
+            intervalHours: scheduleEnabled ? intervalHours : stored?.intervalHours,
+            ...(next ? { nextScanAt: next } : {}),
+          };
+          return fetchWithAuth('/cis/baselines', {
+            method: 'POST',
+            body: JSON.stringify({ ...body, scanSchedule }),
+          });
+        },
         errorFallback: t('cisHardeningCisBaselineForm.messages.saveFailed'),
         successMessage: t('cisHardeningCisBaselineForm.messages.saveSuccess', { name }),
       });
@@ -141,6 +158,8 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
           : t('cisHardeningCisBaselineForm.title.new')}
       >
         <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {/* What is typed while it saves would be lost with the form. */}
+          <fieldset disabled={saving} className="min-w-0 space-y-5">
           {/* Ownership scope — partner-scope creators only, create-only (#2135) */}
           {showOwnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="cis-baseline-owner">
@@ -271,6 +290,8 @@ export default function CisBaselineForm({ baseline, onClose, onSaved }: CisBasel
               <p className="mt-1 max-h-32 overflow-y-auto wrap-break-word font-mono text-xs">{exclusions.join(', ')}</p>
             </div>
           )}
+
+          </fieldset>
 
           {error && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

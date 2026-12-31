@@ -266,9 +266,55 @@ describe('CisBaselineForm keeps what it does not show', () => {
     expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 12 });
   });
 
-  it('asks for no second scan when the scheduled one ran while the form was open', async () => {
-    render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule: { enabled: true, intervalHours: 48, nextScanAt: '2026-01-01T00:00:00.000Z' } }} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 48 });
+  describe('with a scan that is overdue', () => {
+    const DUE = '2026-01-01T00:00:00.000Z';
+    const overdue: Baseline = { ...viaApi, scanSchedule: { enabled: true, intervalHours: 48, nextScanAt: DUE } };
+    /** The server's list with this baseline as it is stored now; a save is accepted. */
+    const storedNow = (list: () => Response) => fetchWithAuthMock.mockImplementation(async (_url, init) => (init?.method === 'POST' ? okResponse() : list()));
+    const list = (scanSchedule: Baseline['scanSchedule']) => () =>
+      ({ ok: true, status: 200, json: async () => ({ data: [{ ...overdue, scanSchedule }], pagination: { total: 1 } }) }) as unknown as Response;
+    const posts = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+    const saveOverdue = async () => {
+      render(<CisBaselineForm baseline={overdue} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    it('keeps it due', async () => {
+      storedNow(list(overdue.scanSchedule));
+      await saveOverdue();
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0].scanSchedule).toEqual({ enabled: true, intervalHours: 48, nextScanAt: DUE });
+    });
+
+    it('asks for no second scan when it ran while the form was open', async () => {
+      storedNow(list({ enabled: true, intervalHours: 48, nextScanAt: NEXT }));
+      await saveOverdue();
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0].scanSchedule).toEqual({ enabled: true, intervalHours: 48, nextScanAt: NEXT });
+    });
+
+    it('saves nothing when it cannot be read whether it ran, and keeps what was typed', async () => {
+      storedNow(() => ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response);
+      await saveOverdue();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(posts()).toEqual([]);
+      expect(screen.getByLabelText(/^name/i)).toHaveValue('Renamed');
+    });
+  });
+
+  it.each([
+    ['no schedule', null],
+    ['a schedule that does not say whether it is on', { intervalHours: 24 }],
+  ])('shows %s as on, as the server runs it', async (_name, scanSchedule) => {
+    render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Enable scheduled scans')).toBeChecked();
+    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 24 });
+  });
+
+  it('starts a new baseline without a schedule', () => {
+    render(<CisBaselineForm baseline={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Enable scheduled scans')).not.toBeChecked();
   });
 
   it('tells the page about typed text, so that another tab or Back asks first', () => {
@@ -323,6 +369,21 @@ describe('CisBaselineForm as a drawer', () => {
     expect(await screen.findByText('Not allowed here')).toBeInTheDocument();
     expect(screen.getByLabelText(/^name/i)).toHaveValue('Half typed');
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('CisBaselineForm while it saves', () => {
+  it('takes no text that the save would lose, and takes it again after a refusal', async () => {
+    let reply: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    render(<CisBaselineForm baseline={existing} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const fields = () => [...screen.getAllByRole('textbox'), ...screen.getAllByRole('combobox'), ...screen.getAllByRole('checkbox')];
+    await waitFor(() => fields().forEach((field) => expect(field).toBeDisabled()));
+    reply({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as unknown as Response);
+    await screen.findByText('Not allowed here');
+    fields().forEach((field) => expect(field).toBeEnabled());
   });
 });
 

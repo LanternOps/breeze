@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrinterState } from '@breeze/shared';
-import { filterPrinters, lowestSupply, matchesStateFilter, soonestRunOut, sortPrinters } from './printerFilters';
+import { STATE_ORDER, filterPrinters, lowestSupply, matchesStateFilter, soonestRunOut, sortPrinters } from './printerFilters';
 import { row, supply } from './printerTestFixtures';
 
 describe('matchesStateFilter', () => {
@@ -94,7 +94,19 @@ describe('sortPrinters by a column', () => {
   });
 });
 
+it('STATE_ORDER puts what needs attention first', () => {
+  const states = Object.keys(STATE_ORDER) as PrinterState[];
+  expect(states.sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b]))
+    .toEqual(['critical', 'low', 'not_reporting', 'no_supply_data', 'ok', 'not_monitored']);
+});
+
 describe('lowestSupply / soonestRunOut', () => {
+  it('read a row that has only the supplies', () => {
+    const facts = { supplies: [supply({ label: 'Black', percent: 40, runsOutInDays: 30 })] };
+    expect(lowestSupply(facts)?.label).toBe('Black');
+    expect(soonestRunOut(facts)?.label).toBe('Black');
+  });
+
   it('picks the smallest non-null value', () => {
     const r = row({
       supplies: [

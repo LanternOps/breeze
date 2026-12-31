@@ -17,6 +17,7 @@ import CisSummaryCards from './CisSummaryCards';
 import CisComplianceTab from './CisComplianceTab';
 import CisBaselinesTab from './CisBaselinesTab';
 import CisRemediationsTab from './CisRemediationsTab';
+import { LoadingState } from '../shared/states';
 import type { CisSummary } from './types';
 import { CIS_FILTERS, CIS_TABS, type CisTab } from './useCisList';
 
@@ -48,15 +49,16 @@ export default function CisHardeningPage() {
   // The tab and what narrows its list stay when the header switches the organization.
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [summary, setSummary] = useState<CisSummary | null>(null);
-  const [baselinesCount, setBaselinesCount] = useState(0);
-  const [pendingRemediations, setPendingRemediations] = useState(0);
+  // Each belongs to the organization it was read for, and is not shown for another.
+  const [failure, setFailure] = useState<{ orgId: string | null } | null>(null);
+  const [counts, setCounts] = useState<{ orgId: string | null; summary: CisSummary; baselines: number; pending: number } | null>(null);
+  const failed = failure?.orgId === currentOrgId;
+  const shown = counts?.orgId === currentOrgId ? counts : null;
   const [refreshKey, setRefreshKey] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   const fetchSummary = useCallback(async () => {
-    // `failed` stays set until a read succeeds, so a retry does not unmount the
+    // The failure stays set until a read succeeds, so a retry does not unmount the
     // tabs below (and what is being typed in them).
     setLoading(true);
 
@@ -87,16 +89,21 @@ export default function CisHardeningPage() {
 
       if (!complianceData.summary) throw new Error('compliance answer without a summary');
 
-      setSummary(complianceData.summary);
-      setBaselinesCount(baselinesData.pagination?.total ?? 0);
-      setPendingRemediations(remediationsData.pagination?.total ?? 0);
-      setFailed(false);
+      // An aborted read can still end here when its answer was already on its way.
+      if (abortRef.current !== controller) return;
+      setCounts({
+        orgId: currentOrgId,
+        summary: complianceData.summary,
+        baselines: baselinesData.pagination?.total ?? 0,
+        pending: remediationsData.pagination?.total ?? 0,
+      });
+      setFailure(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       // A burst that was superseded must not fail the one that replaced it.
       if (abortRef.current !== controller) return;
       console.error('[CisHardeningPage] summary could not be read:', err);
-      setFailed(true);
+      setFailure({ orgId: currentOrgId });
     } finally {
       // Only the newest request may clear the spinner: an aborted one still
       // runs its `finally`, and clearing there would render the page as loaded
@@ -131,7 +138,7 @@ export default function CisHardeningPage() {
         )}
       />
 
-      {loading && !summary && !failed ? (
+      {loading && !counts && !failure ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
@@ -154,13 +161,10 @@ export default function CisHardeningPage() {
               </button>
             </div>
           )}
-          {!failed && summary && (
-            <CisSummaryCards
-              summary={summary}
-              baselinesCount={baselinesCount}
-              pendingRemediations={pendingRemediations}
-            />
+          {!failed && shown && (
+            <CisSummaryCards summary={shown.summary} baselinesCount={shown.baselines} pendingRemediations={shown.pending} />
           )}
+          {!failed && !shown && <LoadingState layout="cards" rows={4} testId="cis-summary-loading" />}
 
           <OverflowTabs
             tabs={CIS_TABS.map((id) => {
