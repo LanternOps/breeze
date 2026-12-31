@@ -416,8 +416,18 @@ export type CommandRevalidationRow = {
   /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
   policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
-/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
-export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
+/**
+ * What a policy removes from a device now. `rule` is the rule that made the
+ * finding behind the uninstall (list and `softwareRuleIdentity`), null when no
+ * rule names the title, undefined for a command from before commands named one.
+ */
+export type PolicyRemovals = {
+  stillRemoves: (uninstall: {
+    name: string;
+    version: string;
+    rule: { list: 'software' | 'denied'; identity: string } | null | undefined;
+  }) => boolean;
+};
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 

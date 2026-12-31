@@ -49,6 +49,7 @@ import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import { softwareRuleIdentity } from '../../services/softwarePolicyRuleLists';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
@@ -191,6 +192,29 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     const row = await complianceRow(f);
     expect(JSON.stringify(row.remediationErrors ?? [])).not.toContain('cooldown');
     expect(await auditActions(f)).not.toContain('remediation_deferred');
+  });
+
+  it('a finding from before findings named their rule removes nothing until the next pass has written it again', async () => {
+    const detectedAt = '2026-01-01T00:00:00.000Z';
+    await getTestDb().insert(softwareComplianceStatus).values({
+      policyId: f.policyId, deviceId: f.deviceId, status: 'violation', lastChecked: new Date(), remediationStatus: 'pending',
+      violations: [{ type: 'unauthorized', severity: 'critical', detectedAt, software: { name: TITLE, version: VERSION, vendor: 'Example Vendor' }, rule: { name: TITLE } }],
+    });
+    expect((await runAutoJob(f)).commandsQueued).toBe(0);
+    expect(await uninstallCommands(f)).toEqual([]);
+    expect(await complianceRow(f)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0, lastRemediationAttempt: null });
+
+    await checkPolicy(f.policyId);
+    expect(uninstallTargets).toEqual([f.deviceId]);
+    expect((await runAutoJob(f)).commandsQueued).toBe(1);
+    const [command] = await uninstallCommands(f);
+    expect(command!.payload).toMatchObject({
+      name: TITLE, version: VERSION, vendor: 'Example Vendor', catalogId: null,
+      rule: { list: 'software', identity: softwareRuleIdentity({ name: TITLE }) },
+    });
+    const [row] = await getTestDb().select({ violations: softwareComplianceStatus.violations }).from(softwareComplianceStatus)
+      .where(eq(softwareComplianceStatus.policyId, f.policyId));
+    expect(row!.violations).toEqual([expect.objectContaining({ detectedAt })]);
   });
 
   it('a failed uninstall result over the socket sets the compliance row failed with the reason in remediation_errors', async () => {

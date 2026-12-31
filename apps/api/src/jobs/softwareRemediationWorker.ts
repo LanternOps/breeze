@@ -13,6 +13,7 @@ import {
   evaluateSoftwarePolicyArming,
   hasArmedRemovalRule,
   matchArmedUninstallViolations,
+  removalRuleOfFinding,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
@@ -300,6 +301,15 @@ async function readInFlightUninstallKeys(
   }
 
   return keys;
+}
+
+/** The first finding of each name and version. */
+function uniqueTitles<V extends { software?: { name?: string; version?: string | null } }>(violations: V[]): V[] {
+  const seen = new Set<string>();
+  return violations.filter(({ software }) => {
+    const key = normalizeSoftwareKey(software?.name?.trim() ?? '', software?.version ?? undefined);
+    return seen.has(key) ? false : Boolean(seen.add(key));
+  });
 }
 
 /** Exported for tests — the arming gate (#3543) is the last hop before an
@@ -618,29 +628,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
 
   try {
     const rawViolations = Array.isArray(compliance.violations) ? compliance.violations : [];
-    const unauthorizedViolations: Array<{
-      type?: string;
-      software?: {
-        name?: string;
-        version?: string | null;
-        vendor?: string | null;
-      };
-    }> = [];
-    const seenViolationKeys = new Set<string>();
-    for (const violation of rawViolations) {
-      if (!violation || typeof violation !== 'object') continue;
-      const typed = violation as {
-        type?: string;
-        software?: { name?: string; version?: string | null; vendor?: string | null };
-      };
-      if (typed.type !== 'unauthorized') continue;
-      const softwareName = typed.software?.name?.trim();
-      if (!softwareName) continue;
-      const key = normalizeSoftwareKey(softwareName, typed.software?.version ?? undefined);
-      if (seenViolationKeys.has(key)) continue;
-      seenViolationKeys.add(key);
-      unauthorizedViolations.push(typed);
-    }
+    const unauthorizedViolations = rawViolations.filter((violation) =>
+      !!violation && violation.type === 'unauthorized' && !!violation.software?.name?.trim());
 
     if (unauthorizedViolations.length === 0) {
       await db
@@ -660,13 +649,15 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
 
     // #8959 W4a: what this job may uninstall. An automatic job acts on the
-    // violations an armed live rule matches (every one when the policy itself
-    // is armed); a verified manual job keeps today's meaning. Neither ever
+    // findings whose own rule is still live and armed; a verified manual job
+    // keeps today's meaning. Neither ever
     // targets the Breeze agent or Breeze Assist: the command queue refuses
     // those, so queueing one would only fail and use up the attempt budget.
-    const actionableViolations = trigger === 'manual'
+    // One uninstall per name and version, chosen after the arming: of two
+    // vendors of one title, the one whose rule is armed counts.
+    const actionableViolations = uniqueTitles(trigger === 'manual'
       ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
-      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations);
+      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
     if (actionableViolations.length === 0) {
       const protectedNames = unauthorizedViolations
         .map((violation) => violation.software?.name?.trim() ?? '')
@@ -733,6 +724,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       }
 
       dispatchAttempted = true;
+      // What the claim judges the uninstall by when its device is ready
+      // (softwareUninstallRevalidation.ts). The agent reads name and version.
+      const rule = removalRuleOfFinding(violation);
       try {
         await queueCommand(
           data.deviceId,
@@ -740,6 +734,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
           {
             name: softwareName,
             version: softwareVersion,
+            vendor: violation.software?.vendor ?? null,
+            catalogId: violation.software?.catalogId ?? null,
+            ...(rule === undefined ? {} : { rule }),
             policyId: policy.id,
             complianceStatusId: compliance.id,
             source: 'software_policy',
@@ -838,7 +835,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       actor: 'system',
       details: {
         policyName: policy.name,
-        unauthorizedViolations: unauthorizedViolations.length,
+        unauthorizedViolations: uniqueTitles(unauthorizedViolations).length,
         commandsQueued,
         skippedInFlight,
         errors: remediationErrors,

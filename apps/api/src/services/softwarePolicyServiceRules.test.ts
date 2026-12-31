@@ -4,6 +4,7 @@ import { watchKey } from './monitoringActiveWatches';
 import {
   applyServiceRules,
   MAX_DERIVED_SERVICE_WATCHES,
+  requiredRuleMatched,
   SERVICE_STATE_FRESHNESS_MS,
   serviceNamesForOs,
   serviceObservationKey,
@@ -31,6 +32,7 @@ function run(input: {
   violations?: SoftwarePolicyViolation[];
   rules?: Array<{ name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string; permittedOnly?: boolean }>;
   matched?: string[];
+  matchedRules?: object[];
   names?: string[];
   observations?: Record<string, ServiceObservation>;
   mode?: 'allowlist' | 'blocklist' | 'audit';
@@ -40,7 +42,7 @@ function run(input: {
     mode: input.mode ?? 'allowlist',
     violations: input.violations ?? [],
     rules,
-    inventoryMatchedRuleNames: new Set(input.matched ?? []),
+    inventoryMatchedRules: new Set(input.matchedRules ?? rules.filter((rule) => input.matched?.includes(rule.name))),
     serviceNamesByCatalogId: new Map([[CATALOG, input.names ?? ['ctrld']]]),
     observations: new Map(Object.entries(input.observations ?? {}).map(([name, o]) => [serviceObservationKey(name), o])),
     now: NOW,
@@ -209,7 +211,7 @@ describe('applyServiceRules — modes, constraints, freshness', () => {
       mode: 'allowlist',
       violations: [missing(), missingB],
       rules: [RULE, ruleB],
-      inventoryMatchedRuleNames: new Set(),
+      inventoryMatchedRules: new Set(),
       serviceNamesByCatalogId: new Map([[CATALOG, ['ctrld']]]),
       observations: new Map([[serviceObservationKey('ctrld'), obs('running')]]),
       now: NOW,
@@ -234,6 +236,48 @@ describe('applyServiceRules — permittedOnly rules (#7947)', () => {
   it('a required rule with the same service still gets not_running', () => {
     const out = run({ rules: [RULE], matched: ['Control D'], observations: { ctrld: obs('stopped') } });
     expect(out).toEqual([expect.objectContaining({ type: 'not_running' })]);
+  });
+});
+
+describe('applyServiceRules: matched rules are kept per rule', () => {
+  const PERMITTED = { name: RULE.name, permittedOnly: true };
+  const PERMITTED_ITEM = { ...RULE, permittedOnly: true };
+  const LIMITED = { ...RULE, minVersion: '9.0' };
+
+  it.each(['running', 'stopped', 'not_found', 'error'] as const)('a permitted rule never settles a required rule of the same name (%s)', (status) => {
+    const input = { violations: [missing(LIMITED)], observations: { ctrld: obs(status) } };
+    const before = run({ ...input, rules: [LIMITED], matchedRules: [] });
+    for (const permitted of [PERMITTED, PERMITTED_ITEM]) {
+      expect(run({ ...input, rules: [permitted, LIMITED], matchedRules: [permitted] })).toEqual(before);
+    }
+  });
+
+  it('a permitted match adds no service finding to a required rule that inventory did not match', () => {
+    // The first required rule takes the only missing finding, so none is left for the second.
+    const second = { ...LIMITED };
+    const input = { violations: [missing(LIMITED)], observations: { ctrld: obs('stopped') } };
+    const before = run({ ...input, rules: [LIMITED, second], matchedRules: [] });
+    expect(before).toHaveLength(1);
+    expect(run({ ...input, rules: [LIMITED, second, PERMITTED_ITEM], matchedRules: [PERMITTED_ITEM] })).toEqual(before);
+  });
+
+  it('two required rules for one catalog item settle as today', () => {
+    // Inventory matches the first; the service is running, so the second is settled too.
+    expect(run({ rules: [RULE, LIMITED], matchedRules: [RULE], violations: [missing(LIMITED)], observations: { ctrld: obs('running') } })).toEqual([]);
+    const stopped = run({ rules: [RULE, LIMITED], matchedRules: [RULE], violations: [missing(LIMITED)], observations: { ctrld: obs('stopped') } });
+    expect(stopped.map((v) => [v.type, v.rule?.minVersion])).toEqual([['not_running', undefined], ['not_running', '9.0']]);
+  });
+});
+
+describe('requiredRuleMatched', () => {
+  const LIMITED = { ...RULE, minVersion: '9.0' };
+  const PERMITTED = { ...LIMITED, permittedOnly: true };
+  it('is true only for the required rule that the finding names', () => {
+    const rules = [RULE, LIMITED, PERMITTED];
+    expect(requiredRuleMatched(rules, new Set([RULE]), RULE)).toBe(true);
+    expect(requiredRuleMatched(rules, new Set([RULE]), LIMITED)).toBe(false);
+    expect(requiredRuleMatched(rules, new Set([PERMITTED]), LIMITED)).toBe(false);
+    expect(requiredRuleMatched(rules, new Set([RULE]), undefined)).toBe(false);
   });
 });
 

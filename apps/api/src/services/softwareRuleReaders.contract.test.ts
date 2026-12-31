@@ -36,10 +36,10 @@ const READERS: Record<string, Reader> = {
 
   // Findings and removal
   'apps/api/src/services/softwarePolicyRemovalArming.ts': one('only the change of mode reads all lists; what a policy removes by itself counts software', 'A3'),
-  'apps/api/src/services/softwarePolicyService.ts': one('the normalizer reads all lists; the evaluator and the rule arming read software', 'A4'),
-  'apps/api/src/jobs/softwareComplianceWorker.ts': one('the install count and the service watches concern required rules, which only software holds; the evaluator gets all rules', 'A4'),
-  'apps/api/src/jobs/softwareRemediationWorker.ts': one('it hands all rules to matchArmedUninstallViolations, which reads software', 'A4'),
-  'apps/api/src/services/softwareUninstallRevalidation.ts': one('it hands all rules to matchArmedUninstallViolations, which reads software', 'A4'),
+  'apps/api/src/services/softwarePolicyService.ts': one('the normalizer reads all lists; the evaluator and the rule arming read software and denied, and an approval decides no finding'),
+  'apps/api/src/jobs/softwareComplianceWorker.ts': one('the install count and the service watches concern required rules, which only software holds; the evaluator gets all rules'),
+  'apps/api/src/jobs/softwareRemediationWorker.ts': one('it hands all rules to matchArmedUninstallViolations, which reads the list that denies'),
+  'apps/api/src/services/softwareUninstallRevalidation.ts': one('it hands all rules to matchArmedUninstallViolations, which reads the list that denies'),
   'apps/api/src/services/softwarePolicyInstallPreview.ts': one('only a required rule installs, and only software holds required rules'),
   'apps/api/src/services/configPolicyAutomaticSoftwareChange.ts': one('it hands all rules to softwarePolicyRemovalArming, which reads software', 'A3'),
 

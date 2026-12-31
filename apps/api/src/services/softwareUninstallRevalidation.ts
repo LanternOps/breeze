@@ -7,6 +7,15 @@
  * device can also move to another group, site or policy, or no longer have the
  * title. So the claim asks what the remediation worker asked, on live rows:
  * does this policy still win the device, and does it still remove this title?
+ *
+ * The command names the rule that made its finding. Only that rule sends it: it
+ * must still be in the policy, armed, and match what is installed now. Another
+ * rule that covers the title makes its own finding, with its own waiting time.
+ * A command for a title that a strict allowlist does not name says so, and goes
+ * only while no rule names the title. A command from before commands named
+ * their rule is judged on the inventory of now, by whichever armed rule covers
+ * the title.
+ *
  * The version counts only where a rule limits the title to some versions; an
  * app that updated itself is otherwise still to be removed. If the answer is
  * no, the command is cancelled, which settles the compliance row, and the next
@@ -33,7 +42,8 @@ import type {
 } from './commandClaimEligibility';
 import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
 import {
-  evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules, titleHasVersionRule,
+  armedRemovalCheck, evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules,
+  titleHasVersionRule, type RemovalRule,
 } from './softwarePolicyService';
 import { isAutomaticPolicyUninstall } from './softwareUninstallClaimHold';
 
@@ -71,12 +81,29 @@ async function readPolicyRemovals(
     if (!policy || policy.isActive !== true) return null;
     const rules = normalizeSoftwarePolicyRules(policy.rules);
     const { violations } = await evaluateSoftwarePolicyForDevice(policy, row.deviceId);
+    const found = violations.filter((violation) => violation.type === 'unauthorized');
+    const armed = matchArmedUninstallViolations(policy, rules, found);
+    const ruleRemoves = armedRemovalCheck(policy, rules);
     return {
-      titles: matchArmedUninstallViolations(policy, rules, violations)
-        .map((violation) => ({ name: text(violation.software?.name), version: text(violation.software?.version) })),
-      versionLimited: (name) => titleHasVersionRule(rules, { name }),
+      stillRemoves: ({ name, version, rule }) => {
+        const anyVersion = !titleHasVersionRule(rules, { name });
+        const isTitle = ({ software }: (typeof found)[number]) =>
+          text(software?.name) === name && (anyVersion || text(software?.version) === version);
+        if (rule === undefined) return armed.some(isTitle);
+        if (rule === null) return armed.some((violation) => !violation.rule && isTitle(violation));
+        // Not the rule that the finding of now names: a newer one may cover the title too.
+        return found.some((violation) => isTitle(violation) && ruleRemoves(rule, violation.software));
+      },
     };
   });
+}
+
+/** The rule a command names; 'unreadable' for anything the remediation worker does not write. */
+function ruleOfCommand(payload: Record<string, unknown>): RemovalRule | null | undefined | 'unreadable' {
+  const { rule } = payload;
+  if (rule === undefined || rule === null) return rule;
+  const { list, identity } = typeof rule === 'object' ? rule as Record<string, unknown> : {};
+  return (list === 'software' || list === 'denied') && typeof identity === 'string' ? { list, identity } : 'unreadable';
 }
 
 export async function automaticUninstallRefusal(
@@ -87,7 +114,8 @@ export async function automaticUninstallRefusal(
   const payload = row.payload as Record<string, unknown>;
   const policyId = typeof payload.policyId === 'string' ? payload.policyId : '';
   const name = text(payload.name);
-  if (!policyId || !name) return NO_LONGER_APPLIES;
+  const rule = ruleOfCommand(payload);
+  if (!policyId || !name || rule === 'unreadable') return NO_LONGER_APPLIES;
 
   const shared = row.policyRemovalsOnDevice;
   let reading = shared?.get(policyId);
@@ -97,8 +125,5 @@ export async function automaticUninstallRefusal(
   }
   const removals = await reading;
   if (!removals) return NO_LONGER_APPLIES;
-  const anyVersion = !removals.versionLimited(name);
-  return removals.titles.some((title) => title.name === name && (anyVersion || title.version === text(payload.version)))
-    ? null
-    : NO_LONGER_APPLIES;
+  return removals.stillRemoves({ name, version: text(payload.version), rule }) ? null : NO_LONGER_APPLIES;
 }

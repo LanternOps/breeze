@@ -126,12 +126,29 @@ function outcomeFor(obs: EffectiveObservation, inventoryMatched: boolean, constr
   return 'service_unverified';
 }
 
-export function applyServiceRules(input: {
+/**
+ * Whether inventory matched the required rule that a finding names. Asked per
+ * rule and not per name: a permitted rule of the same name, or a required one
+ * with other versions, does not prove that this one is installed.
+ */
+export function requiredRuleMatched<R extends ServiceRule>(
+  rules: readonly R[],
+  matched: ReadonlySet<R>,
+  named: Pick<ServiceRule, 'name' | 'catalogId' | 'minVersion' | 'maxVersion'> | undefined,
+): boolean {
+  return named !== undefined && rules.some((rule) =>
+    rule.permittedOnly !== true && matched.has(rule)
+    && rule.name === named.name && rule.catalogId === named.catalogId
+    && rule.minVersion === named.minVersion && rule.maxVersion === named.maxVersion);
+}
+
+export function applyServiceRules<R extends ServiceRule>(input: {
   mode: 'allowlist' | 'blocklist' | 'audit';
   /** From evaluateSoftwareInventory. */
   violations: SoftwarePolicyViolation[];
-  rules: ServiceRule[];
-  inventoryMatchedRuleNames: Set<string>;
+  rules: readonly R[];
+  /** The entries of `rules` that some inventory row matched, from evaluateSoftwareInventoryDetailed. */
+  inventoryMatchedRules: ReadonlySet<R>;
   /** OS-filtered `service_running` names per catalog id, for the rules applicable to this device. */
   serviceNamesByCatalogId: Map<string, string[]>;
   /** ONE device's observations, keyed by serviceObservationKey(name). */
@@ -156,7 +173,11 @@ export function applyServiceRules(input: {
       !removed.has(i) && !replaced.has(i)
       && v.type === 'missing' && v.rule?.name === rule.name && v.rule?.catalogId === rule.catalogId);
     const inventoryMatched = missingIndex === -1;
-    if (inventoryMatched && !input.inventoryMatchedRuleNames.has(rule.name)) continue;
+    // Required rules of one name and catalog item share their evidence; a
+    // permitted rule gives none.
+    if (inventoryMatched && !input.rules.some((other) => other.permittedOnly !== true
+      && other.name === rule.name && other.catalogId === rule.catalogId
+      && input.inventoryMatchedRules.has(other))) continue;
 
     const constrained = Boolean(rule.vendor || rule.minVersion || rule.maxVersion);
     let worst: { outcome: Outcome; name: string; obs: EffectiveObservation } | null = null;
