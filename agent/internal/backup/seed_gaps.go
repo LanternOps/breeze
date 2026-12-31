@@ -23,12 +23,21 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	if stat == nil {
 		stat = os.Lstat
 	}
-	gap := func(path string, cause error) error {
-		live := livePathForVSS(path, r.shadows)
-		r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
-		return r.seed.volumeGap(live)
+	unknown := false
+	if r.seed.state != nil {
+		var err error
+		if unknown, err = stateFileExists(r.seed.state, volumesUnknownFile); err != nil {
+			return nil, err
+		}
 	}
-	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, gap)
+	checks, err := map[int]seedinventory.RootIdentity(nil), error(seedinventory.ErrTorn)
+	if !unknown {
+		checks, err = seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
+			live := livePathForVSS(path, r.shadows)
+			r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
+			return r.seed.volumeGap(live)
+		})
+	}
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return nil, errBackupStopped
 	}
@@ -36,10 +45,16 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 		// Nothing tells whether a volume is missing now. Keep the old copy of
 		// everything that the walk does not find. The damaged list stays, so
 		// that the next slice of this series does the same.
-		log.Warn("a saved backup state file is damaged, continuing without it", "path", filepath.Join(r.seed.crashes.dir.Name(), "directories"), "error", err)
+		file := filepath.Join(r.seed.crashes.dir.Name(), "directories")
+		if unknown {
+			file = filepath.Join(r.seed.state.Name(), volumesUnknownFile)
+		}
+		log.Warn("the volumes of the earlier parts are not known, keeping what this part does not find", "path", file)
 		checks, err = map[int]seedinventory.RootIdentity{}, nil
+		r.seed.reconcile.volumesUnknown, r.seed.reconcile.otherVolume = true, nil
 		for _, path := range paths {
-			err = errors.Join(err, gap(cleanBackupRoot(path), seedinventory.ErrTorn))
+			// What the walk finds is current, so this is no gap of a changed volume.
+			err = errors.Join(err, r.seed.unknownPath(livePathForVSS(cleanBackupRoot(path), r.shadows)))
 		}
 	}
 	if err != nil || len(checks) == len(paths) || r.base == nil {
@@ -282,6 +297,8 @@ func bothKindsWarning(name string) string {
 	return fmt.Sprintf("%s was backed up both as a file or link and as a folder. Breeze could not check which one is current and kept both. A restore cannot return both at once. To restore the folder, select the items inside it. Check that the folder around it is available before the next backup.", name)
 }
 
+const volumesUnknownWarning = "Breeze could not check whether a volume in the selected folders was missing. Breeze kept the earlier versions of all files that it did not find. This can include deleted files. Check that all volumes are available before the next backup."
+
 const keptSpellingWarning = "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup."
 
 // The previous content that a closing backup kept without seeing it in the
@@ -302,6 +319,9 @@ func (r *seedReconcile) keptWarnings() []string {
 	}
 	if n := r.both.more(); n > 0 {
 		kept = append(kept, fmt.Sprintf("The same applies to %d more name(s).", n))
+	}
+	if r.volumesUnknown {
+		kept = append(kept, volumesUnknownWarning)
 	}
 	if len(r.keptSpellings) > 0 {
 		kept = append(kept, keptSpellingWarning)
@@ -599,7 +619,9 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 				if l.name == found && l.found {
 					return nil // replaced by its own name
 				}
-				if l.found && l.below(found) && name != exact && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
+				// Without the volumes, the leaf can be in the place of a mount
+				// point. Then both stay, and the result names them.
+				if !r.volumesUnknown && l.found && l.below(found) && name != exact && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
 					return nil
 				}
 			}

@@ -24,6 +24,7 @@ type seedReconcile struct {
 	emptyRoot                  string
 	replacedRoots, both        namedSample
 	keptSkipped                bool
+	volumesUnknown             bool
 	keptSpellings              map[string]bool // spellings without an answer that still have entries
 	otherVolume                map[string]bool // labels of the folders with a changed volume in them
 	volumes                    seedinventory.VolumeLog

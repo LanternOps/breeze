@@ -79,6 +79,70 @@ func (o inventoryOwner) matches(b *SeedBlock) bool {
 	return b.SeriesID != nil && *o.SeriesID == *b.SeriesID
 }
 
+// This file says that the volumes of the earlier parts are not known for the
+// rest of the series: a list made now takes the mount point of a missing volume
+// for a plain folder. Only its presence counts, so damage cannot hide it, and
+// helpers that do not know it leave it alone.
+const volumesUnknownFile = "volumes-unknown"
+
+func markVolumesUnknown(dir *os.Root) error {
+	if marked, err := stateFileExists(dir, volumesUnknownFile); err != nil || marked {
+		return err
+	}
+	f, err := dir.OpenFile(volumesUnknownFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return localWriteError(err)
+	}
+	return localWriteError(errors.Join(f.Sync(), f.Close()))
+}
+
+// trackVolumes runs before any list is removed, so that a crash cannot lose
+// the mark. The first part has nothing to lose, and a computer that never held
+// a part of this backup has the checks of a fresh helper.
+func trackVolumes(dir *os.Root, next *SeedBlock, owned bool) error {
+	if next.Ordinal <= 1 {
+		if marked, err := stateFileExists(dir, volumesUnknownFile); err != nil || !marked {
+			return err
+		}
+		return dir.Remove(volumesUnknownFile)
+	}
+	if owned {
+		return nil
+	}
+	for _, trace := range []string{"active.json", "publish-time.json", inventoryDir("", next.LayoutFingerprint)} {
+		if _, err := dir.Lstat(trace); err == nil {
+			return markVolumesUnknown(dir)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkVolumes runs before a later part makes its list again, for example
+// after a change of the exclusions. The list still tells the volumes. If one
+// is not there now, only the mark can keep its files.
+func checkVolumes(ctx context.Context, state, list *os.Root, roots []string) error {
+	missing := false
+	checks, err := seedinventory.RootIdentities(ctx, list, roots, os.Lstat, func(string, error) error { missing = true; return nil })
+	if errors.Is(err, seedinventory.ErrTorn) {
+		missing = true
+	} else if err != nil {
+		return err
+	}
+	for i, prior := range checks {
+		info, err := os.Lstat(roots[i])
+		if err == nil {
+			err = prior.Check(roots[i], info)
+		}
+		missing = missing || err != nil
+	}
+	if !missing {
+		return nil
+	}
+	return markVolumesUnknown(state)
+}
+
 // finishSeedInventory retires a matching series or checks ordinary-job expiry.
 // A delayed completion must leave a superseding series alone.
 func finishSeedInventory(dir string, seed *SeedBlock, cutoff *time.Time) error {
@@ -142,6 +206,11 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 	if finishing != nil && !prior.matches(finishing) {
 		return nil
 	}
+	if next != nil {
+		if err := trackVolumes(dir, next, known && prior.matches(next)); err != nil {
+			return err
+		}
+	}
 	if !known || !prior.matches(next) {
 		// A saved list proves its selection, but not its series. Without the
 		// owner, make the list again: files that are only in the selection of
@@ -156,7 +225,7 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 					return err
 				}
 			}
-			if err := removeUnownedInventory(dir, next, !known); err != nil {
+			if err := removeInventory(dir, next.LayoutFingerprint); err != nil {
 				return err
 			}
 		}

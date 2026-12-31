@@ -26,7 +26,22 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	overflow := make(map[int]bool)
 	remaining := 4 << 20
 	checks = make(map[int]RootIdentity)
+	// A cut between two entries leaves a valid list without its last mounts.
+	// Only the cursor of the walk tells. An automatic part has no such files.
+	var c cursor
+	b, err := securefs.ReadRegularInRoot(dir, "cursor")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	_, e := dir.Lstat("segments")
+	walked := err == nil || e == nil
+	if walked && (len(b) <= sha256.Size || sha256.Sum256(b[sha256.Size:]) != [32]byte(b[:sha256.Size]) || json.Unmarshal(b[sha256.Size:], &c) != nil || !c.SeedInventoryComplete) {
+		return nil, errTorn
+	}
 	f, err := securefs.OpenRegularInRoot(dir, "directories", false)
+	if walked && errors.Is(err, os.ErrNotExist) {
+		return nil, errTorn
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return checks, nil
 	}
@@ -41,11 +56,6 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	s := store{Options: Options{Roots: roots}}
 	s.queue.File = f
 	s.QueueEnd = fi.Size()
-	// A cut between two entries leaves a valid list without its last mounts.
-	var c cursor
-	if b, err := securefs.ReadRegularInRoot(dir, "cursor"); err == nil && len(b) > sha256.Size {
-		_ = json.Unmarshal(b[sha256.Size:], &c)
-	}
 	if s.QueueEnd == 0 || s.QueueEnd < c.QueueEnd {
 		return nil, errTorn
 	}

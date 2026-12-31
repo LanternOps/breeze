@@ -41,6 +41,8 @@ type Coverage func(done []byte, scan func(add func(string, int) error) error) er
 type Options struct {
 	Coverage  Coverage
 	JoinRoots []string
+	// BeforeReset sees the saved list before it is made again.
+	BeforeReset func() error
 
 	// StateRoot is borrowed from the layout lock holder. Dir remains the
 	// display name and exclusion path when this handle is supplied.

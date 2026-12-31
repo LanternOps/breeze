@@ -2594,10 +2594,13 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		defer func() { _ = dir.Close() }()
 		defer release()
 	}
+	saved := false
 	for _, name := range seedinventory.StateFiles() {
-		if _, err := stateFileExists(dir, name); err != nil {
+		exists, err := stateFileExists(dir, name)
+		if err != nil {
 			return err
 		}
+		saved = saved || exists && (name == "cursor" || name == "segments" || name == "directories")
 	}
 	roots, _ := walkRoots(m.config.Paths, req.shadows)
 	liveRoots, _ := walkRoots(m.config.Paths, nil)
@@ -2627,7 +2630,12 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			}
 		}
 	}
+	var beforeReset func() error
+	if cp := req.checkpoint; cp != nil && cp.coverage.Ordinal > 1 && saved {
+		beforeReset = func() error { return checkVolumes(req.ctx, state, dir, roots) }
+	}
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
+		BeforeReset:      beforeReset,
 		FreeSpaceForTest: seedParentFreeSpace,
 		JoinRoots:        joinRoots,
 		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
