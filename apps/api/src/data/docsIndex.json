@@ -5217,6 +5217,7 @@
       "In the web UI",
       "Compose file changes",
       "Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`",
+      "Unreleased: network asset tables join the row-security policy pass",
       "Unreleased: Remediate installs the update",
       "v0.134.0: several API containers on one host (Beta)",
       "v0.134.0: Promtail replaced by Grafana Alloy (monitoring overlay)",
@@ -5389,6 +5390,11 @@
         "heading": "Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`",
         "anchor": "unreleased-guided-setupsh-and-the-boot-service-read-compose_file",
         "text": "The script changes apply as soon as you fetch the current `guided-setup.sh` from `main`, also on v0.134.0. The monitoring files in the last row come with the release after v0.134.0.\n\n| Change | Required action |\n|---|---|\n| `guided-setup.sh` and the boot service start Breeze with the files that `COMPOSE_FILE` in `.env` names. Before, they used `docker-compose.yml` alone, and the boot service removed the containers of every other file at shutdown. | Nothing if you use `docker-compose.yml` alone. If you use more files, for example `docker-compose.monitoring.yml`, name all of them in [`COMPOSE_FILE`](/deploy/environment/#docker-deployment). Then update the boot service once, if you installed it: fetch the current script and run `bash guided-setup.sh --install-systemd`. |\n| With `COMPOSE_FILE` set and one API container, a list that cannot be used gives a warning, and `docker-compose.yml` is used alone. | Read the output of the script. If it says `COMPOSE_FILE is not used`, correct the list and run it again. |\n| With `COMPOSE_FILE` set, the script stops before it starts anything if Postgres would change its volume or folder. The boot service does not start Breeze with `docker-compose.yml` alone if the list keeps the database somewhere else. | Nothing, unless you see one of the messages in [Environment Variables](/deploy/environment/#how-guided-setupsh-uses-compose_file). |\n| In `.env`, a comment after a closing quote (`KEY=\"value\" # comment`) now ends the value for `guided-setup.sh`, as it did for Compose. | Nothing. |\n| New optional file `deploy/docker-compose.multi-api.monitoring.yml`, and a change in `monitoring/prometheus.yml` that goes with it. | Only for the monitoring stack with several API containers; see [Scaling](/deploy/scaling/#monitoring-several-api-containers). |"
+      },
+      {
+        "heading": "Unreleased: network asset tables join the row-security policy pass",
+        "anchor": "unreleased-network-asset-tables-join-the-row-security-policy-pass",
+        "text": "| Change | Required action |\n|---|---|\n| The start-up pass over the row-security policies also converts the discovered asset, SNMP device, network monitor, discovery job, discovery profile and site tables, so their policies evaluate the caller's tenant context once per statement (for network monitors, the organization part of the policy). Which rows a caller can read or write does not change. The pass works as before: a brief exclusive lock on one table at a time, a table in use is skipped and retried at the next start, and statements that use the table, including inserts of rows that refer to a site, wait while the pass waits for or holds its lock. `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true` still turns it off. | Nothing. |\n| With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the [`CALL` command](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once, also if you ran it for an earlier release. |"
       },
       {
         "heading": "Unreleased: Remediate installs the update",
