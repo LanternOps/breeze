@@ -14,7 +14,8 @@ vi.mock('../db', () => ({
     select: () => ({
       from: () => {
         const rows = selectResults.shift() ?? [];
-        return Object.assign(Promise.resolve(rows), { groupBy: () => Promise.resolve(rows) });
+        const grouped = { groupBy: () => Promise.resolve(rows) };
+        return Object.assign(Promise.resolve(rows), grouped, { where: () => grouped });
       },
     }),
     insert: () => ({
