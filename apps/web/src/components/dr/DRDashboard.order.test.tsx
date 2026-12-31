@@ -264,6 +264,19 @@ describe('an order that has to wait for the older executions', () => {
   });
 });
 
+it('starts at the first page when a filter is chosen after the first read failed', async () => {
+  answers['/dr/executions?limit=100'] = () => json({}, 500);
+  answers['/dr/executions?limit=100&status=failed'] = () => json({
+    data: Array.from({ length: 60 }, (_, i) => execution(1000 - i, { status: 'failed' })), page: { hasMore: false, nextCursor: null },
+  });
+  window.history.replaceState(null, '', '/dr#executions&runs.page=2');
+  render(<DRDashboard />);
+  await screen.findByTestId('dr-executions-load-failed');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
+  await screen.findByRole('table');
+  expect(rowTexts('Executions')[0]).toBe('e-1000');
+});
+
 describe('a link with a filter and a page, pasted while another filter is shown', () => {
   it('opens that page of the executions', async () => {
     const failed = Array.from({ length: 60 }, (_, i) => execution(1000 - i, { status: 'failed' }));

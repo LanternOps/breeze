@@ -359,6 +359,13 @@ export default function DRExecutionView({
     return next;
   }), []);
 
+  /** Refused because the recovery is not what it was here: so is its code, and the run is read again. */
+  const afterRefusal = useCallback(async (recoveryId: string, err: unknown) => {
+    if (!(err instanceof ActionError) || err.status !== 409) return;
+    forgetCode(recoveryId);
+    await fetchExecution();
+  }, [fetchExecution, forgetCode]);
+
   const handleReissueCode = useCallback(
     async (recoveryId: string) => {
       const seen = access.current;
@@ -395,7 +402,10 @@ export default function DRExecutionView({
           // A new code may have been made, which takes the earlier one's place.
           forgetCode(recoveryId);
           tellUnknown(t('dRExecutionView.reissueCodeNotKnown'));
-        } else setError((err as ActionError).message);
+        } else {
+          setError((err as ActionError).message);
+          await afterRefusal(recoveryId, err);
+        }
       } finally {
         setRecoveryBusy((current) => {
           const next = { ...current };
@@ -404,7 +414,7 @@ export default function DRExecutionView({
         });
       }
     },
-    [forgetCode, onUnauthorized, runWithSecondFactor, setError, t, tellUnknown]
+    [afterRefusal, forgetCode, onUnauthorized, runWithSecondFactor, setError, t, tellUnknown]
   );
 
   const handleCancelRecovery = useCallback(
@@ -440,7 +450,10 @@ export default function DRExecutionView({
           forgetCode(recoveryId);
           tellUnknown(t('dRExecutionView.cancelRecoveryNotKnown'));
           await fetchExecution();
-        } else setError((err as ActionError).message);
+        } else {
+          setError((err as ActionError).message);
+          await afterRefusal(recoveryId, err);
+        }
       } finally {
         setRecoveryBusy((current) => {
           const next = { ...current };
@@ -449,7 +462,7 @@ export default function DRExecutionView({
         });
       }
     },
-    [fetchExecution, forgetCode, onUnauthorized, onUpdated, setError, t, tellUnknown]
+    [afterRefusal, fetchExecution, forgetCode, onUnauthorized, onUpdated, setError, t, tellUnknown]
   );
 
   const handleCopyCode = useCallback(async (recoveryId: string, code: string) => {
@@ -589,7 +602,9 @@ export default function DRExecutionView({
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                 <div className="space-y-1 text-sm">
                   <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground"><DrRunTime run={execution} of="start" /></span></p>
-                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground"><DrRunTime run={execution} of="end" /></span></p>
+                  {execution.status !== 'pending' && (
+                    <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground"><DrRunTime run={execution} of="end" /></span></p>
+                  )}
                   <p className="text-muted-foreground">
                     {t('dRExecutionView.initiatedBy')}{' '}
                     <span className="text-foreground">

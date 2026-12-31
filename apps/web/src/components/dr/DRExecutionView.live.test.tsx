@@ -323,6 +323,23 @@ describe('a recovery code on screen', () => {
     expect(screen.queryByText('CODE-1')).toBeNull();
   });
 
+  it.each(['cancel', 'reissue'])('goes away, and the run is read again, when the server refuses because the recovery has moved on: %s', async (action) => {
+    cancel = () => json({ error: 'invalid_state' }, 409);
+    await showCode();
+    reissue = cancel;
+    const before = reads();
+    if (action === 'cancel') {
+      await waitFor(() => expect(screen.getByTestId('dr-device-cancel-recovery')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+      fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
+    } else {
+      await waitFor(() => expect(screen.getByTestId('dr-device-reissue-code')).toBeEnabled());
+      await askForCode();
+    }
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
   it.each(['failed', 'restoring'])('goes away for good once the recovery no longer waits for it: %s', async (status) => {
     await showCode();
     run = () => json({ data: recovery(status) });
@@ -393,7 +410,14 @@ describe('the times of an execution', () => {
     run = () => json({ data: execution({ status: 'pending', startedAt: null }) });
     await openView();
     expect(screen.getByText(/^Started:/)).toHaveTextContent('Started: Not started yet');
-    expect(screen.getByText(/^Completed:/)).toHaveTextContent('Completed: Not started yet');
-    expect(screen.getAllByText('Not started yet')).toHaveLength(3);
+    expect(screen.queryByText(/^Completed:/)).toBeNull();
+    expect(screen.getAllByText('Not started yet')).toHaveLength(2);
+  });
+
+  it('does not say that a waiting one is running when it has a start', async () => {
+    run = () => json({ data: execution({ status: 'pending' }) });
+    await openView();
+    expect(screen.queryByText(/Still running/)).toBeNull();
+    expect(screen.queryByText(/^Completed:/)).toBeNull();
   });
 });

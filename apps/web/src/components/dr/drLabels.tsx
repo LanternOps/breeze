@@ -97,7 +97,7 @@ export function drMinutesTaken(startedAt: string | null, completedAt: string | n
 
 type Run = { status: string; startedAt: string | null; completedAt: string | null };
 
-/** A time of a run. One that cannot be there yet is not called missing. */
+/** A time of a run. One that cannot be there yet is not called missing. A waiting run has no end to speak of. */
 export function DrRunTime({ run, of }: { run: Run; of: 'start' | 'end' | 'duration' }): JSX.Element {
   const { t } = useTranslation('backup');
   if (run.status === 'pending' && !run.startedAt) return <span>{t('dRExecutionView.notStartedYet')}</span>;

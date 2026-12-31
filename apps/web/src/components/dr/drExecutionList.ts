@@ -21,6 +21,8 @@ export const refreshLimit = (loaded: number): number =>
  * stands alone: a list with a hole in it would look complete. Where they do
  * meet, a list that was read to its end stays so, unless the fresh read ends
  * where the list does and knows of more: a row that came in behind it.
+ * An `automatic` refresh that only stopped searching there does not know that,
+ * and leaves the end as it is.
  *
  * A page shorter than its `limit` with more to come ended at the bound of the
  * server's search, not at a row. It says nothing about the rows behind its
@@ -30,6 +32,7 @@ export function mergeRefreshed<T extends Row>(
   held: ExecutionList<T> | null,
   fresh: ExecutionList<T>,
   limit: number,
+  automatic = false,
 ): ExecutionList<T> {
   if (!held || !fresh.hasMore) return fresh;
   const last = fresh.rows.at(-1);
@@ -44,7 +47,7 @@ export function mergeRefreshed<T extends Row>(
     // each time, and a page under way was asked for with the held words.
     older = held.rows.slice(meetsAt + 1);
   }
-  if (older.length === 0 && !held.nextCursor) return fresh;
+  if (older.length === 0 && !held.nextCursor && !(automatic && fresh.rows.length < limit)) return fresh;
   return { rows: [...fresh.rows, ...older], hasMore: held.hasMore, nextCursor: held.nextCursor };
 }
 

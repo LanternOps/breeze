@@ -327,6 +327,44 @@ describe('more executions than one page (#14917 F12)', () => {
       expect(screen.queryByTestId('dr-executions-stale')).toBeNull();
     });
 
+    it('keeps the end that was reached when an automatic refresh stops searching before it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-1', 'running')], page: page(true, 'c-1') });
+      answers['/dr/executions?limit=100&cursor=c-1'] = () => json({ data: [], page: page(false) });
+      render(<DRDashboard />);
+      await openExecutions();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      await poll();
+      expect(calls('/dr/executions?limit=100')).toBe(2);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+    });
+
+    it('is not asked for once it is no longer in the list', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-1', 'running')], page: page(false) });
+      render(<DRDashboard />);
+      await openExecutions();
+      // A hundred newer ones came, which do not meet the row that was there.
+      answers['/dr/executions?limit=100'] = () => json({
+        data: Array.from({ length: 100 }, (_, i) => execution(`n-${i}`)), page: page(true, 'c-1'),
+      });
+      await poll();
+      expect(calls('/dr/executions/e-1')).toBe(0);
+      expect(screen.queryByTestId('dr-executions-stale')).toBeNull();
+    });
+
+    it('fails the refresh also when its answer never ends', async () => {
+      await withOlderRunning();
+      answers['/dr/executions/e-1'] = () => ({ ...json({}), json: () => new Promise(() => {}) }) as unknown as Response;
+      await poll();
+      expect(screen.queryByTestId('dr-executions-stale')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+      expect(screen.getByTestId('dr-executions-stale')).toBeInTheDocument();
+    });
+
     it('goes away when it may no longer be seen, and stays when it only could not be read', async () => {
       await withOlderRunning();
       answers['/dr/executions/e-1'] = () => json({}, 500);

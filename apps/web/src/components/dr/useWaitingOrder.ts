@@ -33,13 +33,16 @@ export function useWaitingOrder(address: DrAddress | null, inPart: boolean): str
   });
   latest.current = { address, inPart, order };
 
+  // Back shows the address of the next page while this one is still there.
+  const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
+
   // Layout effects: this one stops following the address before the list, in
   // the same commit, takes the order out of it.
   useIsomorphicLayoutEffect(() => {
     if (inPart) return undefined;
     const waiting = latest.current.order;
     const { pathname, search, hash } = window.location;
-    if (waiting && !readOrder(hash) && parseAddress(hash).tab === 'executions') {
+    if (waiting && pathname === ownPath.current && !readOrder(hash) && parseAddress(hash).tab === 'executions') {
       replaceUrl(`${pathname}${search}${writeHashKeys(hash, { [ORDER_KEY]: [waiting] }, TABS)}`);
       // The list reads its state from the address when that changes.
       window.dispatchEvent(new HashChangeEvent('hashchange'));

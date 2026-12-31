@@ -97,8 +97,8 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
   const planReads = useRef({ started: 0, applied: 0, listed: 0 });
   const executionReads = useRef({ started: 0, applied: 0 });
-  const heldRows = useRef<DRExecution[]>([]);
-  heldRows.current = executions.data?.rows ?? [];
+  const heldList = useRef<ExecutionList<DRExecution> | null>(null);
+  heldList.current = executions.data;
 
   const query = filter && [
     filter.planId && `&planId=${encodeURIComponent(filter.planId)}`,
@@ -138,23 +138,23 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     }
   }, []);
 
-  /** False when it failed. */
-  const fetchExecutions = useCallback(async (): Promise<boolean> => {
+  /** False when it failed. `automatic`: nobody asked for it. */
+  const readExecutions = useCallback(async (automatic: boolean): Promise<boolean> => {
     if (query === null) return true;
     const read = ++executionReads.current.started;
     const supersedes = () => wantedQuery.current === query && read > executionReads.current.applied;
     try {
-      const limit = refreshLimit(heldRows.current.length);
+      const limit = refreshLimit(heldList.current?.rows.length ?? 0);
       const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
       if (!supersedes()) return true;
       executionReads.current.applied = read;
       const readAt = new Date().toISOString();
-      const merge = (held: ReadState<ExecutionList<DRExecution>>) => mergeRefreshed(held.data, fresh, limit);
+      const merge = (held: ReadState<ExecutionList<DRExecution>>) => mergeRefreshed(held.data, fresh, limit, automatic);
 
       // The refresh does not reach every row shown. One that was under way would
       // stay so for ever, so it is read on its own.
       const answered = new Set(fresh.rows.map((row) => row.id));
-      const unanswered = heldRows.current.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
+      const unanswered = mergeRefreshed(heldList.current, fresh, limit, automatic).rows.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
       if (unanswered.length === 0 || !fresh.hasMore) {
         setExecutions((held) => ({ data: merge(held), error: null, readAt }));
         return true;
@@ -182,6 +182,9 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     }
   }, [query, wantedStatus]);
 
+  const fetchExecutions = useCallback(() => readExecutions(false), [readExecutions]);
+  const pollExecutions = useCallback(() => readExecutions(true), [readExecutions]);
+
   const refreshAll = useCallback(async () => {
     await Promise.all([fetchPlans(), fetchExecutions()]);
   }, [fetchExecutions, fetchPlans]);
@@ -193,7 +196,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
 
   // Other rows are asked for: the old ones do not stand in for them meanwhile.
   useEffect(() => {
-    heldRows.current = [];
+    heldList.current = null;
     setExecutions(UNREAD);
     setRowsOf(query);
     setMore('idle');
@@ -213,7 +216,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
         `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`, signal
       )));
       if (wantedQuery.current !== query) return;
-      const known = new Set(heldRows.current.map((row) => row.id));
+      const known = new Set(heldList.current?.rows.map((row) => row.id));
       setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));
       // The server searches a bounded stretch at a time, which may hold nothing new to show.
       setMore(older.hasMore && older.rows.every((row) => known.has(row.id)) ? 'nothing' : 'idle');
@@ -239,7 +242,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   }, [executions.data, fetchPlans, filter?.planId, plans.data]);
 
   const hasRunningExecution = (executions.data?.rows ?? []).some((execution) => isActiveExecution(execution.status));
-  const { gaveUp } = useRepeatedRead(hasRunningExecution, fetchExecutions, executions.readAt);
+  const { gaveUp } = useRepeatedRead(hasRunningExecution, pollExecutions, executions.readAt);
 
   return {
     plans, planSizes, soughtPlans, executions: rowsOf === query ? executions : UNREAD, more, gaveUp, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,

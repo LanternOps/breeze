@@ -87,7 +87,9 @@ export function useDrAddress() {
     step(`executions${id ? `/${id}` : ''}${options.fresh ? '' : filterOf(window.location.hash)}`), [step]);
 
   const setFilter = useCallback((patch: { q?: string; status?: string; plan?: string }) => {
-    const owned = Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, value ? [value] : null]));
+    const owned: Record<string, string[] | null> = Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, value ? [value] : null]));
+    // Other rows start at the first page, also while no list is there to see to it.
+    for (const prefix of [PLANS_HASH_PREFIX, EXECUTIONS_HASH_PREFIX]) owned[`${prefix}.page`] = null;
     const { pathname, search, hash } = window.location;
     replaceUrl(`${pathname}${search}${writeHashKeys(hash, owned, TABS)}`);
     setAddress((before) => ({ ...parseAddress(window.location.hash), arrival: before?.arrival ?? 0 }));

@@ -27,6 +27,12 @@ describe('the loaded execution list', () => {
     expect(mergeRefreshed(list(rows(5, 1), null), list(rows(5, 1), 'stopped'), 100)).toEqual(list(rows(5, 1), 'stopped'));
   });
 
+  // Such a search stops at the same place each time: the end would be taken back every few seconds.
+  it('keeps the end when an automatic refresh only stopped searching before it', () => {
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(5, 1), 'stopped'), 100, true)).toEqual(list(rows(5, 1), null));
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(5, 1), 'after-1'), 5, true)).toEqual(list(rows(5, 1), 'after-1'));
+  });
+
   // The server words the same place differently in each answer; a page asked for from the old words still fits.
   it('keeps where to go on when the refresh ends at the same row', () => {
     const held = list(rows(5, 1), 'after-1');
