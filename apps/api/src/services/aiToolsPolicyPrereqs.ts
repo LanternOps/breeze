@@ -816,6 +816,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           });
         }
 
+        const ruleLists = ruleListChanges(existing.rules, givenRules, nextRules);
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {
           orgId: existing.orgId,
           partnerId: existing.partnerId,
@@ -829,7 +830,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             updatedFields: Object.keys(updates).filter(
               (field) => field !== 'updatedAt' && field !== 'approvalGeneration'
             ),
-            ...(givenRules ? { ruleLists: ruleListChanges(existing.rules, givenRules, nextRules) } : {}),
+            ...(Object.keys(ruleLists).length > 0 ? { ruleLists } : {}),
             ...summarizeEnforcementChange(input),
           },
         });
