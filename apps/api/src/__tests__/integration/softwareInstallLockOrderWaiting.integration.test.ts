@@ -21,10 +21,11 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** Where a test can stop an answer: after it locked the row, and between its command and its row. */
+/** Where a test can stop a path: after it locked the row, between its command and its row, and between the two reads of a cancel. */
 const stops = vi.hoisted(() => ({
   rowLocked: undefined as (() => Promise<void>) | undefined,
   beforeRowIsWritten: undefined as (() => Promise<void>) | undefined,
+  betweenTheReads: undefined as (() => Promise<void>) | undefined,
 }));
 vi.mock('../../services/softwareInstallRowLock', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/softwareInstallRowLock')>();
@@ -34,6 +35,12 @@ vi.mock('../../services/softwareInstallRowLock', async (importOriginal) => {
       const lock = await actual.lockInstallRowOfCommand(...args);
       await stops.rowLocked?.();
       return lock;
+    },
+    lockInstallRowsOfCommands: async (...args: Parameters<typeof actual.lockInstallRowsOfCommands>) => {
+      const stop = stops.betweenTheReads;
+      stops.betweenTheReads = undefined;
+      await stop?.();
+      return actual.lockInstallRowsOfCommands(...args);
     },
   };
 });
@@ -48,10 +55,13 @@ vi.mock('../../services/softwareDeploymentResult', async (importOriginal) => {
   };
 });
 
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { deploymentResults, deviceCommands, devices, softwareDeployments } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import {
+  deploymentResults, deviceCommands, devices, organizations, partners, softwareDeployments, users,
+} from '../../db/schema';
 import { reapStaleSoftwareInstallCommands, runStaleCommandReaperCycle } from '../../jobs/staleCommandReaper';
 import { authMiddleware } from '../../middleware/auth';
+import { suspendPartnerForAbuse } from '../../routes/admin/abuse';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { deviceRoutes } from '../../routes/devices';
@@ -68,11 +78,13 @@ import { markCommandResultProcessingFailed } from '../../services/commandResultP
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import { createAccessToken } from '../../services/jwt';
 import { lockInstallRowOfCommand } from '../../services/softwareInstallRowLock';
+import { queueOrganizationOffboardingDrain } from '../../services/tenantOffboarding';
 import {
   assignUserToOrganization, createRole, createUser, deviceAgentId, grantRolePermissions,
 } from './db-utils';
 import {
-  commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, isHeld, rowOf, started, startUntilItWaits,
+  backendPid, commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, isHeld, onlyWaiterFor, rowOf, started,
+  startUntilItWaits, waitersFor,
 } from './helpers/heldLocks';
 import { waitForLockWaiter } from './helpers/lockWaiters';
 import {
@@ -98,6 +110,7 @@ beforeEach(async () => {
 afterEach(async () => {
   stops.rowLocked = undefined;
   stops.beforeRowIsWritten = undefined;
+  stops.betweenTheReads = undefined;
   await endOpenPaths();
   deliveryRefreshers.software_install = refreshInstall;
 });
@@ -217,22 +230,20 @@ const pushOf = (install: Install) => ({
 const failedPush = (install: Install, at: Date) => () => releaseClaimedCommandDelivery(install.commandId, at, 'later');
 const push = (install: Install) => () => claimPendingCommandForDelivery(install.commandId);
 
-const waiting = async (): Promise<number> => (await getTestDb().execute(sql`
-  SELECT pid FROM pg_catalog.pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`)).length;
-
 /**
  * Both arrivals: `one` stops with the row in its hands because this connection
- * holds the command, `other` starts then and waits behind it. Then both run on.
+ * holds the command, `other` starts then and waits for `one`. Then both run on.
  */
 async function oneBeforeTheOther<A, B>(install: Install, one: () => Promise<A>, other: () => Promise<B>): Promise<[A, B]> {
   const paths = await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`${commandOf(install.commandId)} FOR UPDATE`);
     const [running] = await startUntilItWaits(one);
+    const firstPid = await onlyWaiterFor(await backendPid(tx));
     expect(await isHeld(rowOf(install.resultId))).toBe(true);
     const behind = other();
     started.push(behind);
     behind.catch(() => undefined);
-    await expect.poll(waiting, { timeout: 5000 }).toBe(2);
+    await onlyWaiterFor(firstPid);
     return { running, behind };
   });
   return Promise.all([paths.running!, paths.behind]);
@@ -243,11 +254,13 @@ async function oneWhileTheOtherEnds<A, B>(install: Install, one: () => Promise<A
   const paths = await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`${commandOf(install.commandId)} FOR UPDATE`);
     const [running] = await startUntilItWaits(one);
+    const ownPid = await backendPid(tx);
+    const firstPid = await onlyWaiterFor(ownPid);
     expect(await isHeld(rowOf(install.resultId))).toBe(true);
     const beside = other();
     started.push(beside);
     const ended = await beside;
-    expect(await waiting()).toBe(1);
+    expect(await waitersFor(ownPid)).toEqual([firstPid]);
     return { running, ended };
   });
   return [await paths.running!, paths.ended];
@@ -507,6 +520,82 @@ describe('cancelling many commands', () => {
     });
     expect((await cancel)!.sort()).toEqual([early!.commandId, late.commandId].sort());
     expect((await result(late.resultId)).status).toBe('cancelled');
+  });
+
+  /** Takes the command of an install away; what it returns queues the very same one again. */
+  async function queuedLater(install: Install): Promise<() => Promise<void>> {
+    const kept = await command(install.commandId);
+    await getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, install.commandId));
+    return async () => {
+      await getTestDb().insert(deviceCommands).values(kept);
+      await getTestDb().update(deploymentResults).set({ deviceCommandId: kept.id }).where(eq(deploymentResults.id, install.resultId));
+    };
+  }
+
+  runDb('the suspension of a partner also ends an install that was queued meanwhile and whose failed push holds its row', async () => {
+    const [early] = await installs('queued');
+    const late = await handedOver();
+    const at = await claimedAt(late);
+    const queueIt = await queuedLater(late);
+    const admin = await createUser({ partnerId, email: `suspends-${randomUUID()}@example.com` });
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, admin.id));
+
+    let goOn!: () => void;
+    const gate = new Promise<void>((resolve) => { goOn = resolve; });
+    let pushed!: Promise<void>;
+    let pushPid!: number;
+    stops.betweenTheReads = async () => {
+      await queueIt();
+      await new Promise<void>((resolve, reject) => {
+        stops.rowLocked = async () => { pushPid = await backendPid(db); resolve(); await gate; };
+        // Another request's push: not in the transaction of the suspension.
+        pushed = runOutsideDbContext(failedPush(late, at));
+        started.push(pushed);
+        pushed.catch(reject);
+      });
+    };
+
+    const app = new Hono();
+    app.post('/suspend', (c) => {
+      c.set('auth' as never, { user: { id: admin.id, email: admin.email } } as never);
+      return suspendPartnerForAbuse(c, partnerId, 'integration test suspend');
+    });
+    const suspended = Promise.resolve(app.request('/suspend', { method: 'POST' }));
+    started.push(suspended);
+    try {
+      await expect.poll(async () => (await command(early!.commandId)).status, { timeout: 5000 }).toBe('cancelled');
+      expect((await getTestDb().select().from(partners).where(eq(partners.id, partnerId)))[0]!.status).toBe('suspended');
+      expect((await command(late.commandId)).status).toBe('sent');
+      await onlyWaiterFor(pushPid);
+    } finally {
+      goOn();
+    }
+    await pushed;
+    const res = await suspended;
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('commandCancelFailed');
+    expect(await command(late.commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'partner_suspended_for_abuse' } });
+    expect((await result(late.resultId)).status).toBe('cancelled');
+    const uninstalls = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.type, 'self_uninstall'));
+    expect(uninstalls.map(({ status }) => status)).toEqual(['pending', 'pending']);
+  });
+
+  runDb('no install can be queued between the two reads of an offboarding: it holds the devices', async () => {
+    const [install] = await installs('queued');
+    const queueIt = await queuedLater(install!);
+    await getTestDb().update(organizations).set({ status: 'offboarding' }).where(eq(organizations.id, first.orgId));
+    let queued!: Promise<void>;
+    let sweptWhileItWaited = false;
+    stops.betweenTheReads = async () => {
+      queued = queueIt();
+      started.push(queued);
+      queued.catch(() => undefined);
+      await onlyWaiterFor(await backendPid(db));
+      sweptWhileItWaited = true;
+    };
+    expect(await queueOrganizationOffboardingDrain(first.orgId, null, {} as never)).toMatchObject({ uninstallsQueued: 1 });
+    expect(sweptWhileItWaited).toBe(true);
+    await queued;
   });
 
   runDb('an install without a result row is cancelled as before', async () => {

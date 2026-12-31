@@ -50,6 +50,22 @@ function withAdminSystemScope<T>(fn: () => Promise<T>, label: string): Promise<T
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
 }
 
+/** Cancels what is still open on the devices, except the uninstall that the suspension queues itself. */
+function cancelOpenCommandsForSuspension(deviceIds: string[], executor?: Tx) {
+  return cancelDeviceCommands({
+    ...(executor ? { executor } : {}),
+    // A hook failure must not roll back the surrounding writes; it is
+    // isolated per command (savepoint), logged and sent to Sentry.
+    isolateFailures: true,
+    result: { reason: 'partner_suspended_for_abuse' },
+    where: and(
+      inArray(deviceCommands.deviceId, deviceIds),
+      ne(deviceCommands.type, 'self_uninstall'),
+      inArray(deviceCommands.status, ['pending', 'sent'])
+    )!,
+  });
+}
+
 /**
  * Disable the currently-active non-platform-admin users under a partner as part
  * of suspension, stamping the suspension marker so unsuspend restores exactly
@@ -174,18 +190,7 @@ export async function suspendPartnerForAbuse(
           // Cancel any other pending/sent commands for those devices.
           // Through the shared helper (#9719) so the owning script execution /
           // patch job / deployment result / incident action is terminalised too.
-          await cancelDeviceCommands({
-            executor: tx,
-            // A hook failure must not roll back the surrounding writes; it is
-            // isolated per command (savepoint), logged and sent to Sentry.
-            isolateFailures: true,
-                        result: { reason: 'partner_suspended_for_abuse' },
-            where: and(
-              inArray(deviceCommands.deviceId, deviceIds),
-              ne(deviceCommands.type, 'self_uninstall'),
-              inArray(deviceCommands.status, ['pending', 'sent'])
-            )!,
-          });
+          await cancelOpenCommandsForSuspension(deviceIds, tx);
         }
 
         // Collect users for revocation BEFORE deleting sessions.
@@ -249,6 +254,7 @@ export async function suspendPartnerForAbuse(
 
         return {
           notFound: false as const,
+          deviceIds,
           deviceCount,
           userCount,
           apiKeyCount,
@@ -324,6 +330,25 @@ export async function suspendPartnerForAbuse(
       }
     }
 
+    // The cancel above leaves an install open that was queued while it ran and
+    // whose result row was busy (`cancelDeviceCommands`). Nothing sweeps these
+    // devices again, so do it once more after the commit: now the install is
+    // read first, and its row can be waited for. The suspension stands whatever
+    // comes of this, so a failure is reported and not thrown.
+    let commandCancelError: string | null = null;
+    if (result.deviceIds.length > 0) {
+      try {
+        await retryOnTransientLockError('admin.suspendPartnerForAbuse.cancelLateCommands', () =>
+          withAdminSystemScope(
+            () => cancelOpenCommandsForSuspension(result.deviceIds),
+            'admin.suspendPartnerForAbuse.cancelLateCommands',
+          ));
+      } catch (err) {
+        commandCancelError = err instanceof Error ? err.message : String(err);
+        captureException(err, c);
+      }
+    }
+
     // Cancel the partner's billing subscription so a suspended-for-abuse account
     // stops billing (a stolen card keeps getting charged otherwise) instead of
     // waiting for a manual cancel in Stripe. Best-effort like the teardown steps
@@ -393,6 +418,7 @@ export async function suspendPartnerForAbuse(
           oauthGrantsRevoked: oauthRevocationResult?.grantsRevoked ?? 0,
           oauthRefreshTokensRevoked: oauthRevocationResult?.refreshTokensRevoked ?? 0,
           billingSubscriptionCanceled,
+          ...(commandCancelError !== null ? { commandCancelError } : {}),
           ...(billingCancelError !== null ? { billingCancelError } : {}),
           ...(billingCheckoutsClosed !== null ? { billingCheckoutsClosed } : {}),
           ...(tokenRevocationFailures.length > 0
@@ -448,6 +474,7 @@ export async function suspendPartnerForAbuse(
           enrollmentKeyCount: result.enrollmentKeyCount,
           installerTokenCount: result.installerTokenCount,
           queuedUninstalls: result.deviceCount,
+          ...(commandCancelError !== null ? { commandCancelFailed: true } : {}),
           billingSubscriptionCanceled,
           ...(billingCancelError !== null ? { billingCancelFailed: true } : {}),
           ...(checkoutsCloseFailed ? { billingCheckoutsCloseFailed: true } : {}),
@@ -466,6 +493,8 @@ export async function suspendPartnerForAbuse(
       installerTokenCount: result.installerTokenCount,
       queuedUninstalls: result.deviceCount,
       remoteSessionTeardownFailures,
+      // The second cancel failed, so an install may still be open on a device.
+      ...(commandCancelError !== null ? { commandCancelFailed: true } : {}),
       oauthGrantsRevoked: oauthRevocationResult?.grantsRevoked ?? 0,
       oauthRefreshTokensRevoked: oauthRevocationResult?.refreshTokensRevoked ?? 0,
       // The whole point of the billing step is "stop charging a stolen card" —
