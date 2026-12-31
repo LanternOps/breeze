@@ -46,9 +46,34 @@ func TestRootIdentitiesDamaged(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	// The list of an automatic part has no cursor to compare with.
+	if err := dir.Remove("directories"); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); !errors.Is(err, ErrTorn) {
+		t.Errorf("list missing: %v", err)
+	}
+	put(t, o.Dir, "directories", string(whole))
+	cursor, err := os.ReadFile(filepath.Join(o.Dir, "cursor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor[0] ^= 1
+	put(t, o.Dir, "cursor", string(cursor))
+	if err := read(); !errors.Is(err, ErrTorn) {
+		t.Errorf("wrong checksum: %v", err)
+	}
 	if err := dir.Remove("cursor"); err != nil {
 		t.Fatal(err)
+	}
+	if err := read(); !errors.Is(err, ErrTorn) {
+		t.Errorf("cursor missing: %v", err)
+	}
+	// The list of an automatic part is alone, with nothing to compare with.
+	if err := dir.Remove("segments"); err != nil {
+		t.Fatal(err)
+	}
+	if put(t, o.Dir, "directories", string(whole)); read() != nil {
+		t.Error("refused the list of an automatic part")
 	}
 	put(t, o.Dir, "directories", "")
 	if err := read(); !errors.Is(err, ErrTorn) {

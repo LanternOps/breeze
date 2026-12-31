@@ -106,10 +106,23 @@ func trackVolumes(dir *os.Root, next *SeedBlock, owned bool) error {
 		}
 		return dir.Remove(volumesUnknownFile)
 	}
-	if owned {
-		return nil
+	list := inventoryDir("", next.LayoutFingerprint)
+	if owned && next.SliceKind == "reconcile" {
+		return nil // looks at the list itself, and has checks for a missing one
 	}
-	for _, trace := range []string{"active.json", "publish-time.json", inventoryDir("", next.LayoutFingerprint)} {
+	if owned {
+		// The parts made here left a list, or at least its volumes.
+		for _, name := range []string{"publish-time.json", filepath.Join(list, "segments"), filepath.Join(list, "directories")} {
+			_, err := dir.Lstat(name)
+			if missing := errors.Is(err, os.ErrNotExist); err != nil && !missing {
+				return err
+			} else if missing == (name == "publish-time.json") {
+				return nil
+			}
+		}
+		return markVolumesUnknown(dir)
+	}
+	for _, trace := range []string{"active.json", "publish-time.json", list} {
 		if _, err := dir.Lstat(trace); err == nil {
 			return markVolumesUnknown(dir)
 		} else if !errors.Is(err, os.ErrNotExist) {

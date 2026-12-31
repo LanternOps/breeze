@@ -40,14 +40,15 @@ func newVolumeSeries(t *testing.T) *volumeSeries {
 	}
 	s.state = seedStateDir(s.stage, "cfg")
 	s.list = inventoryDir(s.state, s.next.LayoutFingerprint)
-	s.recordVolume(t)
+	s.recordVolume(t, "v")
 	return s
 }
 
-// recordVolume writes the list as a walk with v mounted leaves it.
-func (s *volumeSeries) recordVolume(t *testing.T) {
+// recordVolume writes the list as a walk with v mounted leaves it. A
+// second call goes back.
+func (s *volumeSeries) recordVolume(t *testing.T, rel string) {
 	t.Helper()
-	changeRecordedVolume(t, s.stage, "v")
+	changeRecordedVolume(t, s.stage, rel)
 	data, err := os.ReadFile(filepath.Join(s.list, "directories"))
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +217,19 @@ func TestSeedVolumeMissingPairs(t *testing.T) {
 	}
 }
 
+// The owner is whole, but its list is gone, and a part in the middle makes a
+// new one.
+func TestSeedVolumeMissingList(t *testing.T) {
+	s := newVolumeSeries(t)
+	if err := os.RemoveAll(s.list); err != nil {
+		t.Fatal(err)
+	}
+	s.unmount(t, true)
+	s.slice(t, 50, "", "inventory_exhausted")
+	job, last := s.close(t)
+	s.keptAndSaid(t, job, last)
+}
+
 // Damage to the mark itself, and a second power cut on the way.
 func TestSeedVolumeMissingTwice(t *testing.T) {
 	for _, what := range []string{"mark empty", "mark cut off from the owner", "retired"} {
@@ -350,7 +364,7 @@ func TestSeedListMadeAgain(t *testing.T) {
 				if missing {
 					s.unmount(t, true)
 				} else {
-					s.recordVolume(t) // back to the volume that is there
+					s.recordVolume(t, "v") // back to the volume that is there
 				}
 				if reason == "exclusions" {
 					s.excludes, s.next.FilterFingerprint = []string{"*.tmp"}, "changed"
@@ -369,17 +383,39 @@ func TestSeedListMadeAgain(t *testing.T) {
 	}
 }
 
+// The selected folder itself was the volume.
+func TestSeedListMadeAgainSelectedVolume(t *testing.T) {
+	s := newVolumeSeries(t)
+	s.recordVolume(t, "v")
+	s.recordVolume(t, "")
+	s.excludes, s.next.FilterFingerprint = []string{"*.tmp"}, "changed"
+	s.unmount(t, true)
+	s.slice(t, 50, "", "inventory_exhausted")
+	job, last := s.close(t)
+	s.keptAndSaid(t, job, last)
+}
+
 // While the volumes are unknown, a file became a folder and a folder a file.
 func TestSeedVolumesUnknownKindChange(t *testing.T) {
-	for _, file := range []string{"active.json", "directories"} {
+	for _, file := range []string{"active.json", "directories", "end of directories"} {
 		t.Run(file, func(t *testing.T) {
 			s := newVolumeSeries(t)
 			a, b := filepath.Join(s.root, "f004"), filepath.Join(s.root, "v")
-			dir := s.state
-			if file == "directories" {
-				dir = s.list
+			switch list := filepath.Join(s.list, "directories"); file {
+			case "active.json":
+				damageFile(t, filepath.Join(s.state, file), "zeroed")
+			case "directories":
+				damageFile(t, list, "zeroed")
+			default:
+				// The missing volume is found before the damage.
+				data, err := os.ReadFile(list)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(list, append(data, make([]byte, 66)...), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			damageFile(t, filepath.Join(dir, file), "zeroed")
 			if err := errors.Join(os.Remove(a), os.Mkdir(a, 0755), os.RemoveAll(b)); err != nil {
 				t.Fatal(err)
 			}
