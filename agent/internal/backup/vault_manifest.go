@@ -23,8 +23,9 @@ type vaultManifest struct {
 	refs map[string]struct{}
 	// externalRefs counts the refs under another snapshot's prefix.
 	externalRefs int
-	// large holds the refs whose vault copy can be cut (see vault_cut.go).
-	large map[string]struct{}
+	// large holds the refs whose vault copy can be cut (see vault_cut.go),
+	// with their size.
+	large map[string]int64
 }
 
 // readManifestReferences decodes the manifest at localPath, which must be
@@ -33,11 +34,11 @@ type vaultManifest struct {
 // the whole manifest rather than being skipped: skipping would leave the
 // vault copy short of an object restore asks for.
 func readManifestReferences(localPath, snapshotID string) (*vaultManifest, error) {
-	m := &vaultManifest{id: snapshotID, refs: map[string]struct{}{}, large: map[string]struct{}{}}
+	m := &vaultManifest{id: snapshotID, refs: map[string]struct{}{}, large: map[string]int64{}}
 	snap, err := scanManifestReferences(localPath, snapshotID, func(f *SnapshotFile, parsed objectkey.Parsed) {
 		key := f.BackupPath
 		if canBeCut(f) {
-			m.large[key] = struct{}{}
+			m.large[key] = f.Size
 		}
 		if _, seen := m.refs[key]; !seen {
 			m.refs[key] = struct{}{}

@@ -1,9 +1,12 @@
 package backup
 
 import (
+	"errors"
 	"log/slog"
+	"os"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -21,22 +24,40 @@ type gzipTrailerReader interface {
 	GzipTrailer(key string) (providers.GzipTrailer, error)
 }
 
-// replaceCutCopies copies those of keys again whose copy in the vault an
-// earlier version cut. The vault held them before this sync and the snapshot
-// is already visible, so a failure is a warning: the old copy stays, and the
-// next sync tries again.
-func (v *VaultManager) replaceCutCopies(primary providers.BackupProvider, snapshotID string, keys []string) {
-	for _, key := range keys {
+// replaceCutCopies copies those of files (key and size) again whose copy in
+// the vault an earlier version cut, and reports whether it replaced any. The
+// vault held them before this sync and the snapshot is already visible, so a
+// failure is a warning: the old copy stays, and the next sync tries again.
+func (v *VaultManager) replaceCutCopies(primary providers.BackupProvider, snapshotID string, files map[string]int64) (replaced bool) {
+	for key, size := range files {
 		cut, err := v.isCutCopy(primary, key)
-		if err == nil && cut {
-			err = v.copyFromPrimary(primary, key)
+		if err == nil && !cut {
+			continue
+		}
+		if err == nil {
+			err = v.replaceCutCopy(primary, key, size)
 		}
 		if err != nil {
 			slog.Warn("vault sync: incomplete copy of a large file not replaced", "snapshotId", snapshotID, "key", key, "error", err.Error())
-		} else if cut {
-			slog.Info("vault sync: replaced an incomplete copy of a large file", "snapshotId", snapshotID, "key", key)
+			continue
 		}
+		replaced = true
+		slog.Info("vault sync: replaced an incomplete copy of a large file", "snapshotId", snapshotID, "key", key)
 	}
+	return replaced
+}
+
+// replaceCutCopy does not start without room to unpack the object, or every
+// sync would fill the system drive again.
+func (v *VaultManager) replaceCutCopy(primary providers.BackupProvider, key string, size int64) error {
+	dir := v.scratch
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	if err := extsort.CheckSpace(dir, uint64(size), v.free); err != nil {
+		return err
+	}
+	return v.copyFromPrimary(primary, key)
 }
 
 // isCutCopy reports whether the vault's copy of key has the length of a cut
@@ -55,6 +76,9 @@ func (v *VaultManager) isCutCopy(primary providers.BackupProvider, key string) (
 		return false, nil
 	}
 	held, err := vault.GzipTrailer(key)
+	if errors.Is(err, providers.ErrObjectNotFound) {
+		return false, nil // retention deleted it
+	}
 	if err != nil || held.Length != uint32(vaultCutLength) {
 		return false, err
 	}

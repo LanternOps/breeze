@@ -28,6 +28,7 @@ type storeCalls struct {
 	*providers.LocalProvider
 	downloads, uploads, trailers []string
 	failDownload, failUpload     string
+	onUpload                     func(key string)
 }
 
 func (s *storeCalls) Download(key, dst string) error {
@@ -40,6 +41,9 @@ func (s *storeCalls) Download(key, dst string) error {
 
 func (s *storeCalls) Upload(src, key string) error {
 	s.uploads = append(s.uploads, key)
+	if s.onUpload != nil {
+		s.onUpload(key)
+	}
 	if key == s.failUpload {
 		return errors.New("simulated full disk")
 	}
@@ -231,6 +235,57 @@ func TestVaultSync_FailedReplacementKeepsTheOldCopy(t *testing.T) {
 	}
 }
 
+// The new snapshot is visible and retention has made room before a second
+// copy of the large file takes any.
+func TestVaultSync_ReplacesCutCopiesLast(t *testing.T) {
+	c := newCutVault(t)
+	c.vm.config.RetentionCount = 1
+	incr := vaultTestRun(t, c.primary.LocalProvider, c.src, c.files, c.snap)
+	replaced := false
+	c.vault.onUpload = func(key string) {
+		if key != c.big {
+			return
+		}
+		replaced = true
+		if !vaultHas(t, c.vault, path.Join(snapshotRootDir, incr.ID, snapshotManifestKey)) {
+			t.Error("the new snapshot is not visible yet")
+		}
+		if vaultHas(t, c.vault, path.Join(snapshotRootDir, c.snap.ID, snapshotManifestKey)) {
+			t.Error("retention has not run yet")
+		}
+	}
+	result, err := c.vm.SyncAfterBackupFrom(c.primary, incr.ID)
+	if err != nil || !replaced {
+		t.Fatalf("replaced %v: %v", replaced, err)
+	}
+	if size, ok := c.vm.vaultTotalSize(snapshotRootDir); !ok || result.TotalBytes != size {
+		t.Errorf("result says %d bytes, the vault holds %d", result.TotalBytes, size)
+	}
+	if got := restoreVaultSnapshot(t, c.vault.LocalProvider, incr.ID); !reflect.DeepEqual(got, c.files) {
+		t.Fatal("the restore from the vault alone differs")
+	}
+}
+
+// Without room to unpack the file, nothing is read from primary storage.
+func TestVaultSync_NoRoomToUnpackKeepsTheOldCopy(t *testing.T) {
+	c := newCutVault(t)
+	free := uint64(1<<30 + 3000)
+	c.vm.free = func(string) (uint64, uint64, error) { return free, 0, nil }
+	if _, err := c.vm.SyncAfterBackupFrom(c.primary, c.snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	if countKey(c.primary.downloads, c.big) != 0 || readObject(t, c.vault.LocalProvider, c.big) != c.cut {
+		t.Fatal("the object was copied")
+	}
+	free++
+	if _, err := c.vm.SyncAfterBackupFrom(c.primary, c.snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	if readObject(t, c.vault.LocalProvider, c.big) != c.files["big.bin"] {
+		t.Fatal("the object was not copied")
+	}
+}
+
 // Each case syncs twice; copies is how often the object is copied in all.
 func TestVaultSync_WhichCopiesItReplaces(t *testing.T) {
 	lowerVaultCutLength(t)
@@ -249,6 +304,8 @@ func TestVaultSync_WhichCopiesItReplaces(t *testing.T) {
 		{"length the old limit did not produce", "f.gz", 3000, false, long, long[:500], true, 0},
 		{"changing file, cut", "f.gz", 3000, true, long[:2500], long[:testCutLength], true, 1},
 		{"changing file without the mark, cut", "f.gz", 3000, false, long[:2500], long[:testCutLength], true, 1},
+		// The length of a cut copy modulo 2^32 can equal the right one (6 GiB).
+		{"cut copy of the right length", "f.gz", 3000, false, long[:testCutLength], long[1 : testCutLength+1], true, 1},
 		// The entry says 3000, but this is all primary storage holds. A right
 		// copy of a 6 GiB file looks the same: its length ends in 2 GiB.
 		{"changing file, right copy", "f.gz", 3000, true, long[:testCutLength], long[:testCutLength], true, 0},
