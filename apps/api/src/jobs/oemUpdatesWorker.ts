@@ -1,6 +1,6 @@
 /**
  * Vendor updates worker (#11065). A 10-minute tick, on the
- * `maintenanceRebootWorker.ts` model, with six stages. Each fails alone: a broken
+ * `maintenanceRebootWorker.ts` model, with seven stages. Each fails alone: a broken
  * sweep must not stop a run from starting, or the other way round.
  *
  *  0. The policy side (#11242): the per-device rows the fleet view counts from
@@ -23,7 +23,8 @@
  *  5. Overdue alerts (`overdueSweep.ts`), last: a page never holds up a run.
  *
  * The queue also runs `reboot-decision` jobs (`rebootWhenFinished.ts`): the restart of a
- * Run now whose result came in ahead of the first heartbeat after a reconnect.
+ * Run now whose result came in ahead of the first heartbeat after a reconnect. Ahead of
+ * the reboot sweep, a tick decides the ones whose job was lost.
  *
  * With the flag off, nothing armed and nothing owed, a tick is a few small reads. With
  * the flag on, the policy-side stage also reads every fleet device, 500 a page, and
@@ -50,7 +51,11 @@ import {
   type OemPolicySideRefreshTarget,
 } from '../services/oemUpdates/policySideRefreshTrigger';
 import { runOemRebootSweep } from '../services/oemUpdates/rebootSweep';
-import { settleRebootWhenFinished, type OemRebootDecision } from '../services/oemUpdates/rebootWhenFinished';
+import {
+  runOemRebootWhenFinishedSweep,
+  settleRebootWhenFinished,
+  type OemRebootDecision,
+} from '../services/oemUpdates/rebootWhenFinished';
 import { runOemReleaseSweep } from '../services/oemUpdates/releaseSweep';
 import { resolveOemUpdatesLinkForDevice } from '../services/oemUpdates/resolver';
 import { getBullMQConnection } from '../services/redis';
@@ -290,6 +295,7 @@ export async function runOemUpdatesTick(now: Date = new Date()): Promise<void> {
     ['policy side', runPolicySideRefresh],
     ['not-returned monitor', runNotReturnedMonitor],
     ['release sweep', runOemReleaseSweep],
+    ['reboot when finished', runOemRebootWhenFinishedSweep],
     ['reboot sweep', runOemRebootSweep],
     ['scheduled dispatch', runScheduledDispatch],
     ['overdue alerts', runOemOverdueSweep],

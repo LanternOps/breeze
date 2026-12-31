@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -309,20 +310,45 @@ func TestBoundHTTP_AReportCutsTheRequest(t *testing.T) {
 	}
 }
 
+// reportingNet reports a change once the response to the first hop is here.
+type reportingNet struct {
+	monitorNet
+	r    *boundRun
+	hops *int
+}
+
+func (n reportingNet) httpClient(config *tls.Config, timeout time.Duration) (*http.Client, context.Context, func()) {
+	client, ctx, done := n.monitorNet.httpClient(config, timeout)
+	bound := client.Transport
+	client.Transport = roundTripFunc(func(q *http.Request) (*http.Response, error) {
+		*n.hops++
+		resp, err := bound.RoundTrip(q)
+		n.r.report()
+		return resp, err
+	})
+	return client, ctx, done
+}
+
 // The second hop is held like the first.
 func TestBoundHTTP_AReportBetweenTheHopsHoldsTheSecond(t *testing.T) {
 	r := newBoundRun(t)
+	hops := 0
+	previous := newBoundNet
+	t.Cleanup(func() { newBoundNet = previous })
+	newBoundNet = func(a guardAttempt) monitorNet { return reportingNet{newBoundMonitorNet(a), r, &hops} }
 	var arrived atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { arrived.Add(1) }))
-	defer target.Close()
-	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		r.report()
-		http.Redirect(w, q, target.URL, http.StatusFound)
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, q *http.Request) {
+		// Other programs on the machine may look at any port that opens.
+		if q.UserAgent() == "BreezeRMM-Monitor/1.0" {
+			arrived.Add(1)
+		}
 	}))
+	defer target.Close()
+	first := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
 	defer first.Close()
-	res := r.run("http", "url", first.URL, "timeout", float64(3))
-	if res.ErrorCode != wire.ErrCodeNetworkChanged || arrived.Load() != 0 {
-		t.Fatalf("%d requests arrived, %+v", arrived.Load(), res)
+	res := r.run("http", "url", first.URL, "method", "POST", "timeout", float64(3)) // a POST runs once
+	if res.ErrorCode != wire.ErrCodeNetworkChanged || hops != 2 || arrived.Load() != 0 {
+		t.Fatalf("%d hops, %d requests arrived, %+v", hops, arrived.Load(), res)
 	}
 }
 
@@ -399,6 +425,10 @@ func newDNSServer(t *testing.T, records map[string][]dnsmessage.ResourceBody) *d
 		t.Fatal(err)
 	}
 	pc, err := net.ListenPacket("udp4", l.Addr().String())
+	if errors.Is(err, syscall.EADDRINUSE) { // the port was free for TCP only
+		defer func() { _ = l.Close() }() // after the next one is chosen
+		return newDNSServer(t, records)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

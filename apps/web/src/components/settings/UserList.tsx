@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type React
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { InviteMailChip, type InviteMail } from './InviteMailChip';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
 import type { AccessOption } from './AccessPicker';
@@ -56,6 +57,8 @@ export type User = {
    * Site access column.
    */
   siteIds?: string[] | null;
+  /** An open invitation only: whether its mail went out. */
+  inviteMail?: InviteMail;
 };
 
 type UserListProps = {
@@ -300,14 +303,17 @@ export default function UserList({
                   </td>
                 )}
                 <td className="px-4 py-3">
-                  <span
-                    className={cn(
-                      'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
-                      userStatusChip(user.status)
-                    )}
-                  >
-                    {userStatusLabel(t, user.status)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
+                        userStatusChip(user.status)
+                      )}
+                    >
+                      {userStatusLabel(t, user.status)}
+                    </span>
+                    <InviteMailChip state={user.inviteMail} testId={`user-invite-mail-${user.id}`} />
+                  </div>
                 </td>
                 <td className="px-4 py-3">
                   {user.mfaStatus && (

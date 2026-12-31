@@ -56,9 +56,9 @@ vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
-vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: vi.fn(async () => false),
-  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
 }));
 
 import { crudRoutes } from './crud';
