@@ -11,7 +11,9 @@
 // `#compliance&patch=<patch id>` lists the devices missing that patch.
 // `ring` is the ring chosen for the patches and compliance tabs.
 // `#rings/<ring id>` and `#rings/new` open the ring editor in place of the tabs.
-// `job` is the patch job open over the tab, and `jobs.page` the page of the job list.
+// `job` is the patch job open over the tab. The list of its results keeps its search, filter, order, page and
+// page size in `job.q`, `job.filters`, `job.sort`, `job.page` and `job.size`, which go when the job closes.
+// The list of jobs keeps its own in `jobs.filters`, `jobs.page` and `jobs.size`.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
 // `patches.sort`, `patches.page` and `patches.size`. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
@@ -342,9 +344,15 @@ export function openJobFromHash(hash: string): string | null {
   return id && isPlainId(id) ? id : null;
 }
 
-/** The address with a patch job open, or closed for null; every other key stays. */
+/** Prefix of the hash keys of the open job's results (`job.filters`, `job.sort`, …). */
+export const JOB_RESULTS_HASH_PREFIX = 'job';
+
+/** The address with a patch job open, or closed for null. The view of the results of the job before goes; every other key stays. */
 export function withOpenJob(hash: string, jobId: string | null): string {
-  return writeHashKeys(hash, { job: jobId ? [jobId] : null }, PATCHES_TABS);
+  if (jobId !== null && openJobFromHash(hash) === jobId) return hash;
+  const { params } = parseHashGrammar(hash, PATCHES_TABS);
+  const view = Object.keys(params).filter((key) => key.startsWith(`${JOB_RESULTS_HASH_PREFIX}.`));
+  return writeHashKeys(hash, { ...Object.fromEntries(view.map((key) => [key, null])), job: jobId ? [jobId] : null }, PATCHES_TABS);
 }
 
 const JOBS_PAGE_KEY = 'jobs.page';

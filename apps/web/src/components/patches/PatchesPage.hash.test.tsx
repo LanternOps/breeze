@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -330,6 +330,24 @@ describe('an open patch job in the address (#14905)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
     expect(window.location.hash).toBe('#jobs&jobs.page=2');
+  });
+
+  it('a patch in the job opens its details, and Back returns to the job with its search', async () => {
+    const PATCH = '44444444-4444-4444-8444-444444444444';
+    fetchMock.mockImplementation(async (input) => (String(input) === `/patches/jobs/${JOB}`
+      ? json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } })
+      : json({ data: [] })));
+    window.history.replaceState({ index: 1 }, '', `/patches#jobs&job=${JOB}&job.q=host`);
+    render(<PatchesPage />);
+    fireEvent.click(within(await screen.findByTestId('patch-job-detail-results-table')).getByRole('link', { name: 'Update 1' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url) === `/patches/${PATCH}`)).toBe(true));
+    expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument();
+
+    window.history.back();
+    expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
+    expect(window.location.hash).toContain('job.q=host');
+    fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
+    await waitFor(() => expect(window.location.hash).not.toContain('job.'));
   });
 
   it.each([`#jobs&job=${JOB}`, `#job=${JOB}`])('the link %s opens the job, and Back to the list closes it', async (hash) => {

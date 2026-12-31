@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 import PatchJobDetail from './PatchJobDetail';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -19,6 +20,12 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+/** The list draws its rows as a table and as phone cards; jsdom shows both, so a test reads the table. */
+const table = async () => within(await screen.findByTestId('patch-job-detail-results-table'));
+const rowNames = async () => (await table()).getAllByTestId(/^patch-job-detail-results-table-row-/).map((row) => row.getAttribute('data-testid')!.replace('patch-job-detail-results-table-row-', ''));
+
+beforeEach(() => window.history.replaceState(null, '', '/patches#jobs&job=job-1'));
 
 const JOB_DETAIL = {
   id: 'job-1',
@@ -58,9 +65,9 @@ describe('PatchJobDetail', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1'));
 
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
-    expect(screen.getByTestId('patch-job-detail-results')).toBeInTheDocument();
-    expect(screen.getByText('WORKSTATION-1')).toBeInTheDocument();
-    expect(screen.getByText('Security Update KB123')).toBeInTheDocument();
+    const results = await table();
+    expect(results.getByRole('link', { name: 'WORKSTATION-1' })).toHaveAttribute('href', '/devices/device-1');
+    expect(results.getByRole('link', { name: 'Security Update KB123' })).toHaveAttribute('href', '#patches/patch-1');
   });
 
   it('surfaces the per-device error message for a failed result', async () => {
@@ -85,7 +92,7 @@ describe('PatchJobDetail', () => {
 
     render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
 
-    expect(await screen.findByText('MSI 1603: install failed, insufficient disk space')).toBeInTheDocument();
+    expect((await table()).getByText('MSI 1603: install failed, insufficient disk space')).toBeInTheDocument();
   });
 
   it('explains a device skipped because its update ring was deleted (#8909)', async () => {
@@ -126,41 +133,42 @@ describe('PatchJobDetail', () => {
 
     render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
 
-    expect(await screen.findByTestId('patch-job-result-skip-reason-a')).toHaveTextContent(
+    const results = await table();
+    expect(results.getByTestId('patch-job-result-skip-reason-a')).toHaveTextContent(
       'Cancelled before dispatch: the update ring was deleted.',
     );
-    expect(screen.getByTestId('patch-job-result-skip-reason-b')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-b')).toHaveTextContent(
       'Cancelled before dispatch: the update ring was disabled.',
     );
-    expect(screen.getByTestId('patch-job-result-skip-reason-c')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-c')).toHaveTextContent(
       'Skipped: the update ring was deleted or disabled before this device was dispatched.',
     );
-    expect(screen.getByTestId('patch-job-result-skip-reason-e')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-e')).toHaveTextContent(
       'every pending update on this device is managed by Vendor updates',
     );
     // #11281: no_approved_patches gets a sentence too, not a bare "skipped".
-    expect(screen.getByTestId('patch-job-result-skip-reason-d')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-d')).toHaveTextContent(
       'Skipped: none of the pending updates on this device are approved.',
     );
     // A job that names its updates (an AI-initiated install) says why on the device row.
-    expect(screen.getByTestId('patch-job-result-skip-reason-f')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-f')).toHaveTextContent(
       'Skipped: none of the updates selected for this job can be installed on this device under its current update policy.',
     );
-    expect(screen.getByTestId('patch-job-result-skip-reason-g')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-g')).toHaveTextContent(
       'Skipped: the list of updates selected for this job was not valid, so nothing was installed.',
     );
     // #12493: a queued AI install cancelled at delivery because a patch stopped being eligible.
-    expect(screen.getByTestId('patch-job-result-skip-reason-h')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-h')).toHaveTextContent(
       'Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.',
     );
     // Left out for a decision, which is not the same as nobody having approved it.
-    expect(screen.getByTestId('patch-job-result-skip-reason-i')).toHaveTextContent('Skipped: somebody declined this patch.');
-    expect(screen.getByTestId('patch-job-result-skip-reason-j')).toHaveTextContent(
+    expect(results.getByTestId('patch-job-result-skip-reason-i')).toHaveTextContent('Skipped: somebody declined this patch.');
+    expect(results.getByTestId('patch-job-result-skip-reason-j')).toHaveTextContent(
       'Skipped: every update for this device was declined or deferred by somebody, so nothing was installed.',
     );
-    expect(screen.getByTestId('patch-job-result-skip-reason-k')).toHaveTextContent('the run did not start within 30 minutes of its time');
-    expect(screen.getByTestId('patch-job-result-skip-reason-l')).toHaveTextContent("the run ended or was interrupted before it was this device's turn");
-    expect(screen.getByTestId('patch-job-result-skip-reason-m')).toHaveTextContent('a maintenance window was holding patches back');
+    expect(results.getByTestId('patch-job-result-skip-reason-k')).toHaveTextContent('the run did not start within 30 minutes of its time');
+    expect(results.getByTestId('patch-job-result-skip-reason-l')).toHaveTextContent("the run ended or was interrupted before it was this device's turn");
+    expect(results.getByTestId('patch-job-result-skip-reason-m')).toHaveTextContent('a maintenance window was holding patches back');
   });
 
   it('shows an empty-results message when the job has no per-device results', async () => {
@@ -235,51 +243,61 @@ describe('PatchJobDetail', () => {
 
     it('says the agent is too old to suspend BitLocker', async () => {
       load([patchRow(), holdOnly('bitlocker_agent_too_old')]);
-      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
+      expect((await table()).getByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
         'Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.',
       );
     });
 
     it('says BitLocker could not be suspended', async () => {
       load([patchRow(), holdOnly('bitlocker_suspend_failed')]);
-      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
+      expect((await table()).getByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
         'Restart held: BitLocker could not be suspended, so the device was not restarted.',
       );
     });
 
     it('says that the install was recorded too late for its restart', async () => {
       load([patchRow(), holdOnly('install_recorded_late')]);
-      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent('so the device was not restarted late');
+      expect((await table()).getByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent('so the device was not restarted late');
     });
 
     it('shows a generic line for a reason it does not know', async () => {
       load([patchRow(), holdOnly('something_new')]);
-      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(/^Restart held\.$/);
+      expect((await table()).getByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(/^Restart held\.$/);
     });
 
     it('does not list a hold-only summary row as a completed result titled "—", and does not count it', async () => {
       load([patchRow(), holdOnly('bitlocker_suspend_failed')]);
-      await screen.findByTestId('patch-job-result-restart-hold-dev-h');
-      expect(screen.queryByText('—')).not.toBeInTheDocument();
-      expect(screen.getAllByText('completed')).toHaveLength(1);
-      expect(screen.getByText('Device results (1)')).toBeInTheDocument();
-      expect(screen.getAllByTestId('patch-job-result-restart-hold-dev-h')).toHaveLength(1);
+      const results = await table();
+      expect(await rowNames()).toEqual(['patch-row']);
+      expect(results.getAllByTestId(/^patch-job-result-state-/)).toHaveLength(1);
+      expect(screen.getByText('Results (1)')).toBeInTheDocument();
+      expect(results.getAllByTestId('patch-job-result-restart-hold-dev-h')).toHaveLength(1);
     });
 
     it('still names a device whose only row is the hold', async () => {
       load([holdOnly('bitlocker_agent_too_old')]);
-      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toBeInTheDocument();
-      expect(screen.getByText('HELD-1')).toBeInTheDocument();
-      expect(screen.queryByText('—')).not.toBeInTheDocument();
-      expect(screen.queryByText('completed')).not.toBeInTheDocument();
+      expect((await table()).getByTestId('patch-job-result-restart-hold-dev-h')).toBeInTheDocument();
+      const results = await table();
+      expect(results.getByRole('link', { name: 'HELD-1' })).toBeInTheDocument();
+      expect(results.getByText('No single patch')).toBeInTheDocument();
+      expect(results.getByTestId('patch-job-result-state-summary-row')).toHaveTextContent(/^Restart held$/);
     });
 
     it('renders rows without a reason exactly as before', async () => {
       load([patchRow({ restartHoldReason: null }), patchRow({ id: 'r2', deviceId: 'dev-2', deviceHostname: 'H2' })]);
-      await screen.findByText('Device results (2)');
-      expect(screen.queryByTestId('patch-job-result-restart-hold-dev-h')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('patch-job-result-restart-hold-dev-2')).not.toBeInTheDocument();
-      expect(screen.getAllByText('Security Update KB123')).toHaveLength(2);
+      await screen.findByText('Results (2)');
+      const results = await table();
+      expect(results.queryByTestId('patch-job-result-restart-hold-dev-h')).not.toBeInTheDocument();
+      expect(results.queryByTestId('patch-job-result-restart-hold-dev-2')).not.toBeInTheDocument();
+      expect(results.getAllByText('Security Update KB123')).toHaveLength(2);
+    });
+
+    it('keeps the hold on the device, once, whichever of its rows are listed', async () => {
+      load([patchRow(), patchRow({ id: 'other', patchId: 'p2', patchTitle: 'Another update', status: 'failed' }), holdOnly('bitlocker_suspend_failed')]);
+      expect((await table()).getAllByTestId('patch-job-result-restart-hold-dev-h')).toHaveLength(1);
+      fireEvent.change(screen.getByTestId('patch-job-detail-results-filter-search'), { target: { value: 'KB123' } });
+      await waitFor(async () => expect(await rowNames()).toEqual(['patch-row']));
+      expect((await table()).getAllByTestId('patch-job-result-restart-hold-dev-h')).toHaveLength(1);
     });
   });
 });
@@ -309,5 +327,103 @@ describe('PatchJobDetail reads that fail', () => {
     render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
     expect(await screen.findByTestId('patch-job-detail-not-found')).toHaveTextContent('This patch job could not be found.');
     expect(screen.queryByTestId('patch-job-detail-error')).toBeNull();
+  });
+});
+
+describe('PatchJobDetail results list', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  const result = (id: string, over: Record<string, unknown> = {}) => ({
+    id, deviceId: `dev-${id}`, deviceHostname: `HOST-${id}`, patchId: `patch-${id}`, patchTitle: `Update ${id}`,
+    status: 'completed', startedAt: null, completedAt: null, rebootRequired: false, rebootedAt: null, errorMessage: null, ...over,
+  });
+  const load = (results: unknown[]) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: { ...JOB_DETAIL, results } }));
+    return render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+  };
+
+  it.each([
+    ['pending', {}, 'Not sent yet'],
+    ['queued', {}, 'Waiting for the device'],
+    ['running', {}, 'Installing'],
+    ['completed', {}, 'Completed'],
+    ['completed', { rebootRequired: true }, 'Completed, restart needed'],
+    ['completed', { rebootRequired: true, rebootedAt: '2026-09-01T10:04:00.000Z' }, 'Completed'],
+    ['failed', { rebootRequired: true }, 'Failed'],
+    ['skipped', { rebootRequired: true, errorMessage: 'declined' }, 'Skipped'],
+    ['paused', {}, 'Unknown (paused)'],
+  ])('a result that is "%s" %o reads "%s"', async (status, over, words) => {
+    load([result('a', { status, ...over })]);
+    expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe(words);
+  });
+
+  it('says that the list cannot tell whether a device restarted since, only where one needed a restart', async () => {
+    const { unmount } = load([result('a', { rebootRequired: true })]);
+    expect(await screen.findByTestId('patch-job-detail-restart-note')).toHaveTextContent('may have restarted since');
+    unmount();
+    load([result('a')]);
+    await table();
+    expect(screen.queryByTestId('patch-job-detail-restart-note')).toBeNull();
+  });
+
+  it('shows the code of a reason that has no sentence yet, the text of one that is a sentence, and says when there is none', async () => {
+    load([
+      result('new', { status: 'skipped', errorMessage: 'some_later_code' }),
+      result('text', { status: 'skipped', errorMessage: 'Skipped (already_installed)' }),
+      result('none', { status: 'skipped' }),
+    ]);
+    const results = await table();
+    expect(results.getByTestId('patch-job-result-skip-reason-new')).toHaveTextContent('Skipped for a reason that has no text here yet: some_later_code');
+    expect(results.getByTestId('patch-job-result-skip-reason-text')).toHaveTextContent('Skipped (already_installed)');
+    expect(results.getByTestId('patch-job-result-skip-reason-none')).toHaveTextContent('No reason was recorded.');
+  });
+
+  it('says in words that a device could not be reached when its install was sent', async () => {
+    load([result('a', { status: 'failed', patchId: null, patchTitle: null, errorMessage: 'dispatch_failed: queue closed' })]);
+    expect((await table()).getByTestId('patch-job-result-error-a')).toHaveTextContent('Breeze could not start the install on this device: queue closed');
+  });
+
+  it('links a device to its patches too, and a result without a patch to none', async () => {
+    load([result('a', { patchId: null, patchTitle: null, status: 'skipped', errorMessage: 'declined' })]);
+    const results = await table();
+    expect(results.getByRole('link', { name: 'Patches of HOST-a' })).toHaveAttribute('href', '/devices/dev-a#patches');
+    expect(results.getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('lists the failed ones first, whatever the server wrote last', async () => {
+    load([result('done'), result('skip', { status: 'skipped' }), result('bad', { status: 'failed' }), result('wait', { status: 'queued' })]);
+    expect((await rowNames())[0]).toBe('bad');
+  });
+
+  it('finds rows by device and by patch, and keeps the search in the address', async () => {
+    load([result('a'), result('b', { deviceHostname: 'SERVER-9' }), result('c', { patchTitle: 'Browser 9.1' })]);
+    await table();
+    fireEvent.change(screen.getByTestId('patch-job-detail-results-filter-search'), { target: { value: 'server-9' } });
+    await waitFor(async () => expect(await rowNames()).toEqual(['b']));
+    expect(window.location.hash).toContain('job.q=server-9');
+    fireEvent.change(screen.getByTestId('patch-job-detail-results-filter-search'), { target: { value: 'browser' } });
+    await waitFor(async () => expect(await rowNames()).toEqual(['c']));
+  });
+
+  it('narrows to the failed ones with one click, which says how many there are', async () => {
+    load([result('a'), result('b', { status: 'failed' }), result('c', { status: 'failed' })]);
+    await table();
+    fireEvent.click(screen.getByRole('button', { name: /^Failed\b.*2/ }));
+    await waitFor(async () => expect((await rowNames()).sort()).toEqual(['b', 'c']));
+    expect(window.location.hash).toContain('job.filters=');
+  });
+
+  it('draws one page of a job with many results', async () => {
+    load(Array.from({ length: 120 }, (_, i) => result(String(i))));
+    expect(await rowNames()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('patch-job-detail-results-pager-next'));
+    await waitFor(() => expect(window.location.hash).toContain('job.page=2'));
+    expect(await rowNames()).toHaveLength(50);
+  });
+
+  it('opens on the page and the search of its address', async () => {
+    window.history.replaceState(null, '', '/patches#jobs&job=job-1&job.q=HOST-2');
+    load([result('1'), result('2')]);
+    await waitFor(async () => expect(await rowNames()).toEqual(['2']));
   });
 });

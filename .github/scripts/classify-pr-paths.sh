@@ -287,6 +287,20 @@ while IFS= read -r path; do
     apps/api/src/services/orgMergeRegistry.ts) web=true ;;
     # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
     apps/api/src/routes/security/schemas.ts) web=true ;;
+    # patches/patchSkipReasonCoverage.test.ts reads the codes a skipped patch job result can carry, so a new one gets a sentence.
+    apps/api/src/jobs/patchJobExecutor.ts|\
+    apps/api/src/services/commandAuthorizationSubject.ts|\
+    apps/api/src/services/commandCancelPropagation.ts|\
+    apps/api/src/services/commandClaimEligibility.ts|\
+    apps/api/src/services/commandIncarnation.ts|\
+    apps/api/src/services/dispatchDeviceCommand.ts|\
+    apps/api/src/services/installPatchesRevalidation.ts|\
+    apps/api/src/services/patchDecisionLeftOut.ts|\
+    apps/api/src/services/patchJobFinalizer.ts|\
+    apps/api/src/services/patchOutcomes/installPayload.ts|\
+    apps/api/src/services/scriptCommandRevalidation.ts|\
+    apps/api/src/services/unassignedPool/deliveryEligibility.ts|\
+    apps/api/src/services/updateRingQueuedWork.ts) web=true ;;
     # organizations/record/orgMemberRefusals.test.ts reads the refusal texts these files answer with.
     apps/api/src/routes/orgUsers.ts|\
     apps/api/src/routes/users.ts|\

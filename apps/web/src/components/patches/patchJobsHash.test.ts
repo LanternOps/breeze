@@ -21,6 +21,15 @@ describe('an open patch job in the address', () => {
     expect(openJobFromHash('#jobs&job=..%2F..%2Fdevices')).toBeNull();
   });
 
+  it('takes the search, filter, order and page of its results with it when it closes or another one opens', () => {
+    const open = `#jobs&jobs.page=3&job=${JOB}&job.q=host&job.filters=x&job.sort=device&job.page=2&job.size=25`;
+    expect(withOpenJob(open, null)).toBe('#jobs&jobs.page=3');
+    expect(withOpenJob(open, RING)).toBe(`#jobs&jobs.page=3&job=${RING}`);
+    expect(withOpenJob(open, JOB)).toBe(open);
+    expect(openJobFromHash(open)).toBe(JOB);
+    expect(orgAgnosticPatchesHash(open)).toBe('jobs');
+  });
+
   it('stays behind with the organization it belongs to', () => {
     expect(orgAgnosticPatchesHash(`#jobs&jobs.page=3&job=${JOB}`)).toBe('jobs');
   });
