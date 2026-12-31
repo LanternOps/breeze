@@ -88,7 +88,10 @@ type Options struct {
 	FetchRoot func(key, dir string) (path, verifiedSHA256 string, err error)
 	// FetchPart preserves the caller's cancellation and stall policy.
 	FetchPart func(key, dst string, limit int64) error
-	KeepParts bool
+	// CheckSpace replaces providers.CheckManifestSpace for a caller that
+	// leaves more of the drive free.
+	CheckSpace func(dir string, needed int64) error
+	KeepParts  bool
 }
 
 type ManifestSource struct {
@@ -247,6 +250,9 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 		if o.KeepParts {
 			s.PartPaths = make(map[string]string)
 		}
+		if o.CheckSpace == nil {
+			s.opts.CheckSpace = providers.CheckManifestSpace
+		}
 		if o.FetchPart == nil {
 			s.opts.FetchPart = func(key, dst string, limit int64) error { return DownloadPlain(p, key, dst, limit) }
 		}
@@ -331,6 +337,14 @@ func (s *ManifestSource) File() (*os.File, error) {
 	return s.file, s.err
 }
 
+// LogicalSize is the length of what File returns.
+func (s *ManifestSource) LogicalSize() int64 {
+	if s.doc != nil {
+		return s.doc.DecodedBytes
+	}
+	return s.Root.Size
+}
+
 func (s *ManifestSource) assemble() (*os.File, error) {
 	dir, release, err := providers.ManifestSpool(s.opts.StagingDir)
 	if err != nil {
@@ -347,7 +361,7 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 			stored = max(stored, p.Bytes)
 		}
 	}
-	if err := providers.CheckManifestSpace(s.dir, stored+s.doc.DecodedBytes); err != nil {
+	if err := s.opts.CheckSpace(s.dir, stored+s.doc.DecodedBytes); err != nil {
 		return nil, failure("transport", err, true)
 	}
 	f, err := os.CreateTemp(s.dir, "logical-")
@@ -357,7 +371,7 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 	h := sha256.New()
 	out := io.MultiWriter(f, h)
 	for i, p := range s.doc.Parts {
-		if err := providers.CheckManifestSpace(s.dir, p.Bytes+p.DecodedBytes); err != nil {
+		if err := s.opts.CheckSpace(s.dir, p.Bytes+p.DecodedBytes); err != nil {
 			_ = f.Close()
 			return nil, failure("transport", err, true)
 		}

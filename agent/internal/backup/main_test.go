@@ -41,6 +41,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// The free space of the machine that runs the tests decides nothing.
+	SetDriveSpaceForTest(1<<40, 1<<40)
 	journalHomeDirFn = func() (string, error) { return tmp, nil }
 	journalDataDirFn = func() string { return "" }
 	collectLayout = func(context.Context) (*layout.Manifest, error) {

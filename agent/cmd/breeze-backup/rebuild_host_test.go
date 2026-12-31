@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 	// File backup scratch belongs under the helper data directory. Keep it
 	// inside this test process's private workspace, even on installed agents.
 	backup.SetDataDirForTest(stateDir)
+	// The free space of the machine that runs the tests decides nothing.
+	backup.SetDriveSpaceForTest(1<<40, 1<<40)
 	hypervPolicyStagingStatePath = func() string { return filepath.Join(stateDir, "hyperv-policy-staging-dirs.json") }
 	hypervCheckpointStateDir = func() string { return filepath.Join(stateDir, "hyperv-checkpoints") }
 	for _, key := range []string{"HOME", "USERPROFILE"} {

@@ -622,10 +622,10 @@ func TestManifestPartFailures(t *testing.T) {
 			}
 			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts)
 			want := manifestDownloadError(ctx, opts, p.partErr)
-			if mode == "disk" {
-				want = p.partErr.Error()
+			if mode == "disk" { // this computer's problem: not a failed backup
+				want = ""
 			}
-			if code != "" || err != nil || msg != want {
+			if code != "" || isNoRoom(err) != (mode == "disk") || err != nil && mode != "disk" || msg != want {
 				t.Errorf("verify %q %q %v want %q", code, msg, err, want)
 			}
 			r, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)

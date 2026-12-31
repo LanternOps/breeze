@@ -155,9 +155,15 @@ func downloadWithDeadline(ctx context.Context, provider providers.BackupProvider
 	if !ok {
 		return provider.Download(remotePath, localPath)
 	}
+	return withDeadline(ctx, deadline, func(ctx context.Context) error {
+		return d.DownloadContext(ctx, remotePath, localPath)
+	})
+}
+
+func withDeadline(ctx context.Context, deadline time.Duration, transfer func(context.Context) error) error {
 	fileCtx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
-	err := d.DownloadContext(fileCtx, remotePath, localPath)
+	err := transfer(fileCtx)
 	if err != nil && ctx.Err() == nil && fileCtx.Err() != nil {
 		return fmt.Errorf("download stalled: no completion within the %s per-file deadline: %w", deadline, err)
 	}
@@ -445,7 +451,13 @@ type fileCheckOutcome struct {
 	// endsRun is set (with state fileNotChecked) when the check met an error
 	// that ends the whole run (endsVerifyRun); the caller ends the run with it.
 	endsRun error
+	// leftOut is set (with state fileNotChecked) when this computer, not the
+	// backup, kept the file from being checked: errNoRoom or errFileTaken.
+	leftOut error
 }
+
+// interrupted: the run ended before this entry was finished.
+func (o fileCheckOutcome) interrupted() bool { return o.state == fileNotChecked && o.leftOut == nil }
 
 // countUnchecked returns how many content-bearing entries never reached a
 // verdict.
