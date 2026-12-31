@@ -1,17 +1,20 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { VULN_TICKET_PRIORITIES, type VulnTicketPriority } from '@breeze/shared';
+import type { VulnTicketPriority } from '@breeze/shared';
 import '@/lib/i18n';
 
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { TicketDescriptionField, TicketPriorityField, TicketSubjectField } from '../tickets/ticketDraft';
 import type { GroupFinding } from '../../lib/api/vulnerabilities';
 
 const BTN =
   'inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50';
 
-const INPUT =
-  'mt-1 w-full rounded-md border bg-background px-2 py-1 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary';
+/** The route refuses a longer note. */
+const NOTE_MAX = 50_000;
 
 export function CreateVulnTicketModal({
   findings,
@@ -28,7 +31,7 @@ export function CreateVulnTicketModal({
   onCancel: () => void;
   onSubmit: (payload: { title: string; priority: VulnTicketPriority; note: string }) => void;
 }) {
-  const { t } = useTranslation('vulnerabilities');
+  const { t } = useTranslation(['vulnerabilities', 'tickets', 'common']);
   const [title, setTitle] = useState(defaultTitle);
   const [note, setNote] = useState('');
   const [priority, setPriority] = useState<VulnTicketPriority>('normal');
@@ -36,12 +39,16 @@ export function CreateVulnTicketModal({
 
   const orgCount = useMemo(() => new Set(findings.map((f) => f.orgId)).size, [findings]);
 
+  const [firstTitle] = useState(defaultTitle);
+  const dirty = title !== firstTitle || note !== '' || priority !== 'normal';
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy, onClose: onCancel });
+  const hintId = `${titleId}-hint`;
+
   return (
+    <>
     <Dialog
       open
-      onClose={() => {
-        if (!busy) onCancel();
-      }}
+      onClose={requestClose}
       title={t('createVulnTicketModal.title')}
       labelledBy={titleId}
       maxWidth="md"
@@ -57,49 +64,28 @@ export function CreateVulnTicketModal({
           </p>
         )}
         <div className="mt-4 space-y-3">
-          <label className="block text-sm">
-            <span className="text-muted-foreground">{t('createVulnTicketModal.fields.title')}</span>
-            <input
-              data-testid="vuln-ticket-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={255}
-              className={INPUT}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="text-muted-foreground">{t('createVulnTicketModal.fields.note')}</span>
-            <textarea
-              data-testid="vuln-ticket-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={4}
-              placeholder={t('createVulnTicketModal.fields.notePlaceholder')}
-              className={INPUT}
-            />
-          </label>
+          <TicketSubjectField id={`${titleId}-subject`} testId="vuln-ticket-title" value={title} onChange={setTitle} />
+          <TicketDescriptionField
+            id={`${titleId}-note`}
+            testId="vuln-ticket-note"
+            value={note}
+            onChange={setNote}
+            maxLength={NOTE_MAX}
+            rows={4}
+            label={t('createVulnTicketModal.fields.note')}
+            placeholder={t('createVulnTicketModal.fields.notePlaceholder')}
+          />
           {/* The affected devices and CVEs are enumerated server-side, scoped to
               each organization, so a cross-org selection never leaks one org's
               device/CVE list into another org's ticket. */}
           <p data-testid="vuln-ticket-auto-detail-note" className="text-xs text-muted-foreground">
             {t('createVulnTicketModal.autoDetailNote')}
           </p>
-          <label className="block text-sm">
-            <span className="text-muted-foreground">{t('createVulnTicketModal.fields.priority')}</span>
-            <select
-              data-testid="vuln-ticket-priority"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as VulnTicketPriority)}
-              className={INPUT}
-            >
-              {VULN_TICKET_PRIORITIES.map((p) => (
-                <option key={p} value={p}>{t(/* i18n-dynamic */ `createVulnTicketModal.priorities.${p}`)}{/* i18n-dynamic */}</option>
-              ))}
-            </select>
-          </label>
+          <TicketPriorityField id={`${titleId}-priority`} testId="vuln-ticket-priority" value={priority} onChange={setPriority} />
         </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" data-testid="vuln-ticket-cancel" className={`${BTN} hover:bg-muted`} onClick={onCancel} disabled={busy}>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <MissingFieldsHint id={hintId} fields={title.trim() ? [] : [t('tickets:createTicketPage.subject')]} />
+          <button type="button" data-testid="vuln-ticket-cancel" className={`${BTN} hover:bg-muted`} onClick={requestClose} disabled={busy}>
             {t('common:actions.cancel')}
           </button>
           <button
@@ -107,6 +93,7 @@ export function CreateVulnTicketModal({
             data-testid="vuln-ticket-submit"
             className={`${BTN} bg-primary text-primary-foreground hover:bg-primary/90`}
             disabled={busy || title.trim().length === 0}
+            aria-describedby={title.trim() ? undefined : hintId}
             onClick={() => onSubmit({ title: title.trim(), priority, note: note.trim() })}
           >
             {t('createVulnTicketModal.actions.create')}
@@ -114,6 +101,8 @@ export function CreateVulnTicketModal({
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 

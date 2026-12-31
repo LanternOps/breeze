@@ -55,6 +55,27 @@ describe('a yes/no field starts at Yes', () => {
   });
 });
 
+describe('a number starts without a value (#13119)', () => {
+  const cores = getAllFilterFields().find((f) => f.key === 'hardware.cpuCores')!;
+  const switchOperator = (condition: Partial<FilterCondition>, operator: string) => {
+    const onChange = vi.fn();
+    render(<FilterValueEditor field={cores} condition={{ field: cores.key, operator: 'equals', value: '', ...condition } as FilterCondition} onChange={onChange} />);
+    fireEvent.change(screen.getByTestId('filter-operator-select'), { target: { value: operator } });
+    return onChange.mock.calls[0]![0] as FilterCondition;
+  };
+
+  it.each(getAllFilterFields().filter((f) => f.type === 'number').map((f) => [f.key, f] as const))('%s', (_key, field) => {
+    expect(defaultConditionForField(field).value).toBe('');
+  });
+
+  it.each([[{ value: 14 }, 14], [{ value: 0 }, 0], [{ value: '' }, ''], [{ value: 'abc' }, ''], [{ operator: 'isNull', value: '' }, ''], [{ operator: 'in', value: [4] }, '']])(
+    'FilterValueEditor: %j switched to > holds %j',
+    (condition, value) => {
+      expect(switchOperator(condition as never, 'greaterThan')).toEqual({ field: cores.key, operator: 'greaterThan', value });
+    },
+  );
+});
+
 describe('ValueInput shows only a value it holds', () => {
   it.each(['', undefined])('a yes/no select holding %j shows no Yes', (value) => {
     render(<ValueInput field={firewall} operator="equals" value={value as never} onChange={vi.fn()} />);

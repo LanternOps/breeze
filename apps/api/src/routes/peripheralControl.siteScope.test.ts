@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 const { authRef } = vi.hoisted(() => ({ authRef: { current: {} as any } }));
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),

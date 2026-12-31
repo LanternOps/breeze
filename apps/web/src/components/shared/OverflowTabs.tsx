@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useLayoutEffect, type Keyboar
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FeatureKey } from '@breeze/shared';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import MaturityBadge from './MaturityBadge';
 
 export type OverflowTab = {

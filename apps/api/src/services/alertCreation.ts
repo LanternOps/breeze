@@ -30,6 +30,7 @@ import { alertRules, alerts, alertTemplates } from '../db/schema';
 import { stagedTriggerDispatch } from './alertDispatchEnvelope';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
+import { noticesDueAfterInsert } from './alertNotices/marks';
 
 export type AutomationStyleAlertProvenance =
   | { kind: 'automation'; automationId: string; runId: string }
@@ -166,6 +167,7 @@ export async function createAutomationStyleAlert(input: AutomationStyleAlertInpu
       message: input.message,
       context: { ...attribution, deviceId: input.deviceId, _subjectDispatch: dispatch },
       triggeredAt: new Date(),
+      noticesDueAt: noticesDueAfterInsert(),
     })
     .returning({ id: alerts.id, deviceOrg: deviceOrgNow(input.deviceId) });
 

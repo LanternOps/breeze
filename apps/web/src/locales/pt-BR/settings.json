@@ -805,8 +805,8 @@
       "modelDefault": "Padrão do modelo",
       "orgOverrides_one": "{{count}} substituição de organização",
       "orgOverrides_other": "{{count}} substituições de organizações",
-      "orgsNotListed_one": "{{count}} organização que não está na sua lista",
-      "orgsNotListed_other": "{{count}} organizações que não estão na sua lista",
+      "orgsMore_one": "e mais {{count}}",
+      "orgsMore_other": "e mais {{count}}",
       "changedElsewhere": "Alterado em outro lugar; salvar substitui",
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
@@ -2636,6 +2636,10 @@
       "email": "cliente@exemplo.com",
       "message": "Observação pessoal para o e-mail de convite"
     },
+    "disableDialog": {
+      "title": "Desativar usuário do portal",
+      "message": "Desativar {{person}}? Não será possível entrar no portal desta organização com esta conta, seja com senha, Microsoft ou Google, até que alguém a reative. Se ela estiver com uma sessão aberta agora, a sessão será encerrada."
+    },
     "removeDialog": {
       "title": "Remover usuário do portal",
       "message": "Remover {{email}}? O acesso ao portal desta organização será perdido imediatamente. Isso não pode ser desfeito — será necessário enviar outro convite."
@@ -2763,22 +2767,19 @@
     "noDeadline": "Sem prazo",
     "dueToday": "Vencimento hoje",
     "accessReviews": "Revisões de acesso",
-    "periodicallyReviewUserAccessAndPermissionsToMaintainSecu": "Revise periodicamente o acesso e as permissões do usuário para manter a segurança.",
+    "object": "revisões de acesso",
+    "empty": "Ainda não há revisões de acesso.",
     "newReview": "Nova revisão",
-    "searchReviews": "Pesquisar revisões",
     "searchByNameOrDescription": "Pesquise por nome ou descrição",
     "allStatuses": "Todos os status",
     "pending": "Pendente",
     "inProgress": "Em andamento",
     "completed": "Concluído",
-    "countSummary": "{{shown}} de {{total}} revisões",
     "name": "Nome",
     "status": "Status",
     "reviewer": "Revisor",
     "dueDate": "Data de vencimento",
     "created": "Criado",
-    "actions": "Ações",
-    "noAccessReviewsMatchYourCriteria": "Nenhuma avaliação de acesso corresponde aos seus critérios.",
     "daysOverdue": "{{count}} dias atrasados",
     "daysOverdue_one": "{{count}} dia vencido",
     "daysOverdue_other": "{{count}} dias atrasados",
@@ -2803,7 +2804,6 @@
     "dueDate": "Data de vencimento",
     "dueOn": "Prazo: {{date}}",
     "actions": "Ações",
-    "view": "Visualizar",
     "noCompletedAccessReviewCampaignsYet": "Nenhuma campanha de revisão de acesso concluída ainda.",
     "usersToReview": "usuários para revisar",
     "reviewedSummary": "{{reviewed}} de {{total}} revisados",
@@ -2882,6 +2882,10 @@
     "report": "Relatório",
     "inProgress": "Em andamento",
     "generateReport": "Gerar relatório",
+    "reportReviewName": "Nome da revisão",
+    "reportEmail": "E-mail",
+    "reportReviewedAt": "Revisado em",
+    "reportSelfDecidedYes": "Sim (exceção de administrador único)",
     "sending": "Enviando...",
     "notifyReviewers": "Notificar revisores",
     "completing": "Concluindo...",
@@ -4341,7 +4345,6 @@
         "get_audit_retention": "Ler a retenção do log de auditoria",
         "get_backup_health": "Integridade dos backups",
         "get_backup_status": "Status do backup",
-        "get_browser_security": "Segurança do navegador",
         "get_catalog_item": "Consulta de um item do catálogo",
         "get_cis_compliance": "Relatório de conformidade CIS",
         "get_cis_device_report": "Relatório CIS do dispositivo",
@@ -4478,7 +4481,6 @@
         "manage_billing_catalog": "Gerenciar a tabela de preços de cobrança",
         "manage_billing_profiles": "Gerenciar tabelas de tarifas de cobrança",
         "manage_billing_settings": "Gerenciar configurações de cobrança",
-        "manage_browser_policy": "Gerenciar políticas de navegador",
         "manage_compliance_policies": "Gerenciar políticas de conformidade",
         "manage_configuration_policy": "Gerenciar políticas de configuração",
         "manage_contract_documents": "Gerenciar acordos assinados",
@@ -4819,12 +4821,6 @@
           "reporting_totals": "Totais dos relatórios de cobrança",
           "update_org": "Atualizar as configurações de cobrança da organização",
           "update_partner": "Atualizar as configurações de cobrança do parceiro"
-        },
-        "manage_browser_policy": {
-          "apply": "Aplicar uma política de navegador",
-          "create": "Criar uma política de navegador",
-          "list": "Listar políticas de navegador",
-          "update": "Atualizar uma política de navegador"
         },
         "manage_compliance_policies": {
           "deactivate": "Desativar uma política de conformidade"
@@ -5777,7 +5773,6 @@
     "approvalSecurity": "Segurança de aprovação",
     "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Esses dispositivos podem confirmar aprovações de alto risco (acesso privilegiado, ações de IA) com biometria. Seu telefone se registra automaticamente quando você faz login no aplicativo móvel Breeze; você também pode registrar este navegador com Windows Hello ou Touch ID. Aprovar uma solicitação de risco alto ou crítico exige um destes dispositivos, a menos que a política de aprovação do seu parceiro desative essa exigência. As demais aprovações funcionam sem eles.",
     "loadingApproverDevices": "Carregando dispositivos aprovadores…",
-    "tryAgain": "Tente novamente",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Nenhum dispositivo aprovador registrado ainda. Faça login no aplicativo móvel Breeze em seu telefone e ele aparecerá aqui automaticamente ou registre este navegador abaixo para aprovar com biometria.",
     "hardwareAttested": "Com atestação de hardware",
     "notAttested": "Não atestado",
@@ -5791,8 +5786,8 @@
     "registerThisBrowser": "Registre este navegador",
     "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Opcional: seu telefone já é um aprovador assim que você faz login no aplicativo móvel. Registre este navegador também e você será solicitado a fornecer o Windows Hello, o Touch ID ou a biometria do seu dispositivo.",
     "deviceName": "Nome do dispositivo",
+    "unnamedDevice": "Dispositivo sem nome",
     "frontDeskLaptop": "Laptop de recepção",
-    "close": "Fechar",
     "thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan": "Este dispositivo não pode mais aprovar solicitações com biometria. Você pode registrá-lo novamente a qualquer momento.",
     "failedToRegisterThisDevice": "Falha ao registrar este dispositivo",
     "failedToRevokeDevice": "Falha ao revogar o dispositivo",
@@ -5802,7 +5797,6 @@
     "save": "Salvar",
     "registering": "Registrando…",
     "registerThisDevice": "Registre este dispositivo",
-    "revoking": "Revogando…",
     "revokeDevice": "Revogar dispositivo",
     "incorrectCode": "Código incorreto.",
     "incorrectPassword": "Senha incorreta.",
@@ -5850,7 +5844,6 @@
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Importar do TD SYNNEX",
     "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Pesquise EC Express por SKU ou número de peça mfg, defina seu preço de venda e adicione-o ao catálogo. AI preenche um nome limpo e uma descrição técnica para você.",
-    "close": "Fechar",
     "imported": "Importou \"{{name}}\" para o catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado — A limpeza de IA não estava disponível, manteve o título original.",
     "couldNotImportTheDistributorItem": "Não foi possível importar o item do distribuidor.",
@@ -6205,7 +6198,6 @@
     "importFromPax8": "Importar do Pax8",
     "taxableHint": "Para itens novos no seu catálogo. Os produtos da Pax8 são software, portanto “{{setting}}” não se aplica a eles.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Pesquise no catálogo Pax8, escolha um termo, defina seu preço de venda e adicione-o ao catálogo.",
-    "close": "Fechar",
     "imported": "Importou \"{{name}}\" para o catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado — A limpeza de IA não estava disponível, manteve o nome original.",
     "importedPricePreserved": "\"{{name}}\" importado — seu preço existente em {{currencies}} foi mantido; apenas o custo foi atualizado do Pax8.",
@@ -6336,7 +6328,7 @@
   "roleManager": {
     "roles": "Funções",
     "of": "de",
-    "roles2": "funções",
+    "object": "funções",
     "searchRoles": "Pesquisar funções",
     "allTypes": "Todos os tipos",
     "systemRoles": "Funções do sistema",
@@ -6352,8 +6344,6 @@
     "inheritsFrom": "Herda de",
     "users": "Usuários",
     "created": "Criado",
-    "actions": "Ações",
-    "noRolesFoundTryAdjustingYourSearchOrFilters": "Nenhuma função encontrada. Tente ajustar sua pesquisa ou filtros.",
     "cloneRole": "Clonar função: {{name}}",
     "cloneDescription": "Cópia de {{name}}",
     "clone": "Clonar",
@@ -6415,9 +6405,83 @@
     "cannotDeleteAssignedRole": "Não é possível excluir a função com usuários atribuídos",
     "inheritedFromParentRole": "Herdado da função pai",
     "waitingForPermissionCatalog": "Aguardando o carregamento do catálogo de permissões",
-    "summary": "{{filtered}} de {{total}} funções",
     "typeFilterLabel": "Tipo de função",
     "inheritedPermissionsNotLoaded": "Não foi possível carregar as permissões herdadas"
+  },
+  "permissionLabels": {
+    "resources": {
+      "backup": "Backup e recuperação",
+      "devices": "Dispositivos",
+      "agent_rollback": "Reversão do agente",
+      "scripts": "Scripts",
+      "alerts": "Alertas",
+      "tickets": "Chamados",
+      "ticket_mailbox": "Caixa de correio de chamados (Microsoft 365, Google Workspace)",
+      "time_entries": "Registros de tempo",
+      "billing_profiles": "Tarifas e tipos de trabalho",
+      "users": "Usuários",
+      "organizations": "Organizações",
+      "webhooks": "Webhooks",
+      "connected_apps": "Aplicativos conectados",
+      "sites": "Locais",
+      "automations": "Automações",
+      "remote": "Acesso remoto",
+      "audit": "Logs de auditoria",
+      "reports": "Relatórios",
+      "billing": "Faturamento",
+      "catalog": "Catálogo de produtos",
+      "quotes": "Orçamentos",
+      "invoices": "Faturas",
+      "contracts": "Contratos",
+      "documents": "Documentos da organização",
+      "agreements": "Acordos",
+      "sso": "Logon único",
+      "topology": "Topologia de rede",
+      "vulnerabilities": "Vulnerabilidades",
+      "ai_sessions": "Sessões de IA",
+      "ai_agents": "Agentes de IA",
+      "ai_models": "Modelos de IA",
+      "ai_workspace": "Espaços de trabalho isolados de IA",
+      "client_ai_templates": "Modelos de IA para Office",
+      "approvals": "Aprovações",
+      "variables": "Variáveis",
+      "pam": "Acesso privilegiado",
+      "accounting": "Contabilidade",
+      "workspace": "Espaço de trabalho",
+      "tool_sources": "Fontes de ferramentas externas",
+      "external_tools": "Ferramentas externas",
+      "endpoint_messages": "Mensagens para dispositivos"
+    },
+    "actions": {
+      "read": "Ler",
+      "write": "Gravar",
+      "premium": "Usar modelos premium",
+      "cross_site_restore": "Restaurar entre locais",
+      "record_approval": "Registrar aprovação do cliente",
+      "email_review": "Analisar e-mails recebidos",
+      "set_location": "Definir localização",
+      "recover_agent": "Recuperar o agente (reinício pelo watchdog)",
+      "delete": "Excluir",
+      "execute": "Executar",
+      "acknowledge": "Reconhecer",
+      "invite": "Convidar",
+      "access": "Acessar",
+      "export": "Exportar",
+      "manage": "Gerenciar",
+      "manage_billing": "Gerenciar faturamento",
+      "send": "Enviar",
+      "accept": "Aceitar",
+      "fulfill": "Atender o pedido",
+      "admin": "Administrar",
+      "accept_risk": "Aceitar risco",
+      "read_all": "Ler tudo",
+      "decide": "Decidir",
+      "create": "Criar",
+      "approve": "Aprovar",
+      "manage_policy": "Gerenciar política",
+      "credentials": "Gerenciar credenciais",
+      "use": "Usar"
+    }
   },
   "roleSelector": {
     "currentRole": "Função atual",
@@ -7266,7 +7330,8 @@
     },
     "products": {
       "emptyReason": "Mapeie produtos ativos do catálogo para a Pax8 antes de pedir.",
-      "shown": "Somente os primeiros {{shown}} produtos por nome são listados."
+      "moreFailed": "Não foi possível carregar os próximos produtos.",
+      "namesFailed": "Não foi possível carregar os nomes dos produtos."
     },
     "enums": {
       "orderStatus": {
@@ -7345,7 +7410,7 @@
       "title": "Pedidos",
       "description": "Trabalho preparado e histórico de pedidos desta organização.",
       "empty": "Ainda não há pedidos Pax8.",
-      "shown": "Somente os {{shown}} pedidos mais recentes são exibidos.",
+      "pageFailed": "Não foi possível carregar os outros pedidos.",
       "quoteOrder": "Pedido de proposta",
       "directOrder": "Pedido direto"
     },
@@ -8099,6 +8164,7 @@
   "customFieldsPage": {
     "title": "Campos personalizados",
     "description": "Defina campos personalizados para registrar informações adicionais dos dispositivos.",
+    "object": "campos personalizados",
     "searchPlaceholder": "Pesquisar campos...",
     "allTypes": "Todos os tipos",
     "allOrganizations": "Todas as organizações",
@@ -8131,8 +8197,8 @@
       "limitsContradict": "O mínimo não pode ser maior que o máximo."
     },
     "empty": {
-      "filtered": "Nenhum campo personalizado corresponde aos seus filtros",
-      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos."
+      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos.",
+      "noneReadOnly": "Nenhum campo personalizado definido ainda."
     },
     "columns": {
       "key": "Chave",
@@ -8281,6 +8347,12 @@
       "removeOrg": "Remover {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "E-mail não enviado",
+    "notSentHint": "O e-mail de convite não foi enviado. Reenvie o convite.",
+    "pending": "Enviando e-mail",
+    "pendingHint": "O e-mail de convite está a caminho ou será tentado novamente em breve."
+  },
   "userList": {
     "title": "Usuários",
     "description": "Gerencie acessos e funções.",
@@ -8417,8 +8489,8 @@
       "noUndo": "Não há uma ação única que desfaça isso."
     },
     "keys": {
-      "heading": "Chaves de API ativas que a pessoa criou ({{total}})",
-      "note": "Esta lista não distingue as chaves que pertencem a uma entidade de serviço. Essas continuam funcionando; as outras são revogadas.",
+      "revoked": "Chaves de API ativas que a mudança revoga ({{total}})",
+      "kept": "Chaves ativas de entidades de serviço que a pessoa criou e que continuam funcionando ({{total}})",
       "error": "Não foi possível carregar as chaves de API ativas que a pessoa criou, por isso elas não aparecem aqui."
     },
     "noFactor": "Esta mudança exige um app autenticador ou uma chave de acesso na sua própria conta, e ela não tem nenhum dos dois. Configure um e tente novamente.",
@@ -8589,6 +8661,7 @@
     "unknownSite": "Local indisponível",
     "objectPlural": "contatos",
     "empty": "Nenhum contato ainda. Adicione um ou importe um CSV da sua ferramenta anterior.",
+    "searchTooMany": "{{total}} contatos são muitos para pesquisar aqui: o limite é {{max}}. Restrinja a lista por local e função.",
     "loading": "Carregando contatos…",
     "deleteTitle": "Excluir o contato?",
     "confirmDelete": "Excluir {{name}}? Isso não pode ser desfeito.",
@@ -8604,6 +8677,7 @@
       "retry": "Tentar novamente"
     },
     "filters": {
+      "search": "Pesquisar por nome, e-mail ou telefone",
       "site": "Filtrar por local",
       "role": "Filtrar por função",
       "allSites": "Todos os locais",

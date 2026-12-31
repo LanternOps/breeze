@@ -16,6 +16,7 @@ import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import { ListPager } from "../shared/list/ListPager";
+import ReadFailed from "../shared/ReadFailed";
 import { ErrorState } from "../shared/states/ErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { NoMatchState } from "../shared/states/NoMatchState";
@@ -131,10 +132,12 @@ export default function Pax8Integration() {
   const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
   const [subsSearch, setSubsSearch] = useState("");
   const [subsLoading, setSubsLoading] = useState(false);
-  const [subsError, setSubsError] = useState<LoadError | null>(null);
+  const [subsError, setSubsError] = useState<(LoadError & { page: number; search: string }) | null>(null);
   // What the rows on screen are the answer to; null before the first one.
   const [subsAnswer, setSubsAnswer] = useState<{ page: number; search: string; total: number } | null>(null);
   const subsQueryRef = useRef({ page: 1, search: "" });
+  // The query the rows on screen answer: what a reload reads.
+  const subsShownRef = useRef<{ page: number; search: string } | null>(null);
   const subsSeq = useRef(0);
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
   const [mappingCompanyId, setMappingCompanyId] = useState<string | null>(null);
@@ -147,6 +150,10 @@ export default function Pax8Integration() {
 
   // Cancel any in-flight sync poll on unmount.
   useEffect(() => () => syncAbortRef.current?.abort(), []);
+
+  // Another page of the list on screen could not be read: its rows stay. After a refusal nothing does.
+  const subsPageFailed = subsError !== null && subsError.kind !== "forbidden"
+    && subsAnswer?.search === subsError.search && subscriptions.length > 0;
 
   const jwt = useJwtClaims();
   const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
@@ -193,6 +200,7 @@ export default function Pax8Integration() {
       } | null;
       if (seq !== subsSeq.current) return true;
       if (res.ok && Array.isArray(json?.data)) {
+        subsShownRef.current = { page, search };
         setSubscriptions(json.data);
         setSubsAnswer({ page, search, total: json.pagination?.total ?? json.data.length });
       } else {
@@ -202,7 +210,9 @@ export default function Pax8Integration() {
       if (seq !== subsSeq.current) return true;
       error = loadErrorFromThrown(err);
     }
-    setSubsError(error);
+    // The rows of this list stay, so a row action reads their page again.
+    if (error && subsShownRef.current?.search === search) subsQueryRef.current = subsShownRef.current;
+    setSubsError(error && { ...error, page, search });
     setSubsLoading(false);
     return error === null;
   }, []);
@@ -1139,12 +1149,22 @@ export default function Pax8Integration() {
               className="mb-4 h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           ) : null}
-          {subsError ? (
+          {subsPageFailed && (
+            <div className="mb-3">
+              <ReadFailed
+                message={t("pax8Integration.subscriptionsLoadFailed")}
+                retrying={subsLoading}
+                onRetry={() => loadSubscriptions(subsError?.page)}
+                testId="pax8-subscriptions-page-error"
+              />
+            </div>
+          )}
+          {subsError && !subsPageFailed ? (
             <ErrorState
               title={t("pax8Integration.subscriptionsLoadFailed")}
               message={subsError.message}
               busy={subsLoading}
-              onRetry={subsError.retryable ? () => void loadSubscriptions() : undefined}
+              onRetry={subsError.retryable ? () => void loadSubscriptions(subsError.page) : undefined}
               testId="pax8-subscriptions-error"
             />
           ) : !subsAnswer ? (
@@ -1263,7 +1283,7 @@ export default function Pax8Integration() {
               </tbody>
             </table>
           )}
-          {!subsError && subsAnswer && subsAnswer.total > SUBSCRIPTIONS_PER_PAGE && (
+          {(!subsError || subsPageFailed) && subsAnswer && subsAnswer.total > SUBSCRIPTIONS_PER_PAGE && (
             <div className="mt-4">
               <ListPager
                 page={subsAnswer.page}
