@@ -237,7 +237,10 @@ describe('leaving an opened template', () => {
 
   it('does not ask on the way to the report that was made', async () => {
     let asked: boolean | undefined;
-    vi.mocked(navigateTo).mockImplementation(async () => { asked = reloadAsks(); });
+    vi.mocked(navigateTo).mockImplementation(async () => {
+      asked = reloadAsks();
+      return 'soft' as never;
+    });
     fireEvent.change(await open(), { target: { value: '8' } });
     fireEvent.click(screen.getByTestId('lifecycle-create-report'));
     await waitFor(() => expect(asked).toBe(false));
