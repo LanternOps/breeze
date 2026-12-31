@@ -136,6 +136,14 @@ Then `curl -sf https://<region>.2breeze.app/health` to verify (200 = healthy).
 
 **The two prune lines are part of the deploy, not optional cleanup.** Every release pulls a fresh set of images and nothing removes the previous ones. On 2026-09-22 stale images held 18 GB on US and 20 GB on EU (about 75% of all image storage), and the US root disk had already hit 100% twice (09-04, 09-06). `prune -a` only removes images no container references, running or stopped, so the locally built `breeze-billing:local` survives. The `until=168h` filter keeps last week's images so a rollback to the previous `BREEZE_VERSION` needs no re-pull.
 
+**Locally-built hotfix lines stamp their own version — use `scripts/build-stamped.sh`.** The release flow above pulls registry images CI already stamped with `BREEZE_VERSION`. A hotfix line built on the host (e.g. `breeze-api:cipp-hudu`) has no CI stamp, and the Dockerfiles default `APP_VERSION` / `PUBLIC_APP_VERSION` to a neutral `0.1.0` while the real version lives only in `.env`. A bare `docker build` therefore ships an un-stamped image and the sidebar reads `Web 0.1.0 · API 0.1.0`. Build with the wrapper instead — it reads `BREEZE_VERSION` and the `BREEZE_*_IMAGE_REF` tags from the host `.env`, stamps both images, and fails if the stamp did not land:
+
+```bash
+ssh <host> "cd /tmp/breeze-build && scripts/build-stamped.sh /opt/breeze/.env"
+```
+
+Never hand-roll `docker build -f docker/Dockerfile.api -t <tag> .` for a deploy; that is the mistake this wrapper exists to prevent.
+
 **The service list is hand-maintained and WILL go stale.** The line names services explicitly (not a bare `docker compose pull && up -d`) because `billing` builds from a local `breeze-billing:local` image with no registry to pull from, and a bare `up -d` would needlessly bounce `caddy`/`redis`/`tunnel`. The cost is that adding a new first-party service silently breaks the rollout: `portal` was added in v0.94.0, never made it into the deploy line, and sat on `0.94.0` through five releases while `/health` reported `0.98.1` — a portal fix from v0.97.0 was invisible in production for 11 days (2026-07-20). Watchtower is not a backstop: it runs `WATCHTOWER_LABEL_ENABLE=true` and no service carries the label, so it updates nothing.
 
 `/health` is served by the API and cannot detect this, so enumerate what is actually running instead of trusting the list:
