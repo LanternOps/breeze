@@ -33,6 +33,7 @@ import {
   compareByHierarchy, matchesRoleOsFilter, resolveSoftwarePolicyWinnersForDevices, sortByHierarchy, type SoftwarePolicyWinner,
 } from './featureConfigResolver';
 import { canonicalHash } from './m365Sync/hash';
+import { policyWithParentLinks } from './configPolicyLinksInEffect';
 import { DEFAULT_BLOCKLIST_CONFIG_NAME, type DefaultListRow, type DefaultListTx } from './softwareInventoryDefaultLists';
 import { readRemovalGracePeriodHours, rulesArmedForRemoval } from './softwarePolicyRemovalArming';
 import { readRuleList } from './softwarePolicyRuleLists';
@@ -104,7 +105,7 @@ async function readFamily(tx: DefaultListTx, orgId: string) {
       eq(configurationPolicies.status, 'active'),
     ))
     .limit(1);
-  if (!root) return { rootId: null, ids: new Set<string>() };
+  if (!root) return { root: null, ids: new Set<string>() };
   const children = await tx.select({ id: configurationPolicies.id })
     .from(configurationPolicies)
     .leftJoin(configPolicyEffectiveFeatureLinks, and(
@@ -117,7 +118,29 @@ async function readFamily(tx: DefaultListTx, orgId: string) {
       // No link in effect, or the parent's: a link of its own keeps the child on its policy.
       or(isNull(configPolicyEffectiveFeatureLinks.id), eq(configPolicyEffectiveFeatureLinks.inherited, true)),
     ));
-  return { rootId: root.id, ids: new Set([root.id, ...children.map((child) => child.id)]) };
+  return { root, ids: new Set([root.id, ...children.map((child) => child.id)]) };
+}
+
+/** Each item by itself (the code sorts them; an item holds its own place), and the order within an item as it is. */
+function contentMark(settings: unknown): unknown {
+  const items = (settings as { items?: unknown } | null)?.items;
+  return Array.isArray(items)
+    ? { items: items.map((item) => JSON.stringify(item)), rest: JSON.stringify({ ...(settings as object), items: null }) }
+    : JSON.stringify(settings ?? null);
+}
+
+/**
+ * The links in effect of a configuration policy, its own and those of its
+ * parent that it does not override: what a new assignment brings into force
+ * beside the list. Read as assertAssignmentAllowed reads them for its checks.
+ */
+async function readCarriedLinks(tx: DefaultListTx, policy: { id: string; parentId: string | null }) {
+  const { featureLinks: own, parentPolicy } = await policyWithParentLinks(tx, { id: policy.id, parentPolicyId: policy.parentId });
+  const overridden = new Set(own.map((link) => link.featureType));
+  const inherited = (parentPolicy?.featureLinks ?? []).filter((link) => !overridden.has(link.featureType));
+  return [...own, ...inherited].map((link) => ({
+    featureType: link.featureType, featurePolicyId: link.featurePolicyId, content: contentMark(link.inlineSettings),
+  }));
 }
 
 /** Every assignment that reaches the organization and carries a software policy, now or after the write. */
@@ -242,11 +265,16 @@ function removingRules(list: DefaultListRow | null, action: ListTakeoverInput['a
   };
 }
 
-/** Each policy that loses devices, the one that loses most first. */
-async function describeDisplaced(tx: DefaultListTx, lost: ReadonlyMap<string | null, number>): Promise<SoftwareListTakeover['displaced']> {
+/**
+ * Each policy that loses devices, the one that loses most first. Named only
+ * when it belongs to the organization or to its partner.
+ */
+async function describeDisplaced(
+  tx: DefaultListTx, lost: ReadonlyMap<string | null, number>, owner: Owner,
+): Promise<SoftwareListTakeover['displaced']> {
   const ids = [...lost.keys()].filter((id): id is string => id !== null);
   const rows = ids.length === 0 ? [] : await tx
-    .select({ id: softwarePolicies.id, name: softwarePolicies.name, orgId: softwarePolicies.orgId })
+    .select({ id: softwarePolicies.id, name: softwarePolicies.name, orgId: softwarePolicies.orgId, partnerId: softwarePolicies.partnerId })
     .from(softwarePolicies).where(inArray(softwarePolicies.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
   // As softwarePolicyAccessCondition: an organization's own person opens no partner-wide policy.
@@ -254,9 +282,11 @@ async function describeDisplaced(tx: DefaultListTx, lost: ReadonlyMap<string | n
   return [...lost]
     .map(([id, deviceCount]) => {
       const row = id ? byId.get(id) : undefined;
-      // A policy that is in force here and cannot be read belongs to the partner.
-      const partnerWide = id !== null && (!row || row.orgId === null);
-      return { id: id ?? '', entry: { name: row && !(partnerWide && hidesPartnerWide) ? row.name : null, partnerWide, deviceCount } };
+      const ownList = row?.orgId === owner.orgId;
+      const ofPartner = !!row && row.orgId === null && owner.partnerId !== null && row.partnerId === owner.partnerId;
+      const name = row && (ownList || (ofPartner && !hidesPartnerWide)) ? row.name : null;
+      // A policy that is in force here and is not the organization's comes from above it.
+      return { id: id ?? '', entry: { name, partnerWide: id !== null && !ownList, deviceCount } };
     })
     .sort((a, b) => b.entry.deviceCount - a.entry.deviceCount || (a.id < b.id ? -1 : 1))
     .map(({ entry }) => entry);
@@ -288,12 +318,12 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
     }
   }
 
-  const assignedToOrg = stored.some((row) => row.configPolicyId === family.rootId && row.assignmentLevel === 'organization');
+  const assignedToOrg = stored.some((row) => row.configPolicyId === family.root?.id && row.assignmentLevel === 'organization');
   const familyIds = new Set([...family.ids, NEW_ASSIGNMENT]);
   const candidates: Candidate[] = [
     ...stored.filter((row) => row.assignmentLevel !== 'device_group' || runningGroups.has(row.targetId.toLowerCase())),
     ...(assignedToOrg ? [] : [{
-      id: NEW_ASSIGNMENT, configPolicyId: family.rootId ?? NEW_ASSIGNMENT, assignmentLevel: 'organization', targetId: orgId,
+      id: NEW_ASSIGNMENT, configPolicyId: family.root?.id ?? NEW_ASSIGNMENT, assignmentLevel: 'organization', targetId: orgId,
       assignmentPriority: 0, assignmentCreatedAt: LAST, roleFilter: null, osFilter: null, linked: false, policyId: null, family: true,
     }]),
   ];
@@ -337,6 +367,7 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
       remediationOptions: list.remediationOptions, rules: list.rules, approvalGeneration: String(listState?.approvalGeneration ?? ''),
     },
     configPolicies: [...family.ids],
+    carried: family.root && !assignedToOrg ? await readCarriedLinks(tx, family.root) : null,
     assignments: candidates
       .filter((row) => row.id !== NEW_ASSIGNMENT && (row.family || row.assignmentLevel !== 'device'))
       .map((row) => ({ ...row, assignmentCreatedAt: row.assignmentCreatedAt.toISOString() })),
@@ -344,7 +375,7 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
   return {
     ask: true,
     facts: {
-      displaced: await describeDisplaced(tx, lost),
+      displaced: await describeDisplaced(tx, lost, { orgId, partnerId: org?.partnerId ?? null }),
       gainedDeviceCount: gained.length,
       futureDevices,
       storedRuleCount: rules,

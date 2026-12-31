@@ -65,7 +65,8 @@ import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
 import { findLostUninstalls, lastUninstallSentBeforeStamp, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
-import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
+import { managedSoftwareOnDevices, type ManagedCheck } from '../services/softwareManagedTitles';
+import { policyUninstallsByItself, readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
@@ -813,6 +814,28 @@ async function loadServiceObservations(
   return byDevice;
 }
 
+/**
+ * What a Security agents setting installs on each device of the pass, asked
+ * once for all of them (#15438). Null when it cannot be read: the pass then
+ * removes nothing. A savepoint, so that the pass still stores its findings.
+ */
+async function readManagedSoftware(
+  policy: Parameters<typeof policyUninstallsByItself>[0] & { id: string },
+  installed: Parameters<typeof managedSoftwareOnDevices>[0],
+): Promise<Map<string, ManagedCheck> | null> {
+  if (!policyUninstallsByItself(policy)) return new Map();
+  try {
+    return await dbModule.withDbTransactionIfHeld(() => managedSoftwareOnDevices(installed));
+  } catch (error) {
+    console.error('[SoftwareComplianceWorker] Could not read which software Breeze manages; removing nothing in this pass (#15438)', {
+      policyId: policy.id,
+      error,
+    });
+    captureException(error);
+    return null;
+  }
+}
+
 export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   policyId: string;
   devicesEvaluated: number;
@@ -994,6 +1017,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     .map((state) => state.deviceId);
   const sentBeforeStamp = await lastUninstallSentBeforeStamp(policy.id, countedDeviceIds);
   const inventoryByDevice = await getSoftwareInventoryByDeviceIds(deviceIds);
+  const managedByDevice = await readManagedSoftware(policy, deviceIds.map((deviceId) => ({ deviceId, rows: inventoryByDevice.get(deviceId) ?? [] })));
   const now = new Date();
 
   // ---- #6958 PR E: service_running bridge inputs --------------------------
@@ -1273,7 +1297,11 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // the armed one of the rules that match); a protected
       // title (the Breeze agent, Breeze Assist) never does, so it is never
       // queued and never uses up the attempt budget.
-      const armedUnauthorized = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
+      // #15438: nor does what a Security agents setting installs on the device.
+      // Its finding stays, and is nothing to remove here or below.
+      const armedFindings = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
+      const managedHere = managedByDevice?.get(deviceId);
+      const armedUnauthorized = managedHere ? armedFindings.filter((violation) => !managedHere(violation.software)) : armedFindings;
       const uninstallAxisArmed = armedUnauthorized.length > 0;
       // #15435: each title waits for itself, and nothing is removed for a policy
       // that went out of force on the device while this pass ran.
@@ -1281,7 +1309,11 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       const wait = { gracePeriodHours: remediationOptions.gracePeriodHours, inForceSince: force.since };
       const due = force.inForce ? dueForRemoval(armedUnauthorized, wait, now) : [];
       let uninstallRemediationAttempts: number | undefined;
-      if (!uninstallAxisArmed) {
+      if (uninstallAxisArmed && managedByDevice === null) {
+        // Which titles are managed is unknown, so this pass removes nothing and
+        // leaves the state of the uninstalls, the counter included, as it is.
+        recordSoftwareRemediationDecision('managed_software_unknown');
+      } else if (!uninstallAxisArmed) {
         // Nothing armed to remove any more (removed, or the policy disarmed):
         // a recurrence starts with a full budget, and a give-up is over. A
         // compliant device already settled 'gave_up' to 'completed' above.

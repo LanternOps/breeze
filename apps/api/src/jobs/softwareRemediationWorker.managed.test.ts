@@ -51,6 +51,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveSoftwarePolicyForDevice: vi.fn(async () => 'pol-denial'),
 }));
 vi.mock('../services/securityAgents/managedRuleApplicability', () => ({
+  loadManagedRulePlatforms: async () => ({ readiness: () => ({ ok: true }) }),
   loadManagedRuleApplicability: applicabilityMock,
 }));
 
@@ -216,13 +217,13 @@ describe('processRemediateDevice — a wildcard denial over a managed title (#15
   const lastStatus = () => setSpy.mock.calls.at(-1)![0];
   const NOTE = { softwareName: AGENT.name, message: expect.stringMatching(/Breeze manages it/) };
 
-  /** policy → device → compliance → the managed policies → the uninstalls in flight; an update returns the order that it uses up. */
+  /** policy → device → compliance → the managed policies → the device's system → the uninstalls in flight; an update returns the order that it uses up. */
   function prime(titles: Array<typeof AGENT | typeof TOOLBAR>, order: unknown[] = [], policy: Record<string, unknown> = {}) {
     const violations = titles.map((software) => ({ type: 'unauthorized', software, rule: { ...RULE, list: 'software' }, detectedAt: new Date(Date.now() - 3_600_000).toISOString() }));
     const results = [
       [{ ...DENIAL, ...policy }], [{ orgId: ORG_ID, isEphemeral: false }],
       [{ id: 'cs-2', policyId: DENIAL.id, deviceId: DEVICE_ID, violations, lastRemediationAttempt: null, remediationStatus: 'pending' }],
-      [{ managedByLinkId: LINK_ID, rules: MANAGED_POLICY.rules }], [],
+      [{ managedByLinkId: LINK_ID, rules: MANAGED_POLICY.rules }], [{ id: DEVICE_ID, osType: 'windows' }], [],
     ];
     let call = 0;
     selectMock.mockImplementation(() => chain(results[Math.min(call++, results.length - 1)]));

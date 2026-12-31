@@ -7,7 +7,7 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recorder = vi.hoisted(() => ({ statements: null as string[] | null }));
@@ -22,7 +22,7 @@ vi.mock('postgres', async (importOriginal) => {
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceGroupMemberships, deviceGroups,
+  configPolicyAssignments, configPolicyAutomations, configPolicyFeatureLinks, configurationPolicies, deviceGroupMemberships, deviceGroups,
   devices, softwarePolicies, type SoftwarePolicyRulesDefinition,
 } from '../../db/schema';
 import { resolveSoftwarePolicyWinnersForDevices } from '../../services/featureConfigResolver';
@@ -382,6 +382,22 @@ describe('who sees what', () => {
     expect(await ask({}, orgContext())).toMatchObject({ facts: { displaced: [{ name: await nameOf(policy), partnerWide: false }] } });
   });
 
+  runDb('a policy of neither the organization nor its partner has no name', async () => {
+    const foreign = await insertListPolicy({ orgId: w.orgB.id }, { mode: 'allowlist', rules: DENY_OTHER });
+    const configId = await config({
+      partner: true, link: await insertListPolicy({ partnerId: w.a.partner.id }, { mode: 'allowlist', rules: DENY_OTHER }), assignments: [atPartner()],
+    });
+    // The database refuses such a link, so it is written past its triggers.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.update(configPolicyFeatureLinks).set({ featurePolicyId: foreign }).where(eq(configPolicyFeatureLinks.configPolicyId, configId));
+    });
+    await device();
+    for (const context of [partnerContext(), orgContext()]) {
+      expect(await ask({}, context)).toMatchObject({ facts: { displaced: [{ name: null, deviceCount: 1 }] } });
+    }
+  });
+
   runDb('the code is the same for both', async () => {
     await device();
     await other([atPartner()], { partner: true });
@@ -474,6 +490,63 @@ describe('the confirm code', () => {
   changes('the link of the list\'s configuration policy', () => getTestDb().delete(configPolicyFeatureLinks)
     .where(eq(configPolicyFeatureLinks.configPolicyId, defaultConfig)));
   changes('a child policy', () => config({ parent: defaultConfig }));
+
+  // The assignment to the organization is new here, so all that the policy carries takes effect with it.
+  const link = (configPolicyId: string, inlineSettings: unknown, featureType = 'helper') => getTestDb().insert(configPolicyFeatureLinks)
+    .values({ configPolicyId, featureType, inlineSettings } as never).returning({ id: configPolicyFeatureLinks.id }).then((rows) => rows[0]!.id);
+  const setLink = (id: string, values: Partial<typeof configPolicyFeatureLinks.$inferInsert>) =>
+    getTestDb().update(configPolicyFeatureLinks).set(values).where(eq(configPolicyFeatureLinks.id, id));
+  const child = async () => {
+    const parent = await config({ partner: true });
+    await getTestDb().delete(configurationPolicies).where(eq(configurationPolicies.id, defaultConfig));
+    defaultConfig = await config({ name: DEFAULT_BLOCKLIST_CONFIG_NAME, parent, link: listId, assignments: [atSite(w.siteA2.id)] });
+    return parent;
+  };
+  changes('another feature that the list\'s configuration policy carries', () => link(defaultConfig, { enabled: true }));
+  runDb('another feature that it inherits changes it', async () => {
+    const parent = await child();
+    const before = await code();
+    await link(parent, { enabled: true });
+    expect(await code()).not.toBe(before);
+  });
+
+  runDb('the content of a link changes it, own or inherited, and its time does not', async () => {
+    const parent = await child();
+    for (const [owner, featureType] of [[defaultConfig, 'helper'], [parent, 'warranty']] as const) {
+      const id = await link(owner, { enabled: true }, featureType);
+      const before = await code();
+      await setLink(id, { updatedAt: new Date(Date.now() + 60_000) });
+      expect(await code()).toBe(before);
+      await setLink(id, { inlineSettings: { enabled: false } });
+      expect(await code()).not.toBe(before);
+    }
+  });
+
+  runDb('what an automation does, and in which order, changes it', async () => {
+    const id = await link(defaultConfig, null, 'automation');
+    const [item] = await getTestDb().insert(configPolicyAutomations).values({
+      featureLinkId: id, name: 'Clean', triggerType: 'schedule', actions: [{ type: 'a' }, { type: 'b' }],
+    } as never).returning({ id: configPolicyAutomations.id });
+    const before = await code();
+    await getTestDb().update(configPolicyAutomations).set({ actions: [{ type: 'b' }, { type: 'a' }] } as never).where(eq(configPolicyAutomations.id, item!.id));
+    expect(await code()).not.toBe(before);
+  });
+
+  runDb('a parent\'s link that the policy overrides does not, nor any where the assignment is there already', async () => {
+    const parent = await child();
+    await link(defaultConfig, { enabled: true });
+    const overridden = await link(parent, { enabled: true });
+    const before = await code();
+    await setLink(overridden, { inlineSettings: { enabled: false } });
+    expect(await code()).toBe(before);
+    // Assigned to the organization already, for printers: its links are in effect. The software link names no list, so it still asks.
+    await getTestDb().update(configPolicyFeatureLinks).set({ featurePolicyId: null })
+      .where(and(eq(configPolicyFeatureLinks.configPolicyId, defaultConfig), eq(configPolicyFeatureLinks.featureType, 'software_policy')));
+    await assign(defaultConfig, atOrg({ role: ['printer'] }));
+    const assigned = await code();
+    await link(defaultConfig, { enabled: true }, 'warranty');
+    expect(await code()).toBe(assigned);
+  });
 
   runDb('a new device that changes nothing does not', async () => {
     const before = await code();

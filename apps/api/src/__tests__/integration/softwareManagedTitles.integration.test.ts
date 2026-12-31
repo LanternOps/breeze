@@ -6,13 +6,26 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Makes the read of the settings fail in the database, as a real failure would.
+const settings = vi.hoisted(() => ({ fail: false }));
+vi.mock('../../services/softwareManagedTitles', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/softwareManagedTitles')>();
+  return {
+    ...actual,
+    managedSoftwareOnDevices: async (...args: Parameters<typeof actual.managedSoftwareOnDevices>) => {
+      if (settings.fail) await (await import('../../db')).db.execute(sql`select 1 / 0`);
+      return actual.managedSoftwareOnDevices(...args);
+    },
+  };
+});
+
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareComplianceStatus,
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareCatalog, softwareComplianceStatus,
   softwareInventory, softwarePolicies, softwareRemediationRequests,
 } from '../../db/schema';
 import { getSoftwareComplianceQueue, processCheckPolicy, shutdownSoftwareComplianceWorker } from '../../jobs/softwareComplianceWorker';
@@ -40,6 +53,7 @@ let policyId: string;
 
 beforeEach(async () => {
   if (!process.env.DATABASE_URL) return;
+  settings.fail = false;
   for (const method of ['warn', 'log', 'error', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
   w = await seedListAnswersWorld([...LIST_EDITOR, { resource: 'devices', action: 'execute' }]);
   orgId = w.a.organization.id;
@@ -61,11 +75,13 @@ afterAll(async () => {
 
 type Owner = { orgId: string } | { partnerId: string };
 type Target = { level: 'partner' | 'organization' | 'site'; targetId: string };
-async function config(owner: Owner, target: Target, link: { featureType: 'software_policy' | 'security_agents'; featurePolicyId?: string }) {
+async function config(
+  owner: Owner, target: Target, link: { featureType: 'software_policy' | 'security_agents'; featurePolicyId?: string }, agents: unknown[] = [],
+) {
   const [row] = await getTestDb().insert(configurationPolicies)
     .values({ ...owner, name: `Config ${randomUUID().slice(0, 8)}`, status: 'active' }).returning();
   const [made] = await getTestDb().insert(configPolicyFeatureLinks).values({
-    configPolicyId: row!.id, ...link, ...(link.featureType === 'security_agents' ? { inlineSettings: { version: 1, agents: [] } } : {}),
+    configPolicyId: row!.id, ...link, ...(link.featureType === 'security_agents' ? { inlineSettings: { version: 1, agents } } : {}),
   }).returning();
   await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: row!.id, ...target });
   return { linkId: made!.id, name: row!.name };
@@ -78,14 +94,29 @@ async function denial() {
   return policy!.id;
 }
 /** The setting, with the policy that is generated from it, in force at the first site. */
-async function manage(owner: Owner = { orgId }, target: Target = { level: 'site', targetId: w.siteA1.id }) {
-  const { linkId, name } = await config(owner, target, { featureType: 'security_agents' });
+async function manage(
+  owner: Owner = { orgId }, target: Target = { level: 'site', targetId: w.siteA1.id }, vendor?: { catalogId: string; platforms?: string[] },
+) {
+  const { linkId, name } = await config(owner, target, { featureType: 'security_agents' },
+    vendor ? [{ vendor: 'huntress', enabled: true, ...(vendor.platforms ? { platforms: vendor.platforms } : {}) }] : []);
   await getTestDb().insert(softwarePolicies).values({
     ...owner, name: `Security agents: ${name}`, mode: 'allowlist', managedByLinkId: linkId, enforceMode: true, isActive: true,
     remediationOptions: { autoInstall: true, autoUninstall: false },
-    rules: { software: [{ name: 'Guard Agent*' }], allowUnknown: true },
+    rules: { software: [{ name: 'Guard Agent*', ...(vendor ? { catalogId: vendor.catalogId } : {}) }], allowUnknown: true },
   });
   return name;
+}
+
+/** 501 devices with only the managed title come first by name; two others after them. */
+async function crowd() {
+  const rows = await getTestDb().insert(devices).values(Array.from({ length: 502 }, (_, i) => ({
+    orgId, siteId: i < 501 ? w.siteA1.id : w.siteA2.id, agentId: randomUUID(), hostname: `a-${String(i).padStart(4, '0')}`,
+    osType: 'windows' as const, osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+  }))).returning({ id: devices.id, siteId: devices.siteId });
+  await getTestDb().insert(softwareComplianceStatus).values([...rows, { id: plainDevice }].map(({ id }) => ({
+    deviceId: id, policyId, status: 'violation' as const, lastChecked: new Date(), violations: [{ type: 'unauthorized' as const, software: GUARD, severity: 'high' as const }],
+  })) as never);
+  return rows;
 }
 
 async function pass() {
@@ -169,18 +200,84 @@ describe('a wildcard denial leaves the managed title alone', () => {
   runDb('devices with only managed findings do not take the places of the others, and the total is right', async () => {
     await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
     await manage();
-    // 501 devices with only the managed title come first by name; two others after them.
-    const rows = await getTestDb().insert(devices).values(Array.from({ length: 502 }, (_, i) => ({
-      orgId, siteId: i < 501 ? w.siteA1.id : w.siteA2.id, agentId: randomUUID(), hostname: `a-${String(i).padStart(4, '0')}`,
-      osType: 'windows' as const, osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
-    }))).returning({ id: devices.id, siteId: devices.siteId });
-    await getTestDb().insert(softwareComplianceStatus).values([...rows, { id: plainDevice }].map(({ id }) => ({
-      deviceId: id, policyId, status: 'violation' as const, lastChecked: new Date(), violations: [{ type: 'unauthorized' as const, software: GUARD, severity: 'high' as const }],
-    })) as never);
+    const rows = await crowd();
     const { body } = await call(`/software-policies/${policyId}/remediate/preview`);
     expect([...body.deviceIds].sort()).toEqual([plainDevice, ...rows.filter((row) => row.siteId === w.siteA2.id).map((row) => row.id)].sort());
     expect(body).toMatchObject({ deviceCount: 2, totalTargetDevices: 2, capped: false });
     expect(body.managedByBreeze).toHaveLength(500);
+  });
+
+  runDb('a pass queues nothing for a device with only managed findings, and ends a give-up for them', async () => {
+    await manage();
+    await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
+    const queued = async () => (await getSoftwareRemediationQueue().getJobs(['waiting', 'delayed', 'prioritized'])).map((job) => (job.data as { deviceId: string }).deviceId);
+    for (let i = 0; i < 2; i += 1) {
+      await pass();
+      expect(await queued()).toEqual([plainDevice]);
+      expect(await statusOf(managedDevice)).toMatchObject({ status: 'violation', remediationStatus: 'none' });
+      await getTestDb().update(softwareComplianceStatus).set({ remediationStatus: 'gave_up', uninstallRemediationAttempts: 5 })
+        .where(eq(softwareComplianceStatus.deviceId, managedDevice));
+    }
+    await pass();
+    expect(await statusOf(managedDevice)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
+    expect(await findings(managedDevice)).toEqual([GUARD.name]);
+  });
+
+  runDb('a pass that cannot read the settings queues nothing, and still stores the findings', async () => {
+    settings.fail = true;
+    await pass();
+    expect(await getSoftwareRemediationQueue().getJobCountByTypes('waiting', 'delayed', 'prioritized')).toBe(0);
+    for (const deviceId of [managedDevice, plainDevice]) expect(await findings(deviceId)).toEqual([GUARD.name, OTHER.name]);
+    settings.fail = false;
+    await pass();
+    expect(await getSoftwareRemediationQueue().getJobCountByTypes('waiting', 'delayed', 'prioritized')).toBe(2);
+  });
+
+  runDb('a setting for Windows keeps nothing on a Mac', async () => {
+    const [item] = await getTestDb().insert(softwareCatalog)
+      .values({ orgId, name: 'Guard Agent', vendor: 'Guard', integrationProvider: 'huntress' } as never).returning({ id: softwareCatalog.id });
+    await getTestDb().update(softwareInventory).set({ catalogId: item!.id }).where(eq(softwareInventory.name, GUARD.name));
+    const mac = (await createDevice({ orgId, siteId: w.siteA1.id })).id;
+    await getTestDb().update(devices).set({ osType: 'macos' }).where(eq(devices.id, mac));
+    await getTestDb().insert(softwareInventory).values({ deviceId: mac, orgId, ...GUARD, catalogId: item!.id, lastSeen: new Date() });
+    await manage(undefined, undefined, { catalogId: item!.id, platforms: ['windows'] });
+    await pass();
+    for (const deviceId of [managedDevice, mac]) await automatic(deviceId);
+    expect(await removed(managedDevice)).toEqual([OTHER.name]);
+    expect(await removed(mac)).toEqual([GUARD.name]);
+  });
+
+  describe('an order without a list of titles', () => {
+    const orders = async () => Object.fromEntries((await getTestDb().select().from(softwareRemediationRequests))
+      .map((order) => [order.deviceId, (order.titles as Array<{ name: string }>).map((title) => title.name).sort()]));
+
+    runDb.each([['deviceIds alone', true], ['nothing', false]])('with %s leaves the managed titles out', async (_what, named) => {
+      await manage();
+      await pass();
+      const { status, body } = await call(`/software-policies/${policyId}/remediate`, named ? { deviceIds: [managedDevice, plainDevice] } : {});
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ titleCount: 3, withoutTitles: 0 });
+      expect(await orders()).toEqual({ [managedDevice]: [OTHER.name], [plainDevice]: [GUARD.name, OTHER.name] });
+    });
+
+    runDb('for a device with only managed titles writes no order and says why', async () => {
+      await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
+      await manage();
+      await pass();
+      const { body } = await call(`/software-policies/${policyId}/remediate`, { deviceIds: [managedDevice] });
+      expect(body).toMatchObject({ queued: 0, titleCount: 0, withoutTitles: 1, message: expect.stringMatching(/Breeze manages/) });
+      expect(await orders()).toEqual({});
+    });
+
+    runDb('devices with only managed titles take no place among the 500', async () => {
+      await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
+      await manage();
+      await crowd();
+      const { body } = await call(`/software-policies/${policyId}/remediate`, {});
+      expect(body.deviceIds).toHaveLength(2);
+      expect(body.deviceIds).toContain(plainDevice);
+      expect(Object.values(await orders())).toEqual([[GUARD.name], [GUARD.name]]);
+    });
   });
 
   const claim = async (deviceId: string, system = false) => {

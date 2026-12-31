@@ -106,3 +106,47 @@ describe('managedTitlesInOrg', () => {
     expect([...(await managedTitlesInOrg('org', [guard])).values()]).toEqual([{ configPolicyName: null }]);
   });
 });
+
+describe('the platform of a setting', () => {
+  const guardRule = { name: 'Guard Agent*', catalogId: 'cat-1' };
+  const installed = row('Guard Agent 7', { catalogId: 'cat-1' });
+  const catalog = (over: Record<string, unknown> = { integrationProvider: 'huntress' }) => ({ id: 'cat-1', integrationProvider: null, builtinPackageKey: null, ...over });
+  const setting = (...agents: unknown[]) => ({ id: 'link-1', inlineSettings: { version: 1, agents } });
+  /** Policies, the systems of the devices, the catalog, the settings. */
+  async function kept(osType: string, item: unknown[], links: unknown[]) {
+    mocks.rows = [[managed('link-1', guardRule)], [{ id: 'a', osType }], item, links];
+    mocks.links.mockResolvedValue(new Map([['a', 'link-1']]));
+    return (await managedSoftwareOnDevices([{ deviceId: 'a', rows: [installed] }])).has('a');
+  }
+
+  it.each([
+    ['Windows, no list of platforms', 'windows', catalog(), setting({ vendor: 'huntress', enabled: true }), true],
+    ['Windows, on the list', 'windows', catalog(), setting({ vendor: 'huntress', enabled: true, platforms: ['windows'] }), true],
+    ['Windows, not on the list', 'windows', catalog(), setting({ vendor: 'huntress', enabled: true, platforms: ['macos'] }), false],
+    ['a Mac, not on the list', 'macos', catalog(), setting({ vendor: 'huntress', enabled: true, platforms: ['windows'] }), false],
+    ['a Mac, which the vendor installs through MDM only', 'macos', catalog(), setting({ vendor: 'huntress', enabled: true }), false],
+    ['Linux, which the vendor does not support', 'linux', catalog(), setting({ vendor: 'huntress', enabled: true }), false],
+    ['Windows, by a package for the Mac', 'windows', catalog({ builtinPackageKey: 'controld_macos' }), setting({ vendor: 'controld', enabled: false }), false],
+  ])('%s', async (_what, osType, item, link, expected) => {
+    expect(await kept(osType, [item], [link])).toBe(expected);
+  });
+
+  it.each([
+    ['no catalog item', [], [setting({ vendor: 'huntress', enabled: true })]],
+    ['a setting that cannot be read', [catalog()], []],
+  ])('what cannot be judged stays managed: %s', async (_what, item, links) => {
+    expect(await kept('macos', item, links)).toBe(true);
+  });
+
+  it('managedTitlesInOrg asks for a device on which the setting installs the title', async () => {
+    const title = { name: 'Guard Agent 7', vendor: null };
+    const answer = async (osType: string) => {
+      mocks.rows = [[managed('link-1', guardRule)], [{ id: 'a', osType }], [catalog()], [setting({ vendor: 'huntress', enabled: true })],
+        [{ linkId: 'link-1', name: 'Baseline', orgId: 'org' }]];
+      mocks.links.mockResolvedValue(new Map([['a', 'link-1']]));
+      return (await managedTitlesInOrg('org', [title])).size;
+    };
+    expect(await answer('windows')).toBe(1);
+    expect(await answer('macos')).toBe(0);
+  });
+});

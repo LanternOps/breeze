@@ -94,6 +94,11 @@ vi.mock('../services/permissions', () => ({
 const remediationCoveredDeviceIds = vi.hoisted(() => vi.fn<(policyId: string, restrictTo?: readonly string[]) => Promise<string[]>>());
 // #15436: what the last pass found on each device. One title each, unless a test says otherwise.
 const remediationTitlesByDevice = vi.hoisted(() => vi.fn<(policyId: string, deviceIds: readonly string[]) => Promise<Map<string, unknown[]>>>());
+// #15438: nothing is managed here (softwareManagedTitles.integration.test.ts covers it).
+vi.mock('../services/softwareManagedTitles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwareManagedTitles')>()),
+  managedSoftwareOnDevices: vi.fn(async () => new Map()),
+}));
 vi.mock('../services/softwarePolicyRemediationPreview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/softwarePolicyRemediationPreview')>()),
   remediationCoveredDeviceIds,
@@ -328,13 +333,13 @@ describe('POST /:id/remediate — site scope', () => {
   }
 
   // Mocks the implicit violations select:
-  // db.select({deviceId}).from(softwareComplianceStatus).innerJoin(devices).where(...).limit(...)
+  // db.select({deviceId, hostname, violations}).from(softwareComplianceStatus).innerJoin(devices).where(...).orderBy(...).limit(...).offset(...)
   function mockViolationsSelect(rows: Array<{ deviceId: string }>) {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(rows),
+            orderBy: () => ({ limit: () => ({ offset: async () => rows.map((row) => ({ hostname: 'pc', violations: [{ type: 'unauthorized', software: ZOOM }], ...row })) }) }),
           }),
         }),
       }),

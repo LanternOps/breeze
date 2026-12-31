@@ -13,6 +13,7 @@ import {
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { managedSoftwarePolicyRefusal } from '../services/securityAgents/managedSoftwarePolicyGuard';
+import { managedSoftwareOnDevices, nothingManaged } from '../services/softwareManagedTitles';
 import { writeRouteAudit } from '../services/auditEvents';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
@@ -35,6 +36,7 @@ import {
   queryRemediationPreview,
   remediationCoveredDeviceIds,
   remediationTitleKey,
+  readRemovableDevices,
   remediationTitlesByDevice,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
@@ -1309,14 +1311,7 @@ softwarePoliciesRoutes.post(
         return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
       }
 
-      const rows = await db
-        .select({ deviceId: softwareComplianceStatus.deviceId })
-        .from(softwareComplianceStatus)
-        .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
-        .where(and(...complianceConditions))
-        .limit(MAX_REMEDIATION_DEVICES);
-
-      targetDeviceIds = Array.from(new Set(rows.map((row) => row.deviceId)));
+      targetDeviceIds = (await readRemovableDevices(complianceConditions)).removable.map((row) => row.deviceId);
     }
 
     if (targetDeviceIds.length === 0) {
@@ -1331,14 +1326,17 @@ softwarePoliciesRoutes.post(
 
     // #15436: the order holds titles, not "whatever is found when it runs": the
     // confirmed ones that are findings of the device now, or without `targets`
-    // all findings of now. A device with none gets no order.
+    // all findings of now but what Breeze manages there (#15438; a confirmed
+    // one is left to the job, which says so). A device with none gets no order.
     const found = await remediationTitlesByDevice(policy.id, targetDeviceIds);
     const confirmed = targets && new Map(targets.map((target) => [target.deviceId, target.titles]));
+    const managedOn = confirmed ? null : await managedSoftwareOnDevices([...found].map(([deviceId, rows]) => ({ deviceId, rows })));
     const titles = new Map<string, SoftwareRemediationTitle[]>();
     let titleCount = 0;
     let droppedTitles = 0;
     for (const deviceId of targetDeviceIds) {
-      const findings = found.get(deviceId) ?? [];
+      const isManaged = managedOn?.get(deviceId) ?? nothingManaged;
+      const findings = (found.get(deviceId) ?? []).filter((title) => !isManaged(title));
       const asked = confirmed?.get(deviceId);
       const ordered = confirmed ? confirmedRemediationTitles(findings, asked ?? []) : findings;
       if (asked) droppedTitles += new Set(asked.map(remediationTitleKey)).size - ordered.length;
@@ -1349,7 +1347,10 @@ softwarePoliciesRoutes.post(
     targetDeviceIds = [...titles.keys()];
     const counts = { notCovered, titleCount, droppedTitles, withoutTitles };
     if (targetDeviceIds.length === 0) {
-      return c.json({ message: 'Nothing to remove: none of this software is found on these devices now', queued: 0, ...counts });
+      const message = managedOn && managedOn.size > 0
+        ? 'Nothing to remove: Breeze manages the software that is found on these devices'
+        : 'Nothing to remove: none of this software is found on these devices now';
+      return c.json({ message, queued: 0, ...counts });
     }
 
     let queued: number;

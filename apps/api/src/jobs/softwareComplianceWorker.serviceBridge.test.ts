@@ -48,6 +48,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
@@ -480,7 +481,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     { id: CONTROLD, integrationProvider: null, builtinPackageKey: 'controld_windows' },
     { id: NEXTDNS, integrationProvider: null, builtinPackageKey: 'nextdns_windows' },
   ];
-  const LINK = [{ inlineSettings: { version: 1, agents: [{ vendor: 'controld', enabled: true }, { vendor: 'nextdns', enabled: true }] } }];
+  const LINK = [{ id: 'link-dns', inlineSettings: { version: 1, agents: [{ vendor: 'controld', enabled: true }, { vendor: 'nextdns', enabled: true }] } }];
   const versionFor = (catalogId: string, orgId: string, serviceName: string) => ({
     catalogId,
     orgId,

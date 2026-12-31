@@ -21,6 +21,7 @@ const {
   inventoryMock,
   scheduleUninstallMock,
   settleForceMock,
+  managedMock,
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(() => {
     const joined: Record<string, unknown> = {
@@ -37,7 +38,9 @@ const {
   inventoryMock: vi.fn(async () => new Map<string, unknown[]>()),
   settleForceMock: vi.fn(async (_input: Record<string, unknown>) => undefined),
   scheduleUninstallMock: vi.fn(async (_policyId: string, deviceIds: string[]) => deviceIds.length),
+  managedMock: vi.fn(async (_candidates: ReadonlyArray<{ deviceId: string }>) => new Map<string, (title: { name?: string } | null | undefined) => boolean>()),
 }));
+vi.mock('../services/softwareManagedTitles', () => ({ managedSoftwareOnDevices: managedMock }));
 
 vi.mock('bullmq', () => ({
   Queue: class { add = vi.fn(); addBulk = vi.fn(); getRepeatableJobs = vi.fn(async () => []); },
@@ -50,6 +53,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
@@ -524,5 +528,75 @@ describe('processCheckPolicy: each title waits for itself (#15435)', () => {
     primeSelects([[ARMED_BLOCKLIST]]);
     await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1, deviceIds: ['device-1'] });
     expect(settleForceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('processCheckPolicy: software that a Security agents setting installs (#15438)', () => {
+  const GAME_POLICY = { ...ARMED_BLOCKLIST, rules: { software: [{ name: 'Unwanted*' }] } };
+  const OTHER = { ...UNWANTED, name: 'Unwanted Toolbar' };
+  const gameIsManaged = () => managedMock.mockResolvedValue(new Map([['device-1', (title) => title?.name === UNWANTED.name]]));
+  const actions = () => auditMock.mock.calls.map(([entry]) => entry.action);
+  beforeEach(() => { managedMock.mockReset().mockResolvedValue(new Map()); });
+
+  it('a device whose only armed findings are managed is not queued, and the findings stay', async () => {
+    gameIsManaged();
+    primePass({ policy: GAME_POLICY });
+    expect((await runPass()).remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(actions()).not.toContain('remediation_scheduled');
+    expect(upserted()).toMatchObject({ status: 'violation', violations: [expect.objectContaining({ software: expect.objectContaining({ name: UNWANTED.name }) })] });
+  });
+
+  it('it does not give up at the attempt limit, and the counter starts again', async () => {
+    gameIsManaged();
+    primePass({ policy: GAME_POLICY, existing: { uninstallRemediationAttempts: 5 } });
+    await runPass();
+    expect(upserted()).toMatchObject({ uninstallRemediationAttempts: 0 });
+    expect(upserted().remediationStatus).not.toBe('gave_up');
+    expect(actions()).not.toContain('uninstall_remediation_gave_up');
+  });
+
+  it('one that is given up only for a managed title leaves that state', async () => {
+    gameIsManaged();
+    primePass({ policy: GAME_POLICY, existing: { remediationStatus: 'gave_up', uninstallRemediationAttempts: 5 } });
+    await runPass();
+    expect(upserted()).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
+  });
+
+  it('beside another title the device is queued', async () => {
+    gameIsManaged();
+    primePass({ policy: GAME_POLICY, inventory: [UNWANTED, OTHER] });
+    expect((await runPass()).remediationQueued).toBe(1);
+  });
+
+  it('asks once for all devices of the pass', async () => {
+    resolveDeviceIdsMock.mockResolvedValue(['device-1', 'device-2', 'device-3']);
+    primeSelects([[GAME_POLICY], ['device-1', 'device-2', 'device-3'].map((id) => ({ id, orgId: 'org-1', osType: 'windows', agentVersion: '2.0.0' })), []]);
+    inventoryMock.mockResolvedValueOnce(new Map(['device-1', 'device-2', 'device-3'].map((id) => [id, [UNWANTED]])));
+    await runPass();
+    expect(managedMock).toHaveBeenCalledTimes(1);
+    expect(managedMock.mock.calls[0]![0].map((candidate) => candidate.deviceId)).toEqual(['device-1', 'device-2', 'device-3']);
+  });
+
+  it('asks nothing for a policy that uninstalls nothing by itself', async () => {
+    primePass({ policy: { ...GAME_POLICY, enforceMode: false } });
+    await runPass();
+    expect(upserted()).toMatchObject({ status: 'violation' });
+    expect(managedMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a new finding', undefined],
+    ['the attempt limit', { uninstallRemediationAttempts: 5 }],
+    ['a device that gave up', { remediationStatus: 'gave_up', uninstallRemediationAttempts: 5 }],
+  ])('when the settings cannot be read, nothing is removed and nothing about it changes: %s', async (_what, existing) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    managedMock.mockRejectedValue(new Error('no answer'));
+    primePass({ policy: GAME_POLICY, existing });
+    expect((await runPass()).remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted()).toMatchObject({ status: 'violation' });
+    expect(upserted().remediationStatus).toBeUndefined();
+    expect(upserted().uninstallRemediationAttempts).toBeUndefined();
   });
 });
