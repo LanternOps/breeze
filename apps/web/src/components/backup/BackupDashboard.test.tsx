@@ -424,8 +424,8 @@ describe('BackupDashboard usage history chart', () => {
     const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/dashboard').length;
     window.location.hash = 'mssql';
     render(<BackupDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Show the databases of/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Backup Now/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Show the databases of/ }))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Backup Now/ }))[0]!);
     const link = await screen.findByRole('link', { name: 'View backup jobs' });
     expect(overviewReads()).toBe(1);
 

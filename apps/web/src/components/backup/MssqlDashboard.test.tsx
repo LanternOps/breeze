@@ -10,7 +10,8 @@ import { showToast } from '../shared/Toast';
 const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select(session),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((select: (state: unknown) => unknown) => select(session), { getState: () => ({ ...session, updateUser: vi.fn() }) }),
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -46,10 +47,22 @@ const mockInstances = [
   },
 ];
 
+/** The instances as a table; the phone's cards say the same once more. */
+const table = async () => within(await screen.findByRole('table', { name: 'SQL Server Backup' }));
+/** One press opens the databases of an instance. */
+const openDatabases = async (row = 0) => {
+  fireEvent.click((await table()).getAllByRole('button', { name: /^Show the databases of/ })[row]!);
+  return drawer();
+};
+const drawer = async () => within(await screen.findByTestId('mssql-instance-details'));
+const databases = async () => within((await drawer()).getByRole('table'));
+const params = () => new URLSearchParams(window.location.hash.replace(/^#mssql&?/, ''));
+
 describe('MssqlDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    window.location.hash = '';
+    window.localStorage.clear();
+    window.location.hash = '#mssql';
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/mssql/instances') {
@@ -70,16 +83,43 @@ describe('MssqlDashboard', () => {
   it('takes its search and the open instance from the address, and keeps them there (SF7)', async () => {
     window.location.hash = '#mssql&q=2022&instance=instance-1';
     render(<MssqlDashboard />);
-    expect(await screen.findByText('AppDb')).toBeInTheDocument();
-    const search = screen.getByLabelText('Search instances');
+    expect((await databases()).getByText('AppDb')).toBeInTheDocument();
+    expect(params().get('instance')).toBe('instance-1');
+    const search = screen.getByLabelText(/^Search by instance name/);
     expect(search).toHaveValue('2022');
-    const toggle = screen.getByRole('button', { name: 'Show the databases of MSSQLSERVER' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(toggle);
-    expect(screen.queryByText('AppDb')).toBeNull();
+    fireEvent.click((await drawer()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByText('AppDb')).toBeNull());
+    // Nothing of the closed window stays in the address.
+    expect([...params().keys()].filter((key) => key !== 'q' && key !== 'size')).toEqual([]);
     fireEvent.change(search, { target: { value: 'nothing' } });
-    expect(window.location.hash).toBe('#mssql&q=nothing');
-    expect(screen.queryByText('MSSQLSERVER')).toBeNull();
+    await waitFor(() => expect(params().get('q')).toBe('nothing'));
+    await waitFor(() => expect(screen.queryByText('MSSQLSERVER')).toBeNull());
+  });
+
+  it('sorts the instances, narrows them to a status, and finds one again after a reload', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({ data: String(input) === '/backup/mssql/instances' ? [
+      { ...mockInstances[0], id: 'i-b', instanceName: 'B', status: 'stopped' },
+      { ...mockInstances[0], id: 'i-c', instanceName: 'C', databases: [] },
+      { ...mockInstances[0], id: 'i-a', instanceName: 'A' },
+    ] : [] }));
+    const names = async () => (await table()).getAllByTestId('mssql-instance-name').map((cell) => cell.textContent);
+    const { unmount } = render(<MssqlDashboard />);
+    expect(await names()).toEqual(['B', 'C', 'A']);
+    fireEvent.click(screen.getByTestId('mssql-instances-table-sort-instance'));
+    await waitFor(async () => expect(await names()).toEqual(['A', 'B', 'C']));
+    fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
+    await waitFor(async () => expect(await names()).toEqual(['B']));
+    unmount();
+    render(<MssqlDashboard />);
+    expect(await names()).toEqual(['B']);
+  });
+
+  it('says that an instance has no known database', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input) === '/backup/mssql/instances' ? [{ ...mockInstances[0], databases: [] }] : [],
+    }));
+    render(<MssqlDashboard />);
+    expect((await openDatabases()).getByText('The last discovery found no database on this instance.')).toBeTruthy();
   });
 
   it('renders loading state', () => {
@@ -155,7 +195,8 @@ describe('MssqlDashboard', () => {
     it('says how many instances were found', async () => {
       serve({ data: [{}], discovery: { outcome: 'stored', found: 1 } }, mockInstances);
       render(<MssqlDashboard />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Discover' }));
+      fireEvent.click((await table()).getByTestId('mssql-instances-menu-instance-1'));
+      fireEvent.click(await screen.findByTestId('mssql-instances-action-discover-instance-1'));
       const notice = await screen.findByTestId('mssql-discovery-result');
       expect(notice).toHaveTextContent('1 SQL Server instance found');
       expect(notice).toHaveAttribute('data-tone', 'success');
@@ -213,9 +254,8 @@ describe('MssqlDashboard', () => {
 
     render(<MssqlDashboard />);
 
-    await screen.findByText('MSSQLSERVER');
-    fireEvent.click(screen.getByRole('button', { name: 'Show the databases of MSSQLSERVER' }));
-    fireEvent.click(screen.getByRole('button', { name: /Backup Now/i }));
+    await openDatabases();
+    fireEvent.click((await databases()).getByRole('button', { name: /Backup Now/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/backup/mssql/backup',
@@ -280,11 +320,11 @@ describe('MssqlDashboard', () => {
     it('keeps the page while the instances are read again', async () => {
       render(<MssqlDashboard orgId="org-1" />);
       await choose('device-2');
-      const search = screen.getByLabelText('Search instances');
+      const search = screen.getByLabelText(/^Search by instance name/);
       fetchMock.mockImplementation(() => new Promise(() => {}));
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-      expect(screen.getByLabelText('Search instances')).toBe(search);
-      expect(screen.getByText('MSSQLSERVER')).toBeTruthy();
+      expect(screen.getByLabelText(/^Search by instance name/)).toBe(search);
+      expect((await table()).getByText('MSSQLSERVER')).toBeTruthy();
     });
 
     it('cannot be pressed for a device that is offline, and shows one device without a choice', async () => {
@@ -294,7 +334,7 @@ describe('MssqlDashboard', () => {
       unmount();
       list = targets.slice(1);
       render(<MssqlDashboard orgId="org-1" />);
-      await screen.findByText('MSSQLSERVER');
+      await table();
       expect(screen.queryByLabelText('Device to discover')).toBeNull();
       expect(screen.getByText('Server 02')).toBeTruthy();
       expect(button()).toBeEnabled();
@@ -348,7 +388,10 @@ describe('MssqlDashboard', () => {
       render(<MssqlDashboard orgId="org-1" />);
       await choose('device-2');
       fireEvent.click(button());
-      expect(screen.getByRole('button', { name: 'Discover' })).toBeDisabled();
+      fireEvent.click((await table()).getByTestId('mssql-instances-menu-instance-1'));
+      const other = await screen.findByTestId('mssql-instances-action-discover-instance-1');
+      expect(other).toHaveAttribute('aria-disabled', 'true');
+      expect(other).toHaveTextContent('Another discovery is still running.');
     });
 
     it('does not call a discovery failed when the API broke off', async () => {
@@ -497,7 +540,7 @@ describe('MssqlDashboard', () => {
       chainsAnswer = () => makeJsonResponse({ ...MSSQL_BACKUP_CHAINS_ANSWER, data: [{ ...healthy, [field]: value }, broken] });
       render(<MssqlDashboard orgId="org-1" />);
       expect(await cards()).toHaveLength(2);
-      expect(screen.getByText('MSSQLSERVER', { selector: 'td *' })).toBeTruthy();
+      expect((await table()).getByText('MSSQLSERVER')).toBeTruthy();
     });
 
     it('draws chains and backups that are not even objects', async () => {
@@ -559,9 +602,9 @@ describe('MssqlDashboard', () => {
         data: String(input) === '/backup/mssql/instances' ? [{ ...mockInstances[0], ...port }] : [],
       }));
       render(<MssqlDashboard orgId="org-1" />);
-      const row = (await screen.findByText('MSSQLSERVER')).closest('tr')!;
+      const row = (await table()).getByText('MSSQLSERVER').closest('tr')!;
       expect(row).not.toHaveTextContent('1433');
-      expect(row.children[4]).toHaveTextContent(/^(Not known|Unknown)$/);
+      expect(row.children[3]).toHaveTextContent(/^(Not known|Unknown)$/);
     });
 
   describe('Backup Now and the devices of the rows', () => {
@@ -592,9 +635,8 @@ describe('MssqlDashboard', () => {
       });
     });
     const press = async (row = 0) => {
-      await screen.findAllByText('MSSQLSERVER');
-      fireEvent.click(screen.getAllByRole('button', { name: /^Show the databases of/ })[row]!);
-      const button = screen.getByRole('button', { name: /Backup Now/ });
+      await openDatabases(row);
+      const button = (await databases()).getByRole('button', { name: /Backup Now/ });
       fireEvent.click(button);
       fireEvent.click(button);
     };
@@ -602,7 +644,7 @@ describe('MssqlDashboard', () => {
     it('names the device in every row, also one that is no longer a discovery target', async () => {
       render(<MssqlDashboard orgId="org-1" />);
       await screen.findAllByText('MSSQLSERVER');
-      const links = screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
+      const links = (await table()).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
       expect(links).toEqual([
         ['Server 01', '/devices/device-1'],
         ['srv02', '/devices/device-2'],
@@ -619,6 +661,39 @@ describe('MssqlDashboard', () => {
       const [, init] = calls('/mssql/backup')[0]!;
       expect(init).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
       expect(JSON.parse(String(init!.body))).toMatchObject({ deviceId: 'device-2' });
+    });
+
+    it('keeps saying that a backup runs, in the window and in the list, while the instances are read again', async () => {
+      let end!: (r: Response) => void;
+      backup = () => new Promise((resolve) => { end = resolve; });
+      render(<MssqlDashboard orgId="org-1" />);
+      await press(1);
+      const running = (await databases()).getByRole('button', { name: /Backup Now/ });
+      await waitFor(() => expect(running).toHaveAttribute('aria-disabled', 'true'));
+      expect(running).toHaveAttribute('title', 'A backup of this database is still running.');
+      fireEvent.click((await drawer()).getByRole('button', { name: 'Close' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(calls('/mssql/instances')).toHaveLength(2));
+      const rows = (await table()).getAllByRole('row').slice(1);
+      expect(rows[1]).toHaveTextContent('Backup running: AppDb');
+      expect(rows[0]).not.toHaveTextContent('Backup running');
+      await openDatabases(1);
+      expect((await databases()).getByRole('button', { name: /Backup Now/ })).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => end(makeJsonResponse({ data: { backupJobId: 'job-1' } }, true, 202)));
+      expect((await drawer()).getByTestId('mssql-backup-result')).toHaveTextContent('Backup started for AppDb');
+      expect((await table()).queryByText(/Backup running/)).toBeNull();
+    });
+
+    it('says how a backup ended in the window of its instance, and on the page once that is closed', async () => {
+      backup = async () => makeJsonResponse({ error: 'The backup helper must be updated' }, false, 409);
+      render(<MssqlDashboard orgId="org-1" />);
+      await press(0);
+      const details = await drawer();
+      expect(await details.findByTestId('mssql-backup-result')).toHaveTextContent('must be updated');
+      expect(screen.getAllByTestId('mssql-backup-result')).toHaveLength(1);
+      fireEvent.click(details.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByTestId('mssql-instance-details')).toBeNull());
+      expect(screen.getByTestId('mssql-backup-result')).toHaveTextContent('must be updated');
     });
 
     it('shows the text of a SQL error as the device sent it', async () => {
@@ -763,7 +838,7 @@ describe('MssqlDashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await act(async () => waits[1]!(makeJsonResponse({ data: [{ ...two[0], instanceName: 'NEWER' }] })));
       await act(async () => waits[0]!(makeJsonResponse({ data: [{ ...two[0], instanceName: 'OLDER' }] })));
-      expect(screen.getByText('NEWER')).toBeTruthy();
+      expect((await table()).getByText('NEWER')).toBeTruthy();
       expect(screen.queryByText('OLDER')).toBeNull();
     });
 
@@ -802,7 +877,8 @@ describe('MssqlDashboard', () => {
       fetchMock.mockImplementation(async (input, init) => (input === '/backup/mssql/instances' ? makeJsonResponse({ data: instances }) : served(input, init)));
       render(<MssqlDashboard />);
       expect(await screen.findByTestId('mssql-linked-instance-not-found')).toHaveTextContent('The SQL Server instance of this link was not found');
-      expect(window.location.hash).toBe('#mssql&q=2022');
+      expect(params().get('instance')).toBeNull();
+      expect(params().get('q')).toBe('2022');
       fireEvent.click(within(notice()!).getByRole('button', { name: 'Close' }));
       expect(notice()).toBeNull();
     });
@@ -825,9 +901,10 @@ describe('MssqlDashboard', () => {
     it('is not said of one that only the search leaves out', async () => {
       window.location.hash = '#mssql&q=nothing&instance=instance-1';
       render(<MssqlDashboard />);
-      await screen.findByText(/No instances match/i);
+      await screen.findByText(/No SQL Server instances match/i);
       expect(notice()).toBeNull();
-      expect(window.location.hash).toBe('#mssql&q=nothing&instance=instance-1');
+      expect(params().get('instance')).toBe('instance-1');
+      expect(params().get('q')).toBe('nothing');
     });
   });
 
@@ -839,8 +916,8 @@ describe('MssqlDashboard', () => {
     window.location.hash = '#mssql&instance=instance-1';
     try {
       const { unmount } = render(<MssqlDashboard />);
-      expect(await screen.findByText('AppDb')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Backup Now|Discover/i })).toBeNull();
+      expect((await databases()).getByText('AppDb')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Backup Now|Discover|Actions for/i })).toBeNull();
       expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
       unmount();
       const served = fetchMock.getMockImplementation()!;
