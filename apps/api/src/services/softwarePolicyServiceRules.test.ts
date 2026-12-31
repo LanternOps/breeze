@@ -28,11 +28,13 @@ function obs(status: ServiceObservation['status'], ageMs = 60_000, agentSupports
   return { status, observedAt: new Date(NOW.getTime() - ageMs), agentSupportsAbsence };
 }
 
+type TestRule = { name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string; permittedOnly?: boolean };
+
 function run(input: {
   violations?: SoftwarePolicyViolation[];
-  rules?: Array<{ name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string; permittedOnly?: boolean }>;
+  rules?: TestRule[];
   matched?: string[];
-  matchedRules?: object[];
+  matchedRules?: TestRule[];
   names?: string[];
   observations?: Record<string, ServiceObservation>;
   mode?: 'allowlist' | 'blocklist' | 'audit';
@@ -211,7 +213,7 @@ describe('applyServiceRules — modes, constraints, freshness', () => {
       mode: 'allowlist',
       violations: [missing(), missingB],
       rules: [RULE, ruleB],
-      inventoryMatchedRules: new Set(),
+      inventoryMatchedRules: new Set<TestRule>(),
       serviceNamesByCatalogId: new Map([[CATALOG, ['ctrld']]]),
       observations: new Map([[serviceObservationKey('ctrld'), obs('running')]]),
       now: NOW,
