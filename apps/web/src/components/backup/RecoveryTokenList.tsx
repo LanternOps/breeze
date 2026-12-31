@@ -1,20 +1,133 @@
 import { useMemo, useState } from 'react';
-import { ClipboardCopy, Filter, Loader2, RefreshCw, Search, Server, Trash2 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { DeviceCell } from '../shared/list';
+import { EmptyState } from '../shared/EmptyState';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { DeviceCell, ObjectList } from '../shared/list';
+import type { ListColumn, ObjectAction } from '../shared/list/types';
 import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
 import { formatTime } from './backupDashboardHelpers';
 import {
-  formatStatusLabel, previewBlockReason, restoreTypeLabel, statusClassName, targetText,
-  type PreviewBlockReason, type RecoveryTokenRecord, type RecoveryTokenRestoreType, type RecoveryTokenStatus,
+  matchesRecoveryToken, recoveryTokenFilterFields, recoveryTokenFilterSupports, recoveryTokenQuickFilters, type FilteredToken,
+} from './recoveryTokenFilter';
+import {
+  holdsRecoverySecret, previewBlockReason, restoreTypeLabel, statusClassName, targetText, tokenStatus, tokenStatusLabel,
+  type PreviewBlockReason, type RecoveryTokenRecord,
 } from './recoveryTokens';
 import type { TokenRequests } from './useTokenRequests';
 
-type TokenStatusFilter = RecoveryTokenStatus | 'all';
-type RestoreTypeFilter = RecoveryTokenRestoreType | 'all';
+/** The prefix of everything this list keeps in the address. */
+export const TOKENS_HASH_PREFIX = 'tokens';
+
+/** What the list knows of a token. The plaintext is left out: only whether this page still has it. */
+interface TokenRow extends FilteredToken {
+  id: string;
+  deviceId: string | null;
+  deviceName: string | null;
+  deviceHostname: string | null;
+  statusLabel: string;
+  typeLabel: string;
+  snapshot: string | null;
+  snapshotNamed: boolean;
+  target: string | null;
+  createdAt: string | null;
+  expiresAt: string | null;
+  hasPlaintext: boolean;
+  previewBlock: PreviewBlockReason | null;
+}
+
+const time = (value: string | null | undefined) => (value ? Date.parse(value) || null : null);
+
+function toRow(token: RecoveryTokenRecord, snapshotLabel: string | null): TokenRow {
+  const status = tokenStatus(token);
+  const row = {
+    id: token.id,
+    deviceId: token.deviceId || null,
+    deviceName: token.deviceName ?? null,
+    deviceHostname: token.deviceHostname ?? null,
+    status,
+    statusLabel: tokenStatusLabel(status),
+    restoreType: token.restoreType ?? '',
+    typeLabel: restoreTypeLabel(token.restoreType),
+    snapshot: snapshotLabel ?? token.snapshotId ?? null,
+    snapshotNamed: snapshotLabel !== null,
+    target: targetText(token.targetConfig),
+    createdAt: token.createdAt ?? null,
+    expiresAt: token.expiresAt ?? null,
+    hasPlaintext: Boolean(token.token),
+    previewBlock: previewBlockReason(token),
+  };
+  const searchText = [
+    row.id, row.deviceId, row.deviceName, row.deviceHostname, token.snapshotId, snapshotLabel, row.typeLabel, row.statusLabel, row.target,
+  ].filter(Boolean).join('\n').toLowerCase();
+  return { ...row, searchText };
+}
+
+const nameOf = (row: TokenRow) => [row.deviceName, row.id].filter(Boolean).join(', ');
+
+function columnsOf(t: TFunction<'backup'>, openId: string): ListColumn<TokenRow>[] {
+  return [
+    {
+      id: 'device', sortKey: 'device', label: t('common:labels.device'), locked: true, card: 'title',
+      exportValue: (row) => row.deviceName ?? row.deviceId,
+      cell: (row) => (row.deviceId ? (
+        <DeviceCell device={{ id: row.deviceId, name: row.deviceName ?? row.deviceId, hostname: row.deviceHostname }} showOrg={false} />
+      ) : <MissingValue reason="notReported" />),
+    },
+    {
+      id: 'token', label: t('recoveryBootstrapTab.tokenId'), card: 'subtitle',
+      exportValue: (row) => row.id,
+      cell: (row) => (
+        <div className="space-y-1">
+          <p className="font-mono text-xs wrap-anywhere">{row.id}</p>
+          {row.id === openId && <p className="text-xs font-medium text-primary-ink">{t('recoveryBootstrapTab.detailsShownBelow')}</p>}
+          {row.target && (
+            <p className="line-clamp-3 max-w-64 wrap-anywhere text-xs text-muted-foreground" title={row.target} data-testid={`recovery-token-target-${row.id}`}>
+              {t('recoveryBootstrapTab.targetLine', { target: row.target })}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'status', sortKey: 'status', label: t('recoveryBootstrapTab.status'),
+      exportValue: (row) => row.statusLabel,
+      cell: (row) => (
+        <span className={cn('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(row.status))}>
+          {row.statusLabel}
+        </span>
+      ),
+    },
+    {
+      id: 'type', sortKey: 'type', label: t('recoveryBootstrapTab.type'),
+      exportValue: (row) => row.typeLabel,
+      cell: (row) => <span className="text-muted-foreground">{row.typeLabel}</span>,
+    },
+    {
+      id: 'snapshot', sortKey: 'snapshot', label: t('recoveryBootstrapTab.snapshot'),
+      exportValue: (row) => row.snapshot,
+      cell: (row) => (row.snapshot
+        ? <span className={cn('wrap-anywhere', !row.snapshotNamed && 'font-mono text-xs')}>{row.snapshot}</span>
+        : <MissingValue reason="notReported" />),
+    },
+    {
+      id: 'created', sortKey: 'created', label: t('recoveryBootstrapTab.created'),
+      exportValue: (row) => time(row.createdAt),
+      cell: (row) => (row.createdAt ? <span className="text-muted-foreground">{formatTime(row.createdAt)}</span> : <MissingValue reason="notReported" />),
+    },
+    {
+      id: 'expires', sortKey: 'expires', label: t('recoveryBootstrapTab.expires'),
+      exportValue: (row) => time(row.expiresAt),
+      cell: (row) => (row.expiresAt ? <span className="text-muted-foreground">{formatTime(row.expiresAt)}</span> : <MissingValue reason="notReported" />),
+    },
+  ];
+}
+
+const DEFAULT_COLUMNS = ['device', 'token', 'status', 'type', 'snapshot', 'created', 'expires'];
 
 interface RecoveryTokenListProps {
   /** The tokens that are loaded. */
@@ -23,30 +136,31 @@ interface RecoveryTokenListProps {
   total: number | null;
   /** The server has tokens that are not loaded. */
   missing: boolean;
+  /** The first read of the list has not ended yet. */
+  opening: boolean;
   loading: boolean;
   failed: 'first' | 'more' | null;
   onLoadMore: () => void;
-  selectedId: string;
-  onSelect: (id: string) => void;
+  /** The token that the details show. */
+  openId: string;
+  onOpen: (id: string) => void;
   snapshotLabelFor: (snapshotId?: string | null) => string | null;
   requests: TokenRequests;
   mayWrite: boolean;
   onRefresh: (id: string) => Promise<void>;
   onPreview: (id: string) => Promise<void>;
   previewBlockMessage: (reason: PreviewBlockReason) => string;
-  /** Resolves to whether the token was revoked: only then does the question close. */
+  /** Resolves to whether the question is answered; it stays open when the server refused. */
   onRevoke: (id: string) => Promise<boolean>;
 }
 
 /** The recovery tokens of the organization with their filters and actions. The one-time secret is never in it. */
 export function RecoveryTokenList({
-  tokens, total, missing, loading, failed, onLoadMore, selectedId, onSelect, snapshotLabelFor,
+  tokens, total, missing, opening, loading, failed, onLoadMore, openId, onOpen, snapshotLabelFor,
   requests, mayWrite, onRefresh, onPreview, previewBlockMessage, onRevoke,
 }: RecoveryTokenListProps) {
-  const { t } = useTranslation('backup');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<TokenStatusFilter>('all');
-  const [restoreTypeFilter, setRestoreTypeFilter] = useState<RestoreTypeFilter>('all');
+  const { t } = useTranslation(['backup', 'common']);
+  const [secretTyped, setSecretTyped] = useState(false);
   // The token the question is about, as it was when asked.
   const [revoking, setRevoking] = useState<RecoveryTokenRecord | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -59,290 +173,135 @@ export function RecoveryTokenList({
     }
   };
 
-  const filteredTokens = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+  /** The newest first, until the person chooses another order. */
+  const rows = useMemo(() => (opening ? [] : [...tokens])
+    .sort((a, b) => (time(b.createdAt) ?? 0) - (time(a.createdAt) ?? 0))
+    .map((token) => toRow(token, snapshotLabelFor(token.snapshotId))), [tokens, opening, snapshotLabelFor, t]);
 
-    return [...tokens]
-      .filter((token) => {
-        const haystack = [
-          token.id,
-          token.deviceId,
-          token.deviceName,
-          token.deviceHostname,
-          token.snapshotId,
-          snapshotLabelFor(token.snapshotId),
-          restoreTypeLabel(token.restoreType),
-          formatStatusLabel(token.status),
-          targetText(token.targetConfig),
-        ]
-          .filter(Boolean)
-          .join('\n')
-          .toLowerCase();
+  const complete = !missing;
+  const columns = useMemo(() => {
+    const all = columnsOf(t, openId);
+    // An order of a part would put the wrong token first.
+    return complete ? all : all.map((column) => (
+      column.sortKey ? { ...column, sortKey: undefined, sortDisabledReason: t('backupHealth.sortNeedsAll') } : column
+    ));
+  }, [t, openId, complete]);
+  const supports = useMemo(() => recoveryTokenFilterSupports(t('recoveryBootstrapTab.filterNotHere')), [t]);
+  const filterFields = useMemo(() => recoveryTokenFilterFields(t), [t]);
+  const quickFilters = useMemo(() => recoveryTokenQuickFilters(), [t]);
 
-        const matchesQuery = normalizedQuery ? haystack.includes(normalizedQuery) : true;
-        const matchesStatus = statusFilter === 'all' ? true : token.status === statusFilter;
-        const matchesRestoreType =
-          restoreTypeFilter === 'all' ? true : token.restoreType === restoreTypeFilter;
+  const actions: ObjectAction<TokenRow, unknown>[] = [
+    { id: 'view', label: t('recoveryBootstrapTab.view'), primary: true, open: onOpen, block: () => null },
+    {
+      id: 'refresh', label: t('recoveryBootstrapTab.refresh'), open: onRefresh,
+      block: (row: TokenRow) => (requests.isRunning('read', row.id) || requests.isRunning('preview', row.id) ? t('recoveryBootstrapTab.blocked.running') : null),
+    },
+    {
+      id: 'preview', label: t('recoveryBootstrapTab.preview'), open: onPreview,
+      block: (row: TokenRow) => {
+        if (row.previewBlock) return previewBlockMessage(row.previewBlock);
+        if (!row.hasPlaintext) return t('recoveryBootstrapTab.blocked.noPlaintext');
+        return requests.isRunning('preview', row.id) || requests.isRunning('revoke', row.id) ? t('recoveryBootstrapTab.blocked.running') : null;
+      },
+    },
+    {
+      id: 'revoke', label: t('recoveryBootstrapTab.revoke'), confirm: 'destructive' as const,
+      open: (id: string) => setRevoking(tokens.find((token) => token.id === id) ?? null),
+      block: (row: TokenRow) => {
+        if (!mayWrite) return t('recoveryBootstrapTab.blocked.revokeRole');
+        if (row.status === 'revoked') return t('recoveryBootstrapTab.blocked.revoked');
+        return requests.isRunning('revoke', row.id) ? t('recoveryBootstrapTab.blocked.running') : null;
+      },
+    },
+  ].map(({ open, block, ...action }) => ({
+    ...action,
+    accessibleName: (row) => `${action.label}: ${nameOf(row)}`,
+    appliesTo: (row) => {
+      const reason = block(row);
+      return reason === null ? true : { reason };
+    },
+    run: async (targets) => {
+      if (targets.mode === 'ids' && targets.ids[0]) await open(targets.ids[0]);
+    },
+    surfaces: ['row'],
+  }));
 
-        return matchesQuery && matchesStatus && matchesRestoreType;
-      })
-      .sort((a, b) => {
-        const aTime = new Date(a.createdAt ?? 0).getTime();
-        const bTime = new Date(b.createdAt ?? 0).getTime();
-        return bTime - aTime;
-      });
-  }, [tokens, query, restoreTypeFilter, snapshotLabelFor, statusFilter]);
-
-  const tokenCount = tokens.length === 0
-    ? t('recoveryBootstrapTab.noRecoveryTokensFound')
-    : missing && total !== null
-      ? t('recoveryBootstrapTab.tokensShownOfTotal', { shown: tokens.length, total: total })
-      : t('recoveryBootstrapTab.tokensLoadedCount', { count: tokens.length });
+  const nothingRead = failed === 'first' && tokens.length === 0;
+  const count = missing && total !== null
+    ? t('recoveryBootstrapTab.tokensShownOfTotal', { shown: tokens.length, total })
+    : t('recoveryBootstrapTab.tokensLoadedCount', { count: tokens.length });
 
   return (
-    <>
-      <div className="rounded-lg border bg-card p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.filterCatalog')}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t('recoveryBootstrapTab.filterTheRecoveryTokenCatalogByStatusRestore')} </p>
-          </div>
-          <div data-testid="recovery-filter-count" className="text-sm text-muted-foreground">
-            {filteredTokens.length} {t('recoveryBootstrapTab.of')} {missing ? total ?? tokens.length : tokens.length}
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-3">
-          <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <label htmlFor="recovery-bootstrap-search" className="sr-only">
-              {t('recoveryBootstrapTab.searchTokens')} </label>
-            <input
-              id="recovery-bootstrap-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('recoveryBootstrapTab.searchTokenSnapshotDevice')}
-              aria-describedby={missing ? 'recovery-search-cut' : undefined}
-              className="w-full bg-transparent outline-hidden"
-            />
-          </div>
-          {missing && (
-            <p id="recovery-search-cut" data-testid="recovery-search-cut" className="text-xs text-muted-foreground">
-              {t('recoveryBootstrapTab.listIsCut')}
-            </p>
-          )}
-
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-              <Filter className="h-4 w-4 text-muted-foreground" />
-              <label htmlFor="recovery-bootstrap-status" className="sr-only">
-                {t('recoveryBootstrapTab.filterByStatus')} </label>
-              <select
-                id="recovery-bootstrap-status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as TokenStatusFilter)}
-                className="w-full bg-transparent outline-hidden"
-              >
-                <option value="all">{t('recoveryBootstrapTab.allStatuses')}</option>
-                <option value="active">{t('recoveryBootstrapTab.active')}</option>
-                <option value="revoked">{t('recoveryBootstrapTab.revoked')}</option>
-                <option value="expired">{t('recoveryBootstrapTab.expired')}</option>
-                <option value="used">{t('recoveryBootstrapTab.used')}</option>
-                <option value="completed">{t('recoveryBootstrapTab.completed')}</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-              <Filter className="h-4 w-4 text-muted-foreground" />
-              <label htmlFor="recovery-bootstrap-type" className="sr-only">
-                {t('recoveryBootstrapTab.filterByRestoreType')} </label>
-              <select
-                id="recovery-bootstrap-type"
-                value={restoreTypeFilter}
-                onChange={(e) => setRestoreTypeFilter(e.target.value as RestoreTypeFilter)}
-                className="w-full bg-transparent outline-hidden"
-              >
-                <option value="all">{t('recoveryBootstrapTab.allRestoreTypes')}</option>
-                <option value="bare_metal">{t('recoveryBootstrapTab.bareMetal')}</option>
-                <option value="full">{t('recoveryBootstrapTab.full')}</option>
-                <option value="selective">{t('recoveryBootstrapTab.selective')}</option>
-              </select>
-            </div>
-          </div>
-        </div>
+    <section aria-labelledby="recovery-token-list-title" data-testid="recovery-token-list" className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 id="recovery-token-list-title" className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.tokenCatalog')}</h3>
+        {!opening && tokens.length > 0 && <p data-testid="recovery-tokens-count" className="text-xs text-muted-foreground">{count}</p>}
       </div>
 
-      <div className="rounded-lg border bg-card p-5 shadow-xs">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.tokenCatalog')}</h3>
-          <div data-testid="recovery-tokens-count" className="text-xs text-muted-foreground">
-            {failed === 'first' && tokens.length === 0 ? null : tokenCount}
-          </div>
-        </div>
-
-        {filteredTokens.length === 0 ? (failed === 'first' && tokens.length === 0 ? null : (
-          <div className="mt-4 rounded-md border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-            {t('recoveryBootstrapTab.noRecoveryTokensMatchTheCurrentFilters')} </div>
-        )) : (
-          <div className="mt-4 overflow-x-auto">
-            {!mayWrite && (
-              <p id="recovery-revoke-blocked" className="mb-3 text-xs text-muted-foreground">{t('recoveryBootstrapTab.blocked.revokeRole')}</p>
+      <ObjectList<TokenRow>
+        listId="backup-recovery-tokens"
+        hashPrefix={TOKENS_HASH_PREFIX}
+        label={t('recoveryBootstrapTab.tokenCatalog')}
+        object={t('recoveryBootstrapTab.object')}
+        columns={columns}
+        defaultColumns={DEFAULT_COLUMNS}
+        source={{
+          kind: 'static', rows, matches: matchesRecoveryToken, supports, loading: loading || opening,
+          error: nothingRead && !loading ? { kind: 'network', message: '' } : null, onRetry: onLoadMore,
+        }}
+        getRowId={(row) => row.id}
+        getRowLabel={nameOf}
+        rowSelection={false}
+        sortAllowed={() => complete}
+        actions={actions}
+        toolbar={(api) => (
+          <div className="space-y-2">
+            <FilterBar
+              state={{
+                ...api,
+                // The search is kept in the address: a pasted secret must not get there.
+                setSearch: (text) => {
+                  const secret = holdsRecoverySecret(text);
+                  setSecretTyped(secret);
+                  api.setSearch(secret ? '' : text);
+                },
+              }}
+              fields={filterFields}
+              quickFilters={quickFilters}
+              supports={supports}
+              search={{ scope: t('recoveryBootstrapTab.searchTokens'), wait: false }}
+              testId="recovery-tokens-filter"
+            />
+            {secretTyped && (
+              <p role="status" data-testid="recovery-search-secret" className="text-xs text-warning-ink">{t('recoveryBootstrapTab.searchIsSecret')}</p>
             )}
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.token')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.status')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.type')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.snapshot')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.expires')}</th>
-                  <th className="pb-2 font-medium">{t('recoveryBootstrapTab.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTokens.map((token) => {
-                  const active = token.id === selectedId;
-                  const target = targetText(token.targetConfig);
-                  const previewBlock = previewBlockReason(token);
-                  const canPreview = Boolean(token.token) && previewBlock === null;
-                  return (
-                    <tr
-                      key={token.id}
-                      className={cn('border-b last:border-0 transition-colors', active && 'bg-primary/5')}
-                      onClick={() => onSelect(token.id)}
-                    >
-                      <td className="py-3 pr-4">
-                        <div className="space-y-1">
-                          <p className="font-mono text-xs text-foreground">{token.id}</p>
-                          {token.deviceId ? (
-                            // Sized and toned like the id line it sits in.
-                            <DeviceCell
-                              device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId, hostname: token.deviceHostname }}
-                              showOrg={false}
-                              className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
-                            />
-                          ) : (
-                            <p className="text-xs text-muted-foreground">-</p>
-                          )}
-                          {target && (
-                            <p className="line-clamp-3 max-w-64 wrap-anywhere text-xs text-muted-foreground" title={target} data-testid={`recovery-token-target-${token.id}`}>
-                              {t('recoveryBootstrapTab.targetLine', { target })}
-                            </p>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(token.status))}>
-                          {formatStatusLabel(token.status)}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        {restoreTypeLabel(token.restoreType)}
-                      </td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        <div className="space-y-1">
-                          {snapshotLabelFor(token.snapshotId) ? (
-                            <p className="text-xs text-foreground">{snapshotLabelFor(token.snapshotId)}</p>
-                          ) : (
-                            <p className="font-mono text-xs text-foreground">{token.snapshotId ?? '-'}</p>
-                          )}
-                          <p className="chart-legend-xs">{token.createdAt ? formatTime(token.createdAt) : '-'}</p>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        {token.expiresAt ? formatTime(token.expiresAt) : '-'}
-                      </td>
-                      <td className="py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              onSelect(token.id);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                          >
-                            <Server className="h-3.5 w-3.5" />
-                            {t('recoveryBootstrapTab.view')} </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void onRefresh(token.id);
-                            }}
-                            disabled={requests.isRunning('read', token.id) || requests.isRunning('preview', token.id)}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                          >
-                            {requests.isRunning('read', token.id) ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3.5 w-3.5" />
-                            )}
-                            {t('recoveryBootstrapTab.refresh')} </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void onPreview(token.id);
-                            }}
-                            disabled={!canPreview || requests.isRunning('preview', token.id) || requests.isRunning('revoke', token.id)}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                            title={previewBlock
-                              ? previewBlockMessage(previewBlock)
-                              : token.token ? 'Preview bootstrap bundle' : 'Plaintext token unavailable'}
-                          >
-                            {requests.isRunning('preview', token.id) ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <ClipboardCopy className="h-3.5 w-3.5" />
-                            )}
-                            {t('recoveryBootstrapTab.preview')} </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setRevoking(token);
-                            }}
-                            disabled={!mayWrite || token.status === 'revoked' || requests.isRunning('revoke', token.id)}
-                            aria-describedby={mayWrite ? undefined : 'recovery-revoke-blocked'}
-                            className="inline-flex items-center gap-1 rounded-md border border-destructive/30 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            {t('recoveryBootstrapTab.revoke')} </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            {missing && (
+              <p data-testid="recovery-search-cut" className="text-xs text-muted-foreground">{t('recoveryBootstrapTab.listIsCut')}</p>
+            )}
           </div>
         )}
-        {failed ? (
-          <div className="mt-4">
-            <ErrorState
-              testId="recovery-tokens-error"
-              title={failed === 'first'
-                ? t('recoveryBootstrapTab.failedToLoadRecoveryTokens')
-                : t('recoveryBootstrapTab.failedToLoadMoreTokens')}
-              onRetry={() => onLoadMore()}
-            />
-          </div>
-        ) : missing ? (
-          <div data-testid="recovery-tokens-cut" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-            <p>{t('recoveryBootstrapTab.moreTokensExist')}</p>
-            <button
-              type="button"
-              onClick={() => onLoadMore()}
-              disabled={loading}
-              className="rounded-md border px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-60"
-            >
-              {t('recoveryBootstrapTab.loadMoreTokens')}
-            </button>
-          </div>
-        ) : null}
-      </div>
+        states={{
+          empty: <EmptyState title={t('recoveryBootstrapTab.noRecoveryTokensFound')} testId="recovery-tokens-empty" />,
+          error: <ErrorState title={t('recoveryBootstrapTab.failedToLoadRecoveryTokens')} onRetry={onLoadMore} busy={loading} testId="recovery-tokens-error" />,
+        }}
+        testId="recovery-tokens"
+      />
+
+      {failed && !nothingRead ? (
+        <ErrorState testId="recovery-tokens-error" title={t('recoveryBootstrapTab.failedToLoadMoreTokens')} onRetry={onLoadMore} />
+      ) : missing ? (
+        <div data-testid="recovery-tokens-cut" className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <p>{t('recoveryBootstrapTab.moreTokensExist')}</p>
+          <button
+            type="button"
+            onClick={onLoadMore}
+            disabled={loading}
+            className="rounded-md border px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-60"
+          >
+            {t('recoveryBootstrapTab.loadMoreTokens')}
+          </button>
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={revoking !== null}
@@ -358,6 +317,6 @@ export function RecoveryTokenList({
         confirmTestId="recovery-token-revoke-confirm"
         dialogTestId="recovery-token-revoke-dialog"
       />
-    </>
+    </section>
   );
 }

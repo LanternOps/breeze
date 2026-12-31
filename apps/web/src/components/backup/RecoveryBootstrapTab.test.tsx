@@ -25,6 +25,25 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 const restoreType = () => document.getElementById('recovery-bootstrap-restore-type') as HTMLSelectElement;
 
+/** The list is a table and, for the phone, cards that say the same once more: the table counts. */
+const rowOf = (id: string) => screen.getByText(id, { selector: 'td p' }).closest('tr')!;
+/** The menu runs an action a moment after the press. */
+const press = async (id: string, name: string) => {
+  fireEvent.click(within(rowOf(id)).getByRole('button', { name: /^Actions for/ }));
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${name}`) })); });
+};
+/** An action in the menu of a row, looked at and left alone. */
+const itemOf = (id: string, name: string) => {
+  const trigger = within(rowOf(id)).getByRole('button', { name: /^Actions for/ });
+  fireEvent.click(trigger);
+  const item = screen.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+  const seen = { disabled: item.getAttribute('aria-disabled') === 'true', text: item.textContent };
+  fireEvent.click(trigger);
+  return seen;
+};
+const confirmRevoke = async () => fireEvent.click(await screen.findByTestId('recovery-token-revoke-confirm'));
+const search = () => screen.getByTestId('recovery-tokens-filter-search');
+
 /** No snapshot is chosen in advance: pick the complete one, then create. */
 async function createToken() {
   await screen.findByRole('option', { name: /Nightly Snapshot/ });
@@ -36,6 +55,7 @@ describe('RecoveryBootstrapTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.location.hash = '';
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockResolvedValue(undefined),
@@ -716,19 +736,18 @@ describe('RecoveryBootstrapTab', () => {
 
     render(<RecoveryBootstrapTab />);
 
-    await screen.findAllByRole('button', { name: /^View$/i });
-    expect(screen.getAllByRole('button', { name: /^View$/i })).toHaveLength(2);
+    await screen.findByText('token-expired', { selector: 'td p' });
+    fireEvent.click(screen.getByRole('button', { name: 'Active' }));
+    expect(screen.queryByText('token-expired', { selector: 'td p' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText(/Filter by status/i), { target: { value: 'active' } });
-    expect(screen.getAllByRole('button', { name: /^View$/i })).toHaveLength(1);
-
-    fireEvent.click(screen.getByRole('button', { name: /Revoke/i }));
+    await press('token-active', 'Revoke');
+    await screen.findByTestId('recovery-token-revoke-dialog');
     // Nothing is sent before the answer, and the question names what goes.
     const question = screen.getByTestId('recovery-token-revoke-dialog');
     expect(question).toHaveTextContent('Revoke the recovery token for device-1?');
     expect(question).toHaveTextContent('token-active');
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await confirmRevoke();
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -737,10 +756,9 @@ describe('RecoveryBootstrapTab', () => {
       );
     });
 
-    await waitFor(() => {
-      const revokedLabels = screen.getAllByText('Revoked');
-      expect(revokedLabels.some((el) => el.tagName === 'SPAN')).toBe(true);
-    });
+    // The filter still asks for active ones: the revoked token leaves the list, and the details say what it is.
+    await waitFor(() => expect(screen.queryByText('token-active', { selector: 'td p' })).toBeNull());
+    expect(screen.getByTestId('recovery-token-details')).toHaveTextContent('StatusRevoked');
   });
 
   it('refreshes the recovery bundle catalog after bundle creation', async () => {
@@ -889,6 +907,7 @@ describe('RecoveryBootstrapTab token list', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.location.hash = '';
     useOrgStore.setState({ currentOrgId: 'org-a' });
     pages = { '/backup/bmr/tokens?limit=100': () => makeJsonResponse({ data: [token(1)], pagination: { limit: 100, offset: 0, count: 1, total: 1 } }) };
     fetchMock.mockImplementation(async (input) => pages[String(input)]?.() ?? makeJsonResponse({ data: [] }));
@@ -939,25 +958,15 @@ describe('RecoveryBootstrapTab token list', () => {
     expect(await screen.findByTestId('recovery-tokens-cut')).toHaveTextContent('not complete');
     expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('100 of 101 tokens loaded');
     more();
-    await screen.findByText('token-101', { selector: 'td p' });
-    expect(rowIds()).toHaveLength(101);
+    await waitFor(() => expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 102 tokens loaded'));
     // The new token is still missing: the list says so, and the button reads from the start.
     expect(screen.getByTestId('recovery-tokens-cut')).toBeInTheDocument();
-    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 102 tokens loaded');
     pages['/backup/bmr/tokens?limit=100'] = page([token(0), ...many(1, 99)], 0, 102);
     more();
     await screen.findByText('token-0', { selector: 'td p' });
     expect(screen.queryByTestId('recovery-tokens-cut')).toBeNull();
     expect(screen.queryByTestId('recovery-search-cut')).toBeNull();
     expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('102 tokens loaded');
-  });
-
-  it('names the total beside the filters while tokens are missing', async () => {
-    pages['/backup/bmr/tokens?limit=100'] = page(many(1, 100), 0, 101);
-    render(<RecoveryBootstrapTab />);
-    expect(await screen.findByTestId('recovery-filter-count')).toHaveTextContent('100 of 101');
-    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: 'token-100' } });
-    expect(screen.getByTestId('recovery-filter-count')).toHaveTextContent('1 of 101');
   });
 
   it('reads on when a page brings nothing new, until it finds the missing token', async () => {
@@ -967,8 +976,7 @@ describe('RecoveryBootstrapTab token list', () => {
     render(<RecoveryBootstrapTab />);
     await screen.findByTestId('recovery-tokens-cut');
     more();
-    await screen.findByText('token-101', { selector: 'td p' });
-    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 201');
+    await waitFor(() => expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 201'));
   });
 
   it('ends a search for missing tokens after one round, and can be asked again', async () => {
@@ -1041,7 +1049,7 @@ describe('RecoveryBootstrapTab token list', () => {
     pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1), token(2, { displayName: 'Front desk PC', hostname: 'host-02' })] });
     render(<RecoveryBootstrapTab />);
     await screen.findByText('token-2', { selector: 'td p' });
-    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+    fireEvent.change(search(), { target: { value: query } });
     expect(rowIds()).toEqual(['token-2']);
   });
 
@@ -1050,7 +1058,7 @@ describe('RecoveryBootstrapTab token list', () => {
     render(<RecoveryBootstrapTab />);
     const row = (await screen.findByText('token-2', { selector: 'td p' })).closest('tr')!;
     expect(row.textContent!.toLowerCase()).toContain(query);
-    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+    fireEvent.change(search(), { target: { value: query } });
     expect(rowIds()).toEqual(['token-2']);
   });
 
@@ -1059,11 +1067,11 @@ describe('RecoveryBootstrapTab token list', () => {
     // Only the answer for one token carries the target; the list does not.
     pages['/backup/bmr/tokens/token-2'] = () => makeJsonResponse({ ...token(2), targetConfig: { targetPaths: { '/home': '/restore/home' }, notes: 'Rack 4' } });
     render(<RecoveryBootstrapTab />);
-    const row = (await screen.findByText('token-2', { selector: 'td p' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByTestId('recovery-token-target-token-2')).toHaveTextContent('Target: /home \u2192 /restore/home, Rack 4');
+    await screen.findByText('token-2', { selector: 'td p' });
+    await press('token-2', 'Refresh');
+    await waitFor(() => expect(rowOf('token-2')).toHaveTextContent('Target: /home \u2192 /restore/home, Rack 4'));
     for (const query of ['/restore/home', 'rack 4']) {
-      fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+      fireEvent.change(search(), { target: { value: query } });
       expect(rowIds()).toEqual(['token-2']);
     }
   });
@@ -1074,20 +1082,22 @@ describe('RecoveryBootstrapTab token list', () => {
     render(<RecoveryBootstrapTab />);
     fireEvent.change(await screen.findByLabelText(/target config/i), { target: { value: '{"targetPaths":{"/home":"/restore/home"}}' } });
     await createToken();
-    expect(await screen.findByTestId('recovery-token-target-token-7')).toHaveTextContent('/restore/home');
+    await screen.findByText('token-7', { selector: 'td p' });
+    expect(rowOf('token-7')).toHaveTextContent('Target: /home → /restore/home');
   });
 
-  it('keeps the question about a token while its revoke runs, and leaves it open when that fails', async () => {
+  it('keeps the question about a token while its revoke runs, and leaves it open when the server refuses', async () => {
     let answer!: (r: Response) => void;
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => (init?.method === 'DELETE'
       ? new Promise<Response>((resolve) => { answer = resolve; }) : base(input, init)));
     render(<RecoveryBootstrapTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await screen.findByText('token-1', { selector: 'td p' });
+    await press('token-1', 'Revoke');
+    await confirmRevoke();
     fireEvent.keyDown(screen.getByTestId('recovery-token-revoke-dialog'), { key: 'Escape' });
     expect(screen.getByTestId('recovery-token-revoke-dialog')).toBeInTheDocument();
-    await act(async () => answer(makeJsonResponse({ error: 'no' }, false)));
+    await act(async () => answer(makeJsonResponse({ error: 'no' }, false, 403)));
     expect(screen.getByTestId('recovery-token-revoke-dialog')).toHaveTextContent('token-1');
     expect(screen.getByText('token-1', { selector: 'td p' }).closest('tr')).toHaveTextContent('Active');
     // Answered, the question can be closed.
@@ -1106,24 +1116,22 @@ describe('RecoveryBootstrapTab token list', () => {
     });
     return { waiting, answer: (key: string, body: unknown, ok = true) => act(async () => waiting.get(key)!(makeJsonResponse(body, ok))) };
   }
-  const rowOf = (id: string) => screen.getByText(id, { selector: 'td p' }).closest('tr')!;
-  const press = (id: string, name: string) => fireEvent.click(within(rowOf(id)).getByRole('button', { name }));
   const two = () => { pages['/backup/bmr/tokens?limit=100'] = page([token(1), token(2)], 0, 2); };
 
   it('does not show a revoked token as active when an older refresh answers last', async () => {
     render(<RecoveryBootstrapTab />);
     await screen.findByText('token-1', { selector: 'td p' });
     const { answer } = hold();
-    press('token-1', 'Refresh');
-    press('token-1', 'Revoke');
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await press('token-1', 'Refresh');
+    await press('token-1', 'Revoke');
+    await confirmRevoke();
     await answer('DELETE /backup/bmr/tokens/token-1', { id: 'token-1', status: 'revoked' });
     expect(rowOf('token-1')).toHaveTextContent('Revoked');
     await answer('GET /backup/bmr/tokens/token-1', token(1));
     expect(rowOf('token-1')).toHaveTextContent('Revoked');
     expect(rowOf('token-1')).not.toHaveTextContent('Active');
     // A refresh asked for after that is taken.
-    press('token-1', 'Refresh');
+    await press('token-1', 'Refresh');
     await answer('GET /backup/bmr/tokens/token-1', { ...token(1), status: 'expired' });
     expect(rowOf('token-1')).toHaveTextContent('Expired');
   });
@@ -1154,8 +1162,8 @@ describe('RecoveryBootstrapTab token list', () => {
     const { answer } = hold();
     fireEvent.change(screen.getByLabelText('Token ID'), { target: { value: 'token-1' } });
     fireEvent.click(within(screen.getByTestId('recovery-token-lookup')).getByRole('button', { name: 'Load' }));
-    press('token-1', 'Revoke');
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await press('token-1', 'Revoke');
+    await confirmRevoke();
     await answer('DELETE /backup/bmr/tokens/token-1', {});
     await answer('GET /backup/bmr/tokens/token-1', token(1));
     expect(rowOf('token-1')).toHaveTextContent('Revoked');
@@ -1166,15 +1174,15 @@ describe('RecoveryBootstrapTab token list', () => {
     render(<RecoveryBootstrapTab />);
     await screen.findByText('token-2', { selector: 'td p' });
     const { answer } = hold();
-    const refresh = (id: string) => within(rowOf(id)).getByRole('button', { name: 'Refresh' });
-    press('token-1', 'Refresh');
-    expect(refresh('token-2')).toBeEnabled();
-    press('token-2', 'Refresh');
+    const held = (id: string) => itemOf(id, 'Refresh').disabled;
+    await press('token-1', 'Refresh');
+    expect(held('token-2')).toBe(false);
+    await press('token-2', 'Refresh');
     await answer('GET /backup/bmr/tokens/token-2', token(2));
-    expect(refresh('token-2')).toBeEnabled();
-    expect(refresh('token-1')).toBeDisabled();
+    expect(held('token-2')).toBe(false);
+    expect(held('token-1')).toBe(true);
     await answer('GET /backup/bmr/tokens/token-1', token(1));
-    expect(refresh('token-1')).toBeEnabled();
+    expect(held('token-1')).toBe(false);
   });
 
   it('does not sign in with a token that was revoked while Preview checked it', async () => {
@@ -1184,9 +1192,9 @@ describe('RecoveryBootstrapTab token list', () => {
     await createToken();
     await screen.findByText('token-7', { selector: 'td p' });
     const { answer, waiting } = hold();
-    press('token-7', 'Preview');
-    press('token-7', 'Revoke');
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await press('token-7', 'Preview');
+    await press('token-7', 'Revoke');
+    await confirmRevoke();
     await answer('DELETE /backup/bmr/tokens/token-7', {});
     await answer('GET /backup/bmr/tokens/token-7', token(7));
     expect([...waiting.keys()].some((key) => key.includes('authenticate'))).toBe(false);
@@ -1204,8 +1212,8 @@ describe('RecoveryBootstrapTab token list', () => {
     fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/backup/bmr/media')
       ? new Promise<Response>((resolve) => { late = resolve; }) : base(input, init)));
     fireEvent.click(within(screen.getByTestId('recovery-boot-media-error')).getByRole('button', { name: 'Retry' }));
-    press('token-1', 'Revoke');
-    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await press('token-1', 'Revoke');
+    await confirmRevoke();
     await waitFor(() => expect(screen.queryByText('Ready Signed')).toBeNull());
     await act(async () => late(makeJsonResponse({ data: [bundle] })));
     expect(screen.queryByText('Ready Signed')).toBeNull();
@@ -1223,9 +1231,9 @@ describe('RecoveryBootstrapTab token list', () => {
     render(<RecoveryBootstrapTab />);
     await createToken();
     await screen.findByText('token-7', { selector: 'td p' });
-    const preview = within(rowOf('token-7')).getByRole('button', { name: 'Preview' });
-    expect(preview).toBeDisabled();
-    expect(preview.title).toContain(reason);
+    const preview = itemOf('token-7', 'Preview');
+    expect(preview.disabled).toBe(true);
+    expect(preview.text).toContain(reason);
     expect(screen.getByRole('button', { name: 'Preview bootstrap bundle' })).toBeDisabled();
     expect(screen.getByTestId('preview-unavailable-reason')).toHaveTextContent(reason);
     const bundle = screen.getByRole('button', { name: 'Create bundle' });
@@ -1261,12 +1269,10 @@ describe('RecoveryBootstrapTab token list', () => {
       const create = screen.getByRole('button', { name: 'Create token' });
       expect(create).toBeDisabled();
       expect(create).toHaveAccessibleDescription('Your role does not allow you to create recovery tokens.');
-      const revoke = within(rowOf('token-1')).getByRole('button', { name: 'Revoke' });
-      expect(revoke).toBeDisabled();
-      expect(revoke).toHaveAccessibleDescription('Your role does not allow you to revoke recovery tokens.');
+      expect(itemOf('token-1', 'Revoke')).toEqual({ disabled: true, text: 'RevokeYour role does not allow you to revoke recovery tokens.' });
       expect(screen.getByRole('button', { name: 'Create bundle' })).toBeDisabled();
       expect(screen.getByTestId('recovery-bundle-blocked')).toHaveTextContent('Your role does not allow you to create recovery bundles.');
-      expect(within(rowOf('token-1')).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+      expect(itemOf('token-1', 'Refresh').disabled).toBe(false);
       const code = screen.getByRole('button', { name: 'Create recovery code' });
       expect(code).toBeDisabled();
       expect(code).toHaveAccessibleDescription('Your role does not allow you to create recovery codes.');
@@ -1277,14 +1283,15 @@ describe('RecoveryBootstrapTab token list', () => {
       await open();
       expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Create recovery code' })).toBeDisabled();
-      expect(within(rowOf('token-1')).getByRole('button', { name: 'Revoke' })).toBeEnabled();
+      expect(itemOf('token-1', 'Revoke').disabled).toBe(false);
       expect(screen.getByRole('button', { name: 'Create bundle' })).toBeEnabled();
     });
 
     it('that may do both, holds nothing', async () => {
       role(['backup', '*'], ['devices', 'execute']);
       await open();
-      for (const name of ['Create token', 'Create recovery code', 'Create bundle', 'Revoke']) expect(screen.getByRole('button', { name })).toBeEnabled();
+      for (const name of ['Create token', 'Create recovery code', 'Create bundle']) expect(screen.getByRole('button', { name })).toBeEnabled();
+      expect(itemOf('token-1', 'Revoke').disabled).toBe(false);
       expect(screen.queryByText(/Your role does not allow/)).toBeNull();
     });
   });
@@ -1340,7 +1347,7 @@ describe('RecoveryBootstrapTab token list', () => {
     pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [{ ...token(1), restoreType: 'bare_metal' }] });
     render(<RecoveryBootstrapTab />);
     await screen.findByText('token-1', { selector: 'td p' });
-    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: 'bare_metal' } });
+    fireEvent.change(search(), { target: { value: 'bare_metal' } });
     expect(rowIds()).toEqual([]);
   });
 
@@ -1348,9 +1355,7 @@ describe('RecoveryBootstrapTab token list', () => {
     pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1)], pagination: { limit: 100, offset: 0, count: 1, total: 2 } });
     pages['/backup/bmr/tokens?limit=100&offset=1'] = () => makeJsonResponse({ data: [token(2)], pagination: { limit: 100, offset: 1, count: 1, total: 2 } });
     render(<RecoveryBootstrapTab />);
-    const search = await screen.findByLabelText('Search tokens');
-    expect(screen.getByTestId('recovery-search-cut')).toHaveTextContent('Search and filters only cover the tokens loaded so far');
-    expect(search).toHaveAccessibleDescription(/only cover the tokens loaded so far/);
+    expect(await screen.findByTestId('recovery-search-cut')).toHaveTextContent('Search and filters only cover the tokens loaded so far');
     fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
     await screen.findByText('token-2', { selector: 'td p' });
     expect(screen.queryByTestId('recovery-search-cut')).toBeNull();
@@ -1436,6 +1441,7 @@ describe('RecoveryBootstrapTab token table device cell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.location.hash = '';
   });
 
   const serve = (deviceId: string | null, device?: Record<string, string> | null) =>
@@ -1456,7 +1462,6 @@ describe('RecoveryBootstrapTab token table device cell', () => {
     render(<RecoveryBootstrapTab />);
     const link = within(await tokenRow()).getByRole('link', { name: 'device-1' });
     expect(link).toHaveAttribute('href', '/devices/device-1');
-    expect(link).not.toHaveAttribute('tabindex');
   });
 
   it('shows the device name, not its id, for a listed token with a device (#14316)', async () => {
@@ -1483,7 +1488,7 @@ describe('RecoveryBootstrapTab token table device cell', () => {
     serve(null);
     render(<RecoveryBootstrapTab />);
     const row = await tokenRow();
-    expect(within(row).getByText('-')).toBeTruthy();
+    expect(within(row).getByText('Not reported')).toBeTruthy();
     expect(within(row).queryByRole('link')).toBeNull();
   });
 });

@@ -132,6 +132,31 @@ export function toText(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : value == null ? fallback : String(value);
 }
 
+/** The states a token can be in, as the server writes them. */
+export const TOKEN_STATUSES = ['active', 'authenticated', 'used', 'expired', 'revoked'] as const;
+export const TOKEN_RESTORE_TYPES = ['bare_metal', 'full', 'selective'] as const;
+
+/** The state of a token now: one whose time is up is expired, also while the server has not written that yet. */
+export const tokenStatus = (token: RecoveryTokenRecord): string => deadTokenReason(token) ?? token.status ?? '';
+
+export function tokenStatusLabel(status: string): string {
+  switch (status) {
+    case 'active': return i18n.t('backup:recoveryBootstrapTab.active');
+    case 'authenticated': return i18n.t('backup:recoveryBootstrapTab.inUse');
+    case 'used': return i18n.t('backup:recoveryBootstrapTab.used');
+    case 'expired': return i18n.t('backup:recoveryBootstrapTab.expired');
+    case 'revoked': return i18n.t('backup:recoveryBootstrapTab.revoked');
+    default: return formatStatusLabel(status);
+  }
+}
+
+/**
+ * Whether a text is, or holds, a secret of a recovery: the plaintext of a token, whole or without its prefix, or a
+ * one-time code. A person can paste one into the search, and the search is kept in the address.
+ */
+export const holdsRecoverySecret = (text: string): boolean =>
+  /brz_rec_|[a-f0-9]{64}/i.test(text) || /^\s*[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}\s*$/i.test(text);
+
 export function formatStatusLabel(status?: string | null): string {
   if (!status) return 'Unknown';
   return status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
@@ -160,7 +185,7 @@ export function statusClassName(status?: string | null): string {
       return 'bg-destructive/10 text-destructive-ink';
     case 'expired':
       return 'bg-warning/10 text-warning-ink';
-    case 'completed':
+    case 'authenticated':
       return 'bg-primary/10 text-primary-ink';
     case 'used':
       return 'bg-muted text-muted-foreground';

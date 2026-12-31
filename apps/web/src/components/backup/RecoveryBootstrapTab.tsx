@@ -14,7 +14,11 @@ import {
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
+import { useHashParam } from '../../lib/useHashParam';
+import { parseListHash } from '../shared/list/useListHashState';
+import { showToast } from '../shared/Toast';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -26,6 +30,7 @@ import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
@@ -34,11 +39,14 @@ import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import '@/lib/i18n';
 import {
-  bundleBlockReason, formatStatusLabel, isRecord, previewBlockReason, renderJson, restoreTypeLabel, statusClassName, toText,
+  bundleBlockReason, formatStatusLabel, isRecord, previewBlockReason, renderJson, restoreTypeLabel, statusClassName,
+  tokenStatus, tokenStatusLabel, toText,
   type BootstrapConfig, type BootstrapDownload, type BootstrapSnapshot, type LinkedRestoreJob, type PreviewBlockReason,
   type RecoveryBootstrapPreview, type RecoveryTokenRecord, type RecoveryTokenRestoreType, type TokenBlockReason,
 } from './recoveryTokens';
-import { RecoveryTokenList } from './RecoveryTokenList';
+import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
+import { RecoveryTokenList, TOKENS_HASH_PREFIX } from './RecoveryTokenList';
+import { useLinkedToken, type LinkedTokenRead } from './useLinkedToken';
 
 type SnapshotSummary = {
   coverageKind: string;
@@ -90,6 +98,15 @@ const LEGACY_STORAGE_KEY = 'breeze-backup-recovery-bootstrap-catalog';
 const TOKEN_PAGE_SIZE = 100;
 /** The most pages that one press of "Load more" reads while they bring nothing new. */
 const MAX_TOKEN_READS = 10;
+
+/** How many tokens must be loaded for the page of the list that the address names. */
+function tokensNeeded(): number {
+  const { page, pageSize } = parseListHash(window.location.hash, { hashPrefix: TOKENS_HASH_PREFIX });
+  return page === 1 ? 0 : (page - 1) * (pageSize ?? 50) + 1;
+}
+
+/** No answer came, or the server broke off: the caller says what is not known. */
+const suppressNoAnswer = (status: number) => status === 0 || status >= 500;
 
 type TokenPage = { tokens: RecoveryTokenRecord[]; rows: number; total: number | null };
 
@@ -360,6 +377,15 @@ export default function RecoveryBootstrapTab() {
 
 function RecoveryBootstrap() {
   const { t } = useTranslation('backup');
+  // Only a component that is still shown takes an answer: the organization in
+  // view can change while a read is under way.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [catalog, setCatalog] = useState<RecoveryTokenRecord[]>([]);
   // The same list for a request that ends later than the render it began in.
@@ -377,13 +403,22 @@ function RecoveryBootstrap() {
   const [tokenPaging, setTokenPaging] = useState<{ next: number; total: number | null; more: boolean }>({ next: 0, total: null, more: false });
   const [tokensFailed, setTokensFailed] = useState<'first' | 'more' | null>(null);
   const [loadingTokens, setLoadingTokens] = useState(true);
+  // The first read of the list has ended, whether it came through or not.
+  const [tokensOpened, setTokensOpened] = useState(false);
   const [snapshotsFailed, setSnapshotsFailed] = useState(false);
   const [mediaCatalog, setMediaCatalog] = useState<RecoveryMediaArtifact[]>([]);
   // null until the server has answered: only then can the list be called empty.
   const [bootMediaCatalog, setBootMediaCatalog] = useState<RecoveryMediaCatalogEntry[] | null>(null);
   const [bundlesFailed, setBundlesFailed] = useState(false);
   const [bootMediaFailed, setBootMediaFailed] = useState(false);
-  const [selectedTokenId, setSelectedTokenId] = useState<string>('');
+  // The token whose details are open. The address holds its ID, never its plaintext.
+  const [openTokenId, setOpenTokenId] = useHashParam(`${TOKENS_HASH_PREFIX}.open`);
+  // Without a chosen one the details show the first of the list.
+  const selectedTokenId = openTokenId || (catalog[0]?.id ?? '');
+  // An answer that comes after the tab was left must not write into the address of the next one.
+  const openToken = useCallback((id: string) => {
+    if (mounted.current) setOpenTokenId(id);
+  }, [setOpenTokenId]);
   const [loadTokenId, setLoadTokenId] = useState('');
   const [creating, setCreating] = useState(false);
   const [loadingSnapshots, setLoadingSnapshots] = useState(true);
@@ -412,7 +447,8 @@ function RecoveryBootstrap() {
   const newestArtifacts = useRef(0);
 
   // Two lists: one that cannot be read says so and does not take the other with it.
-  const refreshArtifacts = useCallback(async () => {
+  // Resolves to whether the bundles were read.
+  const refreshArtifacts = useCallback(async (): Promise<boolean> => {
     const mine = ++newestArtifacts.current;
     const read = async (path: string): Promise<Record<string, unknown>[] | null> => {
       try {
@@ -430,21 +466,12 @@ function RecoveryBootstrap() {
       read('/backup/bmr/media?limit=100'),
       read('/backup/bmr/boot-media?limit=100'),
     ]);
-    if (!mounted.current || mine !== newestArtifacts.current) return;
+    if (!mounted.current || mine !== newestArtifacts.current) return bundles !== null;
     setBundlesFailed(bundles === null);
     if (bundles) setMediaCatalog(bundles.map(toMediaRecord).map(asRevoked));
     setBootMediaFailed(bootMedia === null);
     if (bootMedia) setBootMediaCatalog(bootMedia.map(toMediaCatalogEntry));
-  }, []);
-
-  // Only a component that is still shown takes an answer: the organization in
-  // view can change while a read is under way.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    return bundles !== null;
   }, []);
 
   const loadSnapshots = useCallback(async () => {
@@ -464,7 +491,7 @@ function RecoveryBootstrap() {
 
   // Tokens created here so far: a list read meanwhile may or may not count the new one.
   const createdTokens = useRef(0);
-  const loadTokens = useCallback(async (from: number) => {
+  const loadTokens = useCallback(async (from: number, needed = 0) => {
     setLoadingTokens(true);
     let created = createdTokens.current;
     let offset = from;
@@ -492,14 +519,17 @@ function RecoveryBootstrap() {
         const missing = page.total === null ? more : catalogNow.current.length < page.total;
         const round = 1 + Math.ceil((page.total ?? 0) / TOKEN_PAGE_SIZE);
         // One press goes on until something new is there, once around the list at most.
-        if (!missing || fresh.length > 0 || reads >= Math.min(round, MAX_TOKEN_READS)) break;
+        if (!missing || (fresh.length > 0 && catalogNow.current.length >= needed) || reads >= Math.min(round, MAX_TOKEN_READS)) break;
       }
       setTokensFailed(null);
     } catch (err) {
       console.error('Failed to load recovery tokens', err);
       if (mounted.current) setTokensFailed(catalogNow.current.length === 0 ? 'first' : 'more');
     } finally {
-      if (mounted.current) setLoadingTokens(false);
+      if (mounted.current) {
+        setLoadingTokens(false);
+        setTokensOpened(true);
+      }
     }
   }, [changeCatalog]);
   // How many different tokens are loaded decides whether some are missing, not how far the pages got.
@@ -507,7 +537,7 @@ function RecoveryBootstrap() {
 
   useEffect(() => {
     void loadSnapshots();
-    void loadTokens(0);
+    void loadTokens(0, tokensNeeded());
     void refreshArtifacts();
   }, [loadSnapshots, loadTokens, refreshArtifacts]);
 
@@ -551,12 +581,6 @@ function RecoveryBootstrap() {
     return () => window.clearInterval(timer);
   }, [refreshArtifacts, selectedMedia]);
 
-  useEffect(() => {
-    if (!selectedTokenId && catalog.length > 0) {
-      setSelectedTokenId(catalog[0].id);
-    }
-  }, [catalog, selectedTokenId]);
-
   const updateToken = useCallback((id: string, updater: (current: RecoveryTokenRecord) => RecoveryTokenRecord) => {
     changeCatalog((prev) => prev.map((token) => (token.id === id ? updater(token) : token)));
   }, [changeCatalog]);
@@ -576,8 +600,8 @@ function RecoveryBootstrap() {
       };
       return next;
     });
-    setSelectedTokenId(token.id);
-  }, [changeCatalog]);
+    openToken(token.id);
+  }, [changeCatalog, openToken]);
 
   // A backup without an integrity attestation gets a recovery token only
   // after the operator confirms it (two-factor when enabled); the server asks.
@@ -710,7 +734,7 @@ function RecoveryBootstrap() {
         if (mine !== newestLookup.current) return;
         const token = toTokenRecord(payload, { id: tokenId });
         if (requests.takes(token.id, asked)) upsertToken(token);
-        else setSelectedTokenId(token.id);
+        else openToken(token.id);
         setLoadTokenId((typed) => (typed.trim() === tokenId ? '' : typed));
         setTokenMessage('Recovery token metadata loaded.');
       } catch (err) {
@@ -718,25 +742,64 @@ function RecoveryBootstrap() {
         setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToLoadToken'));
       }
     });
-  }, [loadTokenId, upsertToken, requests.ask, requests.run, requests.takes]);
+  }, [loadTokenId, upsertToken, openToken, requests.ask, requests.run, requests.takes]);
 
   const handleRefreshToken = useCallback(
     (tokenId: string) => requests.run('read', tokenId, async () => {
       const asked = requests.ask();
+      const errorFallback = t('recoveryBootstrapTab.failedToRefreshToken');
       try {
-        const response = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? t('recoveryBootstrapTab.failedToRefreshToken'));
-        }
-        const payload = normalizeApiResponse(await response.json());
-        if (requests.takes(tokenId, asked)) updateToken(tokenId, (current) => toTokenRecord(payload, current));
+        const payload = normalizeApiResponse(await runAction({
+          request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`),
+          errorFallback,
+        }));
+        if (!mounted.current || !requests.takes(tokenId, asked)) return;
+        updateToken(tokenId, (current) => toTokenRecord(payload, current));
+        const status = tokenStatusLabel(tokenStatus(toTokenRecord(payload)));
+        showToast({ type: 'success', message: t('recoveryBootstrapTab.tokenRefreshed', { id: tokenId, status }) });
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToRefreshToken'));
+        handleActionError(err, errorFallback);
       }
     }),
-    [updateToken, requests.ask, requests.run, requests.takes]
+    [t, updateToken, requests.ask, requests.run, requests.takes]
   );
+
+  /** Reads the token after a request without an answer. Null when it could not be read either. */
+  const readAgain = useCallback(async (tokenId: string): Promise<RecoveryTokenRecord | null> => {
+    const asked = requests.ask();
+    try {
+      const response = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
+      if (!response.ok) return null;
+      const payload = normalizeApiResponse(await response.json());
+      if (mounted.current && requests.takes(tokenId, asked)) updateToken(tokenId, (current) => toTokenRecord(payload, current));
+      return toTokenRecord(payload);
+    } catch (err) {
+      console.error('Failed to read a recovery token again', err);
+      return null;
+    }
+  }, [updateToken, requests.ask, requests.takes]);
+
+  const readLinkedToken = useCallback(async (tokenId: string): Promise<LinkedTokenRead> => {
+    const asked = requests.ask();
+    try {
+      const response = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
+      if ([400, 403, 404].includes(response.status)) return 'missing';
+      if (!response.ok) return 'failed';
+      const token = toTokenRecord(normalizeApiResponse(await response.json()));
+      if (!token.id) return 'failed';
+      if (mounted.current && requests.takes(token.id, asked)) {
+        changeCatalog((prev) => (prev.some((item) => item.id === token.id) ? prev : [...prev, token]));
+      }
+      return 'found';
+    } catch (err) {
+      console.error('Failed to load the recovery token of a link', err);
+      return 'failed';
+    }
+  }, [changeCatalog, requests.ask, requests.takes]);
+  const linkedToken = useLinkedToken({ id: openTokenId, loaded: selectedToken !== null, ready: tokensOpened, read: readLinkedToken });
+  const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
+    id: openTokenId, found: openTokenId !== '' && selectedToken !== null, listed: linkedToken.state === 'missing', clear: useCallback(() => setOpenTokenId(''), [setOpenTokenId]),
+  });
 
   const blockMessage = useCallback((reason: TokenBlockReason) => {
     switch (reason) {
@@ -757,54 +820,57 @@ function RecoveryBootstrap() {
     async (tokenId: string) => {
       const token = catalog.find((item) => item.id === tokenId);
       if (!token?.token) {
-        setError('The plaintext token is only available immediately after creation in this browser session.');
+        showToast({ type: 'error', message: t('recoveryBootstrapTab.blocked.noPlaintext') });
         return;
       }
       // A blocked Preview selects the token instead: its detail pane shows the
       // reason next to the disabled Preview button.
-      if (previewBlockReason(token)) {
-        setSelectedTokenId(tokenId);
+      const blocked = previewBlockReason(token);
+      if (blocked) {
+        openToken(tokenId);
+        showToast({ type: 'warning', message: previewBlockMessage(blocked) });
         return;
       }
 
       const shown = () => catalogNow.current.find((item) => item.id === tokenId);
       await requests.run('preview', tokenId, async () => {
+        const errorFallback = t('recoveryBootstrapTab.failedToPreviewBootstrap');
+        let signingIn = false;
         try {
-          setError(undefined);
           // #12566: re-check the token first. A helper may have signed in since
           // this page last loaded it, and a Preview then only spends one of the
           // token's sign-ins without any chance of success.
           const asked = requests.ask();
-          const latestResponse = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
-          if (!latestResponse.ok) {
-            const body = await latestResponse.json().catch(() => null);
-            throw new Error(body?.error ?? t('recoveryBootstrapTab.failedToRefreshToken'));
-          }
-          const latestPayload = normalizeApiResponse(await latestResponse.json());
+          const latestPayload = normalizeApiResponse(await runAction({
+            request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`),
+            errorFallback: t('recoveryBootstrapTab.failedToRefreshToken'),
+          }));
+          if (!mounted.current) return;
           if (requests.takes(tokenId, asked)) updateToken(tokenId, (current) => toTokenRecord(latestPayload, current));
           // What is shown now counts: the token can have been revoked meanwhile.
           const checked = shown();
-          if (!checked || previewBlockReason(checked)) {
-            setSelectedTokenId(tokenId);
+          const nowBlocked = checked && previewBlockReason(checked);
+          if (!checked || nowBlocked) {
+            openToken(tokenId);
+            if (nowBlocked) showToast({ type: 'warning', message: previewBlockMessage(nowBlocked) });
             return;
           }
 
           const signedIn = requests.ask();
-          // runaction-exempt: inline-feedback handler. Failures land in the
-          // `error` banner and success in `tokenMessage` below (see catch/finally).
-          const response = await fetchWithAuth('/backup/bmr/recover/authenticate', {
-            method: 'POST',
-            // The preview only reads the bootstrap (it restores nothing), so it
-            // reports the integrity protocol the server requires of a client.
-            body: JSON.stringify({ token: token.token, integrityProtocolVersion: 2 }),
-          });
-          if (!response.ok) {
-            const body = await response.json().catch(() => null);
-            throw new Error(body?.error ?? t('recoveryBootstrapTab.failedToPreviewBootstrap'));
-          }
-
-          const payload = normalizeApiResponse(await response.json());
-          if (!requests.takes(tokenId, signedIn)) return;
+          signingIn = true;
+          const payload = normalizeApiResponse(await runAction({
+            request: () => fetchWithAuth('/backup/bmr/recover/authenticate', {
+              method: 'POST',
+              // The preview only reads the bootstrap (it restores nothing), so it
+              // reports the integrity protocol the server requires of a client.
+              body: JSON.stringify({ token: token.token, integrityProtocolVersion: 2 }),
+            }),
+            errorFallback,
+            // The token signs in here, not the person: a 401 is its refusal, with the reason.
+            treatUnauthorizedAsError: true,
+            suppressErrorToast: suppressNoAnswer,
+          }));
+          if (!mounted.current || !requests.takes(tokenId, signedIn)) return;
           const authenticatedAt = toText(payload.authenticatedAt, null as unknown as string) || null;
           const bootstrapPreview = isRecord(payload.bootstrap)
             ? (toTokenRecord(payload, token).bootstrapPreview ?? null)
@@ -818,33 +884,59 @@ function RecoveryBootstrap() {
             restoreType: toText(payload.restoreType, current.restoreType ?? 'full'),
             targetConfig: toMaybeRecord(payload.targetConfig) ?? current.targetConfig ?? null,
           }));
-          setSelectedTokenId(tokenId);
+          openToken(tokenId);
           setPreviewedTokenIds((prev) => (prev.includes(tokenId) ? prev : [...prev, tokenId]));
-          setTokenMessage('Bootstrap preview loaded. The token has been authenticated for the recovery session.');
+          showToast({ type: 'success', message: t('recoveryBootstrapTab.previewLoaded') });
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToPreviewBootstrap'));
+          if (!signingIn || !mayHaveHappened(err)) {
+            handleActionError(err, errorFallback);
+            return;
+          }
+          await readAgain(tokenId);
+          if (mounted.current) showToast({ type: 'warning', message: t('recoveryBootstrapTab.previewUnknown', { id: tokenId }) });
         }
       });
     },
-    [catalog, updateToken, previewBlockMessage, requests.ask, requests.run, requests.takes]
+    [catalog, t, updateToken, openToken, readAgain, previewBlockMessage, requests.ask, requests.run, requests.takes]
   );
 
+  const takeRevoked = (tokenId: string) => {
+    requests.changed(tokenId);
+    revokedHere.current.add(tokenId);
+    updateToken(tokenId, (current) => ({ ...current, status: 'revoked' }));
+    setMediaCatalog((prev) => prev.map(asRevoked));
+  };
+  /** Whether the question is answered: it stays open when the server refused. */
   const handleRevoke = async (tokenId: string): Promise<boolean> => {
+    const errorFallback = t('recoveryBootstrapTab.failedToRevokeToken');
     try {
       await requests.run('revoke', tokenId, () => runAction({
         request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
-        errorFallback: t('recoveryBootstrapTab.failedToRevokeToken'),
+        errorFallback,
         successMessage: t('recoveryBootstrapTab.tokenRevoked'),
+        suppressErrorToast: suppressNoAnswer,
       }));
-      if (!mounted.current) return false;
-      requests.changed(tokenId);
-      revokedHere.current.add(tokenId);
-      updateToken(tokenId, (current) => ({ ...current, status: 'revoked' }));
-      setMediaCatalog((prev) => prev.map(asRevoked));
+      if (mounted.current) takeRevoked(tokenId);
       return true;
     } catch (err) {
-      handleActionError(err, t('recoveryBootstrapTab.failedToRevokeToken'));
-      return false;
+      if (!mayHaveHappened(err)) {
+        handleActionError(err, errorFallback);
+        return false;
+      }
+      const now = await readAgain(tokenId);
+      if (!mounted.current) return true;
+      if (now?.status === 'revoked') {
+        takeRevoked(tokenId);
+        showToast({ type: 'success', message: t('recoveryBootstrapTab.tokenRevoked') });
+      } else {
+        showToast({
+          type: 'warning',
+          message: now
+            ? t('recoveryBootstrapTab.revokeUnknown', { id: tokenId })
+            : t('recoveryBootstrapTab.revokeUnknownUnread', { id: tokenId }),
+        });
+      }
+      return true;
     }
   };
 
@@ -867,24 +959,23 @@ function RecoveryBootstrap() {
     if (bundleBlockReason(selectedToken)) return;
 
     await requests.run('bundle', selectedToken.id, async () => {
+      const errorFallback = t('recoveryBootstrapTab.failedToCreateRecoveryBundle');
       try {
-        setError(undefined);
-        // runaction-exempt: inline-feedback handler. Failures land in the
-        // `error` banner and success in `tokenMessage` below.
-        const response = await fetchWithAuth('/backup/bmr/media', {
-          method: 'POST',
-          body: JSON.stringify({
-            tokenId: selectedToken.id,
-            platform: bundlePlatform,
-            architecture: bundleArchitecture,
+        const payload = normalizeApiResponse(await runAction({
+          request: () => fetchWithAuth('/backup/bmr/media', {
+            method: 'POST',
+            body: JSON.stringify({
+              tokenId: selectedToken.id,
+              platform: bundlePlatform,
+              architecture: bundleArchitecture,
+            }),
           }),
-        });
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? t('recoveryBootstrapTab.failedToCreateRecoveryBundle'));
-        }
-        const payload = normalizeApiResponse(await response.json());
-        if (isRecord(payload)) {
+          errorFallback,
+          successMessage: t('recoveryBootstrapTab.bundleStarted'),
+          suppressErrorToast: suppressNoAnswer,
+        }));
+        if (!mounted.current) return;
+        if (isRecord(payload) && payload.id) {
           const nextArtifact = asRevoked(toMediaRecord(payload));
           setMediaCatalog((prev) => {
             const existing = prev.findIndex((item) => item.id === nextArtifact.id);
@@ -894,13 +985,21 @@ function RecoveryBootstrap() {
             return copy;
           });
         }
-        setTokenMessage('Recovery bundle build started.');
         await refreshArtifacts();
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToCreateRecoveryBundle'));
+        if (!mayHaveHappened(err)) {
+          handleActionError(err, errorFallback);
+          return;
+        }
+        const read = await refreshArtifacts();
+        if (!mounted.current) return;
+        showToast({
+          type: 'warning',
+          message: read ? t('recoveryBootstrapTab.bundleUnknown') : t('recoveryBootstrapTab.bundleUnknownUnread'),
+        });
       }
     });
-  }, [bundleArchitecture, bundlePlatform, refreshArtifacts, selectedToken, requests.run]);
+  }, [t, bundleArchitecture, bundlePlatform, refreshArtifacts, selectedToken, requests.run]);
 
   const handleDownloadBundle = useCallback(async (artifact: RecoveryMediaArtifact) => {
     if (!artifact.downloadPath) return;
@@ -959,6 +1058,16 @@ function RecoveryBootstrap() {
   useEffect(() => {
     if (!firstLoad) setOpened(true);
   }, [firstLoad]);
+
+  const loadMoreTokens = () => void loadTokens(tokenPaging.next);
+  const details = useRef<HTMLDivElement>(null);
+  /** The details stand below the list: a person who asks for them is taken there. */
+  const showDetails = (id: string) => {
+    openToken(id);
+    if (!details.current) return;
+    scrollWithinNearest(details.current, { block: 'start' });
+    details.current.focus({ preventScroll: true });
+  };
 
   const selectedCommand = selectedToken?.token
     ? `breeze-backup bmr-recover --token ${selectedToken.token} --server ${selectedToken.bootstrapPreview?.serverUrl ?? getRecoveryServerBase()}`
@@ -1226,10 +1335,76 @@ function RecoveryBootstrap() {
             </div>
           </div>
 
+        </div>
+
+        <div className="space-y-6">
+          <div data-testid="recovery-token-lookup" className="rounded-lg border bg-card p-5 shadow-xs">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.loadTokenById')}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {t('recoveryBootstrapTab.lookUpATokenNotInTheList')} </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleLoadToken()}
+                  disabled={requests.isRunning('read', loadTokenId.trim()) || requests.isRunning('preview', loadTokenId.trim())}
+                  className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                >
+                  {requests.isRunning('read', loadTokenId.trim()) ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5" />
+                  )}
+                  {t('recoveryBootstrapTab.load')} </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="recovery-bootstrap-load-id" className="text-xs font-medium text-muted-foreground">
+                  {t('recoveryBootstrapTab.tokenId')} </label>
+                <input
+                  id="recovery-bootstrap-load-id"
+                  value={loadTokenId}
+                  onChange={(e) => setLoadTokenId(e.target.value)}
+                  placeholder={t('recoveryBootstrapTab.rec')}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-mono"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-6">
+        <RecoveryTokenList
+          tokens={catalog}
+          total={tokenPaging.total}
+          missing={tokensMissing}
+          opening={!tokensOpened}
+          loading={loadingTokens}
+          failed={tokensFailed}
+          onLoadMore={loadMoreTokens}
+          openId={selectedTokenId}
+          onOpen={showDetails}
+          snapshotLabelFor={snapshotLabelFor}
+          requests={requests}
+          mayWrite={mayWrite}
+          onRefresh={handleRefreshToken}
+          onPreview={handlePreviewBootstrap}
+          previewBlockMessage={previewBlockMessage}
+          onRevoke={handleRevoke}
+        />
+
+        {linkNotFound && (
+          <LinkNotFound text={t('recoveryBootstrapTab.linkedTokenNotFound')} onClose={dismissLinkNotFound} testId="recovery-linked-token-not-found" />
+        )}
+
+        <div ref={details} tabIndex={-1} role="region" aria-labelledby="recovery-token-details-title" data-testid="recovery-token-details" className="focus:outline-hidden">
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.bootstrapDetail')}</h3>
+                <h3 id="recovery-token-details-title" className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.bootstrapDetail')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('recoveryBootstrapTab.showsTheExactCommandBootstrapDataRestoreStatus')} </p>
               </div>
@@ -1242,7 +1417,7 @@ function RecoveryBootstrap() {
               <div className="mt-4 space-y-4">
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   <DetailLine label="Token ID" value={<span className="font-mono text-xs">{selectedToken.id}</span>} />
-                  <DetailLine label="Status" value={<span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(selectedToken.status))}>{formatStatusLabel(selectedToken.status)}</span>} />
+                  <DetailLine label="Status" value={<span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(tokenStatus(selectedToken)))}>{tokenStatusLabel(tokenStatus(selectedToken))}</span>} />
                   <DetailLine label="Session" value={selectedToken.sessionStatus ? formatStatusLabel(selectedToken.sessionStatus) : '-'} />
                   <DetailLine label="Restore type" value={restoreTypeLabel(selectedToken.restoreType)} />
                   <DetailLine label="Snapshot" value={<span className="text-xs">{selectedTokenSnapshotLabel ?? <span className="font-mono">{selectedToken.snapshotId ?? '-'}</span>}</span>} />
@@ -1535,67 +1710,17 @@ function RecoveryBootstrap() {
                   </div>
                 )}
               </div>
+            ) : linkedToken.state === 'failed' ? (
+              <div className="mt-4">
+                <ErrorState testId="recovery-linked-token-error" title={t('recoveryBootstrapTab.failedToLoadToken')} onRetry={linkedToken.retry} />
+              </div>
+            ) : linkedToken.state !== null ? (
+              <LoadingState layout="block" testId="recovery-linked-token-loading" />
             ) : (
               <div className="mt-4 rounded-md border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
                 {t('recoveryBootstrapTab.createOrLoadARecoveryTokenToInspect')} </div>
             )}
           </div>
-        </div>
-
-        <div className="space-y-6">
-          <div data-testid="recovery-token-lookup" className="rounded-lg border bg-card p-5 shadow-xs">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.loadTokenById')}</h3>
-                  <p className="text-sm text-muted-foreground">
-                    {t('recoveryBootstrapTab.lookUpATokenNotInTheList')} </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleLoadToken()}
-                  disabled={requests.isRunning('read', loadTokenId.trim()) || requests.isRunning('preview', loadTokenId.trim())}
-                  className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                >
-                  {requests.isRunning('read', loadTokenId.trim()) ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Search className="h-3.5 w-3.5" />
-                  )}
-                  {t('recoveryBootstrapTab.load')} </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="recovery-bootstrap-load-id" className="text-xs font-medium text-muted-foreground">
-                  {t('recoveryBootstrapTab.tokenId')} </label>
-                <input
-                  id="recovery-bootstrap-load-id"
-                  value={loadTokenId}
-                  onChange={(e) => setLoadTokenId(e.target.value)}
-                  placeholder={t('recoveryBootstrapTab.rec')}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-mono"
-                />
-              </div>
-            </div>
-          </div>
-
-          <RecoveryTokenList
-            tokens={catalog}
-            total={tokenPaging.total}
-            missing={tokensMissing}
-            loading={loadingTokens}
-            failed={tokensFailed}
-            onLoadMore={() => void loadTokens(tokenPaging.next)}
-            selectedId={selectedTokenId}
-            onSelect={setSelectedTokenId}
-            snapshotLabelFor={snapshotLabelFor}
-            requests={requests}
-            mayWrite={mayWrite}
-            onRefresh={handleRefreshToken}
-            onPreview={handlePreviewBootstrap}
-            previewBlockMessage={previewBlockMessage}
-            onRevoke={handleRevoke}
-          />
         </div>
       </div>
 
