@@ -458,7 +458,7 @@ export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
  * have been taken away and given again, or a newer one added. A job judges the
  * wait (services/softwareRemovalWait.ts) on these.
  */
-export function withLiveDenialStart<V extends UninstallViolationLike & { waitsSince?: string }>(
+export function withLiveDenialStart<V extends UninstallViolationLike & { rule?: { since?: string }; waitsSince?: string }>(
   policy: SoftwareRuleArmingInput,
   rules: DenialLists,
   violations: readonly V[],
