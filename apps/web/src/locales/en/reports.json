@@ -976,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "last 30 days",
       "previewAlt": "{{name}} preview",
       "reportTypes": {
         "ai_fleet_design": "Fleet Design",
@@ -1098,6 +1097,8 @@
       "title": "Report Templates",
       "useTemplate": "Use template",
       "useTemplateTitle": "Use {{name}}",
+      "savedReport": "Saved report",
+      "linkGone": "The template in this link could not be opened. It may have been deleted, or you may not have access to it.",
       "groups": {
         "business": "Business",
         "general": "General",

@@ -976,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "ultimi 30 giorni",
       "previewAlt": "Anteprima {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
@@ -1098,6 +1097,8 @@
       "title": "Template report",
       "useTemplate": "Usa template",
       "useTemplateTitle": "Usa {{name}}",
+      "savedReport": "Report salvato",
+      "linkGone": "Impossibile aprire il modello di questo link. Potrebbe essere stato eliminato oppure non hai accesso.",
       "groups": {
         "business": "Attività",
         "general": "Generale",

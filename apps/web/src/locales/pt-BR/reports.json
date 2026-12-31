@@ -976,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "ultimos 30 dias",
       "previewAlt": "Pre-visualização de {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Projeto de Frota",
@@ -1098,6 +1097,8 @@
       "title": "Modelos de Relatório",
       "useTemplate": "Usar modelo",
       "useTemplateTitle": "Usar {{name}}",
+      "savedReport": "Relatório salvo",
+      "linkGone": "Não foi possível abrir o modelo deste link. Ele pode ter sido excluído ou você pode não ter acesso a ele.",
       "groups": {
         "business": "Negócio",
         "general": "Geral",

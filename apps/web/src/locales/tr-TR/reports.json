@@ -976,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "son 30 gün",
       "previewAlt": "{{name}} önizleme",
       "reportTypes": {
         "ai_fleet_design": "Filo Tasarımı",
@@ -1098,6 +1097,8 @@
       "title": "Rapor Şablonları",
       "useTemplate": "Şablonu kullan",
       "useTemplateTitle": "{{name}} kullanın",
+      "savedReport": "Kayıtlı rapor",
+      "linkGone": "Bu bağlantıdaki şablon açılamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
       "groups": {
         "business": "İş",
         "general": "Genel",
