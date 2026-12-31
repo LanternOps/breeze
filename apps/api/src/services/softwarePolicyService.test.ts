@@ -249,6 +249,21 @@ describe('softwarePolicyService', () => {
     expect(rules.software[0]?.name).toBe('Google Chrome');
   });
 
+  it('normalizeSoftwarePolicyRules reads approved, denied and since like software, and adds no empty list', () => {
+    const since = '2027-01-01T00:00:00.000Z';
+    expect(normalizeSoftwarePolicyRules({
+      software: [{ name: 'A', since }],
+      denied: [{ name: ' B ', vendor: 'Example', autoRemove: true, since, other: 1 }, { name: ' ' }, null],
+      approved: [{ name: 'C', since: 5 }],
+    })).toEqual({
+      software: [{ name: 'A', since }],
+      denied: [{ name: 'B', vendor: 'Example', autoRemove: true, since }],
+      approved: [{ name: 'C' }],
+      allowUnknown: false,
+    });
+    expect(normalizeSoftwarePolicyRules({ software: [], approved: [], denied: 'x' })).toEqual({ software: [], allowUnknown: false });
+  });
+
   it('normalizeSoftwarePolicyRules keeps autoRemove true and drops anything else (#8959)', () => {
     const rules = normalizeSoftwarePolicyRules({
       software: [

@@ -3,6 +3,7 @@
   "description": "Examinez les actions d'IA et les autres demandes à fort impact qui attendent votre décision.",
   "loading": "Chargement des approbations…",
   "loadError": "Impossible de charger les approbations. Réessayez.",
+  "refreshFailed": "Impossible d’actualiser la liste. Dernière lecture : {{when}}.",
   "retry": "Réessayer",
   "empty": {
     "title": "Aucune approbation en attente",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Organisation",
     "allOrganizations": "Toutes les organisations ({{count}})",
+    "allOrganizationsLoaded": "Toutes les organisations ({{formatted}} chargées)",
     "orgOption": "{{name}} ({{count}} en attente)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} chargées)",
+    "everyOrganization": "Les demandes de toutes les organisations sont listées, et non uniquement celles de {{name}}.",
+    "onlyOrganization": "Afficher uniquement {{name}}",
     "searchLabel": "Recherche",
     "searchPlaceholder": "Rechercher par action, machine ou agent…",
     "sortLabel": "Trier par",
     "sortExpiringSoonest": "Expire bientôt",
     "sortNewest": "Plus récentes",
     "showingLoaded": "{{shown}} sur {{loaded}} chargées affichées",
+    "loadedOnly": "Seules les {{loaded}} demandes chargées sont prises en compte. D’autres sont en attente.",
     "clearFilters": "Effacer les filtres",
     "noMatches": {
       "title": "Aucune approbation ne correspond à vos filtres",
-      "description": "Essayez une autre organisation ou un autre terme de recherche, ou effacez vos filtres."
+      "description": "Essayez une autre organisation ou un autre terme de recherche, ou effacez vos filtres.",
+      "descriptionLoaded": "Aucune des {{loaded}} demandes chargées ne correspond. D’autres sont en attente : chargez la suite pour les inclure."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Réessayer",
     "decisionReasonLabel": "Motif de l’approbateur",
     "empty": "Rien ne s’est terminé récemment.",
+    "newestOnly": "Seules les {{formatted}} plus récentes sont listées.",
     "status": {
       "failed": "Échec",
       "rejected": "Refusée",

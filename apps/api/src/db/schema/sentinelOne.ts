@@ -29,6 +29,15 @@ export const s1Integrations = pgTable('s1_integrations', {
   // Last agent sync that listed EVERY agent (no updatedAt filter) and was not
   // truncated; the only run allowed to mark missing s1_agents rows absent (#9248).
   lastFullAgentSyncAt: timestamp('last_full_agent_sync_at'),
+  // How far the threats have been read: every threat the vendor changed before this
+  // moment was. NULL = read from the beginning. It says nothing about which threats
+  // are news, and lastSyncAt also moves on agent-only runs.
+  threatsReadUntil: timestamp('threats_read_until'),
+  // The console address threatsReadUntil and threatsNewsSince belong to.
+  threatsReadConsole: text('threats_read_console'),
+  // Start of the last complete read: a threat reported after it is news. NULL = no
+  // complete read of this console yet, then only the last day is news.
+  threatsNewsSince: timestamp('threats_news_since'),
   lastSyncStatus: varchar('last_sync_status', { length: 20 }),
   lastSyncError: text('last_sync_error'),
   createdBy: uuid('created_by').references(() => users.id),

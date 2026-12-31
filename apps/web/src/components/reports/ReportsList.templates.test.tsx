@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -32,7 +32,7 @@ describe('ReportsList templates entry point', () => {
 
   it('links to the report templates gallery', async () => {
     render(
-      <ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />
+      <ReportsList />
     );
 
     const link = await waitFor(() =>

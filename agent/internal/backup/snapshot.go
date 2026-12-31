@@ -20,6 +20,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
@@ -35,7 +36,7 @@ func SHA256File(path string) (string, error) {
 	return sha256WithOpener(path, openSourceFile)
 }
 
-func openSourceFile(path string) (io.ReadCloser, error) { return os.Open(path) }
+func openSourceFile(path string) (io.ReadCloser, error) { return literalpath.Open(path) }
 
 func sha256WithOpener(path string, open func(string) (io.ReadCloser, error)) (string, error) {
 	f, err := open(path)
@@ -2363,7 +2364,7 @@ type filePreUploadMeasurement struct {
 // statBeforeUpload is the pre-upload measurement. A variable so tests can
 // make it fail while the upload itself succeeds.
 var statBeforeUpload = func(sourcePath string) (filePreUploadMeasurement, error) {
-	info, err := os.Stat(sourcePath)
+	info, err := literalpath.Stat(sourcePath)
 	if err != nil {
 		return filePreUploadMeasurement{}, err
 	}
@@ -2392,7 +2393,7 @@ var statBeforeUpload = func(sourcePath string) (filePreUploadMeasurement, error)
 // valid — if volatile — restore point; a failed upload never replaces a
 // stored object).
 func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider, stagingDir, sourcePath, backupPath string, pre filePreUploadMeasurement, first fileUploadDigest) (stored fileUploadDigest, volatile bool, err error) {
-	post, statErr := os.Stat(sourcePath)
+	post, statErr := literalpath.Stat(sourcePath)
 	if statErr == nil && post.Size() == pre.size && post.ModTime().Equal(pre.modTime) {
 		return first, false, nil
 	}
@@ -2416,7 +2417,7 @@ func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider
 		return fileUploadDigest{}, true, fmt.Errorf("re-upload after the source changed: %w", uploadErr)
 	}
 
-	post2, statErr2 := os.Stat(sourcePath)
+	post2, statErr2 := literalpath.Stat(sourcePath)
 	if statErr2 == nil && post2.Size() == pre2.size && post2.ModTime().Equal(pre2.modTime) {
 		return second, false, nil
 	}
