@@ -773,7 +773,7 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
    *  unless overridden by `extra`. As the real server, a draft that was sent or
    *  discarded is not in the next read: the page reads the drafts again after a
    *  send, and a server that still named it would bring its card back. */
-  function mockDraftsApi(drafts: Array<{ id: string }>, extra?: (url: string, init?: RequestInit) => Response | null) {
+  function mockDraftsApi(drafts: Array<{ id: string; replyClass?: string | null }>, extra?: (url: string, init?: RequestInit) => Response | null) {
     const gone = new Set<string>();
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
