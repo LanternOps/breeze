@@ -14,7 +14,7 @@
 // `#patches/<patch id>&from-job=<job id>` is a patch opened from the results of a job, which leads back there when it cannot be shown.
 // `job` is the patch job open over the tab. The list of its results keeps its search, filter, order, page and
 // page size in `job.q`, `job.filters`, `job.sort`, `job.page` and `job.size`, which go when the job closes.
-// The list of jobs keeps its own in `jobs.filters`, `jobs.page` and `jobs.size`.
+// The list of jobs keeps its own in `jobs.q`, `jobs.filters`, `jobs.sort`, `jobs.page` and `jobs.size`.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
 // `patches.sort`, `patches.page` and `patches.size`. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
@@ -368,7 +368,7 @@ export function withOpenJob(hash: string, jobId: string | null): string {
   return writeHashKeys(hash, { ...Object.fromEntries(view.map((key) => [key, null])), job: jobId ? [jobId] : null }, PATCHES_TABS);
 }
 
-/** Prefix of the hash keys of the list of jobs (`jobs.filters`, `jobs.page`, …). */
+/** Prefix of the hash keys of the list of jobs (`jobs.q`, `jobs.sort`, `jobs.page`, …). */
 export const JOBS_LIST_HASH_PREFIX = 'jobs';
 
 /**

@@ -535,7 +535,7 @@
   "patchJobsList": {
     "empty": "Aucune tâche de correctif pour le moment. Les tâches créées par des politiques, des anneaux de mise à jour ou Breeze AI apparaîtront ici.",
     "object": "tâches de correctifs",
-    "sortNotHere": "Les tâches les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
+    "searchScope": "Rechercher des tâches de correctifs par nom",
     "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
     "columns": {
       "name": "Tâche",
@@ -543,6 +543,7 @@
       "status": "Statut",
       "devices": "Appareils",
       "createdBy": "Créé par",
+      "created": "Créée",
       "scheduled": "Planifié",
       "started": "Démarré",
       "completed": "Terminé"
@@ -576,6 +577,7 @@
     "searchScope": "Rechercher des résultats par appareil ou correctif",
     "filterNotHere": "Cette liste ne peut pas être filtrée ainsi.",
     "restartNote": "Breeze n’enregistre pas ici le redémarrage des appareils : un appareil qui devait redémarrer a pu le faire depuis.",
+    "restartedOn": "Redémarré le {{time}}",
     "resultsEmpty": "Aucun résultat par appareil pour le moment.",
     "columns": {
       "device": "Appareil",
@@ -591,6 +593,7 @@
       "failed": "Échec",
       "restartHeld": "Redémarrage retenu",
       "restartNeeded": "Terminé, redémarrage nécessaire",
+      "restartWaiting": "Terminé, en attente d’un redémarrage",
       "other": "Inconnu",
       "otherNamed": "Inconnu ({{status}})",
       "running": "Installation en cours",

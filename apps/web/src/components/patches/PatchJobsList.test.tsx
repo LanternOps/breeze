@@ -179,14 +179,60 @@ describe('PatchJobsList', () => {
     expect(screen.queryByTestId('patch-jobs-empty')).toBeNull();
   });
 
-  it('says at a header why the jobs cannot be sorted, and offers the choice of columns', async () => {
+  it('sorts by a heading on the server, from page one, and keeps the order and the open job in the address', async () => {
+    window.history.replaceState({}, '', '/patches#jobs&jobs.page=2&jobs.size=50&job=job-9');
+    fetchMock.mockImplementation(async (url) => makeJsonResponse({
+      data: [JOB_1], pagination: { total: 60 }, ...(String(url).includes('sort=') ? { applied: {} } : {}),
+    }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await table();
+    for (const [id, key] of [['name', 'name'], ['status', 'status'], ['scheduled', 'scheduledAt'], ['completed', 'completedAt']]) {
+      fireEvent.click(screen.getByTestId(`patch-jobs-table-sort-${id}`));
+      await waitFor(() => expect(jobRequests().at(-1)).toBe(`/patches/jobs?page=1&limit=50&sort=${key}&order=asc`));
+    }
+    expect(window.location.hash).toContain('job=job-9');
+    expect(window.location.hash).toMatch(/jobs\.sort=/);
+    expect(window.location.hash).not.toContain('jobs.page');
+    // The columns the server cannot sort by offer nothing.
+    for (const id of ['devices', 'createdBy', 'started']) expect(screen.queryByTestId(`patch-jobs-table-sort-${id}`)).toBeNull();
+    expect(screen.getByRole('button', { name: /columns/i })).toBeInTheDocument();
+  });
+
+  it('searches the names on the server, from page one, and keeps the search and the open job in the address', async () => {
+    window.history.replaceState({}, '', '/patches#jobs&jobs.page=2&jobs.size=50&job=job-9');
+    fetchMock.mockImplementation(async (url) => makeJsonResponse(String(url).includes('search=')
+      ? { data: [], pagination: { total: 0 }, applied: {} } : { data: [JOB_1], pagination: { total: 60 } }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await table();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search patch jobs by name' }), { target: { value: '50% ' } });
+    expect(await screen.findByTestId('patch-jobs-state-no-match')).toBeInTheDocument();
+    expect(jobRequests().at(-1)).toBe('/patches/jobs?page=1&limit=50&search=50%25');
+    expect(window.location.hash).toContain('jobs.q=50');
+    expect(window.location.hash).toContain('job=job-9');
+    expect(window.location.hash).not.toContain('jobs.page');
+  });
+
+  it('an order in the address that no server knows is not asked for', async () => {
+    window.history.replaceState({}, '', '/patches#jobs&jobs.size=50&jobs.sort=devices');
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [JOB_1], pagination: { total: 1 } }));
     render(<PatchJobsList onSelectJob={vi.fn()} />);
     await table();
-    expect(screen.getByTestId('patch-jobs-table-sort-disabled-status')).toBeInTheDocument();
-    expect(screen.getAllByText(/The newest jobs come first/).length).toBeGreaterThan(0);
-    expect(screen.queryByTestId('patch-jobs-table-sort-status')).toBeNull();
-    expect(screen.getByRole('button', { name: /columns/i })).toBeInTheDocument();
+    expect(jobRequests()).toEqual(['/patches/jobs?page=1&limit=50']);
+  });
+
+  it('an older server that ignored the order or the search does not pass its rows off as the answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [JOB_1], pagination: { total: 1 } }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await table();
+    fireEvent.click(screen.getByTestId('patch-jobs-table-sort-name'));
+    // The list goes back to the order the server has.
+    await waitFor(() => expect(jobRequests().at(-1)).toBe('/patches/jobs?page=1&limit=50'));
+    expect(jobRequests()).toHaveLength(3);
+    await waitFor(() => expect(window.location.hash).not.toContain('jobs.sort'));
+    fireEvent.change(screen.getByTestId('patch-jobs-filter-search'), { target: { value: 'ring' } });
+    expect(await screen.findByTestId('patch-jobs-state-error')).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it('renders jobs returned by GET /patches/jobs', async () => {

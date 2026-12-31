@@ -535,7 +535,7 @@
   "patchJobsList": {
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
     "object": "patch jobs",
-    "sortNotHere": "The newest jobs come first. This list cannot be put in another order yet.",
+    "searchScope": "Search patch jobs by name",
     "filterNotHere": "This list can only be filtered by one status at a time.",
     "columns": {
       "name": "Job",
@@ -543,6 +543,7 @@
       "status": "Status",
       "devices": "Devices",
       "createdBy": "Created by",
+      "created": "Created",
       "scheduled": "Scheduled",
       "started": "Started",
       "completed": "Completed"
@@ -576,6 +577,7 @@
     "searchScope": "Search results by device or patch",
     "filterNotHere": "This list cannot be filtered by this.",
     "restartNote": "Breeze does not record here when a device restarts, so a device that needed a restart may have restarted since.",
+    "restartedOn": "Restarted on {{time}}",
     "resultsEmpty": "No per-device results yet.",
     "columns": {
       "device": "Device",
@@ -591,6 +593,7 @@
       "failed": "Failed",
       "restartHeld": "Restart held",
       "restartNeeded": "Completed, restart needed",
+      "restartWaiting": "Completed, waits for a restart",
       "other": "Unknown",
       "otherNamed": "Unknown ({{status}})",
       "running": "Installing",

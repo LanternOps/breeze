@@ -30,6 +30,13 @@ describe('an open patch job in the address', () => {
     expect(orgAgnosticPatchesHash(open)).toBe('jobs');
   });
 
+  it('leaves the search and the order of the list of jobs when it opens and closes', () => {
+    const list = '#jobs&jobs.q=ring&jobs.sort=name';
+    expect(withOpenJob(withOpenJob(list, JOB), null)).toBe(list);
+    // They were about the jobs of the organization that is left.
+    expect(orgAgnosticPatchesHash(list)).toBe('jobs');
+  });
+
   it('stays behind with the organization it belongs to', () => {
     expect(orgAgnosticPatchesHash(`#jobs&jobs.page=3&job=${JOB}`)).toBe('jobs');
   });

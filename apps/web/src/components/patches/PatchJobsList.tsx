@@ -14,7 +14,7 @@ import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter/FilterBar';
 import type { QuickFilter } from '../shared/filter/types';
 import HashLink from '../shared/HashLink';
-import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
+import { ObjectList, type ListColumn, type ListLoadError, type ListQueryState, type Page } from '../shared/list';
 import { EmptyState, MissingValue, readBody } from '../shared/states';
 import { JOBS_LIST_HASH_PREFIX, jobsListHasNoSize, withJobsPageSize, withOpenJob } from './patchesHash';
 import { patchJobName } from './patchJobName';
@@ -36,6 +36,7 @@ export type PatchJobRow = {
   devicesCompleted: number;
   devicesFailed: number;
   createdByName: string | null;
+  createdAt: string | null;
 };
 
 type T = TFunction<'patches'>;
@@ -61,12 +62,16 @@ function normalizeJob(row: Record<string, unknown>): PatchJobRow {
     devicesCompleted: Number(row.devicesCompleted ?? 0),
     devicesFailed: Number(row.devicesFailed ?? 0),
     createdByName: typeof row.createdByName === 'string' ? row.createdByName : null,
+    createdAt: typeof row.createdAt === 'string' ? row.createdAt : null,
   };
 }
 
 async function readJobs(query: URLSearchParams, signal: AbortSignal): Promise<{ rows: PatchJobRow[]; total: number }> {
-  const body = await readBody<{ pagination?: { total?: unknown } } | null>(await fetchWithAuth(`/patches/jobs?${query.toString()}`, { signal }));
+  const body = await readBody<{ pagination?: { total?: unknown }; applied?: unknown } | null>(await fetchWithAuth(`/patches/jobs?${query.toString()}`, { signal }));
   if (!hasList(body, 'jobs', 'items')) throw new Error('patch jobs: the answer has no list');
+  // An older server ignores the order and the search. Its rows are not what was asked for.
+  if (!body?.applied && query.has('sort')) throw { kind: 'invalid', message: '', refused: 'sort' } satisfies ListLoadError;
+  if (!body?.applied && query.has('search')) throw new Error('patch jobs: the server did not search');
   const rows = asList<Record<string, unknown>>(body, 'jobs', 'items').map(normalizeJob);
   return { rows, total: Number(body?.pagination?.total) || rows.length };
 }
@@ -80,10 +85,15 @@ async function loadJobs(queryText: string, signal: AbortSignal): Promise<Page<Pa
   return readJobs(query, signal);
 }
 
-function toServerQuery({ page, pageSize, filter }: ListQueryState): string {
+function toServerQuery({ page, pageSize, filter, search, sort }: ListQueryState): string {
   const query = new URLSearchParams({ page: String(page), limit: String(pageSize) });
   const status = valueOfField(filter, 'status');
   if (status !== null) query.set('status', status);
+  if (search.trim() !== '') query.set('search', search.trim());
+  if (sort) {
+    query.set('sort', sort.key);
+    query.set('order', sort.dir);
+  }
   return query.toString();
 }
 
@@ -111,11 +121,11 @@ function OrgOfJob({ orgId }: { orgId: string | null }) {
 }
 
 function columnsOf(t: T, showOrg: boolean, onSelectJob: (jobId: string) => void): ListColumn<PatchJobRow>[] {
-  const sortDisabledReason = t('patchJobsList.sortNotHere');
   const labels = statusLabels(t);
-  const columns: ListColumn<PatchJobRow>[] = [
+  // The sort keys are the server's.
+  return [
     {
-      id: 'name', label: t('patchJobsList.columns.name'), locked: true, card: 'title',
+      id: 'name', sortKey: 'name', label: t('patchJobsList.columns.name'), locked: true, card: 'title',
       cell: (job) => (
         // The link's own address is for a new tab. A click opens the job over the list as it stands.
         <HashLink
@@ -136,7 +146,7 @@ function columnsOf(t: T, showOrg: boolean, onSelectJob: (jobId: string) => void)
       cell: (job) => <span className="text-muted-foreground"><OrgOfJob orgId={job.orgId} /></span>,
     },
     {
-      id: 'status', label: t('patchJobsList.columns.status'),
+      id: 'status', sortKey: 'status', label: t('patchJobsList.columns.status'),
       cell: (job) => (
         <span className={cn('inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
           {labels[job.status] ?? job.status}
@@ -151,12 +161,11 @@ function columnsOf(t: T, showOrg: boolean, onSelectJob: (jobId: string) => void)
       },
     },
     { id: 'createdBy', label: t('patchJobsList.columns.createdBy'), cell: (job) => job.createdByName ?? t('patchJobsList.createdBySystem') },
-    { id: 'scheduled', label: t('patchJobsList.columns.scheduled'), cell: (job) => jobTime(job.scheduledAt, false) },
+    { id: 'created', sortKey: 'createdAt', label: t('patchJobsList.columns.created'), cell: (job) => jobTime(job.createdAt, true) },
+    { id: 'scheduled', sortKey: 'scheduledAt', label: t('patchJobsList.columns.scheduled'), cell: (job) => jobTime(job.scheduledAt, false) },
     { id: 'started', label: t('patchJobsList.columns.started'), cell: (job) => jobTime(job.startedAt, job.status === 'running') },
-    { id: 'completed', label: t('patchJobsList.columns.completed'), cell: (job) => jobTime(job.completedAt, jobEnded(job)) },
+    { id: 'completed', sortKey: 'completedAt', label: t('patchJobsList.columns.completed'), cell: (job) => jobTime(job.completedAt, jobEnded(job)) },
   ];
-  // The server sends one page, newest first, and takes no other order.
-  return columns.map((column) => ({ ...column, sortDisabledReason }));
 }
 
 export function patchJobFilterFields(t: T): FilterFieldDefinition[] {
@@ -167,6 +176,8 @@ export function patchJobFilterFields(t: T): FilterFieldDefinition[] {
 }
 
 const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'devices', 'createdBy', 'scheduled', 'started', 'completed'];
+const SORT_KEYS: readonly string[] = ['name', 'status', 'createdAt', 'scheduledAt', 'completedAt'];
+const isSortKey = (key: string) => SORT_KEYS.includes(key);
 const STATUS_VALUES = { status: PATCH_JOB_STATUSES };
 const getRowId = (job: PatchJobRow) => job.id;
 
@@ -230,13 +241,22 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
       object={t('patchJobsList.object')}
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
+      sortAllowed={isSortKey}
       source={{ kind: 'server', toServerQuery, load, supports }}
       getRowId={getRowId}
       getRowLabel={(job) => patchJobName(job.name)}
       rowSelection={false}
       states={{ empty: <EmptyState title={t('patchJobsList.empty')} testId="patch-jobs-empty" /> }}
       toolbar={(api) => (
-        <FilterBar state={api} fields={fields} quickFilters={quickFilters} supports={supports} advanced={false} testId="patch-jobs-filter" />
+        <FilterBar
+          state={api}
+          fields={fields}
+          quickFilters={quickFilters}
+          supports={supports}
+          search={{ scope: t('patchJobsList.searchScope'), wait: false, maxLength: 200 }}
+          advanced={false}
+          testId="patch-jobs-filter"
+        />
       )}
       testId="patch-jobs"
     />

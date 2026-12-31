@@ -535,7 +535,7 @@
   "patchJobsList": {
     "empty": "Ainda não há trabalhos de patch. Trabalhos criados por políticas, anéis de atualização ou pelo Breeze AI aparecerão aqui.",
     "object": "trabalhos de patches",
-    "sortNotHere": "Os trabalhos mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+    "searchScope": "Buscar trabalhos de patches por nome",
     "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
     "columns": {
       "name": "Trabalho",
@@ -543,6 +543,7 @@
       "status": "Status",
       "devices": "Dispositivos",
       "createdBy": "Criado por",
+      "created": "Criado",
       "scheduled": "Agendado",
       "started": "Iniciado",
       "completed": "Concluído"
@@ -576,6 +577,7 @@
     "searchScope": "Buscar resultados por dispositivo ou patch",
     "filterNotHere": "Esta lista não pode ser filtrada por isto.",
     "restartNote": "O Breeze não registra aqui quando um dispositivo é reiniciado, então um que precisava reiniciar pode já ter reiniciado.",
+    "restartedOn": "Reiniciado em {{time}}",
     "resultsEmpty": "Ainda não há resultados por dispositivo.",
     "columns": {
       "device": "Dispositivo",
@@ -591,6 +593,7 @@
       "failed": "Falhou",
       "restartHeld": "Reinicialização retida",
       "restartNeeded": "Concluído, reinicialização necessária",
+      "restartWaiting": "Concluído, aguardando reinicialização",
       "other": "Desconhecido",
       "otherNamed": "Desconhecido ({{status}})",
       "running": "Instalando",

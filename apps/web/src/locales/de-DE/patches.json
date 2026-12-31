@@ -535,7 +535,7 @@
   "patchJobsList": {
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
     "object": "Patch-Jobs",
-    "sortNotHere": "Die neuesten Jobs stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+    "searchScope": "Patch-Jobs nach Name durchsuchen",
     "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
     "columns": {
       "name": "Job",
@@ -543,6 +543,7 @@
       "status": "Status",
       "devices": "Geräte",
       "createdBy": "Erstellt von",
+      "created": "Erstellt",
       "scheduled": "Geplant",
       "started": "Gestartet",
       "completed": "Abgeschlossen"
@@ -576,6 +577,7 @@
     "searchScope": "Ergebnisse nach Gerät oder Patch durchsuchen",
     "filterNotHere": "Danach lässt sich diese Liste nicht filtern.",
     "restartNote": "Breeze hält hier nicht fest, wann ein Gerät neu startet. Ein Gerät, das einen Neustart brauchte, kann inzwischen neu gestartet sein.",
+    "restartedOn": "Neu gestartet: {{time}}",
     "resultsEmpty": "Noch keine Ergebnisse pro Gerät.",
     "columns": {
       "device": "Gerät",
@@ -591,6 +593,7 @@
       "failed": "Fehlgeschlagen",
       "restartHeld": "Neustart zurückgehalten",
       "restartNeeded": "Abgeschlossen, Neustart nötig",
+      "restartWaiting": "Abgeschlossen, wartet auf Neustart",
       "other": "Unbekannt",
       "otherNamed": "Unbekannt ({{status}})",
       "running": "Wird installiert",

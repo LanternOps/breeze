@@ -535,7 +535,7 @@
   "patchJobsList": {
     "empty": "Henüz yama işi yok. Politikalar, güncelleme halkaları veya Breeze AI tarafından oluşturulan işler burada görünecek.",
     "object": "yama işleri",
-    "sortNotHere": "En yeni işler önce gelir. Bu liste henüz başka bir sıraya konulamaz.",
+    "searchScope": "Yama işlerini ada göre ara",
     "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
     "columns": {
       "name": "İş",
@@ -543,6 +543,7 @@
       "status": "Durum",
       "devices": "Cihazlar",
       "createdBy": "Oluşturan",
+      "created": "Oluşturulma",
       "scheduled": "Planlandı",
       "started": "Başladı",
       "completed": "Tamamlandı"
@@ -576,6 +577,7 @@
     "searchScope": "Sonuçları cihaza veya yamaya göre ara",
     "filterNotHere": "Bu liste buna göre filtrelenemez.",
     "restartNote": "Breeze, bir cihazın ne zaman yeniden başlatıldığını burada kaydetmez; yeniden başlatılması gereken bir cihaz o zamandan beri yeniden başlatılmış olabilir.",
+    "restartedOn": "Yeniden başlatıldı: {{time}}",
     "resultsEmpty": "Henüz cihaz bazlı sonuç yok.",
     "columns": {
       "device": "Cihaz",
@@ -591,6 +593,7 @@
       "failed": "Başarısız",
       "restartHeld": "Yeniden başlatma tutuldu",
       "restartNeeded": "Tamamlandı, yeniden başlatma gerekli",
+      "restartWaiting": "Tamamlandı, yeniden başlatma bekliyor",
       "other": "Bilinmiyor",
       "otherNamed": "Bilinmiyor ({{status}})",
       "running": "Yükleniyor",
