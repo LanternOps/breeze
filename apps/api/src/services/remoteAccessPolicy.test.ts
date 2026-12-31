@@ -93,6 +93,18 @@ describe('resolveDesktopSessionPolicy idle timeout (#10422)', () => {
     expect(policy.maxSessionDurationHours).toBe(8);
   });
 
+  it('blacks out the wallpaper unless the policy turns it off', async () => {
+    const stamp = Date.now();
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce(
+      { deviceId: 'd', features: {}, inheritanceChain: [] } as never,
+    );
+    expect((await resolveDesktopSessionPolicy(`test-device-wallpaper-default-${stamp}`)).blankWallpaper).toBe(true);
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce(
+      { deviceId: 'd', features: { remote_access: { inlineSettings: { blankWallpaper: false } } }, inheritanceChain: [] } as never,
+    );
+    expect((await resolveDesktopSessionPolicy(`test-device-wallpaper-off-${stamp}`)).blankWallpaper).toBe(false);
+  });
+
   it('keeps the restrictive 5-minute failsafe when resolution throws', async () => {
     const deviceId = `test-device-idle-failsafe-${Date.now()}`;
     vi.mocked(resolveEffectiveConfig).mockRejectedValueOnce(new Error('config engine down'));
@@ -101,6 +113,7 @@ describe('resolveDesktopSessionPolicy idle timeout (#10422)', () => {
       const policy = await resolveDesktopSessionPolicy(deviceId);
       expect(policy).toEqual({
         clipboard: { hostToViewer: false, viewerToHost: false },
+        blankWallpaper: true,
         idleTimeoutMinutes: 5,
         maxSessionDurationHours: 8,
       });
@@ -564,7 +577,14 @@ describe('checkRemoteAccess for a parked device', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await checkRemoteAccess('some-device', 'webrtcDesktop');
     expect(result.allowed).toBe(false);
+    // Told apart from a policy that says no: a running session is not ended by it.
+    expect(result.unverified).toBe(true);
     errSpy.mockRestore();
+  });
+
+  it('an answered refusal is not marked as unread', async () => {
+    vi.mocked(isParkedDevice).mockResolvedValueOnce(true);
+    expect(await checkRemoteAccess('parked-device', 'webrtcDesktop')).not.toHaveProperty('unverified');
   });
 
   it('keeps a customer-org device with no policy rows allowed (control)', async () => {

@@ -7,9 +7,6 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
-vi.mock('../../../stores/orgStore', () => ({
-  useOrgStore: () => ({ organizations: [{ id: 'o1', name: 'Northwind' }, { id: 'o2', name: 'Contoso' }] }),
-}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import ModelsCard from './ModelsCard';
@@ -66,15 +63,46 @@ describe('ModelsCard', () => {
     })));
   });
 
-  it('disable confirm names each organization once, and says how many it cannot name', async () => {
+  describe('disable confirm: the organizations that use the model', () => {
     const org = (surface: 'chat' | 'helper', orgId: string) => ({ surface, level: 'org' as const, orgId });
-    render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: [org('chat', 'o1'), org('helper', 'o1'), org('chat', 'o2'), org('chat', 'gone')] })])} onChanged={vi.fn()} />);
-    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
-    const text = within(await screen.findByTestId('ai-offering-disable-confirm')).getByTestId('ai-offering-disable-confirm-surfaces').textContent ?? '';
-    expect(text).toContain('Organizations with this model as their own default: 3');
-    expect(text.match(/Northwind/g)).toHaveLength(1);
-    expect(text).toContain('Contoso');
-    expect(text).toContain('1 organization that is not in your list');
+    const entry = (surface: 'chat' | 'helper', orgOverrides?: Array<{ id: string; name: string }>) =>
+      ({ surface, role: 'default', requiresTools: false, partner: null, orgOverrideCount: orgOverrides?.length ?? 1, orgOverrides });
+    const CONTOSO = { id: 'o2', name: 'Contoso' };
+    const NORTHWIND = { id: 'o1', name: 'Northwind' };
+    const FABRIKAM = { id: 'o3', name: 'Fabrikam' };
+    const inUse = [org('chat', 'o1'), org('helper', 'o1'), org('chat', 'o2'), org('chat', 'gone')];
+    const surfacesText = async () => within(await screen.findByTestId('ai-offering-disable-confirm')).getByTestId('ai-offering-disable-confirm-surfaces').textContent ?? '';
+
+    it('names each one once, not those with another model, and says how many more there are', async () => {
+      const snapshot = { ...snap([row({ id: OFF, enabled: true, defaultFor: inUse })]), defaults: [entry('chat', [CONTOSO, FABRIKAM, NORTHWIND]), entry('helper', [NORTHWIND])] };
+      render(<ModelsCard snapshot={snapshot} onChanged={vi.fn()} />);
+      fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+      const text = await surfacesText();
+      expect(text).toContain('Chat, Breeze Assist');
+      expect(text).toContain('Organizations with this model as their own default: 3');
+      expect(text).toMatch(/ContosoNorthwindand 1 more$/);
+      expect(text).not.toContain('Fabrikam');
+    });
+
+    it('gives the number alone when the server sends no names', async () => {
+      render(<ModelsCard snapshot={{ ...snap([row({ id: OFF, enabled: true, defaultFor: inUse })]), defaults: [entry('chat'), entry('helper')] }} onChanged={vi.fn()} />);
+      fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+      expect(await surfacesText()).toMatch(/Organizations with this model as their own default: 3$/);
+    });
+
+    it('a stale in-use race reads the snapshot again, so that the question can name them', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'in use', code: 'offering_in_use', details: { inUse: [org('helper', 'o1')] } }, 409));
+      const offerings = [row({ id: OFF, enabled: true, defaultFor: [] })];
+      const onChanged = vi.fn();
+      const onPoll = vi.fn();
+      const { rerender } = render(<ModelsCard snapshot={snap(offerings)} onChanged={onChanged} onPoll={onPoll} />);
+      fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+      expect(await surfacesText()).not.toContain('Northwind');
+      expect(onPoll).toHaveBeenCalledTimes(1);
+      expect(onChanged).not.toHaveBeenCalled();
+      rerender(<ModelsCard snapshot={{ ...snap(offerings), defaults: [entry('helper', [NORTHWIND])] }} onChanged={onChanged} onPoll={onPoll} />);
+      expect(await surfacesText()).toMatch(/Northwind$/);
+    });
   });
 
   it('disabling a non-default offering sends no force and no confirm', async () => {

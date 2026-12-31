@@ -47,6 +47,20 @@ The first Microsoft sign-in shows a user-level consent screen ("View your basic 
 
 Both phases return to the same registered callback URI; no new redirect URI is needed. The identity-phase ID token must carry the `wids` claim, which is unchanged from earlier releases.
 
+When the executor refuses the administrator's identity, it says why with one fixed word. The API writes it as `failureCause` (`identity_<reason>`) to its log and to the audit row, next to the correlation ID, and counts it in the failure-cause metric. Nothing from the token is in it.
+
+| Reason | What to check |
+|---|---|
+| `roles_claim_missing` | The ID token has no `wids` claim. The app registration must send the directory roles. The browser shows this one as `admin_roles_claim_missing`. |
+| `callback_mismatch` | The API and the executor are configured with different callback URLs. |
+| `code_redemption_rejected` | Microsoft refused the authorization code: certificate, client ID or redirect URI, or a code that was used before or is too old. |
+| `code_redemption_failed`, `signing_keys_unavailable` | The executor could not reach Microsoft's sign-in service. |
+| `token_expired` | The clock of the executor. |
+| `audience_mismatch` | The client ID of the executor. |
+| `nonce_mismatch`, `issuer_mismatch`, `signature_invalid`, `claim_missing`, `token_malformed`, `request_invalid` | Not a setting: start again, and report it if it repeats. |
+
+An executor from before these reasons is recorded as `identity_rejected`.
+
 Microsoft errors in either phase are classified without echoing Microsoft's text: a Conditional Access block (for example AADSTS50097 device authentication) is `conditional_access_blocked`, a cancel is `consent_cancelled`, and any other provider error is `consent_provider_error`. Only the error code, the AADSTS number and Microsoft's correlation ID are logged.
 
 ## Entra application and permission manifest

@@ -118,6 +118,31 @@
     "enableReadsConfirmMessage": "{{count}} strumento/i diventeranno richiamabili da Breeze AI senza approvazione richiesta:",
     "enableReadsConfirmEmpty": "Nessuno strumento è idoneo — gli altri sono già abilitati, non sono di livello 1 o necessitano ancora di revisione.",
     "enableReadsConfirmSkipped": "{{count}} strumento/i aggiuntivo/i necessitano ancora di revisione e non verranno abilitati.",
+    "enableSelected": "Abilita selezionati",
+    "enableSelectedTitle_one": "Abilitare {{count}} strumento?",
+    "enableSelectedTitle_other": "Abilitare {{count}} strumenti?",
+    "enableSelectedMessage": "Breeze AI potrà chiamare ciò che abiliti qui.",
+    "enableSelectedActs_one": "{{count}} di questi può modificare qualcosa nel sistema collegato:",
+    "enableSelectedActs_other": "{{count}} di questi possono modificare qualcosa nel sistema collegato:",
+    "enableSelectedReads_one": "{{count}} è impostato in sola lettura in Breeze e viene chiamato senza approvazione:",
+    "enableSelectedReads_other": "{{count}} sono impostati in sola lettura in Breeze e vengono chiamati senza approvazione:",
+    "enableSelectedUnchecked": "Questo è il livello di rischio impostato in Breeze. Breeze non verifica che cosa fa una chiamata presso il fornitore.",
+    "enableSelectedChanged": "Non è stato abilitato nulla. Questi strumenti sono cambiati dopo la domanda, quindi ricontrolla l'elenco:",
+    "enableSelectedChange": {
+      "gone": "non più disponibile",
+      "definition": "definizione cambiata",
+      "review": "da revisionare"
+    },
+    "enableSelectedNoneLeft": "Nessuno degli strumenti selezionati può essere abilitato ora.",
+    "enableSelectedUnread": "Non è stato possibile rileggere gli strumenti, quindi non è stato abilitato nulla. Riprova.",
+    "enableSelectedUnsent": {
+      "left": "la pagina è stata lasciata",
+      "signedOut": "la tua sessione è terminata"
+    },
+    "notSelectable": {
+      "enabled": "Già abilitato",
+      "review": "Imposta prima il livello di rischio: la definizione va verificata"
+    },
     "disableAll": "Disabilita tutto",
     "test": "Prova",
     "tier1": "Livello 1 — Letture",

@@ -1488,9 +1488,7 @@
       "correctsAction": "Corrects the entry: {{action}}",
       "showCorrecting": "Show the correcting entry",
       "showCorrected": "Show the corrected entry",
-      "loadFailed": "The other entry could not be loaded.",
-      "totalWithCorrected_one": "{{total}}, {{count}} corrected",
-      "totalWithCorrected_other": "{{total}}, {{count}} corrected"
+      "loadFailed": "The other entry could not be loaded."
     },
     "auditLogViewer": {
       "title": "Audit Trail",
@@ -1535,39 +1533,6 @@
         "addDates": "A date range makes the search faster.",
         "lastSevenDays": "Show the last 7 days",
         "shortenDates": "Choose a shorter date range to make the search faster."
-      }
-    },
-    "userActivityReport": {
-      "title": "User Activity Report",
-      "description": "Review activity trends and export history.",
-      "allUsers": "All users",
-      "unknown": "Unknown",
-      "retry": "Try again",
-      "exportActivity": "Export Activity",
-      "selectedActivity": "{{user}} activity",
-      "totalActions": "Total Actions",
-      "topAction": "Top Action",
-      "notApplicable": "n/a",
-      "occurrences": "{{count}} occurrences",
-      "occurrences_one": "{{count}} occurrence",
-      "occurrences_other": "{{count}} occurrences",
-      "distinctActions": "Distinct Actions",
-      "activityTimeline": "Activity Timeline",
-      "noActivity": "No activity found.",
-      "actionsByType": "Actions by Type",
-      "noActionsRecorded": "No actions recorded.",
-      "recentActions": "Recent Actions",
-      "noRecentActions": "No recent actions found.",
-      "errors": {
-        "fetchUsers": "Failed to fetch users",
-        "fetchActivity": "Failed to fetch activity",
-        "loadData": "Failed to load data"
-      },
-      "table": {
-        "time": "Time",
-        "action": "Action",
-        "resource": "Resource",
-        "ip": "IP"
       }
     }
   },

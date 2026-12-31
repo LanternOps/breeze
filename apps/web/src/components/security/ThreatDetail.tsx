@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import type { TFunction } from "i18next";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,6 +22,7 @@ import { runAction, ActionError } from "@/lib/runAction";
 import type { ThreatActionFailure, YaraThreatRuleView } from "@breeze/shared";
 import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
+import { ReadRegion, useRead } from "../shared/states";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
 import { threatStatusLabel } from "./securityLabels";
@@ -36,11 +38,11 @@ import {
   useThreatRequests,
 } from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
+import { offeredThreatActions, type BreezeThreatAction } from "./threatActions";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
-type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
@@ -67,17 +69,6 @@ type TimelineEvent = {
   icon: ComponentType<{
     className?: string;
   }>;
-};
-/**
- * What the device can still do. Quarantining moves the file away and removing
- * deletes it: after either, the file is no longer at its path. A restored file
- * is back there because somebody decided so: nothing more is offered.
- */
-const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
-  active: ["quarantine", "remove"],
-  quarantined: ["restore"],
-  removed: [],
-  restored: [],
 };
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
@@ -128,6 +119,204 @@ const readRelated = async (
     return null;
   }
 };
+const formatThreatDate = (value: string, timezone?: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return formatUserDateTime(date, { timeZone: timezone });
+};
+const timelineOf = (
+  threat: ThreatDetailData,
+  t: TFunction<"security">,
+  detected = `${threat.name} was detected on ${deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)}.`,
+): TimelineEvent[] => {
+  const events: TimelineEvent[] = [
+    {
+      id: `${threat.id}-detected`,
+      title: t("securityThreatDetail.threatDetected"),
+      description: detected,
+      timestamp: threat.detectedAt,
+      icon: AlertTriangle,
+    },
+  ];
+  // Only events with a real record. The API does not stamp quarantine time
+  // (quarantine leaves resolved_at null), so that entry shows the reported
+  // state without a timestamp; removal is stamped by `removedAt`, a restore by
+  // `restoredAt`.
+  if (threat.status === "quarantined") {
+    events.push({
+      id: `${threat.id}-quarantined`,
+      title: t("securityThreatDetail.threatQuarantined"),
+      description: t(
+        "securityThreatDetail.threatWasMovedToQuarantineByPolicy",
+      ),
+      timestamp: null,
+      icon: ShieldOff,
+    });
+  }
+  if (threat.status === "removed") {
+    events.push({
+      id: `${threat.id}-removed`,
+      title: t("securityThreatDetail.threatRemoved"),
+      description: t(
+        "securityThreatDetail.threatFileWasRemovedFromEndpointStorage",
+      ),
+      timestamp: threat.removedAt ?? null,
+      icon: ShieldCheck,
+    });
+  }
+  if (threat.status === "restored") {
+    events.push({
+      id: `${threat.id}-restored`,
+      title: t("securityThreatDetail.fileRestored"),
+      description: t("securityThreatDetail.fileWasPutBack"),
+      timestamp: threat.restoredAt ?? null,
+      icon: Undo2,
+    });
+  }
+  return events;
+};
+const FRAME = "rounded-lg border bg-card p-6 shadow-xs";
+/** A long name breaks in place of making the panel around it wider. */
+const NARROW = "min-w-0 wrap-anywhere";
+type PartProps = {
+  timezone?: string;
+  /** False inside another panel, which has the frame. */
+  framed?: boolean;
+};
+const PartHeading = ({ framed, children }: { framed: boolean; children: ReactNode }) =>
+  framed ? (
+    <h2 className="text-lg font-semibold">{children}</h2>
+  ) : (
+    <h3 className="text-sm font-semibold">{children}</h3>
+  );
+function ThreatTimeline({ events, timezone, framed = true }: PartProps & { events: TimelineEvent[] }) {
+  const { t } = useTranslation("security");
+  return (
+    <div className={framed ? FRAME : undefined}>
+      <div className="flex items-center justify-between">
+        <PartHeading framed={framed}>{t("securityThreatDetail.timeline")}</PartHeading>
+        {framed && <Clock className="h-5 w-5 text-muted-foreground" />}
+      </div>
+      <div className="mt-4 space-y-4">
+        {events.map((event) => (
+          <div
+            key={event.id}
+            className="flex items-start gap-4 rounded-md border bg-muted/30 px-4 py-3"
+          >
+            <div className="rounded-full border bg-background p-2">
+              <event.icon className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className={framed ? undefined : NARROW}>
+              <p className="text-sm font-medium">{event.title}</p>
+              <p className="text-xs text-muted-foreground">
+                {event.description}
+              </p>
+              {event.timestamp && (
+                <p className="text-xs text-muted-foreground">
+                  {formatThreatDate(event.timestamp, timezone)}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+/** `related` null: the read failed. */
+function RelatedThreatsPanel({ related, timezone, framed = true }: PartProps & { related: RelatedThreats | null }) {
+  const { t } = useTranslation("security");
+  return (
+    <div className={framed ? FRAME : undefined} data-testid="security-threat-related">
+      <PartHeading framed={framed}>{t("securityThreatDetail.relatedThreats")}</PartHeading>
+      <p className="text-sm text-muted-foreground">
+        {t("securityThreatDetail.otherDetectionsOnThisDevice")}
+      </p>
+      <div className="mt-4 space-y-3">
+        {related === null ? (
+          <p data-testid="security-threat-related-error" role="alert" className="text-sm text-destructive">
+            {t("securityThreatDetail.relatedLoadFailed")}
+          </p>
+        ) : related.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {related.total === 0
+              ? t("securityThreatDetail.noRelatedThreats")
+              : t("securityThreatDetail.noneAmongThreatsRead")}
+          </p>
+        ) : (
+          related.items.slice(0, RELATED_SHOWN_MAX).map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center justify-between rounded-md border bg-muted/30 px-4 py-3"
+            >
+              <div className={framed ? undefined : NARROW}>
+                <p className="text-sm font-medium">{item.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatThreatDate(item.detectedAt, timezone)}
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${severityBadge[item.severity]}`}
+              >
+                {framed ? item.severity : t(/* i18n-dynamic */ `securityThreatList.${item.severity}`)}
+              </span>
+            </div>
+          ))
+        )}
+        {related !== null &&
+          related.items.length > 0 &&
+          related.total !==
+            Math.min(related.items.length, RELATED_SHOWN_MAX) && (
+            <p className="text-xs text-muted-foreground">
+              {related.total === null
+                ? t("securityThreatDetail.moreRelatedPossible")
+                : t("securityThreatDetail.relatedShownOfTotal", {
+                    shown: formatNumber(
+                      Math.min(
+                        related.items.length,
+                        RELATED_SHOWN_MAX,
+                      ),
+                    ),
+                    total: formatNumber(related.total),
+                  })}
+            </p>
+          )}
+      </div>
+    </div>
+  );
+}
+/**
+ * What only a Breeze threat has: the rule that found it, its timeline and the
+ * other threats of its device, without the frame of the page. Give it a new
+ * `version` to read them again.
+ */
+export function ThreatDetailParts({ threatId, version = "", label, errorTitle, detectedOn, testId }: {
+  threatId: string;
+  version?: string;
+  label: string;
+  errorTitle: string;
+  /** The sentence of the first step of the timeline, in the language of the viewer. */
+  detectedOn: (threat: string, device: string) => string;
+  testId: string;
+}) {
+  const { t } = useTranslation("security");
+  const read = useRead(`${threatId}/${version}`, async () => {
+    const details = await getThreatDetails(threatId);
+    const threat = details.threat as unknown as ThreatDetailData;
+    return { threat, rule: details.rule ?? null, related: await readRelated(threat) };
+  });
+  return (
+    <ReadRegion read={read} label={label} errorTitle={errorTitle} layout="block" size="sm" testId={testId}>
+      {({ threat, rule, related }) => (
+        <div className="space-y-6">
+          {rule && <ThreatRulePanel rule={rule} framed={false} />}
+          <ThreatTimeline events={timelineOf(threat, t, detectedOn(threat.name, deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)))} framed={false} />
+          <RelatedThreatsPanel related={related} framed={false} />
+        </div>
+      )}
+    </ReadRegion>
+  );
+}
 export default function ThreatDetail({
   threatId,
   timezone,
@@ -232,59 +421,8 @@ export default function ThreatDetail({
       if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
     }
   };
-  const timeline = useMemo<TimelineEvent[]>(() => {
-    if (!threat) return [];
-    const events: TimelineEvent[] = [
-      {
-        id: `${threat.id}-detected`,
-        title: t("securityThreatDetail.threatDetected"),
-        description: `${threat.name} was detected on ${deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)}.`,
-        timestamp: threat.detectedAt,
-        icon: AlertTriangle,
-      },
-    ];
-    // Only events with a real record. The API does not stamp quarantine time
-    // (quarantine leaves resolved_at null), so that entry shows the reported
-    // state without a timestamp; removal is stamped by `removedAt`, a restore by
-    // `restoredAt`.
-    if (threat.status === "quarantined") {
-      events.push({
-        id: `${threat.id}-quarantined`,
-        title: t("securityThreatDetail.threatQuarantined"),
-        description: t(
-          "securityThreatDetail.threatWasMovedToQuarantineByPolicy",
-        ),
-        timestamp: null,
-        icon: ShieldOff,
-      });
-    }
-    if (threat.status === "removed") {
-      events.push({
-        id: `${threat.id}-removed`,
-        title: t("securityThreatDetail.threatRemoved"),
-        description: t(
-          "securityThreatDetail.threatFileWasRemovedFromEndpointStorage",
-        ),
-        timestamp: threat.removedAt ?? null,
-        icon: ShieldCheck,
-      });
-    }
-    if (threat.status === "restored") {
-      events.push({
-        id: `${threat.id}-restored`,
-        title: t("securityThreatDetail.fileRestored"),
-        description: t("securityThreatDetail.fileWasPutBack"),
-        timestamp: threat.restoredAt ?? null,
-        icon: Undo2,
-      });
-    }
-    return events;
-  }, [threat]);
-  const formatDateTime = (value: string): string => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return formatUserDateTime(date, { timeZone: timezone });
-  };
+  const timeline = useMemo(() => (threat ? timelineOf(threat, t) : []), [threat, t]);
+  const formatDateTime = (value: string): string => formatThreatDate(value, timezone);
   if (loading) {
     return (
       <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -399,7 +537,7 @@ export default function ThreatDetail({
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              {(OFFERED[threat.status] ?? []).map((action) => {
+              {offeredThreatActions(threat.status).map((action) => {
                 const Icon = ACTION_ICON[action];
                 return (
                   <button
@@ -422,7 +560,7 @@ export default function ThreatDetail({
               })}
             </div>
             {/* Only while the action can be tried again: after that it is history. */}
-            {failure && OFFERED[threat.status]?.includes(failure.action) && (
+            {failure && offeredThreatActions(threat.status).includes(failure.action) && (
               <div
                 data-testid="security-threat-action-failure"
                 className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
@@ -436,37 +574,7 @@ export default function ThreatDetail({
             )}
           </div>
 
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                {t("securityThreatDetail.timeline")}
-              </h2>
-              <Clock className="h-5 w-5 text-muted-foreground" />
-            </div>
-            <div className="mt-4 space-y-4">
-              {timeline.map((event) => (
-                <div
-                  key={event.id}
-                  className="flex items-start gap-4 rounded-md border bg-muted/30 px-4 py-3"
-                >
-                  <div className="rounded-full border bg-background p-2">
-                    <event.icon className="h-4 w-4 text-muted-foreground" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">{event.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {event.description}
-                    </p>
-                    {event.timestamp && (
-                      <p className="text-xs text-muted-foreground">
-                        {formatDateTime(event.timestamp)}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <ThreatTimeline events={timeline} timezone={timezone} />
         </div>
 
         <div className="space-y-6">
@@ -503,64 +611,7 @@ export default function ThreatDetail({
 
           {rule && <ThreatRulePanel rule={rule} />}
 
-          <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="security-threat-related">
-            <h2 className="text-lg font-semibold">
-              {t("securityThreatDetail.relatedThreats")}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {t("securityThreatDetail.otherDetectionsOnThisDevice")}
-            </p>
-            <div className="mt-4 space-y-3">
-              {relatedThreats === null ? (
-                <p data-testid="security-threat-related-error" role="alert" className="text-sm text-destructive">
-                  {t("securityThreatDetail.relatedLoadFailed")}
-                </p>
-              ) : relatedThreats.items.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {relatedThreats.total === 0
-                    ? t("securityThreatDetail.noRelatedThreats")
-                    : t("securityThreatDetail.noneAmongThreatsRead")}
-                </p>
-              ) : (
-                relatedThreats.items.slice(0, RELATED_SHOWN_MAX).map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between rounded-md border bg-muted/30 px-4 py-3"
-                  >
-                    <div>
-                      <p className="text-sm font-medium">{item.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDateTime(item.detectedAt)}
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${severityBadge[item.severity]}`}
-                    >
-                      {item.severity}
-                    </span>
-                  </div>
-                ))
-              )}
-              {relatedThreats !== null &&
-                relatedThreats.items.length > 0 &&
-                relatedThreats.total !==
-                  Math.min(relatedThreats.items.length, RELATED_SHOWN_MAX) && (
-                  <p className="text-xs text-muted-foreground">
-                    {relatedThreats.total === null
-                      ? t("securityThreatDetail.moreRelatedPossible")
-                      : t("securityThreatDetail.relatedShownOfTotal", {
-                          shown: formatNumber(
-                            Math.min(
-                              relatedThreats.items.length,
-                              RELATED_SHOWN_MAX,
-                            ),
-                          ),
-                          total: formatNumber(relatedThreats.total),
-                        })}
-                  </p>
-                )}
-            </div>
-          </div>
+          <RelatedThreatsPanel related={relatedThreats} timezone={timezone} />
         </div>
       </div>
       {request && (

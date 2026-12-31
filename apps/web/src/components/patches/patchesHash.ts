@@ -11,9 +11,12 @@
 // `#compliance&patch=<patch id>` lists the devices missing that patch.
 // `ring` is the ring chosen for the patches and compliance tabs.
 // `#rings/<ring id>` and `#rings/new` open the ring editor in place of the tabs.
-// `job` is the patch job open over the tab, and `jobs.page` the page of the job list.
+// `#patches/<patch id>&from-job=<job id>` is a patch opened from the results of a job, which leads back there when it cannot be shown.
+// `job` is the patch job open over the tab. The list of its results keeps its search, filter, order, page and
+// page size in `job.q`, `job.filters`, `job.sort`, `job.page` and `job.size`, which go when the job closes.
+// The list of jobs keeps its own in `jobs.filters`, `jobs.page` and `jobs.size`.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
-// `patches.sort`, `patches.page` and `patches.size`. `#patches&q=<text>` is the old form of its search:
+// `patches.sort`, `patches.page` and `patches.size`; `patches.class=all` also lists the patches no device needs. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
 // Built on the shared parser/writer in lib/hashParams.ts; writers preserve keys
 // they don't own and parsers ignore unknown keys and invalid values.
@@ -263,6 +266,8 @@ export interface PatchListHashState {
   ringId?: string | null;
   /** Names the ring itself, so `ringId` is then left out. */
   heldRingId?: string | null;
+  /** The patch job whose results the link stands in: the way back when the patch cannot be shown. */
+  fromJobId?: string | null;
 }
 
 /** A link to the patches tab: the open patch's details, the ring, and whether only its indefinitely held patches are listed. */
@@ -271,7 +276,16 @@ export function encodePatchListHash(state: PatchListHashState): string {
   return writeHashKeys(tab, {
     held: state.heldRingId ? [state.heldRingId] : null,
     ring: state.ringId && !state.heldRingId ? [state.ringId] : null,
+    [FROM_JOB_KEY]: state.fromJobId ? [state.fromJobId] : null,
   }, PATCHES_TABS);
+}
+
+const FROM_JOB_KEY = 'from-job';
+
+/** The patch job that a link to a patch came from (`encodePatchListHash`), or null. */
+export function fromJobInHash(hash: string): string | null {
+  const id = parseHashGrammar(hash, PATCHES_TABS).params[FROM_JOB_KEY]?.[0];
+  return id && UUID.test(id) ? id : null;
 }
 
 const PATCH_LIST_OPTIONS = { hashPrefix: PATCH_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
@@ -285,7 +299,8 @@ const joined = (segments: string[]): string => (segments.length > 0 ? `#${segmen
 
 /** The address with the details of `patchId` open, or closed for null; every key stays as it is. */
 export function withOpenPatch(hash: string, patchId: string | null): string {
-  const segments = segmentsOf(hash);
+  // The way back to a job belongs to the one patch that was opened from it.
+  const segments = segmentsOf(hash).filter((segment) => !segment.startsWith(`${FROM_JOB_KEY}=`));
   const rest = parseHashGrammar(hash, PATCHES_TABS).tab === null ? segments : segments.slice(1);
   return joined([patchId ? `patches/${encodeURIComponent(patchId)}` : 'patches', ...rest]);
 }
@@ -342,21 +357,34 @@ export function openJobFromHash(hash: string): string | null {
   return id && isPlainId(id) ? id : null;
 }
 
-/** The address with a patch job open, or closed for null; every other key stays. */
+/** Prefix of the hash keys of the open job's results (`job.filters`, `job.sort`, …). */
+export const JOB_RESULTS_HASH_PREFIX = 'job';
+
+/** The address with a patch job open, or closed for null. The view of the results of the job before goes; every other key stays. */
 export function withOpenJob(hash: string, jobId: string | null): string {
-  return writeHashKeys(hash, { job: jobId ? [jobId] : null }, PATCHES_TABS);
+  if (jobId !== null && openJobFromHash(hash) === jobId) return hash;
+  const { params } = parseHashGrammar(hash, PATCHES_TABS);
+  const view = Object.keys(params).filter((key) => key.startsWith(`${JOB_RESULTS_HASH_PREFIX}.`));
+  return writeHashKeys(hash, { ...Object.fromEntries(view.map((key) => [key, null])), job: jobId ? [jobId] : null }, PATCHES_TABS);
 }
 
-const JOBS_PAGE_KEY = 'jobs.page';
+/** Prefix of the hash keys of the list of jobs (`jobs.filters`, `jobs.page`, …). */
+export const JOBS_LIST_HASH_PREFIX = 'jobs';
 
-/** The page of the job list, from 1. */
-export function jobsPageFromHash(hash: string): number {
-  const page = Number(parseHashGrammar(hash, PATCHES_TABS).params[JOBS_PAGE_KEY]?.[0]);
-  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+/**
+ * The address of the list of jobs with its page size. The list writes the size
+ * itself, so a page without one is a link from when each page had 25 jobs.
+ */
+export function withJobsPageSize(hash: string): string {
+  const { params } = parseHashGrammar(hash, PATCHES_TABS);
+  if (params[`${JOBS_LIST_HASH_PREFIX}.page`] === undefined || params[`${JOBS_LIST_HASH_PREFIX}.size`] !== undefined) return hash;
+  return writeHashKeys(hash, { [`${JOBS_LIST_HASH_PREFIX}.size`]: ['25'] }, PATCHES_TABS);
 }
 
-export function withJobsPage(hash: string, page: number): string {
-  return writeHashKeys(hash, { [JOBS_PAGE_KEY]: page > 1 ? [String(page)] : null }, PATCHES_TABS);
+/** An address of the list of jobs that does not name its page size. */
+export function jobsListHasNoSize(hash: string): boolean {
+  const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
+  return tab === 'jobs' && params[`${JOBS_LIST_HASH_PREFIX}.size`] === undefined;
 }
 
 /** The ring editor's subject in the address of a ring that does not exist yet. */

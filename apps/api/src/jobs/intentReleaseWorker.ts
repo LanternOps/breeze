@@ -1038,14 +1038,6 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   // approver to substitute; the paired handler branch checks
   // approverReleaseMismatch(auth, context) before its write.
   //
-  // browser_policies.created_by (db/schema/browserPolicies.ts) — tier 3
-  // supervised (manage_browser_policy is a whole-tool TIER3_SUPERVISED_TOOLS
-  // member).
-  'manage_browser_policy:create',
-  // Same table/guard shape as `:create` above — `apply` stamps
-  // `userId: auth.user.id` into the queued device command
-  // (aiToolsBrowser.ts's `aiDispatchDeviceCommand` call).
-  'manage_browser_policy:apply',
   // cis_remediation_actions.approved_by / .requested_by
   // (db/schema/cisBenchmark.ts) — apply_cis_remediation is a whole-tool
   // TIER3_SUPERVISED_TOOLS member. It has no dispatch multiplexing, but its
@@ -2407,13 +2399,13 @@ async function loadRunAndAgent(runId: string): Promise<{
  *
  * | status          | class       | shares a key with `granted`? | why                                                             |
  * |-----------------|-------------|------------------------------|-----------------------------------------------------------------|
- * | approved        | `granted`   | —                            | approved; execution pending                                     |
- * | executing       | `granted`   | yes (silent)                 | same outcome, later observation                                 |
+ * | approved        | `waiting`   | no                           | approved, but the release did not start it (paused); it can start later, or not at all |
+ * | executing       | `granted`   | —                            | approved and running                                            |
  * | completed       | `granted`   | yes (silent)                 | same outcome, settled as expected                               |
  * | failed          | `failed`    | no (corrects it)             | approved but did NOT run — the earlier "is now running" was wrong |
  * | rejected        | `rejected`  | no                           | terminal negative decision                                      |
  * | cancelled       | `cancelled` | no                           | terminal, withdrawn                                             |
- * | expired         | `expired`   | no                           | terminal, nobody decided                                        |
+ * | expired         | `expired`   | no                           | terminal: nobody decided, or approved and never started         |
  * | anything else   | `update`    | no                           | unknown/pending — say only what is certain, and never share a key with a real outcome |
  *
  * "no" means only that the two do not share a key — not that both bells
@@ -2442,7 +2434,7 @@ const OUTCOME_CLASS_BY_STATUS: Record<ActionIntentStatus, string> = {
   // Not yet an outcome. Shares the catch-all key so the generic "changed
   // state" copy can never ring twice.
   pending_approval: 'update',
-  approved: 'granted',
+  approved: 'waiting',
   executing: 'granted',
   completed: 'granted',
   failed: 'failed',
@@ -2462,12 +2454,19 @@ function outcomeNotificationClass(status: string): string {
 }
 
 /**
+ * An `expired` intent that carries a decision was approved: only its release
+ * lease ran out. `decided_at` is written with a decision and never by an
+ * expiry (services/actionIntents/intentExpiry.ts).
+ */
+const APPROVED_NOT_STARTED = 'was approved but did not start within its time limit, and will not run. Request it again if it is still needed.';
+
+/**
  * Same status switch the requester path uses below — the copy MUST derive
  * from the freshly re-read `intent.status`, never the outbox event (see the
  * long rationale in notifyRequesterOfOutcome) — but worded for a recipient
  * who never asked for anything: an AGENT proposed this, a human decided it.
  */
-function agentOutcomeCopy(intent: { targetSummary: string; status: string }): {
+function agentOutcomeCopy(intent: { targetSummary: string; status: string; decidedAt: Date | null }): {
   title: string;
   message: string;
   priority: 'normal' | 'high';
@@ -2475,6 +2474,7 @@ function agentOutcomeCopy(intent: { targetSummary: string; status: string }): {
   const summary = intent.targetSummary;
   switch (intent.status) {
     case 'approved':
+      return { title: 'Agent action approved', message: `${summary} was approved and is waiting to start.`, priority: 'normal' };
     case 'executing':
       return { title: 'Agent action approved', message: `${summary} was approved and is now running.`, priority: 'normal' };
     case 'completed':
@@ -2487,6 +2487,9 @@ function agentOutcomeCopy(intent: { targetSummary: string; status: string }): {
     case 'cancelled':
       return { title: 'Agent proposal cancelled', message: `${summary} was cancelled and will not run.`, priority: 'normal' };
     case 'expired':
+      if (intent.decidedAt) {
+        return { title: 'Agent action did not start', message: `${summary} ${APPROVED_NOT_STARTED}`, priority: 'high' };
+      }
       return { title: 'Agent proposal expired', message: `${summary} expired before anyone decided and will not run.`, priority: 'normal' };
     default:
       return { title: 'Agent proposal update', message: `${summary} changed state.`, priority: 'normal' };
@@ -2676,6 +2679,7 @@ async function notifyRequesterOfOutcome(
         partnerId: actionIntents.partnerId,
         decidedVia: actionIntents.decidedVia,
         triggerKind: actionIntents.triggerKind,
+        decidedAt: actionIntents.decidedAt,
         errorCode: actionIntents.errorCode,
         wispDispatch: actionIntents.wispDispatch,
         scopeDeviceId: actionIntents.scopeDeviceId,
@@ -2810,6 +2814,8 @@ async function notifyRequesterOfOutcome(
   const copy = ((): { title: string; message: string } => {
     switch (intent.status) {
       case 'approved':
+        // Still `approved` after a release attempt: paused, or not picked up yet.
+        return { title: 'Approval granted', message: `${summary} was approved and is waiting to start.` };
       case 'executing':
         return { title: 'Approval granted', message: `${summary} was approved and is now running.` };
       case 'completed':
@@ -2825,6 +2831,7 @@ async function notifyRequesterOfOutcome(
       case 'cancelled':
         return { title: 'Request cancelled', message: `${summary} was cancelled and will not run.` };
       case 'expired':
+        if (intent.decidedAt) return { title: 'Action did not start', message: `${summary} ${APPROVED_NOT_STARTED}` };
         return { title: 'Approval expired', message: `${summary} expired before it was decided and will not run.` };
       default:
         // pending_approval, or a status added later: say only what is certain.

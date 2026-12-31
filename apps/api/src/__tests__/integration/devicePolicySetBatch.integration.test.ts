@@ -1,11 +1,30 @@
 /**
  * #14572: policy sets and monitor resolutions read for many devices at once
- * equal the ones read device by device, against real Postgres in the workers'
- * system context.
+ * equal the ones read device by device, against real Postgres: in the workers'
+ * system context, and through the route that lists a monitor's devices for its callers.
  */
 import './setup';
-import { sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+const recorder = vi.hoisted(() => ({ queries: null as string[] | null }));
+
+// Records what the request pool sends; fixtures use the superuser test client.
+vi.mock('postgres', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('postgres')>();
+  const original = (actual as unknown as { default: (...args: unknown[]) => unknown }).default;
+  const wrapped = (url: unknown, options?: { connection?: { application_name?: string } }) =>
+    original(url, options?.connection?.application_name === 'breeze-api'
+      ? { ...options, debug: (_connection: number, query: string) => { recorder.queries?.push(query); } }
+      : options);
+  Object.assign(wrapped, original);
+  return { ...actual, default: wrapped };
+});
+
+import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { devices } from '../../db/schema';
+import { monitorDefinitionRoutes } from '../../routes/monitorDefinitions';
 import { loadDeviceHierarchies, loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { DevicePolicySetFeatureNotReadError, loadDevicePolicySet, requireFeatureRead } from '../../services/devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../../services/devicePolicySetBatch';
@@ -15,8 +34,9 @@ import {
   alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
 } from './alertEvaluationFixtures';
 import { createOrganization, createSite } from './db-utils';
+import { orgCaller, partnerCaller, type Caller } from './deviceListQuery.fixtures';
 import { policyWinnerFleet } from './policyWinnerFleet';
-import { seedDevice, sys } from './policySetFixtures';
+import { orgCtxFor, seedDevice, sys } from './policySetFixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -156,5 +176,74 @@ describe('monitors resolved in one batch (#14572)', () => {
     const reached = ids.filter((id) => { const r = batch.get(id); return r?.kind === 'resolved' && r.monitors.length > 0; });
     expect(batch.size).toBe(POLICY_SET_BATCH_SIZE + 1);
     expect(reached).toEqual([ids.at(-1)]);
+  });
+});
+
+describe('GET /monitor-definitions/:id/devices', () => {
+  const app = new Hono().route('/monitor-definitions', monitorDefinitionRoutes);
+  async function listed(caller: Caller, monitorId: string): Promise<Array<Record<string, unknown> & { deviceId: string }>> {
+    const res = await app.request(`/monitor-definitions/${monitorId}/devices`, { headers: { Authorization: `Bearer ${caller.token}` } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json() as { data: Array<Record<string, unknown> & { deviceId: string }> }).data;
+  }
+
+  runDb('partner, organization and site-limited callers get what each device resolves to alone', async () => {
+    const fleet = await policyWinnerFleet({ makeMonitor: (owner) => alertMonitor(owner, 'runsScript'), groupOverrides: { value: 91 }, deviceOverrides: { value: 92 } });
+    const { tenant: t, siblingTenant } = fleet;
+    const otherSite = (await createSite({ orgId: t.orgId })).id;
+    await getTestDb().update(devices).set({ siteId: otherSite }).where(eq(devices.id, fleet.devices.overridden));
+    const all = Object.values(fleet.devices);
+    const inOrg = all.filter((id) => id !== fleet.devices.sibling);
+    const partnerCtx: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.orgId, siblingTenant.orgId], accessiblePartnerIds: [t.partnerId], userId: null, currentPartnerId: t.partnerId,
+    };
+    const orgCtx = orgCtxFor(t.orgId, t.partnerId);
+    const seen: number[][] = [];
+    for (const [caller, ctx, reach] of [
+      [await partnerCaller(t.partnerId), partnerCtx, all],
+      [await orgCaller(t.partnerId, t.orgId), orgCtx, inOrg],
+      [await orgCaller(t.partnerId, t.orgId, [otherSite]), orgCtx, [fleet.devices.overridden]],
+    ] as const) {
+      const batch = await withDbAccessContext(ctx, () => resolveMonitorsForDevices(all));
+      const alone = new Map<string, MonitorResolution>();
+      for (const id of all) alone.set(id, await withDbAccessContext(ctx, () => resolveMonitorsForDevice(id)));
+      for (const id of all) expect(sorted(batch.get(id))).toEqual(sorted(alone.get(id)));
+
+      const counts: number[] = [];
+      for (const monitorId of [fleet.monitors.first, fleet.monitors.second]) {
+        const expected = reach.flatMap((deviceId) => {
+          const r = alone.get(deviceId)!;
+          const m = r.kind === 'resolved' ? r.monitors.find((candidate) => candidate.monitorId === monitorId) : undefined;
+          return m ? [{ deviceId, enabled: m.enabled, overrides: m.overrides, sourcePolicyId: m.sourcePolicyId, sourceLevel: m.sourceLevel }] : [];
+        });
+        const rows = await listed(caller, monitorId);
+        expect(rows).toHaveLength(expected.length);
+        expect(rows).toEqual(expect.arrayContaining(expected.map((row) => expect.objectContaining(row))));
+        counts.push(rows.length);
+      }
+      seen.push(counts);
+    }
+    expect(seen).toEqual([[7, 5], [6, 5], [1, 1]]);
+  });
+
+  runDb('reads the policies once, however many devices the monitor reaches', async () => {
+    const t = await alertTenant();
+    const caller = await orgCaller(t.partnerId, t.orgId);
+    const monitorId = await alertMonitor(orgOwned(t));
+    await alertPolicy(orgOwned(t), { monitors: { attach: [{ monitorId }] }, assignments: [{ level: 'organization', targetId: t.orgId }] });
+    const policyReads = async (deviceCount: number) => {
+      recorder.queries = [];
+      try {
+        expect(await listed(caller, monitorId)).toHaveLength(deviceCount);
+        return recorder.queries.filter((query) => /(?:from|join) "(config_policy_\w+|configuration_policies)"/.test(query)).length;
+      } finally {
+        recorder.queries = null;
+      }
+    };
+    await alertDevice(t);
+    const one = await policyReads(1);
+    for (let i = 0; i < 4; i++) await alertDevice(t);
+    expect(one).toBeGreaterThan(0);
+    expect(await policyReads(5)).toBe(one);
   });
 });

@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { History, Copy, Play, Trash2 } from 'lucide-react';
 import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './ScriptForm';
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
+import { ScriptScope } from './ScriptScope';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { followRun } from './followRun';
@@ -13,18 +14,19 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
-import { ScopeBadge } from '../shared/ScopeBadge';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { RecordState } from '../shared/record';
 import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { useJwtClaims } from '@/lib/authScope';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
 import { usePermissions } from '@/lib/permissions';
 import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
-import { draftPrompt, takeScriptDraft } from '@/lib/scriptDraftHandoff';
+import { draftPrompt, takeScriptDraft, type ScriptDraftHandoff } from '@/lib/scriptDraftHandoff';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -54,47 +56,67 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
   );
 }
 
-function ScriptEditor({ scriptId }: ScriptEditPageProps) {
+function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const { t } = useTranslation('scripts');
+  // A new script that was changed while it was made stays in the form, and is that script from then on.
+  const [created, setCreated] = useState<StoredScript | null>(null);
+  const madeRef = useRef<StoredScript | null>(null);
+  const scriptId = openedId ?? created?.id;
   const [script, setScript] = useState<ScriptFormValues | null>(null);
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(scriptId ? 'loading' : 'ready');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(openedId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  // Counts the changes of the form, so that an answer about them is not taken for later ones.
+  const edits = useRef(0);
+  const noteEdit = useCallback(() => { edits.current += 1; }, []);
   const [running, setRunning] = useState<StoredScript | null>(null);
   const runSites = useRunSites(running);
   const [asksDelete, setAsksDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const [saves, setSaves] = useState(0);
+  // Where the page goes once the form holds nothing more to ask about.
+  const [leaving, setLeaving] = useState<{ to: string } | null>(null);
+  useEffect(() => { if (leaving) void navigateTo(leaving.to); }, [leaving]);
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
   const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
 
   const isNew = !scriptId;
-  // Read-once hand-off from a research draft request; new scripts only.
-  const [draft] = useState(() => (!scriptId ? takeScriptDraft() : null));
-  useEffect(() => {
-    if (!draft) return;
+  // Read-once hand-off from a research draft request; new scripts only. Only the
+  // browser has it, so the first render is the server's, without it: React keeps
+  // the server's classes while hydrating. It is taken after that render was
+  // committed, so a render React repeats or gives up cannot lose it, and the
+  // form shows it before the next paint.
+  const [draft, setDraft] = useState<ScriptDraftHandoff | null>(null);
+  useLayoutEffect(() => {
+    if (openedId) return;
+    const taken = takeScriptDraft();
+    // Nothing is no news: in development React runs this a second time.
+    if (!taken) return;
+    setDraft(taken);
     useScriptAiStore.getState().openPanel();
-    useScriptAiStore.getState().setDraftInput(draftPrompt(draft));
-  }, [draft]);
-  const { organizations } = useOrgStore();
+    useScriptAiStore.getState().setDraftInput(draftPrompt(taken));
+  }, [openedId]);
   const jwt = useJwtClaims();
   const jwtScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
 
   // An answer that a newer read has overtaken is dropped.
   const readSeq = useRef(0);
   const fetchScript = useCallback(async () => {
-    if (!scriptId) return;
+    if (!openedId) return;
 
     const mine = ++readSeq.current;
     try {
       setLoadState('loading');
-      const response = await fetchWithAuth(`/scripts/${scriptId}`);
+      const response = await fetchWithAuth(`/scripts/${openedId}`);
       if (response.status === 401) {
         void navigateTo('/login', { replace: true });
         return;
@@ -139,7 +161,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       const failure = loadErrorFromThrown(err);
       if (failure) setLoadState(failure); // none: the session ended, and the auth redirect handles it
     }
-  }, [scriptId]);
+  }, [openedId]);
 
   useEffect(() => {
     fetchScript();
@@ -184,13 +206,15 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         }
       }
 
-      await runAction({
+      const stored = await runAction<StoredScript | null>({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('scriptEditPage.errors.save'),
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      if (isNew) madeRef.current = stored;
       setStoredName(values.name);
+      setSaves((count) => count + 1);
       // Keep the local scope in sync after an in-place save that re-scoped the
       // script — a later save would otherwise compare against the stale scope,
       // strip the availability fields as "unchanged", and silently leave the
@@ -210,15 +234,30 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     }
   };
 
-  const handleCancel = () => {
-    void navigateTo('/scripts');
+  const goOnWithCreated = () => {
+    const made = madeRef.current;
+    if (openedId || created) return;
+    if (!made?.id) {
+      // Without its id a second Save would make a second script.
+      void navigateTo('/scripts');
+      return;
+    }
+    setCreated(made);
+    setScriptScope({ orgId: made.orgId ?? null, partnerId: made.partnerId ?? null, isSystem: made.isSystem ?? false });
+    replaceUrl(`/scripts/${made.id}`);
   };
 
+  const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
+
+  const duplicatingRef = useRef(false);
   // #4887: duplicate the script being edited and land on the new copy — the
   // point of duplicating is to edit it now, not to return to the list.
   const handleDuplicate = async () => {
-    if (!scriptId || duplicating) return;
+    if (!scriptId || duplicatingRef.current) return;
+    duplicatingRef.current = true;
     setDuplicating(true);
+    const gaveUp = dirtyRef.current;
+    const editsGivenUp = edits.current;
     try {
       const cloned = await runAction<{ id: string }>({
         request: () => cloneScript(scriptId),
@@ -230,14 +269,32 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       // returns the inserted row) would otherwise silently do nothing but
       // reset `duplicating`, with no toast and no navigation. Surface it
       // rather than assume the contract always holds.
-      if (cloned?.id) void navigateTo(`/scripts/${cloned.id}`);
-      else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
+      if (cloned?.id) {
+        // Typed while the copy was made: nobody gave that up, so the form's own guard asks, and the person can stay.
+        const typedSince = dirtyRef.current && (!gaveUp || edits.current !== editsGivenUp);
+        showToast({ message: typedSince ? t('scriptEditPage.toast.copyMade') : t('scriptEditPage.toast.duplicated'), type: 'success' });
+        if (typedSince) void navigateTo(`/scripts/${cloned.id}`);
+        else setLeaving({ to: `/scripts/${cloned.id}` });
+      } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.duplicate'));
     } finally {
+      duplicatingRef.current = false;
       setDuplicating(false);
     }
   };
+
+  // Asked before the copy is made: the page goes to the copy, which takes the stored text.
+  const duplicate = useDiscardGuard({
+    dirty,
+    busy: submitting || duplicating,
+    onClose: () => void handleDuplicate(),
+    question: {
+      title: t('scriptEditPage.duplicateUnsaved.title'),
+      message: t('scriptEditPage.duplicateUnsaved.message'),
+      confirmLabel: t('scriptEditPage.duplicateUnsaved.confirm'),
+    },
+  });
 
   // The categories typed for other scripts are choices here too.
   const [categories, setCategories] = useState<{ names: string[]; unread: boolean }>({ names: [], unread: false });
@@ -253,8 +310,6 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   useEffect(() => { void readCategories(); }, [readCategories]);
 
   const runAsked = useRef(false);
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
   const handleRun = async () => {
     if (!scriptId || runAsked.current) return;
     runAsked.current = true;
@@ -336,12 +391,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       <PageHeader
         title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
         badge={!isNew && scriptScope && (
-          <ScopeBadge
-            orgId={scriptScope.orgId}
-            partnerId={scriptScope.partnerId}
-            isSystem={scriptScope.isSystem}
-            orgName={organizations.find(o => o.id === scriptScope.orgId)?.name}
-          />
+          <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
         )}
         actions={!isNew && (
           <>
@@ -349,8 +399,9 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
               <button
                 type="button"
                 onClick={() => setAsksDelete(true)}
+                disabled={submitting || duplicating}
                 data-testid="script-page-delete"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" />
                 {t('common:actions.delete')}
@@ -358,8 +409,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
             )}
             {can('scripts', 'write') && <button
               type="button"
-              onClick={() => void handleDuplicate()}
-              disabled={duplicating}
+              onClick={duplicate.requestClose}
+              disabled={submitting || duplicating}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Copy className="h-4 w-4" />
@@ -376,7 +427,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
               <button
                 type="button"
                 onClick={() => void handleRun()}
-                disabled={dirty}
+                disabled={dirty || submitting}
                 aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
                 data-testid="script-page-run"
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
@@ -394,12 +445,16 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         </p>
       )}
 
-      {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} />}
+      {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} saves={saves} />}
 
       <ScriptForm
+        // The form takes its defaults when it mounts: a draft gets a form of its own.
+        key={draft ? 'draft' : 'form'}
         onSubmit={handleSubmit}
         onSaved={() => void navigateTo('/scripts')}
-        onCancel={handleCancel}
+        onSavedWithMore={goOnWithCreated}
+        onEdit={noteEdit}
+        onCancel={cancel.requestClose}
         defaultValues={script || (draft ? {
           name: draft.title,
           language: draft.language,
@@ -408,9 +463,11 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
         saveError={error}
         onDirtyChange={setDirty}
+        discarded={leaving !== null}
         categories={categories.names}
         categoriesUnread={categories.unread ? readCategories : undefined}
         loading={submitting}
+        held={duplicating || deleting}
         isNew={isNew}
         isSystemScript={scriptScope?.isSystem ?? false}
         scriptId={scriptId}
@@ -429,6 +486,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         isLoading={deleting}
         confirmTestId="script-page-delete-confirm"
       />
+      {cancel.discardDialog}
+      {duplicate.discardDialog}
     </div>
   );
 }

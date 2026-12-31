@@ -9,6 +9,12 @@ function chain(): unknown {
   };
   return new Proxy(target, { get: (t, prop) => (prop === 'then' ? t.then : () => chain()) });
 }
+// Read outside the request's context; proved on real Postgres in
+// __tests__/integration/inviteMailState.integration.test.ts.
+vi.mock('./mailLinks/inviteMailState', () => ({
+  withInviteMail: async (_purpose: string, rows: Array<{ status: string }>) =>
+    rows.map((row) => ({ ...row, inviteMail: row.status === 'invited' ? 'not_sent' : null })),
+}));
 vi.mock('../db', () => ({ db: { select: (cols: unknown) => { selects.push(cols); return chain(); } } }));
 
 import { effectivePortalStatus, listPortalUsersForCaller, listPortalUsersForOrg } from './portalUserDirectory';

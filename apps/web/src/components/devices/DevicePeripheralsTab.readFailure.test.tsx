@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock, registerOrgIdProvider: vi.fn() }));
+vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' }) }));
 
 import DevicePeripheralsTab from './DevicePeripheralsTab';
 

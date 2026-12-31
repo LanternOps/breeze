@@ -23,6 +23,14 @@ vi.mock('../../stores/featuresStore', () => ({
   useAiOperatorTasksGate: () => ({ enabled: gateEnabled, loaded: true }),
 }));
 
+let mayWrite = true;
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: [],
+    can: (resource: string, action: string) => mayWrite && resource === 'ai_agents' && action === 'write',
+  }),
+}));
+
 import { DelegateToOperatorButton } from './DelegateToOperatorButton';
 
 const okJson = (payload: unknown): Response =>
@@ -41,6 +49,7 @@ const BASE_PROPS = {
 
 beforeEach(() => {
   gateEnabled = true;
+  mayWrite = true;
   fetchWithAuth.mockReset();
   showToast.mockReset();
   navigateTo.mockReset();
@@ -51,6 +60,15 @@ describe('DelegateToOperatorButton', () => {
     gateEnabled = false;
     render(<DelegateToOperatorButton {...BASE_PROPS} />);
     expect(screen.queryByTestId('delegate-to-operator')).toBeNull();
+  });
+
+  it('is offered only with ai_agents:write, also when the grant arrives later (#14340)', () => {
+    mayWrite = false;
+    const view = render(<DelegateToOperatorButton {...BASE_PROPS} />);
+    expect(screen.queryByTestId('delegate-to-operator')).toBeNull();
+    mayWrite = true;
+    view.rerender(<DelegateToOperatorButton {...BASE_PROPS} />);
+    expect(screen.getByTestId('delegate-to-operator')).toBeInTheDocument();
   });
 
   it('renders the button when the gate is enabled', () => {

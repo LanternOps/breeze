@@ -24,7 +24,9 @@ import type {
 } from '@breeze/shared';
 import { operatorLabel } from './filterFields';
 import { defaultFilterValue } from './defaultFilterValue';
+import { valueShape } from '../filters/ConditionRow';
 import { ValueInput } from '../filters/ValueInput';
+import { conditionIsComplete } from '../../lib/filterConditionCompleteness';
 import { formatHeldDateTime } from '../../lib/filterDateTime';
 import { filterValueLabel } from '../filters/filterValueLabels';
 import { X, Search } from 'lucide-react';
@@ -73,7 +75,10 @@ export function FilterValueEditor({
     // below / atLeast / equals all take the same { name, version } value: keep what was typed.
     const v = condition.value;
     const keepSoftwareVersion = field.key === 'software.version' && typeof v === 'object' && v !== null && 'name' in v && 'version' in v;
-    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion ? v : defaultFilterValue(field, nextOp) });
+    // A typed number too, where the next operator takes one.
+    const keepNumber = field.type === 'number' && typeof v !== 'object'
+      && valueShape(nextOp) === 'scalar' && conditionIsComplete({ ...condition, operator: nextOp }, field);
+    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion || keepNumber ? v : defaultFilterValue(field, nextOp) });
   };
 
   const setValue = (v: FilterValue) => {

@@ -342,7 +342,7 @@ export default function HuntressIntegration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
-        readError(json, `Failed to load integration (${res.status})`),
+        readError(json, t("huntressIntegration.failedToLoadStatus", { status: res.status })),
       );
     return {
       data: (json as { data?: Integration | null }).data ?? null,
@@ -395,7 +395,7 @@ export default function HuntressIntegration() {
       throw new Error(
         readError(
           mappingJson,
-          `Failed to load Huntress organizations (${mappingRes.status})`,
+          t("huntressIntegration.failedToLoadOrganizationsStatus", { status: mappingRes.status }),
         ),
       );
     setHuntressOrgs(
@@ -666,7 +666,7 @@ export default function HuntressIntegration() {
         setMappingError(
           readError(
             json,
-            `Failed to map Huntress organization (${res.status})`,
+            t("huntressIntegration.failedToMapStatus", { status: res.status }),
           ),
         );
         return;
@@ -1048,7 +1048,7 @@ export default function HuntressIntegration() {
                 <span className="text-foreground">
                   {integration.lastSyncAt
                     ? formatDateTime(integration.lastSyncAt)
-                    : "Never"}
+                    : t("huntressIntegration.never")}
                 </span>
               </div>
               {integration.lastSyncStatus === "success" && (
@@ -1368,7 +1368,10 @@ export default function HuntressIntegration() {
                     {incident.reportedAt
                       ? formatDateTime(incident.reportedAt)
                       : t("huntressIntegration.unknownTime")}{" "}
-                    - {incident.status}
+                    -{" "}
+                    {t(/* i18n-dynamic */ `huntressIntegration.incidentStatus.${incident.status}`, {
+                      defaultValue: incident.status,
+                    })}
                   </div>
                 </div>
                 <SeverityBadge severity={incident.severity} />

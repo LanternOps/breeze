@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessDenied, EmptyState, ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
-import { refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { deniedReason, refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import { formatReportCell, formatReportColumnHeader } from './reportCellFormat';
 
 export const LIVE_PREVIEW_ROWS = 5;
@@ -43,6 +43,7 @@ export function ReportLivePreview({ request, waiting }: { request: GenerateRepor
           const message = refusalReason(response.status, payload);
           throw { kind: 'error', retryable: true, ...(message ? { message } : {}) } satisfies LoadError;
         }
+        if (response.status === 403) throw { kind: 'forbidden', retryable: false, message: deniedReason(payload) } satisfies LoadError;
         if (!response.ok) throw loadErrorFromStatus(response.status, payload);
         const every = (Array.isArray(payload?.data?.rows) ? payload.data.rows : []).filter(
           (row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object',

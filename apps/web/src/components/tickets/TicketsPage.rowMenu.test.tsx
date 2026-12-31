@@ -164,6 +164,17 @@ describe('the row menu', () => {
     expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
   });
 
+  it('shows the status that the server gave a new ticket with its assignee, before the list is read again', async () => {
+    rows = [ticket(1), ticket(2, { status: 'new' })];
+    const menu = await openMenu('tk-2');
+    expect(screen.getByTestId('ticket-status-chip-tk-2')).toHaveTextContent('New');
+    fetchMock.mockImplementation(async (input) => (String(input).endsWith('/assign') ? json({ data: { status: 'open' } }) : new Promise<Response>(() => {})));
+    pick(menu, 'Assign to me');
+    // "Open" is the usual status, which the queue does not name.
+    await waitFor(() => expect(screen.queryByTestId('ticket-status-chip-tk-2')).toBeNull());
+    expect(screen.getByTestId('ticket-row-tk-2')).toBeInTheDocument();
+  });
+
   it('Reply opens the ticket with the reply under the cursor; Resolve opens its question', async () => {
     pick(await openMenu('tk-2'), 'Reply');
     expect(await screen.findByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2');

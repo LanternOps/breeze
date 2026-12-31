@@ -312,6 +312,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 		GPUVendor:               gpuVendor,
 		ClipboardHostToViewer:   &clipHostToViewer,
 		ClipboardViewerToHost:   &clipViewerToHost,
+		KeepWallpaper:           policy.KeepWallpaper,
 		IdleTimeoutMinutes:      int(policy.IdleTimeout / time.Minute),
 		MaxSessionDurationHours: int(policy.MaxDuration / time.Hour),
 		RevocationLease:         desktop.RevocationLeaseToIPC(policy.RevocationLease),

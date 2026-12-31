@@ -18,48 +18,54 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
-  Trophy,
-  X
+  Trophy
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
-import { reportTypeSurvivesBuilder } from './builderReportConfig';
+import { BUILDER_STATE_KEYS, reportTypeSurvivesBuilder, storableConfig } from './builderReportConfig';
 import { PostureReportOptionsForm } from './PostureReportOptionsForm';
 import { ReportOwnerScopeField, useDefaultReportOwnerScope, type ReportOwnerScope } from './ReportOwnerScopeField';
 import {
   DEFAULT_HARDWARE_LIFECYCLE_OPTIONS,
   HardwareLifecycleOptionsForm,
+  hardwareLifecycleOptionsFromConfig,
   type HardwareLifecycleOptions,
 } from './HardwareLifecycleOptionsForm';
 import {
   DEFAULT_BACKUP_STATUS_OPTIONS,
   BackupStatusOptionsForm,
+  backupStatusOptionsFromConfig,
   type BackupStatusOptions,
 } from './BackupStatusOptionsForm';
 import {
   DEFAULT_THREAT_DETECTION_OPTIONS,
   ThreatDetectionOptionsForm,
+  threatDetectionOptionsFromConfig,
   type ThreatDetectionOptions,
 } from './ThreatDetectionOptionsForm';
 import {
   DEFAULT_ENDPOINT_MANAGEMENT_OPTIONS,
   EndpointManagementOptionsForm,
+  endpointManagementOptionsFromConfig,
   type EndpointManagementOptions,
 } from './EndpointManagementOptionsForm';
 import {
   DEFAULT_VULNERABILITY_MANAGEMENT_OPTIONS,
   VulnerabilityManagementOptionsForm,
+  vulnerabilityManagementOptionsFromConfig,
   type VulnerabilityManagementOptions,
 } from './VulnerabilityManagementOptionsForm';
 import {
   DEFAULT_IDENTITY_ACCESS_OPTIONS,
   IdentityAccessOptionsForm,
+  identityAccessOptionsFromConfig,
   type IdentityAccessOptions,
 } from './IdentityAccessOptionsForm';
 import {
   DEFAULT_TICKET_SLA_PERFORMANCE_OPTIONS,
   ticketSlaPerformanceConfigFromOptions,
   TicketSlaPerformanceOptionsForm,
+  ticketSlaPerformanceOptionsFromConfig,
   type TicketSlaPerformanceOptions,
 } from './TicketSlaPerformanceOptionsForm';
 import {
@@ -115,6 +121,7 @@ import type { ReportFormat, ReportSchedule } from './ReportsList';
 import { fetchWithAuth } from '../../stores/auth';
 import { OrgPickerField, useReportTargetOrg } from './OrgPickerField';
 import { createSeries } from './series/seriesApi';
+import { namesOf, openWithFailedContacts, storeContacts } from './contactRecipients';
 import { isSeriesEligibleReportType, stripSeriesConfig } from './series/seriesConfig';
 import {
   TemplateDeliveryFields,
@@ -122,8 +129,23 @@ import {
   singleOrgDeliveryOf,
   type TemplateDeliveryValue,
 } from './TemplateDeliveryFields';
-import { hasTemplateOptionsForm } from './templateReportTypes';
-import { isSelectorlessOrgReportType } from './businessReportConfig';
+import { TemplateDialog } from './TemplateDialog';
+import { ListCutNote } from './ListCutNote';
+import { useReportActions, type ActionableReport } from './reportActions';
+import { isSystemManagedReportType } from './systemManagedReports';
+import { ActionMenu } from '../shared/ActionMenu';
+import { Dialog } from '../shared/Dialog';
+import { FilterSelect } from '../shared/FilterSelect';
+import { PageHeader } from '../shared/PageHeader';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { useOrgStore } from '../../stores/orgStore';
+import {
+  BUSINESS_OPTION_CONFIG_KEYS,
+  BUSINESS_REFUSED_CONFIG_KEYS,
+  isSelectorlessOrgReportType,
+  omitConfigKeys,
+} from './businessReportConfig';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -146,9 +168,8 @@ type TemplateTone = {
  *  reports (#3198) are the MSP's own numbers — SLA, utilisation, money — and
  *  read differently from the customer-facing evidence artifacts, so they get
  *  their own section rather than a fourteenth card in one flat grid. A saved
- *  report inherits its curated fallback's group; an unmatched saved report is
- *  'general'. */
-type TemplateGroup = 'business' | 'general';
+ *  report stands in its own section and never takes the place of a template. */
+type TemplateGroup = 'business' | 'general' | 'saved';
 
 type ReportTemplate = {
   id: string;
@@ -159,13 +180,17 @@ type ReportTemplate = {
   tone: TemplateTone;
   group: TemplateGroup;
   previewImage?: string;
-  /** A saved report's stored business config (#3198): the options it will
-   *  actually run with. The Default range tile reports its period / as-of, and
-   *  the options modal opens seeded with it. */
-  savedBusinessConfig?: Record<string, unknown>;
+  /** The report behind a card of the saved section. */
+  report?: ActionableReport & { orgId?: string | null };
+  /** The config that report was saved with: the options the dialog opens with,
+   *  and for a business type its Default range tile. */
+  savedConfig?: Record<string, unknown>;
 };
 
 type TemplateApiItem = Partial<ReportTemplate> & {
+  orgId?: string | null;
+  portalSelfService?: boolean;
+  seriesId?: string | null;
   previewUrl?: string;
   reportType?: string;
   type?: string;
@@ -567,12 +592,9 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
   const name = item.name ?? fallback?.name;
   if (!name) return null;
 
-  // A saved report keeps its own id even when it matches a curated template
-  // (by id or name) — `mergeTemplates` uses `fallback` to fold its display
-  // (icon/tone/description) onto the curated card, but the id itself must
-  // stay unique per saved report. Two saved reports that both kept the
-  // curated name (e.g. one monthly, one quarterly) must render as two cards,
-  // not collapse onto the curated template's shared id.
+  // A saved report keeps its own id also when it has the name of a template,
+  // whose icon and description it then borrows: two saved reports under one
+  // name are two cards.
   const id = item.id ?? fallback?.id ?? name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const previewImage = item.previewImage ?? item.previewUrl ?? fallback?.previewImage;
   const fallbackType = fallback?.defaults.type ?? 'executive_summary';
@@ -608,61 +630,67 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
       iconBg: 'bg-slate-500/15',
       iconColor: 'text-slate-600'
     },
-    // The section follows the report TYPE: a business report the user renamed
-    // (so it matches no curated card by id or name) is still a business report
-    // and must not drift into General. Otherwise a saved report that matched a
-    // curated card sits in that card's section; an unmatched one is General.
-    group: isBusinessReportType(resolvedType) ? 'business' : (fallback?.group ?? 'general'),
+    group: 'saved',
     previewImage,
-    ...(isBusinessReportType(resolvedType) && item.config
-      ? { savedBusinessConfig: { ...item.config } }
-      : {})
+    report: { id, name, type: resolvedType, portalSelfService: item.portalSelfService, seriesId: item.seriesId, orgId: item.orgId },
+    ...(item.config ? { savedConfig: { ...item.config } } : {})
   };
 };
 
 /** Types that cover all time without a period; the other types apply their own default or have none. */
-const ALL_TIME_WITHOUT_PERIOD: ReadonlySet<string> = new Set(['alert_summary', 'performance', 'executive_summary']);
+const ALL_TIME_WITHOUT_PERIOD: ReadonlySet<string> = new Set(['alert_summary', 'executive_summary']);
 
 /** `config.dateRange` of a report made from a template; none when the template covers all time. */
 const templatePeriod = ({ defaults: { dateRange } }: ReportTemplate) =>
   dateRange === null ? {} : { dateRange: dateRange ?? { preset: 'last_30_days' } };
 
-const mergeTemplates = (items: TemplateApiItem[]) => {
-  const fallbackMap = new Map(defaultTemplates.map(template => [template.id, template]));
-  const fallbackNameMap = new Map(defaultTemplates.map(template => [template.name.toLowerCase(), template]));
-
-  // Saved reports that match a curated template (by id or name) replace that
-  // curated slot in the grid, grouped by the curated template's id — but each
-  // match keeps its own card. One match swaps in for the synthetic card in
-  // place; several matches (e.g. a monthly and a quarterly "Hardware
-  // Lifecycle Report") all render, side by side, instead of one silently
-  // shadowing the rest.
-  const matchesByFallbackId = new Map<string, ReportTemplate[]>();
-  const extras: ReportTemplate[] = [];
-  const seenIds = new Set<string>();
-
-  items.forEach(item => {
-    const fallback =
-      (item.id && fallbackMap.get(item.id)) ||
-      (item.name && fallbackNameMap.get(item.name.toLowerCase())) ||
-      undefined;
-    const template = normalizeTemplate(item, fallback);
-    if (!template || seenIds.has(template.id)) return;
-    seenIds.add(template.id);
-
-    if (fallback) {
-      const bucket = matchesByFallbackId.get(fallback.id) ?? [];
-      bucket.push(template);
-      matchesByFallbackId.set(fallback.id, bucket);
-    } else {
-      extras.push(template);
-    }
-  });
-
-  const merged = defaultTemplates.flatMap(template => matchesByFallbackId.get(template.id) ?? [template]);
-
-  return [...merged, ...extras];
+/**
+ * The options of a saved report that a copy keeps although no dialog shows
+ * them. Not its schedule and recipients, which the dialog asks for; and what
+ * names sites, devices or groups stays with the organization it belongs to.
+ */
+const keptConfig = ({ savedConfig, report, defaults }: ReportTemplate, orgId: string | null | undefined): Record<string, unknown> => {
+  if (!savedConfig) return {};
+  const kept = omitConfigKeys(storableConfig(savedConfig), [
+    'schedule', 'emailRecipients', 'dateRange', 'legacyFilters', 'exportFormats',
+    ...BUILDER_STATE_KEYS,
+    // A form leaves some of its options out to mean the default: the stored value must not come back.
+    ...BUSINESS_OPTION_CONFIG_KEYS,
+    ...(isSelectorlessOrgReportType(defaults.type) ? BUSINESS_REFUSED_CONFIG_KEYS : []),
+  ]);
+  return report?.orgId && report.orgId === orgId ? kept : stripSeriesConfig(kept);
 };
+
+/** To how many sites a configuration limits its report; 0 when it covers all. */
+const siteCount = (config: Record<string, unknown>): number => {
+  const inFilters = (config.filters as { siteIds?: unknown } | null | undefined)?.siteIds;
+  return new Set([config.sites, config.siteIds, inFilters].flatMap((ids) => (Array.isArray(ids) ? ids : []))).size;
+};
+
+/** No dialog has a field for the sites, so a copy that keeps the limit says it. */
+function CopiedSitesNote({ count }: { count: number }) {
+  const { t } = useTranslation('reports');
+  if (count === 0) return null;
+  return (
+    <p data-testid="template-copy-limited" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+      {t('reports.reportTemplates.copyLimited', { count })}
+    </p>
+  );
+}
+
+/** The saved reports as cards, without those the platform makes itself. */
+const savedTemplates = (items: TemplateApiItem[]) => {
+  const byId = new Map(defaultTemplates.map(template => [template.id, template]));
+  const byName = new Map(defaultTemplates.map(template => [template.name.toLowerCase(), template]));
+  return items.flatMap(item => {
+    if (isSystemManagedReportType((item.type ?? '') as ActionableReport['type'])) return [];
+    const template = normalizeTemplate(item, byId.get(item.id ?? '') ?? byName.get(item.name?.toLowerCase() ?? ''));
+    return template ? [template] : [];
+  });
+};
+
+/** `added` after `shown`; a report that moved between two pages is there once. */
+const withoutRepeats = (templates: ReportTemplate[]) => [...new Map(templates.map(template => [template.id, template])).values()];
 
 /** A real screenshot when the template provides one; otherwise nothing. */
 const TemplatePreviewImage = ({ template, alt }: { template: ReportTemplate; alt: string }) => {
@@ -687,7 +715,7 @@ const TemplatePreviewImage = ({ template, alt }: { template: ReportTemplate; alt
  */
 function businessDefaultRange(template: ReportTemplate, t: (key: string) => string): string | null {
   const type = template.defaults.type;
-  const saved = template.savedBusinessConfig;
+  const saved = template.savedConfig;
   const periodKind = (saved?.period as { kind?: unknown } | undefined)?.kind;
   if (type === 'mrr_renewals') return t('reports.reportTemplates.spec.asOfRunDate');
   if (type === 'ar_aging') {
@@ -740,6 +768,8 @@ const TemplateSection = ({
   </section>
 );
 
+const NO_SAVED: { templates: ReportTemplate[]; read: number; total: number; page: number } = { templates: [], read: 0, total: 0, page: 0 };
+
 export default function ReportTemplates() {
   const { t } = useTranslation('reports');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -749,7 +779,13 @@ export default function ReportTemplates() {
   const orgTarget = useReportTargetOrg();
   const jwtClaims = useJwtClaims();
   const canUseBusinessReportType = useCanUseBusinessReportType();
-  const [templates, setTemplates] = useState<ReportTemplate[]>(defaultTemplates);
+  const { currentOrgId } = useOrgStore();
+  /** `read`: how many rows were read, which can be more than the cards made of them. */
+  const [saved, setSaved] = useState(NO_SAVED);
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  /** A template whose type has no options of its own: only when it runs and who gets it. */
+  const [plainTemplate, setPlainTemplate] = useState<ReportTemplate | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [activeTemplate, setActiveTemplate] = useState<ReportTemplate | null>(null);
@@ -801,70 +837,60 @@ export default function ReportTemplates() {
   const effectiveOwnerScope: ReportOwnerScope = canChooseOwnerScope ? ownerScope : 'organization';
   const [builderOpen, setBuilderOpen] = useState(false);
   const [creatingId, setCreatingId] = useState<string | null>(null);
+  /** The request that makes the report got no answer: it may exist. */
+  const [createLost, setCreateLost] = useState(false);
 
-  const fetchTemplates = useCallback(async () => {
+  const readSeq = useRef(0);
+  /** Reads the first `pages` pages: a deleted report moves the ones behind it, so a page alone could skip one. */
+  const fetchTemplates = useCallback(async (pages = 1) => {
+    const seq = ++readSeq.current;
+    const isCurrent = () => readSeq.current === seq;
     setLoading(true);
     setError(undefined);
     try {
-      const response = await fetchWithAuth('/reports/templates');
-      if (!response.ok) {
-        throw new Error(stableT('reports.reportTemplates.errors.fetchTemplates'));
+      let next = NO_SAVED;
+      for (let page = 1; page <= pages && (page === 1 || next.total > next.read); page++) {
+        const response = await fetchWithAuth(page === 1 ? '/reports/templates' : `/reports/templates?page=${page}`);
+        if (!response.ok) {
+          throw new Error(stableT('reports.reportTemplates.errors.fetchTemplates'));
+        }
+        const data = await response.json();
+        if (!isCurrent()) return;
+        const items = asList<TemplateApiItem>(data, 'templates');
+        const read = next.read + items.length;
+        next = {
+          templates: withoutRepeats([...next.templates, ...savedTemplates(items)]),
+          read,
+          total: Math.max(Number(data?.pagination?.total ?? 0), read),
+          page,
+        };
       }
-      const data = await response.json();
-      const items = asList<TemplateApiItem>(data, 'templates');
-      if (items.length > 0) {
-        setTemplates(mergeTemplates(items));
-      }
+      setSaved(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
+      if (isCurrent()) setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [stableT]);
 
+  // The reports of the organization before leave with it, and its late answer is dropped.
   useEffect(() => {
-    fetchTemplates();
-  }, [fetchTemplates]);
+    setSaved(NO_SAVED);
+    void fetchTemplates();
+  }, [fetchTemplates, currentOrgId]);
+
+  const actions = useReportActions<ActionableReport>({
+    onGenerated: () => {},
+    onDeleted: ({ id }) => {
+      setSaved(before => ({ ...before, templates: before.templates.filter(template => template.id !== id), read: before.read - 1, total: before.total - 1 }));
+      if (saved.total > saved.read) void fetchTemplates(saved.page);
+    },
+  });
 
   const handleOpenBuilder = useCallback((template?: ReportTemplate) => {
     setActiveTemplate(template ?? null);
     setBuilderOpen(true);
   }, []);
-
-  /**
-   * Attach org contacts to a just-created report. Every contact is tried (one
-   * refused contact must not cost the others); false when any failed. API
-   * refusals are reported once by the caller rather than per contact — a
-   * network failure still gets runAction's own toast. An expired session
-   * (401) is not a recipient failure: it redirects and rethrows.
-   */
-  const attachContactRecipients = useCallback(
-    async (reportId: string, contactIds: string[]): Promise<boolean> => {
-      let allAttached = true;
-      for (const contactId of contactIds) {
-        try {
-          await runAction({
-            request: () =>
-              fetchWithAuth(`/reports/${reportId}/recipients`, {
-                method: 'POST',
-                body: JSON.stringify({ contactId })
-              }),
-            errorFallback: t('reports.reportBuilder.recipients.updateFailed'),
-            suppressErrorToast: () => true,
-            onUnauthorized: () => {
-              void navigateTo('/login', { replace: true });
-            }
-          });
-        } catch (err) {
-          if (err instanceof ActionError && err.status === 401) throw err;
-          console.warn('[ReportTemplates] could not attach a report recipient', { reportId, contactId, err });
-          allAttached = false;
-        }
-      }
-      return allAttached;
-    },
-    [t]
-  );
 
   // Reports whose type the freeform builder would downgrade are saved directly
   // with their true type instead of being routed through it.
@@ -904,7 +930,7 @@ export default function ReportTemplates() {
               type: template.defaults.type as string,
               format: template.defaults.format ?? 'pdf',
               schedule: seriesSchedule,
-              config: stripSeriesConfig({ ...templatePeriod(template), ...postureConfig }),
+              config: stripSeriesConfig({ ...keptConfig(template, null), ...templatePeriod(template), ...postureConfig }),
               targetMode: covers.targetMode,
               orgIds: covers.orgIds,
               recipientRule: covers.recipientRule,
@@ -919,8 +945,7 @@ export default function ReportTemplates() {
           return;
         }
         // #8796: a curated dialog says when the report runs and who receives
-        // it; a template without one (executive summary, business) keeps its
-        // own cadence and no recipients.
+        // it; a business template keeps its own cadence and no recipients.
         const singleOrg = delivery ? singleOrgDeliveryOf(delivery) : null;
         const name = template.defaults.name ?? template.name;
         const created = await runAction<{ id?: string } | null>({
@@ -953,6 +978,7 @@ export default function ReportTemplates() {
                 config: isBusiness
                   ? { ...postureConfig }
                   : {
+                      ...keptConfig(template, orgTarget.orgId),
                       // The same refusal, on an org-owned type that keeps its delivery keys.
                       ...(isSelectorlessOrgReportType(template.defaults.type)
                         ? {}
@@ -965,38 +991,32 @@ export default function ReportTemplates() {
               })
           }),
           errorFallback: t('reports.reportTemplates.errors.createReport'),
-          successMessage: t('reports.reportTemplates.success.created', { name }),
+          suppressErrorToast: (status) => status === 0,
           onUnauthorized: () => {
             void navigateTo('/login', { replace: true });
           }
         });
-        // Contact recipients hang off the saved report (POST
-        // /reports/:id/recipients), so they attach once it exists. A failure
-        // there leaves a report without the recipients the user asked for:
-        // say so and open that report, where its delivery section can finish
-        // the job, instead of landing on the list as if all went well.
-        if (singleOrg && singleOrg.contactIds.length > 0) {
-          const reportId = created?.id;
-          if (!reportId) {
-            // The create succeeded but named no report to attach to (never
-            // expected from POST /reports, which returns the row).
-            console.error('[ReportTemplates] report created without an id; recipients not attached', { name, created });
-          }
-          const attached = reportId ? await attachContactRecipients(reportId, singleOrg.contactIds) : false;
-          if (!attached) {
-            showToast({ type: 'error', message: t('reports.reportTemplates.delivery.recipientsFailed', { name }) });
-            void navigateTo(reportId ? `/reports/${reportId}/edit` : '/reports');
-            return;
-          }
+        // The same steps as in the form: "saved" is said after the contacts.
+        const contacts = singleOrg?.contacts ?? [];
+        const failed = contacts.length === 0
+          ? null
+          : created?.id
+            ? await storeContacts(t, created.id, contacts.map((contact) => ({ contact, add: true })))
+            : { names: namesOf(contacts), reason: t('reports.reportBuilder.recipients.updateFailed') };
+        if (failed) {
+          openWithFailedContacts(t, created?.id, failed);
+          return;
         }
+        showToast({ type: 'success', message: t('reports.reportBuilder.success.created', { name }) });
         void navigateTo('/reports');
-      } catch {
-        // runAction already surfaced the failure (toast, or redirect on 401).
+      } catch (err) {
+        // runAction said every other failure (toast, or redirect on 401).
+        if (err instanceof ActionError && err.status === 0) setCreateLost(true);
       } finally {
         setCreatingId(null);
       }
     },
-    [attachContactRecipients, orgTarget.orgId, orgTarget.missing, t]
+    [orgTarget.orgId, orgTarget.missing, t]
   );
 
   const handleUseTemplate = useCallback(
@@ -1011,66 +1031,60 @@ export default function ReportTemplates() {
       // org picked — it can be sent as one report per organization. The org
       // is still required (handleCreateDirect, and the builder's own guard)
       // if they keep it to one organization.
-      // Only templates whose modal shows the Covers control can fan out: the
-      // curated template modals (#8796) and the builder (builder-representable
-      // types). Business types have their own ownership control.
-      const showsCovers =
-        hasTemplateOptionsForm(type)
-        || (type !== undefined && reportTypeSurvivesBuilder(type));
-      const mayFanOut = canChooseOwnerScope && isSeriesEligibleReportType(type) && showsCovers;
+      // Business types have their own ownership control.
+      const mayFanOut = canChooseOwnerScope && isSeriesEligibleReportType(type);
       if (!isBusinessReportType(type) && orgTarget.missing && !mayFanOut) {
         setError(t('reports.orgPicker.chooseFirst'));
         return;
       }
-      if (hasTemplateOptionsForm(type)) {
-        setTemplateDelivery(initialTemplateDelivery(template.defaults.schedule));
-        setSeriesScheduleMissing(false);
-      }
+      setTemplateDelivery(initialTemplateDelivery(template.defaults.schedule));
+      setSeriesScheduleMissing(false);
+      setCreateLost(false);
+      // Seeded on every open, never the last submission's values: a saved
+      // report opens with the options it stored, a template with the defaults.
+      const saved = template.savedConfig;
       if (type === 'security_compliance_posture') {
-        setBackupRequired(false);
+        // Left out means required, as the server reads it.
+        setBackupRequired(saved ? saved.backupRequired !== false : false);
         setPostureTemplate(template);
         return;
       }
       if (type === 'hardware_lifecycle') {
-        setLifecycleOptions(DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
+        setLifecycleOptions(saved ? hardwareLifecycleOptionsFromConfig(saved) : DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
         setLifecycleTemplate(template);
         return;
       }
       if (type === 'backup_status') {
-        setBackupStatusOptions(DEFAULT_BACKUP_STATUS_OPTIONS);
+        setBackupStatusOptions(saved ? backupStatusOptionsFromConfig(saved) : DEFAULT_BACKUP_STATUS_OPTIONS);
         setBackupStatusTemplate(template);
         return;
       }
       if (type === 'threat_detection_review') {
-        setThreatOptions(DEFAULT_THREAT_DETECTION_OPTIONS);
+        setThreatOptions(saved ? threatDetectionOptionsFromConfig(saved) : DEFAULT_THREAT_DETECTION_OPTIONS);
         setThreatTemplate(template);
         return;
       }
       if (type === 'endpoint_management_review') {
-        setEndpointManagementOptions(DEFAULT_ENDPOINT_MANAGEMENT_OPTIONS);
+        setEndpointManagementOptions(saved ? endpointManagementOptionsFromConfig(saved) : DEFAULT_ENDPOINT_MANAGEMENT_OPTIONS);
         setEndpointManagementTemplate(template);
         return;
       }
       if (type === 'vulnerability_management') {
-        setVulnerabilityOptions(DEFAULT_VULNERABILITY_MANAGEMENT_OPTIONS);
+        setVulnerabilityOptions(saved ? vulnerabilityManagementOptionsFromConfig(saved) : DEFAULT_VULNERABILITY_MANAGEMENT_OPTIONS);
         setVulnerabilityTemplate(template);
         return;
       }
       if (type === 'identity_access_review') {
-        setIdentityOptions(DEFAULT_IDENTITY_ACCESS_OPTIONS);
+        setIdentityOptions(saved ? identityAccessOptionsFromConfig(saved) : DEFAULT_IDENTITY_ACCESS_OPTIONS);
         setIdentityTemplate(template);
         return;
       }
       if (type === 'ticket_sla_performance') {
-        setSlaPerformanceOptions(DEFAULT_TICKET_SLA_PERFORMANCE_OPTIONS);
+        setSlaPerformanceOptions(saved ? ticketSlaPerformanceOptionsFromConfig(saved) : DEFAULT_TICKET_SLA_PERFORMANCE_OPTIONS);
         setSlaPerformanceTemplate(template);
         return;
       }
       if (isBusinessReportType(type)) {
-        // Seeded on every open — never the last submission's values: a saved
-        // report opens with the options it stored (the ones its card's Default
-        // range tile describes), a curated card with the form defaults.
-        const saved = template.savedBusinessConfig;
         setTicketSlaOptions(saved ? ticketSlaOptionsFromConfig(saved) : DEFAULT_TICKET_SLA_OPTIONS);
         setTechnicianTimeOptions(saved ? technicianTimeOptionsFromConfig(saved) : DEFAULT_TECHNICIAN_TIME_OPTIONS);
         setArAgingOptions(saved ? arAgingOptionsFromConfig(saved) : DEFAULT_AR_AGING_OPTIONS);
@@ -1083,18 +1097,18 @@ export default function ReportTemplates() {
         return;
       }
       if (type && !reportTypeSurvivesBuilder(type)) {
-        void handleCreateDirect(template);
+        setPlainTemplate(template);
         return;
       }
       handleOpenBuilder(template);
     },
-    [defaultOwnerScope, handleCreateDirect, handleOpenBuilder, orgTarget.missing, t, canChooseOwnerScope]
+    [defaultOwnerScope, handleOpenBuilder, orgTarget.missing, t, canChooseOwnerScope]
   );
 
-  const renderBusinessOptionsForm = (template: ReportTemplate) => {
+  const renderBusinessOptionsForm = (template: ReportTemplate, cancel: () => void) => {
     const shared = {
       busy: creatingId === template.id,
-      onCancel: () => setBusinessTemplate(null),
+      onCancel: cancel,
     };
     switch (template.defaults.type) {
       case 'ticket_sla_attainment':
@@ -1192,16 +1206,24 @@ export default function ReportTemplates() {
    * the template's own options form with its Create / Cancel buttons. It
    * scrolls, because Covers + recipients outgrow a laptop viewport.
    */
-  const renderTemplateModal = (template: ReportTemplate, optionsForm: ReactNode) => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div
-        data-testid={`template-modal-${template.defaults.type}`}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg border bg-card p-6 shadow-lg"
-      >
-        <h2 className="text-lg font-semibold">
-          {t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(template) })}
-        </h2>
-        <div className="mt-5 space-y-4">
+  const renderTemplateModal = (
+    template: ReportTemplate,
+    options: unknown,
+    close: () => void,
+    optionsForm: (cancel: () => void) => ReactNode,
+  ) => (
+    <TemplateDialog
+      testId={`template-modal-${template.defaults.type}`}
+      title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(template) })}
+      values={[options, templateDelivery]}
+      busy={creatingId === template.id}
+      lost={createLost}
+      onContinue={() => setCreateLost(false)}
+      onClose={close}
+    >
+      {(cancel) => (
+        <>
+          <CopiedSitesNote count={siteCount(keptConfig(template, templateDelivery.covers.mode === 'series' ? null : orgTarget.orgId))} />
           <TemplateDeliveryFields
             reportType={template.defaults.type ?? ''}
             value={templateDelivery}
@@ -1212,10 +1234,10 @@ export default function ReportTemplates() {
             orgTarget={orgTarget}
             seriesScheduleMissing={seriesScheduleMissing}
           />
-          {optionsForm}
-        </div>
-      </div>
-    </div>
+          {optionsForm(cancel)}
+        </>
+      )}
+    </TemplateDialog>
   );
 
   const cancelBuilderRef = useRef<(() => void) | null>(null);
@@ -1233,12 +1255,13 @@ export default function ReportTemplates() {
       type: fallbackType
     };
 
-    if (activeTemplate.defaults.filters) {
-      defaults.filters = activeTemplate.defaults.filters;
+    // Its sites and devices stay with the organization of the saved report.
+    if (activeTemplate.report?.orgId && activeTemplate.report.orgId !== orgTarget.orgId) {
+      defaults.filters = stripSeriesConfig({ filters: activeTemplate.defaults.filters }).filters as typeof defaults.filters;
     }
 
     return defaults;
-  }, [activeTemplate]);
+  }, [activeTemplate, orgTarget.orgId]);
 
   const handleSubmit = useCallback(() => {
     void navigateTo('/reports');
@@ -1262,17 +1285,16 @@ export default function ReportTemplates() {
   // "unknown", not "denied"), and hide any card the user individually lacks
   // the required permission for.
   const isPartnerScope = jwtClaims.status === 'resolved' && jwtClaims.claims.scope === 'partner';
-  const businessTemplates = useMemo(
-    () =>
-      !isPartnerScope
-        ? []
-        : templates.filter(t => t.group === 'business' && canUseBusinessReportType(t.defaults.type)),
-    [templates, isPartnerScope, canUseBusinessReportType]
-  );
-  const generalTemplates = useMemo(
-    () => templates.filter(t => t.group !== 'business' && canUseBusinessReportType(t.defaults.type)),
-    [templates, canUseBusinessReportType]
-  );
+  const words = search.trim().toLowerCase();
+  const isShown = (template: ReportTemplate) =>
+    canUseBusinessReportType(template.defaults.type)
+    && (isPartnerScope || !isBusinessReportType(template.defaults.type))
+    && (!typeFilter || template.defaults.type === typeFilter)
+    && (!words || `${getTemplateDisplayName(template)} ${getTemplateDescription(template)}`.toLowerCase().includes(words));
+  const businessTemplates = defaultTemplates.filter(template => template.group === 'business' && isShown(template));
+  const generalTemplates = defaultTemplates.filter(template => template.group === 'general' && isShown(template));
+  const shownSaved = saved.templates.filter(isShown);
+  const nothingFound = businessTemplates.length + generalTemplates.length + shownSaved.length === 0;
 
   const renderCard = (template: ReportTemplate) => {
     const Icon = template.icon;
@@ -1305,6 +1327,14 @@ export default function ReportTemplates() {
               </p>
             </div>
           </div>
+          {template.report && (
+            <ActionMenu
+              label={t('reports.reportActions.menu', { name: displayName })}
+              items={actions.items(template.report)}
+              testId={`report-actions-${template.id}`}
+              triggerClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+            />
+          )}
         </div>
 
         <p className="mt-3 text-sm text-muted-foreground">{description}</p>
@@ -1324,7 +1354,10 @@ export default function ReportTemplates() {
               // dateRange they cannot carry (see businessDefaultRange).
               value:
                 businessDefaultRange(template, t)
-                  ?? (template.defaults.dateRange === null && ALL_TIME_WITHOUT_PERIOD.has(template.defaults.type ?? '')
+                  ?? (template.defaults.dateRange === null && template.defaults.type === 'performance'
+                      // What the server takes when none is stored.
+                      ? t('reports.reportBuilder.period.presets.last_30_days')
+                      : template.defaults.dateRange === null && ALL_TIME_WITHOUT_PERIOD.has(template.defaults.type ?? '')
                       ? t('reports.reportBuilder.period.presets.all_time')
                       : template.defaults.dateRange?.preset
                       ? template.defaults.dateRange.preset.replace(/_/g, ' ')
@@ -1353,30 +1386,29 @@ export default function ReportTemplates() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 data-testid="reports-templates-heading" className="text-xl font-semibold tracking-tight">{t('reports.reportTemplates.title')}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t('reports.reportTemplates.description')}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {loading && (
-            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {t('reports.reportTemplates.syncing')}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => handleOpenBuilder()}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('reports.reportTemplates.newReport')}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('reports.reportTemplates.title')}
+        headingTestId="reports-templates-heading"
+        description={t('reports.reportTemplates.description')}
+        actions={
+          <>
+            {loading && (
+              <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {t('reports.reportTemplates.syncing')}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenBuilder()}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" />
+              {t('reports.reportTemplates.newReport')}
+            </button>
+          </>
+        }
+      />
 
       {orgTarget.pickerVisible && (
         <div className="max-w-sm">
@@ -1399,7 +1431,32 @@ export default function ReportTemplates() {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-h-10 min-w-0 items-center rounded-md border bg-background px-3 max-sm:w-full">
+          <SearchBox value={search} onChange={setSearch} scope={t('reports.reportTemplates.search')} wait={false} testId="report-templates-search" />
+        </div>
+        <FilterSelect
+          label={t('reports.reportsList.table.type')}
+          value={typeFilter}
+          onChange={(event) => setTypeFilter(event.target.value)}
+          data-testid="report-templates-type"
+          className="max-w-full sm:w-52"
+        >
+          <option value="">{t('reports.reportsList.allTypes')}</option>
+          {reportTypeValues
+            .filter(type => canUseBusinessReportType(type) && (isPartnerScope || !isBusinessReportType(type)))
+            .map(type => <option key={type} value={type}>{getReportTypeLabel(type)}</option>)}
+        </FilterSelect>
+      </div>
+
       <div className="space-y-8">
+        {nothingFound && (
+          <NoMatchState
+            testId="report-templates-no-match"
+            object={t('reports.reportTemplates.objects')}
+            onClearFilters={() => { setSearch(''); setTypeFilter(''); }}
+          />
+        )}
         {businessTemplates.length > 0 && (
           <TemplateSection
             group="business"
@@ -1409,40 +1466,50 @@ export default function ReportTemplates() {
             {businessTemplates.map(renderCard)}
           </TemplateSection>
         )}
-        <TemplateSection group="general" title={t('reports.reportTemplates.groups.general')}>
-          {generalTemplates.map(renderCard)}
-        </TemplateSection>
+        {generalTemplates.length > 0 && (
+          <TemplateSection group="general" title={t('reports.reportTemplates.groups.general')}>
+            {generalTemplates.map(renderCard)}
+          </TemplateSection>
+        )}
+        {shownSaved.length > 0 && (
+          <TemplateSection group="saved" title={t('reports.reportTemplates.groups.saved')} description={t('reports.reportTemplates.groups.savedDescription')}>
+            {shownSaved.map(renderCard)}
+          </TemplateSection>
+        )}
+        {saved.total > saved.read && (
+          <ListCutNote
+            shown={saved.read}
+            total={saved.total}
+            loading={loading}
+            onLoadMore={() => void fetchTemplates(saved.page + 1)}
+            note={words || typeFilter ? t('reports.reportTemplates.searchOnShown') : undefined}
+            testId="report-templates-cut"
+          />
+        )}
       </div>
 
-      {builderOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-lg border bg-card p-6 shadow-lg">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  {activeTemplate
-                    ? t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(activeTemplate) })
-                    : t('reports.reportTemplates.newReport')}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  {activeTemplate
-                    ? getTemplateDescription(activeTemplate)
-                    : t('reports.reportTemplates.blankConfigurationDescription')}
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="report-template-builder-close"
-                aria-label={t('common:actions.close')}
-                // The form's own Cancel: it asks first when there are unsaved edits.
-                onClick={() => (cancelBuilderRef.current ?? handleCloseBuilder)()}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-6">
+      <Dialog
+        open={builderOpen}
+        // The form's own Cancel: it asks first when there are unsaved edits.
+        onClose={() => (cancelBuilderRef.current ?? handleCloseBuilder)()}
+        title={activeTemplate
+          ? t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(activeTemplate) })
+          : t('reports.reportTemplates.newReport')}
+        maxWidth="5xl"
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
+        <h2 className="text-lg font-semibold">
+          {activeTemplate
+            ? t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(activeTemplate) })
+            : t('reports.reportTemplates.newReport')}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {activeTemplate
+            ? getTemplateDescription(activeTemplate)
+            : t('reports.reportTemplates.blankConfigurationDescription')}
+        </p>
+            <div className="mt-6 space-y-4">
+              <CopiedSitesNote count={siteCount({ filters: builderDefaults?.filters })} />
               <ReportBuilder
                 key={activeTemplate?.id ?? 'custom-template'}
                 mode="create"
@@ -1453,18 +1520,19 @@ export default function ReportTemplates() {
                 cancelRef={cancelBuilderRef}
               />
             </div>
-          </div>
-        </div>
-      )}
+      </Dialog>
+      {actions.dialog}
 
       {lifecycleTemplate && renderTemplateModal(
         lifecycleTemplate,
-        <HardwareLifecycleOptionsForm
+        lifecycleOptions,
+        () => setLifecycleTemplate(null),
+        (cancel) => <HardwareLifecycleOptionsForm
           value={lifecycleOptions}
           onChange={setLifecycleOptions}
           busy={creatingId === lifecycleTemplate.id}
           submitLabel={t('reports.lifecycleOptions.createReport')}
-          onCancel={() => setLifecycleTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(lifecycleTemplate, { ...lifecycleOptions }, 'organization', templateDelivery);
           }}
@@ -1473,12 +1541,14 @@ export default function ReportTemplates() {
 
       {threatTemplate && renderTemplateModal(
         threatTemplate,
-        <ThreatDetectionOptionsForm
+        threatOptions,
+        () => setThreatTemplate(null),
+        (cancel) => <ThreatDetectionOptionsForm
           value={threatOptions}
           onChange={setThreatOptions}
           busy={creatingId === threatTemplate.id}
           submitLabel={t('reports.threatDetectionOptions.createReport')}
-          onCancel={() => setThreatTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(threatTemplate, { ...threatOptions }, 'organization', templateDelivery);
           }}
@@ -1487,12 +1557,14 @@ export default function ReportTemplates() {
 
       {endpointManagementTemplate && renderTemplateModal(
         endpointManagementTemplate,
-        <EndpointManagementOptionsForm
+        endpointManagementOptions,
+        () => setEndpointManagementTemplate(null),
+        (cancel) => <EndpointManagementOptionsForm
           value={endpointManagementOptions}
           onChange={setEndpointManagementOptions}
           busy={creatingId === endpointManagementTemplate.id}
           submitLabel={t('reports.endpointManagementOptions.createReport')}
-          onCancel={() => setEndpointManagementTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(endpointManagementTemplate, { ...endpointManagementOptions }, 'organization', templateDelivery);
           }}
@@ -1501,12 +1573,14 @@ export default function ReportTemplates() {
 
       {vulnerabilityTemplate && renderTemplateModal(
         vulnerabilityTemplate,
-        <VulnerabilityManagementOptionsForm
+        vulnerabilityOptions,
+        () => setVulnerabilityTemplate(null),
+        (cancel) => <VulnerabilityManagementOptionsForm
           value={vulnerabilityOptions}
           onChange={setVulnerabilityOptions}
           busy={creatingId === vulnerabilityTemplate.id}
           submitLabel={t('reports.vulnerabilityManagementOptions.createReport')}
-          onCancel={() => setVulnerabilityTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(vulnerabilityTemplate, { ...vulnerabilityOptions }, 'organization', templateDelivery);
           }}
@@ -1515,12 +1589,14 @@ export default function ReportTemplates() {
 
       {backupStatusTemplate && renderTemplateModal(
         backupStatusTemplate,
-        <BackupStatusOptionsForm
+        backupStatusOptions,
+        () => setBackupStatusTemplate(null),
+        (cancel) => <BackupStatusOptionsForm
           value={backupStatusOptions}
           onChange={setBackupStatusOptions}
           busy={creatingId === backupStatusTemplate.id}
           submitLabel={t('reports.backupStatusOptions.createReport')}
-          onCancel={() => setBackupStatusTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(backupStatusTemplate, { ...backupStatusOptions }, 'organization', templateDelivery);
           }}
@@ -1529,12 +1605,14 @@ export default function ReportTemplates() {
 
       {identityTemplate && renderTemplateModal(
         identityTemplate,
-        <IdentityAccessOptionsForm
+        identityOptions,
+        () => setIdentityTemplate(null),
+        (cancel) => <IdentityAccessOptionsForm
           value={identityOptions}
           onChange={setIdentityOptions}
           busy={creatingId === identityTemplate.id}
           submitLabel={t('reports.identityAccessOptions.createReport')}
-          onCancel={() => setIdentityTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(identityTemplate, { ...identityOptions }, 'organization', templateDelivery);
           }}
@@ -1543,12 +1621,14 @@ export default function ReportTemplates() {
 
       {slaPerformanceTemplate && renderTemplateModal(
         slaPerformanceTemplate,
-        <TicketSlaPerformanceOptionsForm
+        slaPerformanceOptions,
+        () => setSlaPerformanceTemplate(null),
+        (cancel) => <TicketSlaPerformanceOptionsForm
           value={slaPerformanceOptions}
           onChange={setSlaPerformanceOptions}
           busy={creatingId === slaPerformanceTemplate.id}
           submitLabel={t('reports.ticketSlaPerformanceOptions.createReport')}
-          onCancel={() => setSlaPerformanceTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(slaPerformanceTemplate, ticketSlaPerformanceConfigFromOptions(slaPerformanceOptions), 'organization', templateDelivery);
           }}
@@ -1556,21 +1636,21 @@ export default function ReportTemplates() {
       )}
 
       {businessTemplate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            data-testid="business-report-options-modal"
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-6 shadow-lg"
-          >
-            <h2 className="text-lg font-semibold">
-              {t('reports.reportTemplates.useTemplateTitle', {
-                name: getTemplateDisplayName(businessTemplate),
-              })}
-            </h2>
+        <TemplateDialog
+          testId="business-report-options-modal"
+          title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(businessTemplate) })}
+          values={[ownerScope, ticketSlaOptions, technicianTimeOptions, arAgingOptions, aiUsageOptions, mrrRenewalsOptions, quoteWinRateOptions, clientProfitabilityOptions]}
+          busy={creatingId === businessTemplate.id}
+          lost={createLost}
+          onContinue={() => setCreateLost(false)}
+          onClose={() => setBusinessTemplate(null)}
+        >
+          {(cancel) => (
+            <>
             {/* Ownership (the create-only ownerScope selector) is common to all
                 three business types, so it belongs here in the shared shell,
                 above the type-specific form, and its value joins the POST
                 body in handleCreateDirect beside `config`. */}
-            <div className="mt-5 space-y-4">
               <ReportOwnerScopeField value={ownerScope} onChange={setOwnerScope} />
               {/* A user who may only create single-organization reports, with
                   no organization focused: nothing could own the report, so the
@@ -1581,27 +1661,51 @@ export default function ReportTemplates() {
                   <button
                     type="button"
                     className="rounded-md border px-4 py-2 text-sm"
-                    onClick={() => setBusinessTemplate(null)}
+                    onClick={cancel}
                   >
                     {t('common:actions.cancel')}
                   </button>
                 </div>
               ) : (
-                renderBusinessOptionsForm(businessTemplate)
+                renderBusinessOptionsForm(businessTemplate, cancel)
               )}
-            </div>
+            </>
+          )}
+        </TemplateDialog>
+      )}
+
+      {plainTemplate && renderTemplateModal(
+        plainTemplate,
+        null,
+        () => setPlainTemplate(null),
+        (cancel) => (
+          <div className="flex justify-end gap-2">
+            <button type="button" className="rounded-md border px-4 py-2 text-sm" onClick={cancel}>
+              {t('common:actions.cancel')}
+            </button>
+            <button
+              type="button"
+              data-testid="template-create-report"
+              disabled={creatingId === plainTemplate.id}
+              onClick={() => void handleCreateDirect(plainTemplate, {}, 'organization', templateDelivery)}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            >
+              {t('reports.postureOptions.createReport')}
+            </button>
           </div>
-        </div>
+        ),
       )}
 
       {postureTemplate && renderTemplateModal(
         postureTemplate,
-        <PostureReportOptionsForm
+        backupRequired,
+        () => setPostureTemplate(null),
+        (cancel) => <PostureReportOptionsForm
           backupRequired={backupRequired}
           busy={creatingId === postureTemplate.id}
           submitLabel={t('reports.postureOptions.createReport')}
           onBackupRequiredChange={setBackupRequired}
-          onCancel={() => setPostureTemplate(null)}
+          onCancel={cancel}
           onSubmit={() => {
             void handleCreateDirect(postureTemplate, { backupRequired }, 'organization', templateDelivery);
           }}
