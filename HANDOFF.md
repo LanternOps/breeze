@@ -1,15 +1,15 @@
 # Wave W1 (#15440): the policy page keeps what it does not show
 
 PR: none, as the brief asks. Finished text below under "Pull request text".
-Round 2 is at the end of this file and has the newer head and checks.
+Rounds 2 and 3 are at the end of this file. Round 3 has the newest head and checks.
 
 Branch: `feature/15430-software-approve-and-deny/wave-15440`, head after round 1 `3a684b0c56`, from `e13142ef4d`.
 Compare with `e13142ef4d`: 19 files changed, 663 insertions(+), 50 deletions(-).
 
 ## Contract: read this first
 
-- **The field for titles that Breeze manages has no name in "The contract"**, on `main` or on the start branch, and no branch of wave A8 existed to look at. The page reads **`managedTitles: Array<{ name: string; deviceCount: number }>`** in the answer of `GET /software-policies/:id/remediate/preview`, the shape of the existing `software`. If A8 used another name or shape, the page shows nothing new and does not fail. Then change `readManagedTitles` and the type in `RemediateConfirmDialog.tsx`, and the made-up answers in its test.
-- The page expects A8 to leave such titles out of `targets`, `software` and the counts. It takes nothing out itself.
+- **Titles that Breeze manages:** wave A8 fixed the field as **`managedByBreeze: Array<{ deviceId: string; titles: Array<{ name: string; vendor: string | null; version: string | null }> }>`** in the answer of `GET /software-policies/:id/remediate/preview`, the shape of `targets`. It lists at most 500 devices. `readManagedTitles` in `RemediateConfirmDialog.tsx` groups it by name with the number of different devices. An older server sends no such field, and then the dialog shows nothing new.
+- Such titles are not in `targets` and in no count of the answer. The page takes nothing out itself.
 
 ## What the plan asked for
 
@@ -99,7 +99,6 @@ None.
 
 ## Decisions for the owner
 
-- **The name `managedTitles`.** Taken, because the contract has none.
 - **An editor that was open while somebody else changed the policy.** The form sends its enforcement settings with every save, as before, but no longer the mode and the rules beside them. If the other person changed the mode, the settings apply to that new mode. Taken: accepted, because sending unedited lists would write over newer answers. The full answer is a version in the PATCH, which is a change of the API.
 - **Another mode for a policy with approved or denied titles** needs a new policy until W4. Taken, because the server refuses it without every list.
 
@@ -118,7 +117,7 @@ Title: `feat(web): the software policy page keeps rules it does not show, and Re
 - **Mode.** The server refuses another mode while a policy has approved or denied titles, so the form does not offer one and says why.
 - **Remediate.** The dialog sends the titles that it showed, with vendor and version, beside the devices. An older server, or more titles than one order may name, gets the devices alone, and the dialog says that everything found at that moment is removed.
 - **Result.** The message says how many confirmed removals and devices were left out, and why.
-- **Managed software.** Titles that Breeze manages are shown as left out when the preview names them (`managedTitles`).
+- **Managed software.** Titles that Breeze manages are shown as left out when the preview names them (`managedByBreeze`), by name with the number of devices, also when there is nothing to remove.
 - **Description.** Emptying the description of a policy is saved.
 - **Auto-uninstall.** An allowlist with denied titles uninstalls them also when it allows unknown software, so the option needs `devices.execute` there too.
 
@@ -153,10 +152,10 @@ Refs #15430
 
 | Check | Result |
 |---|---|
-| Web tests of `src/components/software`, `src/locales`, `src/lib/i18n`, and those that read the source from disk | 303 of 303 files; 5783 passed, 1 todo |
+| Web tests of `src/components/software`, `src/locales`, and those that read the source from disk | 293 of 293 files; 5683 passed, 1 todo |
 | Web type check (`astro check`) | 6386 files, 0 errors, 0 warnings |
 | eslint on the changed files | 11 files, no findings |
-| `pnpm pre-pr`, before the last commit | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
+| `pnpm pre-pr`, before the last two commits | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
 
 The tests of new behaviour were seen red before the change; the others are guards. Eight existing cases expected an unedited list in the request and were changed on purpose.
 
@@ -184,7 +183,7 @@ https://claude.ai/code/session_01PmtbuvBTNGE1RWV769UJrP
 
 ## Round 2
 
-New head: `d2aea3b319`. Compare with `3a684b0c56`: 13 files changed, 132 insertions(+), 47 deletions(-). The pull request text above is up to date.
+New head: `d2aea3b319`. Compare with `3a684b0c56`: 13 files changed, 132 insertions(+), 47 deletions(-). The pull request text was brought up to date.
 
 1. **A cleared description:** done. An edit sends the text as it is, also when it is empty. A create is unchanged. A policy that has no description (`null`) gets an empty text with its next save from the page; both read the same there.
 2. **"Auto-uninstall":** done. With a denied title the option needs `devices.execute` on every allowlist. The comment is corrected.
@@ -202,3 +201,26 @@ New head: `d2aea3b319`. Compare with `3a684b0c56`: 13 files changed, 132 inserti
 **Not run in this round:** `pnpm pre-pr` as a whole, the rest of the web suite, every API suite and the API type check (no API file changed), the browser (only words and one disabled state changed), and a second review. The translations were not read by a native speaker.
 
 **Not changed, as asked:** the enforcement settings that go with every save, and two people who edit at the same time. Both stay under "Decisions for the owner".
+
+## Round 3
+
+New head: `bd3b14df88`. Compare with `d2aea3b319`: 2 files changed, 72 insertions(+), 27 deletions(-).
+
+**Result:** done.
+
+- `RemediateConfirmDialog.tsx` reads `managedByBreeze`; what read `managedTitles` is gone. Names are grouped without regard to upper and lower case or spaces around them, as the server groups `software`. A device counts once for a name. The most devices come first, then by name.
+- A device entry without `deviceId` or `titles`, and a title without a name, are skipped; the others stay.
+- The block is shown both when there is something to remove and when there is nothing.
+- The made-up answers in the tests have the real shape. Two devices with the same title in two versions are one line with 2 devices.
+- The answer lists at most 500 devices, so for more devices the number in a line can be lower than the real one. The answer has no mark for that, and the dialog does not say it.
+- "Contract: read this first" and the pull request text are corrected, and the open decision about the name is removed.
+
+**Seen red before the change:** 4 tests, because the block was not shown: the two versions as one line, nothing to remove, grouping and counting, a malformed entry. The four cases for a missing or empty field are guards and were green from the start.
+
+| Check, on the new head | Result |
+|---|---|
+| Web tests of `src/components/software`, `src/locales`, and those that read the source from disk | 293 of 293 files; 5683 passed, 1 todo. 190 of these files read the source from disk, 132 are in the two folders, and some are both |
+| Web type check (`astro check`) | 6386 files, 0 errors, 0 warnings |
+| eslint on the files that the wave changed | 11 of 11 files, no findings |
+
+**Not run in this round:** `src/lib/i18n` (not asked, no such file changed), `pnpm pre-pr` as a whole, the rest of the web suite, the API suites, the browser, the page against a server with wave A8, and a second review.
