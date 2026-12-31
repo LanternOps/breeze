@@ -1175,6 +1175,7 @@
     "declineRecordUntrusted": "Rechazada: el registro de decisión del dispositivo no está disponible",
     "endedWithAnother": "Finalizó antes de tiempo: otra elevación en este dispositivo tenía que terminar.",
     "notConfirmed": "El dispositivo no lo confirmó.",
+    "notConfirmedYet": "El dispositivo aún no lo ha confirmado.",
     "notDispatchedInTime": "No se envió a tiempo. No se iniciará.",
     "userDecisionPending": "Sin respuesta en el dispositivo",
     "userDeclined": "Rechazada en el dispositivo",
@@ -1261,7 +1262,9 @@
       "title": "Decisiones recientes",
       "empty": "Aún no hay solicitudes decididas.",
       "newest": "{{count}} decisiones recientes, la última primero",
-      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes.",
+      "oldSince": "{{status}}: leído {{time}}",
+      "neverRead": "{{status}}: sin leer"
     },
     "expires": {
       "expired": "venció"
@@ -1272,7 +1275,10 @@
     "description": "Solicitudes de elevación, reglas de aprobación e historial de auditorías en toda la flota.",
     "liveStatus": {
       "live": "En vivo",
-      "offline": "Desconectado"
+      "offline": "Desconectado",
+      "partial": "Parcialmente desactualizado",
+      "polling": "Se actualiza cada {{seconds}} segundos",
+      "lastRead": "última lectura: {{time}}"
     },
     "tabs": {
       "overview": "Descripción general",
@@ -1290,12 +1296,23 @@
       "status": "Estado",
       "allStatuses": "Todos los estados",
       "flow": "Flujo",
-      "allFlows": "Todos los flujos"
+      "allFlows": "Todos los flujos",
+      "search": "Buscar usuario, dispositivo o programa",
+      "organization": "Organización",
+      "allOrganizations": "Todas las organizaciones",
+      "orgNotApplied": "El enlace pide las solicitudes de {{asked}}, pero la página muestra {{shown}}. El filtro de organización no se aplica.",
+      "removeOrg": "Quitar este filtro",
+      "device": "Dispositivo: {{value}}",
+      "allDevices": "todos",
+      "oneDevice": "un dispositivo",
+      "clearDevice": "Mostrar todos los dispositivos"
     },
     "summary": {
-      "requestCount": "solicitudes {{count}}",
-      "requestCount_one": "solicitud {{count}}",
-      "requestCount_other": "solicitudes {{count}}"
+      "requestCount": "{{count}} solicitudes",
+      "requestCount_one": "{{count}} solicitud",
+      "requestCount_other": "{{count}} solicitudes",
+      "onPage": "{{shown}} de {{loaded}}",
+      "pageOnly": "La búsqueda y el filtro de organización solo revisan las solicitudes de esta página. {{total}} solicitudes cumplen los demás filtros."
     },
     "empty": {
       "title": "No hay solicitudes de elevación",
@@ -1393,7 +1410,7 @@
       "revoked": "Elevación revocada"
     },
     "title": "Revocar elevación activa",
-    "description": "Finaliza la ventana de elevación para <target>{{target}}</target> en <device>{{device}}</device> inmediatamente.",
+    "description": "Revoca la elevación para <target>{{target}}</target> en <device>{{device}}</device>. El acceso termina cuando el dispositivo lo confirma.",
     "form": {
       "reasonRequired": "Razón (requerido)",
       "reasonPlaceholder": "Registrado en la pista de auditoría"
@@ -1553,6 +1570,59 @@
       "enabled": "Activado",
       "orgWide": "En toda la organización"
     },
+    "criteria": {
+      "signer": {
+        "is": "Firmado por {{value}}",
+        "not": "Firmado, pero no por {{value}}"
+      },
+      "thumbprint": {
+        "is": "El certificado de firma es {{value}}",
+        "not": "El certificado de firma se conoce y no es {{value}}"
+      },
+      "signerGroup": {
+        "is": "Firmado por un miembro del grupo",
+        "not": "Firmado, pero por ningún miembro del grupo"
+      },
+      "hash": {
+        "is": "El hash del archivo es {{value}}",
+        "not": "El hash del archivo se conoce y no es {{value}}"
+      },
+      "path": {
+        "is": "La ruta coincide con {{value}}",
+        "not": "La ruta se conoce y no coincide con {{value}}"
+      },
+      "parent": {
+        "is": "Iniciado por {{value}}",
+        "not": "Iniciado por un programa conocido, pero no por {{value}}"
+      },
+      "commandLine": {
+        "is": "La línea de comandos contiene {{value}}",
+        "not": "La línea de comandos se conoce y no contiene {{value}}"
+      },
+      "user": {
+        "is": "El usuario es {{value}}",
+        "not": "El usuario no es {{value}}"
+      },
+      "adGroup": {
+        "is": "El usuario está en el grupo de AD {{value}}",
+        "not": "Los grupos de AD del usuario se conocen y no incluyen {{value}}"
+      },
+      "tool": {
+        "is": "La herramienta de IA es {{value}}",
+        "not": "Una herramienta de IA, pero no {{value}}"
+      },
+      "riskTier": {
+        "is": "El nivel de riesgo es {{value}}",
+        "not": "El nivel de riesgo se conoce y no es {{value}}"
+      },
+      "window": "Entre las {{start}} y las {{end}} ({{timezone}})",
+      "windowOvernight": "Entre las 00:00 y las {{end}}, y entre las {{start}} y las 24:00 ({{timezone}})",
+      "windowInvalid": "Nunca: el intervalo de tiempo {{start}} – {{end}} ({{timezone}}) no es válido"
+    },
+    "names": {
+      "unread": "No se pudo leer el nombre",
+      "failed": "No se pudieron leer algunos nombres de sitios o grupos de firmantes."
+    },
     "deleteDialog": {
       "title": "Eliminar regla PAM",
       "message": "¿Eliminar la regla \"{{name}}\"? Las solicitudes de elevación ya no coincidirán con él.",
@@ -1590,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "Eliminar grupo de firmantes",
-      "message": "¿Eliminar el grupo de firmantes \"{{name}}\"? Las reglas que hacen referencia a él deben actualizarse primero.",
+      "question": "¿Eliminar el grupo de firmantes \"{{name}}\"?",
+      "checking": "Buscando reglas que lo usan…",
+      "unused": "Ninguna regla que usted puede ver lo usa.",
+      "usedBy": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "usedBy_one": "{{count}} regla lo usa y debe cambiarse primero:",
+      "usedBy_other": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "rulesFailed": "No se pudieron leer las reglas que lo usan. Un grupo usado por una regla no se eliminará.",
+      "openRules": "Abrir las reglas",
       "confirm": "Eliminar grupo"
     },
     "modal": {

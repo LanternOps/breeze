@@ -1175,6 +1175,7 @@
     "declineRecordUntrusted": "Abgelehnt: Entscheidungsprotokoll des Geräts nicht verfügbar",
     "endedWithAnother": "Vorzeitig beendet: Eine andere Rechteerhöhung auf diesem Gerät musste beendet werden.",
     "notConfirmed": "Vom Gerät nicht bestätigt.",
+    "notConfirmedYet": "Vom Gerät noch nicht bestätigt.",
     "notDispatchedInTime": "Nicht rechtzeitig gesendet. Startet nicht mehr.",
     "userDecisionPending": "Keine Antwort auf dem Gerät",
     "userDeclined": "Auf dem Gerät abgelehnt",
@@ -1198,8 +1199,8 @@
     "filters": {
       "status": "Status",
       "allStatuses": "Alle Status",
-      "flow": "Fließen",
-      "allFlows": "Alles fließt",
+      "flow": "Ablauf",
+      "allFlows": "Alle Abläufe",
       "from": "Von",
       "to": "Zu"
     },
@@ -1212,7 +1213,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "riskTierTitle": "Risikostufe {{tier}}"
     },
@@ -1253,7 +1254,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "expires": "Läuft ab"
     },
@@ -1261,7 +1262,9 @@
       "title": "Aktuelle Entscheidungen",
       "empty": "Noch keine entschiedenen Anträge.",
       "newest": "{{count}} aktuelle Entscheidungen, die letzte zuerst",
-      "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen."
+      "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen.",
+      "oldSince": "{{status}}: Stand {{time}}",
+      "neverRead": "{{status}}: nicht gelesen"
     },
     "expires": {
       "expired": "abgelaufen"
@@ -1271,8 +1274,11 @@
     "heading": "Privilegierter Zugriff",
     "description": "Rechteerhöhungsanfragen, Genehmigungsregeln und Auditverlauf für die gesamte Geräteflotte.",
     "liveStatus": {
-      "live": "Lebe",
-      "offline": "Offline"
+      "live": "Live",
+      "offline": "Offline",
+      "partial": "Teilweise veraltet",
+      "polling": "Aktualisiert alle {{seconds}} Sekunden",
+      "lastRead": "zuletzt gelesen {{time}}"
     },
     "tabs": {
       "overview": "Übersicht",
@@ -1289,13 +1295,24 @@
     "filters": {
       "status": "Status",
       "allStatuses": "Alle Status",
-      "flow": "Fließen",
-      "allFlows": "Alles fließt"
+      "flow": "Ablauf",
+      "allFlows": "Alle Abläufe",
+      "search": "Benutzer, Gerät oder Programm suchen",
+      "organization": "Organisation",
+      "allOrganizations": "Alle Organisationen",
+      "orgNotApplied": "Der Link fragt nach Anfragen von {{asked}}, die Seite zeigt aber {{shown}}. Der Organisationsfilter gilt hier nicht.",
+      "removeOrg": "Diesen Filter entfernen",
+      "device": "Gerät: {{value}}",
+      "allDevices": "alle",
+      "oneDevice": "ein Gerät",
+      "clearDevice": "Alle Geräte anzeigen"
     },
     "summary": {
       "requestCount": "{{count}} Anfragen",
       "requestCount_one": "{{count}} Anfrage",
-      "requestCount_other": "{{count}} Anfragen"
+      "requestCount_other": "{{count}} Anfragen",
+      "onPage": "{{shown}} von {{loaded}}",
+      "pageOnly": "Suche und Organisationsfilter sehen nur die Anfragen auf dieser Seite an. Zu den anderen Filtern passen {{total}} Anfragen."
     },
     "empty": {
       "title": "Keine Rechteerhöhungsanfragen",
@@ -1308,7 +1325,7 @@
       "device": "Gerät",
       "user": "Benutzer",
       "target": "Ziel",
-      "flow": "Fließen",
+      "flow": "Ablauf",
       "status": "Status",
       "riskTierTitle": "Risikostufe {{tier}}",
       "signer": "Unterzeichner: {{signer}}",
@@ -1393,7 +1410,7 @@
       "revoked": "Rechteerhöhung widerrufen"
     },
     "title": "Aktive Rechteerhöhung widerrufen",
-    "description": "Beendet das Zeitfenster für die Rechteerhöhung von <target>{{target}}</target> auf <device>{{device}}</device> sofort.",
+    "description": "Widerruft die Rechteerhöhung für <target>{{target}}</target> auf <device>{{device}}</device>. Der Zugriff endet, sobald das Gerät es bestätigt.",
     "form": {
       "reasonRequired": "Grund (erforderlich)",
       "reasonPlaceholder": "Im Audit Trail aufgezeichnet"
@@ -1553,6 +1570,59 @@
       "enabled": "Aktiviert",
       "orgWide": "Organisationsweit"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signiert von {{value}}",
+        "not": "Signiert, aber nicht von {{value}}"
+      },
+      "thumbprint": {
+        "is": "Signaturzertifikat ist {{value}}",
+        "not": "Signaturzertifikat ist bekannt und ist nicht {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signiert von einem Mitglied der Gruppe",
+        "not": "Signiert, aber von keinem Mitglied der Gruppe"
+      },
+      "hash": {
+        "is": "Datei-Hash ist {{value}}",
+        "not": "Datei-Hash ist bekannt und ist nicht {{value}}"
+      },
+      "path": {
+        "is": "Pfad entspricht {{value}}",
+        "not": "Pfad ist bekannt und entspricht nicht {{value}}"
+      },
+      "parent": {
+        "is": "Gestartet von {{value}}",
+        "not": "Von einem bekannten Programm gestartet, aber nicht von {{value}}"
+      },
+      "commandLine": {
+        "is": "Befehlszeile enthält {{value}}",
+        "not": "Befehlszeile ist bekannt und enthält nicht {{value}}"
+      },
+      "user": {
+        "is": "Benutzer ist {{value}}",
+        "not": "Benutzer ist nicht {{value}}"
+      },
+      "adGroup": {
+        "is": "Benutzer ist in der AD-Gruppe {{value}}",
+        "not": "AD-Gruppen des Benutzers sind bekannt und enthalten nicht {{value}}"
+      },
+      "tool": {
+        "is": "KI-Werkzeug ist {{value}}",
+        "not": "Ein KI-Werkzeug, aber nicht {{value}}"
+      },
+      "riskTier": {
+        "is": "Risikostufe ist {{value}}",
+        "not": "Risikostufe ist bekannt und ist nicht {{value}}"
+      },
+      "window": "Zwischen {{start}} und {{end}} ({{timezone}})",
+      "windowOvernight": "Zwischen 00:00 und {{end}} sowie zwischen {{start}} und 24:00 ({{timezone}})",
+      "windowInvalid": "Nie: Das Zeitfenster {{start}} – {{end}} ({{timezone}}) ist nicht gültig"
+    },
+    "names": {
+      "unread": "Name konnte nicht gelesen werden",
+      "failed": "Einige Namen von Standorten oder Unterzeichnergruppen konnten nicht gelesen werden."
+    },
     "deleteDialog": {
       "title": "PAM-Regel löschen",
       "message": "Regel „{{name}}“ löschen? Rechteerhöhungsanfragen werden dieser Regel nicht mehr zugeordnet.",
@@ -1590,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "Unterzeichnergruppe löschen",
-      "message": "Unterzeichnergruppe „{{name}}“ löschen? Regeln, die darauf verweisen, müssen zuerst aktualisiert werden.",
+      "question": "Unterzeichnergruppe „{{name}}“ löschen?",
+      "checking": "Regeln, die sie verwenden, werden gesucht…",
+      "unused": "Keine Regel, die Sie sehen können, verwendet sie.",
+      "usedBy": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
+      "usedBy_one": "{{count}} Regel verwendet sie und muss zuerst geändert werden:",
+      "usedBy_other": "{{count}} Regeln verwenden sie und müssen zuerst geändert werden:",
+      "rulesFailed": "Die Regeln, die sie verwenden, konnten nicht gelesen werden. Eine Gruppe, die von einer Regel verwendet wird, wird nicht gelöscht.",
+      "openRules": "Regeln öffnen",
       "confirm": "Gruppe löschen"
     },
     "modal": {
