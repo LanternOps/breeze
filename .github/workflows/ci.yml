@@ -3238,6 +3238,23 @@ jobs:
           $junction = @($out | Select-String -Pattern '^--- PASS: TestLocalStoreRefusesJunction(InsideStore|Root) ').Count
           if ($junction -ne 2) { throw "expected 2 passing junction tests, got $junction" }
 
+      # Back up a file over 2 GiB to a local store, check it and restore it
+      # (about a minute), and stop an object that is larger than its entry.
+      - name: Run Windows large file tests for the local backup store (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup -run '^TestLocalStore_' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: TestLocalStore').Count
+          if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
+          if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
+
       # #9253: the YARA-X engine never started under a Windows service because
       # yaraxwasm hands os.Stderr (an invalid handle without a console) to the
       # wasm guest. yarac.EnsureEngine swaps an unusable stderr for NUL. These
