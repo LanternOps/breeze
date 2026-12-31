@@ -276,11 +276,14 @@ shows it. A field set at delivery is excluded from the hash and compared with th
 | `backup_run`, `mssql_backup`, `hyperv_backup` | Paths or databases, and `storageIdentity`: `s3\|<endpoint>\|<region>\|<bucket>`, or the path of a local destination | The delivered destination equals the approved one. For S3, the session's `storageIdentity` must be present and equal, **and** every object URL the control plane returns is on that endpoint and bucket, because the session's own value is only the server's word | The session, its token and the snapshot id. Credentials are not bound: the server holds them, so it can read or delete what is already in the bucket |
 | `backup_restore`, `backup_test_restore`, `mssql_restore`, `hyperv_restore`, `vm_restore_from_backup`, `vm_instant_boot`, `bmr_recover`, `bare_metal_rebuild` | Snapshot id, target, and the SHA-256 and size of each control object the snapshot has (manifest, layout, system-state manifest) | The downloaded control objects match the approved digests, not only the `integrity` block set at delivery; each file then matches its checksum in the approved manifest | Where the bytes come from. The digests reach the phone through the server, so they fix the content from the approval on and do not prove that it was unchanged before. Files the manifest marks volatile or lists without a checksum are not bound; the result lists them |
 | `vault_sync` | Snapshot id, its manifest SHA-256, and the vault path | The delivered source holds a manifest with that digest; the configured vault path is the approved one | Where the source is |
-| `software_install` with a `downloadUrl` | Name, version, install arguments and `checksum` | The downloaded bytes match `checksum` | Whether those bytes are the product the operator had in mind: the checksum proves the bytes, not the product. The app shows name, version and SHA-256, so the operator can compare them with the vendor's |
+| `software_install` with a `downloadUrl` | Name, version, install arguments and `checksum` | The downloaded bytes match `checksum` | Whether those bytes are the product the operator had in mind: the checksum proves the bytes, not the product. The app shows name, version and SHA-256. The operator compares the SHA-256 with the one on the vendor's own page, not with a value from the Breeze server |
 | Homebrew installs and patches | Formula or cask name | The name has no `/`, and the tap that `brew` resolves it to is `homebrew/core` or `homebrew/cask`; anything else is refused | The version and content that Homebrew serves for that name at install time |
 | Other package-manager installs and third-party patches | Provider and package id | The resolved provider and id are the approved ones | The content the package source serves for that id at install time |
 | `oem_update_run` | The whole payload | The agent's own list of vendor publishers and hosts, and the download's SHA-256 | Which updates the vendor's tool then selects |
 
+- **Backup payloads need a new field.** The queued `backup_run`, `mssql_backup` and `hyperv_backup`
+  payloads have no `storageIdentity` today. The server must add it when it queues the command, and
+  under `enforce` the agent refuses a backup payload without it (under `audit`, it reports it).
 - **A snapshot without recorded digests** can still be restored: the payload says so in the hashed
   field, and the app shows "content not verified" before the operator signs. The server cannot turn
   an approval with digests into one without them.
@@ -607,7 +610,7 @@ keeps running (Goals 3 and 4).
      reported (refused, with the old policy left in place, from wave 8); an unchanged block is not.
      The camelCase spelling of the same block gives the same result.
    - Each row of the binding table has a case where the delivered value differs from the approved one:
-     a backup session for another bucket, a session with the right identity whose object URL is on
+     a backup payload without `storageIdentity`, a backup session for another bucket, a session with the right identity whose object URL is on
      another bucket, a restore whose manifest has another digest, a Homebrew name with a tap, and a
      short Homebrew name that resolves to a third-party tap.
 5. Standing rules + the five producers and the Tier A heartbeat settings.
