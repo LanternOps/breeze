@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "Integridade dos backups",
+    "object": "itens de backup",
     "subtitle": "Todos os dispositivos que o Breeze gerencia, além de tudo o que o provedor de backup informa.",
     "staleBanner": "Alguns dados do provedor estão desatualizados. Mostrando o último estado visto.",
     "unmappedNotice": "{{value}} dispositivos pertencem a clientes do provedor que ainda não estão mapeados para uma organização do Breeze.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{covered}} de {{total}} endpoints têm um backup recente",
     "definition": "“Recente” significa um backup bem-sucedido nas últimas 48 horas. A integridade de um dispositivo reflete sua última execução, então ele pode ter um backup recente e ainda mostrar Crítico se essa execução falhou.",
     "providerOnly": "{{value}} endpoints apenas do provedor",
-    "m365Accounts": "{{value}} contas do Microsoft 365",
     "status": {
       "no_backups": "Sem backups",
       "completed": "Concluído",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Sem observação",
     "overdueLast": "Último: {{date}}",
-    "openDevice": "Abrir dispositivo",
+    "backupTab": "Aba Backup",
+    "backupTabOf": "Aba Backup: {{device}}",
     "empty": "Nenhum dispositivo corresponde a esses filtros.",
     "loadMore": "Carregar mais",
+    "notAllLoaded": "Nem tudo foi carregado ainda (linhas até agora: {{shown}}). A ordenação abrange apenas estas linhas.",
     "error": "Não foi possível carregar a integridade dos backups",
     "external": {
       "title": "Backup externo",

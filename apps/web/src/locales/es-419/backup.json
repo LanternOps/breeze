@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "Estado de las copias de seguridad",
+    "object": "copias de seguridad",
     "subtitle": "Todos los dispositivos que administra Breeze, más todo lo que informa su proveedor de copias de seguridad.",
     "staleBanner": "Algunos datos del proveedor están desactualizados. Se muestra lo último que se vio.",
     "unmappedNotice": "{{value}} dispositivos pertenecen a clientes del proveedor que todavía no están asignados a una organización de Breeze.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{covered}} de {{total}} endpoints tienen una copia de seguridad reciente",
     "definition": "«Reciente» significa una copia de seguridad exitosa en las últimas 48 horas. El estado de un dispositivo refleja su última ejecución, por lo que puede tener una copia reciente y aun así mostrar Crítico si esa ejecución falló.",
     "providerOnly": "{{value}} endpoints solo del proveedor",
-    "m365Accounts": "{{value}} cuentas de Microsoft 365",
     "status": {
       "no_backups": "Sin copias de seguridad",
       "completed": "Completado",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Sin observación",
     "overdueLast": "Última: {{date}}",
-    "openDevice": "Abrir dispositivo",
+    "backupTab": "Pestaña Respaldo",
+    "backupTabOf": "Pestaña Respaldo: {{device}}",
     "empty": "Ningún dispositivo coincide con estos filtros.",
     "loadMore": "Cargar más",
+    "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). La ordenación solo abarca estas filas.",
     "error": "No se pudo cargar el estado de las copias de seguridad",
     "external": {
       "title": "Copia de seguridad externa",

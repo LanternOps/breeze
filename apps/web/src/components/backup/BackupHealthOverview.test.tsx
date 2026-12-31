@@ -1,10 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupHealthOverview from './BackupHealthOverview';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const res = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
@@ -36,6 +39,8 @@ function respond(body: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/backup');
   respond({});
 });
 
@@ -176,8 +181,8 @@ describe('BackupHealthOverview', () => {
     render(<BackupHealthOverview orgId="org-1" />);
     fireEvent.click(await screen.findByTestId('backup-health-load-more'));
 
-    expect(await screen.findByTestId('backup-health-row-provider:p1')).toBeInTheDocument();
-    expect(screen.getByTestId('backup-health-row-breeze:d1')).toBeInTheDocument();
+    expect(await screen.findByTestId('backup-health-table-row-provider:p1')).toBeInTheDocument();
+    expect(screen.getByTestId('backup-health-table-row-breeze:d1')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('backup-health-load-more')).toBeNull());
     expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('cursor=c1');
   });
@@ -187,7 +192,7 @@ describe('BackupHealthOverview', () => {
   it('translates the row status and data sources instead of showing raw enum values', async () => {
     respond({ rows: [row({ status: 'failed', dataSources: ['files', 'system_state'] })] });
     render(<BackupHealthOverview orgId="org-1" />);
-    const rowEl = await screen.findByTestId('backup-health-row-breeze:d1');
+    const rowEl = await screen.findByTestId('backup-health-table-row-breeze:d1');
     expect(rowEl.textContent).toContain('Failed');
     expect(rowEl.textContent).toContain('Files & folders, System state');
   });
@@ -255,5 +260,60 @@ describe('BackupHealthOverview', () => {
     expect(screen.queryByTestId('backup-health-load-more')).toBeNull();
     expect(screen.queryByTestId('backup-health-stale')).toBeNull();
     expect(screen.queryByText(/12/)).toBeNull();
+  });
+
+  it('shows nothing of the organization before while the next one is read', async () => {
+    const { rerender } = render(<BackupHealthOverview orgId="org-1" />);
+    await screen.findAllByText('SRV01');
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    rerender(<BackupHealthOverview orgId="org-2" />);
+    expect(screen.queryByText('SRV01')).toBeNull();
+    expect(screen.queryByTestId('backup-health-coverage')).toBeNull();
+    answer(page(['OTHER'], null));
+    await screen.findAllByText('OTHER');
+  });
+
+  it('does not say that nothing matches before the first answer', async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    render(<BackupHealthOverview orgId="org-1" />);
+    expect(await screen.findByTestId('backup-health-state-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-health-empty')).toBeNull();
+  });
+
+  it('reads again on Retry after a failure, with the filters still in place', async () => {
+    fetchMock.mockResolvedValue(res({}, false));
+    render(<BackupHealthOverview orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('backup-health-filter-health'), { target: { value: 'critical' } });
+    const failed = await screen.findByTestId('backup-health-error');
+    respond({});
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await screen.findAllByText('SRV01');
+    expect(screen.queryByTestId('backup-health-error')).toBeNull();
+    expect(screen.getByTestId('backup-health-filter-health')).toHaveValue('critical');
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('health=critical');
+  });
+
+  it('asks for the same page again when "Load more" failed', async () => {
+    fetchMock.mockResolvedValueOnce(page(['SRV01'], 'c1')).mockResolvedValueOnce(res({}, false));
+    render(<BackupHealthOverview orgId="org-1" />);
+    fireEvent.click(await screen.findByTestId('backup-health-load-more'));
+    const failed = await screen.findByTestId('backup-health-error');
+    expect(screen.getAllByText('SRV01').length).toBeGreaterThan(0);
+    fetchMock.mockResolvedValueOnce(page(['SRV02'], null));
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await screen.findAllByText('SRV02');
+    expect(screen.getAllByText('SRV01').length).toBeGreaterThan(0);
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('cursor=c1');
+  });
+
+  it('says how much is loaded, and that sorting covers only that', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('cursor=c1') ? page(['SRV02'], null) : page(['SRV01'], 'c1')));
+    render(<BackupHealthOverview orgId="org-1" />);
+    const cut = await screen.findByTestId('backup-health-cut');
+    expect(cut).toHaveTextContent('Not everything is loaded yet (rows so far: 1). Sorting covers only these rows.');
+    fireEvent.click(within(cut).getByRole('button', { name: 'Load more' }));
+    await screen.findAllByText('SRV02');
+    expect(screen.queryByTestId('backup-health-cut')).toBeNull();
   });
 });

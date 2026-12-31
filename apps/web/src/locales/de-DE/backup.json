@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "Backup-Zustand",
+    "object": "Backups",
     "subtitle": "Jedes von Breeze verwaltete Gerät, plus alles, was Ihr Backup-Anbieter meldet.",
     "staleBanner": "Einige Anbieterdaten sind veraltet. Angezeigt wird der zuletzt bekannte Stand.",
     "unmappedNotice": "{{value}} Geräte gehören zu Anbieterkunden, die noch keiner Breeze-Organisation zugeordnet sind.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{covered}} von {{total}} Endgeräten haben eine aktuelle Sicherung",
     "definition": "„Aktuell“ bedeutet eine erfolgreiche Sicherung in den letzten 48 Stunden. Der Zustand eines Geräts richtet sich nach seinem letzten Lauf – es kann also eine aktuelle Sicherung haben und trotzdem „Kritisch“ anzeigen, wenn dieser Lauf fehlgeschlagen ist.",
     "providerOnly": "{{value}} Endgeräte nur beim Anbieter",
-    "m365Accounts": "{{value}} Microsoft 365 Konten",
     "status": {
       "no_backups": "Keine Sicherungen",
       "completed": "Abgeschlossen",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Keine Beobachtung",
     "overdueLast": "Zuletzt: {{date}}",
-    "openDevice": "Gerät öffnen",
+    "backupTab": "Registerkarte „Sicherung“",
+    "backupTabOf": "Registerkarte „Sicherung“: {{device}}",
     "empty": "Kein Gerät passt zu diesen Filtern.",
     "loadMore": "Mehr laden",
+    "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Die Sortierung erfasst nur diese Zeilen.",
     "error": "Backup-Zustand konnte nicht geladen werden",
     "external": {
       "title": "Externe Sicherung",

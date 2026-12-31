@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "Stato dei backup",
+    "object": "backup",
     "subtitle": "Ogni dispositivo gestito da Breeze, più tutto ciò che segnala il provider di backup.",
     "staleBanner": "Alcuni dati del provider non sono aggiornati. Viene mostrato l'ultimo stato rilevato.",
     "unmappedNotice": "{{value}} dispositivi appartengono a clienti del provider non ancora associati a un'organizzazione Breeze.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{covered}} endpoint su {{total}} hanno un backup recente",
     "definition": "«Recente» indica un backup riuscito nelle ultime 48 ore. Lo stato di un dispositivo riflette la sua ultima esecuzione: può avere un backup recente e mostrare comunque Critico se quell’esecuzione è fallita.",
     "providerOnly": "{{value}} endpoint solo del provider",
-    "m365Accounts": "{{value}} account Microsoft 365",
     "status": {
       "no_backups": "Nessun backup",
       "completed": "Completato",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Nessuna osservazione",
     "overdueLast": "Ultimo: {{date}}",
-    "openDevice": "Apri il dispositivo",
+    "backupTab": "Scheda Backup",
+    "backupTabOf": "Scheda Backup: {{device}}",
     "empty": "Nessun dispositivo corrisponde a questi filtri.",
     "loadMore": "Carica altri",
+    "notAllLoaded": "Non è ancora stato caricato tutto (righe finora: {{shown}}). L’ordinamento riguarda solo queste righe.",
     "error": "Impossibile caricare lo stato dei backup",
     "external": {
       "title": "Backup esterno",

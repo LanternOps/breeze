@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "Yedekleme durumu",
+    "object": "yedeklemeler",
     "subtitle": "Breeze'in yönettiği her cihaz ve yedekleme sağlayıcınızın bildirdiği her şey.",
     "staleBanner": "Bazı sağlayıcı verileri güncel değil. En son görülen durum gösteriliyor.",
     "unmappedNotice": "{{value}} cihaz, henüz bir Breeze kuruluşuyla eşlenmemiş sağlayıcı müşterilerine ait.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{total}} uç noktadan {{covered}} tanesinin güncel yedeği var",
     "definition": "“Yakın zamanlı”, son 48 saatte başarılı bir yedekleme anlamına gelir. Bir cihazın durumu son çalıştırmasını yansıtır; bu nedenle yakın zamanlı bir yedeği olsa bile o çalıştırma başarısız olduysa Kritik görünebilir.",
     "providerOnly": "Yalnızca sağlayıcıda olan {{value}} uç nokta",
-    "m365Accounts": "{{value}} Microsoft 365 hesabı",
     "status": {
       "no_backups": "Yedek yok",
       "completed": "Tamamlandı",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Gözlem yok",
     "overdueLast": "Son: {{date}}",
-    "openDevice": "Cihazı aç",
+    "backupTab": "Yedekleme sekmesi",
+    "backupTabOf": "Yedekleme sekmesi: {{device}}",
     "empty": "Bu filtrelere uyan cihaz yok.",
     "loadMore": "Daha fazla yükle",
+    "notAllLoaded": "Henüz her şey yüklenmedi (şu ana kadarki satır sayısı: {{shown}}). Sıralama yalnızca bu satırları kapsar.",
     "error": "Yedekleme durumu yüklenemedi",
     "external": {
       "title": "Dış yedekleme",

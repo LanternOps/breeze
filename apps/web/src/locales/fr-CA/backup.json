@@ -1650,6 +1650,7 @@
   },
   "backupHealth": {
     "title": "État des sauvegardes",
+    "object": "sauvegardes",
     "subtitle": "Tous les appareils gérés par Breeze, ainsi que tout ce que remonte votre fournisseur de sauvegarde.",
     "staleBanner": "Certaines données du fournisseur ne sont plus à jour. Voici le dernier état connu.",
     "unmappedNotice": "{{value}} appareils appartiennent à des clients du fournisseur qui ne sont pas encore associés à une organisation Breeze.",
@@ -1658,7 +1659,6 @@
     "coverage": "{{covered}} des {{total}} postes ont une sauvegarde récente",
     "definition": "« Récente » signifie une sauvegarde réussie au cours des 48 dernières heures. L’état d’un appareil reflète sa dernière exécution : il peut avoir une sauvegarde récente et afficher tout de même Critique si cette exécution a échoué.",
     "providerOnly": "{{value}} postes connus du seul fournisseur",
-    "m365Accounts": "{{value}} comptes Microsoft 365",
     "status": {
       "no_backups": "Aucune sauvegarde",
       "completed": "Terminée",
@@ -1745,9 +1745,11 @@
     },
     "noObservation": "Aucune observation",
     "overdueLast": "Dernière : {{date}}",
-    "openDevice": "Ouvrir l'appareil",
+    "backupTab": "Onglet Sauvegarde",
+    "backupTabOf": "Onglet Sauvegarde : {{device}}",
     "empty": "Aucun appareil ne correspond à ces filtres.",
     "loadMore": "Charger plus",
+    "notAllLoaded": "Tout n’est pas encore chargé (lignes jusqu’ici : {{shown}}). Le tri ne porte que sur ces lignes.",
     "error": "Impossible de charger l'état des sauvegardes",
     "external": {
       "title": "Sauvegarde externe",
