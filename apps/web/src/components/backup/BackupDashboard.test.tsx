@@ -923,10 +923,14 @@ describe('BackupDashboard usage history chart', () => {
       recentJobs: [
         { id: 'j1', deviceName: 'Alpha', status: 'failed', errorLog: '[stale-backup-reaper] No progress for 30 minutes' },
         { id: 'j2', deviceName: 'Beta', status: 'cancelled', errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)' },
+        { id: 'j3', deviceName: 'Gamma', status: 'failed', errorLog: 'backup stopped because the agent was updated or restarted', failureCategory: 'cancelled', failureCause: 'agent_restarted' },
       ],
     });
     render(<BackupDashboard />);
     expect(await screen.findByText('No progress for 30 minutes')).toBeTruthy();
+    // #14315: an agent restart is no failure.
+    expect(screen.getByText('Interrupted')).toBeTruthy();
+    expect(screen.getByText(/agent was updated or restarted/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
     expect(screen.queryByText(/stale-backup-reaper/)).toBeNull();
     expect(screen.queryByText(/2026-12-08T06/)).toBeNull();
     expect(screen.getByText(/Skipped: previous run still running/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);

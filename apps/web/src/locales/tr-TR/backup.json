@@ -148,6 +148,7 @@
     "partial": "Kısmi",
     "queued": "Sıraya alındı",
     "cancelled": "İptal edildi",
+    "interrupted": "Kesildi",
     "device": "Cihaz",
     "config": "Yapılandırma",
     "type": "Tür",
@@ -1169,6 +1170,7 @@
     "figuresFailed": "SLA değerleri yüklenemedi.",
     "configsFailed": "SLA yapılandırmaları yüklenemedi.",
     "eventsFailed": "İhlal olayları yüklenemedi.",
+    "eventsPageFailed": "İhlal olaylarının bu sayfası yüklenemedi.",
     "updateFailed": "SLA yapılandırması değiştirilemedi. Lütfen yeniden deneyin.",
     "earlyAccess": "Yedekleme SLA izleme erken erişimdedir. RPO/RTO uyumluluk takibi ve ihlal uyarıları çalışır, ancak eşiklerin ve algılama zamanlamasının ayarlanması gerekebilir."
   },

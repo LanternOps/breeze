@@ -148,6 +148,7 @@
     "partial": "Partielle",
     "queued": "En file d’attente",
     "cancelled": "Annulé",
+    "interrupted": "Interrompu",
     "device": "Appareil",
     "config": "Configuration",
     "type": "Type",
@@ -1169,6 +1170,7 @@
     "figuresFailed": "Impossible de charger les chiffres du SLA.",
     "configsFailed": "Impossible de charger les configurations SLA.",
     "eventsFailed": "Impossible de charger les événements de violation.",
+    "eventsPageFailed": "Impossible de charger cette page des événements de violation.",
     "updateFailed": "Impossible de modifier la configuration SLA. Veuillez réessayer.",
     "earlyAccess": "La surveillance des SLA de sauvegarde est en accès anticipé. Le suivi de la conformité RPO/RTO et les alertes de manquement fonctionnent, mais les seuils et les délais de détection peuvent devoir être ajustés."
   },

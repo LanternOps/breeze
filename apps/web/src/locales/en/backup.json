@@ -148,6 +148,7 @@
     "partial": "Partial",
     "queued": "Queued",
     "cancelled": "Cancelled",
+    "interrupted": "Interrupted",
     "device": "Device",
     "config": "Config",
     "type": "Type",
@@ -1169,6 +1170,7 @@
     "figuresFailed": "The SLA figures could not be loaded.",
     "configsFailed": "The SLA configurations could not be loaded.",
     "eventsFailed": "The breach events could not be loaded.",
+    "eventsPageFailed": "This page of the breach events could not be loaded.",
     "updateFailed": "Could not change the SLA configuration. Please try again.",
     "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
   },

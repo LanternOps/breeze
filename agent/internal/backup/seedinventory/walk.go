@@ -224,6 +224,17 @@ func (s *store) excluded(path string) bool {
 	return false
 }
 
+// never decides by the live path. Roots can lie in a shadow copy.
+func (s *store) never(root int, rel string) bool {
+	return s.Never != nil && s.Never(filepath.Join(s.LiveRoots[root], filepath.FromSlash(rel)))
+}
+
+// The record of a selected file repeats its name below its root.
+func (s *store) neverRecord(r Record) bool {
+	root, rel, err := s.splitPath(r)
+	return err == nil && (s.never(root, rel) || rel == filepath.Base(s.LiveRoots[root]) && s.never(root, ""))
+}
+
 // LocalPath is filepath.IsLocal for the names of real files. Windows reserves
 // names such as nul or com1, and drops a dot or space at the end, only in
 // ordinary paths. A folder can hold them all, and a shadow copy or a folder
@@ -261,6 +272,9 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 		return nil
 	}
 	if q.fileRoot {
+		if s.never(root, "") {
+			return nil
+		}
 		fi, err := literalpath.Lstat(path)
 		if err != nil {
 			return s.skipEntry(root, rel, "stat", err)
@@ -310,7 +324,7 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 				}
 				continue
 			}
-			if s.excluded(child) {
+			if s.excluded(child) || !d.IsDir() && s.never(root, filepath.Join(rel, name)) {
 				continue
 			}
 			info, err := s.info(d)

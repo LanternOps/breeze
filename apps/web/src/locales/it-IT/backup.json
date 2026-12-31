@@ -148,6 +148,7 @@
     "partial": "Parziale",
     "queued": "In coda",
     "cancelled": "Annullato",
+    "interrupted": "Interrotto",
     "device": "Dispositivo",
     "config": "Configurazione",
     "type": "Tipo",
@@ -1169,6 +1170,7 @@
     "figuresFailed": "Impossibile caricare i dati SLA.",
     "configsFailed": "Impossibile caricare le configurazioni SLA.",
     "eventsFailed": "Impossibile caricare gli eventi di violazione.",
+    "eventsPageFailed": "Impossibile caricare questa pagina degli eventi di violazione.",
     "updateFailed": "Impossibile modificare la configurazione SLA. Riprova.",
     "earlyAccess": "Il monitoraggio degli SLA di backup è in accesso anticipato. Il controllo della conformità RPO/RTO e gli avvisi di violazione funzionano, ma le soglie e i tempi di rilevamento potrebbero richiedere una regolazione."
   },
