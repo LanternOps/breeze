@@ -1714,6 +1714,8 @@
     "genericError": "Es ist ein Fehler aufgetreten",
     "createFailed": "Der Registrierungsschlüssel konnte nicht erstellt werden",
     "expiresAtPast": "Das Ablaufdatum muss in der Zukunft liegen.",
+    "expiresAtTooLate": "Das Ablaufdatum darf höchstens {{duration}} in der Zukunft liegen.",
+    "expiresAtLimit": "Höchstens {{duration}} ab jetzt.",
     "deleteFailed": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
     "deleted": "Registrierungsschlüssel „{{name}}“ gelöscht",
     "rotateFailed": "Der Registrierungsschlüssel konnte nicht rotiert werden",

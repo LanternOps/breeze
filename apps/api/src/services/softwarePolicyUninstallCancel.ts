@@ -18,8 +18,11 @@ import { deviceCommands, devices, organizations, type SoftwarePolicyRuleDefiniti
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { CommandTypes } from './commandQueue';
 import { complianceRowIdsOfCommands, lockComplianceRows } from './softwareComplianceRowLock';
-import { matchesSoftwareRule } from './softwarePolicyService';
-import { disarmsRemoval, rulesArmedForRemoval, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
+import { matchesSoftwareRule, normalizeSoftwarePolicyRules } from './softwarePolicyService';
+import {
+  disarmsRemoval, rulesArmedForRemoval, uninstallsUnnamedSoftware, type SoftwarePolicyRemovalState,
+} from './softwarePolicyRemovalArming';
+import { readRuleList } from './softwarePolicyRuleLists';
 
 /**
  * Where the policy's commands may be: its organization's devices, or for a
@@ -90,21 +93,33 @@ function matcher(rules: ReadonlyArray<Record<string, unknown>>): RuleMatcher {
 
 /**
  * The queued names a save stopped removing (#14736): a name some rule armed
- * before the save matched and no rule armed after it matches. The cancel is by
- * name, so a name still armed for any of its queued versions is kept.
+ * before the save matched and that the saved state does not remove: no rule
+ * armed after it matches, and it is not left unnamed on an allowlist that
+ * removes unnamed software and did not become an allowlist with this save. The
+ * cancel is by name, so a name still removed for any of its queued versions is
+ * kept. A rule's vendor is not compared (matcher), so an allow rule for one
+ * vendor also cancels another vendor's title; the next pass decides it again.
  */
 export function disarmedUninstallNames(
-  before: SoftwarePolicyRemovalState,
-  after: SoftwarePolicyRemovalState,
+  stored: SoftwarePolicyRemovalState,
+  saved: SoftwarePolicyRemovalState,
   queued: ReadonlyArray<{ name: string; version: string | null }>,
 ): string[] {
+  // An allowlist's rules as the workers read them, without blanks around a name.
+  const [before, after] = [stored, saved].map((state) =>
+    (stored.mode === 'allowlist' ? { ...state, rules: normalizeSoftwarePolicyRules(state.rules) } : state)) as [
+    SoftwarePolicyRemovalState, SoftwarePolicyRemovalState,
+  ];
   const armedBefore = matcher(rulesArmedForRemoval(before));
   const armedAfter = matcher(rulesArmedForRemoval(after));
+  const allowedAfter = before.mode === 'allowlist' && uninstallsUnnamedSoftware(after)
+    ? matcher(readRuleList(after.rules, 'software'))
+    : () => true;
   const stillArmed = new Set<string>();
   const disarmed = new Map<string, string>();
   for (const title of queued) {
     const key = title.name.trim().toLowerCase();
-    if (armedAfter(title)) stillArmed.add(key);
+    if (armedAfter(title) || !allowedAfter(title)) stillArmed.add(key);
     else if (armedBefore(title) && !disarmed.has(key)) disarmed.set(key, title.name);
   }
   return [...disarmed].filter(([key]) => !stillArmed.has(key)).map(([, name]) => name);

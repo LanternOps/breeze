@@ -1714,6 +1714,8 @@
     "genericError": "Si è verificato un errore",
     "createFailed": "Creazione chiave di registrazione non riuscita",
     "expiresAtPast": "La scadenza deve essere nel futuro.",
+    "expiresAtTooLate": "La scadenza può essere al massimo {{duration}} da adesso.",
+    "expiresAtLimit": "Al massimo {{duration}} da adesso.",
     "deleteFailed": "Eliminazione chiave di registrazione non riuscita",
     "deleted": "Chiave di registrazione \"{{name}}\" eliminata",
     "rotateFailed": "Rotazione chiave di registrazione non riuscita",

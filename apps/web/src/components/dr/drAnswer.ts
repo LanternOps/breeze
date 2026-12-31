@@ -1,3 +1,4 @@
+import { getOrgScope } from '@/hooks/useOrgScope';
 import { ActionError } from '@/lib/runAction';
 
 const refused = (body: unknown): boolean => !!body && typeof body === 'object' && (body as { success?: unknown }).success === false;
@@ -21,3 +22,13 @@ export const gotNoAnswer = (err: unknown): boolean =>
 /** `suppressErrorToast` for an action whose caller finds out what a lost answer stands for. */
 export const suppressLostAnswerToast = (status: number, _code: string | undefined, body?: unknown): boolean =>
   status >= 500 || isUnanswered(status, body);
+
+/**
+ * Ask it when a request is sent: tells afterwards whether the page still shows
+ * the organization the request was for. What it came to is not said, and nothing
+ * more is read for it, once another one is shown.
+ */
+export function sameOrganization(): () => boolean {
+  const { orgId } = getOrgScope();
+  return () => getOrgScope().orgId === orgId;
+}
