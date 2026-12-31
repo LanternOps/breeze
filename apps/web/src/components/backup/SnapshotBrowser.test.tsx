@@ -438,16 +438,62 @@ describe('SnapshotBrowser', () => {
       expect((screen.getByLabelText('Select folder Finance') as HTMLInputElement).checked).toBe(true);
     });
 
-    it('asks before selecting a folder over 1,000 files and honours a refusal', async () => {
-      arrangeFolderTree(2500);
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const finance = () => screen.getByLabelText('Select folder Finance') as HTMLInputElement;
+    const ask = async () => {
       render(<SnapshotBrowser />);
       await settle();
+      fireEvent.click(finance());
+      return screen.findByTestId('snapshot-large-folder-dialog');
+    };
 
-      fireEvent.click(screen.getByLabelText('Select folder Finance'));
-      expect(confirmSpy).toHaveBeenCalledTimes(1);
-      expect((screen.getByLabelText('Select folder Finance') as HTMLInputElement).checked).toBe(false);
-      confirmSpy.mockRestore();
+    it('asks before selecting a folder over 1,000 files, with its name and the number, and honours a refusal', async () => {
+      arrangeFolderTree(2500);
+      const question = await ask();
+      expect(question).toHaveTextContent('Select the folder Finance?');
+      expect(question).toHaveTextContent('about 2,500 files');
+      expect(finance().checked).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull());
+      expect(finance().checked).toBe(false);
+    });
+
+    it('selects the large folder once that is confirmed', async () => {
+      arrangeFolderTree(2500);
+      await ask();
+      fireEvent.click(screen.getByTestId('snapshot-large-folder-confirm'));
+      expect(finance().checked).toBe(true);
+      expect(decodeURIComponent(screen.getByTestId('snapshot-browser-restore-link').getAttribute('href') ?? '')).toContain('/Finance');
+    });
+
+    it('selects nothing when another backup is opened while the question stands', async () => {
+      arrangeFolderTree(2500);
+      const base = fetchMock.getMockImplementation()!;
+      const snapshot = (id: string) => ({ id, label: id, createdAt: '2026-03-31T00:00:00Z', sizeBytes: 1, fileCount: 5 });
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/snapshots'
+        ? makeJsonResponse({ data: [snapshot('snap-1'), snapshot('snap-2')] })
+        : base(String(input).replace('snap-2', 'snap-1'), init)));
+      await ask();
+      const confirm = screen.getByTestId('snapshot-large-folder-confirm');
+      fireEvent.change(document.getElementById('snapshot-browser-picker')!, { target: { value: 'snap-2' } });
+      expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
+      fireEvent.click(confirm);
+      await settle();
+      // The same folder is in this backup too: the question for the other one does not come back.
+      expect(finance().checked).toBe(false);
+      expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
+    });
+
+    it('selects nothing when the folder is left while the question stands', async () => {
+      arrangeFolderTree(2500);
+      await ask();
+      const confirm = screen.getByTestId('snapshot-large-folder-confirm');
+      fireEvent.click(screen.getByText('Finance', { selector: 'button' }));
+      expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
+      fireEvent.click(confirm);
+      fireEvent.click(screen.getByText('Root', { selector: 'button' }));
+      await settle();
+      expect(finance().checked).toBe(false);
+      expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
     });
 
   });

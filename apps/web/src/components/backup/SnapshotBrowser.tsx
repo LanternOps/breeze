@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { cn, marginLeftPxClass } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
@@ -518,6 +519,8 @@ export default function SnapshotBrowser() {
     [dirs, selectedFolder]
   );
   const folderCounts = useRef(new Map<string, number>());
+  /** The large folder that the question is about, and how many files the selection would cover with it. */
+  const [largeFolder, setLargeFolder] = useState<{ snapshotId: string; path: string; name: string; files: number } | null>(null);
   // Selecting a folder stores its tree path; the API expands it to the indexed
   // files beneath it when the restore is created (#9628).
   const toggleFolder = (item: SnapshotTreeItem) => {
@@ -528,15 +531,22 @@ export default function SnapshotBrowser() {
     if (state === 'checked' && !selectedFiles.has(item.path)) return;
     if (state !== 'checked' && count > 0) {
       const total = selectedFolderFileTotal(selectedFiles, folderCounts.current, count);
-      if (
-        total > LARGE_FOLDER_SELECTION_THRESHOLD &&
-        !window.confirm(t('snapshotBrowser.confirmLargeFolderSelection', { count: total }))
-      ) {
+      if (total > LARGE_FOLDER_SELECTION_THRESHOLD) {
+        setLargeFolder({ snapshotId: selectedSnapshotId, path: item.path, name: item.name, files: total });
         return;
       }
     }
     toggleFile(item.path);
   };
+  // The question holds only while its folder is on screen: once another folder or
+  // another backup is open it goes, and does not come back with that folder.
+  const askedFolder = largeFolder
+    && largeFolder.snapshotId === selectedSnapshotId
+    && visibleFolders.some((folder) => folder.path === largeFolder.path) ? largeFolder : null;
+  const questionGone = largeFolder !== null && askedFolder === null;
+  useEffect(() => {
+    if (questionGone) setLargeFolder(null);
+  }, [questionGone]);
   const rootLoaded = dirs[ROOT_DIR] !== undefined && !dirs[ROOT_DIR]!.loading;
   const rootEmpty = rootLoaded && dirs[ROOT_DIR]!.items.length === 0;
 
@@ -664,6 +674,20 @@ export default function SnapshotBrowser() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={askedFolder !== null}
+        onClose={() => setLargeFolder(null)}
+        onConfirm={() => {
+          if (askedFolder) setSelectedFiles((prev) => new Set(prev).add(askedFolder.path));
+          setLargeFolder(null);
+        }}
+        variant="warning"
+        title={t('snapshotBrowser.largeFolderTitle', { name: askedFolder?.name ?? '' })}
+        message={t('snapshotBrowser.confirmLargeFolderSelection', { files: formatNumber(askedFolder?.files ?? 0) })}
+        confirmLabel={t('snapshotBrowser.largeFolderConfirm')}
+        confirmTestId="snapshot-large-folder-confirm"
+        dialogTestId="snapshot-large-folder-dialog"
+      />
       <div>
         <h2 className="text-lg font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
         <p className="text-sm text-muted-foreground">
