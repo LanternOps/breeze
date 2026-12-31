@@ -1,17 +1,20 @@
 /** `reads` further reads, each `everyMs` after the one before it was answered. */
 export type ReadPace = readonly { reads: number; everyMs: number }[];
 
+const READ_LIMIT_MS = 60_000;
+
 /**
  * Reads something again until it has ended: one read at a time, none while the
  * browser tab is hidden, at the paces given, and no longer than they say. A
  * tab that was hidden goes on where it stood, so a long absence ends nothing.
  *
- * `read` answers true once there is nothing more to wait for; one that throws
- * counts as "not yet". `onGiveUp` is called when the last pace is used up.
+ * `read` answers null for "not yet", and once there is nothing more to wait for
+ * what is then to be done: it is not done any more after the stop. A read that
+ * throws, or that takes longer than a minute, counts as "not yet". `onGiveUp` is called when the last pace is used up.
  * Returns the stop, for the effect or the page that started it.
  */
 export function readWhileVisible({ read, pace, onGiveUp }: {
-  read: () => Promise<boolean>;
+  read: () => Promise<(() => void) | null>;
   pace: ReadPace;
   onGiveUp: () => void;
 }): () => void {
@@ -53,14 +56,21 @@ export function readWhileVisible({ read, pace, onGiveUp }: {
   const next = async () => {
     reading = true;
     count += 1;
-    const ended = await read().catch((err: unknown) => {
-      console.error('[readWhileVisible] read:', err);
-      return false;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const tooLong = new Promise<never>((_resolve, reject) => {
+      limit = setTimeout(() => reject(new Error('no answer within a minute')), READ_LIMIT_MS);
     });
+    const whenEnded = await Promise.race([read(), tooLong]).catch((err: unknown) => {
+      console.error('[readWhileVisible] read:', err);
+      return null;
+    });
+    clearTimeout(limit);
     reading = false;
     if (stopped) return;
-    if (ended) stop();
-    else plan();
+    if (whenEnded) {
+      stop();
+      whenEnded();
+    } else plan();
   };
   function onVisibility() {
     arm();

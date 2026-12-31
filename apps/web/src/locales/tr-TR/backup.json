@@ -1360,6 +1360,7 @@
     "failedToSave": "Kasa kaydedilemedi. Lütfen tekrar deneyin.",
     "saveUnknown": "Okunabilir bir yanıt gelmedi, bu yüzden kasanın kaydedilip kaydedilmediği bilinmiyor. Yazdıklarınız hâlâ burada ve kasa listesi yeniden okunuyor.",
     "addUnknown": "Okunabilir bir yanıt gelmedi, bu yüzden kasanın eklenip eklenmediği bilinmiyor. İkinci kez kaydetmeden önce yeniden okunan kasa listesinde arayın.",
+    "unknownAfterLeaving": "Okunabilir bir yanıt gelmedi, bu yüzden kasanın kaydedilip kaydedilmediği bilinmiyor. Kasa listesine bakın.",
     "deviceConfigNotSent": "Kasa kaydedildi, ancak yapılandırması cihaza gönderilemedi: {{error}}"
   },
   "vaultDashboard": {

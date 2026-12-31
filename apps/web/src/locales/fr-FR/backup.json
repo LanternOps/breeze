@@ -1360,6 +1360,7 @@
     "failedToSave": "Impossible d'enregistrer le coffre. Veuillez réessayer.",
     "saveUnknown": "Aucune réponse lisible n’est arrivée ; on ignore donc si le coffre a été enregistré. Votre saisie est toujours là et la liste des coffres est relue.",
     "addUnknown": "Aucune réponse lisible n’est arrivée ; on ignore donc si le coffre a été ajouté. Cherchez-le dans la liste des coffres, qui est relue, avant d’enregistrer une seconde fois.",
+    "unknownAfterLeaving": "Aucune réponse lisible n’est arrivée ; on ignore donc si le coffre a été enregistré. Consultez la liste des coffres.",
     "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}"
   },
   "vaultDashboard": {

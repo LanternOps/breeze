@@ -1360,6 +1360,7 @@
     "failedToSave": "Couldn't save the vault. Please try again.",
     "saveUnknown": "No answer came that can be read, so whether the vault was saved is not known. What you typed is still here, and the vault list is read again.",
     "addUnknown": "No answer came that can be read, so whether the vault was added is not known. Look for it in the vault list, which is read again, before you save a second time.",
+    "unknownAfterLeaving": "No answer came that can be read, so whether the vault was saved is not known. Look in the vault list.",
     "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}"
   },
   "vaultDashboard": {

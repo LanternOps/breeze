@@ -224,6 +224,19 @@ describe('VaultConfigDialog as a shared window', () => {
       expect(showToastMock).not.toHaveBeenCalled();
     });
 
+    it('says so in a message when the form was left meanwhile', async () => {
+      let done!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { done = resolve; });
+      const { unmount } = render(<VaultConfigDialog vault={saved} onClose={vi.fn()} onOutcomeUnknown={noOutcome} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
+      await waitFor(() => expect(done).toBeTypeOf('function'));
+      unmount();
+      await act(async () => done(json(null)));
+      expect(showToastMock).toHaveBeenCalledExactlyOnceWith({
+        type: 'warning', message: 'No answer came that can be read, so whether the vault was saved is not known. Look in the vault list.',
+      });
+    });
+
     it('says of a new vault to look in the list before saving again', async () => {
       answer = async () => json(null, true, 201);
       const onClose = vi.fn();

@@ -1360,6 +1360,7 @@
     "failedToSave": "Impossibile salvare il vault. Riprova.",
     "saveUnknown": "Non è arrivata alcuna risposta leggibile, quindi non è noto se il vault sia stato salvato. I dati inseriti sono ancora qui e l’elenco dei vault viene riletto.",
     "addUnknown": "Non è arrivata alcuna risposta leggibile, quindi non è noto se il vault sia stato aggiunto. Cercalo nell’elenco dei vault, che viene riletto, prima di salvare una seconda volta.",
+    "unknownAfterLeaving": "Non è arrivata alcuna risposta leggibile, quindi non è noto se il vault sia stato salvato. Controlla l’elenco dei vault.",
     "deviceConfigNotSent": "Vault salvato, ma la sua configurazione non è stata inviata al dispositivo: {{error}}"
   },
   "vaultDashboard": {

@@ -1360,6 +1360,7 @@
     "failedToSave": "Não foi possível salvar o cofre. Tente novamente.",
     "saveUnknown": "Nenhuma resposta legível chegou, portanto não se sabe se o cofre foi salvo. O que você digitou continua aqui e a lista de cofres é lida novamente.",
     "addUnknown": "Nenhuma resposta legível chegou, portanto não se sabe se o cofre foi adicionado. Procure-o na lista de cofres, que é lida novamente, antes de salvar pela segunda vez.",
+    "unknownAfterLeaving": "Nenhuma resposta legível chegou, portanto não se sabe se o cofre foi salvo. Consulte a lista de cofres.",
     "deviceConfigNotSent": "Cofre salvo, mas a configuração não pôde ser enviada ao dispositivo: {{error}}"
   },
   "vaultDashboard": {

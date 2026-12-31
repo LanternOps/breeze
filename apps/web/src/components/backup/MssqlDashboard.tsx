@@ -268,6 +268,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       setBackingUp(new Set(backupsInFlight.current));
     };
     /** Keeps the mark until the job has ended. `started`: the device said so; without that, only the job may know. */
+    let reported = false;
     const watch = (jobId: string, started: boolean) => {
       watches.current.set(key, watchBackupJob(jobId, orgId, (result) => {
         if (result.kind === 'notReadable') {
@@ -277,6 +278,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
           return;
         }
         release();
+        reported = true;
         if (result.kind === 'unknown') {
           notify('warning', t('mssqlDashboard.backupStateUnknown', { name }), { id: jobId });
           return;
@@ -341,7 +343,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         else watch(job, false);
         const readAgain = await fetchData();
         // The job may have ended while the list was read: that says more.
-        if (job !== null && !watches.current.has(key)) return;
+        if (reported) return;
         notify(
           'warning',
           readAgain ? t('mssqlDashboard.backupUnknown', { name }) : t('mssqlDashboard.backupUnknownUnread', { name }),

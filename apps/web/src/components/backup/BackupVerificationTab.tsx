@@ -174,7 +174,7 @@ export default function BackupVerificationTab({
       read: async () => {
         await (reading.current ?? fetchData());
         // The rows say what has ended, and with the last of them this effect stops.
-        return false;
+        return null;
       },
       onGiveUp: () => setStoppedReading(true),
     });

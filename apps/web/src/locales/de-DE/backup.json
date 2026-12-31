@@ -1360,6 +1360,7 @@
     "failedToSave": "Der Tresor konnte nicht gespeichert werden. Bitte erneut versuchen.",
     "saveUnknown": "Es kam keine lesbare Antwort, daher ist nicht bekannt, ob der Tresor gespeichert wurde. Ihre Eingaben sind noch da, und die Tresorliste wird neu gelesen.",
     "addUnknown": "Es kam keine lesbare Antwort, daher ist nicht bekannt, ob der Tresor hinzugefügt wurde. Suchen Sie ihn in der Tresorliste, die neu gelesen wird, bevor Sie ein zweites Mal speichern.",
+    "unknownAfterLeaving": "Es kam keine lesbare Antwort, daher ist nicht bekannt, ob der Tresor gespeichert wurde. Sehen Sie in der Tresorliste nach.",
     "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}"
   },
   "vaultDashboard": {

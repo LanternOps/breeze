@@ -864,6 +864,31 @@ describe('MssqlDashboard', () => {
         expect(await isMarked()).toBe(false);
       });
 
+      it('says that the start is not known when the named job may not be read either, also before the list was read again', async () => {
+        const reads: ((r: Response) => void)[] = [];
+        backup = async () => {
+          instances = () => new Promise((resolve) => { reads.push(resolve); });
+          return makeJsonResponse({ error: 'x', code: 'command_timeout', backupJobId: 'job-1' }, false, 503);
+        };
+        job = async () => makeJsonResponse({ error: 'Permission denied' }, false, 403);
+        render(<MssqlDashboard orgId="org-1" />);
+        await press();
+        await waitFor(() => expect(reads).toHaveLength(1));
+        await pass(10_000);
+        expect(jobReads()).toBe(1);
+        await act(async () => reads[0]!(makeJsonResponse({ data: two })));
+        expect(result()).toHaveTextContent('whether the backup started is not known');
+        expect(await isMarked()).toBe(false);
+      });
+
+      it('says that the state is not known when the job is not there', async () => {
+        job = async () => makeJsonResponse({ error: 'Job not found' }, false, 404);
+        await start();
+        await pass(10_000);
+        expect(result()).toHaveTextContent('is not known here any more');
+        expect(await isMarked()).toBe(false);
+      });
+
       it('stops when the page is left', async () => {
         const { unmount } = await start();
         unmount();

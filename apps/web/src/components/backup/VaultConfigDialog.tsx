@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { HardDrive, Loader2, Usb, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -77,6 +77,12 @@ export default function VaultConfigDialog({ vault, onClose, onOutcomeUnknown }: 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const titleId = useId();
+  /** The form was left while it saved: nothing said in it is seen any more. */
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => { left.current = true; };
+  }, []);
   const dirty = deviceId !== (vault?.deviceId ?? '')
     || vaultPath !== (vault?.vaultPath ?? '')
     || vaultType !== (vault?.type === 'usb' ? 'usb' : 'local')
@@ -154,6 +160,10 @@ export default function VaultConfigDialog({ vault, onClose, onOutcomeUnknown }: 
       if (!stays()) return;
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (err instanceof ActionError && isSaveUnknown(err.status, err.code, err.body)) {
+        if (left.current) {
+          showToast({ type: 'warning', message: t('vaultConfigDialog.unknownAfterLeaving') });
+          return;
+        }
         setError(isEdit ? t('vaultConfigDialog.saveUnknown') : t('vaultConfigDialog.addUnknown'));
         onOutcomeUnknown();
         return;

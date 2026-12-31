@@ -1360,6 +1360,7 @@
     "failedToSave": "No se pudo guardar la bóveda. Inténtalo de nuevo.",
     "saveUnknown": "No llegó ninguna respuesta legible, por lo que no se sabe si la bóveda se guardó. Lo que escribió sigue aquí y la lista de bóvedas se vuelve a leer.",
     "addUnknown": "No llegó ninguna respuesta legible, por lo que no se sabe si la bóveda se agregó. Búsquela en la lista de bóvedas, que se vuelve a leer, antes de guardar por segunda vez.",
+    "unknownAfterLeaving": "No llegó ninguna respuesta legible, por lo que no se sabe si la bóveda se guardó. Consulte la lista de bóvedas.",
     "deviceConfigNotSent": "Bóveda guardada, pero no se pudo enviar su configuración al dispositivo: {{error}}"
   },
   "vaultDashboard": {

@@ -19,19 +19,12 @@ export function watchBackupJob(jobId: string, orgId: string | undefined, onResul
     onGiveUp: () => onResult({ kind: 'unknown' }),
     read: async () => {
       const response = await fetchWithAuth(`/backup/jobs/${encodeURIComponent(jobId)}`, { orgIdOverride: orgId });
-      if (response.status === 403) {
-        onResult({ kind: 'notReadable' });
-        return true;
-      }
-      if (response.status === 404) {
-        onResult({ kind: 'unknown' });
-        return true;
-      }
-      if (!response.ok) return false;
+      if (response.status === 403) return () => onResult({ kind: 'notReadable' });
+      if (response.status === 404) return () => onResult({ kind: 'unknown' });
+      if (!response.ok) return null;
       const status = (await response.json() as { status?: unknown } | null)?.status;
-      if (typeof status !== 'string' || status === 'pending' || status === 'running') return false;
-      onResult({ kind: 'ended', status });
-      return true;
+      if (typeof status !== 'string' || status === 'pending' || status === 'running') return null;
+      return () => onResult({ kind: 'ended', status });
     },
   });
 }
