@@ -5,6 +5,7 @@ import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition }
 import { refreshPayloadForDelivery } from './commandDelivery';
 import { earlierFollowUps } from './commandResultFollowUp';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
+import { claimReleaseContext } from './claimReleaseContext';
 import {
   claimPendingCommandForDelivery,
   countInFlightCommandsForDevice,
@@ -519,7 +520,7 @@ async function deliverPreparedDeviceCommand(
   // recoverable; throwing here would 500 a request whose write already
   // committed.
   // Inside a held transaction the claim joined it, so that transaction still holds the command.
-  const releaseContext = getCurrentDbAccessContext() ? 'same_transaction' : 'later';
+  const releaseContext = claimReleaseContext();
   try {
     // A savepoint when a context is held: the caller's transaction also holds
     // the queued command, so a failed release must not fail its commit (#11225).

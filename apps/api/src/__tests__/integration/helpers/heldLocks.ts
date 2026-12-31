@@ -85,6 +85,25 @@ export async function holdOpen<T>(path: () => Promise<T>): Promise<{ value: T; r
   return { value, release };
 }
 
+/** The server process behind a connection. */
+export async function backendPid(connection: { execute: (query: SQL) => PromiseLike<unknown> }): Promise<number> {
+  const [row] = (await connection.execute(sql`SELECT pg_backend_pid() AS pid`)) as Array<{ pid: number }>;
+  return row!.pid;
+}
+
+/** The sessions that wait for a lock behind the session `pid`, and for no other session's. */
+export async function waitersFor(pid: number): Promise<number[]> {
+  const rows = await getTestDb().execute<{ pid: number }>(sql`
+    SELECT pid FROM pg_catalog.pg_stat_activity WHERE pg_blocking_pids(pid) = ARRAY[${pid}::int]`);
+  return rows.map((row) => row.pid);
+}
+
+/** Returns once exactly one session waits for the session `pid`, with the pid of the one that waits. */
+export async function onlyWaiterFor(pid: number): Promise<number> {
+  await expect.poll(async () => (await waitersFor(pid)).length, { timeout: 5000, message: `sessions that wait for ${pid}` }).toBe(1);
+  return (await waitersFor(pid))[0]!;
+}
+
 /** Whether another connection holds what `row` selects. */
 export async function isHeld(row: SQL): Promise<boolean> {
   try {

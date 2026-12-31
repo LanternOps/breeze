@@ -501,7 +501,21 @@ describe('deliverCancelCommand', () => {
     // The command row must go back to `pending`: the heartbeat/HTTP-poll path
     // is the fallback, and a stranded `sent` row would misreport a server-side
     // send failure as agent unreachability.
-    expect(releaseMock).toHaveBeenCalled();
+    expect(releaseMock).toHaveBeenCalledWith('cancel-cmd-id', expect.any(Date), 'later');
+  });
+
+  it('gives the claim back as part of the transaction that is open around it', async () => {
+    const { deliverCancelCommand } = await import('./scriptCancellation');
+    const { getCurrentDbAccessContext } = await import('../db');
+    withCommandRow({ id: 'cancel-cmd-id', type: 'script_cancel', payload: {}, agentId: 'agent-1' });
+    sendCommandToAgentMock.mockReturnValue(false);
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'organization' } as never);
+    try {
+      expect(await deliverCancelCommand('cancel-cmd-id', 'device-uuid')).toBe(false);
+    } finally {
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue(undefined);
+    }
+    expect(releaseMock).toHaveBeenCalledWith('cancel-cmd-id', expect.any(Date), 'same_transaction');
   });
 
   it('an indeterminate facade outcome reports true and keeps the claim (the reaper resolves the sent row)', async () => {

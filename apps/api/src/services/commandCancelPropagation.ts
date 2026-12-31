@@ -126,7 +126,8 @@ export async function propagateCancelledDeviceCommands(
  *
  * A `software_install` that is queued while this runs, and whose result row
  * another transaction holds, is left as it is, logged and not returned. A caller
- * that sweeps again takes it then.
+ * that must end every command and does not sweep again calls this a second time
+ * after its commit: the install is read first then, and its row waited for.
  *
  * Failure semantics (`isolateFailures`):
  *  - `false` (default inside a caller transaction): a hook failure propagates

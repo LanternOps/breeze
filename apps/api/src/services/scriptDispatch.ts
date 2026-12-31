@@ -14,6 +14,7 @@ import type { ScriptProposalRow } from '../db/schema/scriptProposals';
 import type { ScriptApprovalMethod } from '@breeze/shared';
 import { sha256Content } from './scriptVersions';
 import type { ProposalDispatchSnapshot } from './scriptProposals/dispatchSnapshot';
+import { claimReleaseContext } from './claimReleaseContext';
 import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
@@ -992,7 +993,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
             deviceId: device.id,
             deliveryOutcome,
           });
-          await releaseClaimedCommandDelivery(commandId, claimed.executedAt, 'later');
+          await releaseClaimedCommandDelivery(commandId, claimed.executedAt, claimReleaseContext());
         }
       } else {
         deliveryOutcome = 'claim_lost';

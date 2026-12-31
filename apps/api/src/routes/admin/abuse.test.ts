@@ -140,7 +140,7 @@ vi.mock('../../db', () => ({
 // #9719: the bulk cancel must go through cancelDeviceCommands so the per-type
 // cancellation hooks run for every command it flips.
 const { cancelDeviceCommandsMock } = vi.hoisted(() => ({
-  cancelDeviceCommandsMock: vi.fn(async () => [] as unknown[]),
+  cancelDeviceCommandsMock: vi.fn(async (_params: Record<string, unknown>) => [] as unknown[]),
 }));
 vi.mock('../../services/commandCancelPropagation', () => ({
   cancelDeviceCommands: cancelDeviceCommandsMock,
@@ -567,7 +567,11 @@ describe('admin/abuse — suspend mutation behavior', () => {
 
     // #9719: other pending/sent commands are cancelled through the shared
     // helper (UPDATE + per-type hooks), inside the suspend transaction.
-    expect(cancelDeviceCommandsMock).toHaveBeenCalledTimes(1);
+    // The second one runs after the commit, without the transaction, on the same commands.
+    expect(cancelDeviceCommandsMock).toHaveBeenCalledTimes(2);
+    const [inTransaction, afterCommit] = cancelDeviceCommandsMock.mock.calls.map(([params]) => params);
+    expect(afterCommit).not.toHaveProperty('executor');
+    expect(afterCommit).toEqual({ isolateFailures: true, result: { reason: 'partner_suspended_for_abuse' }, where: inTransaction!.where });
     expect(cancelDeviceCommandsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         result: { reason: 'partner_suspended_for_abuse' },
@@ -614,6 +618,20 @@ describe('admin/abuse — suspend mutation behavior', () => {
       userCount: 2,
       apiKeyCount: 3,
     });
+  });
+
+  it('stands when the second cancel fails, and says so in the response and the audit', async () => {
+    cancelDeviceCommandsMock.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('cancel failed'));
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'suspended', commandCancelFailed: true });
+    expect(runPostCommitCleanup).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(createAuditLog).mock.calls[0]![0]!.details).toMatchObject({ commandCancelError: 'cancel failed' });
   });
 
   it('expires the installer tokens and enrollment keys of every org under the partner, inside the suspend transaction', async () => {

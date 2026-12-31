@@ -12,6 +12,7 @@ import { users } from '../db/schema/users';
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { envInt } from '../utils/envInt';
 import { applyAutomationActionTerminal } from './automationActionResults';
+import { claimReleaseContext } from './claimReleaseContext';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { CommandTypes, insertQueuedCommandInTransaction } from './commandQueue';
 import { assertDeviceExecuteAllowed } from './partnerTrust.commands';
@@ -578,7 +579,7 @@ export async function deliverCancelCommand(
 
   // Release rather than strand as `sent`: otherwise the eventual reaper timeout
   // misattributes a server-side send failure to agent unreachability.
-  await releaseClaimedCommandDelivery(cancelCommandId, claimed.executedAt, 'later');
+  await releaseClaimedCommandDelivery(cancelCommandId, claimed.executedAt, claimReleaseContext());
   console.warn('[scriptCancellation] failed to deliver script_cancel to a connected agent', {
     cancelCommandId,
     deviceId,

@@ -10,6 +10,7 @@ import { backupSnapshots, devices, scriptExecutions } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { BROKERED_READ_COMMAND_TYPES, deliverBrokeredReadCommand } from './backupStorageSessions';
 import { RECOVERY_INTEGRITY_COMMAND_TYPES, deliverRecoveryCommandIntegrity } from './backupRecoveryCommandIntegrity';
+import { claimReleaseContext } from './claimReleaseContext';
 import {
   expireRefusedClaimedCommandDelivery,
   releaseClaimedCommandDelivery,
@@ -617,7 +618,7 @@ export async function refreshClaimedPayloadForPush(
   const refresher = refresherForClaimedPayload(type, payload);
   if (!refresher) return { ok: true, payload };
   // Inside a held transaction the claim joined it, so that transaction still holds the command.
-  const releaseContext: ClaimReleaseContext = hasDbAccessContext() ? 'same_transaction' : 'later';
+  const releaseContext = claimReleaseContext();
   try {
     return { ok: true, payload: await runRefresher(refresher, payload, ctx) };
   } catch (err) {
