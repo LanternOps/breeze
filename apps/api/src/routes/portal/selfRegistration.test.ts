@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   dbCalls: [] as string[],
   domainCalls: [] as string[],
   hostCalls: [] as string[],
+  store: vi.fn(),
   enqueue: vi.fn(),
   consume: vi.fn(),
   complete: vi.fn(),
@@ -39,7 +40,8 @@ vi.mock('./branding', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./branding')>()),
   resolvePortalHostOrgId: vi.fn(async (host: string) => { h.hostCalls.push(host); return null; }),
 }));
-vi.mock('../../services/portalSelfRegistration/queue', () => ({ enqueuePortalSelfRegistration: h.enqueue }));
+vi.mock('../../services/portalSelfRegistration/queue', () => ({ storePortalSelfRegistration: h.store }));
+vi.mock('../../services/mailLinks/queue', () => ({ enqueueMailLink: h.enqueue, isMailLinkJob: () => false }));
 vi.mock('../../services/portalSelfRegistration/complete', () => ({ completePortalSelfRegistration: h.complete }));
 vi.mock('./capabilityTokens', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./capabilityTokens')>()),
@@ -116,6 +118,7 @@ beforeEach(() => {
   h.hostCalls.length = 0;
   h.redisRef.current = {};
   ipCounter = 0;
+  h.store.mockResolvedValue('row-1');
   h.enqueue.mockResolvedValue(true);
   h.audit.mockResolvedValue(undefined);
   portalRateLimitBuckets.clear();
@@ -149,6 +152,8 @@ describe('POST /auth/self-register (D3, Review Focus 1)', () => {
     expect(h.domainCalls).toEqual([]);
     // The host is resolved by the worker, not here.
     expect(h.hostCalls).toEqual([]);
+    // One stored request and one job each.
+    expect(h.store).toHaveBeenCalledTimes(CLASSES.length);
     expect(h.enqueue).toHaveBeenCalledTimes(CLASSES.length);
   });
 
@@ -165,8 +170,8 @@ describe('POST /auth/self-register (D3, Review Focus 1)', () => {
     expect(ipSnaps[1]).toEqual(ipSnaps[0]);
     expect(JSON.parse(ipSnaps[0]!.body)).toEqual({ error: 'Too many requests. Please try again later.' });
     expect(Number(ipSnaps[0]!.retryAfter)).toBeGreaterThan(0);
-    // A throttled submit enqueues nothing: 5 accepted per IP, twice.
-    expect(h.enqueue).toHaveBeenCalledTimes(10);
+    // A throttled submit stores nothing: 5 accepted per IP, twice.
+    expect(h.store).toHaveBeenCalledTimes(10);
 
     // Per email: 3 / day, from different IPs.
     const emailSnaps = [];
@@ -174,7 +179,7 @@ describe('POST /auth/self-register (D3, Review Focus 1)', () => {
       for (let n = 0; n < 3; n += 1) expect((await submit({ email, name: 'P' })).status).toBe(200);
       emailSnaps.push(await snapshot(await submit({ email, name: 'P' })));
     }
-    expect(h.enqueue).toHaveBeenCalledTimes(16);
+    expect(h.store).toHaveBeenCalledTimes(16);
     expect(emailSnaps[0]!.status).toBe(429);
     expect(emailSnaps[1]).toEqual(emailSnaps[0]);
 
@@ -196,27 +201,37 @@ describe('POST /auth/self-register (D3, Review Focus 1)', () => {
     expect(keys).toContain('portal:selfreg:domain:contoso.example.com');
   });
 
-  it('submit enqueues email, name and the normalized host; an enqueue failure still returns the uniform 200', async () => {
+  it('submit stores email, name and the normalized host and enqueues only the id; an enqueue failure still returns the uniform 200', async () => {
     const ok = await snapshot(await submit({ email: 'Pat@Contoso.Example.com', name: '  Pat Doe ' }, { host: 'Portal.Contoso.Example.com:8443' }));
-    expect(h.enqueue).toHaveBeenCalledWith({ email: 'pat@contoso.example.com', name: 'Pat Doe', host: 'portal.contoso.example.com' });
+    expect(h.store).toHaveBeenCalledWith({ email: 'pat@contoso.example.com', name: 'Pat Doe', host: 'portal.contoso.example.com' });
+    expect(h.enqueue.mock.calls).toEqual([['row-1', 'portal_self_register']]);
 
     h.enqueue.mockResolvedValue(false);
     const failed = await snapshot(await submit({ email: 'pat2@contoso.example.com', name: 'Pat Doe' }));
     expect(failed).toEqual(ok);
 
     await submit({ email: 'pat3@contoso.example.com', name: 'Pat Doe' });
-    expect(h.enqueue).toHaveBeenLastCalledWith({ email: 'pat3@contoso.example.com', name: 'Pat Doe', host: null });
+    expect(h.store).toHaveBeenLastCalledWith({ email: 'pat3@contoso.example.com', name: 'Pat Doe', host: null });
+  });
+
+  it('a request that could not be stored is answered 503, the same for every address', async () => {
+    h.store.mockResolvedValue(null);
+    const snaps = [];
+    for (const email of CLASSES) snaps.push(await snapshot(await submit({ email, name: 'Pat Doe' })));
+    expect(snaps[0]!.status).toBe(503);
+    for (const s of snaps) expect(s).toEqual(snaps[0]);
+    expect(h.enqueue).not.toHaveBeenCalled();
   });
 
   it('submit refuses orgId in the body (400) and returns 404 when the capability is off', async () => {
     const res = await submit({ email: 'pat@contoso.example.com', name: 'Pat', orgId: ORG });
     expect(res.status).toBe(400);
-    expect(h.enqueue).not.toHaveBeenCalled();
+    expect(h.store).not.toHaveBeenCalled();
 
     policyTestOnly.setCapabilities({ entra: false, google: false, selfRegistration: false });
     const off = await submit({ email: 'pat@contoso.example.com', name: 'Pat' });
     expect(off.status).toBe(404);
-    expect(h.enqueue).not.toHaveBeenCalled();
+    expect(h.store).not.toHaveBeenCalled();
     // The real capability (W06b): the kill switch off is a 404 whatever the
     // email configuration, for submit and verify alike.
     policyTestOnly.setCapabilities(null);

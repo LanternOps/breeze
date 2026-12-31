@@ -1,3 +1,5 @@
+import { SIGNED_OUT_ERROR_MESSAGE } from './remoteSessionSignIn';
+
 /**
  * The terminal desktop rows the viewer may still read (never connect to) under
  * the read-only `failure-diagnostics` access mode, after its token has been
@@ -8,4 +10,13 @@
 export function isViewerFailureDiagnosticRow(status: string, errorMessage: string | null | undefined): boolean {
   if (status === 'failed') return true;
   return (status === 'disconnected' || status === 'denied') && !!errorMessage;
+}
+
+/**
+ * The one such row that is readable although the sign-in it was opened from is
+ * over: the desktop ended because of that sign-out, and the viewer has to be
+ * able to say so.
+ */
+export function isSignedOutDesktopRow(status: string, errorMessage: string | null | undefined): boolean {
+  return status === 'disconnected' && errorMessage === SIGNED_OUT_ERROR_MESSAGE;
 }

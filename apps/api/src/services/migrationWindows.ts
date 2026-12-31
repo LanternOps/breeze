@@ -20,6 +20,7 @@ import { createAuditLog } from './auditService';
 import { permissionGrantMatches } from './permissionMatching';
 import { getRolesPermissionGrants, type RoleReadExecutor } from './roleInheritance';
 import { publishEvent } from './eventBus';
+import { stableEventId } from './eventIds';
 import { consumeStepUpGrant, type StepUpGrantBinding } from './mfaStepUpGrant';
 import { MIGRATION_WINDOW_MIN_WRITES_PER_HOUR, migrationWindowLimits } from './migrationWindowLimits';
 import { PARTNER_SERVICE_PRINCIPAL_SCOPE_PERMISSIONS } from './partnerServicePrincipalDelegation';
@@ -770,14 +771,21 @@ export type MigrationWindowClosedPayload = {
 /**
  * Publishes `migration.window_closed` once per org for every closed window
  * whose summary is not out yet, then stamps summary_published_at (spec §3.5).
- * The eventId is `${windowId}:${orgId}`, so a retry after a partial failure
- * never duplicates. Redis work never runs inside a DB context (#1105).
+ * The eventId is made from the window, the org and the closing time, so a retry
+ * after a partial failure never duplicates. A window that closed more than
+ * WINDOW_SUMMARY_MAX_AGE_HOURS ago stays without a summary event: nobody waits
+ * for the news any more. Redis work never runs inside a DB context (#1105).
  */
+const WINDOW_SUMMARY_MAX_AGE_HOURS = 24;
+
 export async function publishPendingWindowSummaries(): Promise<number> {
   const pending = await withSystemDbAccessContext(() => db
     .select()
     .from(migrationWindows)
-    .where(and(eq(migrationWindows.status, 'closed'), isNull(migrationWindows.summaryPublishedAt)))
+    .where(and(
+      eq(migrationWindows.status, 'closed'), isNull(migrationWindows.summaryPublishedAt),
+      gt(migrationWindows.closedAt, sql`now() - ${WINDOW_SUMMARY_MAX_AGE_HOURS} * interval '1 hour'`),
+    ))
     .limit(100));
   let published = 0;
   for (const row of pending) {
@@ -801,7 +809,10 @@ export async function publishPendingWindowSummaries(): Promise<number> {
               attachmentsImported: org.attachmentsImported,
             },
             'migration-window-sweep',
-            { eventId: `${row.id}:${org.orgId}`, occurredAt: iso(row.closedAt) ?? undefined },
+            {
+              eventId: stableEventId('migration.window_closed', row.id, org.orgId, row.closedAt),
+              occurredAt: iso(row.closedAt) ?? undefined,
+            },
           );
         }
       });

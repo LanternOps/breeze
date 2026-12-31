@@ -94,6 +94,8 @@
  *      then the phases run (drain → workers → queues → eventbus → redis → db →
  *      sentry), mirroring index.ts's Part A semantics.
  */
+// First: a stop request is answered from here on. #15349.
+import { startupStopGuard } from './config/stopWhileStarting';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ quiet: true });
 // An empty CLAUDE_CONFIG_DIR (compose `${VAR:-}`) must read as unset for the Agent SDK. #9133.
@@ -693,6 +695,7 @@ export async function bootWorker(): Promise<void> {
   // The orderly shutdown is assigned in step 9. The registry calls this minutes
   // after the start at the earliest; a start that still hangs then has nothing to drain.
   let endProcess = (): void => process.exit(1);
+  startupStopGuard.finishBootBeforeStop();
   await startRegisteredWorkers('worker', {
     endProcess: () => endProcess(),
     onResult: (name, ok, error) => {
@@ -849,6 +852,9 @@ export async function bootWorker(): Promise<void> {
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
+  // A stop that came during the start (#15349).
+  const waiting = startupStopGuard.handOver();
+  if (waiting) onSignal(waiting);
 
   process.on('unhandledRejection', (reason) => {
     if (isBenignRejection(reason)) {

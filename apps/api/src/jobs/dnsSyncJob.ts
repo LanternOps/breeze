@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Job, type JobsOptions, Queue, Worker } from 'bullmq';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import {
   dnsEventAggregations,
@@ -33,7 +33,9 @@ import { decryptForColumn } from '../services/secretCrypto';
 import { captureException } from '../services/sentry';
 import { redactLogMessage } from '../services/logRedaction';
 import { SsrfBlockedError } from '../services/urlSafety';
-import { publishEvent, EVENT_TYPES } from '../services/eventBus';
+import { EVENT_TYPES } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
+import { stageEvents, type StagedEvent } from '../services/eventOutbox';
 import { attachWorkerObservability } from './workerObservability';
 import { parsePendingRemovals, pendingRemovalsAfterSync } from '../services/dnsPolicyPendingRemovals';
 
@@ -460,8 +462,87 @@ export async function schedulePolicySync(
   );
 }
 
-async function processSyncAll(): Promise<{ queued: number }> {
+/** A push that was queued with the change has its time; after this the regular sync takes it. */
+const POLICY_PENDING_GRACE_MINUTES = 2;
+/** A change that waited longer than this is not sent any more; its author decides again. */
+const POLICY_PENDING_MAX_AGE_HOURS = 24;
+const POLICY_SWEEP_LIMIT = 500;
+export const POLICY_CHANGE_TOO_OLD =
+  'This change was not sent to the DNS provider within a day. Add or remove a domain to send all changes.';
+
+/** A change that was given up, or that the next sweep gives up. An edit makes the policy `pending` again, from now. */
+const policyChangeIsTooOld = (policy: { syncStatus: string | null; syncError: string | null; updatedAt: Date }): boolean =>
+  (policy.syncStatus === 'error' && policy.syncError === POLICY_CHANGE_TOO_OLD)
+  || (policy.syncStatus === 'pending' && Date.now() - policy.updatedAt.getTime() > POLICY_PENDING_MAX_AGE_HOURS * 3_600_000);
+
+const hasUnsentChange = (policy: { domains: unknown; pendingRemovals: unknown; lastSynced: Date | null }): boolean =>
+  parsePendingRemovals(policy.pendingRemovals).length > 0 || unsyncedPolicyDomains(policy.domains, policy.lastSynced).length > 0;
+
+/**
+ * Policies whose last change has not reached the provider (`sync_status`
+ * 'pending') are pushed by the regular sync, so a change does not depend on the
+ * one job that was queued with it. The push works from the policy itself; it is
+ * told to send only what the provider has not seen yet (`operations`).
+ *
+ * A change that has waited for more than a day is not sent: the filter at the
+ * provider would change at a moment nobody expects. The policy shows an error
+ * that says so. A policy that is `pending` although the provider has everything
+ * becomes `synced`. Policies of a connection that is switched off stay as they are.
+ */
+async function sweepPendingPolicies(): Promise<{ queued: number; tooOld: number }> {
+  const { due, tooOld } = await runWithSystemDbAccess(async () => {
+    const waiting = and(
+      eq(dnsPolicies.syncStatus, 'pending'),
+      sql`${dnsPolicies.integrationId} IN (SELECT ${dnsFilterIntegrations.id} FROM ${dnsFilterIntegrations} WHERE ${dnsFilterIntegrations.isActive})`,
+    );
+    const waitedTooLong = and(waiting, sql`${dnsPolicies.updatedAt} < (now() AT TIME ZONE 'UTC') - ${POLICY_PENDING_MAX_AGE_HOURS}::int * interval '1 hour'`);
+    const old = await db
+      .select({ id: dnsPolicies.id, domains: dnsPolicies.domains, pendingRemovals: dnsPolicies.pendingRemovals, lastSynced: dnsPolicies.lastSynced })
+      .from(dnsPolicies)
+      .where(waitedTooLong)
+      .orderBy(dnsPolicies.updatedAt)
+      .limit(POLICY_SWEEP_LIMIT);
+    const unsent = new Set(old.filter((policy) => hasUnsentChange(policy)).map((policy) => policy.id));
+    // The age is asked again, so that an edit made meanwhile stays pending.
+    const close = async (ids: string[], values: { syncStatus: 'error' | 'synced'; syncError: string | null }) => {
+      if (ids.length > 0) await db.update(dnsPolicies).set(values).where(and(waitedTooLong, inArray(dnsPolicies.id, ids)));
+    };
+    await close([...unsent], { syncStatus: 'error', syncError: POLICY_CHANGE_TOO_OLD });
+    await close(old.filter((policy) => !unsent.has(policy.id)).map((policy) => policy.id), { syncStatus: 'synced', syncError: null });
+    const rows = await db
+      .select({ id: dnsPolicies.id })
+      .from(dnsPolicies)
+      .where(and(
+        waiting,
+        sql`${dnsPolicies.updatedAt} < (now() AT TIME ZONE 'UTC') - ${POLICY_PENDING_GRACE_MINUTES}::int * interval '1 minute'`,
+        sql`${dnsPolicies.updatedAt} >= (now() AT TIME ZONE 'UTC') - ${POLICY_PENDING_MAX_AGE_HOURS}::int * interval '1 hour'`,
+      ))
+      .orderBy(dnsPolicies.updatedAt)
+      .limit(POLICY_SWEEP_LIMIT);
+    return { due: rows, tooOld: unsent.size };
+  });
+  if (tooOld > 0) console.warn(`[DnsSyncJob] ${tooOld} policy change(s) waited for more than ${POLICY_PENDING_MAX_AGE_HOURS} h and were not sent`);
+  let queued = 0;
+  for (const policy of due) {
+    try {
+      await schedulePolicySync(policy.id, { add: [] });
+      queued += 1;
+    } catch (error) {
+      console.error(`[DnsSyncJob] Failed to queue the pending changes of policy ${policy.id}:`, error);
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  return { queued, tooOld };
+}
+
+async function processSyncAll(): Promise<{ queued: number; policiesQueued: number }> {
   const queue = getDnsSyncQueue();
+  // On its own: a failure here must not stop the event sync, nor the other way round.
+  const policiesQueued = await sweepPendingPolicies().then((sweep) => sweep.queued).catch((error: unknown) => {
+    console.error('[DnsSyncJob] Reading the pending policies failed:', error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+    return 0;
+  });
   const now = Date.now();
 
   // Read inside a short DB context — dns_filter_integrations is tenant-scoped,
@@ -487,7 +568,7 @@ async function processSyncAll(): Promise<{ queued: number }> {
   });
 
   if (dueIntegrations.length === 0) {
-    return { queued: 0 };
+    return { queued: 0, policiesQueued };
   }
 
   await Promise.all(
@@ -500,7 +581,7 @@ async function processSyncAll(): Promise<{ queued: number }> {
     ))
   );
 
-  return { queued: dueIntegrations.length };
+  return { queued: dueIntegrations.length, policiesQueued };
 }
 
 // Phase 3 of a DNS event sync: turn the fetched provider events into security
@@ -564,6 +645,7 @@ async function persistDnsEventSync(params: {
 
   let insertedCount = 0;
   const aggregationMap = new Map<string, EventAggregationDelta>();
+  const threats: StagedEvent[] = [];
 
   for (const batch of chunk(values, 500)) {
     const inserted = await db
@@ -579,7 +661,8 @@ async function persistDnsEventSync(params: {
         timestamp: dnsSecurityEvents.timestamp,
         domain: dnsSecurityEvents.domain,
         category: dnsSecurityEvents.category,
-        action: dnsSecurityEvents.action
+        action: dnsSecurityEvents.action,
+        providerEventId: dnsSecurityEvents.providerEventId
       });
 
     insertedCount += inserted.length;
@@ -619,37 +702,27 @@ async function persistDnsEventSync(params: {
       // (#6692): content-policy blocks (social_media, streaming, gambling,
       // adult_content) and `unknown` are the filter enforcing policy, not a
       // security incident, and publish nothing. An "allowed" query never
-      // publishes. Best-effort: failure to publish here
-      // must not abort sync — the event-bus internals already swallow
-      // local-handler errors with structured logging (#820), but we
-      // still wrap the call to suppress a hypothetical xadd reject.
+      // publishes.
       if (row.action === 'blocked' && isDnsThreatCategory(category)) {
-        publishEvent(
-          EVENT_TYPES.DNS_THREAT_BLOCKED,
-          row.orgId,
-          {
+        threats.push({
+          type: EVENT_TYPES.DNS_THREAT_BLOCKED,
+          orgId: row.orgId,
+          payload: {
             deviceId: row.deviceId,
             domain: row.domain,
             category,
             integrationId: row.integrationId,
             timestamp: row.timestamp.toISOString(),
           },
-          'dns-sync-job',
-          { priority: 'high' }
-        ).catch((err) => {
-          console.error(
-            '[DnsSyncJob] dns.threat.blocked publish failed',
-            JSON.stringify({
-              orgId: row.orgId,
-              domain: row.domain,
-              category,
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          );
+          source: 'dns-sync-job',
+          // The provider's id of the query; the same pair is unique on the table.
+          options: { eventId: stableEventId('dns.threat.blocked', integrationId, row.providerEventId), priority: 'high' },
         });
       }
     }
   }
+  // Stored with the rows and published after the slice has committed.
+  await stageEvents(threats);
 
   await persistAggregationDeltas(Array.from(aggregationMap.values()));
 
@@ -952,11 +1025,23 @@ export async function processPolicySync(data: SyncPolicyJobData): Promise<{
   if (!row) {
     return { policyId: data.policyId, added: 0, removed: 0 };
   }
+  // The queue can hold a job for longer than its change is good for. The sweep
+  // (sweepPendingPolicies) records what became of the change; nothing is sent.
+  if (row.integration.isActive === false || policyChangeIsTooOld(row.policy)) {
+    console.warn(`[DnsSyncJob] The change of policy ${row.policy.id} is not sent: its connection is switched off, or it waited too long`);
+    return { policyId: data.policyId, added: 0, removed: 0 };
+  }
 
   const config = parseIntegrationConfig(row.integration.config);
   // Stamped as last_synced on success: a domain added while this run is in
   // flight has addedAt > this, so the next run still treats it as unsynced.
   const syncStartedAt = new Date();
+
+  // The policy as this run read it: an edit since then has its own outcome.
+  const unchanged = and(
+    eq(dnsPolicies.id, row.policy.id),
+    sql`date_trunc('milliseconds', ${dnsPolicies.updatedAt}) = ${row.policy.updatedAt.toISOString()}::timestamp`
+  );
 
   try {
     const provider = createDnsProvider({
@@ -1022,21 +1107,30 @@ export async function processPolicySync(data: SyncPolicyJobData): Promise<{
     });
 
     // Phase 3 — mark the policy synced (or flag unrecorded removals) in a short context.
-    await runWithSystemDbAccess(() =>
-      db
+    // Clear exactly the record entries this run acted on; an edit that
+    // recorded a removal while it ran keeps its entry for the next run.
+    const removalsDone = recordedRemovals.length > 0 ? { pendingRemovals: pendingRemovalsAfterSync(recordedRemovals) } : null;
+    await runWithSystemDbAccess(async () => {
+      const marked = await db
         .update(dnsPolicies)
         .set({
           ...(unrecordedRemovals.length > 0
             ? { syncStatus: 'error' as const, syncError: unrecordedRemovalsSyncError(unrecordedRemovals) }
             : { syncStatus: 'synced' as const, syncError: null }),
           lastSynced: syncStartedAt,
-          updatedAt: new Date(),
-          // Clear exactly the record entries this run acted on; an edit that
-          // recorded a removal while it ran keeps its entry for the next run.
-          ...(recordedRemovals.length > 0 ? { pendingRemovals: pendingRemovalsAfterSync(recordedRemovals) } : {})
+          ...removalsDone,
+          updatedAt: new Date()
         })
-        .where(eq(dnsPolicies.id, row.policy.id))
-    );
+        .where(unchanged)
+        .returning({ id: dnsPolicies.id });
+      // An edit that was saved while this run pushed the older state stays
+      // 'pending': its own job found this one running and was not queued, so the
+      // regular sync takes it. last_synced stays too: a domain of that edit can
+      // have been stamped just before this run began.
+      if (marked.length === 0 && removalsDone) {
+        await db.update(dnsPolicies).set(removalsDone).where(eq(dnsPolicies.id, row.policy.id));
+      }
+    });
 
     return {
       policyId: row.policy.id,
@@ -1061,7 +1155,8 @@ export async function processPolicySync(data: SyncPolicyJobData): Promise<{
               syncError: tenantVisibleSyncError(error),
               updatedAt: new Date()
             })
-            .where(eq(dnsPolicies.id, row.policy.id))
+            // An edit that was saved meanwhile stays 'pending', and is tried by itself.
+            .where(unchanged)
         )
       );
       recorded = true;
@@ -1159,3 +1254,5 @@ export async function shutdownDnsSyncJob(): Promise<void> {
 
   console.log('[DnsSyncJob] DNS sync worker shut down');
 }
+
+export const __testOnly = { processSyncAll };

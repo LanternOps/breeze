@@ -5,7 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
-import { fetchTicketConfig, priorityLabel } from '@/lib/ticketConfigApi';
+import { fetchTicketConfig } from '@/lib/ticketConfigApi';
 import type { TicketConfig } from '@/lib/ticketConfigApi';
 import { priorityConfig } from '../tickets/ticketConfig';
 import type { TicketPriority } from '../tickets/ticketConfig';
@@ -291,6 +291,10 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
   // The inherited (partner-default) SLA number for a given priority+field, or
   // null when the partner has no value configured — feeds InheritedField's
   // inheritedValue prop (rule 4: always show the VALUE, not just the source).
+  /** The partner's own name for a priority, or its name in the language of the page. */
+  const priorityName = (priority: TicketPriority) =>
+    partnerConfig?.priorities[priority]?.label || t(/* i18n-dynamic */ `tickets:ticketsPage.priority.${priority}`);
+
   const partnerSlaValue = (priority: TicketPriority, field: 'response' | 'resolution'): string | null => {
     const pSetting = partnerConfig?.priorities[priority];
     if (!pSetting) return null;
@@ -421,13 +425,13 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             <tbody className="space-y-2">
               {PRIORITIES.map(p => (
                 <tr key={p}>
-                  <td className="py-1.5 pr-4 font-medium capitalize">
-                    {priorityLabel(partnerConfig, p)}
+                  <td className="py-1.5 pr-4 font-medium">
+                    {priorityName(p)}
                   </td>
                   <td className="py-1.5 pr-4">
                     <InheritedField
                       id={`org-ticket-sla-${p}-response`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.response')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.response')}`}
                       hideLabel
                       value={slaRows[p].responseMinutes}
                       onChange={(v) => updateSlaRow(p, 'responseMinutes', v)}
@@ -442,7 +446,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
                   <td className="py-1.5">
                     <InheritedField
                       id={`org-ticket-sla-${p}-resolution`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
                       hideLabel
                       value={slaRows[p].resolutionMinutes}
                       onChange={(v) => updateSlaRow(p, 'resolutionMinutes', v)}
