@@ -78,11 +78,14 @@
       "readOnly": "Os chats anteriores são somente para leitura. Use “Iniciar chat” para começar uma nova conversa.",
       "ended": "Encerrado"
     },
+    "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
     "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
     "newestMatching": "São exibidos os {{shown}} chamados mais recentes dos {{count}} correspondentes.",
     "olderFailed": "Não foi possível carregar os chamados mais antigos.",
+    "refreshFailed": "Não foi possível atualizar a lista.",
+    "incomplete": "Alguns chamados mudaram durante a leitura da lista. Ela pode estar incompleta.",
     "showMore": "Mostrar mais",
     "searchLabel": "Pesquisar nos chamados deste dispositivo",
     "statusFilter": {

@@ -64,7 +64,7 @@
     },
     "clockPaused": "Bilet {{status}} iken saat duraklatıldı.",
     "status": {
-      "onHold": "beklemede",
+      "onHold": "askıda",
       "pending": "beklemede"
     }
   },
@@ -78,11 +78,14 @@
       "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
       "ended": "Sona erdi"
     },
+    "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
     "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "newestMatching": "Eşleşen {{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "olderFailed": "Daha eski biletler yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi.",
+    "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
     "showMore": "Daha fazla göster",
     "searchLabel": "Bu cihazın biletlerinde ara",
     "statusFilter": {
@@ -113,7 +116,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -216,7 +219,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -515,7 +518,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -627,7 +630,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -837,8 +840,8 @@
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",
-      "setPending": "Ayarlama bekleniyor",
-      "putOnHold": "Beklemeye al"
+      "setPending": "Beklemeye al",
+      "putOnHold": "Askıya al"
     },
     "description": {
       "empty": "Açıklama yok.",

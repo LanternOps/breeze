@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceTicketsTab from './DeviceTicketsTab';
 import { useAuthStore } from '../../stores/auth';
+import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.hoisted(() => vi.fn());
@@ -94,7 +95,37 @@ describe('whose tickets the tab reads', () => {
   });
 });
 
+describe('a read that is not wanted any more', () => {
+  it('is stopped when the device moves to another organization', async () => {
+    fetchWithAuth.mockImplementation((url: string) => (url.startsWith('/tickets?') ? new Promise(() => {}) : refuse(404)));
+    const { rerender } = render(<DeviceTicketsTab deviceId="dev-1" orgId="org-a" />);
+    const { signal } = reads()[0]![1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    rerender(<DeviceTicketsTab deviceId="dev-1" orgId="org-b" />);
+    expect(signal.aborted).toBe(true);
+  });
+});
+
 describe('what a row shows', () => {
+  it('leaves a click with a modifier key on the subject to the browser', async () => {
+    stored = [ticket(1)];
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    const link = await screen.findByRole('link', { name: 'Subject 1' });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(navigateTo.mock.calls).toEqual([['/tickets/t1']]);
+  });
+
+  it("uses the partner's own name of a priority", async () => {
+    stored = [ticket(1, { priority: 'urgent' })];
+    fetchWithAuth.mockImplementation((url: string) => (url.startsWith('/tickets?') ? list(url)
+      : url === '/ticket-config' ? Promise.resolve(Response.json({ data: { statuses: [], priorities: { urgent: { label: 'P1' } } } })) : refuse(404)));
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    expect(await screen.findByText('P1')).toBeInTheDocument();
+    invalidateTicketConfig();
+  });
+
   it('shows the columns of the Tickets list, and its subject is a link to the ticket', async () => {
     stored = [ticket(7, {
       priority: 'urgent', status: 'pending', statusName: 'Waiting on vendor', assignedTo: 'u2', assigneeName: 'Test Owner',
@@ -166,6 +197,63 @@ describe('how many tickets it shows', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The older tickets could not be loaded.');
     expect(rowCount()).toBe(100);
     expect(screen.getByText('The newest 100 of 130 tickets are shown.')).toBeInTheDocument();
+  });
+});
+
+describe('tickets that move between the pages while they are read', () => {
+  // The first draw does not know the address yet and asks for 50.
+  const isFirstPage = (url: unknown) => queryOf(url).get('page') === '1' && queryOf(url).get('limit') === '100';
+  /** Runs `change` after each answer for page 1, `times` times. */
+  const changeAfterFirstPage = (change: () => void, times: number) => {
+    let left = times;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!url.startsWith('/tickets?')) return refuse(404);
+      const answer = await list(url);
+      if (isFirstPage(url) && left-- > 0) change();
+      return answer;
+    });
+  };
+  const firstPages = () => reads().filter(([url]) => isFirstPage(url)).length;
+
+  it('reads again when a ticket was deleted meanwhile, so that none is missing', async () => {
+    stored = many(130);
+    window.location.hash = '#tickets&ticketRows=150';
+    changeAfterFirstPage(() => { stored = stored.slice(1); }, 1);
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await waitFor(() => expect(rowCount()).toBe(129));
+    expect(screen.getByTestId('device-ticket-row-t100')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-ticket-row-t0')).toBeNull();
+    expect(firstPages()).toBe(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reads again when a page repeats a ticket and the total stays the same', async () => {
+    stored = many(130);
+    window.location.hash = '#tickets&ticketRows=150';
+    changeAfterFirstPage(() => {}, 0);
+    let first = true;
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!url.startsWith('/tickets?') || queryOf(url).get('page') !== '2' || !first) return answer(url);
+      first = false;
+      return Response.json({ data: [stored[99], ...stored.slice(101)], pagination: { total: 130 } });
+    });
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await waitFor(() => expect(rowCount()).toBe(130));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stops after three reads, shows what there is, says that one may be missing, and tries again on request', async () => {
+    stored = many(130);
+    window.location.hash = '#tickets&ticketRows=150';
+    changeAfterFirstPage(() => { stored = stored.slice(1); }, 3);
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tickets changed while the list was read. It may be incomplete.');
+    expect(firstPages()).toBe(3);
+    expect(rowCount()).toBeGreaterThan(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(rowCount()).toBe(127));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -324,17 +412,77 @@ describe('the actions of a row', () => {
     expect(within(screen.getByTestId('device-ticket-row-t1')).getByText('Unassigned')).toBeInTheDocument();
   });
 
-  it('keeps the rows without a word of older tickets when the read after an action fails', async () => {
+  it('keeps the rows when the read after an action fails, says that they are not fresh, and reads again on request', async () => {
     stored = many(63);
+    const answer = fetchWithAuth.getMockImplementation()!;
     signIn('tickets:write');
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await openMenu('t1');
     fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method ? Promise.resolve(Response.json({ data: {} })) : refuse()));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Assign to me' }));
     expect(await within(screen.getByTestId('device-ticket-row-t1')).findByText('Test Tech')).toBeInTheDocument();
-    await act(async () => {});
+    expect(await screen.findByRole('alert')).toHaveTextContent('The list could not be refreshed.');
     expect(rowCount()).toBe(50);
-    expect(screen.queryByRole('alert')).toBeNull();
+    fetchWithAuth.mockImplementation(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(rowCount()).toBe(50);
+  });
+
+  it('says so too when every ticket of the device is on screen', async () => {
+    stored = many(2);
+    signIn('tickets:write');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await openMenu('t1');
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method ? Promise.resolve(Response.json({ data: {} })) : refuse()));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Assign to me' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The list could not be refreshed.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(rowCount()).toBe(2);
+  });
+
+  const assignOpens = async (id: string) => {
+    await openMenu(id);
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method ? Promise.resolve(Response.json({ data: { status: 'open', statusId: 's1' } })) : refuse()));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Assign to me' }));
+  };
+
+  it('shows the status that the server gave a new ticket with its assignee, also when the list cannot be read again', async () => {
+    stored = [ticket(1, { status: 'new', statusName: 'Inbox', statusColor: '#123456' })];
+    signIn('tickets:write');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await assignOpens('t1');
+    const row = within(screen.getByTestId('device-ticket-row-t1'));
+    expect(await row.findByText('Test Tech')).toBeInTheDocument();
+    expect(row.getByTestId('ticket-status-chip-t1')).toHaveTextContent(/^Open$/);
+  });
+
+  it('keeps the own name of a status that the assignment did not change', async () => {
+    stored = [ticket(1, { statusName: 'Working on it' })];
+    signIn('tickets:write');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await assignOpens('t1');
+    expect(await within(screen.getByTestId('device-ticket-row-t1')).findByText('Test Tech')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-status-chip-t1')).toHaveTextContent('Working on it');
+  });
+
+  it('takes a ticket off the list when its new status is not the one chosen, and the next row takes the focus', async () => {
+    stored = [ticket(1, { status: 'new' }), ticket(2, { status: 'new' })];
+    window.location.hash = '#tickets&ticketStatus=new';
+    signIn('tickets:write');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await assignOpens('t1');
+    await waitFor(() => expect(screen.queryByTestId('device-ticket-row-t1')).toBeNull());
+    expect(screen.getByRole('link', { name: 'Subject 2' })).toHaveFocus();
+  });
+
+  it('keeps a ticket that was opened by its assignment under "All open"', async () => {
+    stored = [ticket(1, { status: 'new' })];
+    window.location.hash = '#tickets&ticketStatus=group-open';
+    signIn('tickets:write');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await assignOpens('t1');
+    expect(await screen.findByText('Test Tech')).toBeInTheDocument();
   });
 
   it('asks before it deletes, names the ticket, and takes it off the list', async () => {

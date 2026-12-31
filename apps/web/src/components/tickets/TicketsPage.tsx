@@ -796,13 +796,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const assignMe = useCallback(async (target: TicketSummary | null) => {
     if (!target) return;
     // Pressed over the open ticket: a refusal that comes when another is open names it.
-    const owner = await assignTicketToMe(target, t, {
+    const assigned = await assignTicketToMe(target, t, {
       nameRefusal: (message) => (inFocus && openTicketId.current !== target.id
         ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
         : message),
     });
-    if (!owner) return;
-    patchTicketRow(target.id, owner);
+    if (!assigned) return;
+    patchTicketRow(target.id, assigned);
     scheduleReconcile();
     // The focus view reads its own detail; a page-level assign must reach it.
     if (inFocus) setPaneRefresh((n) => n + 1);

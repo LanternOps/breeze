@@ -78,11 +78,14 @@
       "readOnly": "Le chat precedenti sono di sola lettura. Usa «Avvia chat» per iniziare una nuova conversazione.",
       "ended": "Terminata"
     },
+    "loading": "Caricamento ticket...",
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
     "newestShown": "Sono mostrati i {{shown}} ticket più recenti di {{count}}.",
     "newestMatching": "Sono mostrati i {{shown}} ticket più recenti dei {{count}} corrispondenti.",
     "olderFailed": "Impossibile caricare i ticket meno recenti.",
+    "refreshFailed": "Impossibile aggiornare l’elenco.",
+    "incomplete": "Alcuni ticket sono cambiati durante la lettura dell’elenco, che potrebbe essere incompleto.",
     "showMore": "Mostra altri",
     "searchLabel": "Cerca nei ticket di questo dispositivo",
     "statusFilter": {
