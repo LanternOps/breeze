@@ -523,6 +523,23 @@ describe('DeviceBackupTab', () => {
       expect(within(banner).getByRole('link', { name: 'Troubleshooting guide' })).toBeTruthy();
     });
 
+    it('a run that an agent restart interrupted is neutral in the banner and in its row (#14315)', async () => {
+      const run = {
+        ...baseJob, status: 'failed', errorLog: 'backup stopped because the agent was updated or restarted', errorCount: 0,
+        failureCategory: 'cancelled', failureCause: 'agent_restarted',
+      };
+      mockTab({ lastJob: run, jobs: [run] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('device-backup-job-status').textContent).toBe('Interrupted');
+      expect(row.innerHTML).not.toMatch(/destructive/);
+      const banner = screen.getByTestId('backup-last-job-diagnostic');
+      expect(within(banner).getByText('Interrupted by an agent restart')).toBeTruthy();
+      expect(banner.outerHTML).not.toMatch(/destructive/);
+    });
+
     it('says on the last job and in its row that the backup cannot finish in time', async () => {
       const run = {
         ...baseJob, status: 'failed', errorLog: 'backup stopped', errorDetail: 'backup stopped\nat file 7', errorCount: 2,

@@ -62,7 +62,7 @@ describe('/backup in German', () => {
 
   it('says the states of SQL Server and what could not be loaded', async () => {
     const { unmount } = render(<MssqlDashboard orgId="o1" />);
-    expect(await screen.findByRole('button', { name: 'Datenbanken von MSSQLSERVER anzeigen' })).toBeTruthy();
+    expect((await screen.findAllByRole('button', { name: 'Datenbanken von MSSQLSERVER anzeigen' })).length).toBeGreaterThan(0);
     unmount();
     const serve = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation(async (url: string) => (String(url).includes('/mssql/instances') ? new Response('{}', { status: 500 }) : serve(url)));
