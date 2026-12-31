@@ -225,7 +225,8 @@ const ENABLE_STATUS: Record<string, Status> = {
   // W06 (#5221) B3: a shadow conversion's draft goes live only through POST /conversions/:id/switch.
   flow_conversion_not_switched: 409,
 };
-const DISABLE_STATUS: Record<string, Status> = { flow_not_found: 404, not_enabled: 409, partner_wide_forbidden: 403 };
+const DISABLE_STATUS: Record<string, Status> = { flow_not_found: 404, not_enabled: 409, partner_wide_forbidden: 403, delegation_scope_restricted: 403 };
+const CANCEL_STATUS: Record<string, Status> = { run_not_found: 404, already_terminal: 409, delegation_scope_restricted: 403 };
 const RUN_STATUS: Record<string, Status> = {
   flow_not_found: 404,
   not_enabled: 409,
@@ -267,7 +268,7 @@ flowsRoutes.get('/runs/:runId/steps/:stepRowId', zValidator('param', stepParamSc
 flowsRoutes.post('/runs/:runId/cancel', ...requireAutomationWrite, zValidator('param', runIdParamSchema), async (c) => {
   const { runId } = c.req.valid('param');
   const result = await cancelFlowRun(c.get('auth'), runId);
-  if (!result.ok) return c.json({ error: result.error }, result.error === 'run_not_found' ? 404 : 409);
+  if (!result.ok) return failure(c, CANCEL_STATUS, result);
   return c.json({ status: result.status });
 });
 

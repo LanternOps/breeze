@@ -156,14 +156,14 @@ export interface PSACompanyList {
  * id) are idempotent; createAlertTicket and addNote are not.
  *
  * `message` never contains the PSA response body (it reaches logs and Sentry).
- * `bodySnippet` is for display to a partner admin only: the ADAPTER must scrub
- * it of credential material before constructing the error; the constructor
- * only caps its length.
+ * `bodySnippet` is for display to a partner admin only: the ADAPTER must build
+ * it with `psaErrorDetail` (httpError.ts), which removes the credentials of the
+ * connection; the constructor only caps its length.
  */
 export const PSA_ADAPTER_ERROR_CLASSES = ['auth', 'rate_limited', 'transient', 'rejected', 'unknown_outcome'] as const;
 export type PsaAdapterErrorClass = (typeof PSA_ADAPTER_ERROR_CLASSES)[number];
 
-export const PSA_ADAPTER_ERROR_BODY_MAX = 500;
+export const PSA_ADAPTER_ERROR_BODY_MAX = 200;
 
 export class PsaAdapterError extends Error {
   readonly provider: string;
