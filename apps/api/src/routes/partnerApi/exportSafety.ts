@@ -435,6 +435,7 @@ export function safelyExportDefinition<T>(
 export const PARTNER_EXPORT_MASK = '[masked by Breeze]';
 
 const LINK_ORIGIN_PATTERN = /https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?=[/?#])/iu;
+const HOST_WITH_DOT_PATTERN = /^https?:\/\/[^/?#]*[a-z0-9]\.[a-z0-9]/iu;
 // A key that ends in base64 text, and a piece of such text with the punctuation after it.
 const BASE64_END_PATTERN = /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_=-]{32,}$/u;
 const BASE64_PIECE_PATTERN = /^([A-Za-z0-9+/_=-]+)[.,;:!?)\]}']*$/u;
@@ -445,15 +446,52 @@ const BASE64_LINE_LENGTHS = new Set([64, 76]);
 interface TextRun { text: string; start: number; end: number; masked: boolean }
 
 /**
- * Masks the other lines of a wrapped base64 block of which one line was
- * flagged: a line can be too short, or hold too many delimiters, to be flagged
- * by itself. Lines may be indented, quoted with `>` or end in spaces.
+ * Masks the lines next to a masked one, up and down, up to the first line that
+ * is not a single run without spaces. Length and look of a line do not count:
+ * the pieces of a wrapped secret can be short or read like a word. The first
+ * line of a block may have a label in front of its run.
  */
-function maskWrappedBlocks(value: string, runs: TextRun[]): void {
+function maskNeighbouringLines(value: string, runs: TextRun[]): void {
+  // Lines hold words (split at spaces), words hold runs (split at quotes and angle brackets too).
+  const lines: TextRun[][][] = [];
+  const blankLineBefore: boolean[] = [];
+  let position = 0;
+  for (const run of runs) {
+    const gap = value.slice(position, run.start);
+    position = run.end;
+    const breaks = gap.match(/\r\n|\r|\n/gu)?.length ?? 0;
+    if (lines.length === 0 || breaks > 0) {
+      lines.push([[run]]);
+      blankLineBefore.push(breaks > 1);
+    } else if (/\s/u.test(gap)) lines.at(-1)!.push([run]);
+    else lines.at(-1)!.at(-1)!.push(run);
+  }
+  const isMasked = (word: TextRun[]) => word.some((run) => run.masked);
+  const mask = (word: TextRun[]) => { for (const run of word) run.masked = true; };
+
+  for (let index = 1; index < lines.length; index += 1) {
+    if (blankLineBefore[index] || !isMasked(lines[index - 1]!.at(-1)!)) continue;
+    if (lines[index]!.length === 1) mask(lines[index]![0]!);
+  }
+  for (let index = lines.length - 2; index >= 0; index -= 1) {
+    if (blankLineBefore[index + 1] || !isMasked(lines[index + 1]![0]!)) continue;
+    const words = lines[index]!;
+    const last = words.at(-1)!;
+    const labelled = /[:=]$/u.test(words.at(-2)?.at(-1)?.text ?? '') || BASE64_END_PATTERN.test(last.at(-1)!.text);
+    if (words.length === 1 || labelled) mask(last);
+  }
+}
+
+/**
+ * Masks the rest of a wrapped base64 block whose line breaks became spaces or
+ * blank lines. Ordinary words can follow there too, so here the length and the
+ * look of a piece decide.
+ */
+function maskSpacedBlocks(value: string, runs: TextRun[]): void {
   const gap = (index: number) => value.slice(runs[index]!.end, runs[index + 1]?.start ?? value.length);
   const endsLine = (index: number) => index === runs.length - 1 || /[\r\n]/u.test(gap(index));
-  const joined = (index: number, lineLength: number) => /^[\s>]*$/u.test(gap(index))
-    && (/[\r\n]/u.test(gap(index)) || BASE64_LINE_LENGTHS.has(lineLength));
+  const joined = (index: number, ...lengths: number[]) => /^[\s>]*$/u.test(gap(index))
+    && (/[\r\n]/u.test(gap(index)) || lengths.some((length) => BASE64_LINE_LENGTHS.has(length)));
 
   // Down: full lines, then one shorter line, which ends the block.
   for (let index = 0; index + 1 < runs.length; index += 1) {
@@ -464,11 +502,11 @@ function maskWrappedBlocks(value: string, runs: TextRun[]): void {
     if (lineLength === 0 || next.masked || !piece || piece.length > lineLength || PLAIN_WORD_PATTERN.test(piece)) continue;
     if (joined(index, lineLength) && (endsLine(index + 1) || BASE64_LINE_LENGTHS.has(lineLength))) next.masked = true;
   }
-  // Up: only full lines, as long as the one below or longer.
+  // Up: long pieces only. The first one can be shorter than the next, when a label stood in front of it.
   for (let index = runs.length - 2; index >= 0; index -= 1) {
     const lineLength = BASE64_END_PATTERN.exec(runs[index]!.text)?.[0].length ?? 0;
     const below = BASE64_PIECE_PATTERN.exec(runs[index + 1]!.text)?.[1];
-    if (runs[index + 1]!.masked && below && lineLength >= below.length && joined(index, lineLength)) runs[index]!.masked = true;
+    if (runs[index + 1]!.masked && below && lineLength > 0 && joined(index, lineLength, below.length)) runs[index]!.masked = true;
   }
 }
 
@@ -476,7 +514,8 @@ function maskWrappedBlocks(value: string, runs: TextRun[]): void {
  * Replace every run of text that the structural check flags (#15102). The
  * whole run up to the next space, quote or angle bracket goes, not only the
  * flagged characters, so no piece of a secret with other characters in it
- * stays behind. Of a link, the scheme and host stay: they say where it led.
+ * stays behind. Of a link, the scheme and host stay: they say where it led. A
+ * host without a dot goes too, because it can be the start of the secret.
  */
 export function maskSecretLikeText(value: string): string {
   if (value.length > PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH) return value;
@@ -484,7 +523,8 @@ export function maskSecretLikeText(value: string): string {
     text: match[0], start: match.index, end: match.index + match[0].length, masked: windowContainsHighEntropyToken(match[0]),
   }));
   if (!runs.some((run) => run.masked)) return value;
-  maskWrappedBlocks(value, runs);
+  maskSpacedBlocks(value, runs);
+  maskNeighbouringLines(value, runs);
 
   let result = '';
   let position = 0;
@@ -498,7 +538,7 @@ export function maskSecretLikeText(value: string): string {
       continue;
     }
     const origin = LINK_ORIGIN_PATTERN.exec(run.text)?.[0];
-    if (origin && !windowContainsHighEntropyToken(origin)) {
+    if (origin && HOST_WITH_DOT_PATTERN.test(origin) && !windowContainsHighEntropyToken(origin)) {
       result += `${between}${origin}/${PARTNER_EXPORT_MASK}`;
       previousWasBlock = false;
     } else {

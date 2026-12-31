@@ -588,7 +588,8 @@ describe('masked export (#15102)', () => {
     expect(maskSecretLikeText(`a!b$${SECRET}#tail9 end`)).toBe(`${PARTNER_EXPORT_MASK} end`);
     expect(maskSecretLikeText(`https://bob:pw9@example.com/${SECRET}`)).toBe(PARTNER_EXPORT_MASK);
     expect(maskSecretLikeText(`https://${'Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5'}.example.com/x`)).toBe(PARTNER_EXPORT_MASK);
-    expect(maskSecretLikeText(`${SECRET}\n${SECRET}\nq9Zk==\nRegards`)).toBe(`${PARTNER_EXPORT_MASK}\nRegards`);
+    expect(maskSecretLikeText(`${SECRET}\n${SECRET}\nq9Zk==\nRegards`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`${SECRET}\nq9Zk==\nKind regards`)).toBe(`${PARTNER_EXPORT_MASK}\nKind regards`);
   });
 
   it.each([
@@ -609,9 +610,41 @@ describe('masked export (#15102)', () => {
     expect(maskSecretLikeText(`${wrap(lines)}\n\nThanks, Jane`)).toBe(`${PARTNER_EXPORT_MASK}\n\nThanks, Jane`);
   });
 
-  it('keeps what stands next to a secret but is not a line of it', () => {
-    expect(maskSecretLikeText(`Ticket-12345\n${SECRET}\nServer01 is down`)).toBe(`Ticket-12345\n${PARTNER_EXPORT_MASK}\nServer01 is down`);
-    expect(maskSecretLikeText(`${REWRITTEN}\nPC-0042`)).toBe(`https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}\nPC-0042`);
+  const FULL = 'Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5tRk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE';
+  // Too many delimiters to be flagged by itself, and shorter than a full line.
+  const FIRST = 'PlfezUB+oPWpCf3ViZ/bOjz8aJFBdf/ZIyvfAA+VgHRjhHbO/27IQOAGpT1';
+
+  it.each([
+    ['key=', `key=${FIRST}\n${FULL}`, PARTNER_EXPORT_MASK],
+    ['Key:', `Key: ${FIRST}\n${FULL}`, `Key: ${PARTNER_EXPORT_MASK}`],
+    ['words', `The key is ${FIRST}\n${FULL}`, `The key is ${PARTNER_EXPORT_MASK}`],
+    ['a short first piece', `API key: Zk4\n${FULL}`, `API key: ${PARTNER_EXPORT_MASK}`],
+    ['line breaks turned into spaces', `Key: ${FIRST} ${FULL}`, `Key: ${PARTNER_EXPORT_MASK}`],
+  ])('masks a first line that is shorter because of a label: %s', (_name, text, expected) => {
+    expect(maskSecretLikeText(text)).toBe(expected);
+  });
+
+  it.each(['abcd', 'WXYZ', 'Abcdefgh', 'qwertzuiopasdfghjklyxcvbnmqwert'])('masks a last line that reads like a word: %s', (tail) => {
+    expect(maskSecretLikeText(`${FULL}\n${FULL}\n${tail}`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`${REWRITTEN}\n${tail}\nThanks, Jane`))
+      .toBe(`https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}\n${PARTNER_EXPORT_MASK}\nThanks, Jane`);
+  });
+
+  it('keeps the host of a link only when it has a dot', () => {
+    expect(maskSecretLikeText(`https://Rk9mWv3xQpLz7NcB/${SECRET}`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`https://Rk9mWv3xQpLz7NcB./${SECRET}`)).toBe(PARTNER_EXPORT_MASK);
+    expect(maskSecretLikeText(`https://tickets.example.com:8443/${SECRET}`)).toBe(`https://tickets.example.com:8443/${PARTNER_EXPORT_MASK}`);
+    for (const field of ['description', 'content']) {
+      const result = run({ [field]: `See https://Rk9mWv3xQpLz7NcB/${SECRET} please` });
+      expect(result.safe && result.definition).toMatchObject({ [field]: `See ${PARTNER_EXPORT_MASK} please` });
+    }
+  });
+
+  it('stops at the first line that is not a single run', () => {
+    expect(maskSecretLikeText(`Hello Jane\nTicket-12345\n${SECRET}\nPC-0042\nServer01 is down\nRegards`))
+      .toBe(`Hello Jane\n${PARTNER_EXPORT_MASK}\nServer01 is down\nRegards`);
+    expect(maskSecretLikeText(`The server is down\n${SECRET}\n\nThanks\nJane`)).toBe(`The server is down\n${PARTNER_EXPORT_MASK}\n\nThanks\nJane`);
+    expect(maskSecretLikeText(`Hello\nThe key is ${SECRET} for now.\nRegards`)).toBe(`Hello\nThe key is ${PARTNER_EXPORT_MASK} for now.\nRegards`);
   });
 
   it('keeps the text around a link in HTML', () => {
@@ -627,7 +660,7 @@ describe('masked export (#15102)', () => {
 
   it('stays linear at the maximum size', () => {
     const started = performance.now();
-    for (const text of ['a'.repeat(12_288), `${'x\n'.repeat(6_000)}`, `${SECRET}\n1`.repeat(280), 'http://a'.repeat(1_500), `${SECRET}${'a'.repeat(12_000)}! x`, `${SECRET} ${'a'.repeat(12_000)}! ${SECRET}`]) maskSecretLikeText(text);
+    for (const text of ['a'.repeat(12_288), `${'x\n'.repeat(6_000)}`, `${SECRET}\n1`.repeat(280), `${SECRET}\n${'x\n'.repeat(6_000)}`, `${'x\n'.repeat(6_000)}${SECRET}`, 'http://a'.repeat(1_500), `${SECRET}${'a'.repeat(12_000)}! x`, `${SECRET} ${'a'.repeat(12_000)}! ${SECRET}`]) maskSecretLikeText(text);
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
