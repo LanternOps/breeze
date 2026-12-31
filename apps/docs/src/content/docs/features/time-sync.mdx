@@ -96,6 +96,14 @@ missing-PDC warning means no PDC is present in your accessible inventory; it may
 unenrolled, outside your access or removed. The PDC is looked up without the search and the health,
 finding, role and site filters.
 
+Integrations read the list at `GET /time-status`. To ask about certain devices, send
+`deviceIds`: 1 to 100 different device ids, separated by commas, together with any other
+filter. The usual page size of 50 still applies, so send `limit=100` with a long list. An id
+that is on no page is not in the list, or is outside your access; the answer does not say
+which. `deviceId` takes one device, and the two cannot be sent together. The CSV exports and
+`GET /time-status/domains` do not take `deviceIds`. With `deviceIds` the PDC in
+`domains` is still looked up among all devices you may see; with `deviceId` only that device counts.
+
 **Export current CSV** includes all matching devices, not just the visible page,
 in the order of the list.
 Current expected timezone is recalculated from the site's current setting.
