@@ -5,12 +5,12 @@
  * are the family's like any other. The list is the web's own and wins over
  * `DEVICE_FACTS`, whether or not a key is defined there too.
  */
-import { deviceFactFamilyOf, deviceFactField, type DeviceFactFamily, type FilterFieldType, type FilterOperator } from '@breeze/shared';
+import { deviceFactFamilyOf, deviceFactField, type DeviceFactFamily, type DeviceFactField, type FilterOperator } from '@breeze/shared';
 
 export interface FactPageField {
   /** `<projection>.<value>`, also its sort key. Links and saved columns name it: it never changes. */
   key: string;
-  type: FilterFieldType;
+  type: DeviceFactField['type'];
   /** Only those that every server with the projection takes. */
   operators: readonly FilterOperator[];
   /** The choices offered; enum only. */
