@@ -67,7 +67,7 @@ export interface SpooledTenantExport {
   stream: Readable;
 }
 
-/** A larger table is read in batches, so that it does not have to fit in memory. */
+/** Fetching rows by location costs more than a plain read, so it starts above this. */
 const SINGLE_READ_MAX_ROWS = 20_000;
 const BATCH_ROWS = 5_000;
 /** Rows turned into text at a time, between two turns of the event loop. */
@@ -168,6 +168,7 @@ async function writeOrgExportZip(
       stop.throwIfAborted();
       const name = `${tablePlan.table}.json`;
       const rows = await withFreshSystemDbAccessContext(() => readOrgRows(tablePlan, orgId));
+      stop.throwIfAborted();
       if (rows.length <= SLICE_ROWS) {
         // Most tables, for most orgs. A stream for each is what makes a small export slow.
         const text = Buffer.from(JSON.stringify(rows, null, 2));
@@ -182,10 +183,7 @@ async function writeOrgExportZip(
       } else {
         // Too many for memory: start over, all of it from one new snapshot.
         rows.length = 0;
-        await withFreshSystemDbAccessContext(
-          () => readOrgRowsInBatches(tablePlan, orgId, (batch) => entry.write(batch)),
-          'admin.tenantExport.largeTable',
-        );
+        await withTableSnapshot(() => readOrgRowsInBatches(tablePlan, orgId, (batch) => entry.write(batch)));
       }
       files.push({ name, ...(await entry.end()) });
     }
@@ -274,10 +272,17 @@ async function auditExport(manifest: ExportManifest): Promise<void> {
   }
 }
 
-function withFreshSystemDbAccessContext<T>(fn: () => Promise<T>, label?: string): Promise<T> {
+function withFreshSystemDbAccessContext<T>(fn: () => Promise<T>): Promise<T> {
   return dbModule.runOutsideDbContext(
-    () => dbModule.withSystemDbAccessContext(fn, label),
+    () => dbModule.withSystemDbAccessContext(fn),
   );
+}
+
+/** One snapshot for all statements of a table that takes more than one. */
+function withTableSnapshot<T>(fn: () => Promise<T>): Promise<T> {
+  return dbModule.runOutsideDbContext(() => dbModule.withDbAccessContext(
+    dbModule.systemDbAccessContext('admin.tenantExport.tableSnapshot'), fn, { isolationLevel: 'repeatable read' },
+  ));
 }
 
 /**
@@ -332,29 +337,39 @@ async function readOrgRows(
 }
 
 /**
- * Same rows in the same scan order as `readOrgRows`, a batch at a time. A
- * cursor is one statement, so all batches come from one snapshot of the table.
+ * Same rows in the same scan order as `readOrgRows`, a batch at a time. The
+ * first statement notes where each row is stored; the next ones fetch the rows
+ * from there. Row locations hold for the whole snapshot, so this needs no sort
+ * key and must run inside `withTableSnapshot`. Each batch reads one partition by
+ * its own name: through the parent, Postgres would look in every partition.
  */
 async function readOrgRowsInBatches(
   plan: ExportTablePlan,
   orgId: string,
   onRows: (rows: readonly unknown[]) => Promise<void>,
 ): Promise<void> {
-  // Plan for reading every row. By default a cursor is planned for its first rows.
-  await dbModule.db.execute(sql`SELECT set_config('cursor_tuple_fraction', '1', true)`);
-  await dbModule.db.execute(sql`
-    DECLARE tenant_export_rows NO SCROLL CURSOR FOR
-    SELECT ${sql.raw(projectColumns(plan))}
-    FROM ${sql.raw(quoteIdent(plan.table))}
-    WHERE ${sql.raw(quoteIdent(plan.organizationKey))} = ${orgId}
-  `);
-  let rows: unknown[];
-  do {
-    rows = (await dbModule.db.execute(
-      sql`FETCH ${sql.raw(String(BATCH_ROWS))} FROM tenant_export_rows`,
-    )) as unknown as unknown[];
-    await onRows(rows);
-  } while (rows.length === BATCH_ROWS);
+  const table = sql.raw(quoteIdent(plan.table));
+  const ownRow = sql`${table}.${sql.raw(quoteIdent(plan.organizationKey))} = ${orgId}`;
+  // `part` is a regclass as text, which Postgres has already quoted.
+  const batches = (await dbModule.db.execute(sql`
+    SELECT part::regclass::text AS part, array_agg(tid ORDER BY n)::text AS tids
+    FROM (
+      SELECT tableoid AS part, ctid AS tid, row_number() OVER () - 1 AS n
+      FROM ${table}
+      WHERE ${ownRow}
+    ) located
+    GROUP BY n / ${sql.raw(String(BATCH_ROWS))}, part
+    ORDER BY min(n)
+  `)) as unknown as Array<{ part: string; tids: string }>;
+  for (const { part, tids } of batches) {
+    await onRows((await dbModule.db.execute(sql`
+      SELECT ${sql.raw(projectColumns(plan))}
+      FROM unnest(${tids}::tid[]) WITH ORDINALITY AS export_batch(export_tid, export_n)
+      JOIN ${sql.raw(part)} AS ${table} ON ${table}.ctid = export_batch.export_tid
+      WHERE ${ownRow}
+      ORDER BY export_batch.export_n
+    `)) as unknown as unknown[]);
+  }
 }
 
 function quoteIdent(identifier: string): string {

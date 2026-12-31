@@ -27,7 +27,7 @@ const mockState = vi.hoisted(() => ({
   systemContextOpenedOutside: [] as boolean[],
   cascadeTables: ['alerts', 'devices', 'plugins', 'organizations'] as string[],
   defaultPolicy: undefined as TenantExportPolicyRegistry | undefined,
-  cursor: [] as unknown[],
+  isolationLevels: [] as unknown[],
   failOnQuery: undefined as RegExp | undefined,
 }));
 
@@ -83,7 +83,11 @@ vi.mock('../db', () => ({
       mockState.outsideDbContextDepth -= 1;
     }
   }),
-  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+  systemDbAccessContext: (label?: string) => ({ scope: 'system', label }),
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>, options?: { isolationLevel?: string }) => {
+    mockState.isolationLevels.push(options?.isolationLevel);
+    return fn();
+  }),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
     mockState.systemContextOpenedOutside.push(mockState.outsideDbContextDepth > 0);
     return fn();
@@ -94,11 +98,14 @@ vi.mock('../db', () => ({
       mockState.queryLog.push(text);
       if (/information_schema\.columns/i.test(text)) return mockState.columns;
       if (mockState.failOnQuery?.test(text)) throw new Error('read failed');
-      if (/DECLARE/.test(text)) {
-        mockState.cursor = [...mockState.rowsByTable.get(text.match(/FROM\s+"([a-z_]+)"/i)![1]!) ?? []];
-        return [];
+      if (/array_agg/i.test(text)) {
+        const rows = mockState.rowsByTable.get(text.match(/FROM\s+"([a-z_]+)"/i)![1]!) ?? [];
+        return Array.from({ length: Math.ceil(rows.length / 5_000) }, (_, i) => ({ part: 'export_partition', tids: `batch-${i}` }));
       }
-      if (/FETCH/.test(text)) return mockState.cursor.splice(0, Number(text.match(/FETCH\s+(\d+)/)![1]));
+      if (/WITH ORDINALITY/i.test(text)) {
+        const batch = Number(JSON.stringify((q as { queryChunks: unknown[] }).queryChunks).match(/batch-(\d+)/)![1]);
+        return (mockState.rowsByTable.get(text.match(/JOIN\s+\S+\s+AS\s+"([a-z_]+)"/i)![1]!) ?? []).slice(batch * 5_000, (batch + 1) * 5_000);
+      }
 
       const tableMatch = text.match(/FROM\s+"?([a-z_][a-z0-9_]*)"?/i);
       const table = tableMatch?.[1] ?? '';
@@ -192,7 +199,7 @@ describe('buildOrgExportZip', () => {
     mockState.systemContextOpenedOutside = [];
     mockState.cascadeTables = [...CASCADE_TABLES];
     mockState.defaultPolicy = FIXTURE_POLICY;
-    mockState.cursor = [];
+    mockState.isolationLevels = [];
     mockState.failOnQuery = undefined;
     resetColumns();
   });
@@ -474,7 +481,7 @@ describe('buildOrgExportZip', () => {
   const ORG = '00000000-0000-0000-0000-000000000001';
   const ACTOR = '00000000-0000-0000-0000-000000000002';
 
-  it('writes a table read in batches byte for byte like a single read, from one statement', async () => {
+  it('writes a table read in batches byte for byte like a single read, from one snapshot', async () => {
     const rows = Array.from({ length: 20_305 }, (_, i) => ({ id: `a${i}`, org_id: `line\n"quoted" ${i}` }));
     mockState.rowsByTable.set('alerts', rows);
 
@@ -487,8 +494,8 @@ describe('buildOrgExportZip', () => {
     expect(manifest.files[0]).toEqual({
       name: 'alerts.json', sha256: createHash('sha256').update(expected).digest('hex'), rowCount: 20_305,
     });
-    expect(mockState.queryLog.filter((query) => /FETCH/.test(query))).toHaveLength(5);
-    expect(mockState.queryLog.filter((query) => /DECLARE/.test(query))).toHaveLength(1);
+    expect(mockState.queryLog.filter((query) => /WITH ORDINALITY.*JOIN\s+export_partition\s+AS/is.test(query))).toHaveLength(5);
+    expect(mockState.isolationLevels).toEqual(['repeatable read']);
   });
 
   describe('spoolOrgExportZip', () => {
@@ -524,7 +531,7 @@ describe('buildOrgExportZip', () => {
       const execute = vi.mocked(dbModule.db.execute);
       const original = execute.getMockImplementation()!;
       execute.mockImplementation(((q: unknown) => {
-        if (/DECLARE/.test(sqlToText(q))) client.abort(new Error('client left'));
+        if (/array_agg/i.test(sqlToText(q))) client.abort(new Error('client left'));
         return original(q as never);
       }) as never);
       try {
