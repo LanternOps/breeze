@@ -1,6 +1,8 @@
-import type { BackupHealth } from '@breeze/shared';
+import { useEffect, useState } from 'react';
+import { BACKUP_HEALTH_SORTS, type BackupHealth, type BackupHealthOrder } from '@breeze/shared';
 
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { parseListHash } from '../shared/list/useListHashState';
 
 /** The prefix of everything the health list keeps in the address; the list's own keys (sort, page, size) stand under it too. */
@@ -48,4 +50,38 @@ export function writeHealthFilters(hash: string, filters: HealthFilters): string
 export function healthRowsNeeded(hash: string): number {
   const { page, pageSize } = parseListHash(hash, { hashPrefix: HEALTH_HASH_PREFIX });
   return page * (pageSize ?? 50);
+}
+
+/** The order until a person picks one: by name, as a list without an order is read by eye. */
+const DEFAULT_ORDER: BackupHealthOrder = { sort: 'device', order: 'asc' };
+
+/** The order that the address names; one that the list does not know is the default one. */
+export function healthOrderOfHash(hash: string): BackupHealthOrder {
+  const named = parseListHash(hash, { hashPrefix: HEALTH_HASH_PREFIX }).sort;
+  const sort = BACKUP_HEALTH_SORTS.find((key) => key === named?.key);
+  return named && sort ? { sort, order: named.dir } : DEFAULT_ORDER;
+}
+
+/**
+ * The order and the page that the address names, as text that changes with them. The shared list writes
+ * both without a `hashchange`, so this follows the notice of `replaceUrl` as well. Empty until the address was read.
+ */
+export function useHealthAddress(): { order: string; page: string } {
+  const [address, setAddress] = useState({ order: '', page: '' });
+  useEffect(() => {
+    const read = () => {
+      const { hash } = window.location;
+      const { sort, order } = healthOrderOfHash(hash);
+      const page = String(parseListHash(hash, { hashPrefix: HEALTH_HASH_PREFIX }).page);
+      setAddress((now) => (now.order === `${sort}.${order}` && now.page === page ? now : { order: `${sort}.${order}`, page }));
+    };
+    read();
+    window.addEventListener(URL_CHANGE_EVENT, read);
+    window.addEventListener('hashchange', read);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, read);
+      window.removeEventListener('hashchange', read);
+    };
+  }, []);
+  return address;
 }

@@ -74,7 +74,9 @@ Navigate to **Backup > Device Backup** in the sidebar to reach the backup dashbo
 
 If some customers are protected by N-able Cove Data Protection, you can connect it so those devices show as covered in the Overview's backup health view and on each device's Backup tab — see [Third-Party Backup Providers](/backup/backup-providers/).
 
-The backup health list has one row for each backup, so a device that both Breeze and a provider back up appears twice. Click a column header to sort, choose columns with **Columns**, and open a device or its **Backup** tab from the row. With more than 200 rows, **Load more** adds the next ones; the list can be sorted once all are loaded. The filters above the list stay in the address, so a reload or a copied link shows the same list.
+The backup health list has one row for each backup, so a device that both Breeze and a provider back up appears twice. Click a column header to sort all rows, also those that are not loaded yet; choose columns with **Columns**, and open a device or its **Backup** tab from the row or its menu. With more than 200 rows, **Load more** adds the next ones. The filters above the list, its order and its page stay in the address, so a reload or a copied link shows the same list.
+
+If your role may run actions on devices (the **Execute** permission for devices), each row of a Breeze backup has **Back up now**. To start several at once, tick the rows and choose **Back up now** above the list: Breeze asks once, says which ticked rows it leaves out (devices that another product backs up, and cloud accounts), and reports at the end how many backups started, were already running, were refused and why, or gave no answer. A backup without an answer may have started; the row shows its state after the list is read again.
 
 ### The Device Backup Tab
 
