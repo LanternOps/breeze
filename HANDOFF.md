@@ -1,13 +1,14 @@
 # Handoff: wave A7, Approve records an answer and does nothing else
 
 PR: none, by instruction. The title and text are under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15437`, tip `07e8fad4fc`. It starts from wave A4, commit `822b3e38ac`. Compare with that commit, not with `main`. `main` was not merged.
+Branch: `feature/15430-software-approve-and-deny/wave-15437`, tip `04c5978931`. It starts from wave A4, commit `822b3e38ac`. Compare with that commit, not with `main`. `main` was not merged.
 
 ## Contract: what differs
 
 1. **`SOFTWARE_DEFAULT_LIST_OFF` is a constant of the API (`services/softwareInventoryDefaultLists.ts`), not an entry of the shared `ERROR_CODES`.** An entry there needs one fixed text per language, and that text would hide which list is off. The page shows the server's message, which names the list; the answer also has `lists`.
 2. **The two codes for a title that was not stored are a type of their own**, `SoftwareTitleApproveSkipCode`, beside `SoftwareTitleBulkCode`, so the old type did not change.
 3. **A new file, `services/softwareApproveFacts.ts`**, reads what the answer says beside the result. `softwareInventoryPolicy.ts` would have grown too long with it.
+4. **An Approve that is refused with `SOFTWARE_ANSWER_NOT_STORABLE` has a message of its own.** It names the missing Default Allowlist and the page where it is created. The code is the one of the contract. A save in the policy editor keeps the general message.
 
 ## What the plan asked for
 
@@ -35,10 +36,11 @@ Shape before: the grouped rules were a subquery that ran again for each title (n
 
 ## For the next waves
 
-- **W2:** new fields of the single and the bulk answer are in `SoftwareApproveFacts` (`packages/shared/src/types/bulkActions.ts`). Each is absent when it has nothing to say. `reach.by[].name` is null for a policy that the caller may not read. `approval: 'taken_off_blocklist'` now also comes back where no other policy decides, so the page text "because another software policy decides" is no longer exact.
+- **W2:** new fields of the single and the bulk answer are in `SoftwareApproveFacts` (`packages/shared/src/types/bulkActions.ts`). Each is absent when it has nothing to say. `reach.by[].name` is null for a policy that the caller may not read. `approval: 'taken_off_blocklist'` comes back only where the organization has no active Default Allowlist, and the page says that now. In a bulk answer the page does not give a reason for a title that was skipped with a new code.
 - **W2:** the text of `KEEP_REMOVING_APPROVED` in the locales says "Default Allowlist". The title can now also be approved on the Default Blocklist. The server text is changed, the locales are not.
 - **W2:** `alreadyRequired`: a title that a required rule allows in every version counts as already applied, also in "all matching".
-- **A5:** `cancelAutomaticPolicyUninstalls` takes one policy. An Approve that changes both default lists calls it twice, so the commands of the two lists are not locked in one id order. A person's removal of the same title at that moment could make one of the two requests fail and roll back. A version that takes several policies would end that. I did not change the file.
+- **A5:** `softwarePolicyUninstallCancel.ts` has a new function, `cancelAutomaticUninstallsOfPolicies(scope, cancels)`, and `cancelAutomaticPolicyUninstalls` calls it with one policy. The lock statements are in the new function, so `locksPolicyRows` belongs there: as a further argument, not once per policy.
+- **Anyone who names a policy in an answer:** `services/softwarePolicyAccess.ts` holds the rule of `GET /software-policies/:id`.
 - **A5 and later:** `services/softwareRuleNameMatchSql.ts` holds the SQL match, `services/softwareRuleNameCases.fixtures.ts` the shared cases.
 - **A8:** `findManagedDevices` is unchanged in `refusals.ts`.
 - **A9:** Deny can use `SOFTWARE_DEFAULT_LIST_OFF`. `planBlocklistTakeOff` is gone, its work is in `planApprove`.
@@ -62,8 +64,8 @@ It read `822b3e38ac..d14dc876be`: 2 important and 7 minor findings. It found no 
 | Finding | Result |
 |---|---|
 | Remove took a device whose approved version stood beside a denied one | fixed, test seen red |
-| The reach of the answer asked the resolver about every device, also for an assignment on one site | fixed: only the devices that such an assignment can reach. An assignment for the whole organization or partner still asks about all of them, inside the write's transaction |
-| Two default lists changed at once: lock order | not changed, see A5 above |
+| The reach of the answer asked the resolver about every device, also for an assignment on one site | fixed: only the devices that such an assignment can reach, also for a group since round 2. An assignment for the whole organization or partner still asks about all of them, before the write locks a row |
+| Two default lists changed at once: lock order | fixed in round 2: one call for both lists |
 | A title that one policy both denies and installs | not changed: no save can store that pair |
 | "All matching" offers titles that are then skipped | not changed, see A10 above |
 | The refusal named a switched-off blocklist that could not help | fixed, test seen red |
@@ -71,29 +73,30 @@ It read `822b3e38ac..d14dc876be`: 2 important and 7 minor findings. It found no 
 | `alsoAllows` looked at the first 50 titles only | fixed, test seen red |
 | No race test where the Deny makes its list | added. It passed at once; the lock was not taken out to see it fail |
 
-My own check found one more after the review: a title that was only denied made the preview of a removal ask about each device (2,024 statements instead of 55). `softwareRemovalAtomicity` was red and is green again. No reviewer has read the changes after `d14dc876be`.
+My own check found one more after the review: a title that was only denied made the preview of a removal ask about each device (2,024 statements instead of 55). `softwareRemovalAtomicity` was red and is green again. An independent review read the branch after that; see "Round 2". No reviewer has read the changes of round 2.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| API unit: `services/software*`, `aiToolsSoftware*`, `aiToolsCompliance*`, `aiToolsPolicyPrereqs*`, `aiToolOutput*`, `routes/software*` | 108 files, 2,880 passed |
-| API unit: `jobs/software*` | 11 files, 304 passed |
-| API contract tests (`vitest run contract`) | 293 files: 9,669 passed, 3 skipped, 2 failed. The two asked to register the new file `softwareApproveFacts.ts`; registered, and both files pass |
-| Integration: `softwareRemoval*`, `softwareApproveHarmless`, `softwareInventory*`, `aiToolsDeviceSoftwareScope`, `softwarePolicyTie`, `softwareKeepRemoving*` | 20 files, 315 passed |
-| Integration: also `softwarePolic*`, `softwareRemediation*`, `softwareUninstall*`, `softwareCompliance*`, `softwareApprovals*`, `softwareInstall*`, `softwareListPaging`, `aiToolsPolicyWritesScope`, `reviewedGroupSoftwarePolicy`, before the last fixes | 31 files: 417 passed, 1 failed (`softwareRemovalAtomicity`). Fixed, and green in the row above |
-| Integration: `softwareRuleNameMatchSql` (shared cases, 20,000 generated pairs, every character of the basic plane) | 3 passed |
-| Web: `components/software` | 99 files, 1,346 passed |
-| Shared package, all | 436 files, 10,189 passed, 1 skipped |
-| `pnpm pre-pr` | 62 passed, 1 failed: the API typecheck was stopped for lack of memory |
-| API typecheck, source half | no errors |
-| API typecheck, 162 test files (the changed ones and those that name a changed module) | no errors, after one type in the new suite was corrected |
+| API unit: `services/software*`, `aiToolsSoftware*`, `aiToolsCompliance*`, `aiToolsPolicyPrereqs*`, `aiToolOutput*`, `routes/software*`, `jobs/software*` | 119 files, 3,189 passed |
+| API contract tests (`vitest run contract`) | 293 files: 9,670 passed, 3 skipped, 1 failed. It asked to register the new caller of the group reader; registered, and that file passes (5) |
+| Integration: every `software*` suite, `aiToolsDeviceSoftwareScope`, `aiToolsPolicyWritesScope`, `reviewedGroupSoftwarePolicy` | 66 files: 745 passed, 2 failed, because the signed-in person of two suites had no organization rule. Corrected; both files pass, with the lock suite 44 passed |
+| Integration, again after the last change: `softwareApprove*`, `softwareInventoryStatusFilter` | 3 files, 55 passed |
+| Web: `components/software`, `locales`, `lib/i18n` | 154 files, 2,435 passed |
+| Web: files with `i18n`, `locale` or `humanized` in the name | 1,146 passed |
+| Shared package, all (round 1; not changed since) | 436 files, 10,189 passed, 1 skipped |
+| `eslint` on the changed files of the API and the web app | no errors |
+| Web typecheck (`astro check`) | 0 errors |
+| Node contracts of `pre-pr` | 2,244 passed (1,722 and 522) |
+| API typecheck, source half (`tsc --build apps/api/tsconfig.src.json`) | no errors |
+| API typecheck, test half (`tsc --build apps/api/tsconfig.tests.json`) | stopped for lack of memory, also alone. Checked in 6 parts instead, all 9,071 files: one error, in the new lock suite, corrected. 7 other files failed only because a global type was in another part; with that type they have no errors |
 
-Seen red first: 20 cases of `softwareInventoryDefaultLists`, 13 of `softwareInventoryPolicy`, 2 of the status filter, 5 of Remove and keep removing, the 3 marked in the review table. The new integration suite, with the write path of the start commit under it: 19 of 32 failed (a list was created, a 403, facts missing). The other 13 passed there too, so they guard against a change and do not show one.
+Seen red first: 20 cases of `softwareInventoryDefaultLists`, 13 of `softwareInventoryPolicy`, 2 of the status filter, 5 of Remove and keep removing, the 3 marked in the review table. The new integration suite, with the write path of the start commit under it: 19 of 32 failed (a list was created, a 403, facts missing). The other 13 passed there too, so they guard against a change and do not show one. Round 2: see its table.
 
 ## Refused calls
 
-None. There is no private note for the orchestrator.
+None. There is one private note for the orchestrator: `apps/api/src/services/softwarePolicyCoverage.ts`.
 
 ## A rule I broke
 
@@ -103,13 +106,13 @@ I once stopped my own measuring run with `pkill -f` and its file name, which the
 
 - Nothing was tried in a browser, and the e2e spec that I changed was not run.
 - The whole API unit suite, the whole integration suite and the other suites of the web app are left to CI.
-- The API typecheck of all test files did not finish for lack of memory. CI has to run it.
-- After the last integration run only one type in a test helper changed.
+- The API typecheck of the test files ran in parts, not as the one program that CI runs.
+- The texts in the 7 other languages were not read by a person who speaks them.
 
 ## What a person should look at in a browser
 
-1. Software inventory, one organization that has only a Default Blocklist. Approve a blocked title. It reads "No policy", and no Default Allowlist appears under Software policies.
-2. The same organization, approve a title that is on no list. The page says that the answer cannot be stored yet, and nothing changes.
+1. Software inventory, one organization that has only a Default Blocklist. Approve a blocked title. The message says that no active Default Allowlist could take it. It reads "No policy", and no Default Allowlist appears under Software policies.
+2. The same organization, approve a title that is on no list. The page says that there is no Default Allowlist and where to create one, and nothing changes.
 3. Create a Default Allowlist under Software policies, assign it to nothing, and approve a title. It reads "Allowed", and the assignments of the configuration policies are as before.
 4. Switch that allowlist off and approve again. The message names the list.
 5. Add a wildcard to the Default Blocklist, for example `Example*`. Every title that it covers reads "Blocked", also one that is allowed, and the filter "Blocked" shows them.
@@ -118,7 +121,7 @@ I once stopped my own measuring run with `pkill -f` and its file name, which the
 ## Decisions for the owner
 
 1. Until A10, an organization without an active Default Allowlist cannot approve a title that is on no list: the answer is refused (409), where an allowlist was created before. Recommendation: release A7 together with A10.
-2. Where another policy covers the whole organization, each Approve asks the resolver about every device before it answers. That is what makes the number exact. Alternative: a limit, and "at least N devices" in the text. Recommendation: keep it, and measure on a large organization.
+2. Where another policy covers the whole organization, each Approve asks the resolver about every device before it answers. No row is locked meanwhile. That is what makes the number exact. Alternative: a limit, and "at least N devices" in the text. Recommendation: keep it, and measure on a large organization.
 
 ## Release note
 
@@ -141,6 +144,11 @@ Approve in the software inventory now only records that an application may stay.
 - The title list, its status filter and "all matching" read all three rule lists. A wildcard denial marks every title that it covers.
 - Remove asks for a denial first and an approval second.
 - The assistant's tool gets the same answers and refusals.
+- An Approve that changes both default lists cancels their uninstalls under one round of locks, in the order that a removal uses.
+- The devices that another policy decides are read before a row is locked. For an assignment to groups only the devices of those groups are asked about.
+- A policy is named in the answer only if the caller may open it, by the rule of the policy routes.
+- Two names are one title only if the evaluator takes them as equal.
+- The page says why a title only left the blocklist, what is missing when an answer is refused, and that a required title stays required (8 languages).
 
 ## Upgrade
 
@@ -156,24 +164,28 @@ No migration and no setting. Stored lists stay as they are.
 
 - `services/softwareApproveFacts.ts`, `services/softwareRuleNameMatchSql.ts` and the shared cases: new.
 - `services/aiToolOutput.ts`: vendor names in the new answer are device text.
-- Tests that asked for it: `softwareRuleReaders`, `parkedFanout` and `unassignedPoolVisibility` contract tests, and the suites that expected Approve to create a list.
+- `services/softwarePolicyAccess.ts`: new, moved from `routes/softwarePolicies.ts`.
+- `services/softwarePolicyUninstallCancel.ts`: one call for several policies.
+- `components/software/titles/policyListActions.tsx` and `policies.json` of 8 languages: the texts.
+- Tests that asked for it: `softwareRuleReaders`, `parkedFanout`, `unassignedPoolVisibility` and `groupTargetJudging` contract tests, and the suites that expected Approve to create a list.
 - `e2e-tests/tests/software-inventory-bulk.spec.ts`: stores a Default Allowlist first.
 
 ## Evidence
 
 | Check | Result |
 |---|---|
-| API unit: `services/software*`, `aiToolsSoftware*`, `aiToolsCompliance*`, `aiToolsPolicyPrereqs*`, `aiToolOutput*`, `routes/software*` | 108 files, 2,880 passed |
-| API unit: `jobs/software*` | 11 files, 304 passed |
-| API contract tests (`vitest run contract`) | 293 files: 9,669 passed, 3 skipped, 2 failed. The two asked to register the new file `softwareApproveFacts.ts`; registered, and both files pass |
-| Integration: `softwareRemoval*`, `softwareApproveHarmless`, `softwareInventory*`, `aiToolsDeviceSoftwareScope`, `softwarePolicyTie`, `softwareKeepRemoving*` | 20 files, 315 passed |
-| Integration: also `softwarePolic*`, `softwareRemediation*`, `softwareUninstall*`, `softwareCompliance*`, `softwareApprovals*`, `softwareInstall*`, `softwareListPaging`, `aiToolsPolicyWritesScope`, `reviewedGroupSoftwarePolicy`, before the last fixes | 31 files: 417 passed, 1 failed (`softwareRemovalAtomicity`). Fixed, and green in the row above |
-| Integration: `softwareRuleNameMatchSql` (shared cases, 20,000 generated pairs, every character of the basic plane) | 3 passed |
-| Web: `components/software` | 99 files, 1,346 passed |
-| Shared package, all | 436 files, 10,189 passed, 1 skipped |
-| `pnpm pre-pr` | 62 passed, 1 failed: the API typecheck was stopped for lack of memory |
-| API typecheck, source half | no errors |
-| API typecheck, 162 test files (the changed ones and those that name a changed module) | no errors, after one type in the new suite was corrected |
+| API unit: `services/software*`, `aiToolsSoftware*`, `aiToolsCompliance*`, `aiToolsPolicyPrereqs*`, `aiToolOutput*`, `routes/software*`, `jobs/software*` | 119 files, 3,189 passed |
+| API contract tests (`vitest run contract`) | 293 files: 9,670 passed, 3 skipped, 1 failed. It asked to register the new caller of the group reader; registered, and that file passes (5) |
+| Integration: every `software*` suite, `aiToolsDeviceSoftwareScope`, `aiToolsPolicyWritesScope`, `reviewedGroupSoftwarePolicy` | 66 files: 745 passed, 2 failed, because the signed-in person of two suites had no organization rule. Corrected; both files pass, with the lock suite 44 passed |
+| Integration, again after the last change: `softwareApprove*`, `softwareInventoryStatusFilter` | 3 files, 55 passed |
+| Web: `components/software`, `locales`, `lib/i18n` | 154 files, 2,435 passed |
+| Web: files with `i18n`, `locale` or `humanized` in the name | 1,146 passed |
+| Shared package, all (round 1; not changed since) | 436 files, 10,189 passed, 1 skipped |
+| `eslint` on the changed files of the API and the web app | no errors |
+| Web typecheck (`astro check`) | 0 errors |
+| Node contracts of `pre-pr` | 2,244 passed (1,722 and 522) |
+| API typecheck, source half (`tsc --build apps/api/tsconfig.src.json`) | no errors |
+| API typecheck, test half (`tsc --build apps/api/tsconfig.tests.json`) | stopped for lack of memory, also alone. Checked in 6 parts instead, all 9,071 files: one error, in the new lock suite, corrected. 7 other files failed only because a global type was in another part; with that type they have no errors |
 
 Inventory query on 120,000 rows, new time divided by old time: 0.08 for a page of the list, 0.36 with a status filter, 1.04 to 1.1 for "all matching".
 
@@ -181,9 +193,26 @@ Inventory query on 120,000 rows, new time divided by old time: 0.08 for a page o
 
 - No browser check, and the changed e2e spec was not run.
 - The whole API unit and integration suites are left to CI.
-- The API typecheck of all test files did not finish for lack of memory. CI has to run it.
-- After the last integration run only one type in a test helper changed.
+- The API typecheck of the test files ran in parts, not as the one program that CI runs.
+- The texts in the 7 other languages were not read by a person who speaks them.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_01PmtburYkuczeUbNZoUsZTf
+
+## Round 2
+
+All six points hold in the code. None was left out.
+
+| Point | What was done | Seen red |
+|---|---|---|
+| 1. Two lists, two rounds of locks | One call for all lists: commands in id order in one statement, then compliance rows in id order. The counts and audits stay per list. Clear uses it too | Two real transactions, once for the commands and once for the compliance rows: a deadlock each. The second transaction locks the rows in id order by hand; it is not the removal service itself |
+| 2a. Reach of a group | The shared group reader gives the devices that the group executes on, and only they are asked about | Yes: all devices were asked about |
+| 2b. Read before the locks | Done. An Approve changes rules only, and rules do not decide which policy a device follows. If a default list was switched, made or deleted between the read and the lock, the reach is read once more, under the lock. The other facts are read after the write, because they are about the titles that were answered | Yes. The second read: red with that comparison taken out |
+| 2c. Statements | 300 devices with a group of 5 need the same number of reads as 10 devices with that group | Yes |
+| 3. Names of policies | `softwarePolicyAccessCondition` is in a service and used by the policy routes and by the answer. A person of the organization gets the count, a person of the partner also the name | Yes |
+| 4. Two spellings of one name | The title's own rule is compared with `foldRuleName` in Approve, Deny and Clear. Keep removing uses the same function, so it changed too: it must flag the rule that the Deny wrote and no other. The vendor is compared as before, as the evaluator does | Yes, 6 unit cases and one on real rows |
+| 5. Texts | (a) This server sends `taken_off_blocklist` in one case only, so there is one text: no active Default Allowlist. (b) A title that was required stays required. (c) The refusal names the Default Allowlist and Software Policies | Yes, on the page in English; the other 7 languages have key and placeholder tests |
+| 6. Missing tests | `softwareApproveLocks.integration.test.ts` is new. The inventory list: 9 filters, 4 columns, both directions, every page, against a plain computation | The list test passed at once; red with the tie order of the page changed |
+
+Kept with the old comparison, because it is the key of a row there: the title list, its badge and "all matching" group names in lower case. Two names that only lower case joins are therefore one row. After an Approve of one of them the row can still read "Blocked" because of the other.
