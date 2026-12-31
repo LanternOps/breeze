@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
       "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}",
       "addedToAllowlist": "„{{name}}“ genehmigt und erlaubt",
-      "takenOffBlocklist": "„{{name}}“ von der Sperrliste entfernt. Der Titel wurde nicht zur Positivliste hinzugefügt, weil für die Geräte dieser Organisation eine andere Softwarerichtlinie gilt.",
+      "takenOffBlocklist": "„{{name}}“ von der Sperrliste entfernt. Diese Organisation hat keine aktive Standard-Positivliste, die den Titel aufnehmen könnte.",
+      "noDefaultAllowlist": "Es wurde nichts gespeichert. Diese Organisation hat keine „{{policy}}“. Erstellen Sie unter „Softwarerichtlinien“ eine Positivliste mit diesem Namen und versuchen Sie es erneut.",
       "stillCovered": "„{{name}}“ wird weiterhin von einer anderen Regel der Standard-Sperrliste erfasst: {{rules}}. Der Titel kann weiterhin entfernt werden.",
       "stillBlocked": "„{{name}}“ wird weiterhin von einer anderen Regel der Standard-Sperrliste gesperrt: {{rules}}.",
       "addedToBlocklist": "„{{name}}“ zur Sperrliste hinzugefügt",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Bereits so eingestellt, übersprungen: {{formatted}}",
         "excluded": "Abgewählt, übersprungen: {{formatted}}",
         "noneToChange": "Kein passender Titel würde sich ändern.",
-        "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind, und nirgends erforderlich.",
+        "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind. „Genehmigen“ macht keinen Titel erforderlich; ein Titel, der vorher erforderlich war, bleibt es.",
         "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann.",
         "savedNoSummary": "Gespeichert. Die Zusammenfassung der Änderungen konnte nicht angezeigt werden."
       }

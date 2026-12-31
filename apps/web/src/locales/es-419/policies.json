@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización.",
       "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}",
       "addedToAllowlist": "\"{{name}}\" aprobado y permitido",
-      "takenOffBlocklist": "\"{{name}}\" se quitó de la lista de bloqueados. No se agregó a la lista de permitidos porque otra política de software decide en los dispositivos de esta organización.",
+      "takenOffBlocklist": "\"{{name}}\" se quitó de la lista de bloqueados. Esta organización no tiene una lista de permitidos predeterminada activa que pueda incluirlo.",
+      "noDefaultAllowlist": "No se guardó nada. Esta organización no tiene \"{{policy}}\". Cree una lista de permitidos con ese nombre en Políticas de software e inténtelo de nuevo.",
       "stillCovered": "Otra regla de la lista de bloqueados predeterminada todavía incluye \"{{name}}\": {{rules}}. Aún se puede eliminar.",
       "stillBlocked": "Otra regla de la lista de bloqueados predeterminada todavía bloquea \"{{name}}\": {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" se agregó a la lista de bloqueados",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Ya configurados así, omitidos: {{formatted}}",
         "excluded": "Desmarcados, omitidos: {{formatted}}",
         "noneToChange": "Ningún título coincidente cambiaría.",
-        "approveMeaning": "Los títulos aprobados están permitidos donde están instalados y no son obligatorios en ningún lugar.",
+        "approveMeaning": "Los títulos aprobados están permitidos donde están instalados. Aprobar no hace obligatorio ningún título; el que ya era obligatorio lo sigue siendo.",
         "nothingToClear": "Solo un título permitido o bloqueado tiene un estado que borrar.",
         "savedNoSummary": "Guardado. No se pudo mostrar el resumen de los cambios."
       }

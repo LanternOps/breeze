@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
       "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}",
       "addedToAllowlist": "\"{{name}}\" approved and allowed",
-      "takenOffBlocklist": "\"{{name}}\" taken off the blocklist. It was not added to the allowlist, because another software policy decides for this organization's devices.",
+      "takenOffBlocklist": "\"{{name}}\" taken off the blocklist. This organization has no active Default Allowlist that could take it.",
+      "noDefaultAllowlist": "Nothing was saved. This organization has no \"{{policy}}\". Create an allowlist with this name under Software Policies, then try again.",
       "stillCovered": "\"{{name}}\" is still covered by another rule on the Default Blocklist: {{rules}}. It can still be removed.",
       "stillBlocked": "\"{{name}}\" is still blocked by another rule on the Default Blocklist: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" added to blocklist",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Already set that way, skipped: {{formatted}}",
         "excluded": "Unticked, skipped: {{formatted}}",
         "noneToChange": "No matching title would change.",
-        "approveMeaning": "Approved titles are permitted where they are installed and required nowhere.",
+        "approveMeaning": "Approved titles are permitted where they are installed. Approve makes no title required; a title that was required before stays required.",
         "nothingToClear": "Only an allowed or blocked title has a status to clear.",
         "savedNoSummary": "Saved. The summary of the changes could not be shown."
       }

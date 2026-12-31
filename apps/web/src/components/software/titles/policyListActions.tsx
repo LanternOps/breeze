@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ERROR_CODES,
   SOFTWARE_TITLE_BULK_MAX,
   type BulkItemsResult,
   type SoftwareTitleApproval,
@@ -56,8 +57,15 @@ function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): 
   if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? 'Default Allowlist' : 'Default Blocklist', result);
 }
 
-const friendly = (code: string, _message: string, body?: unknown) =>
-  code === SOFTWARE_POLICY_WOULD_NOT_APPLY ? wouldNotApplyMessage(body) : undefined;
+/** The refusals with words of their own here; any other shows the text of its code. */
+const friendlyFor = (action: ListWrite, t: Translate) => (code: string, _message: string, body?: unknown) => {
+  if (code === SOFTWARE_POLICY_WOULD_NOT_APPLY) return wouldNotApplyMessage(body);
+  // An Approve that no list can hold: only an organization without a Default Allowlist gets this code.
+  if (action === 'approve' && code === ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE) {
+    return t('software.softwareInventory.noDefaultAllowlist', { policy: 'Default Allowlist' });
+  }
+  return undefined;
+};
 
 /** The rules as the toast names them, each once: `Zoom*, Zoom (Zoom Inc)`. */
 function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
@@ -81,11 +89,11 @@ function cancelledDetail(result: ListWriteResult | undefined, t: Translate): str
 /**
  * One title, written in `orgId` whatever the switcher shows by then: Approve /
  * Deny add it to the organization's Default Allowlist / Blocklist; Clear takes
- * it off both. #9635: the API refuses Approve and Deny
+ * it off both. #9635: the API refuses a Deny
  * (409 SOFTWARE_POLICY_WOULD_NOT_APPLY) when that list would govern no device
  * because another software policy wins them; runAction toasts the refusal,
- * naming the winner. Except (#14797): an Approve still takes a denied title
- * off the Default Blocklist, and the toast says that is all it did.
+ * naming the winner. An Approve without an active Default Allowlist still takes
+ * a denied title off the Default Blocklist, and the toast says why that is all.
  */
 async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, orgId: string, t: Translate) {
   const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
@@ -97,7 +105,7 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, orgI
       }),
     errorFallback: failedText(action, t),
     // The success is toasted below: its words depend on the answer.
-    friendly,
+    friendly: friendlyFor(action, t),
   });
   const message =
     action === 'approve'
@@ -168,7 +176,7 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
         orgIdOverride: orgId,
       }),
     errorFallback: failedText(action, t),
-    friendly,
+    friendly: friendlyFor(action, t),
   });
   // The write landed: a fault while describing it must not read as a failed write.
   try {

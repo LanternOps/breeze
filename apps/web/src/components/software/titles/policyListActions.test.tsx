@@ -177,7 +177,7 @@ describe('software title row actions', () => {
     expect(showToastMock).toHaveBeenCalledWith({
       type: 'success',
       message:
-        '"Zoom" taken off the blocklist. It was not added to the allowlist, because another software policy decides for this organization\'s devices.',
+        '"Zoom" taken off the blocklist. This organization has no active Default Allowlist that could take it.',
       detail: 'Automatic uninstalls cancelled before delivery: 3.',
     });
     expect(c.refresh).toHaveBeenCalledTimes(2);
@@ -202,6 +202,21 @@ describe('software title row actions', () => {
     await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
     expect(showToastMock).toHaveBeenCalledTimes(2);
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'warning', message: '"Zoom" is still blocked by another rule on the Default Blocklist: Zoom*.' });
+  });
+
+  it.each([
+    ['one title', [row()]],
+    ['many titles', [row(), row({ name: 'Slack', vendor: null })]],
+  ])('Approve without a Default Allowlist says what is missing and where to create it: %s', async (_what, rows) => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json({ error: 'server text', code: 'SOFTWARE_ANSWER_NOT_STORABLE' }, 409));
+    if (rows.length === 1) await runOn(c, 'approve', rows[0]!);
+    else await byId(c, 'approve').run({ mode: 'ids', ids: rows.map(titleRowId), facts: [] });
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: 'Nothing was saved. This organization has no "Default Allowlist". Create an allowlist with this name under Software Policies, then try again.',
+    }));
   });
 
   it("a 409 placement refusal toasts the row's message", async () => {
@@ -499,6 +514,8 @@ describe('software title bulk actions', () => {
     expect(within(dialog).getByText('Already set that way, skipped: 5')).toBeTruthy();
     expect(within(dialog).getByText('Unticked, skipped: 1')).toBeTruthy();
     expect(within(dialog).getByText('Organization: First Org')).toBeTruthy();
+    // A title that a rule already requires stays required (`alreadyRequired`).
+    expect(within(dialog).getByText('Approved titles are permitted where they are installed. Approve makes no title required; a title that was required before stays required.')).toBeTruthy();
     // Nothing is written before the confirm.
     expect(bulkCalls()).toHaveLength(0);
   });

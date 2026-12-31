@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation.",
       "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}",
       "addedToAllowlist": "« {{name}} » approuvé et autorisé",
-      "takenOffBlocklist": "« {{name}} » retiré de la liste de blocage. Il n’a pas été ajouté à la liste d’autorisation, car une autre politique logicielle s’applique aux appareils de cette organisation.",
+      "takenOffBlocklist": "« {{name}} » retiré de la liste de blocage. Cette organisation n'a aucune liste d'autorisation par défaut active qui pourrait l'accueillir.",
+      "noDefaultAllowlist": "Rien n'a été enregistré. Cette organisation n'a pas de « {{policy}} ». Créez une liste d'autorisation portant ce nom dans Stratégies logicielles, puis réessayez.",
       "stillCovered": "« {{name}} » est toujours couvert par une autre règle de la liste de blocage par défaut : {{rules}}. Il peut encore être supprimé.",
       "stillBlocked": "« {{name}} » est toujours bloqué par une autre règle de la liste de blocage par défaut : {{rules}}.",
       "addedToBlocklist": "« {{name}} » ajouté à la liste de blocage",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Déjà configurés ainsi, ignorés : {{formatted}}",
         "excluded": "Décochés, ignorés : {{formatted}}",
         "noneToChange": "Aucun titre correspondant ne changerait.",
-        "approveMeaning": "Les titres approuvés sont autorisés là où ils sont installés et ne sont exigés nulle part.",
+        "approveMeaning": "Les titres approuvés sont autorisés là où ils sont installés. L'approbation ne rend aucun titre obligatoire ; un titre qui l'était déjà le reste.",
         "nothingToClear": "Seul un titre autorisé ou bloqué a un statut à effacer.",
         "savedNoSummary": "Enregistré. Le résumé des modifications n'a pas pu être affiché."
       }

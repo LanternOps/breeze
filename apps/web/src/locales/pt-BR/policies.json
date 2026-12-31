@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "\"{{policy}}\" agora prevalece sobre {{names}} nos dispositivos desta organização.",
       "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}",
       "addedToAllowlist": "\"{{name}}\" aprovado e permitido",
-      "takenOffBlocklist": "\"{{name}}\" removido da lista de bloqueio. Não foi adicionado à lista de permissões porque outra política de software decide nos dispositivos desta organização.",
+      "takenOffBlocklist": "\"{{name}}\" removido da lista de bloqueio. Esta organização não tem uma lista de permissões padrão ativa que possa recebê-lo.",
+      "noDefaultAllowlist": "Nada foi salvo. Esta organização não tem \"{{policy}}\". Crie uma lista de permissões com esse nome em Políticas de software e tente novamente.",
       "stillCovered": "Outra regra da lista de bloqueio padrão ainda abrange \"{{name}}\": {{rules}}. Ele ainda pode ser removido.",
       "stillBlocked": "Outra regra da lista de bloqueio padrão ainda bloqueia \"{{name}}\": {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" adicionado à lista de bloqueio",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Já definidos assim, ignorados: {{formatted}}",
         "excluded": "Desmarcados, ignorados: {{formatted}}",
         "noneToChange": "Nenhum título correspondente mudaria.",
-        "approveMeaning": "Títulos aprovados são permitidos onde estão instalados e não são exigidos em lugar nenhum.",
+        "approveMeaning": "Títulos aprovados são permitidos onde estão instalados. Aprovar não torna nenhum título obrigatório; um título que já era obrigatório continua sendo.",
         "nothingToClear": "Apenas um título permitido ou bloqueado tem um status para limpar.",
         "savedNoSummary": "Salvo. Não foi possível mostrar o resumo das alterações."
       }

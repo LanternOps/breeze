@@ -2759,7 +2759,8 @@
       "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
       "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}",
       "addedToAllowlist": "\"{{name}}\" onaylandı ve izin verildi",
-      "takenOffBlocklist": "\"{{name}}\" engelleme listesinden çıkarıldı. Bu kuruluşun cihazlarında başka bir yazılım ilkesi geçerli olduğu için izin listesine eklenmedi.",
+      "takenOffBlocklist": "\"{{name}}\" engelleme listesinden çıkarıldı. Bu kuruluşta onu alabilecek etkin bir varsayılan izin listesi yok.",
+      "noDefaultAllowlist": "Hiçbir şey kaydedilmedi. Bu kuruluşta \"{{policy}}\" yok. Yazılım İlkeleri bölümünde bu adla bir izin listesi oluşturup yeniden deneyin.",
       "stillCovered": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kuralın kapsamında: {{rules}}. Yine de kaldırılabilir.",
       "stillBlocked": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kural tarafından engelleniyor: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" engelleme listesine eklendi",
@@ -2790,7 +2791,7 @@
         "alreadyApplied": "Zaten böyle ayarlı, atlandı: {{formatted}}",
         "excluded": "İşareti kaldırılan, atlandı: {{formatted}}",
         "noneToChange": "Eşleşen hiçbir başlık değişmez.",
-        "approveMeaning": "Onaylanan başlıklar yüklü oldukları yerde izinlidir ve hiçbir yerde zorunlu değildir.",
+        "approveMeaning": "Onaylanan başlıklar yüklü oldukları yerde izinlidir. Onaylama hiçbir başlığı zorunlu yapmaz; önceden zorunlu olan bir başlık zorunlu kalır.",
         "nothingToClear": "Yalnızca izin verilen veya engellenen bir başlığın temizlenecek durumu vardır.",
         "savedNoSummary": "Kaydedildi. Değişikliklerin özeti gösterilemedi."
       }
