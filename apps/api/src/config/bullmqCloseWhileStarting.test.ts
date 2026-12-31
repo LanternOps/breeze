@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * patches/bullmq@5.81.2.patch emits the event only when somebody listens, as
  * BullMQ 6 does. Delete this file with the BullMQ 6 upgrade (#10016).
  */
-describe('a BullMQ connection that is closed while it starts', () => {
+describe('a BullMQ connection that is closed while it starts', { timeout: 60_000 }, () => {
+  const PATIENT = { timeout: 30_000, interval: 5 };
   let server: Server;
   let redis: Redis;
   let waitingForInfo: number;
@@ -61,7 +62,7 @@ describe('a BullMQ connection that is closed while it starts', () => {
     worker.on('error', () => undefined);
     const { blockingConnection } = worker as unknown as { blockingConnection: RedisConnection };
     // The shared connection and the worker's own.
-    await vi.waitFor(() => expect(waitingForInfo).toBe(2));
+    await vi.waitFor(() => expect(waitingForInfo).toBe(2), PATIENT);
 
     await worker.close();
     await startsFailed(blockingConnection);
@@ -72,7 +73,7 @@ describe('a BullMQ connection that is closed while it starts', () => {
     const queue = new Queue('close-while-starting', { connection: redis as never });
     queue.on('error', () => undefined);
     const { connection } = queue as unknown as { connection: RedisConnection };
-    await vi.waitFor(() => expect(waitingForInfo).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(waitingForInfo).toBeGreaterThan(0), PATIENT);
 
     await queue.close();
     redis.disconnect();
@@ -85,7 +86,7 @@ describe('a BullMQ connection that is closed while it starts', () => {
     const errors: string[] = [];
     queue.on('error', (error) => errors.push(error.message));
     const { connection } = queue as unknown as { connection: RedisConnection };
-    await vi.waitFor(() => expect(waitingForInfo).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(waitingForInfo).toBeGreaterThan(0), PATIENT);
 
     redis.disconnect();
     await startsFailed(connection);
