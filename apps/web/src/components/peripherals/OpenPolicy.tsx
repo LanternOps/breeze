@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { X } from 'lucide-react';
 import { ErrorState, readBody, useRead } from '../shared/states';
 import PeripheralPolicyForm from './PeripheralPolicyForm';
+import { PeripheralPolicyView } from './PeripheralPolicyView';
 import { useMayChangePolicy, type PeripheralIdentity, type PeripheralPolicy } from './peripheralView';
 
 export const storedPolicyUrl = (id: string) => `/peripherals/policies/${encodeURIComponent(id)}`;
@@ -24,9 +25,9 @@ export function ClosableNote({ onClose, children }: { onClose: () => void; child
 }
 
 /**
- * The form of a policy as it is stored now: a row of the list may be older than a colleague's
- * change, and saving it would undo that. It keeps the one it was opened with; opened again, it
- * is read again.
+ * The form of a policy, or its facts for somebody who may not change it, as it is stored now: a
+ * row of the list may be older than a colleague's change, and saving it would undo that. It keeps
+ * the one it was opened with; opened again, it is read again.
  */
 export default function OpenPolicy({ id, allow, allowNote, onClose }: {
   id: string;
@@ -37,13 +38,17 @@ export default function OpenPolicy({ id, allow, allowNote, onClose }: {
   onClose: (refresh?: boolean) => void;
 }) {
   const { t } = useTranslation('peripherals');
-  const { mayChange } = useMayChangePolicy();
+  const { mayWrite, mayChange } = useMayChangePolicy();
   const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
   const opened = useRef<PeripheralPolicy | null>(null);
   opened.current ??= stored.data;
   if (opened.current && mayChange(opened.current)) return <PeripheralPolicyForm policy={opened.current} allow={allow} allowNote={allowNote} onClose={onClose} />;
-  const said = opened.current
-    ? <p role="status" className="text-sm text-muted-foreground">{t('peripheralPoliciesList.partnerWideOnly', { policy: opened.current.name })}</p>
+  const note = opened.current && (mayWrite
+    ? t('peripheralPoliciesList.partnerWideOnly', { policy: opened.current.name })
+    : t('peripheralPoliciesList.viewOnly'));
+  if (opened.current && !allow) return <PeripheralPolicyView policy={opened.current} note={note ?? ''} onClose={onClose} />;
+  const said = note
+    ? <p role="status" className="text-sm text-muted-foreground">{note}</p>
     : stored.error && <ErrorState title={t('peripheralPoliciesList.openFailed')} onRetry={stored.reload} testId="peripheral-policy-open-error" />;
   // From the list the address closes it; from an event nothing else would.
   if (!allow) return said;

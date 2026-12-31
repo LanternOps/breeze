@@ -101,6 +101,7 @@ describe('onedrive projection: the lateral', () => {
     expect(onedriveProjection.sortKeyTypes).toBe(ONEDRIVE_SORT_KEY_TYPES);
     expect(ONEDRIVE_SORT_KEY_TYPES).toEqual({
       'onedrive.signedIn': 'boolean', 'onedrive.filesOnDemandOn': 'boolean', 'onedrive.kfmRedirected': 'integer',
+      'onedrive.kfmShare': 'bigint',
       'onedrive.mountedCount': 'integer', 'onedrive.entitledCount': 'integer', 'onedrive.driftCount': 'integer',
       'onedrive.lastReportedAt': 'timestamp',
     });
@@ -111,13 +112,32 @@ describe('onedrive projection: sort values', () => {
   it('each is one join over the matching devices, pinned to each device and its organization, never the lateral', () => {
     for (const [key, value] of Object.entries(onedriveProjection.candidateSortKeys!)) {
       const { sql } = render(value({}));
-      expect(sql, key).toMatch(/^SELECT c\.id, .* AS sort_value\s+FROM list_candidates c LEFT JOIN "onedrive_device_state" ods ON /s);
-      expect(sql, key).not.toContain('"devices"');
+      if (key === 'onedrive.kfmShare') {
+        // The one key that also reads the devices: equal shares go by name.
+        expect(sql, key).toContain('FROM list_candidates c');
+      } else {
+        expect(sql, key).toMatch(/^SELECT c\.id, .* AS sort_value\s+FROM list_candidates c LEFT JOIN "onedrive_device_state" ods ON /s);
+        expect(sql, key).not.toContain('"devices"');
+      }
       expect(sql, key).not.toContain(ONEDRIVE_PROJECTION_ALIAS);
       expect(sql, key).not.toMatch(/GROUP BY|LATERAL/i);
       expect(sql, key).toContain('ods.device_id = c.id AND ods.org_id IS NOT DISTINCT FROM c.org_id');
       expect((sql.match(/"onedrive_device_state"/g) ?? []).length, key).toBe(1);
     }
+  });
+});
+
+describe('onedrive projection: the share of redirected folders', () => {
+  const { sql } = render(onedriveProjection.candidateSortKeys!['onedrive.kfmShare']!({}));
+
+  it('has no value without folders, so a device with none is never divided by zero and stands last', () => {
+    expect(sql).toContain('ods.kfm_redirected_count::double precision / nullif(ods.kfm_folder_count, 0)');
+    expect(sql).toMatch(/CASE WHEN k\.share IS NOT NULL THEN row_number\(\)/);
+  });
+
+  it('orders equal shares by the name shown, then by id', () => {
+    expect(sql).toMatch(/OVER \(ORDER BY k\.share ASC NULLS LAST, k\.name ASC NULLS LAST, k\.id ASC\)/);
+    expect(sql).toContain('"devices"."display_name"');
   });
 });
 

@@ -81,7 +81,6 @@ export default function PeripheralPoliciesList() {
 
   // Back and links ask before they drop what was typed into the form.
   const { register, leaveViewDialog } = useUnsavedForms({ view: `policies/${openId ?? ""}`, viewOf });
-  const inList = read.data?.policies.some(({ id }) => id === openId);
 
   const clicked = useRef<string | null>(null);
   useEffect(() => {
@@ -224,7 +223,7 @@ export default function PeripheralPoliciesList() {
 
       {/* Above the table: what it says of a policy that cannot be opened is not below 500 rows. */}
       <UnsavedFormsContext.Provider value={register}>
-        {canWrite && openId
+        {openId
           ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
           : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
       </UnsavedFormsContext.Provider>
@@ -258,7 +257,6 @@ export default function PeripheralPoliciesList() {
           )
         ) : (
       <div className="space-y-2">
-      {openId && !inList && !canWrite && <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.notListed")}</p>}
       <div className="rounded-lg border bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
@@ -292,9 +290,7 @@ export default function PeripheralPoliciesList() {
                   >
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2">
-                        {mayChange(policy)
-                          ? <HashLink hash={policyHash(policy.id, window.location.hash)} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) clicked.current = policy.id; }} className="text-primary hover:underline">{policy.name}</HashLink>
-                          : <span>{policy.name}</span>}
+                        <HashLink hash={policyHash(policy.id, window.location.hash)} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) clicked.current = policy.id; }} className="text-primary hover:underline">{policy.name}</HashLink>
                         {policy.orgId === null && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"

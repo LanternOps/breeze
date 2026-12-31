@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -37,7 +38,7 @@ vi.mock('drizzle-orm', async (importOriginal) => {
 
 vi.mock('./eventBus', () => ({ publishEvent: vi.fn() }));
 vi.mock('./pamRuleEngine', () => ({ evaluatePamRules: vi.fn() }));
-vi.mock('../jobs/dnsSyncJob', () => ({ schedulePolicySync: vi.fn() }));
+vi.mock('../jobs/dnsSyncJob', () => ({ schedulePolicySync: vi.fn(async () => 'job') }));
 vi.mock('../jobs/huntressSync', () => ({ scheduleHuntressSync: vi.fn() }));
 vi.mock('../jobs/cisJobs', () => ({ scheduleCisRemediationWithResult: vi.fn() }));
 vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: vi.fn() }));
