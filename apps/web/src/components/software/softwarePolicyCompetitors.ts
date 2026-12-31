@@ -51,13 +51,19 @@ export function firstNames(names: readonly string[], cutAt = Infinity): string {
 
 /** An Approve: the devices that another policy decides, and the policies that the reader may see. */
 export function reachNote({ decidedElsewhere, by }: SoftwareListReach): string {
-  const numbers = { count: decidedElsewhere, formatted: formatNumber(decidedElsewhere) };
-  if (!by.some((policy) => policy.name)) return i18n.t("policies:software.softwareInventory.approved.elsewhere", numbers);
+  const formatted = formatNumber(decidedElsewhere);
+  if (!by.some((policy) => policy.name)) {
+    return i18n.t("policies:software.softwareInventory.approved.elsewhere", { count: decidedElsewhere, formatted });
+  }
   const names = by.map(({ name, deviceCount }) => {
     const label = name ? `"${name}"` : i18n.t("policies:software.softwareInventory.approved.anotherPolicy");
     return `${label} (${formatNumber(deviceCount)})`;
   });
-  return i18n.t("policies:software.softwareInventory.approved.elsewhereNamed", { ...numbers, names: firstNames(names) });
+  return i18n.t("policies:software.softwareInventory.approved.elsewhereNamed", {
+    count: decidedElsewhere,
+    formatted,
+    names: firstNames(names),
+  });
 }
 
 type RefusalBody = {

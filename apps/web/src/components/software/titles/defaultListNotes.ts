@@ -3,7 +3,13 @@
  * itself, for Approve, Deny and Keep removing: one set of words, because the
  * server answers all three with the same two fields.
  */
-import type { SoftwareApproveFacts, SoftwareTitleApproveSkipCode, SoftwareTitleCoveringRule } from '@breeze/shared';
+import type {
+  SoftwareApproveFacts,
+  SoftwareTitleAlsoAllowed,
+  SoftwareTitleApproveSkipCode,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleSwitchedOffList,
+} from '@breeze/shared';
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { navigateTo } from '../../../lib/navigation';
@@ -79,44 +85,70 @@ const ALSO_ALLOWS_MAX = 50;
 
 const ruleLabel = (rule: SoftwareTitleCoveringRule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name);
 
-function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer): ApproveNotes {
-  const one = titles.length === 1 ? titles[0]!.name : null;
-  const t = (key: string, values: Record<string, unknown>) => i18n.t(/* i18n-dynamic */ `policies:software.softwareInventory.approved.${key}`, values);
-  /** `key` for one title, `keyMany` with the number of titles for many. */
-  const forTitles = (key: string, count: number, values: Record<string, unknown>) =>
-    one === null ? t(`${key}Many`, { count, formatted: formatNumber(count), ...values }) : t(key, { name: one, ...values });
+/** The rules of one kind that still deny a title: how many titles, and the rules by name, each once. */
+function denials(covered: ApproveAnswer['covered'], removes: boolean): { count: number; rules: string } {
+  const perTitle = covered.map((rules) => rules.filter((rule) => rule.removes === removes)).filter((rules) => rules.length > 0);
+  return { count: perTitle.length, rules: firstNames([...new Set(perTitle.flat().map(ruleLabel))]) };
+}
 
-  const denied = (removes: boolean): string[] => {
-    const rules = answer.covered.map((list) => list.filter((rule) => rule.removes === removes)).filter((list) => list.length > 0);
-    if (rules.length === 0) return [];
-    const names = firstNames([...new Set(rules.flat().map(ruleLabel))]);
-    return [forTitles(removes ? 'deniedRemoves' : 'denied', rules.length, { rules: names })];
-  };
-  const [removing, denying] = [denied(true), denied(false)];
-  const waiting = answer.waitingRemovals ?? 0;
-  const act = [
-    ...removing,
-    ...(waiting > 0
-      ? [t(one === null ? 'waitingMany' : 'waiting', { name: one, count: waiting, formatted: formatNumber(waiting) })]
-      : []),
-    ...denying,
-    ...(answer.switchedOffLists ?? []).map(({ name, answer: held, titleCount }) =>
-      forTitles(held === 'denied' ? 'offDenied' : 'offApproved', titleCount, { list: name })),
-  ];
+function deniedNote(name: string | null, { count, rules }: { count: number; rules: string }, removes: boolean): string {
+  if (name !== null) {
+    return removes
+      ? i18n.t('policies:software.softwareInventory.approved.deniedRemoves', { name, rules })
+      : i18n.t('policies:software.softwareInventory.approved.denied', { name, rules });
+  }
+  return removes
+    ? i18n.t('policies:software.softwareInventory.approved.deniedRemovesMany', { count, formatted: formatNumber(count), rules })
+    : i18n.t('policies:software.softwareInventory.approved.deniedMany', { count, formatted: formatNumber(count), rules });
+}
+
+function switchedOffNote(name: string | null, { name: list, answer, titleCount }: SoftwareTitleSwitchedOffList): string {
+  if (name !== null) {
+    return answer === 'denied'
+      ? i18n.t('policies:software.softwareInventory.approved.offDenied', { list, name })
+      : i18n.t('policies:software.softwareInventory.approved.offApproved', { list, name });
+  }
+  return answer === 'denied'
+    ? i18n.t('policies:software.softwareInventory.approved.offDeniedMany', { list, count: titleCount, formatted: formatNumber(titleCount) })
+    : i18n.t('policies:software.softwareInventory.approved.offApprovedMany', { list, count: titleCount, formatted: formatNumber(titleCount) });
+}
+
+function waitingNote(name: string | null, count: number): string {
+  return name !== null
+    ? i18n.t('policies:software.softwareInventory.approved.waiting', { name, count, formatted: formatNumber(count) })
+    : i18n.t('policies:software.softwareInventory.approved.waitingMany', { count, formatted: formatNumber(count) });
+}
+
+function otherVendorsNote(name: string | null, also: readonly SoftwareTitleAlsoAllowed[]): string {
+  if (name !== null) {
+    const vendors = firstNames(also[0]!.vendors, ALSO_ALLOWS_MAX);
+    return i18n.t('policies:software.softwareInventory.approved.otherVendors', { name, vendors });
+  }
+  const titles = also.map((entry) => `${entry.title.name} (${firstNames(entry.vendors, ALSO_ALLOWS_MAX)})`);
+  return i18n.t('policies:software.softwareInventory.approved.otherVendorsMany', { titles: firstNames(titles, ALSO_ALLOWS_MAX) });
+}
+
+function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer): ApproveNotes {
+  // One title is named; many are counted.
+  const one = titles.length === 1 ? titles[0]!.name : null;
+  const removing = denials(answer.covered, true);
+  const denying = denials(answer.covered, false);
+  const { waitingRemovals: waiting = 0, alreadyRequired: required = 0, alsoAllows: also = [], switchedOffLists = [], reach } = answer;
+
+  const act: string[] = [];
+  if (removing.count > 0) act.push(deniedNote(one, removing, true));
+  if (waiting > 0) act.push(waitingNote(one, waiting));
+  if (denying.count > 0) act.push(deniedNote(one, denying, false));
+  act.push(...switchedOffLists.map((list) => switchedOffNote(one, list)));
 
   const info: string[] = [];
-  if (answer.reach && answer.reach.decidedElsewhere > 0) info.push(reachNote(answer.reach));
-  const also = answer.alsoAllows ?? [];
-  if (also.length > 0) {
-    info.push(one === null
-      ? t('otherVendorsMany', {
-        titles: firstNames(also.map((entry) => `${entry.title.name} (${firstNames(entry.vendors, ALSO_ALLOWS_MAX)})`), ALSO_ALLOWS_MAX),
-      })
-      : t('otherVendors', { name: one, vendors: firstNames(also[0]!.vendors, ALSO_ALLOWS_MAX) }));
+  if (reach && reach.decidedElsewhere > 0) info.push(reachNote(reach));
+  if (also.length > 0) info.push(otherVendorsNote(one, also));
+  // One title says it in its first sentence.
+  if (one === null && required > 0) {
+    info.push(i18n.t('policies:software.softwareInventory.approved.requiredMany', { count: required, formatted: formatNumber(required) }));
   }
-  const required = answer.alreadyRequired ?? 0;
-  if (one === null && required > 0) info.push(t('requiredMany', { count: required, formatted: formatNumber(required) }));
-  return { act, info, warns: removing.length + denying.length + waiting > 0 };
+  return { act, info, warns: removing.count + denying.count + waiting > 0 };
 }
 
 const organizationName = (orgId: string) => useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name;
