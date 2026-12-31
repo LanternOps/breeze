@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore, type MfaMethod } from '../../stores/auth';
 import { isValidEmail } from '@/lib/email';
 import { mintStepUpGrant, sendStepUpSmsCode, StepUpMintError } from '@/lib/mfaStepUp';
 import { navigateTo } from '@/lib/navigation';
@@ -18,7 +18,7 @@ export type EmailAccount = {
   /** `false`: no password to ask for. Absent = unknown, read as "has one", as on the rest of the page. */
   hasPassword?: boolean;
   mfaEnabled?: boolean;
-  mfaMethod?: string | null;
+  mfaMethod?: MfaMethod | null;
   totpEnrolled?: boolean;
   pendingEmail?: string | null;
   pendingEmailRequestedAt?: string | null;
