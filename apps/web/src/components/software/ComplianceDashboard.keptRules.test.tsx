@@ -172,4 +172,52 @@ describe("ComplianceDashboard: a save sends no array that the person did not edi
     expect(screen.getByTestId("policy-approved-rules-note")).toHaveTextContent("2 approved titles");
     expect(screen.getByRole("option", { name: "Allowlist" })).toBeDisabled();
   });
+
+  it.each([[{ approved: [{ name: "Slack" }] }, "blocklist"], [{ denied: [{ name: "Torrent*" }] }, "allowlist"]])(
+    "a policy that stores %j and no software list opens without a rule and can be saved",
+    async (rules, mode) => {
+      await openEditor({ ...BLOCKLIST, mode, rules });
+      expect(screen.queryByPlaceholderText("Reason")).not.toBeInTheDocument();
+      rename();
+      expect(await savedBody()).not.toHaveProperty("rules");
+    },
+  );
+
+  it.each([[{}], [{ approved: [], denied: [] }]])(
+    "a policy that stores %j opens with one blank rule",
+    async (rules) => {
+      await openEditor({ ...BLOCKLIST, rules });
+      expect(screen.getAllByPlaceholderText("Reason")).toHaveLength(1);
+    },
+  );
+});
+
+describe("ComplianceDashboard: the description", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const description = () => screen.getByLabelText("Description");
+
+  it("an edit that empties it sends the empty text", async () => {
+    await openEditor(BLOCKLIST);
+    expect(description()).toHaveValue("Kept");
+    fireEvent.change(description(), { target: { value: "" } });
+    expect((await savedBody()).description).toBe("");
+  });
+
+  it("an edit sends the text as it is", async () => {
+    await openEditor(BLOCKLIST);
+    fireEvent.change(description(), { target: { value: "New text" } });
+    expect((await savedBody()).description).toBe("New text");
+  });
+
+  it("a new policy without one sends none", async () => {
+    await openEditor(BLOCKLIST);
+    fireEvent.click(screen.getByText("Cancel", { selector: "button" }));
+    fireEvent.click(screen.getByText("Create Policy", { selector: "button" }));
+    fireEvent.change(await screen.findByLabelText("Policy Name"), { target: { value: "New" } });
+    fireEvent.change(screen.getAllByPlaceholderText("Software name *")[0]!, { target: { value: "Zoom" } });
+    fireEvent.click(screen.getByText("Create Policy", { selector: 'button[type="submit"]' }));
+    const call = () => fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "POST");
+    await waitFor(() => expect(call()).toBeTruthy());
+    expect(JSON.parse((call()![1] as RequestInit).body as string)).not.toHaveProperty("description");
+  });
 });

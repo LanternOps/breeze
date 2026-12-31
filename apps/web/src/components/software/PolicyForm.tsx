@@ -156,12 +156,14 @@ export default function PolicyForm({
   const watchAutoInstall = watch("autoInstall");
   const watchAutoUninstall = watch("autoUninstall");
   // The API asks for devices.execute where the policy uninstalls by itself: a
-  // blocklist, and an allowlist that does not allow unknown software.
+  // blocklist, an allowlist that does not allow unknown software, and any
+  // allowlist with denied titles, which it uninstalls also when unknown
+  // software is allowed.
   const watchAllowUnknown = watch("allowUnknown");
   const autoUninstallNeedsPermission =
     !canArmRemoval &&
     (watchMode === "blocklist" ||
-      (watchMode === "allowlist" && !watchAllowUnknown));
+      (watchMode === "allowlist" && (!watchAllowUnknown || deniedCount > 0)));
   const showAutoUninstallError = !!autoUninstallError && !!watchAutoUninstall;
   const watchSoftware = watch("software");
   // Deliberately NOT memoised: react-hook-form mutates the watched array in

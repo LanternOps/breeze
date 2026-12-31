@@ -3017,10 +3017,10 @@
       "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
       "everything": "Breeze removes everything that this policy finds on these devices when you confirm, including titles that are not listed here.",
       "managed": "Breeze manages this software on these devices, so Remediate leaves it there.",
-      "droppedTitles_one": "{{count}} confirmed removal was left out, because the policy no longer finds that software in that version on the device.",
-      "droppedTitles_other": "{{count}} confirmed removals were left out, because the policy no longer finds that software in that version on the device.",
-      "withoutTitles_one": "{{count}} device was left out, because nothing that was to be removed is found there now.",
-      "withoutTitles_other": "{{count}} devices were left out, because nothing that was to be removed is found there now."
+      "droppedTitles_one": "{{count}} confirmed removal was left out, because the policy no longer finds exactly that software on the device.",
+      "droppedTitles_other": "{{count}} confirmed removals were left out, because the policy no longer finds exactly that software on the device.",
+      "withoutTitles_one": "{{count}} device was left out, because nothing of what was confirmed is found there now.",
+      "withoutTitles_other": "{{count}} devices were left out, because nothing of what was confirmed is found there now."
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",

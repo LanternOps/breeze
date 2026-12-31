@@ -3017,10 +3017,10 @@
       "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus.",
       "everything": "Breeze entfernt alles, was diese Richtlinie bei Ihrer Bestätigung auf diesen Geräten findet, auch Titel, die hier nicht aufgeführt sind.",
       "managed": "Breeze verwaltet diese Software auf diesen Geräten, daher bleibt sie bei der Abhilfe dort installiert.",
-      "droppedTitles_one": "{{count}} bestätigte Deinstallation wurde ausgelassen, weil die Richtlinie diese Software in dieser Version auf dem Gerät nicht mehr findet.",
-      "droppedTitles_other": "{{count}} bestätigte Deinstallationen wurden ausgelassen, weil die Richtlinie diese Software in dieser Version auf dem Gerät nicht mehr findet.",
-      "withoutTitles_one": "{{count}} Gerät wurde ausgelassen, weil dort jetzt nichts mehr gefunden wird, das entfernt werden sollte.",
-      "withoutTitles_other": "{{count}} Geräte wurden ausgelassen, weil dort jetzt nichts mehr gefunden wird, das entfernt werden sollte."
+      "droppedTitles_one": "{{count}} bestätigte Deinstallation wurde ausgelassen, weil die Richtlinie genau diese Software auf dem Gerät nicht mehr findet.",
+      "droppedTitles_other": "{{count}} bestätigte Deinstallationen wurden ausgelassen, weil die Richtlinie genau diese Software auf dem Gerät nicht mehr findet.",
+      "withoutTitles_one": "{{count}} Gerät wurde ausgelassen, weil dort jetzt nichts von dem gefunden wird, was bestätigt wurde.",
+      "withoutTitles_other": "{{count}} Geräte wurden ausgelassen, weil dort jetzt nichts von dem gefunden wird, was bestätigt wurde."
     },
     "builtinPackagesPanel": {
       "title": "Integrierte Pakete",

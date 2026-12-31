@@ -3017,10 +3017,10 @@
       "queuedPartial": "Correção enfileirada para {{queued}} de {{requested}} dispositivo(s) da prévia; os demais não precisam mais dela ou já a têm pendente.",
       "everything": "O Breeze remove tudo o que esta política encontrar nestes dispositivos quando você confirmar, inclusive títulos que não estão listados aqui.",
       "managed": "O Breeze gerencia este software nestes dispositivos, por isso a correção o mantém instalado.",
-      "droppedTitles_one": "{{count}} desinstalação confirmada foi deixada de fora, porque a política não encontra mais esse software nessa versão no dispositivo.",
-      "droppedTitles_other": "{{count}} desinstalações confirmadas foram deixadas de fora, porque a política não encontra mais esse software nessa versão no dispositivo.",
-      "withoutTitles_one": "{{count}} dispositivo foi deixado de fora, porque nada do que devia ser removido é encontrado nele agora.",
-      "withoutTitles_other": "{{count}} dispositivos foram deixados de fora, porque nada do que devia ser removido é encontrado neles agora."
+      "droppedTitles_one": "{{count}} desinstalação confirmada foi deixada de fora, porque a política não encontra mais exatamente esse software no dispositivo.",
+      "droppedTitles_other": "{{count}} desinstalações confirmadas foram deixadas de fora, porque a política não encontra mais exatamente esse software no dispositivo.",
+      "withoutTitles_one": "{{count}} dispositivo foi deixado de fora, porque nada do que foi confirmado é encontrado nele agora.",
+      "withoutTitles_other": "{{count}} dispositivos foram deixados de fora, porque nada do que foi confirmado é encontrado neles agora."
     },
     "builtinPackagesPanel": {
       "title": "Pacotes integrados",
