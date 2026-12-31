@@ -211,17 +211,17 @@ export function registerFlowBulkRoutes(routes: Hono): void {
         const r = await disableFlow(auth, item.id, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(DISABLE_REFUSALS[r.error], r.error);
       }, audited);
-    } else if (request.action === 'archive' || request.action === 'unarchive') {
+    } else if (request.action === 'delete_draft') {
+      result = await runBulkItems<{ id: string; expectedVersion: number }, Code>(ctx, request.items, byId, async (item, batchId) => {
+        const r = await deleteDraftFlow(auth, item.id, item.expectedVersion, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
+        return r.ok ? { outcome: 'succeeded' } : refused(DELETE_REFUSALS[r.error], r.error);
+      }, audited);
+    } else {
       const { run, repeated } = ARCHIVE_ACTIONS[request.action];
       result = await runBulkItems<{ id: string }, Code>(ctx, request.items, byId, async (item, batchId) => {
         const r = await run(auth, item.id, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         if (!r.ok) return refused(ARCHIVE_REFUSALS[r.error], r.error);
         return r.changed ? { outcome: 'succeeded' } : { outcome: 'unchanged', code: repeated };
-      }, audited);
-    } else {
-      result = await runBulkItems<{ id: string; expectedVersion: number }, Code>(ctx, request.items, byId, async (item, batchId) => {
-        const r = await deleteDraftFlow(auth, item.id, item.expectedVersion, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
-        return r.ok ? { outcome: 'succeeded' } : refused(DELETE_REFUSALS[r.error], r.error);
       }, audited);
     }
 
