@@ -1,7 +1,9 @@
 # Wave W1 (#15440): the policy page keeps what it does not show
 
 PR: none, as the brief asks. Finished text below under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15440`, head `3a684b0c56`, from `e13142ef4d`.
+Round 2 is at the end of this file and has the newer head and checks.
+
+Branch: `feature/15430-software-approve-and-deny/wave-15440`, head after round 1 `3a684b0c56`, from `e13142ef4d`.
 Compare with `e13142ef4d`: 19 files changed, 663 insertions(+), 50 deletions(-).
 
 ## Contract: read this first
@@ -117,6 +119,8 @@ Title: `feat(web): the software policy page keeps rules it does not show, and Re
 - **Remediate.** The dialog sends the titles that it showed, with vendor and version, beside the devices. An older server, or more titles than one order may name, gets the devices alone, and the dialog says that everything found at that moment is removed.
 - **Result.** The message says how many confirmed removals and devices were left out, and why.
 - **Managed software.** Titles that Breeze manages are shown as left out when the preview names them (`managedTitles`).
+- **Description.** Emptying the description of a policy is saved.
+- **Auto-uninstall.** An allowlist with denied titles uninstalls them also when it allows unknown software, so the option needs `devices.execute` there too.
 
 The dialog also keeps the device counts in view beside a long software name.
 
@@ -149,12 +153,12 @@ Refs #15430
 
 | Check | Result |
 |---|---|
-| Every `ComplianceDashboard` test | 16 of 16 files, 181 passed |
-| `PolicyForm`, `RemediateConfirmDialog`, `failedReads`, `DeviceEffectiveConfigTab.names`, `no-silent-mutations` | 9 of 9 files, 497 passed |
-| Web tests that read the source from disk | 190 of 190 files; 4141 passed, 1 todo |
-| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
+| Web tests of `src/components/software`, `src/locales`, `src/lib/i18n`, and those that read the source from disk | 303 of 303 files; 5783 passed, 1 todo |
+| Web type check (`astro check`) | 6386 files, 0 errors, 0 warnings |
+| eslint on the changed files | 11 files, no findings |
+| `pnpm pre-pr`, before the last commit | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
 
-The new cases were seen red before the change. Eight existing cases expected an unedited list in the request and were changed on purpose.
+The tests of new behaviour were seen red before the change; the others are guards. Eight existing cases expected an unedited list in the request and were changed on purpose.
 
 ### Not verified
 
@@ -177,3 +181,24 @@ No new page, table, filter or tab strip. The policies table stays as it is, and 
 
 https://claude.ai/code/session_01PmtbuvBTNGE1RWV769UJrP
 ````
+
+## Round 2
+
+New head: `d2aea3b319`. Compare with `3a684b0c56`: 13 files changed, 132 insertions(+), 47 deletions(-). The pull request text above is up to date.
+
+1. **A cleared description:** done. An edit sends the text as it is, also when it is empty. A create is unchanged. A policy that has no description (`null`) gets an empty text with its next save from the page; both read the same there.
+2. **"Auto-uninstall":** done. With a denied title the option needs `devices.execute` on every allowlist. The comment is corrected.
+3. **The blank row:** done. A policy with approved or denied titles and no `software` list opens without a rule. Without such titles the blank row stays, also for a policy that holds only executable rules and no `software` list; there a person has to take the row out before saving.
+4. **The words:** done in all 8 locales, singular and plural. `droppedTitles`: the policy no longer finds exactly that software on the device. `withoutTitles`: nothing of what was confirmed is found there now.
+
+**Seen red before the change:** 6 tests. One for point 1 (the emptied text was missing in the request), one for point 2 (the option was enabled), two for point 3 (the blank row was there), two for point 4 (the old words). The other new tests are guards and were green from the start: a changed description, a new policy without one (red once, for a wrong placeholder in the test itself), the option without denied titles and with the permission, and the blank row that stays.
+
+| Check, on the new head | Result |
+|---|---|
+| Web tests of `src/components/software`, `src/locales`, `src/lib/i18n`, and those that read the source from disk | 303 of 303 files; 5783 passed, 1 todo. 190 of these files read the source from disk, 156 are in the three folders, and some are both |
+| Web type check (`astro check`) | 6386 files, 0 errors, 0 warnings |
+| eslint on the files that the wave changed | 11 of 11 files, no findings |
+
+**Not run in this round:** `pnpm pre-pr` as a whole, the rest of the web suite, every API suite and the API type check (no API file changed), the browser (only words and one disabled state changed), and a second review. The translations were not read by a native speaker.
+
+**Not changed, as asked:** the enforcement settings that go with every save, and two people who edit at the same time. Both stay under "Decisions for the owner".
