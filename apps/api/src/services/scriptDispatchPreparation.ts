@@ -7,6 +7,7 @@ import { loadDevicePolicySets } from './devicePolicySetBatch';
 import { resolveRestorePointRequest } from './restorePointRequest';
 import type { DispatchScriptInput } from './scriptDispatch';
 import { devicesOutsideRequesterScriptAuthority } from './scriptRequesterAuthority';
+import { captureException } from './sentry';
 import { readInSystemContext } from './systemReadContext';
 import { devicesOfTenantsRefusingCommand } from './tenantWorkEligibility';
 
@@ -190,6 +191,7 @@ export async function prepareScriptDispatches(
     } catch (error) {
       if (devices.length === 1) return void prepared.set(devices[0]!.id, { ok: false, error });
       console.error('[scriptDispatchPreparation] combined read failed, reading each device alone', error);
+      captureException(error);
       for (const device of devices) {
         await prepare([device]).catch((error: unknown) => prepared.set(device.id, { ok: false, error }));
       }

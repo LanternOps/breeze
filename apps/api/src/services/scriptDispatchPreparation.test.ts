@@ -68,12 +68,15 @@ describe('prepareScriptDispatches', () => {
   });
 
   it('reads many devices together', async () => {
-    const devices = [device('d1'), device('d2'), { ...device('d3'), orgId: 'org-b' }];
+    const devices = [device('d1'), { ...device('d2'), osType: 'linux' as const }, { ...device('d3'), orgId: 'org-b' }];
+    const policySet = {} as never;
+    vi.mocked(loadDevicePolicySets).mockResolvedValueOnce(new Map([['d3', policySet]]));
     const prepared = await prepareScriptDispatches(run, devices);
     expect([...prepared.values()].every((p) => p.ok)).toBe(true);
     expect(db.select).toHaveBeenCalledTimes(1);
     expect(devicesOfTenantsRefusingCommand).toHaveBeenCalledTimes(1);
-    expect(loadDevicePolicySets).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(loadDevicePolicySets).mock.calls).toEqual([[['d1', 'd3'], ['system_protection']]]);
+    expect(vi.mocked(resolveRestorePointRequest).mock.calls[2]![1]!.policySet).toBe(policySet);
     expect(vi.mocked(devicesOutsideRequesterScriptAuthority).mock.calls).toEqual([[db, 'user-1', devices]]);
   });
 

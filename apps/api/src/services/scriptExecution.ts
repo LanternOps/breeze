@@ -391,9 +391,8 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
   const preparations = await prepareScriptDispatches({ source: { kind: 'saved', script }, ...actor }, executableDevices);
 
   const batchIdByOrg = new Map<string, string>();
-  // A Set, not an array: see `ignoredParameters` on the success type. Insertion
-  // order is preserved so the reported order matches definition order.
-  const ignoredParameters = new Set<string>();
+  // By device: deliveries finish in any order, the report follows the device order.
+  const ignoredParameters = new Map<string, string[]>();
 
   // One builder per target shape, shared by the normal path and the
   // post-commit bookkeeping fallback so the two cannot drift.
@@ -481,9 +480,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
       targetById.set(device.id, excludedTarget(device, dispatch.code));
       return;
     }
-    for (const key of dispatch.ignoredParameters) {
-      ignoredParameters.add(key);
-    }
+    ignoredParameters.set(device.id, dispatch.ignoredParameters);
     // #5128 — an admitted target whose command did NOT reach the device sits in
     // `queued`, not `pending` (offline-work-queue spec, "Per-feature
     // semantics": "Manual runs whose command was `queued_offline` sit in
@@ -662,7 +659,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     deviceOrgIds,
     triggerType,
     runAs,
-    ignoredParameters: [...ignoredParameters],
+    ignoredParameters: [...new Set(executableDevices.flatMap(({ id }) => ignoredParameters.get(id) ?? []))],
   };
 }
 

@@ -298,11 +298,12 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     let most = 0;
     vi.mocked(dispatchScriptToDevice).mockImplementation(async (input: any) => {
       const made = await create(input) as any;
-      return { ...made, deliver: async () => {
+      const ignoredParameters = [`unused-${input.device.id}`];
+      return { ...made, ignoredParameters, deliver: async () => {
         most = Math.max(most, ++open);
         // Later devices answer first.
         await new Promise((resolve) => setTimeout(resolve, 12 - Number(input.device.id.slice(1))));
-        try { return await made.deliver(); } finally { open -= 1; }
+        try { return { ...await made.deliver(), ignoredParameters }; } finally { open -= 1; }
       } };
     });
 
@@ -311,6 +312,7 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     expect(most).toBe(4);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.ignoredParameters).toEqual(ids.filter((id) => id !== 'd2').map((id) => `unused-${id}`));
     expect(result.admission.targets.map((t) => [t.requestedDeviceId, t.delivery ?? t.reasonCode])).toEqual(ids.map((id) => [
       id, id === 'd2' ? 'secret_gate_unavailable' : id === 'd1' || id === 'd3' ? 'queued_offline' : 'delivered',
     ]));

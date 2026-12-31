@@ -63,8 +63,8 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => {
     checkDeviceMaintenanceWindow: async (deviceId: string, now?: Date) => hooks.suppressed.has(deviceId)
       ? {
         active: true, suppressAlerts: false, suppressPatching: false, suppressAutomations: false,
-        suppressScripts: true, rebootIfPending: false, endsAt: null,
-      } as never
+        suppressScripts: true, rebootIfPending: false, windowEndsAt: null,
+      }
       : actual.checkDeviceMaintenanceWindow(deviceId, now),
   };
 });
@@ -76,8 +76,8 @@ vi.mock('../../services/maintenanceWindowBatch', async (importOriginal) => {
       ...await actual.checkDeviceMaintenanceWindows(deviceIds, now),
       ...deviceIds.filter((id) => hooks.suppressed.has(id)).map((id) => [id, {
         active: true, suppressAlerts: false, suppressPatching: false, suppressAutomations: false,
-        suppressScripts: true, rebootIfPending: false, endsAt: null,
-      } as never] as const),
+        suppressScripts: true, rebootIfPending: false, windowEndsAt: null,
+      }] as const),
     ]),
   };
 });
