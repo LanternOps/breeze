@@ -3,6 +3,46 @@
 PR: none, as the brief asks. Its title and text are under "Pull request text".
 Branch: `feature/15447-deployment-policy-windows/wave-15450`, on top of `…/wave-15449` (5da17df15a).
 
+## Round 2
+
+Three points of the independent review, all done in one commit on the same branch. Still no pull request. Where a section below differs, this one is newer.
+
+**1. A caller that must end every command.** The suspension of a partner runs `cancelDeviceCommands` a second time after its commit, with the same `where`, in a transaction of its own (three tries after a lost lock race). If that fails, the suspension stands: Sentry, `commandCancelError` in the audit entry, `commandCancelFailed: true` in the response. Status stays 200, as for a failed billing cancel.
+
+Only the suspension needed a change. A `software_install` can be left open only by a caller whose `where` can match one that was queued between the two reads:
+
+| Caller | Can it leave an install open? | Sweeps again? |
+|---|---|---|
+| `routes/admin/abuse.ts`, suspension | Yes, all types on the partner's devices | Now yes, once after its commit |
+| `services/tenantOffboarding.ts`, `queueDrainUninstalls` | No. It holds the devices `FOR UPDATE` before the first read, and queueing a command needs a share of the device row. The first read sees every install and waits for its row. Test | Not needed |
+| `services/tenantOffboarding.ts`, the two others (abort, finalize) | No, `self_uninstall` by id | Not needed |
+| `routes/devices/commands.ts`, cancel of one command | One known command, read before. If it is not cancelled, the person gets 409 and can ask again | The person |
+| `jobs/patchJobExecutor.ts`, `services/updateRingQueuedWork.ts` | No, `install_patches` only | Not needed |
+| `services/softwareRemoval/run.ts`, `services/softwareRemoval/stop.ts`, `services/softwarePolicyUninstallCancel.ts` | No, `software_uninstall` only | Not needed |
+| `services/securityScanStart.ts`, `services/securityScanSweepStop.ts` | No, the command ids of scans | Not needed |
+| `services/drRunStop.ts` | No, the commands of a recovery run | Not needed |
+| `services/deviceUninstallDrain.ts` | No, `self_uninstall` by id | Not needed |
+
+Left to 1b-3, not touched: `services/deviceDecommission.ts`, the move (`services/deviceOrgMove/moveDeviceOrgInTransaction.ts`) and the re-attach (`services/deviceInstallBoundary/handlers/commands.ts`). They do not call `cancelDeviceCommands`, only `propagateCancelledDeviceCommands`.
+
+**2. The context of a release.** New helper `claimReleaseContext()` in `services/claimReleaseContext.ts`, used by `scriptCancellation.ts`, `dispatchDeviceCommand.ts` and `commandDelivery.ts`. `scriptDispatch.ts` had the same untrue `later` when it runs inside a request, so it uses the helper too. No effect for these command types. Call the helper outside a context that is opened only for the release. The double release of a deferred backup is unchanged.
+
+**3. Who waits for whom.** The pairs now assert with `pg_blocking_pids` that the first path waits for the test's own session and the second one for the first path. The guards `startUntilItWaits` and `endsWithoutWaiting` still look at the whole database; in the pairs the exact check follows right after.
+
+**Seen red:** the suspension test on the code before (nobody waited for the busy row, the install stayed open). The offboarding test pins what already held. The unit test for `same_transaction` in a script cancel and the one for a second cancel that fails were written with the change and only seen green.
+
+| Check, round 2 | Result |
+|---|---|
+| `softwareInstallLockOrder` (both files), three runs | 77 passed, each run |
+| 15 integration files of the changed callers (suspension, unsuspension, offboarding, uninstall drain, script cancel, pushes, releases) | 272 passed |
+| 171 unit files that name a changed module | 7052 passed, 1 skipped |
+| All contract tests | 9651 passed, 3 skipped |
+| `integration-suites.test.mjs` | 26 passed |
+| eslint on the changed files | passed |
+| Typecheck: source half, and the changed test files alone | passed |
+
+Not run in round 2: `pnpm pre-pr`, the second large integration set of round 1, and a new review of these changes.
+
 **The contract holds.** No name, type or text of the plan had to change. One type is added: `ClaimReleaseContext` (`'same_transaction' | 'later'`), exported from `services/commandDispatch.ts`.
 
 ## What the plan asked for
@@ -122,11 +162,11 @@ None.
 ## Decisions for the owner
 
 - None that block. If automation runs should be settled in one order, that is a change of its own (above, option 1 recommended).
-- One private note for the orchestrator: look at `routes/admin/abuse.ts` and what it does with the return value of `cancelDeviceCommands`.
+- The private note of round 1 about `routes/admin/abuse.ts` is settled by round 2, point 1.
 
 ## Release note
 
-None. Only the order of locks changes.
+None. Only the order of locks changes, and a partner suspension cancels once more after its commit.
 
 ## Pull request text
 
@@ -145,8 +185,9 @@ Every path that waits for locks on a `software_install` now takes the deployment
 - **Giving a claimed command back** (`releaseClaimedCommandDelivery`, `expireRefusedClaimedCommandDelivery`): a new required argument says where it happens. `later`, after the claim was committed, locks the row first. `same_transaction`, the answer to a heartbeat or a poll, touches only the command that it already holds.
 - **`cancelDeviceCommands`**: reads the installs, locks their rows by id in one statement, then locks and cancels the commands. An install that is queued meanwhile has its row taken without waiting. If the row is busy, the command stays open, is logged and is not returned.
 - **Mark as failed**: row, command, then the propagation.
+- **The suspension of a partner** cancels the open commands once more after its commit, so that an install queued during the first run ends as cancelled too. If that second run fails, the suspension stands, and the response (`commandCancelFailed`) and the audit entry (`commandCancelError`) say so.
 
-Only the order of locks changes. Outcomes and texts are the same.
+Apart from the suspension only the order of locks changes. Outcomes and texts are the same.
 
 With this order the reaper leaves a row alone while its success is being stored. Before, it could fail that row, and the success was lost.
 
@@ -154,24 +195,28 @@ With this order the reaper leaves a row alone while its success is being stored.
 
 - Exact arguments of a release or a refusal include the new required argument.
 - `commandCancelPropagation.bulk.test.ts` expects two reads instead of one: the installs first, then the locked read with the caller's condition.
+- `abuse.test.ts` expects two cancels instead of one, the second after the commit.
 
 `.github/scripts/integration-suites.txt` gets one source line, which its own test asks for.
 
 ## Evidence
 
 ```
-npx vitest run -c vitest.integration.config.ts src/__tests__/integration/softwareInstallLockOrder   75 passed, three runs
+npx vitest run -c vitest.integration.config.ts src/__tests__/integration/softwareInstallLockOrder   77 passed, three runs
+15 integration files of the changed callers                                                         272 passed
+unit suites that name a changed module (171 files)                                                  7052 passed, 1 skipped
+npx vitest run contract                                                                             9651 passed, 3 skipped
+tsc --build tsconfig.src.json, and the changed test files                                           passed
+
+On the commit before the last one:
 15 integration files around results, releases, relay and offboarding                                441 passed
 23 integration files around answers, cancels and software deployments                               558 passed, 1 skipped
-unit suites of the changed files and their callers (100 files)                                       3512 passed
-npx vitest run contract                                                                              9651 passed, 3 skipped
-pnpm pre-pr                                                                                          60 of 61 checks passed
-tsc --build tsconfig.src.json, and the 26 changed test files                                         passed
+pnpm pre-pr                                                                                         60 of 61 checks passed
 ```
 
 The one check of `pre-pr` that did not pass is the API typecheck: its tests half ran out of memory and is left to CI.
 
-New: `softwareInstallLockOrderWaiting.integration.test.ts`, 50 tests with two real connections and no guessed sleeps: each path in the order shape, and each pair in both arrivals. The lock tests were seen red on the code before, the deadlock tests with the retry taken out.
+New: `softwareInstallLockOrderWaiting.integration.test.ts`, 52 tests with two real connections and no guessed sleeps: each path in the order shape, and each pair in both arrivals. The lock tests were seen red on the code before, the deadlock tests with the retry taken out.
 
 Review run: in-session reviewer subagent.
 
