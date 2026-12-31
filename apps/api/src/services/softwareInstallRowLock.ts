@@ -94,7 +94,7 @@ export async function lockInstallRowsOfCommands(
     .where(rowsOf(installs))
     // Postgres sorts first, then locks row by row in this order.
     .orderBy(asc(deploymentResults.id))
-    .for('update', { skipLocked: opts.skipLocked === true });
+    .for('update', opts.skipLocked ? { skipLocked: true } : {});
   const locked = new Map<string, InstallRowLock>();
   for (const { deploymentId, deviceId, ...row } of rows) {
     const key = pairKey(deploymentId, deviceId);
