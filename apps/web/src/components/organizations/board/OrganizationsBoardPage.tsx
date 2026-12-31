@@ -557,7 +557,7 @@ export default function OrganizationsBoardPage() {
     }
   };
 
-  const statusLabel = (status: string) => t(`settings:${statusLabelKeys[status as keyof typeof statusLabelKeys] ?? ''}`);
+  const statusLabel = (status: string) => t(/* i18n-dynamic */ `settings:${statusLabelKeys[status as keyof typeof statusLabelKeys] ?? ''}`);
   /** The confirmation line for the picked target: what the choice does to this organization. */
   const statusConfirmText = (target: string) => {
     if (!targetOrg) return '';
@@ -814,10 +814,10 @@ export default function OrganizationsBoardPage() {
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={handleCloseModal} disabled={submitting} className={SECONDARY_BUTTON}>
-                {t('common:cancel')}
+                {t('common:actions.cancel')}
               </button>
               <button type="button" onClick={() => handleSubmitChangeStatus(statusTarget)} disabled={submitting || !statusTarget} className={PRIMARY_BUTTON}>
-                {submitting ? t('common:saving') : t('orgBoard.changeStatus.submit')}
+                {submitting ? t('common:states.saving') : t('orgBoard.changeStatus.submit')}
               </button>
             </div>
           </div>
