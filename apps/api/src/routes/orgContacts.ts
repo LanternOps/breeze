@@ -18,6 +18,7 @@ import {
   listContacts,
   updateContact,
   type ContactActor,
+  type ContactRecord,
 } from '../services/contacts/crud';
 import { getPagination } from '../utils/pagination';
 import { commitContactImport, previewContactImport } from '../services/contacts/import';
@@ -30,6 +31,13 @@ import {
   updateContactSchema,
 } from '../services/contacts/schemas';
 import { MAX_IMPORT_ROWS, type ContactImportContext } from '../services/contacts/types';
+import {
+  ContactCustomFieldError,
+  attachContactCustomFields,
+  loadContactCustomFieldDefinitions,
+  loadContactCustomFieldValues,
+  writeContactCustomFields,
+} from '../services/contacts/customFields';
 import {
   ContactReceivesScheduledReportsError,
   ContactRecipientsChangedError,
@@ -225,6 +233,11 @@ function validationResponse(c: any, err: unknown): Response | null {
   if (err instanceof ContactReceivesScheduledReportsError || err instanceof ContactRecipientsChangedError) {
     return c.json({ error: err.message, code: err.code }, err.status);
   }
+  // A custom-field value the definition refuses: unknown key, wrong type, not a
+  // choice, out of range. The caller's to fix, so never a 500.
+  if (err instanceof ContactCustomFieldError) {
+    return c.json({ error: err.message, code: err.code, fieldKey: err.fieldKey }, 400);
+  }
   if (!(err instanceof ContactValidationError)) return null;
   return c.json({ error: err.message, code: err.code }, 400);
 }
@@ -341,10 +354,22 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
             .where(and(eq(contactExternalLinks.system, 'cipp'), eq(contactExternalLinks.orgId, org.id)))
         : [];
       const cippByContact = new Map(cippLinks.map((row) => [row.contactId, row.externalId]));
-      const enriched = (data as Record<string, unknown>[]).map((row) => ({
-        ...row,
-        cipp: cippByContact.has(row.id as string) ? { externalId: cippByContact.get(row.id as string) } : undefined,
-      }));
+      // #3843: contact-scoped custom fields ride on the same page. The
+      // definitions are loaded once for the whole page (they are org/partner
+      // governance rows, not per-contact), and the values for exactly the
+      // contacts on this page — never a per-contact query in a loop.
+      const [definitions, valuesByContact] = await Promise.all([
+        loadContactCustomFieldDefinitions(org.id),
+        loadContactCustomFieldValues(org.id, contactIds),
+      ]);
+      const enriched = attachContactCustomFields(
+        (data as { id: string }[]).map((row) => ({
+          ...row,
+          cipp: cippByContact.has(row.id) ? { externalId: cippByContact.get(row.id) } : undefined,
+        })),
+        definitions,
+        valuesByContact,
+      );
       return c.json({ data: enriched, pagination: { page, limit, total } });
     },
   );
@@ -367,15 +392,21 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
         return c.json({ error: 'Access to this site denied' }, 403);
       }
 
-      let contact;
+      let contact: ContactRecord;
       try {
         // orgId last: the PATH names the organization, never the body.
-        contact = await createContact(db, { ...body, orgId: org.id, createdVia: 'staff' }, {
+        const { customFields, ...contactBody } = body;
+        contact = await createContact(db, { ...contactBody, orgId: org.id, createdVia: 'staff' }, {
           ...actorFrom(c),
           // The creator's own authority: a new contact a report series rule
           // names (org primary, org-level role) needs the report recipient rule.
           reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
         });
+        // #3843: values land after the contact exists, in the same request
+        // transaction, so a refused value rolls the contact back with it.
+        if (customFields?.length) {
+          await withDbTransaction(() => writeContactCustomFields(db, org.id, contact.id, customFields));
+        }
       } catch (err) {
         const refusal = validationResponse(c, err);
         if (refusal) return refusal;
@@ -415,16 +446,24 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
         return c.json({ error: 'Access to this site denied' }, 403);
       }
 
-      let contact;
+      let contact: ContactRecord | null;
       try {
         // In a savepoint: the update demotes another primary contact and may
         // re-stamp reports before the write a constraint can refuse, and a
         // refusal answered as a 4xx must leave none of it behind.
-        contact = await withDbTransaction(() => updateContact(db, resolved.contactId, resolved.orgId, body, {
+        const { customFields, ...contactBody } = body;
+        contact = await withDbTransaction(() => updateContact(db, resolved.contactId, resolved.orgId, contactBody, {
           ...actorFrom(c),
           // The editor's own authority: an address change on a contact who
           // receives a scheduled report needs the report recipient rule.
           reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        }).then(async (result) => {
+          // #3843: custom-field values write in the SAME savepoint, so a
+          // refused value leaves the contact untouched rather than half-applied.
+          if (result && customFields?.length) {
+            await writeContactCustomFields(db, resolved.orgId, resolved.contactId, customFields);
+          }
+          return result;
         }));
       } catch (err) {
         const refusal = validationResponse(c, err);

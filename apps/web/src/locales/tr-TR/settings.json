@@ -8670,7 +8670,8 @@
       "save": "Kişiyi kaydet",
       "saving": "Kaydediliyor…",
       "cancel": "Vazgeç",
-      "retry": "Yeniden dene"
+      "retry": "Yeniden dene",
+      "more": "Diğer işlemler"
     },
     "filters": {
       "site": "Siteye göre süz",
@@ -8778,6 +8779,30 @@
       "confirmed": "Kişi onaylandı",
       "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
       "failed": "Kişi onaylanamadı."
+    },
+    "cipp": {
+      "viewUser": "CIPP’de kullanıcıyı gör",
+      "viewGroups": "Grupları gör",
+      "viewLicenses": "Lisansları gör",
+      "open": "CIPP’de aç"
+    },
+    "detail": {
+      "expand": "Ayrıntıları göster",
+      "collapse": "Ayrıntıları gizle",
+      "department": "Birim",
+      "company": "Şirket",
+      "title": "Ünvan",
+      "employeeId": "Çalışan kimliği",
+      "employeeType": "Çalışan türü",
+      "hireDate": "İşe alım tarihi",
+      "officeLocation": "Ofis konumu",
+      "preferredLanguage": "Tercih edilen dil",
+      "address": "Adres",
+      "about": "Hakkında",
+      "notes": "Notlar",
+      "active": "Etkin",
+      "licensed": "Lisanslı",
+      "privileged": "Ayrıcalıklı"
     }
   },
   "bulkContactImport": {

@@ -8767,7 +8767,8 @@
       "save": "Save contact",
       "saving": "Saving…",
       "cancel": "Cancel",
-      "retry": "Try again"
+      "retry": "Try again",
+      "more": "More actions"
     },
     "filters": {
       "site": "Filter by site",
@@ -8875,6 +8876,30 @@
       "confirmed": "Contact confirmed",
       "hint": "Applies to new tickets from this contact.",
       "failed": "The contact could not be confirmed."
+    },
+    "cipp": {
+      "viewUser": "View user in CIPP",
+      "viewGroups": "View groups",
+      "viewLicenses": "View licenses",
+      "open": "Open in CIPP"
+    },
+    "detail": {
+      "expand": "Show details",
+      "collapse": "Hide details",
+      "department": "Department",
+      "company": "Company",
+      "title": "Job title",
+      "employeeId": "Employee ID",
+      "employeeType": "Employee type",
+      "hireDate": "Hire date",
+      "officeLocation": "Office location",
+      "preferredLanguage": "Preferred language",
+      "address": "Address",
+      "about": "About",
+      "notes": "Notes",
+      "active": "Active",
+      "licensed": "Licensed",
+      "privileged": "Privileged"
     }
   },
   "scriptAuthoringPage": {

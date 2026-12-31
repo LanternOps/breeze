@@ -42,6 +42,20 @@ const contactFields = {
   roles: z.array(z.enum(CONTACT_ROLES)).max(CONTACT_ROLES.length).optional(),
   isPrimary: z.boolean().optional(),
   notes: z.string().max(5000).nullish(),
+  // #3843: contact-scoped custom field values. The whole intended set of keys
+  // the caller touched — a key present with null or '' CLEARS that field, a key
+  // absent leaves the stored value alone. Whether a key exists and whether its
+  // value satisfies its definition is checked in the service, which is the only
+  // place that can see the visible definition set (#3843).
+  customFields: z
+    .array(
+      z.object({
+        fieldKey: z.string().min(1).max(64),
+        value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
 };
 
 export const createContactSchema = z

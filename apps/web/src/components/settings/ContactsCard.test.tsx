@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
+import { findRowAction, pressRowAction } from './contactsRowActions';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
@@ -107,9 +108,20 @@ function listCalls(): string[] {
     .map((c) => c[0] as string);
 }
 
+/**
+ * Every non-GET call, oldest first.
+ *
+ * The features store fetches `/config` with an explicit `method: 'GET'`, so a
+ * filter on "has a method" counts that read as a mutation and every length
+ * assertion in this file is off by one.
+ */
 function mutationCalls(): Array<[string, RequestInit]> {
   return fetchWithAuthMock.mock.calls
-    .filter((c) => typeof c[1] === 'object' && c[1] !== null && 'method' in (c[1] as object))
+    .filter((c) => {
+      const init = c[1] as RequestInit | undefined;
+      if (typeof init !== 'object' || init === null || !('method' in init)) return false;
+      return (init.method as string).toUpperCase() !== 'GET';
+    })
     .map((c) => [c[0] as string, c[1] as RequestInit]);
 }
 
@@ -125,7 +137,7 @@ beforeEach(() => {
 
 /** Presses Delete on a row and confirms the question. */
 async function deleteContact(id: string) {
-  fireEvent.click(screen.getByTestId(`org-contacts-delete-${id}`));
+  await pressRowAction(id, 'delete');
   fireEvent.click(await screen.findByTestId('org-contacts-delete-confirm'));
 }
 
@@ -303,7 +315,7 @@ describe('ContactsCard mutations', () => {
     await renderCard();
     // c-ada carries roles and isPrimary, so a partial assertion here would miss
     // the fields the PATCH actually overwrites — the whole draft is sent.
-    fireEvent.click(screen.getByTestId('org-contacts-edit-c-ada'));
+    await pressRowAction('c-ada', 'edit');
     await waitFor(() => expect(screen.getByTestId('contact-form')).toBeInTheDocument());
 
     expect(screen.getByTestId('contact-form-name-input')).toHaveValue('Ada Byron');
@@ -331,7 +343,7 @@ describe('ContactsCard mutations', () => {
   it('un-pins a site-scoped contact to organization level with an explicit null', async () => {
     mockApi();
     await renderCard();
-    fireEvent.click(screen.getByTestId('org-contacts-edit-c-grace'));
+    await pressRowAction('c-grace', 'edit');
     await waitFor(() => expect(screen.getByTestId('contact-form')).toBeInTheDocument());
     expect(screen.getByTestId('contact-form-site-select')).toHaveValue(SITE_HQ);
 
@@ -350,7 +362,7 @@ describe('ContactsCard mutations', () => {
     mockApi();
     await renderCard();
     const listsBefore = listCalls().length;
-    fireEvent.click(screen.getByTestId('org-contacts-edit-c-alan'));
+    await pressRowAction('c-alan', 'edit');
     await waitFor(() => expect(screen.getByTestId('contact-form')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('contact-form-primary-input'));
@@ -374,7 +386,7 @@ describe('ContactsCard mutations', () => {
   it('clears a field with an explicit null rather than an empty string', async () => {
     mockApi();
     await renderCard();
-    fireEvent.click(screen.getByTestId('org-contacts-edit-c-ada'));
+    await pressRowAction('c-ada', 'edit');
     await waitFor(() => expect(screen.getByTestId('contact-form')).toBeInTheDocument());
 
     fireEvent.change(screen.getByTestId('contact-form-phone-input'), { target: { value: '' } });
@@ -405,7 +417,7 @@ describe('ContactsCard mutations', () => {
     const browserQuestion = vi.spyOn(window, 'confirm');
     mockApi();
     await renderCard();
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await pressRowAction('c-alan', 'delete');
     expect(await screen.findByTestId('org-contacts-delete-question')).toHaveTextContent('Alan Turing');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId('org-contacts-delete-question')).toBeNull());
@@ -417,7 +429,7 @@ describe('ContactsCard mutations', () => {
     mockApi();
     await renderCard();
     const before = listCalls().length;
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await pressRowAction('c-alan', 'delete');
     fetchWithAuthMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     fireEvent.click(await screen.findByTestId('org-contacts-delete-confirm'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Alan Turing') })));
@@ -430,7 +442,7 @@ describe('ContactsCard mutations', () => {
     mockApi();
     await renderCard();
     await openAddForm();
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await pressRowAction('c-alan', 'delete');
     await screen.findByTestId('org-contacts-delete-question');
     act(() => scopeChanged.current?.());
     await waitFor(() => expect(screen.queryByTestId('org-contacts-delete-question')).toBeNull());
@@ -510,7 +522,7 @@ describe('ContactsCard — tells its host when contacts changed (#9954)', () => 
   it('after an edit succeeds', async () => {
     mockApi();
     const onContactsChanged = await renderWithCallback();
-    fireEvent.click(screen.getByTestId('org-contacts-edit-c-alan'));
+    await pressRowAction('c-alan', 'edit');
     await waitFor(() => expect(screen.getByTestId('contact-form')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('contact-form-primary-input'));
     fireEvent.click(screen.getByTestId('contact-form-submit'));
@@ -780,15 +792,20 @@ describe('ContactsCard in-flight states', () => {
     await renderCard();
 
     await deleteContact('c-alan');
-    await waitFor(() => expect(screen.getByTestId('org-contacts-delete-c-alan')).toBeDisabled());
-    // A second press while the first is in flight would delete nothing but toast twice.
+    // The delete action lives in the row menu now, so reopening it is how a
+    // test reads its in-flight state. A menu item signals that state with
+    // aria-disabled, not the disabled attribute.
+    await findRowAction('c-alan', 'delete');
+    await waitFor(() => expect(screen.getByTestId('org-contacts-action-c-alan-delete')).toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(screen.getByTestId('org-contacts-delete-confirm'));
     expect(mutationCalls()).toHaveLength(1);
 
     releaseDelete?.(new Response(JSON.stringify({ success: true }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
     }));
-    await waitFor(() => expect(screen.getByTestId('org-contacts-delete-c-alan')).toBeEnabled());
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-delete-question')).toBeNull());
+    await findRowAction('c-alan', 'delete');
+    await waitFor(() => expect(screen.getByTestId('org-contacts-action-c-alan-delete')).not.toHaveAttribute('aria-disabled', 'true'));
   });
 });
 

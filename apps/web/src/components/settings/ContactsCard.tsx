@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -22,6 +22,23 @@ import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled
 import { ContactVerificationDrawer } from '../callerVerification/ContactVerificationDrawer';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
+import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import {
+  BadgeCheck,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  KeyRound,
+  LogOut,
+  Mail,
+  MoreHorizontal,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import {
   useContactPortalAccess,
   giveContactPortalAccess,
@@ -52,6 +69,8 @@ const PORTAL_STATUS_LABEL_KEYS: Record<ContactPortalStatus, string> = {
   requested: 'contactsCard.portal.status.requested',
 };
 
+type ContactCustomFieldValue = { fieldKey: string; label: string; type: string; value: string | null };
+
 type Contact = {
   id: string;
   orgId: string;
@@ -71,6 +90,28 @@ type Contact = {
   requesterConfirmedAt?: string | null;
   /** CIPP external id (UPN) when this contact is CIPP-synced, from the enriched list response. */
   cippExternalId?: string | null;
+  // #3843: the rich columns the CIPP contact import already fills, and the
+  // contact-scoped custom fields riding on the same response. Both are absent
+  // on an older API, so every read is optional and the detail row renders only
+  // what actually came back.
+  department?: string | null;
+  company?: string | null;
+  addressLine1?: string | null;
+  addressCity?: string | null;
+  addressState?: string | null;
+  addressCountry?: string | null;
+  addressPostalCode?: string | null;
+  employeeId?: string | null;
+  employeeType?: string | null;
+  hireDate?: string | null;
+  officeLocation?: string | null;
+  about?: string | null;
+  preferredLanguage?: string | null;
+  photoUrl?: string | null;
+  active?: boolean | null;
+  licensed?: boolean | null;
+  privileged?: boolean | null;
+  customFields?: ContactCustomFieldValue[];
 };
 
 type SiteOption = { id: string; name: string };
@@ -205,6 +246,12 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [showImport, setShowImport] = useState(false);
   /** CIPP connection base_url, fetched once for the per-contact CIPP button. */
   const [cippBaseUrl, setCippBaseUrl] = useState<string | null>(null);
+  /**
+   * Contacts whose detail row is open (#3843). A Set, not one id: an operator
+   * comparing two people's departments keeps both open. Hash-addressed like the
+   * verification drawer so a link and a reload show the same rows.
+   */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [cippMenuContactId, setCippMenuContactId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -881,9 +928,92 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                 const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
                 const phone = c.phone ?? c.mobile;
                 const portalState = portal.available ? portal.statusFor(c) : null;
+                const isOpen = expanded.has(c.id);
+                // #3843: the rich columns and custom fields this contact
+                // actually has. Empty means the row has no detail to show and
+                // the chevron is not offered at all.
+                const detailFields: { label: string; value: string }[] = [];
+                const pushDetail = (label: string, value: string | null | undefined) => {
+                  const trimmed = typeof value === 'string' ? value.trim() : value;
+                  if (trimmed === null || trimmed === undefined || trimmed === '') return;
+                  detailFields.push({ label, value: String(trimmed) });
+                };
+                pushDetail(t('contactsCard.detail.department'), c.department);
+                pushDetail(t('contactsCard.detail.company'), c.company);
+                pushDetail(t('contactsCard.detail.title'), c.title);
+                pushDetail(t('contactsCard.detail.employeeId'), c.employeeId);
+                pushDetail(t('contactsCard.detail.employeeType'), c.employeeType);
+                pushDetail(t('contactsCard.detail.hireDate'), c.hireDate);
+                pushDetail(t('contactsCard.detail.officeLocation'), c.officeLocation);
+                pushDetail(t('contactsCard.detail.preferredLanguage'), c.preferredLanguage);
+                pushDetail(t('contactsCard.detail.address'), [c.addressLine1, c.addressCity, c.addressState, c.addressPostalCode, c.addressCountry].filter(Boolean).join(', '));
+                pushDetail(t('contactsCard.detail.about'), c.about);
+                pushDetail(t('contactsCard.detail.notes'), c.notes);
+                for (const field of c.customFields ?? []) {
+                  pushDetail(field.label, field.value);
+                }
+                const detailFlags: { label: string; on: boolean }[] = [];
+                if (c.active !== null && c.active !== undefined) detailFlags.push({ label: t('contactsCard.detail.active'), on: c.active });
+                if (c.licensed !== null && c.licensed !== undefined) detailFlags.push({ label: t('contactsCard.detail.licensed'), on: c.licensed });
+                if (c.privileged !== null && c.privileged !== undefined) detailFlags.push({ label: t('contactsCard.detail.privileged'), on: c.privileged });
+
+                const rowItems: ActionMenuItem[] = [];
+                if (portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited')) {
+                  rowItems.push({
+                    id: 'portal',
+                    label: portalState.status === 'none'
+                      ? t('contactsCard.portal.actions.give')
+                      : t('contactsCard.portal.actions.resend'),
+                    icon: <Mail className="h-4 w-4" />,
+                    disabled: portalBusyId !== null,
+                    onSelect: () => void givePortalAccess(c, portalState.status === 'invited'),
+                  });
+                }
+                if (requesterUnconfirmed(c)) {
+                  rowItems.push({
+                    id: 'confirm-requester',
+                    label: t('contactsCard.requesterConfirm.confirm'),
+                    hint: t('contactsCard.requesterConfirm.hint'),
+                    icon: <UserCheck className="h-4 w-4" />,
+                    disabled: confirmBusy,
+                    onSelect: () => void confirmRequesters([c.id], `/orgs/contacts/${c.id}/confirm-requester`),
+                  });
+                }
+                if (callerVerificationEnabled) {
+                  rowItems.push({
+                    id: 'verify',
+                    label: t('callerVerificationTech:drawer.title'),
+                    icon: <ShieldCheck className="h-4 w-4" />,
+                    onSelect: () => {
+                      window.location.hash = `contacts/${c.id}/verification${otherKeys()}`;
+                      setVerifyingContactId(c.id);
+                    },
+                  });
+                }
+                if (c.cippExternalId && cippBaseUrl) {
+                  const base = cippBaseUrl.replace(/\/$/, '');
+                  const openCipp = (target: string) => () => window.open(target, '_blank', 'noopener,noreferrer');
+                  rowItems.push(
+                    { id: 'cipp:user', label: t('contactsCard.cipp.viewUser'), icon: <ExternalLink className="h-4 w-4" />, separatorBefore: true, onSelect: openCipp(`${base}/#/endpoint/users/${encodeURIComponent(c.cippExternalId)}`) },
+                    { id: 'cipp:groups', label: t('contactsCard.cipp.viewGroups'), icon: <Users className="h-4 w-4" />, onSelect: openCipp(`${base}/#/endpoint/groups`) },
+                    { id: 'cipp:licenses', label: t('contactsCard.cipp.viewLicenses'), icon: <BadgeCheck className="h-4 w-4" />, onSelect: openCipp(`${base}/#/endpoint/licenses`) },
+                    { id: 'cipp:open', label: t('contactsCard.cipp.open'), icon: <ExternalLink className="h-4 w-4" />, onSelect: openCipp(`${base}/`) },
+                  );
+                }
+                rowItems.push(
+                  { id: 'edit', label: t('contactsCard.actions.edit'), icon: <Pencil className="h-4 w-4" />, separatorBefore: !!c.cippExternalId && !!cippBaseUrl, onSelect: () => openEdit(c) },
+                  { id: 'delete', label: t('contactsCard.actions.delete'), icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', disabled: deletingId !== null, onSelect: () => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' }) },
+                );
+                // Every action gets a stable test id so E2E and the unit suite
+                // can press one without parsing the menu's visible labels.
+                const items = rowItems.map((item) => ({
+                  ...item,
+                  testId: `org-contacts-action-${c.id}-${item.id}`,
+                }));
+
                 return (
+                  <Fragment key={c.id}>
                   <tr
-                    key={c.id}
                     data-testid={`org-contacts-row-${c.id}`}
                     className="border-b border-border/50 last:border-0"
                   >
@@ -899,27 +1029,49 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       </td>
                     )}
                     <td className="px-3 py-2">
-                      <span className="font-medium">{c.name ?? '—'}</span>
-                      {requesterUnconfirmed(c) && (
-                        <span
-                          data-testid="contact-requester-unconfirmed"
-                          className="ml-2 inline-flex rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink"
-                        >
-                          {t('contactsCard.requesterConfirm.badge')}
+                      <span className="flex items-start gap-1.5">
+                        {detailFields.length > 0 || detailFlags.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid={`org-contacts-expand-${c.id}`}
+                            aria-expanded={isOpen}
+                            aria-label={isOpen ? t('contactsCard.detail.collapse') : t('contactsCard.detail.expand')}
+                            onClick={() => setExpanded((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(c.id)) next.delete(c.id); else next.add(c.id);
+                              return next;
+                            })}
+                            className="mt-0.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          </button>
+                        ) : (
+                          <span className="w-[22px] shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          <span className="font-medium">{c.name ?? '—'}</span>
+                          {requesterUnconfirmed(c) && (
+                            <span
+                              data-testid="contact-requester-unconfirmed"
+                              className="ml-2 inline-flex rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink"
+                            >
+                              {t('contactsCard.requesterConfirm.badge')}
+                            </span>
+                          )}
+                          {c.isPrimary && (
+                            <span
+                              data-testid={`org-contacts-primary-${c.id}`}
+                              className="ml-2 inline-flex rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                            >
+                              {c.siteId === null
+                                ? t('contactsCard.primary.organization')
+                                : t('contactsCard.primary.site', {
+                                    site: pinned ?? missingSite,
+                                  })}
+                            </span>
+                          )}
                         </span>
-                      )}
-                      {c.isPrimary && (
-                        <span
-                          data-testid={`org-contacts-primary-${c.id}`}
-                          className="ml-2 inline-flex rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-primary"
-                        >
-                          {c.siteId === null
-                            ? t('contactsCard.primary.organization')
-                            : t('contactsCard.primary.site', {
-                                site: pinned ?? missingSite,
-                              })}
-                        </span>
-                      )}
+                      </span>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
                       <div>{c.email ? <a href={`mailto:${c.email}`} className={CONTACT_LINK}>{c.email}</a> : '—'}</div>
@@ -956,114 +1108,50 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           : missingSite}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      {portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
-                        <button
-                          type="button"
-                          data-testid={`org-contacts-portal-${portalState.status === 'none' ? 'give' : 'resend'}-${c.id}`}
-                          onClick={() => void givePortalAccess(c, portalState.status === 'invited')}
-                          disabled={portalBusyId !== null}
-                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
-                        >
-                          {portalState.status === 'none'
-                            ? t('contactsCard.portal.actions.give')
-                            : t('contactsCard.portal.actions.resend')}
-                        </button>
-                      )}
-                      {requesterUnconfirmed(c) && (
-                        <button
-                          type="button"
-                          data-testid="contact-requester-confirm"
-                          title={t('contactsCard.requesterConfirm.hint')}
-                          onClick={() => void confirmRequesters([c.id], `/orgs/contacts/${c.id}/confirm-requester`)}
-                          disabled={confirmBusy}
-                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
-                        >
-                          {t('contactsCard.requesterConfirm.confirm')}
-                        </button>
-                      )}
-                      {callerVerificationEnabled && (
-                        <button
-                          type="button"
-                          data-testid={`org-contacts-verify-${c.id}`}
-                          onClick={() => { window.location.hash = `contacts/${c.id}/verification${otherKeys()}`; setVerifyingContactId(c.id); }}
-                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
-                        >
-                          {t('callerVerificationTech:drawer.title')}
-                        </button>
-                      )}
-                      {/* An action, not a setting; renders nothing unless the Operator flag is on and the org can run offboarding. */}
-                      <OffboardPersonLauncher orgId={orgId} source="contact" contactId={c.id} label={c.name ?? c.email ?? c.id} testId={`offboard-launcher-contact-${c.id}`} />
-                      {c.cippExternalId && cippBaseUrl && (
-                        <span className="relative">
-                          <button
-                            type="button"
-                            data-testid={`org-contacts-cipp-${c.id}`}
-                            onClick={() => setCippMenuContactId(cippMenuContactId === c.id ? null : c.id)}
-                            className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
-                          >
-                            CIPP
-                          </button>
-                          {cippMenuContactId === c.id && (
-                            <span className="absolute right-0 z-20 mt-1 w-44 rounded-md border bg-card p-1 shadow-md">
-                              <a
-                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/users/${encodeURIComponent(c.cippExternalId)}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                data-testid={`org-contacts-cipp-user-${c.id}`}
-                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
-                              >
-                                View user in CIPP
-                              </a>
-                              <a
-                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/groups`}
-                                target="_blank"
-                                rel="noreferrer"
-                                data-testid={`org-contacts-cipp-groups-${c.id}`}
-                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
-                              >
-                                View groups
-                              </a>
-                              <a
-                                href={`${cippBaseUrl.replace(/\/$/, '')}/#/endpoint/licenses`}
-                                target="_blank"
-                                rel="noreferrer"
-                                data-testid={`org-contacts-cipp-licenses-${c.id}`}
-                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
-                              >
-                                View licenses
-                              </a>
-                              <a
-                                href={`${cippBaseUrl.replace(/\/$/, '')}/`}
-                                target="_blank"
-                                rel="noreferrer"
-                                data-testid={`org-contacts-cipp-open-${c.id}`}
-                                className="block rounded px-2 py-1 text-xs hover:bg-muted"
-                              >
-                                Open in CIPP
-                              </a>
-                            </span>
-                          )}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        data-testid={`org-contacts-edit-${c.id}`}
-                        onClick={() => openEdit(c)}
-                        className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
-                      >
-                        {t('contactsCard.actions.edit')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`org-contacts-delete-${c.id}`}
-                        onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
-                        disabled={deletingId !== null}
-                        className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
-                      >
-                        {t('contactsCard.actions.delete')}
-                      </button>
+                      <div className="flex items-center justify-end gap-1">
+                        {/* An action, not a setting; renders nothing unless the Operator flag is on and the org can run offboarding. It is a launcher with its own dialog, so it stays beside the menu rather than inside it. */}
+                        <OffboardPersonLauncher orgId={orgId} source="contact" contactId={c.id} label={c.name ?? c.email ?? c.id} testId={`offboard-launcher-contact-${c.id}`} />
+                        <ActionMenu
+                          label={t('contactsCard.actions.more')}
+                          testId={`org-contacts-actions-${c.id}`}
+                          items={items}
+                          triggerClassName="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                        />
+                      </div>
                     </td>
                   </tr>
+                  {isOpen && (detailFields.length > 0 || detailFlags.length > 0) && (
+                    <tr data-testid={`org-contacts-detail-${c.id}`} className="border-b border-border/50 bg-muted/30 last:border-0">
+                      <td colSpan={portal.available ? 8 : 7} className="px-3 py-3">
+                        <div className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                          {detailFields.map((field) => (
+                            <div key={field.label} data-testid={`org-contacts-detail-field-${c.id}-${field.label}`}>
+                              <span className="block text-muted-foreground">{field.label}</span>
+                              <span className="block text-foreground">{field.value}</span>
+                            </div>
+                          ))}
+                          {detailFlags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3">
+                              {detailFlags.map((flag) => (
+                                <span
+                                  key={flag.label}
+                                  data-testid={`org-contacts-detail-flag-${c.id}-${flag.label}`}
+                                  className={`inline-flex rounded-full border px-2 py-0.5 ${
+                                    flag.on
+                                      ? 'border-primary/30 bg-primary/10 text-primary'
+                                      : 'border-border bg-background text-muted-foreground'
+                                  }`}
+                                >
+                                  {flag.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

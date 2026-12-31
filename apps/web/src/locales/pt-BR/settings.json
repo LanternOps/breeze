@@ -8670,7 +8670,8 @@
       "save": "Salvar contato",
       "saving": "Salvando…",
       "cancel": "Cancelar",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "more": "Mais ações"
     },
     "filters": {
       "site": "Filtrar por local",
@@ -8778,6 +8779,30 @@
       "confirmed": "Contato confirmado",
       "hint": "Vale para novos tickets deste contato.",
       "failed": "Não foi possível confirmar o contato."
+    },
+    "cipp": {
+      "viewUser": "Ver usuário no CIPP",
+      "viewGroups": "Ver grupos",
+      "viewLicenses": "Ver licenças",
+      "open": "Abrir no CIPP"
+    },
+    "detail": {
+      "expand": "Mostrar detalhes",
+      "collapse": "Ocultar detalhes",
+      "department": "Departamento",
+      "company": "Empresa",
+      "title": "Cargo",
+      "employeeId": "ID do funcionário",
+      "employeeType": "Tipo de funcionário",
+      "hireDate": "Data de contratação",
+      "officeLocation": "Local de trabalho",
+      "preferredLanguage": "Idioma preferido",
+      "address": "Endereço",
+      "about": "Sobre",
+      "notes": "Notas",
+      "active": "Ativo",
+      "licensed": "Com licença",
+      "privileged": "Privilegiado"
     }
   },
   "bulkContactImport": {
