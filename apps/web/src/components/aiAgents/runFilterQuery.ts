@@ -63,7 +63,9 @@ function dayRange(value: unknown): { from: Date; to: Date } | null {
   const [first, last] = [heldDateTimeInstant(from), heldDateTimeInstant(to)];
   if (!first || !last || first > last) return null;
   const midnight = (day: Date, plus: number) => new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + plus);
-  return { from: midnight(first, 0), to: midnight(last, 1) };
+  const range = { from: midnight(first, 0), to: midnight(last, 1) };
+  // The endpoint reads years of four digits.
+  return range.from.getUTCFullYear() >= 1 && range.to.getUTCFullYear() <= 9999 ? range : null;
 }
 
 // ---- what the endpoint can be asked for ----

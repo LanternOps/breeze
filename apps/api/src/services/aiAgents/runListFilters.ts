@@ -19,7 +19,9 @@ import { countedRunCondition } from './countedRuns';
 import { runVerdictSql } from './runVerdict';
 
 const commaList = (value: string) => value.split(',');
-const isoTime = z.string().datetime({ offset: true });
+// Postgres takes no year 0 and no offset of 16 hours or more; both pass as an ISO time here.
+const isoTime = z.string().datetime({ offset: true })
+  .refine((time) => time >= '0001' && !/[+-](1[6-9]|2\d):?\d\d$/.test(time), 'Invalid time');
 // A real calendar day. Year 0 passes as a date here and not in Postgres.
 const utcDay = z.string().date().refine((day) => day >= '0001-01-01', 'Invalid date');
 

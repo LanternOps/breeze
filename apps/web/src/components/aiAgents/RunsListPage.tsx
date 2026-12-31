@@ -569,10 +569,11 @@ export default function RunsListPage() {
   // again. Once the agents list has genuinely loaded, such a filter goes, from
   // the address too.
   useEffect(() => {
-    if (!agentsLoaded || !agentFilter) return;
+    // A filter that is held stays for the person to change: without it every run would be listed.
+    if (held || !agentsLoaded || !agentFilter) return;
     if (agents.some((agent) => agent.id === agentFilter)) return;
     removeFilter('agentId');
-  }, [agentsLoaded, agents, agentFilter, removeFilter]);
+  }, [held, agentsLoaded, agents, agentFilter, removeFilter]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
@@ -742,14 +743,20 @@ export default function RunsListPage() {
 
   // #12951 — Stop. Take the status the server reported for that row at once
   // (a row past page 1 is not refreshed by the poll), then re-read page 1.
+  // Stop may settle after the filter changed: what is read then is the list on screen, and
+  // not while its own first read is under way, whose answer it would take the place of.
+  const readShownRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    readShownRef.current = held || loading ? () => {} : () => void pollListSilently();
+  }, [held, loading, pollListSilently]);
   const handleStopSettled = useCallback(
     (runId: string, status: AiAgentRunStatus | null) => {
       if (status) {
         setRuns((prev) => prev.map((run) => (run.id === runId ? { ...run, status } : run)));
       }
-      void pollListSilently();
+      readShownRef.current();
     },
-    [pollListSilently],
+    [],
   );
   const stopRun = useStopRun({ onSettled: handleStopSettled });
   const stopFor = (run: AiAgentRunListItemDto) =>

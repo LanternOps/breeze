@@ -137,10 +137,6 @@ export default function ImpactEstimateBand({
   const triagedHref = mayLink && firstDay
     ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
     : undefined;
-  // `rebuiltAt` is the oldest count among the days. Only when that one was made after
-  // the last day ended is it sure that every run the list shows was there to be counted.
-  const lastDayEnded = Date.parse(`${dto.through}T00:00:00Z`) + 86_400_000;
-  const mayListMore = triagedHref !== undefined && !(dto.rebuiltAt && Date.parse(dto.rebuiltAt) >= lastDayEnded);
 
   return (
     <>
@@ -177,7 +173,8 @@ export default function ImpactEstimateBand({
             value={formatNumber(dto.totals.draftsSent)}
           />
         </div>
-        {mayListMore && (
+        {/* Always beside the link: the answer names only its oldest count, not whether its last day was counted. */}
+        {triagedHref && (
           <p data-testid="ai-impact-counted-note" className="mt-2 text-xs text-muted-foreground">
             {t('aiAgentsPage.impact.tiles.ticketsTriagedNote')}
           </p>

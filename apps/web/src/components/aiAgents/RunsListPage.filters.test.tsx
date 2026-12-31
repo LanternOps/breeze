@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -197,6 +199,8 @@ describe('filters of the runs list', () => {
 
   it.each([
     ['a device that is no id', 'device=WS-01'],
+    ['an agent compared in a way the list cannot', link({ field: 'agentId', operator: 'contains', value: 'Triage' })],
+    ['a range that ends past the last year', link({ field: 'queuedAt', operator: 'between', value: { from: '2026-12-01', to: '9999-12-31' } })],
     ['a trigger nobody knows', link({ field: 'triggerKind', operator: 'equals', value: 'moon' })],
     ['two conditions on one field', link({ field: 'verdict', operator: 'equals', value: 'partial' }, { field: 'verdict', operator: 'equals', value: 'none' })],
     ['a counter nobody knows', 'counted=everything&from=2026-12-01&to=2026-12-30'],
@@ -205,13 +209,67 @@ describe('filters of the runs list', () => {
     ['a day that does not exist', 'counted=ticketsTriaged&from=2026-02-31&to=2026-03-30'],
   ])('reads nothing for %s in the address, says so, and lists all runs once it is cleared', async (_what, hash) => {
     open(hash);
-    const state = await screen.findByTestId('runs-list-filter-unreadable');
+    await screen.findByTestId('runs-list-filter-unreadable');
+    // Also once the agents are known.
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const state = screen.getByTestId('runs-list-filter-unreadable');
     expect(runsUrls()).toEqual([]);
     expect(screen.queryByTestId('runs-list-empty')).toBeNull();
     fireEvent.click(within(state).getByRole('button'));
     await screen.findByTestId('runs-list-row-r1');
     expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('Back, and a Stop under way', () => {
+  it('Back to the former filter stays on the page, and shows its runs', async () => {
+    // As in the browser: this script runs ahead of the router.
+    // eslint-disable-next-line no-new-func -- our own committed file
+    new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+    const router = vi.fn();
+    window.history.replaceState({ index: 0 }, '', '/');
+    window.history.pushState({ index: 1 }, '', '/ai-agents/runs#status=failed');
+    window.addEventListener('popstate', router);
+    try {
+      render(<RunsListPage />);
+      await waitFor(() => expect(lastParams()).toMatchObject({ status: 'failed' }));
+      window.history.pushState({ index: 2 }, '', '/ai-agents/runs#status=completed');
+      fireEvent(window, new Event('hashchange'));
+      await waitFor(() => expect(lastParams()).toMatchObject({ status: 'completed' }));
+      act(() => window.history.back());
+      await waitFor(() => expect(lastParams()).toMatchObject({ status: 'failed' }));
+      expect(router).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('popstate', router);
+    }
+  });
+
+  it.each([
+    ['cannot be asked for', 'device=WS-01'],
+    ['is another one', 'status=failed'],
+  ])('a Stop that ends after the filter changed brings no run of the former one back: the new filter %s', async (_what, next) => {
+    let stopped: (r: Response) => void = () => {};
+    let later: (r: Response) => void = () => {};
+    runsAnswer = (url) => (url.includes('status=failed')
+      ? new Promise<Response>((resolve) => { later = resolve; })
+      : json({ data: [run('former', { status: 'running' })], nextCursor: null }));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (String(url).endsWith('/cancel')
+      ? new Promise<Response>((resolve) => { stopped = resolve; })
+      : base(url, init)));
+    open('status=running');
+    fireEvent.click(await screen.findByTestId('runs-list-row-stop-former'));
+    fireEvent.click(await screen.findByTestId('run-stop-confirm'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/cancel'))).toBe(true));
+    go(next);
+    await waitFor(() => expect(screen.queryByTestId('runs-list-row-former')).toBeNull());
+    await act(async () => { stopped(json({ data: { status: 'cancelled' } })); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(screen.queryByTestId('runs-list-row-former')).toBeNull();
+    if (next !== 'status=failed') return;
+    await act(async () => later(json({ data: [run('failed-one', { status: 'failed' })], nextCursor: null })));
+    expect(await screen.findByTestId('runs-list-row-failed-one')).toBeInTheDocument();
+    expect(screen.queryByTestId('runs-list-loading')).toBeNull();
   });
 });
 

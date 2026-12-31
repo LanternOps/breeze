@@ -66,7 +66,6 @@ describe('the figure "Tickets triaged"', () => {
 
   it('is no link for a person who is limited to certain sites', async () => {
     me = () => json({ id: 'u1', siteRestricted: true });
-    impact.rebuiltAt = '2026-08-10T02:00:00.000Z';
     render(<ImpactPage />);
     expect(await tile()).toHaveTextContent('7');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/users/me'));
@@ -92,17 +91,11 @@ describe('the figure "Tickets triaged"', () => {
     expect((await tile()).closest('a')).toBeNull();
   });
 
-  it('says that the list can show runs not counted yet, when the count may be older than its last day', async () => {
-    impact.rebuiltAt = '2026-08-31T23:59:59.000Z';
+  it.each(['2026-08-10T02:00:00.000Z', '2026-09-01T02:00:00.000Z'])('says beside the link that the list can show runs not counted yet (oldest count %s)', async (rebuiltAt) => {
+    impact.rebuiltAt = rebuiltAt;
     render(<ImpactPage />);
     expect(await screen.findByTestId(NOTE)).toHaveTextContent('can show runs that are not counted yet');
-  });
-
-  it('says nothing of it when every day was counted after the last one ended', async () => {
-    impact.rebuiltAt = '2026-09-01T00:00:00.000Z';
-    render(<ImpactPage />);
-    await screen.findByRole('link', { name: /Tickets triaged/ });
-    expect(screen.queryByTestId(NOTE)).toBeNull();
+    expect((await tile()).closest('a')).not.toBeNull();
   });
 
   it('leaves the figures that count something else than runs as they are', async () => {

@@ -3148,6 +3148,9 @@ describe('GET /ai-agents/runs (org-wide keyset list, #3828)', () => {
       ['verdict=great', 'verdict'],
       ['deviceId=not-a-uuid', 'deviceId'],
       ['queuedFrom=yesterday', 'queuedFrom'],
+      // Postgres takes neither the year 0 nor an offset of 16 hours or more.
+      ['queuedFrom=0000-01-01T00:00:00Z', 'queuedFrom'],
+      ['queuedTo=2026-08-01T00:00:00%2B23:00', 'queuedTo'],
       ['queuedTo=2026-08-01', 'queuedTo'],
       ['queuedFrom=2026-08-02T00:00:00Z&queuedTo=2026-08-01T00:00:00Z', 'queuedTo'],
       ['counted=alertsJudged&fromDay=2026-08-01&toDay=2026-08-02', 'counted'],
