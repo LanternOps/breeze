@@ -2437,6 +2437,14 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   m365_query_groups: { resource: 'organizations', action: 'read' },
   m365_query_org: { resource: 'organizations', action: 'read' },
   m365_query_sites: { resource: 'organizations', action: 'read' },
+  // CIPP deep-data read tools (aiToolsCipp.ts) — same organizations:read as the
+  // sibling m365_query_* tools: they read the customer's synced tenant data.
+  // A missing entry here is a hard deny ("No RBAC permission mapping"), not a
+  // default-allow, so these four must be listed explicitly.
+  cipp_query_groups: { resource: 'organizations', action: 'read' },
+  cipp_query_licenses: { resource: 'organizations', action: 'read' },
+  cipp_query_devices: { resource: 'organizations', action: 'read' },
+  cipp_query_mfa: { resource: 'organizations', action: 'read' },
   query_c2c_connections: { resource: 'organizations', action: 'read' },
   query_c2c_jobs: { resource: 'organizations', action: 'read' },
   search_c2c_items: { resource: 'organizations', action: 'read' },

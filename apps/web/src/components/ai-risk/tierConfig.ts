@@ -240,6 +240,13 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'query_webhooks', description: 'List webhooks and delivery status', category: 'Integrations' },
       { name: 'query_psa_status', description: 'PSA connection status', category: 'Integrations' },
       { name: 'query_agent_versions', description: 'Agent versions and upgrade status', category: 'Integrations' },
+      // CIPP deep data, synced locally every sync interval — read without a
+      // live Graph or CIPP API call, so they answer even when that customer's
+      // Graph connection is dark.
+      { name: 'cipp_query_groups', description: 'Microsoft 365 groups captured by the CIPP sync', category: 'Integrations' },
+      { name: 'cipp_query_licenses', description: 'Microsoft 365 license inventory and seat counts from the CIPP sync', category: 'Integrations' },
+      { name: 'cipp_query_devices', description: 'Intune device inventory and compliance state from the CIPP sync', category: 'Integrations' },
+      { name: 'cipp_query_mfa', description: 'Which customer users have MFA registered, per the CIPP sync', category: 'Integrations' },
       // Ticketing
       { name: 'list_time_entries', description: 'List tracked time entries', category: 'Ticketing' },
       { name: 'get_running_timer', description: 'Get the current running timer', category: 'Ticketing' },

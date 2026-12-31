@@ -535,6 +535,14 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   m365_query_groups: 'tenancy',
   m365_query_org: 'tenancy',
   m365_query_sites: 'tenancy',
+  // CIPP deep-data read tools (aiToolsCipp.ts). Same tenant/M365 subject as the
+  // m365_query_* family and the same `tenancy` capability, so the picker groups
+  // them together; they read Breeze's synced CIPP copy rather than calling
+  // Graph, but the data is the customer's tenant either way.
+  cipp_query_groups: 'tenancy',
+  cipp_query_licenses: 'tenancy',
+  cipp_query_devices: 'tenancy',
+  cipp_query_mfa: 'tenancy',
 
   // ---- workspace ----
   export_dataset: 'workspace',

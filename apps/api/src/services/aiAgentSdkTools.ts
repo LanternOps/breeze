@@ -682,6 +682,15 @@ export const TOOL_TIERS = {
   m365_query_groups: 1,
   m365_query_org: 1,
   m365_query_sites: 1,
+  // CIPP deep-data read tools (aiToolsCipp.ts's registerCippTools). Same shape
+  // as the m365_query_* family: registered in the shared `aiTools` map, tier 1,
+  // and NOT in m365ToolTiers, so they are agent-reachable rather than
+  // session-only. Tier 1 implies read-only in aiGuardrails, so an agent calls
+  // them without an allowlist entry — the allowlist gates mutations only.
+  cipp_query_groups: 1,
+  cipp_query_licenses: 1,
+  cipp_query_devices: 1,
+  cipp_query_mfa: 1,
   // Google Workspace helpdesk tools (DWD service-account-backed)
   google_lookup_user: 1,
   google_reset_password: 3,

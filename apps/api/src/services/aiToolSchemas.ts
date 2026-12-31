@@ -2709,6 +2709,36 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     limit: z.number().int().min(1).max(50).optional(),
   }),
 
+  // CIPP deep-data read tools (aiToolsCipp.ts). Keys mirror each tool's
+  // input_schema exactly — validateToolInput rejects an undefined key, so a
+  // missing field here would refuse a valid call rather than ignore it.
+  cipp_query_groups: z.object({
+    search: z.string().max(255).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+    orgId: uuid.optional(),
+  }),
+
+  cipp_query_licenses: z.object({
+    search: z.string().max(255).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+    orgId: uuid.optional(),
+  }),
+
+  cipp_query_devices: z.object({
+    search: z.string().max(255).optional(),
+    complianceState: z.string().max(100).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+    orgId: uuid.optional(),
+  }),
+
+  cipp_query_mfa: z.object({
+    search: z.string().max(255).optional(),
+    mfaEnabled: z.boolean().optional(),
+    adminsOnly: z.boolean().optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+    orgId: uuid.optional(),
+  }),
+
   trigger_agent_upgrade: z.object({
     deviceIds: z.array(uuid).min(1).max(50),
     targetVersion: z.string().max(100).optional(),
