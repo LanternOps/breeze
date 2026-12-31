@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  oppositeListRuleSchema,
   softwarePolicyRuleSchema,
   MODE_ONLY_RULE_KEYS,
   MODE_ONLY_RULE_LISTS,
@@ -41,6 +42,10 @@ describe('softwarePolicyRuleSchema', () => {
     for (const key of Object.keys(MODE_ONLY_RULE_KEYS)) {
       expect(Object.keys(softwarePolicyRuleSchema.shape)).toContain(key);
     }
+  });
+  it('rejects a blank name in approved and denied, which the server would drop from the list', () => {
+    expect(oppositeListRuleSchema.safeParse({ name: ' ' }).success).toBe(false);
+    expect(oppositeListRuleSchema.safeParse({ name: ' 7-Zip ', autoRemove: true }).success).toBe(true);
   });
   it('rejects a 501-character name', () => {
     expect(softwarePolicyRuleSchema.safeParse({ name: 'a'.repeat(501) }).success).toBe(false);

@@ -278,7 +278,8 @@ export function ruleListSaveRefusal(
     return { status: 409, body: { error: SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
   }
 
-  const pair = newRequiredAndDenied(stored?.rules, next);
+  // Under another mode the stored lists said something else, so no pair is an old one.
+  const pair = newRequiredAndDenied(stored?.mode === mode ? stored.rules : null, next);
   if (pair) {
     return {
       status: 409,

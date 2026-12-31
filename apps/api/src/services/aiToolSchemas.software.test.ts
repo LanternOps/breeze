@@ -101,5 +101,7 @@ describe('the rule lists of the two software policy tools', () => {
     expect(validateToolInput(tool, input({ denied: [{ name: 'A', autoRemove: true }], approved: [] }))).toEqual({ success: true });
     expect(validateToolInput(tool, input({ denied: [{ vendor: 'A' }] })).success).toBe(false);
     expect(validateToolInput(tool, input({ approved: [{ vendor: 'A' }] })).success).toBe(false);
+    // The handler would drop it, and read the list as cleared.
+    expect(validateToolInput(tool, input({ denied: [{ name: ' ' }] })).success).toBe(false);
   });
 });

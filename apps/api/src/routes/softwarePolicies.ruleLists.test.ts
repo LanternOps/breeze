@@ -657,6 +657,17 @@ describe('the approved and denied lists of a software policy', () => {
   it('a change of mode alone stamps the rules that a policy without the arrays keeps', async () => {
     const set = await accepted(policyRow({ mode: 'audit', rules: { software: [{ name: '7-Zip' }], allowUnknown: false } }), { mode: 'blocklist' });
     expect(set.rules).toEqual({ software: [{ name: '7-Zip', since: expect.any(String) }], allowUnknown: false });
+    expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1].details).toMatchObject({ updatedFields: ['mode', 'rules'] });
+
+    const audit = await accepted(block({ software: [{ name: 'Bad Tool', since: SINCE }], allowUnknown: false }), { mode: 'audit' });
+    expect(audit.rules).toEqual({ software: [{ name: 'Bad Tool' }], allowUnknown: false });
+  });
+
+  it('an entry with a blank name is a 400, and does not clear the list', async () => {
+    storePolicy(policyRow({ rules: ALLOW }));
+    const res = await patch({ rules: { denied: [{ name: ' ' }] } });
+    expect(res.status, await res.clone().text()).toBe(400);
+    expect(db.transaction).not.toHaveBeenCalled();
   });
 
   it.each([

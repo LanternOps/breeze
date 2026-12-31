@@ -228,6 +228,10 @@ describe('ruleListSaveRefusal', () => {
     expect(ruleListSaveRefusal(allowlist(pair), { software: [{ name: 'A' }, { name: 'B' }], denied: pair.denied }, 'allowlist')).toBeNull();
   });
 
+  it('refuses it when the mode under which it was stored changes: there it was no pair', () => {
+    expect(ruleListSaveRefusal({ mode: 'blocklist', rules: pair }, pair, 'allowlist')?.body.code).toBe('SOFTWARE_TITLE_REQUIRED');
+  });
+
   it('refuses a permitted rule that becomes required beside its stored denial, and names both', () => {
     const stored = { software: [{ name: 'Example Reader', permittedOnly: true }], denied: [{ name: 'Example*' }] };
     const refusal = ruleListSaveRefusal(allowlist(stored), { ...stored, software: [{ name: 'Example Reader' }] }, 'allowlist');

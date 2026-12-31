@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { SOFTWARE_RULE_LISTS, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { SOFTWARE_RULE_LISTS, oppositeListRuleSchema, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
 import { db, runOnDbTransaction } from '../db';
 import {
   devices,
@@ -76,8 +76,8 @@ const softwareRulesObjectSchema = z.object({
   // The opposite answers: `approved` on a blocklist, `denied` on an allowlist.
   // A save keeps them and may take entries out; it cannot add one yet
   // (ruleListSaveRefusal).
-  approved: z.array(softwarePolicyRuleSchema).optional(),
-  denied: z.array(softwarePolicyRuleSchema).optional(),
+  approved: z.array(oppositeListRuleSchema).optional(),
+  denied: z.array(oppositeListRuleSchema).optional(),
   executable: z.array(executableRuleSchema).optional(),
   allowUnknown: z.boolean().optional(),
 });
@@ -929,7 +929,8 @@ softwarePoliciesRoutes.patch(
     }
 
     const auditDetails = {
-      updatedFields: Object.keys(payload),
+      // A change of mode alone also writes the rules (see above).
+      updatedFields: Array.from(new Set([...Object.keys(payload), ...(updates.rules === undefined ? [] : ['rules'])])),
       ...ruleChanges(policy.rules, payload.rules, nextRules),
       scheduleWarning,
     };

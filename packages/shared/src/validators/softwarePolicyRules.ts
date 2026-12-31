@@ -25,6 +25,15 @@ export const softwarePolicyRuleSchema = z.object({
   since: z.string().datetime({ offset: true }).optional(),
 });
 
+/**
+ * A rule of `approved` or `denied` in a request. A blank name is refused: the
+ * server drops such a rule, and a list left without a rule would read as a list
+ * that the request cleared.
+ */
+export const oppositeListRuleSchema = softwarePolicyRuleSchema.extend({
+  name: z.string().min(1).max(500).regex(/\S/, 'name must not be blank'),
+});
+
 export type SoftwarePolicyRule = z.infer<typeof softwarePolicyRuleSchema>;
 export type SoftwarePolicyRuleMode = 'allowlist' | 'blocklist' | 'audit';
 

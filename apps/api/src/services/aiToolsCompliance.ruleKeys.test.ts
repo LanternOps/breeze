@@ -481,6 +481,8 @@ describe('the approved and denied lists through manage_software_policy', () => {
   it('a change of mode alone stamps the rules that a policy without the arrays keeps', async () => {
     expect(await accepted({ mode: 'audit', rules: { software: [{ name: 'A' }] } }, { mode: 'blocklist' }))
       .toEqual({ software: [{ name: 'A', since: expect.any(String) }], allowUnknown: false });
+    expect(await accepted(blocklist({ software: [{ name: 'A', since: '2026-01-01T00:00:00.000Z' }] }), { mode: 'audit' }))
+      .toEqual({ software: [{ name: 'A' }], allowUnknown: false });
   });
 
   it('a change to audit with an array is refused', async () => {
