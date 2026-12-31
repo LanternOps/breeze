@@ -19,7 +19,7 @@
 import './setup';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { deploymentResults, deviceCommands, devices, softwareDeployments } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
@@ -54,7 +54,10 @@ beforeEach(async () => {
   ({ partnerId, first, second } = await seedWindowOrganizations());
   actorId = (await createUser({ partnerId, email: 'device-exit@example.com' })).id;
 });
-afterEach(endOpenPaths);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await endOpenPaths();
+});
 
 type Row = PolicyWindowRow & { deploymentId: string };
 type Install = Row & { commandId: string };
@@ -170,9 +173,11 @@ const claim = (install: Install) => () => claimPendingCommandForDelivery(install
 
 /**
  * `one` stops with the row in its hands because this connection holds the
- * command, `other` starts then and waits for `one`. Then both run on.
+ * command, `other` starts then and waits for `one`. Then both run on, and
+ * neither may lose a lock on the way: the answers would try again and hide it.
  */
 async function oneBeforeTheOther<A, B>(install: Install, one: () => Promise<A>, other: () => Promise<B>): Promise<[A, B]> {
+  const warn = vi.spyOn(console, 'warn');
   const paths = await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`${commandOf(install.commandId)} FOR UPDATE`);
     const [running] = await startUntilItWaits(one);
@@ -184,7 +189,10 @@ async function oneBeforeTheOther<A, B>(install: Install, one: () => Promise<A>, 
     await onlyWaiterFor(firstPid);
     return { running, behind };
   });
-  return Promise.all([paths.running!, paths.behind]);
+  const ended = await Promise.all([paths.running!, paths.behind]);
+  expect(warn.mock.calls.map(([text]) => String(text)).filter((text) => text.includes('transient lock error'))).toEqual([]);
+  for (const outcome of ended) if (typeof outcome === 'number') expect(outcome).toBeLessThan(500);
+  return ended;
 }
 
 // ── Which rows end ──────────────────────────────────────────────────────────
@@ -266,7 +274,7 @@ describe('the rows of a device that leaves', () => {
 describe('device, then rows, then commands', () => {
   for (const path of NAMES) {
     for (const held of ['queued', 'waiting'] as const) {
-      runDb(`${path}: waits for a ${held} row with the device in its hands and holds no command`, async () => {
+      runDb(`${path}: waits for a ${held} row and holds no command`, async () => {
         const rows = await deviceWith('queued', 'queued', 'waiting');
         const { deviceId } = rows[0]!;
         const [other] = await getTestDb().insert(deviceCommands).values({ deviceId, type: 'refresh_inventory', status: 'pending' })
@@ -285,6 +293,7 @@ describe('device, then rows, then commands', () => {
         await tx.execute(sql`${rowOf(install.resultId)} FOR UPDATE`);
         const [waits] = await startUntilItWaits(() => PATHS[path](install.deviceId));
         const pathPid = await onlyWaiterFor(await backendPid(tx));
+        expect(await isHeld(deviceOf(install.deviceId))).toBe(true);
         const update = withSystemDbAccessContext(() => db.update(devices).set({ lastSeenAt: new Date() })
           .where(eq(devices.id, install.deviceId)).returning({ id: devices.id }));
         started.push(update);
@@ -363,6 +372,19 @@ describe('a path of the device beside another path on the same install', () => {
       expect(await endsWithoutWaiting(claim(install))).toEqual({ status: 'not_claimable', id: install.commandId });
       await exit.release();
       await expectEndedBy(path, install);
+    });
+
+    runDb(`${path} and a claim that hands the command over, the claim first`, async () => {
+      const install = await oneInstall();
+      const claimed = await holdOpen(claim(install));
+      expect(claimed.value).toMatchObject({ status: 'claimed' });
+      const [exit] = await startUntilItWaits(() => PATHS[path](install.deviceId));
+      expect(await isHeld(rowOf(install.resultId))).toBe(true);
+      await claimed.release();
+      await exit;
+      if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, install);
+      // The agent has the command: neither path takes it back.
+      expect((await command(install.commandId))!.status).toBe('sent');
     });
 
     runDb(`${path} and a claim that refuses the install, the claim first`, async () => {

@@ -144,6 +144,8 @@ vi.mock('../agents/enrollment', () => ({
 // commands and must terminalise their OWNING records (script_executions /
 // deployment_results) in that SAME transaction. Mocked at the seam so the
 // route's wiring — including which executor it hands over — is assertable.
+// The row locks are proven on real Postgres, in softwareDeploymentDeviceExit.integration.test.ts.
+vi.mock('../../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []) }));
 vi.mock('../../services/commandCancelPropagation', () => ({
   propagateCancelledDeviceCommands: vi.fn(),
 }));

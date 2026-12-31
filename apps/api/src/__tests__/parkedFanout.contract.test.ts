@@ -498,6 +498,7 @@ const EXEMPT: Record<string, string> = {
   'services/deploymentWrites.ts': 'org-pinned: the target-ownership check refuses device ids outside the deployment org before any write, so a parked device in the holding org is refused rather than selected; no dispatch',
   'services/deviceConsentPromptCapability.ts': 'request path: reads one capability column of the one device a desktop start names, no enumeration',
   'services/deviceCoverage.ts': 'request path: single-device read enforcing actor.accessibleOrgIds from the request',
+  'services/deviceDecommission.ts': 'lifecycle: locks and decommissions the one device its caller named; selects no targets',
   'services/deviceDeletion.ts': 'lifecycle: removes one device and its referencing rows',
   'services/deviceAssetLockOrder.ts': 'lock helpers: lock the one device, or the assets linking the one device, that the calling move, deletion or scan already holds; selects no targets',
   'services/deviceFunction.ts': 'org-pinned: membership check scoped to an explicit org and device pair',
