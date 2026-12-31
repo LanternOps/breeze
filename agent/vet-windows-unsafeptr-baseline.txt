@@ -16,7 +16,7 @@ internal/remote/clipboard/clipboard_windows.go 1
 internal/remote/desktop/amf_types_windows.go 2
 internal/remote/desktop/audio_windows.go 2
 internal/remote/desktop/comutil_windows.go 4
-internal/remote/desktop/dxgi_capture_windows.go 4
+internal/remote/desktop/dxgi_capture_windows.go 3
 internal/remote/desktop/dxgi_windows.go 2
 internal/remote/desktop/encoder_amf_windows.go 1
 internal/remote/desktop/encoder_nvenc_windows.go 1

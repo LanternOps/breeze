@@ -290,7 +290,7 @@ func (c *dxgiCapturer) Capture() (*image.RGBA, error) {
 	rowPitch := int(mapped.RowPitch)
 	img := captureImagePool.Get(c.width, c.height)
 
-	if c.rotation == 2 || c.rotation == 4 {
+	if c.needsRotation() {
 		// Rotated display: read native-dimension pixels with rotation transform.
 		c.readRotated(mapped.PData, rowPitch, img)
 	} else {
@@ -314,6 +314,12 @@ func (c *dxgiCapturer) Capture() (*image.RGBA, error) {
 	return img, nil
 }
 
+// needsRotation gates both CPU readback and the direct GPU texture path.
+// DXGI_MODE_ROTATION_ROTATE180 keeps the same dimensions but still needs a transform.
+func (c *dxgiCapturer) needsRotation() bool {
+	return c.rotation == 2 || c.rotation == 3 || c.rotation == 4
+}
+
 // readRotated reads pixels from mapped GPU memory (native orientation) and writes
 // them to img with rotation applied, producing the correct desktop orientation.
 // pData is the mapped staging texture pointer, rowPitch is the GPU row stride.
@@ -322,16 +328,30 @@ func (c *dxgiCapturer) readRotated(pData uintptr, rowPitch int, img *image.RGBA)
 	srcH := c.texHeight // native texture height
 	dstW := c.width     // output (desktop) width
 
-	if c.rotation == 2 {
+	// Bound native reads to the mapped texture, excluding the last row's padding.
+	native := unsafe.Slice((*byte)(unsafe.Pointer(pData)), (srcH-1)*rowPitch+srcW*4)
+	if c.rotation == 3 {
+		// Landscape (flipped). Reverse both axes without reversing the four
+		// bytes of a BGRA pixel. GPU rows can have trailing padding.
+		// AlignEven trims the logical right/bottom edges after rotation.
+		for y := 0; y < c.height; y++ {
+			row := (srcH - 1 - y) * rowPitch
+			src := native[row:][:srcW*4]
+			dst := img.Pix[y*img.Stride:][:dstW*4]
+			for x := 0; x < dstW; x++ {
+				*(*[4]byte)(dst[x*4:]) = [4]byte(src[(srcW-1-x)*4:])
+			}
+		}
+	} else if c.rotation == 2 {
 		// ROTATE90: undo by rotating 90° CW.
 		// desktop(ox, oy) = native(oy, srcH - 1 - ox)
 		for oy := 0; oy < c.height; oy++ {
 			sx := oy // constant for this row
 			for ox := 0; ox < c.width; ox++ {
 				sy := srcH - 1 - ox
-				srcOff := uintptr(sy*rowPitch + sx*4)
+				srcOff := sy*rowPitch + sx*4
 				dstOff := (oy*dstW + ox) * 4
-				*(*[4]byte)(unsafe.Pointer(&img.Pix[dstOff])) = *(*[4]byte)(unsafe.Pointer(pData + srcOff))
+				*(*[4]byte)(img.Pix[dstOff:]) = [4]byte(native[srcOff:])
 			}
 		}
 	} else {
@@ -341,9 +361,9 @@ func (c *dxgiCapturer) readRotated(pData uintptr, rowPitch int, img *image.RGBA)
 			sx := srcW - 1 - oy // constant for this row
 			for ox := 0; ox < c.width; ox++ {
 				sy := ox
-				srcOff := uintptr(sy*rowPitch + sx*4)
+				srcOff := sy*rowPitch + sx*4
 				dstOff := (oy*dstW + ox) * 4
-				*(*[4]byte)(unsafe.Pointer(&img.Pix[dstOff])) = *(*[4]byte)(unsafe.Pointer(pData + srcOff))
+				*(*[4]byte)(img.Pix[dstOff:]) = [4]byte(native[srcOff:])
 			}
 		}
 	}
@@ -439,7 +459,7 @@ func (c *dxgiCapturer) CaptureTexture() (uintptr, error) {
 	}
 	// GPU path doesn't support display rotation yet — return error so caller
 	// permanently disables GPU and falls back to CPU Capture() path.
-	if c.rotation == 2 || c.rotation == 4 {
+	if c.needsRotation() {
 		return 0, fmt.Errorf("GPU path unsupported for rotated display (rotation=%d)", c.rotation)
 	}
 	if c.textureFrameAcquired {
