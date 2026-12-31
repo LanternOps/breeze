@@ -157,7 +157,7 @@ Refs #14986, #14905
 
 - Page type: list page with tabs (existing page).
 - Shared parts: `ObjectList` (list, order, columns, paging, row actions, cards), `SearchBox`, `FilterSelect`, `Dialog`, `ConfirmDialog`, `EntityLink`, `MissingValue`, `ErrorState`.
-- Hand-written tables, overlays, tab strips and search boxes added: 0; two tables by hand were removed. Local formatters: `drLabels.tsx` keeps thin wrappers over the shared date format and `Intl` units for minutes.
+- Hand-written tables, overlays, tab strips and search boxes added: 0; both lists went from `ListTable` and `ListCards` to `ObjectList`. Local formatters: `drLabels.tsx` keeps thin wrappers over the shared date format and `Intl` units for minutes.
 - New nouns: none.
 
 ## Checklist
