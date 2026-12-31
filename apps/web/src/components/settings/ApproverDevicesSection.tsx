@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { i18n } from '@/lib/i18n';
+import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, ShieldCheck } from 'lucide-react';
@@ -11,9 +11,9 @@ import {
   type ApproverDevice,
   type RegisterReauth,
 } from '../../stores/authenticator';
-import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 import StepUpPrompt, { pickRegisterReauthTier, type RegisterReauthTier } from './StepUpPrompt';
@@ -37,15 +37,6 @@ import { useUnsavedForm } from './unsavedForms';
  * verify step, spends the grant on submit, and tells the page it is gone.
  */
 
-type ConfirmState = {
-  device: ApproverDevice;
-};
-
-function deviceTitle(d: ApproverDevice): string {
-  if (d.label && d.label.trim().length > 0) return d.label;
-  return i18n.t('settings:approverDevicesSection.unnamedDevice');
-}
-
 /**
  * Mirrors `L4_TRUSTED_PLATFORM_BOUND_BASES` in
  * `apps/api/src/services/authenticatorAssurance.ts` (#1374 W07, issue #5162) —
@@ -65,6 +56,9 @@ const L4_TRUSTED_PLATFORM_BOUND_BASES = new Set<NonNullable<ApproverDevice['plat
 function isHardwareAttested(device: ApproverDevice): boolean {
   return device.platformBoundBasis !== undefined && L4_TRUSTED_PLATFORM_BOUND_BASES.has(device.platformBoundBasis);
 }
+
+/** "There are none" from a list that may be old is not known. */
+const unlessNoneActive = (devices: ApproverDevice[] | null) => (devices?.some((d) => !d.disabledAt) ? devices : null);
 
 const OK_RESPONSE = { ok: true, status: 200, json: async () => ({ success: true }) } as Response;
 
@@ -95,20 +89,22 @@ export default function ApproverDevicesSection({
   landOnRegister?: boolean;
 }) {
   const { t } = useTranslation('settings');
-  const [devices, setDevices] = useState<ApproverDevice[]>([]);
+  const deviceTitle = (device: ApproverDevice) => device.label?.trim() || t('approverDevicesSection.unnamedDevice');
+  /** Null until the list was read once; it stays on screen while it is read again. */
+  const [devices, setDevices] = useState<ApproverDevice[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | undefined>();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [label, setLabel] = useState('');
   const [reauthValue, setReauthValue] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
-  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [confirm, setConfirm] = useState<ApproverDevice | null>(null);
   const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
-  const editingDevice = devices.find((device) => device.id === editingId);
+  const editingDevice = devices?.find((device) => device.id === editingId);
   // The trip to the identity provider is a step of adding this device: it does not ask.
   useUnsavedForm((label.trim() !== '' && !isStartingSsoReauth)
-    || (editingDevice !== undefined && editingLabel.trim() !== (editingDevice.label ?? '').trim()));
+    || (editingDevice !== undefined && editingLabel.trim() !== deviceTitle(editingDevice).trim()));
   const tier: RegisterReauthTier = pickRegisterReauthTier(passkeyCount, mfaMethod, totpEnrolled, hasPassword);
   // #9007: the IdP trip is a full-page navigation that puts the user back at
   // the top of a long settings page. Bring the register form to them once, and
@@ -121,16 +117,21 @@ export default function ApproverDevicesSection({
     node.querySelector<HTMLButtonElement>('[data-testid="approver-device-register"]')?.focus();
   }, [landOnRegister]);
 
+  const readRef = useRef(0);
   const load = useCallback(async () => {
+    const read = ++readRef.current;
     setIsLoading(true);
-    setLoadError(undefined);
     try {
       const result = await listApproverDevices();
-      setDevices(result.filter((d) => !d.disabledAt));
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t('approverDevicesSection.failedToLoadApproverDevices'));
+      if (read !== readRef.current) return;
+      setDevices(result);
+      setLoadFailed(false);
+    } catch {
+      if (read !== readRef.current) return;
+      setLoadFailed(true);
+      setDevices(unlessNoneActive);
     } finally {
-      setIsLoading(false);
+      if (read === readRef.current) setIsLoading(false);
     }
   }, []);
 
@@ -138,7 +139,7 @@ export default function ApproverDevicesSection({
     void load();
   }, [load]);
 
-  const activeDevices = useMemo(() => devices.filter((d) => !d.disabledAt), [devices]);
+  const activeDevices = useMemo(() => (devices ?? []).filter((d) => !d.disabledAt), [devices]);
 
   const buildReauth = (): RegisterReauth | null => {
     if (tier === 'passkey') return { method: 'passkey' };
@@ -213,7 +214,7 @@ export default function ApproverDevicesSection({
     if (isRegistering) return;
     const reauth = buildReauth();
     if (!reauth) return; // submit disabled anyway
-    const trimmed = label.trim() || 'This device';
+    const trimmed = label.trim() || t('common:account.devices.thisDevice');
     setIsRegistering(true);
     try {
       // #9007: the SSO grant is single-use and ProfilePage shares it with the
@@ -259,6 +260,7 @@ export default function ApproverDevicesSection({
       });
       setLabel('');
       setReauthValue('');
+      setDevices(unlessNoneActive);
       await load();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -279,16 +281,16 @@ export default function ApproverDevicesSection({
 
   const handleRevokeConfirm = async () => {
     if (!confirm) return;
-    const id = confirm.device.id;
+    const { id } = confirm;
     setMutatingId(id);
     try {
       await runAction({
         request: () => revokeApproverDevice(id),
         errorFallback: t('approverDevicesSection.failedToRevokeDevice'),
         successMessage: t('approverDevicesSection.deviceRevoked'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       setConfirm(null);
+      setDevices((prev) => prev && prev.filter((d) => d.id !== id));
       await load();
     } catch (err) {
       if (!(err instanceof ActionError)) {
@@ -309,9 +311,11 @@ export default function ApproverDevicesSection({
         errorFallback: t('approverDevicesSection.failedToRenameDevice'),
         successMessage: t('approverDevicesSection.deviceRenamed'),
       });
-      setDevices((prev) => prev.map((d) => (d.id === id ? { ...d, label: next } : d)));
+      setDevices((prev) => prev && prev.map((d) => (d.id === id ? { ...d, label: next } : d)));
       setEditingId(null);
       setEditingLabel('');
+      // A read that began before the rename still has the old name.
+      void load();
     } catch (err) {
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: err instanceof Error ? err.message : t('approverDevicesSection.failedToRenameDevice') });
@@ -341,23 +345,20 @@ export default function ApproverDevicesSection({
       </div>
 
       <div className="space-y-3">
-        {isLoading ? (
-          <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            {t('approverDevicesSection.loadingApproverDevices')}</div>
-        ) : loadError ? (
-          <div
-            role="alert"
-            className="flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            <span>{loadError}</span>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/5"
-            >
-              {t('approverDevicesSection.tryAgain')}</button>
-          </div>
+        {loadFailed && (
+          <ReadFailed
+            variant={devices ? 'warning' : 'inline'}
+            message={devices ? t('common:stateParts.error.refreshFailed') : t('approverDevicesSection.failedToLoadApproverDevices')}
+            onRetry={load}
+            testId="approver-devices-failed"
+          />
+        )}
+        {devices === null ? (
+          isLoading && !loadFailed && (
+            <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              {t('approverDevicesSection.loadingApproverDevices')}</div>
+          )
         ) : activeDevices.length === 0 ? (
           <div
             data-testid="approver-devices-empty"
@@ -455,7 +456,7 @@ export default function ApproverDevicesSection({
                           type="button"
                           onClick={() => {
                             setEditingId(device.id);
-                            setEditingLabel(device.label ?? '');
+                            setEditingLabel(deviceTitle(device));
                           }}
                           disabled={!!mutatingId}
                           data-testid={`approver-device-rename-${device.id}`}
@@ -464,7 +465,7 @@ export default function ApproverDevicesSection({
                           {t('approverDevicesSection.rename')}</button>
                         <button
                           type="button"
-                          onClick={() => setConfirm({ device })}
+                          onClick={() => setConfirm(device)}
                           disabled={!!mutatingId}
                           data-testid={`approver-device-revoke-${device.id}`}
                           className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
@@ -520,10 +521,10 @@ export default function ApproverDevicesSection({
           open
           onClose={() => { if (!mutatingId) setConfirm(null); }}
           onConfirm={() => void handleRevokeConfirm()}
-          title={t('approverDevicesSection.revokeConfirmTitle', { device: deviceTitle(confirm.device) })}
+          title={t('approverDevicesSection.revokeConfirmTitle', { device: deviceTitle(confirm) })}
           message={t('approverDevicesSection.thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan')}
           confirmLabel={t('approverDevicesSection.revokeDevice')}
-          isLoading={mutatingId === confirm.device.id}
+          isLoading={mutatingId === confirm.id}
           confirmTestId="approver-device-revoke-confirm"
         />
       )}

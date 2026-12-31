@@ -1,5 +1,3 @@
-components/account/MobileDevicesPage.tsx
-components/account/MyConnectedAppsPage.tsx
 components/admin/AccountDeletionRequestDetail.tsx
 components/admin/AiKillSwitch.tsx
 components/admin/LlmProviderCatalog.tsx
