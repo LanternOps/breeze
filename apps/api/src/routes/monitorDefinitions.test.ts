@@ -106,8 +106,8 @@ vi.mock('../services/monitors/monitorCompiler', () => ({
   buildCompiledCondition: vi.fn(),
 }));
 
-vi.mock('../services/monitors/monitorResolver', () => ({
-  resolveMonitorsForDevice: vi.fn(),
+vi.mock('../services/monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: vi.fn(),
 }));
 
 vi.mock('../services/monitors/ruleConversionService', () => ({
@@ -183,7 +183,7 @@ import {
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
-import { resolveMonitorsForDevice as resolveMonitorsForDeviceMock } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices as resolveMonitorsForDevicesMock } from '../services/monitors/monitorBatchResolver';
 import { convertRuleToMonitor as convertRuleToMonitorMock } from '../services/monitors/ruleConversionService';
 import { evaluateConditions as evaluateConditionsMock } from '../services/alertConditions';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -926,7 +926,7 @@ describe('site scope on device-reading monitor routes', () => {
       queueAttachmentLookups();
       const wheres: unknown[] = [];
       selectMock.mockReturnValueOnce(recordingChain([{ id: DEVICE_IN_A, hostname: 'a', displayName: null }], wheres));
-      vi.mocked(resolveMonitorsForDeviceMock).mockResolvedValue(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(new Map([[DEVICE_IN_A, resolvedMatch]]) as never);
 
       const res = await jsonRequest(buildApp({ allowedSiteIds: [SITE_A] }), 'GET', `/${MONITOR_ID}/devices`);
 
@@ -963,7 +963,7 @@ describe('site scope on device-reading monitor routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: [] });
       expect(selectMock).toHaveBeenCalledTimes(3); // the device query is never issued
-      expect(resolveMonitorsForDeviceMock).not.toHaveBeenCalled();
+      expect(resolveMonitorsForDevicesMock).not.toHaveBeenCalled();
     });
 
     it('applies no site predicate for an unrestricted caller', async () => {
@@ -979,7 +979,7 @@ describe('site scope on device-reading monitor routes', () => {
           wheres,
         ),
       );
-      vi.mocked(resolveMonitorsForDeviceMock).mockResolvedValue(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(new Map([[DEVICE_IN_A, resolvedMatch], [DEVICE_IN_B, resolvedMatch]]) as never);
 
       const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
 
@@ -999,9 +999,9 @@ describe('site scope on device-reading monitor routes', () => {
         ]),
       );
       // DEVICE_IN_A raced a delete; DEVICE_IN_B still resolves normally.
-      vi.mocked(resolveMonitorsForDeviceMock)
-        .mockResolvedValueOnce({ kind: 'device_missing' } as never)
-        .mockResolvedValueOnce(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(
+        new Map<string, unknown>([[DEVICE_IN_A, { kind: 'device_missing' }], [DEVICE_IN_B, resolvedMatch]]) as never,
+      );
 
       const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
 
