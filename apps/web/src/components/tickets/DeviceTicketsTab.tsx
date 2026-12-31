@@ -19,6 +19,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink, entityHref } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ListSkeleton } from '../shared/states/LoadingState';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
@@ -44,14 +45,12 @@ export default function DeviceTicketsTab(props: DeviceTicketsProps) {
 
 /** `listTicketsQuerySchema` refuses a longer search. */
 const SEARCH_MAX = 200;
-/** The list waits this long after the last key of a search. */
-const SEARCH_WAIT_MS = 300;
 
 const rowLinkId = (ticketId: string): string => `device-ticket-${ticketId}`;
 
-// As on the Alerts list: below `sm` a row is a card, and the actions stay at the
-// right edge while a wide table scrolls.
-/** A narrow tab draws the rows as cards. It goes by the width of the tab, because the sidebar takes a part of the window. */
+// As on the Alerts list, a narrow list draws its rows as cards, and the actions stay
+// at the right edge while a wide table scrolls. Narrow goes by the width of the tab,
+// because the sidebar takes a part of the window.
 const CARD_ROW = '@max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:p-4';
 const CELL = 'px-3 py-2.5 @max-4xl:max-w-full @max-4xl:p-0';
 const STICKY_END = '@4xl:sticky @4xl:right-0 @4xl:z-[1] @4xl:bg-card';
@@ -71,26 +70,6 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const search = filters.ticketSearch.slice(0, SEARCH_MAX).trim();
   const size = tabRowsWanted(filters.ticketRows);
   const { tickets, total, growing, error, reload, patch } = useDeviceTickets(send, { deviceId, status, search, size });
-
-  // What is typed goes into the address, and to the server, once the typing stops.
-  const [typed, setTyped] = useState('');
-  const written = useRef('');
-  useEffect(() => {
-    // Only an address that somebody else wrote (Back, a link) replaces what is typed.
-    if (search === written.current) return;
-    written.current = search;
-    setTyped(search);
-  }, [search]);
-  const writeSearch = useCallback(() => {
-    const wanted = typed.trim();
-    if (wanted === written.current) return;
-    written.current = wanted;
-    setFilters({ ticketSearch: wanted, ticketRows: '' });
-  }, [typed, setFilters]);
-  useEffect(() => {
-    const timer = setTimeout(writeSearch, SEARCH_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [writeSearch]);
 
   // The names a partner gave its statuses and priorities; they are the partner's, whatever organization asks.
   const [config, setConfig] = useState<TicketConfig | null>(null);
@@ -150,8 +129,6 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const statusName = (core: (typeof STATUS_ORDER)[number]) =>
     config?.statuses.find((s) => s.coreStatus === core && s.isSystem)?.name ?? t(/* i18n-dynamic */ `ticketQueueList.status.${core}`);
   const clearFilters = () => {
-    written.current = '';
-    setTyped('');
     setFilters({ ticketStatus: '', ticketSearch: '', ticketRows: '' });
   };
   const filtered = status !== '' || search !== '';
@@ -164,20 +141,16 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
           <Ticket className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {t('ticketsPage.title')}
         </h2>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
-          <input
-            type="search"
-            value={typed}
-            maxLength={SEARCH_MAX}
-            onChange={(e) => setTyped(e.target.value)}
-            // A click on a ticket or on another tab leaves the box first: Back then finds the search.
-            onBlur={writeSearch}
-            onKeyDown={(e) => { if (e.key === 'Enter') writeSearch(); }}
-            aria-label={t('deviceTicketsTab.searchLabel')}
-            placeholder={t('deviceTicketsTab.searchLabel')}
-            data-testid="device-tickets-search"
-            className="h-9 min-w-0 flex-1 basis-56 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:max-w-xs"
-          />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:basis-full sm:justify-end">
+          <div className="flex min-w-0 rounded-md border bg-background px-3 py-1.5 focus-within:ring-2 focus-within:ring-ring max-sm:w-full [&>div]:max-sm:w-full sm:max-w-sm sm:grow">
+            <SearchBox
+              value={filters.ticketSearch}
+              onChange={(next) => setFilters({ ticketSearch: next, ticketRows: '' })}
+              scope={t('deviceTicketsTab.searchLabel')}
+              maxLength={SEARCH_MAX}
+              testId="device-tickets-search"
+            />
+          </div>
           <FilterSelect
             label={t('common:labels.status')}
             value={status}
@@ -213,7 +186,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
             <table className="min-w-full divide-y text-sm @max-4xl:block" data-testid="device-tickets-list">
               <thead className="bg-muted/40 @max-4xl:sr-only">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-3">{t('deviceTicketsTab.ticketColumn')}</th>
+                  <th className="px-3 py-3">{t('common:longTail.psa.PsaTicketList.headers.ticket')}</th>
                   <th className="px-3 py-3">{t('common:labels.status')}</th>
                   <th className="px-3 py-3">{t('createTicketPage.priority')}</th>
                   <th className="px-3 py-3">{t('ticketFilters.assignee')}</th>

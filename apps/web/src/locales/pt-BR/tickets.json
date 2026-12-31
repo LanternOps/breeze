@@ -90,8 +90,7 @@
       "any": "Todos os status",
       "allOpen": "Todos os abertos",
       "allClosed": "Todos os fechados"
-    },
-    "ticketColumn": "Chamado"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} resposta não lida",

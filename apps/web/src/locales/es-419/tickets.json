@@ -90,8 +90,7 @@
       "any": "Todos los estados",
       "allOpen": "Todos los abiertos",
       "allClosed": "Todos los cerrados"
-    },
-    "ticketColumn": "Ticket"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} respuesta sin leer",

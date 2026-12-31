@@ -23,21 +23,21 @@ export async function assignTicketToMe(
   const me = useAuthStore.getState().user;
   const userId = me?.id;
   if (!userId) {
-    showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
+    showToast({ type: 'error', message: t('tickets:ticketsPage.assignFailed') });
     return null;
   }
-  const assigned = t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(ticket) });
+  const assigned = t('tickets:ticketsPage.assignedToYou', { number: ticketDisplayNumber(ticket) });
   try {
     await runAction({
       toastText: (message) => (message === assigned ? message : nameRefusal(message)),
       request: () => send(`/tickets/${ticket.id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId: userId }) }),
-      errorFallback: t('ticketsPage.assignFailed'),
+      errorFallback: t('tickets:ticketsPage.assignFailed'),
       successMessage: assigned, // names the ticket itself
       onUnauthorized,
     });
   } catch (err) {
     // ActionError is already toasted by runAction; surface anything else too.
-    if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
+    if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('tickets:ticketsPage.assignFailed') });
     return null;
   }
   return { assignedTo: userId, assigneeName: me.name ?? me.email ?? null };
@@ -53,17 +53,17 @@ export async function deleteTicket(
   try {
     await runAction({
       request: () => send(`/tickets/${ticket.id}`, { method: 'DELETE' }),
-      errorFallback: t('ticketWorkbench.delete.failed'),
+      errorFallback: t('tickets:ticketWorkbench.delete.failed'),
       parseSuccess: requireApiAnswer,
       suppressErrorToast: outcome.suppressErrorToast,
-      successMessage: t('ticketWorkbench.delete.deleted'),
+      successMessage: t('tickets:ticketWorkbench.delete.deleted'),
       onUnauthorized,
     });
     return 'deleted';
   } catch (err) {
     if (err instanceof ActionError && err.status === 401) return 'signedOut';
-    if (!outcome.saidNotKnown(t('ticketWorkbench.delete.notKnown')) && !(err instanceof ActionError)) {
-      showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
+    if (!outcome.saidNotKnown(t('tickets:ticketWorkbench.delete.notKnown')) && !(err instanceof ActionError)) {
+      showToast({ type: 'error', message: t('tickets:ticketWorkbench.delete.failed') });
     }
     return 'notConfirmed';
   }

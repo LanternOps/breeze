@@ -90,8 +90,7 @@
       "any": "Jeder Status",
       "allOpen": "Alle offenen",
       "allClosed": "Alle geschlossenen"
-    },
-    "ticketColumn": "Ticket"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} ungelesene Antwort",

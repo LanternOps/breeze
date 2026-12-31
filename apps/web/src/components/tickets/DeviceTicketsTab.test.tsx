@@ -188,7 +188,7 @@ describe('the filters of the tab', () => {
     stored = [...many(3), ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, { subject: `Printer ${i}` }))];
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await screen.findByText('Subject 1');
-    const box = screen.getByRole('searchbox', { name: "Search this device's tickets" });
+    const box = screen.getByRole('textbox', { name: "Search this device's tickets" });
     for (const typed of ['Pri', 'Print', 'Printer']) fireEvent.change(box, { target: { value: typed } });
     expect(await screen.findByText('The newest 50 of 60 matching tickets are shown.')).toBeInTheDocument();
     expect(reads().map(([url]) => queryOf(url).get('search'))).toEqual([null, 'Printer']);
@@ -199,7 +199,7 @@ describe('the filters of the tab', () => {
     stored = [ticket(1), ticket(2)];
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await screen.findByText('Subject 1');
-    const box = screen.getByRole('searchbox');
+    const box = screen.getByRole('textbox');
     fireEvent.change(box, { target: { value: 'Subject 2' } });
     fireEvent.blur(box);
     expect(window.location.hash).toBe('#tickets&ticketSearch=Subject%202');
@@ -214,7 +214,7 @@ describe('the filters of the tab', () => {
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await screen.findByText('Disk, full');
     expect(rowCount()).toBe(1);
-    expect(screen.getByRole('searchbox')).toHaveValue('Disk, full');
+    expect(screen.getByRole('textbox')).toHaveValue('Disk, full');
     expect(screen.getByLabelText('Status')).toHaveValue('resolved');
   });
 
@@ -228,7 +228,7 @@ describe('the filters of the tab', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(rowCount()).toBe(2));
-    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
   it('drops the late answer of the filter before', async () => {

@@ -90,8 +90,7 @@
       "any": "Tüm durumlar",
       "allOpen": "Tüm açık olanlar",
       "allClosed": "Tüm kapalı olanlar"
-    },
-    "ticketColumn": "Bilet"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} okunmamış yanıt",
