@@ -76,7 +76,7 @@ describe('an install at the claim', () => {
     if (claim.status !== 'claimed') throw new Error(claim.status);
     expect((await cancel(sent.deploymentId)).status).toBe(200);
     expect((await command(sent.commandId)).status).toBe('sent');
-    await releaseClaimedCommandDelivery(sent.commandId, claim.executedAt);
+    await releaseClaimedCommandDelivery(sent.commandId, claim.executedAt, 'later');
     expect((await command(sent.commandId)).status).toBe('pending');
     return sent;
   }
@@ -105,7 +105,7 @@ describe('an install at the claim', () => {
     const { commandId } = await deployed();
     const claim = await push(commandId);
     if (claim.status !== 'claimed') throw new Error(claim.status);
-    await releaseClaimedCommandDelivery(commandId, claim.executedAt);
+    await releaseClaimedCommandDelivery(commandId, claim.executedAt, 'later');
     expect(await heartbeat()).toEqual([commandId]);
   });
 

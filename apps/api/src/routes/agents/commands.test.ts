@@ -113,6 +113,11 @@ vi.mock('../../services/commandQueue', () => ({
   queueCommandForExecution: vi.fn(),
 }));
 
+// The order of the locks is proven in softwareInstallLockOrderWaiting.integration.test.ts.
+vi.mock('../../services/softwareInstallRowLock', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/softwareInstallRowLock')>()),
+  lockInstallRowOfCommand: vi.fn(async () => ({ kind: 'none' })),
+}));
 vi.mock('../../services/commandDispatch', () => ({
   claimPendingCommandsForDevice: (...args: unknown[]) => claimPendingCommandsForDeviceMock(...(args as [])),
   releaseClaimedCommandDelivery: vi.fn(async () => undefined),

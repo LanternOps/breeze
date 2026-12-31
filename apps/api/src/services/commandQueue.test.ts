@@ -620,7 +620,7 @@ describe('command queue service', () => {
         commandId, deviceId, type: 'desktop_stream_stop', payload,
       })).resolves.toEqual({ delivered: false, reason: 'delivery_failed' });
       expect(claimPendingCommandForDelivery).toHaveBeenCalled();
-      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith(commandId, executedAt);
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith(commandId, executedAt, 'later');
     });
 
     it('rearm: an absent lease is agent_disconnected without a claim', async () => {
@@ -2228,6 +2228,7 @@ describe('command queue service', () => {
         expect(expireRefusedClaimedCommandDelivery).toHaveBeenCalledWith(
           'cmd-x',
           expect.any(Date),
+          'later',
           'destination no longer resolves',
         );
       });

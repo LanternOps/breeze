@@ -307,7 +307,7 @@ describe('cancel, expiry, running (Task 2)', () => {
     expect(claim.status).toBe('claimed');
     expect((await target(runId, f.one)).status).toBe('running');
 
-    await releaseClaimedCommandDelivery(command!.id, (claim as { executedAt: Date }).executedAt);
+    await releaseClaimedCommandDelivery(command!.id, (claim as { executedAt: Date }).executedAt, 'later');
 
     expect((await target(runId, f.one)).status).toBe('queued');
   });

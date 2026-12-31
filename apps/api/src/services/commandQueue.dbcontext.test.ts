@@ -85,6 +85,7 @@ vi.mock('../db', () => ({
     })),
   },
   getCurrentDbAccessContext: vi.fn(() => ctxState.ambient),
+  hasDbAccessContext: vi.fn(() => ctxState.ambient !== undefined),
   // Depth-preserving on purpose — see the file header.
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (ctx: unknown, fn: () => Promise<unknown>) => {

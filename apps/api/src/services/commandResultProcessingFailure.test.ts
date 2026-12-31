@@ -10,6 +10,8 @@ const { updateMock, setMock, whereMock, returningMock } = vi.hoisted(() => {
   return { updateMock, setMock, whereMock, returningMock };
 });
 vi.mock('../db', () => ({ db: { update: updateMock } }));
+const { lockRowMock } = vi.hoisted(() => ({ lockRowMock: vi.fn() }));
+vi.mock('./softwareInstallRowLock', () => ({ lockInstallRowOfCommand: lockRowMock }));
 
 import {
   markCommandResultProcessingFailed,
@@ -43,6 +45,9 @@ describe('markCommandResultProcessingFailed (#3530)', () => {
 
     expect(parked).toBe(true);
     expect(updateMock).toHaveBeenCalledWith(deviceCommands);
+    // The result row of an install is locked before the command is written.
+    expect(lockRowMock).toHaveBeenCalledWith(expect.anything(), CMD);
+    expect(lockRowMock.mock.invocationCallOrder[0]!).toBeLessThan(updateMock.mock.invocationCallOrder[0]!);
     const patch = (setMock.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
     expect(patch.status).toBe('failed');
     expect(patch.completedAt).toBe(at);

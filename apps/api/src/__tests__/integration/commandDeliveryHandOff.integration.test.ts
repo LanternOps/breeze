@@ -529,7 +529,7 @@ describe('the HTTP claims', () => {
   it('a second claim after a release to pending appends a second delivery', async () => {
     const t = await seed();
     const [first] = await t.claim();
-    await releaseClaimedCommandDelivery(first!.id, first!.executedAt!);
+    await releaseClaimedCommandDelivery(first!.id, first!.executedAt!, 'later');
     const next = randomUUID();
     await t.claim(next);
     expect((await readCommandDeliveries(t.ids[0]!))!.map((d) => d.sessionId)).toEqual([SESSION, next]);
@@ -589,7 +589,7 @@ describe('the HTTP claims', () => {
     openSocket({ orgId: t.orgId });
     breakRecords('fail');
     expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { recordUnder: claimed.recordUnder })).toMatchObject({ status: 'infrastructure_error' });
-    await releaseClaimedCommandDelivery(claimed.id, claimed.executedAt);
+    await releaseClaimedCommandDelivery(claimed.id, claimed.executedAt, 'later');
     vi.mocked(getRedis()!.eval).mockRestore();
     expect(await readCommandDeliveries(claimed.id)).toBeNull();
     expect((await t.claim()).map((c) => c.id)).toEqual([claimed.id]);

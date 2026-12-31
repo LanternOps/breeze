@@ -148,7 +148,7 @@ describe('a restart schedule that is sent and not answered', () => {
     }
     const claim = await push(newer);
     expect(claim).toMatchObject({ status: 'claimed' });
-    await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(newer, (claim as { executedAt: Date }).executedAt));
+    await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(newer, (claim as { executedAt: Date }).executedAt, 'later'));
     expect(await heartbeat()).toContain('newer');
     return false;
   };
@@ -328,7 +328,7 @@ describe.each(['off', 'on'])('claims at the same moment, switch %s', (stage) => 
       const pushOlder = async () => {
         const claim = await push(older);
         // Every third delivery fails and gives its claim back.
-        if (claim.status === 'claimed' && round % 3 === 0) await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(older, claim.executedAt));
+        if (claim.status === 'claimed' && round % 3 === 0) await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(older, claim.executedAt, 'later'));
       };
       const [newerPush, ...beats] = await Promise.all([push(newer), heartbeat(), heartbeat(), pushOlder()]);
       const together = beats.filter((beat) => Array.isArray(beat) && beat.includes('newer'));

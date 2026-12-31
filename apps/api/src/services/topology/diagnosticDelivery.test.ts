@@ -116,7 +116,7 @@ describe('deliverTopologyDiagnosticCommand', () => {
       mocks.claim.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' });
       mocks.dispatch.mockResolvedValue({ status });
       expect(await deliverTopologyDiagnosticCommand(input)).toBe(false);
-      expect(mocks.release).toHaveBeenCalledWith('cmd-1', executedAt);
+      expect(mocks.release).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
     },
   );
 });

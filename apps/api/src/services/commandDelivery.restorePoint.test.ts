@@ -98,7 +98,7 @@ describe('restore-point re-stamp on the delivery claim path (#4756)', () => {
       { id: 'cmd-s', type: 'script', deviceId: DEVICE, payload: { scriptId: 's', restorePoint: staleBlock }, executedAt: claimedAt },
     ]);
     expect(delivered).toHaveLength(0);
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-s', claimedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-s', claimedAt, 'same_transaction', DELIVERY_PREPARATION_FAILED_MESSAGE);
   });
 
   it('push: composes with the per-type refresher (software_install mints the URL, then re-stamps)', async () => {

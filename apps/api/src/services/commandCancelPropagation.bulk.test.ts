@@ -34,6 +34,9 @@ vi.mock('./sentry', () => ({ captureException: (...a: unknown[]) => captureExcep
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { db } from '../db';
 
+/** A `where()` that is awaited (the installs, read first without a lock: none here) or locked. */
+const readThenLock = (locked: () => Promise<unknown>) => Object.assign(Promise.resolve([] as unknown[]), { for: locked });
+
 type Returned = Array<{ id: string; type: string; payload: Record<string, unknown> | null }>;
 
 // `returned` is the PRE-update read (type + payload). The UPDATE's RETURNING
@@ -41,7 +44,7 @@ type Returned = Array<{ id: string; type: string; payload: Record<string, unknow
 function fakeExecutor(returned: Returned) {
   const sets: Array<Record<string, unknown>> = [];
   const handle: Record<string, unknown> = {
-    select: () => ({ from: () => ({ where: () => ({ for: async () => returned }) }) }),
+    select: () => ({ from: () => ({ where: () => readThenLock(async () => returned) }) }),
     // Nested transaction == savepoint: hands the same handle to the callback.
     transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(handle),
     update: () => ({
@@ -110,7 +113,7 @@ describe('cancelDeviceCommands (#9719)', () => {
       { id: 'c2', type: 'script', payload: null },
     ];
     (db as unknown as Record<string, unknown>).select = () => ({
-      from: () => ({ where: () => ({ for: async () => returned }) }),
+      from: () => ({ where: () => readThenLock(async () => returned) }),
     });
     (db as unknown as Record<string, unknown>).update = () => ({
       set: () => ({ where: () => ({ returning: async () => returned.map(({ id, type }) => ({ id, type })) }) }),
@@ -145,7 +148,7 @@ describe('cancelDeviceCommands (#9719)', () => {
   it('with a DB access context active the ambient db IS a transaction, so a hook failure propagates', async () => {
     contextMock.mockReturnValue({ scope: 'system' });
     (db as unknown as Record<string, unknown>).select = () => ({
-      from: () => ({ where: () => ({ for: async () => [{ id: 'c1', type: 'script', payload: null }] }) }),
+      from: () => ({ where: () => readThenLock(async () => [{ id: 'c1', type: 'script', payload: null }]) }),
     });
     (db as unknown as Record<string, unknown>).update = () => ({
       set: () => ({ where: () => ({ returning: async () => [{ id: 'c1', type: 'script' }] }) }),
@@ -180,11 +183,13 @@ describe('cancelDeviceCommands (#9719)', () => {
     const update = vi.fn();
     const where = { marker: 'p' } as never;
     const handle = {
-      select: () => ({ from: () => ({ where: (w: unknown) => (reads.push(w), { for: async () => [] }) }) }),
+      select: () => ({ from: () => ({ where: (w: unknown) => (reads.push(w), readThenLock(async () => [])) }) }),
       update,
     } as never;
     expect(await cancelDeviceCommands({ where, result: {}, executor: handle })).toEqual([]);
-    expect(reads).toEqual([where]);
+    // The installs first (no lock, their type added to the condition), then the locked read of all.
+    expect(reads).toHaveLength(2);
+    expect(reads[1]).toBe(where);
     expect(update).not.toHaveBeenCalled();
   });
 

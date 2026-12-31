@@ -246,7 +246,7 @@ describe('processPamActuationEvent', () => {
     executeMock.mockResolvedValueOnce({ rows: [current] }).mockResolvedValue({ rows: [] });
     dispatchMock.mockResolvedValue({ status });
     await expect(processPamActuationEvent({ actuationId: current.id, generation: 4 })).resolves.toBe('dispatched');
-    expect(releaseMock).toHaveBeenCalledWith(dispatchMock.mock.calls[0]![1].id, expect.any(Date));
+    expect(releaseMock).toHaveBeenCalledWith(dispatchMock.mock.calls[0]![1].id, expect.any(Date), 'later');
   });
 
   it('keeps an indeterminate relay claim to prevent duplicate execution', async () => {

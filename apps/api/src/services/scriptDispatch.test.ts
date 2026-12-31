@@ -890,7 +890,7 @@ describe('dispatchScriptToDevice — delivery', () => {
     const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
     const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
     expect(sendCommandToAgent).not.toHaveBeenCalled();
-    expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', expect.any(Date));
+    expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', expect.any(Date), 'later');
     expect(db.update).not.toHaveBeenCalled();
     if (r.ok) {
       expect(r.delivered).toBe(false);
@@ -1072,7 +1072,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
       if (!r.ok) throw new Error('expected ok');
       expect(r.delivered).toBe(false);
       expect(r.deliveryOutcome).toBe('send_failed');
-      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', executedAt);
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
       expect(db.update).not.toHaveBeenCalled();
       consoleWarnSpy.mockRestore();
     },

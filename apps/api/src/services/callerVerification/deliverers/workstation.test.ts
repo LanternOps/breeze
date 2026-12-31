@@ -251,7 +251,7 @@ describe('deliverWorkstation', () => {
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status });
     await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
-    expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+    expect(m.release).toHaveBeenCalledWith(CMD, executedAt, 'later');
     expect(state.calls.some((c) => c.name === 'update')).toBe(false); // the command stays
   });
 
@@ -268,7 +268,7 @@ describe('deliverWorkstation', () => {
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'infrastructure_error', message: 'redis down' });
     await expect(deliverWorkstation(ID)).rejects.toThrow('redis down');
-    expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+    expect(m.release).toHaveBeenCalledWith(CMD, executedAt, 'later');
     expect(inserted()).toHaveLength(0); // a retry never mints a second command
   });
 
@@ -277,7 +277,7 @@ describe('deliverWorkstation', () => {
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'infrastructure_error', reason: 'not_recorded', message: 'x' });
     await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
-    expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+    expect(m.release).toHaveBeenCalledWith(CMD, executedAt, 'later');
   });
 
   it.each([[{ status: 'cancelled' }], [undefined]])('withdraws the command when the verification has ended meanwhile (%j), and is done', async (verification) => {

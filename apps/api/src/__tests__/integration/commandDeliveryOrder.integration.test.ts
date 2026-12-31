@@ -128,7 +128,7 @@ async function claimChange(n: keyof typeof TYPE_OF) {
     const written = await agentWs.writeCommandToLocalSocket(
       agentId, { id, type, payload: { n } }, { recordUnder: claim.recordUnder, stillWanted });
     await beforeRelease?.();
-    if (written !== 'written') await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(id, claim.executedAt));
+    if (written !== 'written') await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(id, claim.executedAt, 'later'));
     return written;
   };
 }

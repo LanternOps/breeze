@@ -614,7 +614,7 @@ describe('a caller verification command is no longer delivered once its verifica
       const claim = await claimPendingCommandForDelivery(t.command!.id);
       if (claim.status !== 'claimed') throw new Error(claim.status);
       await withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, t.id));
-      await sys(() => releaseClaimedCommandDelivery(t.command!.id, claim.executedAt));
+      await sys(() => releaseClaimedCommandDelivery(t.command!.id, claim.executedAt, 'later'));
     }],
     ['directory sync', 'revoked', async (f) => {
       await sys(() => db.insert(m365Connections).values({

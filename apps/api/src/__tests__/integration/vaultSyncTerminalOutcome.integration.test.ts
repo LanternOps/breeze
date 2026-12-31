@@ -140,6 +140,7 @@ describe('vault_sync terminal outcome without an agent result (#11905)', () => {
     await expireRefusedClaimedCommandDelivery(
       commandId,
       executedAt,
+      'later',
       "The snapshot's backup destination is not available to this device.",
     );
     await asSystem(() => reapStaleDeviceCommands());

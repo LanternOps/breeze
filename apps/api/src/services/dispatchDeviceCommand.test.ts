@@ -634,7 +634,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     sendMock.mockReturnValue(false);
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
     expect(res.ok && res.delivery).toBe('queued_live');
-    expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+    expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
   });
 
   describe('facade outcomes (#4142 W1.T2)', () => {
@@ -664,14 +664,14 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       dispatchMock.mockResolvedValue({ status: 'offline' });
       const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
       expect(res.ok && res.delivery).toBe('queued_live');
-      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
     });
 
     it('infrastructure_error (e.g. relay refused inside a held DB context) → release called, delivery queued_live', async () => {
       dispatchMock.mockResolvedValue({ status: 'infrastructure_error', message: 'relay refused inside a held DB context' });
       const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
       expect(res.ok && res.delivery).toBe('queued_live');
-      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
     });
 
     // A throw must never strand the claim AND must never release it: the frame
@@ -727,7 +727,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     refreshMock.mockResolvedValue(null);
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'software_install', payload: { s3Key: 'k' } });
     expect(sendMock).not.toHaveBeenCalled();
-    expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+    expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
     expect(res.ok && res.delivery).toBe('queued_live');
   });
 

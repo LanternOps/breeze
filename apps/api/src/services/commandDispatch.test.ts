@@ -97,6 +97,8 @@ vi.mock('./commandClaimEligibility', () => ({
 }));
 
 const { syncOpenRemovalTargetsMock } = vi.hoisted(() => ({ syncOpenRemovalTargetsMock: vi.fn() }));
+const lockInstallRowMock = vi.hoisted(() => vi.fn());
+vi.mock('./softwareInstallRowLock', () => ({ lockInstallRowOfCommand: lockInstallRowMock }));
 vi.mock('./softwareRemoval/outcomes', () => ({ syncOpenRemovalTargets: syncOpenRemovalTargetsMock }));
 
 import { gt, inArray, isNull, notInArray, or } from 'drizzle-orm';
@@ -505,7 +507,7 @@ describe('command dispatch helpers', () => {
     const claimedAt = new Date('2026-03-31T00:00:00Z');
     const before = Date.now();
 
-    await expireRefusedClaimedCommandDelivery('cmd-1', claimedAt, 'destination no longer resolves');
+    await expireRefusedClaimedCommandDelivery('cmd-1', claimedAt, 'later', 'destination no longer resolves');
 
     const setArg = set.mock.calls[0]![0] as {
       status: string;
@@ -538,9 +540,30 @@ describe('command dispatch helpers', () => {
       }),
     } as any);
 
-    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later');
 
     expect(where).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the result row of an install only when the claim has committed', async () => {
+    const at = new Date('2026-03-31T00:00:00Z');
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) }),
+    } as any);
+    lockInstallRowMock.mockClear();
+
+    await releaseClaimedCommandDelivery('cmd-1', at, 'same_transaction');
+    await expireRefusedClaimedCommandDelivery('cmd-1', at, 'same_transaction', 'refused');
+    expect(lockInstallRowMock).not.toHaveBeenCalled();
+
+    vi.mocked(db.update).mockClear();
+    await releaseClaimedCommandDelivery('cmd-1', at, 'later');
+    await expireRefusedClaimedCommandDelivery('cmd-1', at, 'later', 'refused');
+    expect(lockInstallRowMock.mock.calls).toEqual([[db, 'cmd-1'], [db, 'cmd-1']]);
+    const [firstLock, secondLock] = lockInstallRowMock.mock.invocationCallOrder;
+    const [firstWrite, secondWrite] = vi.mocked(db.update).mock.invocationCallOrder;
+    expect(firstLock).toBeLessThan(firstWrite!);
+    expect(secondLock).toBeLessThan(secondWrite!);
   });
 
   // #8959 W3b: a released (or refused) claim hands its row back to the removal
@@ -551,9 +574,9 @@ describe('command dispatch helpers', () => {
       set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(released) }) }),
     } as any);
 
-    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later');
     expect(syncOpenRemovalTargetsMock).toHaveBeenLastCalledWith(db, released);
-    await expireRefusedClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'refused');
+    await expireRefusedClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later', 'refused');
     expect(syncOpenRemovalTargetsMock).toHaveBeenCalledTimes(2);
   });
 
@@ -561,14 +584,14 @@ describe('command dispatch helpers', () => {
     const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) });
     vi.mocked(db.update).mockReturnValue({ set } as any);
 
-    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'index still being prepared');
+    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later', 'index still being prepared');
     expect(set).toHaveBeenLastCalledWith({
       status: 'pending',
       executedAt: null,
       result: { deliveryDeferred: 'index still being prepared' },
     });
 
-    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later');
     expect(set).toHaveBeenLastCalledWith({ status: 'pending', executedAt: null });
   });
 

@@ -203,6 +203,17 @@ async function reaperRun(): Promise<void> {
   const counts = await runStaleCommandReaperCycle();
   expect(Object.entries(counts).filter(([, count]) => count < 0)).toEqual([]);
 }
+/** An online device without a socket, with the result row of an install and no command. */
+async function notQueuedYet(): Promise<Install> {
+  const [install] = await installs('queued');
+  await getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, install!.commandId));
+  await getTestDb().update(devices).set({ status: 'online', lastSeenAt: new Date() }).where(eq(devices.id, install!.deviceId));
+  return install!;
+}
+const pushOf = (install: Install) => ({
+  deviceId: install.deviceId, type: 'software_install', payload: { deploymentId: install.deploymentId, retryCount: 0 },
+  offlinePolicy: { kind: 'queue' as const, deliverWithinMs: DAY },
+});
 const failedPush = (install: Install, at: Date) => () => releaseClaimedCommandDelivery(install.commandId, at, 'later');
 const push = (install: Install) => () => claimPendingCommandForDelivery(install.commandId);
 
@@ -292,16 +303,11 @@ describe('row before command', () => {
   });
 
   runDb('a push to a device without a socket waits for the row and holds no command', async () => {
-    const [install] = await installs('queued');
-    await getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, install!.commandId));
-    await getTestDb().update(devices).set({ status: 'online', lastSeenAt: new Date() }).where(eq(devices.id, install!.deviceId));
-    const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({
-      deviceId: install!.deviceId, type: 'software_install', payload: { deploymentId: install!.deploymentId, retryCount: 0 },
-      offlinePolicy: { kind: 'queue', deliverWithinMs: DAY }, deferDelivery: true,
-    }));
+    const install = await notQueuedYet();
+    const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ ...pushOf(install), deferDelivery: true }));
     if (!queued.ok || !queued.deliver) throw new Error(`no push: ${JSON.stringify(queued)}`);
     const commandId = queued.command.id;
-    await expectRowLockedBeforeCommand({ resultId: install!.resultId, commandIds: [commandId] }, queued.deliver);
+    await expectRowLockedBeforeCommand({ resultId: install.resultId, commandIds: [commandId] }, queued.deliver);
     expect(await command(commandId)).toMatchObject({ status: 'pending', executedAt: null });
   });
 
@@ -428,6 +434,24 @@ describe('a heartbeat that gives a command back', () => {
     expect(await cancel).toEqual([install!.commandId]);
     expect((await command(install!.commandId)).status).toBe('cancelled');
     expect((await result(install!.resultId)).status).toBe('cancelled');
+  });
+});
+
+describe('a push inside the transaction that claimed the command', () => {
+  runDb('gives it back without asking for the row', async () => {
+    const install = await notQueuedYet();
+    const sent = await endsWhileHeld(rowOf(install.resultId), () => withSystemDbAccessContext(() => dispatchDeviceCommand(pushOf(install))));
+    if (!sent.ok) throw new Error(sent.error);
+    expect(sent.delivery).toBe('queued_live');
+    expect(await command(sent.command.id)).toMatchObject({ status: 'pending', executedAt: null });
+  });
+
+  runDb('gives it back without asking for the row when the payload fails', async () => {
+    const install = await notQueuedYet();
+    deliveryRefreshers.software_install = async () => { throw new Error('storage is away'); };
+    const sent = await endsWhileHeld(rowOf(install.resultId), () => withSystemDbAccessContext(() => dispatchDeviceCommand(pushOf(install))));
+    if (!sent.ok) throw new Error(sent.error);
+    expect(await command(sent.command.id)).toMatchObject({ status: 'pending', executedAt: null, result: { deliveryDeferred: expect.any(String) } });
   });
 });
 

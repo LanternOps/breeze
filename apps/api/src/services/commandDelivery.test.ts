@@ -116,7 +116,7 @@ describe('prepareClaimedCommandsForDelivery (#2414)', () => {
     expect((delivered[1]?.payload as Record<string, unknown> | undefined)?.password).toBe('pw');
     // The undecryptable command must go back to pending — not strand as sent.
     expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledTimes(1);
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt, 'same_transaction');
     // Loud: the decrypt failure is reported to Sentry with commandId/type context.
     expect(captureExceptionMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -275,7 +275,7 @@ describe('prepareClaimedCommandsForDelivery (#2414)', () => {
 
       expect(delivered.map((cmd) => cmd.id)).toEqual(['cmd-plain']);
       expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledTimes(1);
-      expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt);
+      expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt, 'same_transaction');
     });
 
     it('threads a caller-reported capability through to the gate as authoritative', async () => {
@@ -390,7 +390,7 @@ describe('late-binding delivery preparation (#5128 §D / OD-8)', () => {
     expect(out).toEqual([]);
     // Released with an operator-facing reason (the raw error stays in the
     // log), so a command that never gets delivered says why.
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-sw', claimedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-sw', claimedAt, 'same_transaction', DELIVERY_PREPARATION_FAILED_MESSAGE);
     expect(JSON.stringify(releaseClaimedCommandDeliveryMock.mock.calls)).not.toContain('presign down');
   });
 
@@ -406,7 +406,7 @@ describe('late-binding delivery preparation (#5128 §D / OD-8)', () => {
     );
 
     expect(outcome).toEqual({ ok: false, refusal: null });
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push-fail', claimedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push-fail', claimedAt, 'later', DELIVERY_PREPARATION_FAILED_MESSAGE);
   });
 
   it('a refresher failure never sinks its siblings in the same batch', async () => {
@@ -639,7 +639,7 @@ describe('storage-destination delivery refreshers', () => {
     expect(result.map((c) => c.id)).toEqual(['cmd-other']);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(checkSeedDeliveryMock).toHaveBeenCalledWith(jobId, CLAIM_DEVICE, reported);
-    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-seed', claimedAt, 'helper_downgraded');
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-seed', claimedAt, 'same_transaction', 'helper_downgraded');
   });
 
   it('hands the helper protocol this heartbeat reported to the refresher', async () => {
@@ -764,6 +764,7 @@ describe('storage-destination delivery refreshers', () => {
     expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith(
       'cmd-restore',
       claimedAt,
+      'same_transaction',
       'destination no longer resolves',
     );
   });
@@ -786,6 +787,7 @@ describe('storage-destination delivery refreshers', () => {
     expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith(
       'cmd-push',
       claimedAt,
+      'later',
       'destination no longer resolves',
     );
   });
@@ -803,7 +805,7 @@ describe('storage-destination delivery refreshers', () => {
 
     expect(out.map((cmd) => cmd.id)).toEqual(['cmd-plain']);
     expect(expireRefusedClaimedCommandDeliveryMock).not.toHaveBeenCalled();
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-restore', claimedAt, 'index still being prepared');
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-restore', claimedAt, 'same_transaction', 'index still being prepared');
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
@@ -825,7 +827,7 @@ describe('storage-destination delivery refreshers', () => {
     ).resolves.toBeNull();
 
     expect(expireRefusedClaimedCommandDeliveryMock).not.toHaveBeenCalled();
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push', claimedAt, 'index still being prepared');
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push', claimedAt, 'later', 'index still being prepared');
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 });
@@ -879,6 +881,7 @@ describe('software_install claim-time agent gate (#6958)', () => {
     expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith(
       'cmd-sw',
       claimedAt,
+      'same_transaction',
       `agent_update_required (minimum agent ${MIN_AGENT_VERSION_INSTALL_SCRIPTS})`,
     );
     expect(releaseClaimedCommandDeliveryMock).not.toHaveBeenCalled();
@@ -892,7 +895,7 @@ describe('software_install claim-time agent gate (#6958)', () => {
     });
 
     expect(outcome).toEqual({ ok: false, refusal: expect.stringMatching(/^agent_update_required/) });
-    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push', claimedAt, expect.stringMatching(/^agent_update_required/));
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-push', claimedAt, 'later', expect.stringMatching(/^agent_update_required/));
   });
 
   it.each([
@@ -923,6 +926,6 @@ describe('software_install claim-time agent gate (#6958)', () => {
     const out = await prepareClaimedCommandsForDelivery([claim(scriptPayload)]);
     expect(out).toEqual([]);
     expect(expireRefusedClaimedCommandDeliveryMock).not.toHaveBeenCalled();
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-sw', claimedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-sw', claimedAt, 'same_transaction', DELIVERY_PREPARATION_FAILED_MESSAGE);
   });
 });

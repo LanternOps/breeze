@@ -532,8 +532,8 @@ describe('a re-send that cannot be made leaves the row as it is, never back in t
     const { id, socket, request, before } = await asking();
     await socket.answer(request, 'never_accepted');
     const after = await rowOf(id);
-    await releaseClaimedCommandDelivery(id, before.executedAt!);
-    await expireRefusedClaimedCommandDelivery(id, before.executedAt!, 'refused');
+    await releaseClaimedCommandDelivery(id, before.executedAt!, 'later');
+    await expireRefusedClaimedCommandDelivery(id, before.executedAt!, 'later', 'refused');
     expect(await rowOf(id)).toEqual(after);
     expect(await heartbeat(device, session)).toEqual([]);
   });

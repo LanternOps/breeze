@@ -8472,7 +8472,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     expect(body.commands.map((cmd) => cmd.id)).toEqual(['cmd-good']);
     // ...and released back to pending (NOT stranded as 'sent' awaiting a
     // misattributed agent-timeout reap).
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt, 'same_transaction');
     const { captureException } = await import('../../services/sentry');
     expect(captureException).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -8508,7 +8508,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'watchdog', undefined);
     const body = (await resp.json()) as { commands: Array<{ id: string }> };
     expect(body.commands.map((cmd) => cmd.id)).toEqual(['cmd-good']);
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt, 'same_transaction');
   });
 
   it('agent path: normal delivery is untouched — every claimed command decrypts, nothing is released', async () => {
@@ -8673,7 +8673,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     expect(resp.status).toBe(200);
     const body = (await resp.json()) as { commands: Array<{ id: string }> };
     expect(body.commands.map((cmd) => cmd.id)).toEqual(['cmd-good']);
-    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-secret', claimedAt);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-secret', claimedAt, 'same_transaction');
     expect(capabilitySelects()).toHaveLength(0);
   });
 
