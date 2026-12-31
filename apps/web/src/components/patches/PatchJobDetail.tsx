@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Drawer } from '../shared/Drawer';
+import ReadFailed from '../shared/ReadFailed';
 import { fetchWithAuth } from '../../stores/auth';
 import '../../lib/i18n';
 import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
@@ -8,6 +9,9 @@ import { jobEnded, jobTime, type PatchJobStatus } from './PatchJobsList';
 import { patchJobName } from './patchJobName';
 import { PatchJobResultsList } from './PatchJobResultsList';
 import { listedResults, normalizeResult, type PatchJobResultRow } from './patchJobResults';
+import { useQuietPoll } from './useQuietPoll';
+
+const POLL_INTERVAL_MS = 30000;
 
 type PatchJobDetailPayload = {
   id: string;
@@ -49,8 +53,9 @@ type PatchJobDetailProps = {
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
-  const read = useRead(`/patches/jobs/${jobId}`, loadJob);
+  const read = useRead(`/patches/jobs/${jobId}`, loadJob, { keepOnFailure: () => true });
   const job = read.data;
+  useQuietPoll({ active: job !== null && !jobEnded(job), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
 
   const results = useMemo(() => listedResults(job?.results ?? []), [job]);
 
@@ -65,7 +70,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
             homeHref="/patches#jobs"
             testId="patch-job-detail-not-found"
           />
-        ) : read.error ? (
+        ) : read.error && !job ? (
           <LoadErrorState
             error={read.error}
             onRetry={read.reload}
@@ -77,6 +82,16 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
           <LoadingState layout="rows" label={t('patchJobDetail.loading')} testId="patch-job-detail-loading" />
         ) : (
           <>
+            {read.error && (
+              <ReadFailed
+                variant="warning"
+                message={t('common:stateParts.error.refreshFailed')}
+                onRetry={read.reload}
+                retrying={read.loading}
+                testId="patch-job-detail-stale"
+                retryTestId="patch-job-detail-stale-retry"
+              />
+            )}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.status')}</dt>
               <dd className="text-right font-medium">{t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}</dd>
@@ -101,7 +116,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                   {results.some((row) => row.state === 'restartNeeded') && (
                     <p data-testid="patch-job-detail-restart-note" className="text-xs text-muted-foreground">{t('patchJobDetail.restartNote')}</p>
                   )}
-                  <PatchJobResultsList key={jobId} rows={results} />
+                  <PatchJobResultsList key={jobId} jobId={jobId} rows={results} />
                 </>
               )}
             </section>

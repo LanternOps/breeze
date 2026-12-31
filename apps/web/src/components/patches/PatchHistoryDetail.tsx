@@ -7,7 +7,10 @@ import RestorePointInline from '../restorePoints/RestorePointInline';
 import { ObjectList, type ListColumn } from '../shared/list';
 import { MissingValue } from '../shared/states';
 import { PATCH_CHIP } from './patchChips';
-import { isRollback, isScan, operationChip, operationStatusText, updateKb, updateName, updateState, type PatchHistoryEntry, type PatchResult } from './patchHistory';
+import {
+  UPDATE_STATES, deviceAnswer, isRollback, isScan, operationChip, operationStatus, operationStatusText, updateKb, updateName, updateNote, updateState,
+  type PatchHistoryEntry, type PatchResult, type UpdateState,
+} from './patchHistory';
 import { patchSkipReasonText } from './patchSkipReasons';
 import '../../lib/i18n';
 
@@ -18,8 +21,9 @@ type UpdateRow = PatchResult & { rowId: string };
 export const HISTORY_UPDATES_HASH_PREFIX = 'historyUpdates';
 
 const CHIP = 'inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-xs font-medium';
-const STATES = ['failed', 'other', 'installed'] as const;
-const STATE_CHIP = { failed: PATCH_CHIP.bad, other: PATCH_CHIP.neutral, installed: PATCH_CHIP.good };
+const STATE_CHIP: Record<UpdateState, string> = {
+  failed: PATCH_CHIP.bad, other: PATCH_CHIP.neutral, skipped: PATCH_CHIP.neutral, downloaded: PATCH_CHIP.info, rolledBack: PATCH_CHIP.good, installed: PATCH_CHIP.good,
+};
 
 function Fact({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -30,12 +34,15 @@ function Fact({ label, className, children }: { label: string; className?: strin
   );
 }
 
-function updateColumns(t: T, doneText: string): ListColumn<UpdateRow>[] {
+function updateColumns(t: T, entry: PatchHistoryEntry): ListColumn<UpdateRow>[] {
   const stateText = (row: UpdateRow) => ({
     failed: t('patchInstallHistory.detail.failed'),
-    installed: doneText,
+    skipped: t('patchInstallHistory.detail.skipped'),
+    downloaded: t('patchInstallHistory.detail.downloaded'),
+    rolledBack: t('patchInstallHistory.detail.rolledBack'),
+    installed: t('patchInstallHistory.detail.installed'),
     other: row.status || t('patchInstallHistory.status.unknown'),
-  }[updateState(row)]);
+  }[updateState(row, entry)]);
   return [
     {
       id: 'patch', sortKey: 'patch', label: t('patchInstallHistory.detail.table.patch'), locked: true, card: 'title',
@@ -49,16 +56,19 @@ function updateColumns(t: T, doneText: string): ListColumn<UpdateRow>[] {
     },
     {
       id: 'status', sortKey: 'status', label: t('patchInstallHistory.detail.table.status'),
-      exportValue: (row) => STATES.indexOf(updateState(row)),
-      cell: (row) => (
+      exportValue: (row) => UPDATE_STATES.indexOf(updateState(row, entry)),
+      cell: (row) => {
+        const note = updateNote(t, row, entry);
+        return (
         <div className="space-y-1">
           <span className="flex flex-wrap gap-1">
-            <span className={cn(CHIP, STATE_CHIP[updateState(row)])}>{stateText(row)}</span>
+            <span className={cn(CHIP, STATE_CHIP[updateState(row, entry)])}>{stateText(row)}</span>
             {row.rebootRequired && <span className={cn(CHIP, PATCH_CHIP.warn)}>{t('patchInstallHistory.detail.rebootRequired')}</span>}
           </span>
-          {row.errorMessage && <p className="break-words text-xs text-destructive-ink">{row.errorMessage}</p>}
+          {note && <p className={cn('break-words text-xs', updateState(row, entry) === 'failed' ? 'text-destructive-ink' : 'text-muted-foreground')}>{note}</p>}
         </div>
-      ),
+        );
+      },
     },
   ];
 }
@@ -73,18 +83,25 @@ export function PatchHistoryDetail({ entry }: { entry: PatchHistoryEntry }) {
   const scan = isScan(entry);
   // The device counts what a rollback removed as "installed" too.
   const doneText = isRollback(entry) ? t('patchInstallHistory.detail.rolledBack') : t('patchInstallHistory.detail.installed');
-  const columns = useMemo(() => updateColumns(t, doneText), [t, doneText]);
+  const columns = useMemo(() => updateColumns(t, entry), [t, entry]);
   const updates = useMemo<UpdateRow[]>(() => (result?.results ?? []).map((patch, index) => ({ ...patch, rowId: String(index) })), [result]);
   const cancelReason = entry.status === 'cancelled' ? patchSkipReasonText(t, result?.reason ?? null) : null;
+  const answer = deviceAnswer(entry);
+  const ended = operationStatus(entry);
+  // What a scan could not look at does not make it fail, and stands nowhere else.
+  const warning = scan ? answer.warning || answer.thirdPartyScanFailure : null;
   const error = entry.status === 'failed' || entry.status === 'timeout' ? result?.errorMessage : null;
 
   return (
     <div className="space-y-4">
-      <span className={cn(CHIP, operationChip(entry.status))}>{operationStatusText(t, entry.status)}</span>
+      <span className={cn(CHIP, operationChip(entry))}>{operationStatusText(t, entry)}</span>
+      {ended === 'timeout' && <p className="text-sm">{t('patchInstallHistory.detail.timeoutNote')}</p>}
       {cancelReason && <p className="text-sm">{cancelReason}</p>}
       <dl className="grid gap-3 sm:grid-cols-2">
         {result?.installedCount != null && <Fact label={doneText} className="text-success-ink">{result.installedCount}</Fact>}
         {result?.failedCount != null && <Fact label={t('patchInstallHistory.detail.failed')} className="text-destructive-ink">{result.failedCount}</Fact>}
+        {answer.skippedCount ? <Fact label={t('patchInstallHistory.detail.skipped')}>{answer.skippedCount}</Fact> : null}
+        {answer.downloadedCount != null && <Fact label={t('patchInstallHistory.detail.downloaded')}>{answer.downloadedCount}</Fact>}
         {scan && result?.pendingCount != null && <Fact label={t('patchInstallHistory.detail.pending')} className="text-warning-ink">{result.pendingCount}</Fact>}
         {scan && result?.scannedCount != null && <Fact label={t('patchInstallHistory.detail.scanned')}>{result.scannedCount}</Fact>}
         {result?.rebootRequired && <Fact label={t('patchInstallHistory.detail.rebootRequired')} className="text-warning-ink">{t('patchInstallHistory.detail.yes')}</Fact>}
@@ -92,6 +109,13 @@ export function PatchHistoryDetail({ entry }: { entry: PatchHistoryEntry }) {
         {entry.completedAt && <Fact label={t('patchInstallHistory.detail.completed')}>{formatDateTime(entry.completedAt)}</Fact>}
       </dl>
       <RestorePointInline outcome={result?.restorePoint} />
+
+      {warning && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-4" data-testid="patch-history-scan-warning">
+          <h3 className="mb-1 text-sm font-semibold text-warning-ink">{t('patchInstallHistory.detail.scanIncomplete')}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm">{warning}</p>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4">

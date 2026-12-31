@@ -2,8 +2,9 @@
 // shows, and what it can be filtered by. The server sends every result, so the
 // list searches, filters and sorts them in the browser.
 import type { TFunction } from 'i18next';
-import type { FilterCondition, FilterFieldDefinition } from '@breeze/shared';
-import { asksForKnownValues, meetsValueFilter, valueFilterSupports } from '../backup/valueFilter';
+import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import { asksForKnownValues, valueFilterSupports } from '../backup/valueFilter';
+import { isGroup, quickFilterOn, toggleQuickFilter } from '../shared/filter/filterGroup';
 import type { FilterSupports, QuickFilter } from '../shared/filter/types';
 import type { ListQueryState } from '../shared/list/types';
 import { PATCH_CHIP } from './patchChips';
@@ -140,13 +141,18 @@ export function patchJobResultFilterFields(t: T): FilterFieldDefinition[] {
   }];
 }
 
-/** The states a person looks for first, each with how many rows it would leave beside the search. */
-export function resultQuickFilters(t: T, rows: readonly PatchJobResult[], search: string): QuickFilter[] {
+/** The states a person looks for first, each with how many rows a press on it would list. */
+export function resultQuickFilters(t: T, rows: readonly PatchJobResult[], { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): QuickFilter[] {
   const labels = resultStateLabels(t);
-  const found = rows.filter((row) => matchesResult(row, { filter: null, search }));
-  return (['failed', 'skipped', 'restartNeeded'] as const).map((value) => ({
-    id: value, label: labels[value], count: found.filter((row) => row.state === value).length, condition: { field: 'state', operator: 'equals', value },
+  const chips: QuickFilter[] = (['failed', 'skipped', 'restartNeeded'] as const).map((value) => ({
+    id: value, label: labels[value], condition: { field: 'state', operator: 'equals', value },
   }));
+  return chips.map((chip) => {
+    // What the bar itself does with a press. One that turns the chip off keeps the number of the list it is part of.
+    const pressed = toggleQuickFilter(filter, chip, chips, () => true);
+    const next = quickFilterOn(pressed, chip, () => true) ? pressed : filter;
+    return { ...chip, count: rows.filter((row) => matchesResult(row, { filter: next, search })).length };
+  });
 }
 
 const isState = (value: unknown): boolean => (RESULT_STATES as readonly unknown[]).includes(value);
@@ -154,9 +160,17 @@ const isApplicable = (condition: FilterCondition): boolean => condition.field ==
 
 export const resultFilterSupports = (reason: string): FilterSupports => valueFilterSupports(isApplicable, reason);
 
+/** A held restart is one of the device, so each of its rows is found by it, whatever became of the update. */
+const isIn = (row: PatchJobResult, state: unknown): boolean => state === row.state || (state === 'restartHeld' && row.hold !== null);
+
+function meets(entry: FilterConditionGroup['conditions'][number], row: PatchJobResult): boolean {
+  if (isGroup(entry)) return entry.operator === 'OR' ? entry.conditions.some((c) => meets(c, row)) : entry.conditions.every((c) => meets(c, row));
+  return Array.isArray(entry.value) ? (entry.value as unknown[]).some((state) => isIn(row, state)) : isIn(row, entry.value);
+}
+
 /** Whether the result is in the list. The search looks in the names of its device and its patch. */
 export function matchesResult(row: PatchJobResult, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): boolean {
   const query = search.trim().toLowerCase();
   if (query !== '' && ![row.deviceName, row.patchTitle ?? ''].some((name) => name.toLowerCase().includes(query))) return false;
-  return filter === null || meetsValueFilter(filter, () => row.state);
+  return filter === null || meets(filter, row);
 }

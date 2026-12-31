@@ -71,7 +71,7 @@ function StateOfResult({ row }: { row: PatchJobResult }) {
 const timeOf = (value: string | null) => (value === null ? null : Date.parse(value) || null);
 const timeCell = (value: string | null) => (value === null ? <MissingValue reason="notReported" /> : formatDateTime(value));
 
-function columnsOf(t: T): ListColumn<PatchJobResult>[] {
+function columnsOf(t: T, jobId: string): ListColumn<PatchJobResult>[] {
   return [
     {
       id: 'device', sortKey: 'device', label: t('patchJobDetail.columns.device'), locked: true, card: 'title',
@@ -83,7 +83,7 @@ function columnsOf(t: T): ListColumn<PatchJobResult>[] {
       exportValue: (row) => row.patchTitle,
       // A patch whose title did not come has no catalog entry to open.
       cell: (row) => (row.patchId !== null && row.patchTitle !== null
-        ? <HashLink hash={encodePatchListHash({ patchId: row.patchId })} className={cn(ENTITY_LINK_CLASS, 'break-words')}>{row.patchTitle}</HashLink>
+        ? <HashLink hash={encodePatchListHash({ patchId: row.patchId, fromJobId: jobId })} className={cn(ENTITY_LINK_CLASS, 'break-words')}>{row.patchTitle}</HashLink>
         : <span className="text-muted-foreground">{patchName(t, row)}</span>),
     },
     {
@@ -109,9 +109,9 @@ const FAILED_FIRST = { key: 'status', dir: 'asc' } as const;
 const getRowId = (row: PatchJobResult) => row.id;
 
 /** What a patch job did: one row for each device and patch, the failed ones first. Not a list of devices. */
-export function PatchJobResultsList({ rows }: { rows: PatchJobResult[] }) {
+export function PatchJobResultsList({ jobId, rows }: { jobId: string; rows: PatchJobResult[] }) {
   const { t } = useTranslation('patches');
-  const columns = useMemo(() => columnsOf(t), [t]);
+  const columns = useMemo(() => columnsOf(t, jobId), [t, jobId]);
   const fields = useMemo(() => patchJobResultFilterFields(t), [t]);
   const supports = useMemo(() => resultFilterSupports(t('patchJobDetail.filterNotHere')), [t]);
   return (
@@ -132,7 +132,7 @@ export function PatchJobResultsList({ rows }: { rows: PatchJobResult[] }) {
         <FilterBar
           state={api}
           fields={fields}
-          quickFilters={resultQuickFilters(t, rows, api.search)}
+          quickFilters={resultQuickFilters(t, rows, api)}
           supports={supports}
           search={{ scope: t('patchJobDetail.searchScope'), wait: false }}
           testId="patch-job-detail-results-filter"
