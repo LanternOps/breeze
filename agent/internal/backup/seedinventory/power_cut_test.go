@@ -4,15 +4,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // Zero bytes read as valid entries of the first root.
 func TestRootIdentitiesDamaged(t *testing.T) {
 	o := fixture(t)
-	put(t, o.Roots[0], "a/file", "")
-	put(t, o.Roots[0], "b/file", "")
-	collect(t, o, "path_0/a/file", "path_0/b/file")
+	// The name fills whole entries, so that zero bytes read as valid ones.
+	folder := strings.Repeat("a", queueHeader)
+	put(t, o.Roots[0], folder+"/file", "")
+	collect(t, o, "path_0/"+folder+"/file")
 	dir, err := os.OpenRoot(o.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -43,5 +45,13 @@ func TestRootIdentitiesDamaged(t *testing.T) {
 		if err := read(); !errors.Is(err, ErrTorn) {
 			t.Errorf("%s: %v", what, err)
 		}
+	}
+	// The list of an automatic part has no cursor to compare with.
+	if err := dir.Remove("cursor"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, o.Dir, "directories", "")
+	if err := read(); !errors.Is(err, ErrTorn) {
+		t.Errorf("empty without a cursor: %v", err)
 	}
 }
