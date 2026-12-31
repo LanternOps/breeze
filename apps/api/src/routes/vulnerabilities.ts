@@ -1021,7 +1021,10 @@ vulnerabilityRoutes.post(
     // tell the client WHY (distinct skip reasons) instead of a generic failure.
     const message =
       tickets.length === 0 && skipped.length > 0
-        ? `No tickets created: ${serviceDeskOff?.findings === skipped.length ? serviceDeskOff.message : describeSkips(skipped)}`
+        ? `No tickets created: ${[
+            serviceDeskOff?.message,
+            serviceDeskOff?.findings === skipped.length ? undefined : describeSkips(skipped),
+          ].filter(Boolean).join('; ')}`
         : undefined;
     return c.json({ success: tickets.length > 0, tickets, skipped, ...(message ? { message } : {}) });
   },

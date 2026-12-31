@@ -315,6 +315,32 @@ describe('Service Management mode for organization users', () => {
       expect(useOrgStore.getState()).toMatchObject({ serviceManagementMode: 'external', serviceManagementPartnerId: 'p-2' });
     });
 
+    it('a partner read still open at the sign-out is not shared with the next person', async () => {
+      const plainFetch = globalThis.fetch;
+      let answerFirst: (r: Response) => void = () => {};
+      let first = true;
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/orgs/partners/me') && first) {
+          first = false;
+          return new Promise<Response>((resolve) => { answerFirst = resolve; });
+        }
+        return plainFetch(input, init);
+      }));
+      useAuthStore.getState().login(person('msp-1', { permissions: GRANTS }), tokens('partner', 'p-1', 'msp-1'));
+      shell();
+      await settle();
+      await act(async () => { await apiLogout('user_request'); });
+      cleanup(); // the sign-in page has no menu
+
+      partnersMe = { name: 'Second MSP', serviceManagementMode: 'external', settings: {} };
+      useAuthStore.getState().login(person('msp-2', { permissions: GRANTS }), tokens('partner', 'p-2', 'msp-2'));
+      shell();
+      await settle();
+      await act(async () => { answerFirst(json({ name: 'First MSP', serviceManagementMode: 'off', settings: {} })); });
+      await settle();
+      expect(useOrgStore.getState()).toMatchObject({ serviceManagementMode: 'external', serviceManagementPartnerId: 'p-2' });
+    });
+
     it('a refresh to another organization user does not use the mode of the stored one', async () => {
       meAnswers('org-1-user', 'off');
       useAuthStore.getState().login(person('org-1-user', { permissions: GRANTS }), tokens('organization', 'p-1', 'org-1-user'));
@@ -389,11 +415,31 @@ describe('Service Management mode for organization users', () => {
       partnersMe = null;
       me = async () => json({ error: 'boom' }, 500);
       useOrgStore.setState({ serviceManagementMode: 'off', serviceManagementPartnerId: 'p-1' });
-      useAuthStore.getState().login(person('msp-user', { permissions: GRANTS, serviceManagementMode: 'off' }), tokens('partner', 'p-1', 'msp-user'));
+      // What this person's profile said earlier is older than the kept mode.
+      useAuthStore.getState().login(person('msp-user', { permissions: GRANTS, serviceManagementMode: 'native' }), tokens('partner', 'p-1', 'msp-user'));
       shell();
       await waitFor(() => expect(asked('/users/me')).toBe(1));
       await settle();
       expect(mode()).toBe('off');
+    });
+
+    it('waits for a read of /users/me that is already under way instead of using an older value', async () => {
+      partnersMe = null;
+      let answer: (r: Response) => void = () => {};
+      me = () => new Promise((resolve) => { answer = resolve; });
+      useOrgStore.setState({ serviceManagementMode: 'off', serviceManagementPartnerId: 'p-1' });
+      useAuthStore.getState().login(person('msp-user', { permissions: GRANTS, serviceManagementMode: 'native' }), tokens('partner', 'p-1', 'msp-user'));
+      const read = fetchAndApplyPreferences();
+      shell();
+      await waitFor(() => expect(asked('/orgs/partners/me')).toBe(1));
+      await settle();
+      expect(mode()).toBe('off');
+      await act(async () => {
+        answer(json({ id: 'msp-user', scope: 'partner', permissions: GRANTS, serviceManagementMode: 'external' }));
+        await read;
+      });
+      await waitFor(() => expect(mode()).toBe('external'));
+      expect(asked('/users/me')).toBe(1);
     });
 
     it('any other failure of the partner read keeps the last mode and asks nothing more', async () => {

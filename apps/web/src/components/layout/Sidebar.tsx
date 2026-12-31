@@ -884,8 +884,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // Fetch partner branding for the top-left header. Skipped when the JWT identifies
   // a non-partner scope; falls through to the server (which will 403) when the scope
   // cannot be decoded.
-  // The partner whose GET /orgs/partners/me was refused with 403: only then does
-  // the mode of a partner user come from /users/me.
+  // The partner whose GET /orgs/partners/me was refused with 403, once /users/me
+  // has answered: only then does the mode of a partner user come from there.
   const [refusedFor, setRefusedFor] = useState<{ partnerId: string | null } | null>(null);
   const partnerReadFor = useRef<string | null>(null);
   useEffect(() => {
@@ -903,8 +903,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       .then((r) => {
         if (!r.ok) {
           if (r.status === 403 && !cancelled) {
-            void ensureServiceManagementMode().then(() => {
-              if (!cancelled) setRefusedFor({ partnerId: jwtPartnerId });
+            void ensureServiceManagementMode().then((answered) => {
+              if (answered && !cancelled) setRefusedFor({ partnerId: jwtPartnerId });
             });
           }
           if (r.status !== 403 && r.status !== 404) {

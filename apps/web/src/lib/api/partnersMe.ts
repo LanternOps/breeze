@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../../stores/auth';
+import { registerLogoutHook } from '../../stores/logoutHooks';
 
 /**
  * One read of `GET /orgs/partners/me`, shared by everything that asks for it at
@@ -34,3 +35,7 @@ export function getPartnersMe(): Promise<PartnersMeRead> {
 export function invalidatePartnersMe(): void {
   inflight = null;
 }
+
+// Sign-out does not reload the page: a read still under way belongs to the
+// person who left, and the next one must not share it.
+registerLogoutHook(invalidatePartnersMe);
