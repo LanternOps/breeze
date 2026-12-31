@@ -17,11 +17,17 @@ func (f *fakeBackupForwarder) spawnCount() int {
 	return f.spawns
 }
 
+func setLeftoverPlace(t *testing.T, dir string, delay time.Duration) {
+	t.Helper()
+	backupLeftoverPlace.Store(&leftoverPlace{dir, delay})
+	t.Cleanup(func() { backupLeftoverPlace.Store(nil) })
+}
+
 func TestLeftoverBackupFilesStartTheHelper(t *testing.T) {
 	dir := t.TempDir()
 	broker := newFakeBackupForwarder()
-	h := &Heartbeat{backupForwarderOverride: broker, stopChan: make(chan struct{}),
-		backupLeftoverDir: dir, backupLeftoverDelay: time.Millisecond}
+	h := &Heartbeat{backupForwarderOverride: broker, stopChan: make(chan struct{})}
+	setLeftoverPlace(t, dir, time.Millisecond)
 	h.clearBackupLeftovers()
 	if n := broker.spawnCount(); n != 0 {
 		t.Fatalf("helper started %d times with nothing to remove", n)
@@ -40,7 +46,7 @@ func TestLeftoverBackupFilesStartTheHelper(t *testing.T) {
 		t.Fatalf("helper started %d times, want 1", n)
 	}
 	close(h.stopChan)
-	h.backupLeftoverDelay = time.Hour
+	setLeftoverPlace(t, dir, time.Hour)
 	h.clearBackupLeftovers()
 	if n := broker.spawnCount(); n != 1 {
 		t.Fatal("helper started while the agent stops")
@@ -59,8 +65,8 @@ func TestLostHelperIsStartedAgainForItsLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	broker := newFakeBackupForwarder()
-	h := &Heartbeat{backupForwarderOverride: lostHelper{broker}, stopChan: make(chan struct{}),
-		backupLeftoverDir: dir, backupLeftoverDelay: time.Millisecond}
+	h := &Heartbeat{backupForwarderOverride: lostHelper{broker}, stopChan: make(chan struct{})}
+	setLeftoverPlace(t, dir, time.Millisecond)
 	t.Cleanup(func() { close(h.stopChan) })
 	got := forwardToBackupHelper(h, Command{ID: "c", Type: tools.CmdBackupVerify}, time.Minute)
 	if got.Status != "failed" {

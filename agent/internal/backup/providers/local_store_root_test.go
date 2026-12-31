@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,6 +18,8 @@ func runLocalStoreOperation(p *LocalProvider, operation, source, key, output str
 		return err
 	case "download":
 		return p.Download(key, output)
+	case "stream":
+		return p.StreamObject(context.Background(), key, func() io.Writer { return io.Discard })
 	case "delete":
 		return p.Delete(key)
 	case "list":
@@ -29,7 +32,7 @@ func runLocalStoreOperation(p *LocalProvider, operation, source, key, output str
 	panic("unknown operation " + operation)
 }
 
-var localStoreOperations = []string{"upload", "digest", "download", "delete", "list", "sweep"}
+var localStoreOperations = []string{"upload", "digest", "download", "stream", "delete", "list", "sweep"}
 
 // A link that already exists inside the store, at a parent directory or at
 // the object itself, is refused by every operation and nothing outside the

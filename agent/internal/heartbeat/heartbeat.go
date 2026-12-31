@@ -1449,11 +1449,6 @@ type Heartbeat struct {
 	backupForwarderOverride backupHelperForwarder
 	verificationClock       func() time.Time
 
-	// backupLeftoverDir and backupLeftoverDelay replace where and when
-	// clearBackupLeftovers looks. Test seams; zero in production.
-	backupLeftoverDir   string
-	backupLeftoverDelay time.Duration
-
 	// backupHelperInstallMu serializes installBackupBinary so the periodic
 	// reconcile and any future manual dev-push surface for this component
 	// can't race on the shared install path, mirroring userHelperInstallMu.
