@@ -2,11 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -48,9 +51,17 @@ const mockReadiness = {
   },
 };
 
+/** The history as a table; the phone's cards say the same once more. */
+const table = async () => within(await screen.findByRole('table'));
+const signIn = (...permissions: Permission[]) =>
+  useAuthStore.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', permissions } as never });
+
 describe('BackupVerificationTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    window.location.hash = '#backup';
+    signIn({ resource: 'devices', action: 'execute' });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/verifications')) {
@@ -78,9 +89,10 @@ describe('BackupVerificationTab', () => {
       ],
     }));
     render(<BackupVerificationTab deviceId={deviceId} />);
-    await screen.findByText('12,345 checked');
-    expect(screen.getByText('Files OK')).toBeTruthy();
-    expect(screen.getByText('42')).toBeTruthy();
+    const history = await table();
+    expect(history.getByText('12,345 checked')).toBeTruthy();
+    expect(history.getByText('Files OK')).toBeTruthy();
+    expect(history.getByText('42')).toBeTruthy();
   });
 
   it.each([
@@ -116,20 +128,20 @@ describe('BackupVerificationTab', () => {
 
   it('keeps the history on screen when a refresh could not read it', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
-    await screen.findByText('Passed');
+    expect((await table()).getByText('Passed')).toBeTruthy();
     fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/verifications')
       ? { data: [], readFailed: true } : mockReadiness));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByTestId('verification-history-error')).toBeTruthy();
-    expect(screen.getByText('Passed')).toBeTruthy();
+    expect((await table()).getByText('Passed')).toBeTruthy();
   });
 
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 
     await screen.findByText('88');
-    await screen.findByText('Passed');
-    await screen.findByText('42');
+    expect((await table()).getByText('Passed')).toBeTruthy();
+    expect((await table()).getByText('42')).toBeTruthy();
   });
 
   it('labels the Test restore action Beta and leaves the Integrity check unlabeled', async () => {
@@ -199,9 +211,10 @@ describe('BackupVerificationTab', () => {
 
     render(<BackupVerificationTab deviceId={deviceId} />);
 
-    await screen.findByText('Failed');
-    expect(await screen.findByText('sessionbroker: command timed out')).toBeTruthy();
-    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
+    const history = await table();
+    expect(history.getByText('Failed')).toBeTruthy();
+    expect(history.getByText('sessionbroker: command timed out')).toBeTruthy();
+    expect(history.getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('shows the reason on a partial verification (#6561)', async () => {
@@ -231,7 +244,7 @@ describe('BackupVerificationTab', () => {
 
     render(<BackupVerificationTab deviceId={deviceId} />);
 
-    expect(await screen.findByText('manifest not found: snapshot snap-1')).toBeTruthy();
+    expect((await table()).getByText('manifest not found: snapshot snap-1')).toBeTruthy();
   });
 
   it('formats sizes with the same auto units as the rest of the tab, not "5,120.0 MB" (#7213)', async () => {
@@ -244,7 +257,7 @@ describe('BackupVerificationTab', () => {
       return makeJsonResponse({});
     });
     render(<BackupVerificationTab deviceId={deviceId} />);
-    expect(await screen.findByText('5.00 GB')).toBeTruthy();
+    expect((await table()).getByText('5.00 GB')).toBeTruthy();
     expect(screen.queryByText(/MB/)).toBeNull();
   });
 
@@ -322,7 +335,85 @@ describe('BackupVerificationTab', () => {
     await screen.findByText('88');
     fireEvent.click(screen.getByRole('button', { name: /integrity check/i }));
 
-    await screen.findByText('Verification could not be started: Queue unavailable');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: 'Integrity Check could not be started: Queue unavailable',
+    })));
     expect(screen.getByRole('button', { name: /integrity check/i }).hasAttribute('disabled')).toBe(false);
+  });
+
+  const serveVerify = (verify: () => Response | Promise<Response>, history: () => unknown[] = () => mockVerifications) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/verify') return verify();
+      return makeJsonResponse(url.includes('/verifications') ? { data: history() } : mockReadiness);
+    });
+  const press = async (name: RegExp) => fireEvent.click(await screen.findByRole('button', { name }));
+
+  it.each([
+    ['running', 'success', 'Test Restore started. The history below shows how it ends.'],
+    ['failed', 'warning', 'Test Restore ended at once: Failed. The history below says why.'],
+  ])('announces what became of a check that the server calls %s', async (status, type, message) => {
+    serveVerify(() => makeJsonResponse({ data: { verification: { ...mockVerifications[0], status } } }, true, 201));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await press(/Test Restore/);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type, message })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not claim that a check did not start when no answer came, and reads the history again', async () => {
+    let history: unknown[] = [];
+    serveVerify(() => { history = [{ ...mockVerifications[0], status: 'pending' }]; throw new TypeError('Failed to fetch'); }, () => history);
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await press(/Integrity Check/);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: 'No answer came for Integrity Check, so whether it started is not known. The history below was read again.',
+    }));
+    expect((await table()).getByText('Pending')).toBeTruthy();
+  });
+
+  it('offers no check to a person who may not run anything on devices, and still shows the history', async () => {
+    signIn({ resource: 'devices', action: 'read' });
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect((await table()).getByText('Passed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Integrity Check|Test Restore/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+  });
+
+  it('sorts the history, and brings the order back after a reload', async () => {
+    serveVerify(() => makeJsonResponse({}), () => [
+      { ...mockVerifications[0], id: 'a', filesVerified: 7 }, { ...mockVerifications[0], id: 'b', filesVerified: 3 }, { ...mockVerifications[0], id: 'c', filesVerified: 5 },
+    ]);
+    const files = async () => (await table()).getAllByRole('row').slice(1).map((row) => within(row).getByText(/^[357]$/).textContent);
+    const { unmount } = render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await files()).toEqual(['7', '3', '5']);
+    fireEvent.click(screen.getByTestId('device-verifications-table-sort-filesOk'));
+    await waitFor(async () => expect(await files()).toEqual(['3', '5', '7']));
+    expect(window.location.hash).toMatch(/^#backup&/);
+    unmount();
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await files()).toEqual(['3', '5', '7']);
+  });
+
+  it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {
+    serveVerify(() => makeJsonResponse({}), () => Array.from({ length: 50 }, (_, i) => ({ ...mockVerifications[0], id: `v-${i}` })));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByTestId('verification-history-limit')).toHaveTextContent('These are the newest 50 checks');
+    expect(screen.queryByTestId('device-verifications-table-sort-filesOk')).toBeNull();
+  });
+
+  it('keeps the newer answer when an older one comes after it', async () => {
+    const answers: ((r: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (input) => (String(input).includes('/verifications')
+      ? new Promise<Response>((resolve) => { answers.push(resolve); }) : makeJsonResponse(mockReadiness)));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!(makeJsonResponse({ data: mockVerifications })));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    await act(async () => answers[2]!(makeJsonResponse({ data: [{ ...mockVerifications[0], status: 'failed' }] })));
+    await act(async () => answers[1]!(makeJsonResponse({ data: mockVerifications })));
+    expect((await table()).getByText('Failed')).toBeTruthy();
+    expect((await table()).queryByText('Passed')).toBeNull();
   });
 });
