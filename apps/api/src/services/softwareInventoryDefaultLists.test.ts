@@ -77,6 +77,15 @@ describe('planDefaultListChange', () => {
       expect(softwareOf(plan.changed.get('allow-1'))).toEqual([...own, { name: 'Zoom', permittedOnly: true }]);
     });
 
+    it('a rule with another letter that lower case joins gets the own rule of the title beside it, once', () => {
+      const kelvin = { name: '\u212aiosk', vendor: null };
+      const plan = approve([allowlist([{ name: 'Kiosk' }])], kelvin);
+      expect(softwareOf(plan.changed.get('allow-1'))).toEqual([{ name: 'Kiosk' }, { name: '\u212aiosk', permittedOnly: true }]);
+      expect(approve([allowlist([{ name: 'Kiosk' }, { name: '\u212aiosk', permittedOnly: true }])], kelvin).results[0]?.outcome).toBe('unchanged');
+      // A name that a device reports with a space at its end.
+      expect(approve([allowlist([{ name: 'Zoom ', permittedOnly: true }])], { name: 'Zoom ', vendor: null }).results[0]?.outcome).toBe('unchanged');
+    });
+
     it('every denial of the title goes, from every active list', () => {
       const plan = approve([
         allowlist([], { rules: {

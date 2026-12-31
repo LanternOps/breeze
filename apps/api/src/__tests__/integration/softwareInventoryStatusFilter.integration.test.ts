@@ -72,14 +72,14 @@ async function list(token: string, query: string): Promise<ListBody> {
   return await res.json() as ListBody;
 }
 
-type Rule = { name: string; vendor?: string; permittedOnly?: boolean };
+type Rule = { name: string; vendor?: string; permittedOnly?: boolean; minVersion?: string; maxVersion?: string; catalogId?: string; literalName?: boolean };
 
-async function insertPolicy(owner: { orgId: string } | { partnerId: string }, mode: 'allowlist' | 'blocklist' | 'audit', rules: Rule[]) {
+async function insertPolicy(owner: { orgId: string } | { partnerId: string }, mode: 'allowlist' | 'blocklist' | 'audit', rules: Rule[], opposite: Rule[] = []) {
   await getTestDb().insert(softwarePolicies).values({
     ...('orgId' in owner ? { orgId: owner.orgId } : { partnerId: owner.partnerId }),
     name: `status filter ${mode} ${randomUUID().slice(0, 8)}`,
     mode,
-    rules: { software: rules },
+    rules: { software: rules, ...(opposite.length > 0 ? { [mode === 'allowlist' ? 'denied' : 'approved']: opposite } : {}) },
   });
 }
 
@@ -265,5 +265,105 @@ describe('software inventory policy status in SQL — real bearer/PostgreSQL', (
     expect(byName.get(permitted)).toMatchObject({ policyStatus: 'allowed', allowedRequired: false });
     expect(byName.get(both)).toMatchObject({ policyStatus: 'allowed', allowedRequired: true });
     expect(byName.get(audited)).toMatchObject({ policyStatus: 'audit', allowedRequired: false });
+  });
+
+  /** The status of each title in the list, in its count and filter, and in "all matching". */
+  async function statuses(env: TestEnvironment, suffix: string) {
+    const all = await list(env.token, `search=${suffix}&sortBy=name&sortOrder=asc`);
+    const byName = Object.fromEntries(all.data.map((row) => [`${row.name}${row.vendor ? `|${row.vendor}` : ''}`, row.policyStatus]));
+    for (const status of ['blocked', 'allowed', 'audit', 'no_policy'] as const) {
+      const expected = all.data.filter((row) => row.policyStatus === status).map((row) => [row.name, row.vendor]);
+      const filtered = await list(env.token, `search=${suffix}&policyStatus=${status}&sortBy=name&sortOrder=asc`);
+      expect(filtered.data.map((row) => [row.name, row.vendor]), status).toEqual(expected);
+      expect(filtered.data.every((row) => row.policyStatus === status)).toBe(true);
+      expect(filtered.pagination.total, status).toBe(expected.length);
+      const res = await app().request('/software-inventory/query/targets', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+        // Clear counts a title that no default list holds as already applied, so the two together are all matches.
+        body: JSON.stringify({ query: { orgId: env.organization.id, search: suffix, policyStatus: [status] }, excluded: [], action: 'clear' }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const targets = await res.json() as { eligibleCount: number; skipped: { alreadyApplied?: number } };
+      expect(targets.eligibleCount + (targets.skipped.alreadyApplied ?? 0), status).toBe(expected.length);
+    }
+    return byName;
+  }
+
+  runDb('denied reads blocked, approved reads allowed', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, ['denied', 'approved', 'both', 'never', 'required'].map((name) => ({ name: `${name}-${s}` })));
+    await insertPolicy({ orgId: env.organization.id }, 'allowlist', [{ name: `required-${s}` }], [{ name: `DENIED-${s}` }]);
+    await insertPolicy({ orgId: env.organization.id }, 'blocklist', [{ name: `both-${s}` }], [{ name: `approved-${s}` }, { name: `both-${s}` }]);
+    // A list that the mode of the policy does not have says nothing.
+    await getTestDb().insert(softwarePolicies).values([
+      { orgId: env.organization.id, name: `odd-a-${s}`, mode: 'allowlist', rules: { software: [], approved: [{ name: `never-${s}` }] } },
+      { orgId: env.organization.id, name: `odd-b-${s}`, mode: 'blocklist', rules: { software: [], denied: [{ name: `never-${s}` }] } },
+    ]);
+    expect(await statuses(env, s)).toEqual({
+      [`denied-${s}`]: 'blocked', [`approved-${s}`]: 'allowed', [`both-${s}`]: 'blocked', [`never-${s}`]: 'no_policy', [`required-${s}`]: 'allowed',
+    });
+    const row = (await list(env.token, `search=approved-${s}`)).data[0];
+    expect(row?.allowedRequired).toBe(false);
+  });
+
+  runDb('a wider denial (a wildcard, or no vendor) makes the row blocked', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [
+      { name: `${s} wild one`, vendor: 'Acme' }, { name: `${s} Wild two` },
+      { name: `${s} plain`, vendor: 'Acme' }, { name: `${s} plain`, vendor: 'Other' },
+      { name: `${s} vendor 1`, vendor: 'ACME' }, { name: `${s} vendor 2`, vendor: 'Other' },
+      { name: `${s} star*`, vendor: 'Acme' }, { name: `${s} starred`, vendor: 'Acme' },
+      { name: `${s} 100% done` }, { name: `${s} 1000 done` }, { name: `${s} free` },
+    ]);
+    const { organization: { id: orgId } } = env;
+    // The approval of the exact title does not lift the wider denial.
+    await insertPolicy({ orgId }, 'blocklist', [
+      { name: `${s} WILD*` }, { name: `${s} plain` }, { name: `${s} vendor*`, vendor: ' acme ' }, { name: ` ${s} star*`, literalName: true },
+    ], [{ name: `${s} wild one`, vendor: 'Acme' }]);
+    await insertPolicy({ orgId }, 'allowlist', [{ name: `${s} plain`, vendor: 'Acme' }, { name: `${s} free` }], [{ name: `${s} 100%*done` }]);
+    // A switched-off list denies nothing.
+    await getTestDb().insert(softwarePolicies).values({ orgId, name: `off-${s}`, mode: 'blocklist', isActive: false, rules: { software: [{ name: `${s}*` }] } });
+    expect(await statuses(env, s)).toEqual({
+      [`${s} wild one|Acme`]: 'blocked', [`${s} Wild two`]: 'blocked',
+      [`${s} plain|Acme`]: 'blocked', [`${s} plain|Other`]: 'blocked',
+      [`${s} vendor 1|ACME`]: 'blocked', [`${s} vendor 2|Other`]: 'no_policy',
+      [`${s} star*|Acme`]: 'blocked', [`${s} starred|Acme`]: 'no_policy',
+      [`${s} 100% done`]: 'blocked', [`${s} 1000 done`]: 'no_policy', [`${s} free`]: 'allowed',
+    });
+  });
+
+  runDb('a versioned rule reads as today', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [
+      { name: `${s} exact`, vendor: 'Acme' }, { name: `${s} other`, vendor: 'Acme' }, { name: `${s} wild one` }, { name: `${s} allowed` },
+    ]);
+    const catalogId = randomUUID();
+    await insertPolicy({ orgId: env.organization.id }, 'blocklist', [
+      { name: `${s} exact`, vendor: 'Acme', minVersion: '2.0' },
+      // In some versions only, or one catalog item: not a denial of the whole row.
+      { name: `${s} other`, maxVersion: '0.5' }, { name: `${s} wild*`, minVersion: '9.0' }, { name: `${s}*`, catalogId },
+    ]);
+    await insertPolicy({ orgId: env.organization.id }, 'allowlist', [{ name: `${s} allowed`, minVersion: '1.0' }]);
+    expect(await statuses(env, s)).toEqual({
+      [`${s} exact|Acme`]: 'blocked', [`${s} other|Acme`]: 'no_policy', [`${s} wild one`]: 'no_policy', [`${s} allowed`]: 'allowed',
+    });
+  });
+
+  runDb("a wider denial of another organization, or of the other partner, never marks a row", async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const other = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+    const s = randomUUID().slice(0, 8);
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    await installTitles(env.organization.id, device.id, [{ name: `${s} app`, vendor: 'Acme' }]);
+    await insertPolicy({ orgId: other.organization.id }, 'blocklist', [{ name: '*' }]);
+    await insertPolicy({ partnerId: other.partner.id }, 'blocklist', [{ name: '*' }]);
+    expect(await statuses(env, s)).toEqual({ [`${s} app|Acme`]: 'no_policy' });
   });
 });

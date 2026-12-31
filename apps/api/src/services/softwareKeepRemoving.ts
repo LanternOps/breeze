@@ -25,7 +25,7 @@
  * (`restartGivenUpDevices`): the attempt counter is one per device and policy,
  * so a title that failed five times otherwise holds every other one.
  */
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import {
   ERROR_CODES,
   type KeepRemovingResult,
@@ -49,6 +49,7 @@ import {
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { readRuleList } from './softwarePolicyRuleLists';
 import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
@@ -319,19 +320,21 @@ async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   return row ?? null;
 }
 
-/** Titles of `titles` the organization's active Default Allowlist lists. */
+/** Titles of `titles` that an active default list of the organization allows: the Default Allowlist, or `approved` of the Default Blocklist. */
 async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[]): Promise<SoftwareTitleKey[]> {
   const rows = await db
-    .select({ rules: softwarePolicies.rules })
+    .select({ mode: softwarePolicies.mode, rules: softwarePolicies.rules })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.orgId, orgId),
-      eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME),
-      eq(softwarePolicies.mode, 'allowlist'),
+      or(
+        and(eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME), eq(softwarePolicies.mode, 'allowlist')),
+        and(eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME), eq(softwarePolicies.mode, 'blocklist')),
+      ),
       eq(softwarePolicies.isActive, true),
       isNull(softwarePolicies.managedByLinkId),
     ));
-  const rules = rows.flatMap((row) => readRules(row.rules).software);
+  const rules = rows.flatMap((row) => readRuleList(row.rules, row.mode === 'blocklist' ? 'approved' : 'software'));
   return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
 }
 

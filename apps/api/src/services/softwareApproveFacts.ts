@@ -26,7 +26,7 @@ import {
   softwareInventory,
   softwarePolicies,
 } from '../db/schema';
-import { CommandTypes } from './commandQueue';
+import { CommandTypes } from './commandTypes';
 import { resolveSoftwarePolicyWinnersForDevices } from './featureConfigResolver';
 import type { DefaultListTitleResult } from './softwareInventoryDefaultLists';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';

@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   loadRemovalCandidates: vi.fn(),
   getSoftwarePolicyCoverage: vi.fn(),
   dbRows: [] as unknown[][],
+  winners: vi.fn(async (_ids: readonly string[]) => new Map<string, { featurePolicyId: string | null } | null>()),
   findOpenUninstalls: vi.fn(async () => ({ alreadyQueued: new Set<string>(), held: new Map<string, string[]>() })),
 }));
 
@@ -12,6 +13,10 @@ vi.mock('./refusals', () => ({
   findManagedDevices: vi.fn(async () => new Set()),
   findPolicySkips: vi.fn(async () => new Map()),
   findOpenUninstalls: mocks.findOpenUninstalls,
+}));
+vi.mock('../featureConfigResolver', () => ({
+  resolveSoftwarePolicyWinnersForDevices: mocks.winners,
+  resolveSecurityAgentsLinksForDevices: vi.fn(async () => new Map()),
 }));
 vi.mock('../softwarePolicyCoverage', () => ({ getSoftwarePolicyCoverage: mocks.getSoftwarePolicyCoverage }));
 vi.mock('../../db', () => {
@@ -23,7 +28,7 @@ vi.mock('../../db', () => {
     node.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => rows().then(ok, bad);
     return node;
   };
-  return { db: { select: () => chain() } };
+  return { db: { select: () => chain() }, runOutsideDbContext: (fn: () => unknown) => fn() };
 });
 
 import { assemblePreview, buildRemovalPreview, classifyCandidates, type RefusalSets } from './preview';
@@ -233,5 +238,61 @@ describe('buildRemovalPreview keep-removing coverage', () => {
     expect(preview.orgs[0]?.deviceIds).toHaveLength(2);
     expect(preview.orgs[0]).not.toHaveProperty('keepRemovingCoverage');
     expect(mocks.getSoftwarePolicyCoverage).not.toHaveBeenCalled();
+  });
+});
+
+// The real findPolicySkips over policy rows as the database returns them.
+describe('findPolicySkips reads every list', () => {
+  const app = { name: 'Example App' };
+  type Row = Record<string, unknown> & { id: string };
+  const policy = (id: string, mode: 'allowlist' | 'blocklist', rules: Record<string, unknown>, over: Record<string, unknown> = {}): Row => ({
+    id, mode, orgId: ORG_A, partnerId: null, name: `Custom ${id}`, managedByLinkId: null, remediationOptions: null,
+    rules: { software: [], ...rules }, ...over,
+  });
+  const allowlist = (rules: Record<string, unknown>, over = {}) => policy('allow', 'allowlist', rules, { name: 'Default Allowlist', ...over });
+  const blocklist = (rules: Record<string, unknown>, over = {}) => policy('block', 'blocklist', rules, { name: 'Default Blocklist', ...over });
+
+  /** The skip of the one device that `governing` decides. */
+  async function skip(policies: Row[], governing: string | null = null) {
+    const { findPolicySkips } = await vi.importActual<typeof import('./refusals')>('./refusals');
+    const device = candidate(1);
+    mocks.dbRows = [[{ id: ORG_A, partnerId: null }], policies];
+    mocks.winners.mockResolvedValueOnce(new Map([[device.deviceId, governing ? { featurePolicyId: governing } : null]]));
+    return (await findPolicySkips([device])).get(device.deviceId) ?? null;
+  }
+
+  it('a denial is asked before an approval', async () => {
+    // An approved title under a denied wildcard, on one list and across the two.
+    expect(await skip([allowlist({ software: [app], denied: [{ name: 'Example*' }] })], 'allow')).toBeNull();
+    expect(await skip([blocklist({ software: [{ name: 'Example*' }], approved: [app] })], 'block')).toBeNull();
+    for (const governing of ['allow', 'block', null]) {
+      expect(await skip([allowlist({ software: [app] }), blocklist({ software: [{ name: 'Example*' }] })], governing)).toBeNull();
+    }
+    // The governing policy denies what a default list allows.
+    expect(await skip([policy('msp', 'blocklist', { software: [app] }), allowlist({ software: [app] })], 'msp')).toBeNull();
+    expect(await skip([policy('msp', 'allowlist', { denied: [app] }), allowlist({ software: [app] })], 'msp')).toBeNull();
+    // A denial of another version is none here.
+    expect(await skip([allowlist({ software: [app], denied: [{ ...app, minVersion: '2.0' }] })], 'allow')).toBe('approved');
+  });
+
+  it('approved on a blocklist is a skip', async () => {
+    expect(await skip([blocklist({ approved: [app] })], 'block')).toBe('approved');
+    expect(await skip([blocklist({ approved: [app] })])).toBe('approved');
+    expect(await skip([policy('msp', 'blocklist', { approved: [app] })], 'msp')).toBe('approved');
+    // A list that decides nothing here, and is no default list, says nothing.
+    expect(await skip([policy('msp', 'blocklist', { approved: [app] })])).toBeNull();
+  });
+
+  it('what the governing policy allows or installs stays, whatever a default list that does not govern denies', async () => {
+    const denies = blocklist({ software: [app] });
+    expect(await skip([policy('msp', 'allowlist', { software: [app] }), denies], 'msp')).toBe('approved');
+    const installs = { software: [{ ...app, catalogId: 'c1' }] };
+    const remediationOptions = { autoInstall: true };
+    expect(await skip([policy('msp', 'allowlist', installs, { remediationOptions }), denies], 'msp')).toBe('installed_by_policy');
+    expect(await skip([allowlist(installs, { remediationOptions }), denies], 'allow')).toBe('installed_by_policy');
+  });
+
+  it('a title that no list names is not skipped', async () => {
+    expect(await skip([allowlist({ software: [{ name: 'Other' }] }), blocklist({ approved: [{ name: 'Other' }] })], 'allow')).toBeNull();
   });
 });

@@ -44,6 +44,7 @@ import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
 import { readRuleList, SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE } from './softwarePolicyRuleLists';
+import { foldRuleName } from './softwareRuleNameMatch';
 import { evaluateRuleArming, matchesSoftwareRule } from './softwarePolicyService';
 
 export type DefaultListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -117,18 +118,22 @@ function ruleForTitle(title: SoftwareTitleKey, action: 'approve' | 'deny'): Stor
 
 const blank = (value: unknown) => typeof value !== 'string' || value.trim() === '';
 
-/** True when the title's own rule allows it in every version, as the evaluator matches it. */
+/**
+ * True when the title's own rule allows it in every version. The names are
+ * compared as the evaluator folds them, so a rule that only looks the same
+ * (the Kelvin sign and K) gets the title's own rule beside it.
+ */
 function allowsEveryVersion(rule: StoredRule, title: SoftwareTitleKey): boolean {
   return ruleMatchesTitle(rule, title)
     && blank(rule.minVersion) && blank(rule.maxVersion) && blank(rule.catalogId)
-    && coversTitle(rule as StoredRule & { name: string }, title);
+    && foldRuleName(String(rule.name).trim()) === foldRuleName(title.name.trim());
 }
 
 /** The evaluation's own match, without the version and catalog bounds: whether the rule is about the title. */
 function coversTitle(rule: StoredRule & { name: string }, title: SoftwareTitleKey): boolean {
   return matchesSoftwareRule(
     { name: title.name, vendor: title.vendor ?? null, version: null, catalogId: null },
-    { name: rule.name, ...(blank(rule.vendor) ? {} : { vendor: rule.vendor as string }), ...(rule.literalName === true ? { literalName: true } : {}) },
+    { name: rule.name.trim(), ...(blank(rule.vendor) ? {} : { vendor: rule.vendor as string }), ...(rule.literalName === true ? { literalName: true } : {}) },
   );
 }
 
