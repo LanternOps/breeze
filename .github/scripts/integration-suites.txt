@@ -258,6 +258,7 @@ suite flow sources apps/api/src/services/aiModels/__fixtures__/resolvedModel.ts
 suite flow sources apps/api/src/services/aiModels/connectionFactory.ts
 suite flow sources apps/api/src/services/aiModels/resolveModel.ts
 suite flow sources apps/api/src/services/aiTools.ts
+suite flow sources apps/api/src/services/aiToolsFlows.ts
 suite flow sources apps/api/src/services/automationRuntime.ts
 suite flow sources apps/api/src/services/automationRuntimePartnerGroups.ts
 suite flow sources apps/api/src/services/automationTargetShape.ts
