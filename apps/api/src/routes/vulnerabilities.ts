@@ -977,7 +977,8 @@ vulnerabilityRoutes.post(
     const cveByVulnId = new Map(cveRows.map((v) => [v.id, v.cveId]));
 
     const tickets: Array<{ ticketId: string; orgId: string; findingCount: number }> = [];
-    let serviceDeskOff: { message: string; findings: number } | null = null;
+    let serviceDeskOffMessage = '';
+    let refusedByServiceDeskOff = 0;
     for (const [orgId, rows] of byOrg) {
       if (!auth.canAccessOrg(orgId)) {
         for (const r of rows) skipped.push({ id: r.id, reason: 'org_access_denied' });
@@ -1011,7 +1012,8 @@ vulnerabilityRoutes.post(
         console.error('[vulnerabilities] ticket creation failed', { orgId, findingCount: rows.length, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
         // TicketServiceError message is dynamic prose; collapse to the closest code.
         if (err instanceof TicketServiceError && err.code === 'service_management_off') {
-          serviceDeskOff = { message: err.message, findings: (serviceDeskOff?.findings ?? 0) + rows.length };
+          serviceDeskOffMessage = err.message;
+          refusedByServiceDeskOff += rows.length;
         }
         for (const r of rows) skipped.push({ id: r.id, reason: 'ticket_create_failed' });
       }
@@ -1022,8 +1024,8 @@ vulnerabilityRoutes.post(
     const message =
       tickets.length === 0 && skipped.length > 0
         ? `No tickets created: ${[
-            serviceDeskOff?.message,
-            serviceDeskOff?.findings === skipped.length ? undefined : describeSkips(skipped),
+            serviceDeskOffMessage,
+            refusedByServiceDeskOff === skipped.length ? '' : describeSkips(skipped),
           ].filter(Boolean).join('; ')}`
         : undefined;
     return c.json({ success: tickets.length > 0, tickets, skipped, ...(message ? { message } : {}) });
