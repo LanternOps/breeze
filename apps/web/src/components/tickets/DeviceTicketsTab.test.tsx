@@ -195,6 +195,19 @@ describe('the filters of the tab', () => {
     expect(window.location.hash).toBe('#tickets&ticketSearch=Printer');
   });
 
+  it('keeps a search in the address when the person leaves the box, or presses Enter, right after typing', async () => {
+    stored = [ticket(1), ticket(2)];
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await screen.findByText('Subject 1');
+    const box = screen.getByRole('searchbox');
+    fireEvent.change(box, { target: { value: 'Subject 2' } });
+    fireEvent.blur(box);
+    expect(window.location.hash).toBe('#tickets&ticketSearch=Subject%202');
+    fireEvent.change(box, { target: { value: 'Subject 1' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(window.location.hash).toBe('#tickets&ticketSearch=Subject%201');
+  });
+
   it('shows the same tickets again after a reload', async () => {
     stored = [ticket(1), ticket(2, { status: 'resolved', subject: 'Disk, full' }), ticket(3, { status: 'resolved' })];
     window.location.hash = '#tickets&ticketStatus=resolved&ticketSearch=Disk%2C%20full';
@@ -363,6 +376,24 @@ describe('the actions of a row', () => {
     expect(screen.getByText('Subject 2')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: '' } });
     expect(await screen.findByText('Subject 1')).toBeInTheDocument();
+  });
+
+  it('counts only the tickets of the filter chosen meanwhile when a ticket of another one is deleted', async () => {
+    stored = [ticket(0), ...Array.from({ length: 51 }, (_, i) => ticket(i + 1, { status: 'resolved' }))];
+    signIn('tickets:manage');
+    let answerDelete!: (r: Response) => void;
+    answerPost(() => new Promise((done) => { answerDelete = done; }));
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await openMenu('t0');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete ticket' }));
+    fireEvent.click(await screen.findByTestId('device-ticket-delete-confirm'));
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'resolved' } });
+    await screen.findByText('The newest 50 of 51 matching tickets are shown.');
+    const before = reads().length;
+    fetchWithAuth.mockImplementation(() => refuse());
+    await act(async () => answerDelete(Response.json({ success: true })));
+    await waitFor(() => expect(reads().length).toBeGreaterThan(before));
+    expect(screen.getByText('The newest 50 of 51 matching tickets are shown.')).toBeInTheDocument();
   });
 
   it('offers no change of a merged ticket', async () => {

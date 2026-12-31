@@ -94,9 +94,13 @@ export function useDeviceTickets(send: RecordFetch, { deviceId, status, search, 
   const reload = useCallback(() => void latestLoad.current(), []);
 
   const patch = useCallback((id: string, change: Partial<TicketSummary> | null) => {
-    setAnswer((now) => now && (change
-      ? { ...now, rows: now.rows.map((row) => (row.id === id ? { ...row, ...change } : row)) }
-      : { ...now, rows: now.rows.filter((row) => row.id !== id), total: Math.max(0, now.total - 1) }));
+    setAnswer((now) => {
+      // Another filter was chosen meanwhile: its rows and its total do not count this ticket.
+      if (!now?.rows.some((row) => row.id === id)) return now;
+      return change
+        ? { ...now, rows: now.rows.map((row) => (row.id === id ? { ...row, ...change } : row)) }
+        : { ...now, rows: now.rows.filter((row) => row.id !== id), total: now.total - 1 };
+    });
   }, []);
 
   const current = answer?.query === query ? answer : null;

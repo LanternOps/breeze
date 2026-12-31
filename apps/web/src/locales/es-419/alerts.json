@@ -229,6 +229,7 @@
     "acknowledgeAlert": "Confirmar: {{title}}",
     "resolveAlert": "Resolución: {{title}}",
     "suppressAlert": "Suprimir: {{title}}",
+    "createTicketFor": "Crear ticket: {{title}}",
     "dismissAlert": "Descartar: {{title}}",
     "severityLabel": {
       "critical": "Crítico",

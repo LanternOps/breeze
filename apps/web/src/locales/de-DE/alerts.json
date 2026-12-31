@@ -229,6 +229,7 @@
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
+    "createTicketFor": "Ticket erstellen: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",

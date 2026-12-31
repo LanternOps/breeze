@@ -99,6 +99,8 @@ export default function DeviceAlertHistory({
   const canWrite = can("alerts", "write");
   // Only GET /alerts takes a severity, and it asks for this permission.
   const canRead = can("alerts", "read");
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can("ai_agents", "read");
   // As on the Alerts list: only while Breeze itself keeps the tickets.
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const canCreateTicket = serviceManagementMode === "native" && can("tickets", "write");
@@ -471,7 +473,7 @@ export default function DeviceAlertHistory({
                       <AlertVerdictBadge
                         compact
                         verdict={alert.aiVerdict}
-                        onFeedback={(value) => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                        onFeedback={canVote ? (value) => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
                       />
                     )}
                     {status && (
@@ -552,6 +554,7 @@ export default function DeviceAlertHistory({
                             data-testid={`device-alert-create-ticket-${actionable.id}`}
                             onClick={() => void requestTicket(actionable, severity)}
                             title={ta("alertDetails.createALinkedTicketPreFilledFrom")}
+                            aria-label={ta("alertList.createTicketFor", { title })}
                             className={ROW_BUTTON}
                           >
                             <Ticket className="h-3.5 w-3.5" aria-hidden="true" />

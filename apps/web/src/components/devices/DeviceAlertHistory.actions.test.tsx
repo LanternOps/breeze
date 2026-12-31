@@ -4,10 +4,11 @@
  * useAlertActions hook) and link each row to /alerts/<id>.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 import DeviceAlertHistory from './DeviceAlertHistory';
 import { useOrgStore } from '../../stores/orgStore';
+import { RecordOrgProvider } from '../../hooks/useRecordOrg';
 
 const h = vi.hoisted(() => ({
   granted: new Set<string>(),
@@ -362,18 +363,36 @@ describe('DeviceAlertHistory — what the Alerts list shows of an alert too', ()
     expect(within(screen.getByTestId('device-alert-row-a2')).getAllByText('Alert a2')).toHaveLength(1);
   });
 
-  it('shows the AI verdict and that the device is offline when the answer carries them', async () => {
-    rows = [{
-      ...row('a1', 'active'), stale: true, deviceOfflineSince: '2026-02-09T08:00:00.000Z',
-      aiVerdict: { id: 'v1', classification: 'noise', confidence: 0.9, rationale: 'Repeats each night', feedback: null },
-    } as never, row('a2', 'active')];
+  // Only GET /alerts carries these, and the tab reads it for a severity.
+  const withVerdict = async (...granted: string[]) => {
+    ['alerts:read', ...granted].forEach((g) => h.granted.add(g));
+    const listed = [{
+      ...row('a1', 'active'), severity: 'high', stale: true, deviceOfflineSince: '2026-02-09T08:00:00.000Z',
+      aiVerdict: { id: 'v1', classification: 'actionable', confidence: 0.9, rationale: 'Repeats each night', feedback: null },
+    }, { ...row('a2', 'active'), severity: 'high' }];
+    h.fetch.mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith('/alerts?') ? json({ data: listed, pagination: { total: 2 } }) : json({}, false, 404)));
+    window.location.hash = '#alerts&alertSeverity=high';
     await renderIt();
+  };
+  afterEach(() => { window.location.hash = ''; });
+
+  it('shows the AI verdict and that the device is offline when the answer carries them', async () => {
+    await withVerdict('ai_agents:read');
     const first = within(screen.getByTestId('device-alert-row-a1'));
     expect(first.getByTestId('alert-verdict-badge')).toHaveTextContent('90%');
+    expect(first.getByTestId('alert-verdict-feedback-up')).toBeInTheDocument();
     expect(first.getByTestId('alert-stale')).toHaveTextContent('Device offline');
     const second = within(screen.getByTestId('device-alert-row-a2'));
     expect(second.queryByTestId('alert-verdict-badge')).toBeNull();
     expect(second.queryByTestId('alert-stale')).toBeNull();
+  });
+
+  it('shows the AI verdict without the vote to a person who may not vote', async () => {
+    await withVerdict();
+    expect(screen.getByTestId('alert-verdict-badge')).toHaveTextContent('90%');
+    expect(screen.queryByTestId('alert-verdict-feedback-up')).toBeNull();
+    expect(screen.queryByTestId('alert-verdict-feedback-down')).toBeNull();
   });
 });
 
@@ -394,6 +413,24 @@ describe('DeviceAlertHistory — a ticket from an alert', () => {
     expect(btn('create-ticket', 'a1')).not.toBeNull();
     act(() => useOrgStore.setState({ serviceManagementMode: 'external' }));
     expect(btn('create-ticket', 'a1')).toBeNull();
+  });
+
+  it('names its alert to a screen reader', async () => {
+    h.granted.add('tickets:write');
+    await renderIt();
+    expect(screen.getByRole('button', { name: 'Create ticket: Alert a1' })).toBe(btn('create-ticket', 'a1'));
+  });
+
+  it('sends every request of the dialog for the organization of the device', async () => {
+    h.granted.add('tickets:write');
+    linked([]);
+    render(<RecordOrgProvider value="org-device"><DeviceAlertHistory deviceId="dev-1" timezone="UTC" /></RecordOrgProvider>);
+    fireEvent.click(await screen.findByTestId('device-alert-create-ticket-a2'));
+    fireEvent.click(await screen.findByTestId('alert-ticket-submit'));
+    await waitFor(() => expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull());
+    const sent = h.fetch.mock.calls.filter(([url]) => /tickets$|create-ticket$|^\/ticket-categories/.test(url));
+    expect(sent.map(([url]) => url).sort()).toEqual(['/alerts/a2/create-ticket', '/alerts/a2/tickets', '/ticket-categories']);
+    for (const [, init] of sent) expect(init).toMatchObject({ orgIdOverride: 'org-device' });
   });
 
   it('is not offered without that permission', async () => {

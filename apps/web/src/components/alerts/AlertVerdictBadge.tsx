@@ -65,7 +65,8 @@ const CLASSIFICATION_STYLES: Record<AlertAiVerdictSummaryDto['classification'], 
 
 type AlertVerdictBadgeProps = {
   verdict: AlertAiVerdictSummaryDto;
-  onFeedback: (feedback: 'up' | 'down') => Promise<void>;
+  /** Left out for a person who may not vote: the verdict then has no buttons. */
+  onFeedback?: (feedback: 'up' | 'down') => Promise<void>;
   compact?: boolean;
 };
 
@@ -97,7 +98,7 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
     : null;
 
   const handleFeedback = async (value: 'up' | 'down') => {
-    if (locked) return;
+    if (locked || !onFeedback) return;
     setSubmitting(true);
     try {
       await onFeedback(value);
@@ -140,36 +141,38 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
           {feedbackByLabel}
         </span>
       )}
-      <span className="flex items-center gap-0.5">
-        <button
-          type="button"
-          data-testid="alert-verdict-feedback-up"
-          aria-label={t('alertVerdict.feedbackUp')}
-          aria-pressed={decided === 'up'}
-          disabled={locked}
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleFeedback('up');
-          }}
-          className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('up'))}
-        >
-          <ThumbsUp className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          data-testid="alert-verdict-feedback-down"
-          aria-label={t('alertVerdict.feedbackDown')}
-          aria-pressed={decided === 'down'}
-          disabled={locked}
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleFeedback('down');
-          }}
-          className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('down'))}
-        >
-          <ThumbsDown className="h-3 w-3" />
-        </button>
-      </span>
+      {onFeedback && (
+        <span className="flex items-center gap-0.5">
+          <button
+            type="button"
+            data-testid="alert-verdict-feedback-up"
+            aria-label={t('alertVerdict.feedbackUp')}
+            aria-pressed={decided === 'up'}
+            disabled={locked}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFeedback('up');
+            }}
+            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('up'))}
+          >
+            <ThumbsUp className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            data-testid="alert-verdict-feedback-down"
+            aria-label={t('alertVerdict.feedbackDown')}
+            aria-pressed={decided === 'down'}
+            disabled={locked}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFeedback('down');
+            }}
+            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('down'))}
+          >
+            <ThumbsDown className="h-3 w-3" />
+          </button>
+        </span>
+      )}
     </span>
   );
 }

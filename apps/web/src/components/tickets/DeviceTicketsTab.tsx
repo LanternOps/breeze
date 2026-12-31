@@ -81,15 +81,16 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
     written.current = search;
     setTyped(search);
   }, [search]);
-  useEffect(() => {
+  const writeSearch = useCallback(() => {
     const wanted = typed.trim();
-    if (wanted === written.current) return undefined;
-    const timer = setTimeout(() => {
-      written.current = wanted;
-      setFilters({ ticketSearch: wanted, ticketRows: '' });
-    }, SEARCH_WAIT_MS);
-    return () => clearTimeout(timer);
+    if (wanted === written.current) return;
+    written.current = wanted;
+    setFilters({ ticketSearch: wanted, ticketRows: '' });
   }, [typed, setFilters]);
+  useEffect(() => {
+    const timer = setTimeout(writeSearch, SEARCH_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [writeSearch]);
 
   // The names a partner gave its statuses and priorities; they are the partner's, whatever organization asks.
   const [config, setConfig] = useState<TicketConfig | null>(null);
@@ -169,6 +170,9 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
             value={typed}
             maxLength={SEARCH_MAX}
             onChange={(e) => setTyped(e.target.value)}
+            // A click on a ticket or on another tab leaves the box first: Back then finds the search.
+            onBlur={writeSearch}
+            onKeyDown={(e) => { if (e.key === 'Enter') writeSearch(); }}
             aria-label={t('deviceTicketsTab.searchLabel')}
             placeholder={t('deviceTicketsTab.searchLabel')}
             data-testid="device-tickets-search"
