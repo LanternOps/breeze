@@ -124,7 +124,7 @@
 # The drain withdraws the process from the proxy, then closes its agent sockets
 # over 5 minutes, paced so the other processes admit every agent; each agent is
 # told when to come back. A process that is stopped while it drains finishes
-# the drain first (up to 5 minutes, hence the 7-minute stop grace below); one
+# the drain first (up to 5 minutes, hence the 9-minute stop grace below); one
 # stopped without a drain closes its sockets at once, before its database pool.
 
 # Every API process: the shipped `api` service plus these.
@@ -159,7 +159,7 @@ x-api-process: &api-process
     <<: *api-process-env
   volumes:
     - api_shared:/var/lib/breeze-shared
-  stop_grace_period: &api-stop-grace 7m
+  stop_grace_period: &api-stop-grace 9m
   depends_on:
     api-shared-init:
       condition: service_completed_successfully
@@ -179,7 +179,8 @@ services:
     volumes:
       - api_shared:/var/lib/breeze-shared
     # A stop during an operator drain lets it finish (index.ts
-    # SHUTDOWN_DRAIN_WAIT_MS, 5 minutes) before the 90-second shutdown.
+    # SHUTDOWN_DRAIN_WAIT_MS, 5 minutes) before the shutdown phases, which take
+    # up to 192 seconds when every one of them runs into its timeout.
     stop_grace_period: *api-stop-grace
     depends_on:
       api-shared-init:
