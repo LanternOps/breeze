@@ -11,6 +11,7 @@ vi.mock('./softwarePolicyCoverage', () => ({
 import { checkDefaultListPlacement } from './softwarePolicyCoverage';
 import {
   applyDefaultListChange,
+  blocklistRulesStillCovering,
   planDefaultListChange,
   ruleMatchesTitle,
   type DefaultListRow,
@@ -38,30 +39,6 @@ describe('planDefaultListChange', () => {
     expect(softwareOf(plan.changed.get('allow-1'))).toEqual([{ name: 'Zoom', vendor: 'Zoom Video', permittedOnly: true }]);
   });
 
-  it('approve creates the Default Allowlist with every title when there is none', () => {
-    const plan = planDefaultListChange({
-      action: 'approve', rows: [], titles: [{ name: 'Zoom', vendor: null }, { name: 'Slack', vendor: 'Slack' }],
-    });
-    expect(plan.target).toBeNull();
-    expect(plan.create).toEqual({
-      software: [{ name: 'Zoom', permittedOnly: true }, { name: 'Slack', vendor: 'Slack', permittedOnly: true }],
-      allowUnknown: false,
-    });
-    expect(plan.results.map((r) => r.outcome)).toEqual(['succeeded', 'succeeded']);
-  });
-
-  it('approve sets permittedOnly on an existing rule without it and reports succeeded', () => {
-    const plan = planDefaultListChange({
-      action: 'approve',
-      rows: [allowlist([{ name: 'Zoom', vendor: 'Zoom Video', minVersion: '5.0' }])],
-      titles: [{ name: 'zoom', vendor: 'zoom video' }],
-    });
-    expect(plan.results[0]).toMatchObject({ outcome: 'succeeded' });
-    expect(softwareOf(plan.changed.get('allow-1'))).toEqual([
-      { name: 'Zoom', vendor: 'Zoom Video', minVersion: '5.0', permittedOnly: true },
-    ]);
-  });
-
   it('approve of a permitted title not on the blocklist is unchanged', () => {
     const plan = planDefaultListChange({
       action: 'approve',
@@ -71,6 +48,135 @@ describe('planDefaultListChange', () => {
     expect(plan.results).toEqual([{ title: { name: 'Zoom', vendor: null }, outcome: 'unchanged' }]);
     expect(plan.changed.size).toBe(0);
     expect(plan.create).toBeNull();
+  });
+
+  describe('approve records an answer and changes nothing else', () => {
+    const zoom = { name: 'Zoom', vendor: null };
+    const approve = (rows: DefaultListRow[], ...titles: Array<{ name: string; vendor: string | null }>) =>
+      planDefaultListChange({ action: 'approve', rows, titles: titles.length > 0 ? titles : [zoom] });
+
+    it('a required rule for every version stays, and the answer is already allowed and required', () => {
+      const plan = approve([allowlist([{ name: 'ZOOM', catalogId: '', minVersion: ' ' }])]);
+      expect(plan.results).toEqual([{ title: zoom, outcome: 'unchanged', alreadyRequired: true }]);
+      expect(plan.changed.size).toBe(0);
+      // Taken off the blocklist at the same time, the required rule is still not touched.
+      const moved = approve([allowlist([{ name: 'Zoom' }]), blocklist([{ name: 'Zoom' }])]);
+      expect(moved.results).toEqual([
+        { title: zoom, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST', changedRows: ['block-1'], alreadyRequired: true },
+      ]);
+    });
+
+    it.each([
+      ['minVersion', { minVersion: '5.0' }],
+      ['maxVersion', { maxVersion: '6.0' }],
+      ['catalogId', { catalogId: '11111111-1111-4111-8111-111111111111' }],
+    ])('rules with a version or a catalog limit stay, and a permitted rule is added beside them (%s)', (_key, limit) => {
+      const own = [{ name: 'Zoom', ...limit }, { name: 'Zoom', ...limit, permittedOnly: true }];
+      const plan = approve([allowlist(own)]);
+      expect(plan.results).toEqual([{ title: zoom, outcome: 'succeeded', changedRows: ['allow-1'] }]);
+      expect(softwareOf(plan.changed.get('allow-1'))).toEqual([...own, { name: 'Zoom', permittedOnly: true }]);
+    });
+
+    it('a rule with another letter that lower case joins gets the own rule of the title beside it, once', () => {
+      const kelvin = { name: '\u212aiosk', vendor: null };
+      const plan = approve([allowlist([{ name: 'Kiosk' }])], kelvin);
+      expect(softwareOf(plan.changed.get('allow-1'))).toEqual([{ name: 'Kiosk' }, { name: '\u212aiosk', permittedOnly: true }]);
+      expect(approve([allowlist([{ name: 'Kiosk' }, { name: '\u212aiosk', permittedOnly: true }])], kelvin).results[0]?.outcome).toBe('unchanged');
+      // A name that a device reports with a space at its end.
+      expect(approve([allowlist([{ name: 'Zoom ', permittedOnly: true }])], { name: 'Zoom ', vendor: null }).results[0]?.outcome).toBe('unchanged');
+    });
+
+    it('every denial of the title goes, from every active list', () => {
+      const plan = approve([
+        allowlist([], { rules: {
+          software: [], allowUnknown: false,
+          denied: [{ name: 'zoom' }, { name: 'Zoom', maxVersion: '3' }, { name: 'Other', autoRemove: true }],
+        } }),
+        blocklist([{ name: 'Zoom', autoRemove: true }, { name: 'ZOOM', minVersion: '2' }, { name: 'Zoom', catalogId: 'c' }, { name: 'Other' }]),
+        blocklist([{ name: 'Zoom' }], { id: 'block-2' }),
+      ]);
+      expect(plan.results).toEqual([
+        { title: zoom, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST', changedRows: ['allow-1', 'block-1', 'block-2'] },
+      ]);
+      expect(plan.changed.get('allow-1')).toEqual({
+        software: [{ name: 'Zoom', permittedOnly: true }], allowUnknown: false, denied: [{ name: 'Other', autoRemove: true }],
+      });
+      expect(softwareOf(plan.changed.get('block-1'))).toEqual([{ name: 'Other' }]);
+      expect(softwareOf(plan.changed.get('block-2'))).toEqual([]);
+    });
+
+    it('a wildcard denial stays and is named', () => {
+      const rows = [
+        allowlist([], { rules: { software: [], denied: [{ name: 'Zo*' }] } }),
+        blocklist([{ name: 'Zoom*', autoRemove: true }, { name: 'Zoom' }], { enforceMode: true }),
+      ];
+      const plan = approve(rows, { name: 'Zoom', vendor: 'Zoom Inc' });
+      // The rule without a vendor is not the own rule of a title that has one.
+      expect(plan.changed.has('block-1')).toBe(false);
+      expect((plan.changed.get('allow-1') as unknown as { denied: unknown }).denied).toEqual([{ name: 'Zo*' }]);
+      expect(blocklistRulesStillCovering(rows, plan, { name: 'Zoom', vendor: 'Zoom Inc' })).toEqual([
+        { name: 'Zo*', vendor: null, removes: false },
+        { name: 'Zoom*', vendor: null, removes: true },
+        { name: 'Zoom', vendor: null, removes: false },
+      ]);
+    });
+
+    it('a denial of the allowlist that removes by itself says so', () => {
+      const rows = [allowlist([], { enforceMode: true, rules: { software: [], denied: [{ name: 'Zo*', autoRemove: true }] } })];
+      expect(blocklistRulesStillCovering(rows, approve(rows), zoom)).toEqual([{ name: 'Zo*', vendor: null, removes: true }]);
+    });
+
+    it('without an allowlist: a denied title leaves the blocklist, any other is refused with SOFTWARE_ANSWER_NOT_STORABLE', () => {
+      const plan = approve([blocklist([{ name: 'zoom' }, { name: 'Other' }])], zoom, { name: 'Slack', vendor: null });
+      expect(plan.results).toEqual([
+        { title: zoom, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows: ['block-1'] },
+        { title: { name: 'Slack', vendor: null }, outcome: 'skipped', code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
+      ]);
+      expect(softwareOf(plan.changed.get('block-1'))).toEqual([{ name: 'Other' }]);
+      for (const rows of [[], [blocklist([])], [blocklist([{ name: 'Zoom*' }])]]) {
+        const none = approve(rows);
+        expect(none.results).toEqual([{ title: zoom, outcome: 'skipped', code: 'SOFTWARE_ANSWER_NOT_STORABLE' }]);
+        expect([none.create, none.changed.size]).toEqual([null, 0]);
+      }
+    });
+
+    it('without an allowlist: a title that the blocklist holds as approved is unchanged, and the entry stays', () => {
+      const rows = [blocklist([{ name: 'Zoom' }], { rules: { software: [], approved: [{ name: 'Zoom' }] } })];
+      expect(approve(rows)).toMatchObject({ results: [{ title: zoom, outcome: 'unchanged' }] });
+      const both = [blocklist([], { rules: { software: [{ name: 'Zoom' }], approved: [{ name: 'Zoom' }] } })];
+      const plan = approve(both);
+      expect(plan.results[0]).toMatchObject({ outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST' });
+      expect(plan.changed.get('block-1')).toEqual({ software: [], approved: [{ name: 'Zoom' }] });
+    });
+
+    it('a switched-off list is not written and is named', () => {
+      const off = { isActive: false };
+      // The active allowlist takes the answer; the switched-off blocklist still denies the title.
+      const plan = approve([allowlist([]), blocklist([{ name: 'Zoom' }], off)]);
+      expect([...plan.changed.keys()]).toEqual(['allow-1']);
+      expect(plan.results[0]).toMatchObject({ outcome: 'succeeded', switchedOff: [{ name: 'Default Blocklist', answer: 'denied' }] });
+      expect(plan.results[0]).not.toHaveProperty('code');
+      // The title leaves the blocklist; the switched-off allowlist holds it with the same answer.
+      const other = approve([allowlist([{ name: 'Zoom' }], off), blocklist([{ name: 'Zoom' }])]);
+      expect([...other.changed.keys()]).toEqual(['block-1']);
+      expect(other.results[0]).toMatchObject({ code: 'TAKEN_OFF_BLOCKLIST', switchedOff: [{ name: 'Default Allowlist', answer: 'approved' }] });
+    });
+
+    it.each([
+      ['an allowlist', [allowlist([], { isActive: false })]],
+      ['an allowlist beside an active blocklist without the title', [allowlist([], { isActive: false }), blocklist([])]],
+      ['a blocklist that denies the title', [blocklist([{ name: 'Zoom' }], { isActive: false })]],
+    ])('only a switched-off list could take the answer: SOFTWARE_DEFAULT_LIST_OFF (%s)', (_name, rows) => {
+      const plan = approve(rows);
+      expect(plan.results[0]).toMatchObject({ outcome: 'skipped', code: 'SOFTWARE_DEFAULT_LIST_OFF' });
+      expect(plan.changed.size).toBe(0);
+    });
+
+    it('a list with the name of a default and another mode is not a default list', () => {
+      const plan = approve([allowlist([], { mode: 'audit' }), blocklist([{ name: 'Zoom' }], { mode: 'audit' })]);
+      expect(plan.results[0]).toMatchObject({ outcome: 'skipped', code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
+      expect(plan.changed.size).toBe(0);
+    });
   });
 
   it('approve removes the title from the Default Blocklist and reports MOVED_FROM_OTHER_LIST', () => {
@@ -123,6 +229,20 @@ describe('planDefaultListChange', () => {
     expect([...plan.changed.keys()]).toEqual(['allow-1']);
   });
 
+  it('clear takes the title off denied and approved too', () => {
+    const plan = planDefaultListChange({
+      action: 'clear',
+      rows: [
+        allowlist([], { rules: { software: [], denied: [{ name: 'Zoom' }, { name: 'Other' }] } }),
+        blocklist([], { rules: { software: [], approved: [{ name: 'Zoom' }] } }),
+      ],
+      titles: [{ name: 'Zoom', vendor: null }],
+    });
+    expect(plan.results[0]).toMatchObject({ outcome: 'succeeded', changedRows: ['allow-1', 'block-1'] });
+    expect(plan.changed.get('allow-1')).toEqual({ software: [], denied: [{ name: 'Other' }] });
+    expect(plan.changed.get('block-1')).toEqual({ software: [], approved: [] });
+  });
+
   it('Zoom and zoom with vendor null and "" are one title', () => {
     const plan = planDefaultListChange({
       action: 'approve',
@@ -156,7 +276,22 @@ describe('planDefaultListChange', () => {
 });
 
 describe('ruleMatchesTitle', () => {
-  it('matches by lowered name and vendor, and needs literalName when the rule name carries *', () => {
+  it('tells names apart as the evaluator does, not as lower case does', () => {
+    expect(ruleMatchesTitle({ name: '\u212aiosk' }, { name: 'Kiosk', vendor: null })).toBe(false);
+    // Two spellings of one letter that upper case joins and lower case does not.
+    expect(ruleMatchesTitle({ name: 'ΟΔΟΣ' }, { name: 'οδος', vendor: null })).toBe(true);
+    expect(ruleMatchesTitle({ name: 'οδος' }, { name: 'οδοσ', vendor: null })).toBe(true);
+  });
+
+  it.each(['approve', 'deny', 'clear'] as const)('%s leaves the rule of the other name where it is', (action) => {
+    const other = { name: '\u212aiosk' };
+    const rows = [allowlist([other]), blocklist([other])];
+    const plan = planDefaultListChange({ action, rows, titles: [{ name: 'Kiosk', vendor: null }] });
+    for (const row of rows) expect(softwareOf(plan.changed.get(row.id) ?? row.rules)).toContainEqual(other);
+    if (action === 'clear') expect(plan.results[0]?.outcome).toBe('unchanged');
+  });
+
+  it('matches by name and vendor, and needs literalName when the rule name carries *', () => {
     expect(ruleMatchesTitle({ name: 'ZOOM', vendor: 'Zoom' }, { name: 'zoom', vendor: 'zoom' })).toBe(true);
     expect(ruleMatchesTitle({ name: 'Zoom' }, { name: 'Zoom', vendor: 'Zoom' })).toBe(false);
     expect(ruleMatchesTitle({ name: 'Zoom*' }, { name: 'Zoom*', vendor: null })).toBe(false);
@@ -221,7 +356,7 @@ describe('applyDefaultListChange', () => {
       order.push('placement');
       return { ok: true, overrides: [] };
     });
-    await applyDefaultListChange(tx, { orgId: ORG, action: 'approve', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
+    await applyDefaultListChange(tx, { orgId: ORG, action: 'deny', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
     expect(order.slice(0, 3)).toEqual(['advisoryLock', 'placement', 'lockRows:no key update']);
     // One lock per organization, keyed by its id.
     expect(JSON.stringify(tx.lastExecute)).toContain(`software-default-lists:${ORG}`);
@@ -245,13 +380,19 @@ describe('applyDefaultListChange', () => {
     expect(order).toEqual(['advisoryLock']);
   });
 
-  // #14797: the allowlist would govern no device, but the title is on the Default Blocklist.
-  describe('approve where the Default Allowlist would apply to no device', () => {
-    beforeEach(() => {
-      vi.mocked(checkDefaultListPlacement).mockResolvedValue({ ok: false, body: { error: 'would not apply' } });
+  describe('approve', () => {
+    const approve = (tx: any, names: string[], hooks: Record<string, unknown> = {}) => applyDefaultListChange(tx, {
+      orgId: ORG, action: 'approve', actorUserId: USER, titles: names.map((name) => ({ name, vendor: null })), ...hooks,
     });
-    const approve = (tx: any, names: string[], onLocked?: any) => applyDefaultListChange(tx, {
-      orgId: ORG, action: 'approve', actorUserId: USER, titles: names.map((name) => ({ name, vendor: null })), onLocked,
+
+    it('calls no placement check, creates no list, and asks neither onLocked nor onChange', async () => {
+      const [onLocked, onChange] = [vi.fn(), vi.fn()];
+      const { tx, order, inserts } = fakeTx({ locked: [allowlist([]), blocklist([{ name: 'Zoom' }])] });
+      const result = await approve(tx, ['Zoom'], { onLocked, onChange });
+      expect('applied' in result && result.applied).toMatchObject({ target: { id: 'allow-1' }, created: false, overrides: [] });
+      expect(order).toEqual(['advisoryLock', 'lockRows:no key update', 'update', 'update']);
+      expect(inserts).toEqual([]);
+      for (const asked of [checkDefaultListPlacement, onLocked, onChange]) expect(asked).not.toHaveBeenCalled();
     });
 
     it('takes a denied title off the blocklist and creates no allowlist', async () => {
@@ -259,7 +400,8 @@ describe('applyDefaultListChange', () => {
       const result = await approve(tx, ['Zoom']);
       expect(result).toEqual({
         applied: {
-          target: null, created: false, overrides: [], takenOffOnly: true,
+          target: null, created: false, overrides: [], blocklist: { id: 'block-1', name: 'Default Blocklist' },
+          activeListIds: ['block-1'],
           results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows: ['block-1'] }],
           changedRows: [{ id: 'block-1', name: 'Default Blocklist', mode: 'blocklist' }],
         },
@@ -271,39 +413,42 @@ describe('applyDefaultListChange', () => {
       expect(order).toEqual(['advisoryLock', 'lockRows:no key update', 'update']);
     });
 
-    it('leaves an existing allowlist alone', async () => {
-      const { tx, updates } = fakeTx({ locked: [allowlist([]), blocklist([{ name: 'Zoom' }])] });
+    it('nothing could be stored: 409 for the whole request, nothing written', async () => {
+      const { tx, updates, inserts } = fakeTx({ locked: [blocklist([{ name: 'Other' }])] });
+      expect(await approve(tx, ['Zoom', 'Slack'])).toEqual({
+        refused: { status: 409, body: {
+          error: expect.stringMatching(/no "Default Allowlist".*Create an allowlist.*under Software policies/), code: 'SOFTWARE_ANSWER_NOT_STORABLE',
+        } },
+      });
+      expect([updates, inserts]).toEqual([[], []]);
+    });
+
+    it('only switched-off lists: 409 that names them', async () => {
+      const { tx, updates } = fakeTx({ locked: [allowlist([], { isActive: false })] });
       const result = await approve(tx, ['Zoom']);
-      expect('applied' in result && result.applied.changedRows.map((r) => r.id)).toEqual(['block-1']);
-      expect(updates).toHaveLength(1);
-    });
-
-    it('a title that is not on the blocklist keeps the refusal, with nothing written', async () => {
-      const { tx, updates, inserts } = fakeTx({ locked: [allowlist([]), blocklist([{ name: 'Other' }])] });
-      expect(await approve(tx, ['Zoom'])).toEqual({ refused: { status: 409, body: { error: 'would not apply' } } });
+      expect(result).toEqual({ refused: { status: 409, body: {
+        error: expect.stringContaining('"Default Allowlist" is switched off'), code: 'SOFTWARE_DEFAULT_LIST_OFF', lists: ['Default Allowlist'],
+      } } });
       expect(updates).toEqual([]);
-      expect(inserts).toEqual([]);
     });
 
-    it('in a mixed batch the titles that are not on the blocklist are skipped with their own code', async () => {
+    it('names only a list that could take the answer', async () => {
+      const off = { isActive: false };
+      const lists = async (locked: DefaultListRow[]) => {
+        const result = await approve(fakeTx({ locked }).tx, ['Zoom']);
+        return 'refused' in result ? (result.refused.body as { lists?: string[] }).lists : null;
+      };
+      expect(await lists([allowlist([], off), blocklist([{ name: 'Other' }], off)])).toEqual(['Default Allowlist']);
+      expect(await lists([allowlist([], off), blocklist([{ name: 'Zoom' }], off)])).toEqual(['Default Allowlist']);
+      expect(await lists([blocklist([{ name: 'Zoom' }], off)])).toEqual(['Default Blocklist']);
+    });
+
+    it('in a mixed batch the titles that cannot be stored are skipped with their own code', async () => {
       const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom' }])] });
       const result = await approve(tx, ['Zoom', 'Slack']);
-      expect('applied' in result && result.applied.results).toEqual([
-        { title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows: ['block-1'] },
-        { title: { name: 'Slack', vendor: null }, outcome: 'skipped', code: 'ALLOWLIST_WOULD_NOT_APPLY' },
+      expect('applied' in result && result.applied.results.map((r) => [r.outcome, r.code])).toEqual([
+        ['succeeded', 'TAKEN_OFF_BLOCKLIST'], ['skipped', 'SOFTWARE_ANSWER_NOT_STORABLE'],
       ]);
-    });
-
-    it("a person's wildcard rule is not the title's own rule: refused", async () => {
-      const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom*' }])] });
-      expect(await approve(tx, ['Zoom*'])).toHaveProperty('refused');
-    });
-
-    it('writes no link, so the link checks (onLocked) are not asked', async () => {
-      const onLocked = vi.fn(async () => ({ status: 409 as const, body: { error: 'foreign link' } }));
-      const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom' }])] });
-      expect(await approve(tx, ['Zoom'], onLocked)).toHaveProperty('applied');
-      expect(onLocked).not.toHaveBeenCalled();
     });
   });
 
@@ -343,36 +488,36 @@ describe('applyDefaultListChange', () => {
   });
 
   it('creates the target list once for many titles', async () => {
-    const { tx, inserts, updates } = fakeTx({ locked: [], created: { id: 'allow-new', name: 'Default Allowlist' } });
+    const { tx, inserts, updates } = fakeTx({ locked: [], created: { id: 'block-new', name: 'Default Blocklist' } });
     const result = await applyDefaultListChange(tx, {
-      orgId: ORG, action: 'approve', actorUserId: USER,
+      orgId: ORG, action: 'deny', actorUserId: USER,
       titles: [{ name: 'A', vendor: null }, { name: 'B', vendor: null }],
     });
     expect(inserts).toHaveLength(1);
-    expect(inserts[0]).toMatchObject({ orgId: ORG, name: 'Default Allowlist', mode: 'allowlist', createdBy: USER });
+    expect(inserts[0]).toMatchObject({ orgId: ORG, name: 'Default Blocklist', mode: 'blocklist', createdBy: USER });
     expect(updates).toHaveLength(0);
-    expect(result).toMatchObject({ applied: { created: true, target: { id: 'allow-new', name: 'Default Allowlist' } } });
+    expect(result).toMatchObject({ applied: { created: true, target: { id: 'block-new', name: 'Default Blocklist' } } });
   });
 
   it('a created list that comes back without a row fails the write instead of reporting success', async () => {
     const { tx } = fakeTx({ locked: [] });
     tx.insert = vi.fn(() => ({ values: () => ({ returning: () => Promise.resolve([]) }) }));
     await expect(applyDefaultListChange(tx, {
-      orgId: ORG, action: 'approve', actorUserId: USER, titles: [{ name: 'A', vendor: null }],
+      orgId: ORG, action: 'deny', actorUserId: USER, titles: [{ name: 'A', vendor: null }],
     })).rejects.toThrow('The default software list was not created');
   });
 
   it('runs onLocked after the row lock and before any write; its refusal writes nothing', async () => {
-    const { tx, order } = fakeTx({ locked: [allowlist([])] });
+    const { tx, order } = fakeTx({ locked: [blocklist([])] });
     const onLocked = vi.fn(async () => {
       order.push('onLocked');
       return { status: 403 as const, body: { error: 'no' } };
     });
     const result = await applyDefaultListChange(tx, {
-      orgId: ORG, action: 'approve', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER, onLocked,
+      orgId: ORG, action: 'deny', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER, onLocked,
     });
     expect(result).toEqual({ refused: { status: 403, body: { error: 'no' } } });
-    expect(onLocked).toHaveBeenCalledWith(expect.objectContaining({ id: 'allow-1' }));
+    expect(onLocked).toHaveBeenCalledWith(expect.objectContaining({ id: 'block-1' }));
     expect(order).toEqual(['advisoryLock', 'lockRows:no key update', 'onLocked']);
     expect(order).not.toContain('update');
     expect(order).not.toContain('insert');

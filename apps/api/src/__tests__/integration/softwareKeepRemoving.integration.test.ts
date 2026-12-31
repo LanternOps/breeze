@@ -191,6 +191,7 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
 
   it('refuses a title on the Default Allowlist KEEP_REMOVING_APPROVED and writes nothing', async () => {
     const f = await seedOrgEnv();
+    await getTestDb().insert(softwarePolicies).values({ orgId: f.orgId, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } });
     expect((await call(f.env, '/approve', { softwareName: f.title, vendor: 'Example' })).status).toBeLessThan(300);
 
     const res = await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
@@ -537,6 +538,7 @@ describe('POST /software-inventory/remove with keepRemoving (real routes)', () =
 
   it('a refused keep-removing step writes no run and queues nothing', async () => {
     const f = await seedOrgEnv();
+    await getTestDb().insert(softwarePolicies).values({ orgId: f.orgId, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } });
     expect((await call(f.env, '/approve', { softwareName: f.title, vendor: 'Example' })).status).toBeLessThan(300);
 
     const res = await call(f.env, '/remove', {
