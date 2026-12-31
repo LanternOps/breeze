@@ -166,4 +166,5 @@ Run on 2026-12-30 for dependabot PR #15573 (`@anthropic-ai/claude-agent-sdk` 0.3
 - D1 **No**, unchanged: without the guard the CLI sends `display: "updates"` plus the beta, and rewrites an explicit `omitted`; with `CLAUDE_CODE_THINKING_DISPLAY_UPDATES=0` the request carries `{"type":"adaptive"}` and no updates beta. An explicit `updates` is still refused; the refusal now lists `highlights` as a third allowed choice beside `summarized` and `omitted`.
 - D2 **Yes**, unchanged: `settings.fastMode` still produces `speed: "fast"`.
 - D3 unchanged: `inference_geo` still travels via `CLAUDE_CODE_EXTRA_BODY`.
-- Base beta header (guarded): the same seven betas as on 0.3.323.
+- Base beta header (guarded): the same seven betas as on 0.3.323 when the child talks to a custom base URL. On the first-party endpoint with an API key the list grows by one, `cyber-verification-status-2026-10-26` (checked with a fake key against a local fake endpoint).
+- New since 0.3.339: a reply cut off by a broken stream is also emitted, as an assistant message with `aborted: true`, before the error message. `observeSdkMessage` does not count it as output, so an agent run can still fail over.
