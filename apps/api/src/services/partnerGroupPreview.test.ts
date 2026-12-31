@@ -6,6 +6,7 @@ vi.mock('./partnerGroupEvaluation', () => ({
   listPartnerGroupEvaluationOrgIds: vi.fn(),
 }));
 vi.mock('./filterEngine', () => ({
+  ALL_ORGS_PREVIEW_TIMEOUT_MS: 2000,
   evaluateFilterWithPreview: vi.fn(),
   evaluateFilterWithPreviewInOrgs: vi.fn(),
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {},
@@ -51,7 +52,7 @@ describe('previewPartnerGroup', () => {
     expect(evaluate).not.toHaveBeenCalled();
   });
 
-  it('keeps the whole budget for the orgs in turn when one query for all runs out of time', async () => {
+  it('counts the time of one query for all that ran out against the budget for the orgs in turn', async () => {
     let clock = 0;
     const evaluateAll = vi.fn<typeof evaluateFilterWithPreviewInOrgs>().mockImplementation(async () => { clock += 4000; return null; });
     const evaluate = vi.fn<typeof evaluateFilterWithPreview>().mockImplementation(async () => {
@@ -60,7 +61,7 @@ describe('previewPartnerGroup', () => {
     });
     const listOrgIds = vi.fn().mockResolvedValueOnce(['org-a', 'org-b']).mockResolvedValueOnce(['org-c']);
     const result = await previewPartnerGroup(group, auth, { limit: 10, now: () => clock, listOrgIds, evaluate, evaluateAll });
-    expect(result).toMatchObject({ total: 3, partial: false, evaluatedOrgs: 3, totalOrgs: 3 });
+    expect(result).toMatchObject({ total: 1, partial: true, partialReason: 'budget', evaluatedOrgs: 1, totalOrgs: 3 });
   });
 
   it('paginates eligible org discovery and evaluates only accessible orgs, sequentially', async () => {

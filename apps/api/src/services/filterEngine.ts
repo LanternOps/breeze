@@ -1219,8 +1219,8 @@ export class FilterQueryTimeoutError extends Error {
  * bound is the caller's to apply, so run the statements here. Catch
  * {@link FilterQueryTimeoutError} OUTSIDE this call, and do not start it beside
  * sibling statements in a `Promise.all` (it opens savepoints when a request
- * context is held; docs/agents/tenancy-rls.md). `timeoutMs` exists for tests
- * only; production callers take the default.
+ * context is held; docs/agents/tenancy-rls.md). `timeoutMs` is for
+ * tests and {@link ALL_ORGS_PREVIEW_TIMEOUT_MS}; other callers take the default.
  *
  * `run` may lower the limit further. The limit in force before the call is
  * back when it returns or throws.
@@ -1287,7 +1287,7 @@ export async function withFilterStatementTimeout<T>(
       // would mean matching the driver's message text, which is localized by
       // `lc_messages` and so would silently stop matching on a differently
       // configured deployment — worse than the imprecision. The imprecision is
-      // bounded and acceptable here: the window is 500ms wide, the caller's
+      // bounded and acceptable here: the window is 500ms wide (2 s for a preview over all orgs), the caller's
       // worst case is being told to narrow a filter that was actually
       // cancelled by an operator, and the event code's registry entry records
       // this caveat so triage does not read the warning as proof of a slow
@@ -1443,13 +1443,14 @@ export async function evaluateFilterWithPreviewInOrgs(
   options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[]; previewLimit?: number }
 ): Promise<{ totalCount: number; organizationCount: number; devices: Array<FilterPreviewDevice & { orgId: string }> } | null> {
   const { orgIds, previewLimit = 10 } = options;
+  const filterSQL = buildGroupSQL(filter);
   const matching = (ids: readonly string[]) => and(
     inArray(devices.orgId, [...ids]),
     eq(devices.isEphemeral, false),
     siteScopeCondition(options.allowedSiteIds),
     deviceIdScopeCondition(options.allowedDeviceIds),
     decommissionedScopeCondition(options.excludeDecommissioned),
-    buildGroupSQL(filter)
+    filterSQL
   );
   try {
     return await withFilterStatementTimeout(async (tx) => {
@@ -1483,7 +1484,8 @@ export async function evaluateFilterWithPreviewInOrgs(
         })
         .from(devices)
         .where(matching(sampleOrgIds))
-        .orderBy(sql`array_position(${sqlUuidArray(sampleOrgIds)}, ${devices.orgId})`)
+        // One org needs no order, and without it the read stops at the limit.
+        .orderBy(...(sampleOrgIds.length > 1 ? [sql`array_position(${sqlUuidArray(sampleOrgIds)}, ${devices.orgId})`] : []))
         .limit(previewLimit);
 
       return {
@@ -1493,8 +1495,9 @@ export async function evaluateFilterWithPreviewInOrgs(
       };
     }, { timeoutMs: ALL_ORGS_PREVIEW_TIMEOUT_MS });
   } catch (error) {
-    if (error instanceof FilterQueryTimeoutError) return null;
-    throw error;
+    if (!(error instanceof FilterQueryTimeoutError)) throw error;
+    console.warn(`[filterPreview] preview over ${orgIds.length} orgs timed out; asking each org`);
+    return null;
   }
 }
 

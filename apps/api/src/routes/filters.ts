@@ -351,7 +351,7 @@ filterRoutes.post(
     // matching id set. evaluateFilter applies no row limit, so the per-org
     // previewLimit cap never truncates this path.
     if (idsOnly) {
-      const deviceIds: string[] = [];
+      let deviceIds: string[] = [];
       let evaluatingOrgId: string | null = null;
       try {
         const all = !askAtOnce ? null : await evaluateFilterInOrgs(
@@ -359,12 +359,13 @@ filterRoutes.post(
           { orgIds, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned, timeoutMs: ALL_ORGS_PREVIEW_TIMEOUT_MS }
         ).catch((error: unknown) => {
           // Each org may still fit its own limit, so ask them in turn.
-          if (error instanceof FilterQueryTimeoutError) return null;
-          throw error;
+          if (!(error instanceof FilterQueryTimeoutError)) throw error;
+          console.warn(`[filterPreview] id list over ${orgIds.length} orgs timed out; asking each org`);
+          return null;
         });
         if (all) {
           organizationCount = all.organizationCount;
-          deviceIds.push(...all.deviceIds);
+          deviceIds = all.deviceIds;
         }
         for (const orgId of all ? [] : orgIds) {
           evaluatingOrgId = orgId;

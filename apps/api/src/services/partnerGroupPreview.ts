@@ -1,6 +1,6 @@
 import type { FilterConditionGroup, FilterPreviewDevice } from '@breeze/shared/types/filters';
 import type { AuthContext } from '../middleware/auth';
-import { evaluateFilterWithPreview, evaluateFilterWithPreviewInOrgs, FilterQueryTimeoutError } from './filterEngine';
+import { ALL_ORGS_PREVIEW_TIMEOUT_MS, evaluateFilterWithPreview, evaluateFilterWithPreviewInOrgs, FilterQueryTimeoutError } from './filterEngine';
 import { reportFilterPreviewTimeout } from './filterPreviewTimeout';
 import { listPartnerGroupEvaluationOrgIds, PARTNER_GROUP_ORG_PAGE_SIZE } from './partnerGroupEvaluation';
 
@@ -30,7 +30,7 @@ export async function previewPartnerGroup(
   { budgetMs = 5000, limit, now = () => performance.now(), listOrgIds = listPartnerGroupEvaluationOrgIds,
     evaluate = evaluateFilterWithPreview, evaluateAll = evaluateFilterWithPreviewInOrgs }: PartnerGroupPreviewOptions,
 ): Promise<PartnerGroupPreviewResult> {
-  let started = now();
+  const started = now();
   const orgIds: string[] = [];
   const accessible = new Set(auth.accessibleOrgIds ?? []);
   let after: string | null = null;
@@ -47,12 +47,10 @@ export async function previewPartnerGroup(
   const result: PartnerGroupPreviewResult = { devices, total: 0,
     partial: false, partialReason: null, evaluatedOrgs: 0, totalOrgs: orgIds.length };
   const previewLimit = Math.max(0, limit);
-  const allStarted = now();
-  if (orgIds.length > 1 && allStarted - started < budgetMs) {
+  // Its count and its sample may each take the whole limit.
+  if (orgIds.length > 1 && now() - started + 2 * ALL_ORGS_PREVIEW_TIMEOUT_MS <= budgetMs) {
     const all = await evaluateAll(group.filterConditions, { orgIds, allowedSiteIds: null, previewLimit });
     if (all) return { ...result, devices: all.devices, total: all.totalCount, evaluatedOrgs: orgIds.length };
-    // Too slow for one query: the loop keeps the whole budget it had.
-    started += now() - allStarted;
   }
   for (const orgId of orgIds) {
     if (now() - started >= budgetMs) {
