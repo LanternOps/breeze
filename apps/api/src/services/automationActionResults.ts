@@ -390,7 +390,7 @@ async function recordMonitorEpisodeOutcomes(
 /**
  * True while a device other than `deviceId` has an open row and an unfinished
  * action, so a full reconcile could only leave the run `running`. A row left
- * stale by a crash between a dispatch commit and its reconcile has no
+ * stale by a crash or a failed reconcile after a dispatch commit has no
  * unfinished action, so it never holds off the full pass that repairs it.
  */
 async function otherDeviceInFlight(runId: string, deviceId: string): Promise<boolean> {
