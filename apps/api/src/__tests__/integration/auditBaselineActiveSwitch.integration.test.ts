@@ -150,22 +150,39 @@ describe('audit baseline Active switch (real Postgres)', () => {
 });
 
 const ONE_ACTIVE_INDEX = 'audit_baselines_one_active_per_org_os';
+/** As migration 0047 creates it. */
+const CREATE_ONE_ACTIVE_INDEX =
+  `CREATE UNIQUE INDEX ${ONE_ACTIVE_INDEX} ON public.audit_baselines(org_id, os_type) WHERE is_active = true`;
 
 // The first request stops before it commits, the second one starts, then the
 // first goes on. Run with the partial unique index and without it, because not
-// every database has it.
+// every database has it: one built from the baseline file does not. Each case
+// creates or drops it as it needs, and leaves the database as it found it, for
+// the test files that run after this one.
 describe.each([['with', true], ['without', false]])('two activations at once, %s the unique index', (_label, withIndex) => {
+  /** The statement that creates the index as it is now, or null when there is none. */
+  const indexDefinition = async () => {
+    const [row] = await getTestDb().execute<{ definition: string | null }>(sql`
+      select pg_get_indexdef(to_regclass(${`public.${ONE_ACTIVE_INDEX}`})) as definition`);
+    return row!.definition;
+  };
+  const setIndex = async (definition: string | null) => {
+    if ((await indexDefinition()) === definition) return;
+    await getTestDb().execute(sql.raw(`DROP INDEX IF EXISTS public.${ONE_ACTIVE_INDEX}`));
+    if (definition) await getTestDb().execute(sql.raw(definition));
+  };
+  let found: string | null = null;
+
   beforeEach(async () => {
-    if (!withIndex) await getTestDb().execute(sql.raw(`DROP INDEX IF EXISTS ${ONE_ACTIVE_INDEX}`));
+    found = await indexDefinition();
+    await setIndex(withIndex ? found ?? CREATE_ONE_ACTIVE_INDEX : null);
   });
   afterEach(async () => {
     activeAuth = null;
     vi.mocked(enqueueAuditDriftEvaluation).mockReset();
-    if (withIndex) return;
     await getTestDb().delete(auditBaselines);
-    await getTestDb().execute(sql.raw(
-      `CREATE UNIQUE INDEX IF NOT EXISTS ${ONE_ACTIVE_INDEX} ON public.audit_baselines(org_id, os_type) WHERE is_active = true`,
-    ));
+    await setIndex(found);
+    expect(await indexDefinition()).toBe(found);
   });
 
   async function interleave(first: unknown, second: unknown) {
