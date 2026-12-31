@@ -231,7 +231,7 @@ describe('manage_software_policies update: rules the call leaves out', () => {
 
   it('keeps allowUnknown when only the software list is given', async () => {
     const { written } = await update(stored(), { rules: { software: [{ name: 'Fabrikam' }] } });
-    expect(written!.rules).toEqual({ software: [{ name: 'Fabrikam' }], allowUnknown: true });
+    expect(written!.rules).toEqual({ software: [{ name: 'Fabrikam', since: expect.any(String) }], allowUnknown: true });
   });
 
   it('changes nothing in the rules when none is named', async () => {

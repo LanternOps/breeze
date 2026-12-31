@@ -384,15 +384,10 @@ export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
 export type SoftwarePolicyInstallAuditAction =
   (typeof SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS)[keyof typeof SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS];
 
-export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRulesDefinition {
-  if (!rules || typeof rules !== 'object') {
-    return { software: [], allowUnknown: false };
-  }
-
-  const raw = rules as Record<string, unknown>;
-  const rawSoftware = Array.isArray(raw.software) ? raw.software : [];
-
-  const software = rawSoftware
+/** The rules of one list, rebuilt from the known keys. An entry without a name is no rule. */
+function normalizeRuleList(raw: unknown): SoftwarePolicyRuleDefinition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
     .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
     .map((entry) => {
       const name = readOptionalString(entry.name);
@@ -406,6 +401,7 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       const maxVersion = readOptionalString(entry.maxVersion);
       const catalogId = readOptionalString(entry.catalogId);
       const reason = readOptionalString(entry.reason);
+      const since = readOptionalString(entry.since);
 
       if (vendor) rule.vendor = vendor;
       if (minVersion) rule.minVersion = minVersion;
@@ -415,12 +411,25 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       if (entry.literalName === true) rule.literalName = true;
       // Allowlist-only keys (#7947)
       if (entry.permittedOnly === true) rule.permittedOnly = true;
-      // Blocklist-only keys (#8959)
+      // Blocklist-only keys (#8959), also on a denial of an allowlist
       if (entry.autoRemove === true) rule.autoRemove = true;
+      // Set by the server on a denial (softwarePolicyRuleLists.stampDenialsSince)
+      if (since) rule.since = since;
 
       return rule;
     })
     .filter((entry): entry is SoftwarePolicyRuleDefinition => entry !== null);
+}
+
+export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRulesDefinition {
+  if (!rules || typeof rules !== 'object') {
+    return { software: [], allowUnknown: false };
+  }
+
+  const raw = rules as Record<string, unknown>;
+  const software = normalizeRuleList(raw.software);
+  const approved = normalizeRuleList(raw.approved);
+  const denied = normalizeRuleList(raw.denied);
 
   const rawExecutable = Array.isArray(raw.executable) ? raw.executable : [];
   const executable = rawExecutable
@@ -450,6 +459,8 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
     software,
     allowUnknown: raw.allowUnknown === true,
   };
+  if (approved.length > 0) result.approved = approved;
+  if (denied.length > 0) result.denied = denied;
   if (executable.length > 0) {
     result.executable = executable;
   }

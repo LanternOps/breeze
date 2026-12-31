@@ -114,10 +114,10 @@ export async function assertMayArmInstall(
 }
 
 // ---------------------------------------------------------------------------
-// Removal arming (#8959 W4a): `autoRemove` on a blocklist rule ("keep
-// removing") uninstalls that title from every device the list governs, and
-// `remediationOptions.autoUninstall` uninstalls every title a blocklist names,
-// or an allowlist does not. Running a removal needs devices.execute and MFA
+// Removal arming (#8959 W4a): `autoRemove` on a blocklist rule or on a denied
+// title of an allowlist ("keep removing") uninstalls that title from every
+// device the list governs, and `remediationOptions.autoUninstall` uninstalls
+// every title a blocklist names, or an allowlist denies or does not name. Running a removal needs devices.execute and MFA
 // (routes/softwareInventoryRemoval.ts), and a policy that removes more by
 // itself is the same authority, so such a write needs both on top of the
 // policy write gate, as autoInstall does above.

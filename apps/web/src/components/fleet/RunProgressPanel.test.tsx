@@ -197,6 +197,9 @@ describe('RunProgressPanel rendering', () => {
     await waitFor(() => expect(screen.getByTestId(`run-progress-target-${DEVICE_A}`)).toBeTruthy());
     const text = screen.getByTestId(`run-progress-summary-${DEVICE_A}`).textContent ?? '';
     expect(text.length).toBeLessThan(400);
+    // The rest is one click away.
+    expect(screen.getByTestId(`run-progress-whole-${DEVICE_A}`)).not.toHaveAttribute('open');
+    expect(screen.getByTestId(`run-progress-whole-${DEVICE_A}`)).toHaveTextContent(huge);
   });
 
   it('derives the summary from target rows when the roll-up has not caught up yet (#3452)', async () => {

@@ -46,6 +46,12 @@
       "everyMinute": "Toutes les minutes",
       "everyNMinutes": "Toutes les {{count}} minutes",
       "everyHourAtMinute": "Toutes les heures à la minute {{minute}}",
+      "everyDayAt": "Tous les jours à {{times}}",
+      "onWeekdays": "Chaque {{days}} à {{times}}",
+      "onMonthDay": "Le jour {{day}} de chaque mois à {{times}}",
+      "onMonthDays": "Les jours {{days}} de chaque mois à {{times}}",
+      "exceptShortMonths": "{{schedule}}, sauf les mois qui n’ont pas ce jour",
+      "skippingMissingDays": "{{schedule}} ; les jours qui n’existent pas dans un mois sont omis",
       "timezone": "Fuseau horaire : {{timezone}}",
       "quickPresets": "Préréglages rapides :",
       "presets": {
@@ -878,6 +884,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Pour {{formatted}} appareil, on ne sait pas si le script est arrivé, et il n’est pas renvoyé",
+      "deliveryUnknown_other": "Pour {{formatted}} appareils, on ne sait pas si le script est arrivé, et il n’est pas renvoyé",
       "runsWhenOnline": "S'exécute quand l'appareil est en ligne",
       "someRunWhenOnline": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront",
       "someRunWhenOnline_one": "{{formatted}} appareil sur {{total}} n’est pas en ligne : le script s’y exécutera dès qu’il le sera",
@@ -901,6 +909,7 @@
       "tooManyGroups": "Une exécution peut cibler au plus {{max}} groupes.",
       "countingMembers": "Dénombrement des membres...",
       "countFailed": "Impossible de dénombrer les membres des groupes sélectionnés. Le serveur vérifie la limite lors de l'exécution.",
+      "detailsFailed": "Impossible de lire lesquels de ces appareils correspondent au système d’exploitation du script et lesquels sont hors ligne.",
       "summaryUnique": "{{count}} appareil(s) unique(s) dans les groupes sélectionnés",
       "summaryCompatible": "{{count}} peuvent exécuter ce script (système d'exploitation compatible)",
       "summaryOffline": "{{count}} d'entre eux sont hors ligne et s'exécuteront lorsque l'appareil sera en ligne",
@@ -910,6 +919,7 @@
       "warningsTitle": "Remarques du serveur",
       "confirmDescription": "Exécuter « {{name}} » sur {{groups}} groupe(s) d'appareils en tant que {{runAs}}. Les scripts sont mis en file d'attente et démarrent immédiatement.",
       "confirmDescriptionOffline": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
+      "confirmDescriptionUnknown": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et les appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
       "confirmMembers": "{{count}} appareil(s) unique(s) font partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
       "confirmMembersUnknown": "Le nombre d'appareils n'est pas encore connu ; l'appartenance est lue lorsque vous confirmez.",
       "errors": {

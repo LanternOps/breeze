@@ -70,7 +70,7 @@ export function MonitoringTab({
       <OidTable collection={collection} timezone={timezone} />
       <MetricHistoryCharts assetId={assetId} collection={collection} timezone={timezone} />
       <NetworkChecksSection assetId={assetId} checks={checks} timezone={timezone} checksError={checksError} onRetry={() => void reload()} />
-      <ThresholdAlertsSection thresholds={thresholds} collection={collection} thresholdsError={thresholdsError} onRetry={() => void reload()} />
+      <ThresholdAlertsSection assetId={assetId} thresholds={thresholds} collection={collection} thresholdsError={thresholdsError} onRetry={() => void reload()} />
     </div>
   );
 }

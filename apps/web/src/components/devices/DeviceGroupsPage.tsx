@@ -14,6 +14,7 @@ import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
+import { DeviceGroupUsage } from "./DeviceGroupUsage";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -1194,6 +1195,7 @@ export default function DeviceGroupsPage() {
               ))}
             </select>
           </div>}
+          <DeviceGroupUsage groupId={selectedGroup.id} />
           <DeviceGroupReportUsage groupId={selectedGroup.id} />
           {formError && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

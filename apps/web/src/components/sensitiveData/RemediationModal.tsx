@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
@@ -44,6 +44,7 @@ type Step = 'select' | 'confirm' | 'second_approval' | 'result';
 
 export default function RemediationModal({ findingIds, findingLabels, onClose, onComplete }: RemediationModalProps) {
   const { t } = useTranslation('security');
+  const tokenId = useId();
   const [step, setStep] = useState<Step>('select');
   const [action, setAction] = useState('');
   const [secondApprovalToken, setSecondApprovalToken] = useState('');
@@ -273,19 +274,23 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
           <div className="mt-4 space-y-4">
             <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4">
               <p className="text-sm font-medium text-destructive">
-                {t('sensitiveDataRemediationModal.secondApproval.notice', {
-                  defaultValue: 'Secure delete requires a second approval token.',
-                })}
+                {t('sensitiveDataRemediationModal.secondApproval.notice')}
+              </p>
+              <p id={`${tokenId}-source`} className="mt-2 text-sm">
+                {t('sensitiveDataRemediationModal.secondApproval.source')}
               </p>
             </div>
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={tokenId} className="text-sm font-medium">
                 {t('sensitiveDataRemediationModal.secondApproval.approvalToken', {
                   defaultValue: 'Approval Token',
                 })}
               </label>
               <input
+                id={tokenId}
+                aria-describedby={`${tokenId}-source`}
                 type="password"
+                autoComplete="off"
                 value={secondApprovalToken}
                 onChange={(e) => setSecondApprovalToken(e.target.value)}
                 placeholder={t('sensitiveDataRemediationModal.secondApproval.placeholder', {
