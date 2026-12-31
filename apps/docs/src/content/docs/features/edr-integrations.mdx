@@ -245,14 +245,14 @@ The following SentinelOne operations require MFA verification before they can be
 | `s1ThreatId` | String | Unique threat identifier from SentinelOne |
 | `deviceId` | UUID | Affected Breeze device (nullable if unmapped) |
 | `classification` | String | Threat classification (e.g., Malware, PUP) |
-| `severity` | String | Severity level (low, medium, high, critical) |
+| `severity` | String | Severity level. SentinelOne reports a confidence instead of a severity, so Breeze shows a `malicious` threat as `high` and a `suspicious` one as `medium` |
 | `threatName` | String | Name of the detected threat |
 | `processName` | String | Process that triggered the detection |
 | `filePath` | String | File path of the threat |
 | `mitreTactics` | JSON | MITRE ATT&CK tactic mappings |
-| `status` | String | Current threat status (active, in_progress, resolved, etc.) |
+| `status` | String | Current threat status (active, in_progress, quarantined, resolved), from the mitigation status and the incident status in SentinelOne |
 | `detectedAt` | Timestamp | When the threat was first detected |
-| `resolvedAt` | Timestamp | When the threat was resolved (nullable) |
+| `resolvedAt` | Timestamp | When the threat was resolved (nullable). SentinelOne sends no such date, so this is the last change it reported when Breeze first saw the threat resolved |
 | `details` | JSON | Full threat details from SentinelOne |
 
 #### SentinelOne Actions
@@ -274,7 +274,7 @@ SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites
 <Steps>
 1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
-3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned.
+3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned. The next threat sync after you map a site also brings in its older threats.
 4. The mapping saves immediately.
 </Steps>
 
@@ -544,7 +544,7 @@ Both integrations emit platform events that can trigger [automations](/features/
 | `huntress.incident_created` | A new Huntress incident is synced or received via webhook |
 | `huntress.incident_updated` | An existing incident changes severity, status, or resolution |
 | `huntress.agent_offline` | A Huntress agent transitions from online to offline |
-| `s1.threat_detected` | A new SentinelOne threat is detected |
+| `s1.threat_detected` | A new SentinelOne threat is detected. Threats from before the first sync are stored without this event, except those of the last 24 hours |
 | `s1.device_isolated` | A device isolation initiated from Breeze completes in SentinelOne |
 | `s1.threat_action_completed` | A threat action initiated from Breeze (kill, quarantine, rollback) completes |
 

@@ -805,8 +805,8 @@
       "modelDefault": "Modelin varsayılanı",
       "orgOverrides_one": "{{count}} kuruluş geçersiz kılması",
       "orgOverrides_other": "{{count}} kuruluş geçersiz kılması",
-      "orgsNotListed_one": "Listenizde olmayan {{count}} kuruluş",
-      "orgsNotListed_other": "Listenizde olmayan {{count}} kuruluş",
+      "orgsMore_one": "ve {{count}} kuruluş daha",
+      "orgsMore_other": "ve {{count}} kuruluş daha",
       "changedElsewhere": "Başka yerde değiştirildi; kaydetmek üzerine yazar",
       "unsaved": "Kaydedilmemiş değişiklikler",
       "discard": "Vazgeç",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "müşteri@example.com",
       "message": "Davet e-postası için kişisel not"
+    },
+    "disableDialog": {
+      "title": "Portal kullanıcısını devre dışı bırak",
+      "message": "{{person}} devre dışı bırakılsın mı? Biri yeniden etkinleştirene kadar bu hesapla parola, Microsoft veya Google kullanılarak bu kuruluşun portalında oturum açılamaz. Hesabın şu anda açık bir oturumu varsa kapatılır."
     },
     "removeDialog": {
       "title": "Portal kullanıcısını kaldır",
