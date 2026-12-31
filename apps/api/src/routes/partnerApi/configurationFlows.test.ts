@@ -202,6 +202,9 @@ const FLOW_COLUMNS: Record<string, 'export' | 'identity' | { notExported: string
   webhook_secret_rotated_at: { notExported: 'never exported: secret metadata' },
   webhook_last_auth_failure_at: { notExported: 'never exported: run-time failure state' },
   webhook_last_auth_failure_reason: { notExported: 'never exported: run-time failure state' },
+  // Archive (#14905): the export keeps an archived flow, and its status says that it is off.
+  archived_at: { notExported: 'a list state, not desired configuration' },
+  archived_by_user_id: { notExported: 'authorship' },
   last_admission_refusal_at: { notExported: 'never exported: run-time refusal state' },
   last_admission_refusal_code: { notExported: 'never exported: run-time refusal state' },
   updated_at: { notExported: 'sourceUpdatedAt is the export clock, not the row stamp' },

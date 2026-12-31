@@ -66,7 +66,7 @@ export type RotateWebhookSecretResult =
   | {
       ok: false;
       error: 'flow_not_found' | 'not_webhook' | 'interactive_session_required' | 'partner_wide_forbidden' | 'delegation_scope_restricted'
-        | 'draft_unresolvable';
+        | 'draft_unresolvable' | 'flow_archived';
     };
 
 /** The live publication's document and pins (system read, explicit predicates), or null when unreadable. */
@@ -99,6 +99,7 @@ export async function createOrRotateWebhookSecret(auth: AuthContext, flowId: str
     .select({
       id: flows.id, orgId: flows.orgId, partnerId: flows.partnerId, name: flows.name, definition: flows.definition,
       definitionVersion: flows.definitionVersion, enabledPublicationSeq: flows.enabledPublicationSeq,
+      archivedAt: flows.archivedAt,
     })
     .from(flows)
     .where(eq(flows.id, flowId))
@@ -111,6 +112,7 @@ export async function createOrRotateWebhookSecret(auth: AuthContext, flowId: str
     if (auth.scope !== 'partner' && auth.scope !== 'system') return { ok: false, error: 'flow_not_found' };
     if (!canManagePartnerWidePolicies(auth)) return { ok: false, error: 'partner_wide_forbidden' };
   }
+  if (row.archivedAt) return { ok: false, error: 'flow_archived' };
   if (!storedWebhookTrigger(row.definition)) return { ok: false, error: 'not_webhook' };
 
   // Gate parity with enable and manual start: whoever holds the secret starts

@@ -174,7 +174,7 @@ export type StartManualRunResult =
   | {
       ok: false;
       error: 'flow_not_found' | 'not_enabled' | 'not_manual' | 'org_required' | 'org_forbidden' | 'interactive_user_required'
-        | 'delegation_scope_restricted' | 'flow_tool_changed' | 'flow_conversion_reverted' | FlowRunAdmissionRefusal;
+        | 'flow_archived' | 'delegation_scope_restricted' | 'flow_tool_changed' | 'flow_conversion_reverted' | FlowRunAdmissionRefusal;
     };
 
 export type CancelFlowRunResult =
@@ -674,11 +674,15 @@ export async function startManualRun(
   if (via !== 'api' && !isInteractiveUserSession(auth)) return { ok: false, error: 'interactive_user_required' };
 
   const [flow] = await db
-    .select({ id: flows.id, orgId: flows.orgId, partnerId: flows.partnerId, status: flows.status, enabledPublicationSeq: flows.enabledPublicationSeq })
+    .select({
+      id: flows.id, orgId: flows.orgId, partnerId: flows.partnerId, status: flows.status,
+      enabledPublicationSeq: flows.enabledPublicationSeq, archivedAt: flows.archivedAt,
+    })
     .from(flows)
     .where(eq(flows.id, flowId))
     .limit(1);
   if (!flow) return { ok: false, error: 'flow_not_found' };
+  if (flow.archivedAt) return { ok: false, error: 'flow_archived' };
   if (flow.status !== 'enabled' || flow.enabledPublicationSeq === null) return { ok: false, error: 'not_enabled' };
   const seq = flow.enabledPublicationSeq;
   if (opts.expectedPublicationSeq !== undefined && seq !== opts.expectedPublicationSeq) return { ok: false, error: 'flow_tool_changed' };

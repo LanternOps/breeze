@@ -337,7 +337,7 @@ export interface FlowValidationResult {
   issues: FlowIssue[];
 }
 
-export interface FlowSummaryDto {
+export interface FlowSummaryDto extends FlowArchiveInfo {
   id: string;
   slug: string;
   name: string;
@@ -386,3 +386,31 @@ export interface FlowConvertedFromDto {
   conversionId: string;
   state: 'shadow' | 'switched' | 'reverted';
 }
+
+// ── Archive (#14905) ───────────────────────────────────────────────────────
+
+/** On every flow, in the list and in the detail. Absent from an older API's answer. */
+export interface FlowArchiveInfo {
+  /** When the flow was archived; null when it is not. An archived flow is `draft` or `disabled`. */
+  archivedAt?: string | null;
+  /** Who archived it; null when it is not archived, or that user no longer exists. */
+  archivedByUserId?: string | null;
+}
+
+/** `GET /flows?archived=`: only archived flows, or both. Without it the list leaves archived flows out. */
+export const FLOW_ARCHIVED_FILTERS = ['only', 'include'] as const;
+export type FlowArchivedFilter = (typeof FLOW_ARCHIVED_FILTERS)[number];
+
+/** The 200 of `POST /flows/:id/archive` and `/unarchive`. `changed` is false when the flow already was as asked. */
+export interface FlowArchiveResultDto {
+  ok: true;
+  changed: boolean;
+  archivedAt: string | null;
+}
+
+/**
+ * Item codes of `POST /flows/bulk` that archiving adds to `FlowBulkCode`: the
+ * outcomes of `archive` and `unarchive`, and `FLOW_ARCHIVED` for an `enable`.
+ */
+export type FlowArchiveBulkCode =
+  | 'ALREADY_ARCHIVED' | 'NOT_ARCHIVED' | 'FLOW_ARCHIVED' | 'FLOW_NOT_DISABLED' | 'FLOW_HAS_NO_HISTORY';

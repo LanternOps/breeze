@@ -285,6 +285,23 @@ describe('flow conversion switch (real Postgres, #5221 B3)', () => {
     expect(await automationRow(row.id)).toMatchObject({ enabled: true, retiredAt: null, retiredReason: null, convertedToFlowId: null });
   });
 
+  runDb('an archived draft is flow_archived: the Job stays on and nothing is written; unarchived, it switches (#14905)', async () => {
+    const t = await tenant();
+    const row = await job(t, {});
+    const s = await converted(t, row, {});
+    await system(() => db.update(flows).set({ archivedAt: new Date() }).where(eq(flows.id, s.flowId)));
+    const before = await ledgerRow(s.conversionId);
+
+    expect(await t.asOrg(() => switchConversion(t.orgAuth(), s.conversionId, req()))).toEqual({ ok: false, error: 'flow_archived' });
+    expect(await generatedScripts(row)).toEqual([]);
+    expect(await publicationsOf(s.flowId)).toEqual([]);
+    expect(await ledgerRow(s.conversionId)).toEqual(before);
+    expect(await automationRow(row.id)).toMatchObject({ enabled: true, retiredAt: null, convertedToFlowId: null });
+
+    await system(() => db.update(flows).set({ archivedAt: null }).where(eq(flows.id, s.flowId)));
+    expect((await t.asOrg(() => switchConversion(t.orgAuth(), s.conversionId, req()))).ok).toBe(true);
+  });
+
   runDb('site-limited user cannot switch', async () => {
     const t = await tenant();
     const row = await job(t, {});

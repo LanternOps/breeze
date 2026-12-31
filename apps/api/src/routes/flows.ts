@@ -1,7 +1,7 @@
 /**
  * Tool Catalog W03 (#5215 / #5218) — read-only Flows API.
  *
- *   GET /api/v1/flows        list (orgId?, status?, limit?, offset?)
+ *   GET /api/v1/flows        list (orgId?, status?, archived?, limit?, offset?)
  *   GET /api/v1/flows/:id    one flow + a live re-validation against the
  *                            owner's current catalog
  *
@@ -15,6 +15,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
+  FLOW_ARCHIVED_FILTERS,
   FLOW_RUN_STATUSES,
   flowDraftCreateRequestSchema,
   flowDraftDeleteRequestSchema,
@@ -28,6 +29,7 @@ import { zValidator } from '../lib/validation';
 import { flowsEnabled } from '../config/env';
 import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { getFlow, listFlows, saveDraftFlow } from '../services/flows/service';
+import { archiveFlow, unarchiveFlow, type ArchiveFlowResult } from '../services/flows/archive';
 import { deleteDraftFlow, type DeleteDraftFlowResult } from '../services/flows/deleteDraft';
 import { isOwnerAccessDeniedMessage, validateFlowDraft } from '../services/flows/draftValidation';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
@@ -81,6 +83,7 @@ type DeleteDraftFlowFailure = Extract<DeleteDraftFlowResult, { ok: false }>;
 const DRAFT_STATUS: Record<string, DraftStatus> = {
   flow_not_found: 404,
   flow_not_draft: 409,
+  flow_archived: 409,
   version_conflict: 409,
   slug_unavailable: 409,
   slug_conflict: 409,
@@ -131,6 +134,8 @@ flowsRoutes.put(
 const listQuerySchema = z.object({
   orgId: z.string().uuid().optional(),
   status: z.enum(['draft', 'enabled', 'paused', 'disabled']).optional(),
+  /** Without it archived flows (#14905) are left out, of the total too. */
+  archived: z.enum(FLOW_ARCHIVED_FILTERS).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -138,7 +143,7 @@ const listQuerySchema = z.object({
 flowsRoutes.get('/', zValidator('query', listQuerySchema), async (c) => {
   const auth = c.get('auth');
   const q = c.req.valid('query');
-  return c.json(await listFlows(auth, { orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset }));
+  return c.json(await listFlows(auth, { orgId: q.orgId, status: q.status, archived: q.archived, limit: q.limit, offset: q.offset }));
 });
 
 flowsRoutes.get('/:id', zValidator('param', idParamSchema), async (c) => {
@@ -209,6 +214,7 @@ const ENABLE_STATUS: Record<string, Status> = {
   flow_not_found: 404,
   version_conflict: 409,
   already_enabled: 409,
+  flow_archived: 409,
   slug_unavailable: 409,
   partner_wide_forbidden: 403,
   interactive_session_required: 403,
@@ -230,6 +236,7 @@ const CANCEL_STATUS: Record<string, Status> = { run_not_found: 404, already_term
 const RUN_STATUS: Record<string, Status> = {
   flow_not_found: 404,
   not_enabled: 409,
+  flow_archived: 409,
   // W06 (#5221) B4: the flow's conversion was reverted; it admits nothing new.
   flow_conversion_reverted: 409,
   not_manual: 409,
@@ -312,6 +319,7 @@ flowsRoutes.post(
 const WEBHOOK_SECRET_STATUS: Record<string, Status> = {
   flow_not_found: 404,
   not_webhook: 409,
+  flow_archived: 409,
   interactive_session_required: 403,
   partner_wide_forbidden: 403,
   delegation_scope_restricted: 403,
@@ -359,5 +367,29 @@ flowsRoutes.post('/:id/disable', ...requireAutomationWrite, zValidator('param', 
   const { id } = c.req.valid('param');
   const result = await disableFlow(c.get('auth'), id);
   if (!result.ok) return failure(c, DISABLE_STATUS, result);
+  return c.json(result);
+});
+
+// ── Archive (#14905) ───────────────────────────────────────────────────────
+// Gated as disable is. A repeat is 200 with `changed: false`.
+const ARCHIVE_STATUS: Record<Extract<ArchiveFlowResult, { ok: false }>['error'], Status> = {
+  flow_not_found: 404,
+  partner_wide_forbidden: 403,
+  delegation_scope_restricted: 403,
+  flow_not_disabled: 409,
+  flow_has_no_history: 409,
+};
+
+flowsRoutes.post('/:id/archive', ...requireAutomationWrite, zValidator('param', idParamSchema), async (c) => {
+  const { id } = c.req.valid('param');
+  const result = await archiveFlow(c.get('auth'), id);
+  if (!result.ok) return failure(c, ARCHIVE_STATUS, result);
+  return c.json(result);
+});
+
+flowsRoutes.post('/:id/unarchive', ...requireAutomationWrite, zValidator('param', idParamSchema), async (c) => {
+  const { id } = c.req.valid('param');
+  const result = await unarchiveFlow(c.get('auth'), id);
+  if (!result.ok) return failure(c, ARCHIVE_STATUS, result);
   return c.json(result);
 });

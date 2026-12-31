@@ -77,6 +77,13 @@ export const flows = pgTable(
     /** W05: last admission refusal (a monthly cap or the active queue), ≤ once a minute (flows_last_admission_refusal_chk). */
     lastAdmissionRefusalAt: timestamp('last_admission_refusal_at', { withTimezone: true }),
     lastAdmissionRefusalCode: text('last_admission_refusal_code').$type<FlowAdmissionRefusal>(),
+    /**
+     * Archive (#14905, 2027-03-05-140000-flows-archived.sql): set means archived.
+     * flows_archived_chk allows it only on a `draft` or `disabled` flow. Neither
+     * column moves `updated_at`: an archive writes no content.
+     */
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    archivedByUserId: uuid('archived_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

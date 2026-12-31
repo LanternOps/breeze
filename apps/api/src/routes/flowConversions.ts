@@ -63,6 +63,7 @@ const SWITCH_STATUS: Record<string, Status> = {
   source_changed: 409,
   version_conflict: 409,
   already_enabled: 409,
+  flow_archived: 409,
   slug_unavailable: 409,
   shadow_too_new: 409,
   shadow_too_short: 409,

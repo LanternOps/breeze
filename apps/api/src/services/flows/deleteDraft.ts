@@ -6,7 +6,7 @@
  * deliveries, usage counters, the conversion ledger), so a delete is offered
  * only for a flow with nothing to lose: status `draft`, never published, never
  * converted, never run. Anything else is `flow_has_history`, and the answer is
- * disable.
+ * disable, then archive (archive.ts).
  *
  * All in the caller's transaction and RLS context:
  *  1. `SELECT … FOR UPDATE`. Under RLS it matches only a row the caller may
@@ -46,6 +46,32 @@ export interface DeleteDraftFlowOptions {
   onAudit?: (event: AuditEventInput) => void;
 }
 
+/**
+ * What a delete of the flow would lose: a publication, a conversion of any
+ * state (shadow, switched, reverted) or a run; null when there is none. A
+ * conversion is named, for the web link /jobs#convert-<automationId>. A draft
+ * with a history is archived, one without is deleted (archive.ts).
+ */
+export async function flowHistory(flowId: string): Promise<{ conversionId?: string; automationId?: string } | null> {
+  const [publications] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(flowVersions)
+    .where(eq(flowVersions.flowId, flowId));
+  if (Number(publications?.n ?? 0) > 0) return {};
+  const [conversion] = await db
+    .select({ id: flowAutomationConversions.id, automationId: flowAutomationConversions.automationId })
+    .from(flowAutomationConversions)
+    .where(eq(flowAutomationConversions.flowId, flowId))
+    .orderBy(desc(flowAutomationConversions.createdAt))
+    .limit(1);
+  if (conversion) return { conversionId: conversion.id, automationId: conversion.automationId };
+  const [runs] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(flowRuns)
+    .where(eq(flowRuns.flowId, flowId));
+  return Number(runs?.n ?? 0) > 0 ? {} : null;
+}
+
 export async function deleteDraftFlow(
   auth: AuthContext,
   flowId: string,
@@ -61,24 +87,8 @@ export async function deleteDraftFlow(
   if (row.definitionVersion !== expectedVersion) return { ok: false, error: 'version_conflict' };
 
   if (row.status !== 'draft' || row.enabledPublicationSeq !== null) return { ok: false, error: 'flow_has_history' };
-  const [publications] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(flowVersions)
-    .where(eq(flowVersions.flowId, flowId));
-  if (Number(publications?.n ?? 0) > 0) return { ok: false, error: 'flow_has_history' };
-  // A conversion of any state (shadow, switched, reverted): the web links /jobs#convert-<automationId>.
-  const [conversion] = await db
-    .select({ id: flowAutomationConversions.id, automationId: flowAutomationConversions.automationId })
-    .from(flowAutomationConversions)
-    .where(eq(flowAutomationConversions.flowId, flowId))
-    .orderBy(desc(flowAutomationConversions.createdAt))
-    .limit(1);
-  if (conversion) return { ok: false, error: 'flow_has_history', conversionId: conversion.id, automationId: conversion.automationId };
-  const [runs] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(flowRuns)
-    .where(eq(flowRuns.flowId, flowId));
-  if (Number(runs?.n ?? 0) > 0) return { ok: false, error: 'flow_has_history' };
+  const history = await flowHistory(flowId);
+  if (history) return { ok: false, error: 'flow_has_history', ...history };
 
   const deleted = await db
     .delete(flows)

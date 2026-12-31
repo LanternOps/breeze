@@ -13,11 +13,12 @@
  * so catalog drift after save (a tenant tool disabled later) surfaces as an
  * issue on read rather than as a broken row.
  */
-import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   isValidFlowSlug,
   slugifyFlowName,
   flowUsagePeriodKey,
+  type FlowArchivedFilter,
   type FlowConvertedFromDto,
   type FlowDetailDto,
   type FlowUsageDto,
@@ -88,6 +89,8 @@ export type SaveDraftFlowResult =
 export interface ListFlowsFilter {
   orgId?: string;
   status?: FlowStatus;
+  /** Archived flows (#14905) are left out unless asked for: `only` them, or `include` them. */
+  archived?: FlowArchivedFilter;
   limit?: number;
   offset?: number;
 }
@@ -111,7 +114,7 @@ function triggerTypesOf(definition: unknown): string[] {
 
 type SummaryRow = Pick<FlowRow,
   | 'id' | 'slug' | 'name' | 'orgId' | 'partnerId' | 'status' | 'effectiveTier' | 'definitionVersion' | 'updatedAt'
-  | 'lastAdmissionRefusalAt' | 'lastAdmissionRefusalCode'>;
+  | 'lastAdmissionRefusalAt' | 'lastAdmissionRefusalCode' | 'archivedAt' | 'archivedByUserId'>;
 
 function toSummaryDto(row: SummaryRow, triggerTypes: string[]): FlowSummaryDto {
   return {
@@ -131,6 +134,8 @@ function toSummaryDto(row: SummaryRow, triggerTypes: string[]): FlowSummaryDto {
     triggerTypes,
     definitionVersion: row.definitionVersion,
     updatedAt: iso(row.updatedAt),
+    archivedAt: row.archivedAt ? iso(row.archivedAt) : null,
+    archivedByUserId: row.archivedByUserId ?? null,
   };
 }
 
@@ -290,7 +295,11 @@ async function createDraft(auth: AuthContext, input: SaveDraftFlowInput): Promis
 
   await lockFlowSlugsForPartner(owner.partnerId);
   const slug = await pickFlowSlug(owner, baseSlug ?? slugifyFlowName(document.name));
-  if (!slug) return { saved: false, error: 'slug_unavailable', validation: stripDocument(validation) };
+  // A slug the caller asked for by name is counted up when a flow in use holds
+  // it, but not past an archived flow (#14905), which the caller's list leaves out.
+  const heldByArchived = baseSlug !== null && slug !== baseSlug
+    && (await takenFlowSlugs(owner, baseSlug, { archivedOnly: true })).has(baseSlug);
+  if (!slug || heldByArchived) return { saved: false, error: 'slug_unavailable', validation: stripDocument(validation) };
 
   let row: FlowRow | undefined;
   try {
@@ -331,6 +340,7 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
     if (auth.scope !== 'partner' && auth.scope !== 'system') return { saved: false, error: 'flow_not_found' };
     if (!canManagePartnerWidePolicies(auth)) return { saved: false, error: PARTNER_WIDE_WRITE_DENIED_MESSAGE };
   }
+  if (existing.archivedAt) return { saved: false, error: 'flow_archived' };
   // W04 (Decision 2): editable unless enabled. A disabled or paused flow keeps
   // its status (and a paused flow its live publication) — re-enable publishes
   // the edited definition as a new publication.
@@ -372,9 +382,13 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
       // when the flow has no secret.
       updatedAt: sql`GREATEST(${sqlTimestamptz(new Date())}, ${flows.webhookSecretRotatedAt} + interval '1 millisecond')`,
     })
-    .where(and(eq(flows.id, flowId), eq(flows.definitionVersion, existing.definitionVersion), eq(flows.status, existing.status)))
+    .where(and(eq(flows.id, flowId), eq(flows.definitionVersion, existing.definitionVersion), eq(flows.status, existing.status), isNull(flows.archivedAt)))
     .returning();
-  if (!row) return { saved: false, error: 'version_conflict' };
+  if (!row) {
+    // Archived since the read above: say so, as it does not change the version.
+    const [now] = await db.select({ archivedAt: flows.archivedAt }).from(flows).where(eq(flows.id, flowId)).limit(1);
+    return { saved: false, error: now?.archivedAt ? 'flow_archived' : 'version_conflict' };
+  }
   // W06 (#5221, Decision 3): a converted Job's shadow restarts when its draft changes.
   await resetShadowIfChanged(db, { flowId });
   auditDraftSave(auth, row, document.steps.length);
@@ -422,6 +436,7 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
     conditions.push(or(eq(flows.orgId, f.orgId), and(isNull(flows.orgId), sql`${flows.partnerId} = ${orgsPartner}`)) as SQL);
   }
   if (f.status) conditions.push(eq(flows.status, f.status));
+  if (f.archived !== 'include') conditions.push(f.archived === 'only' ? isNotNull(flows.archivedAt) : isNull(flows.archivedAt));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(flows).where(where);
@@ -438,6 +453,8 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
       updatedAt: flows.updatedAt,
       lastAdmissionRefusalAt: flows.lastAdmissionRefusalAt,
       lastAdmissionRefusalCode: flows.lastAdmissionRefusalCode,
+      archivedAt: flows.archivedAt,
+      archivedByUserId: flows.archivedByUserId,
       triggerTypes: triggerTypesJson(flows.definition),
     })
     .from(flows)

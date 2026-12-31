@@ -10,7 +10,7 @@
  * Callers have already authorized the caller for `owner` (flows/owner.ts) or
  * loaded the row in the caller's own context.
  */
-import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { flows, organizations } from '../../db/schema';
 import type { ToolOwnerRef } from '../toolSources/resolver';
@@ -28,17 +28,19 @@ function system<T>(fn: () => Promise<T>, label: string): Promise<T> {
  *  - partner owner: its partner-wide flows + every org flow under the partner.
  * `base` is a validated slug (`[a-z0-9_]` only), so it is safe inside the regex.
  * `excludeFlowId` leaves one flow out (W04 enable: the flow being enabled
- * already holds its own slug).
+ * already holds its own slug). An archived flow keeps its slug (#14905);
+ * `archivedOnly` asks for the slugs archived flows hold.
  */
 export async function takenFlowSlugs(
   owner: ToolOwnerRef,
   base: string,
-  opts: { excludeFlowId?: string } = {},
+  opts: { excludeFlowId?: string; archivedOnly?: boolean } = {},
 ): Promise<Set<string>> {
   const rows = await system(async () => {
     const slugMatch = sql`${flows.slug} ~ ${`^${base}(_[0-9]+)?$`}`;
     // W04 enable re-checks a flow's OWN slug, which the flow itself must not take.
     const notSelf = opts.excludeFlowId ? ne(flows.id, opts.excludeFlowId) : undefined;
+    const archived = opts.archivedOnly ? isNotNull(flows.archivedAt) : undefined;
     const partnerWide = and(isNull(flows.orgId), eq(flows.partnerId, owner.partnerId));
     const scope = owner.orgId
       ? or(eq(flows.orgId, owner.orgId), partnerWide)
@@ -46,7 +48,7 @@ export async function takenFlowSlugs(
         partnerWide,
         inArray(flows.orgId, db.select({ id: organizations.id }).from(organizations).where(eq(organizations.partnerId, owner.partnerId))),
       );
-    return db.select({ slug: flows.slug }).from(flows).where(and(slugMatch, scope, notSelf));
+    return db.select({ slug: flows.slug }).from(flows).where(and(slugMatch, scope, notSelf, archived));
   }, 'flows.takenFlowSlugs');
   return new Set(rows.map((r) => r.slug));
 }

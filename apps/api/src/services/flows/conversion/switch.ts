@@ -195,6 +195,8 @@ export async function switchConversion(
 
       // 2. Checks.
       if (ledger.state !== 'shadow') return refuse({ ok: false, error: 'not_shadow' });
+      // Before the draft is rewritten: enable would refuse it too, but only after the save did.
+      if (flow.archivedAt) return refuse({ ok: false, error: 'flow_archived' });
       // A disabled Job never becomes an enabled flow (and revert restores `enabled = true`).
       if (!job.enabled) return refuse({ ok: false, error: 'automation_disabled' });
       const liveDigest = automationSourceDigest(job);

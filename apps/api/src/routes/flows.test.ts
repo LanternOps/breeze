@@ -47,6 +47,7 @@ vi.mock('../db', () => {
 });
 vi.mock('../services/flows/service', () => ({ listFlows: vi.fn(), getFlow: vi.fn() }));
 vi.mock('../services/flows/versions', () => ({ enableFlow: vi.fn(), disableFlow: vi.fn() }));
+vi.mock('../services/flows/archive', () => ({ archiveFlow: vi.fn(), unarchiveFlow: vi.fn() }));
 vi.mock('../services/flows/webhook/secret', () => ({ createOrRotateWebhookSecret: vi.fn() }));
 vi.mock('../services/flows/webhook/deliveries', () => ({ listWebhookDeliveries: vi.fn() }));
 // The limits routes have their own suite (flowLimits.test.ts); here only the
@@ -66,6 +67,7 @@ vi.mock('../services/flows/runService', () => ({
 
 import { authMiddleware } from '../middleware/auth';
 import { getFlow, listFlows } from '../services/flows/service';
+import { archiveFlow, unarchiveFlow } from '../services/flows/archive';
 import { enableFlow, disableFlow } from '../services/flows/versions';
 import { startManualRun, cancelFlowRun, listFlowRuns, getFlowRun, getFlowRunStep } from '../services/flows/runService';
 import { createOrRotateWebhookSecret } from '../services/flows/webhook/secret';
@@ -153,7 +155,7 @@ describe('flows routes', () => {
   describe('W04 run routes', () => {
     const RUN_ID = '44444444-4444-4444-8444-444444444444';
     const STEP_ID = '55555555-5555-4555-8555-555555555555';
-    const allServices = () => [enableFlow, disableFlow, startManualRun, cancelFlowRun, listFlowRuns, getFlowRun, getFlowRunStep];
+    const allServices = () => [enableFlow, disableFlow, archiveFlow, unarchiveFlow, startManualRun, cancelFlowRun, listFlowRuns, getFlowRun, getFlowRunStep];
     const post = (path: string, body?: unknown) =>
       flowsRoutes.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
 
@@ -164,6 +166,8 @@ describe('flows routes', () => {
     const routes: Array<[string, string, () => Response | Promise<Response>]> = [
       ['POST /:id/enable', 'automations:write', () => post(`/${FLOW_ID}/enable`, { expectedVersion: 1 })],
       ['POST /:id/disable', 'automations:write', () => post(`/${FLOW_ID}/disable`)],
+      ['POST /:id/archive', 'automations:write', () => post(`/${FLOW_ID}/archive`)],
+      ['POST /:id/unarchive', 'automations:write', () => post(`/${FLOW_ID}/unarchive`)],
       ['POST /:id/runs', 'automations:write', () => post(`/${FLOW_ID}/runs`, {})],
       ['GET /:id/runs', 'automations:read', () => flowsRoutes.request(`/${FLOW_ID}/runs`)],
       ['GET /runs/:runId', 'automations:read', () => flowsRoutes.request(`/runs/${RUN_ID}`)],
@@ -187,8 +191,8 @@ describe('flows routes', () => {
 
     const writeRoutes = routes.filter(([, perm]) => perm === 'automations:write');
 
-    it('there are exactly four write routes (enable, disable, run, cancel)', () => {
-      expect(writeRoutes.map(([n]) => n)).toEqual(['POST /:id/enable', 'POST /:id/disable', 'POST /:id/runs', 'POST cancel']);
+    it('there are exactly six write routes (enable, disable, archive, unarchive, run, cancel)', () => {
+      expect(writeRoutes.map(([n]) => n)).toEqual(['POST /:id/enable', 'POST /:id/disable', 'POST /:id/archive', 'POST /:id/unarchive', 'POST /:id/runs', 'POST cancel']);
     });
 
     it.each(writeRoutes)('%s 403s MFA_REQUIRED for a session without satisfied MFA', async (_n, _p, call) => {
@@ -236,6 +240,7 @@ describe('flows routes', () => {
       ['event_dispatch_not_durable', 422], ['foreach_concurrency_not_available', 422], ['webhook_secret_missing', 422],
       // W06 (#5221) B3: a shadow conversion's draft is enabled only by the switch.
       ['flow_conversion_not_switched', 409],
+      ['flow_archived', 409],
     ])('enable maps %s to %i', async (error, status) => {
       vi.mocked(enableFlow).mockResolvedValue({ ok: false, error } as never);
       const res = await post(`/${FLOW_ID}/enable`, { expectedVersion: 1 });
@@ -261,6 +266,26 @@ describe('flows routes', () => {
     it.each([['flow_not_found', 404], ['not_enabled', 409], ['partner_wide_forbidden', 403], ['delegation_scope_restricted', 403]])('disable maps %s to %i', async (error, status) => {
       vi.mocked(disableFlow).mockResolvedValue({ ok: false, error } as never);
       expect((await post(`/${FLOW_ID}/disable`)).status).toBe(status);
+    });
+
+    // Archive (#14905)
+    it.each([['archive', archiveFlow], ['unarchive', unarchiveFlow]] as const)('%s answers 200 with the result and maps every refusal', async (verb, service) => {
+      vi.mocked(service).mockResolvedValueOnce({ ok: true, changed: true, archivedAt: null });
+      const res = await post(`/${FLOW_ID}/${verb}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-Test-Permission-Checked')).toBe('automations:write');
+      expect(await res.json()).toEqual({ ok: true, changed: true, archivedAt: null });
+      expect(service).toHaveBeenCalledWith(expect.anything(), FLOW_ID);
+      const refusals = [
+        ['flow_not_found', 404], ['partner_wide_forbidden', 403], ['delegation_scope_restricted', 403],
+        ...(verb === 'archive' ? [['flow_not_disabled', 409], ['flow_has_no_history', 409]] as const : []),
+      ] as const;
+      for (const [error, status] of refusals) {
+        vi.mocked(service).mockResolvedValueOnce({ ok: false, error } as never);
+        const refused = await post(`/${FLOW_ID}/${verb}`);
+        expect(refused.status, error).toBe(status);
+        expect(await refused.json()).toEqual({ error });
+      }
     });
 
     it('POST runs returns 202 with runId and uses ui for an interactive session', async () => {

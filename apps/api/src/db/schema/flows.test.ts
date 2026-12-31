@@ -21,6 +21,8 @@ const COLUMNS = [
   'webhookSecretEncrypted', 'webhookSecretFingerprint', 'webhookSecretRotatedAt',
   'webhookLastAuthFailureAt', 'webhookLastAuthFailureReason',
   'lastAdmissionRefusalAt', 'lastAdmissionRefusalCode',
+  // Archive (#14905, 2027-03-05-140000-flows-archived.sql).
+  'archivedAt', 'archivedByUserId',
 ] as const;
 
 describe('flows schema', () => {

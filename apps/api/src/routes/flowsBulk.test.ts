@@ -44,6 +44,7 @@ vi.mock('../db', () => ({
 }));
 vi.mock('../services/flows/service', () => ({ listFlows: vi.fn(), getFlow: vi.fn(), saveDraftFlow: vi.fn() }));
 vi.mock('../services/flows/versions', () => ({ enableFlow: vi.fn(), disableFlow: vi.fn() }));
+vi.mock('../services/flows/archive', () => ({ archiveFlow: vi.fn(), unarchiveFlow: vi.fn() }));
 vi.mock('../services/flows/deleteDraft', () => ({ deleteDraftFlow: vi.fn() }));
 vi.mock('../services/auditEvents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/auditEvents')>()),
@@ -62,6 +63,7 @@ vi.mock('../services/flows/runService', () => ({
 
 import { FLOW_BULK_MAX } from '@breeze/shared';
 import { authMiddleware } from '../middleware/auth';
+import { archiveFlow, unarchiveFlow } from '../services/flows/archive';
 import { deleteDraftFlow } from '../services/flows/deleteDraft';
 import { disableFlow, enableFlow, type DisableFlowOptions } from '../services/flows/versions';
 import { flowsRoutes } from './flows';
@@ -104,6 +106,8 @@ describe('POST /flows/bulk', () => {
     vi.mocked(enableFlow).mockReset().mockResolvedValue({ ok: true } as never);
     vi.mocked(disableFlow).mockReset().mockResolvedValue({ ok: true, cancelledRuns: 0 });
     vi.mocked(deleteDraftFlow).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(archiveFlow).mockReset().mockResolvedValue({ ok: true, changed: true, archivedAt: '2027-03-05T00:00:00.000Z' });
+    vi.mocked(unarchiveFlow).mockReset().mockResolvedValue({ ok: true, changed: true, archivedAt: null });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -118,6 +122,8 @@ describe('POST /flows/bulk', () => {
     it.each([
       ['enable', 'automations:write'],
       ['disable', 'automations:write'],
+      ['archive', 'automations:write'],
+      ['unarchive', 'automations:write'],
       ['delete_draft', 'automations:delete'],
     ] as const)('%s checks %s, the row route\'s permission, and is refused without it', async (action, permission) => {
       setAuth({ ...interactive, deny: [permission] });
@@ -262,6 +268,7 @@ describe('POST /flows/bulk', () => {
       ['delegation_scope_restricted', 'skipped', 'DELEGATION_SCOPE_RESTRICTED'],
       ['slug_unavailable', 'skipped', 'SLUG_UNAVAILABLE'],
       ['flow_conversion_not_switched', 'skipped', 'CONVERSION_NOT_SWITCHED'],
+      ['flow_archived', 'skipped', 'FLOW_ARCHIVED'],
       // Every 422 of the row route's ENABLE_STATUS (routes/flows.ts).
       ['invalid', 'skipped', 'VALIDATION_FAILED'],
       ['permission_missing', 'skipped', 'VALIDATION_FAILED'],
@@ -296,6 +303,29 @@ describe('POST /flows/bulk', () => {
       vi.mocked(disableFlow).mockResolvedValueOnce({ ok: false, error });
       const body = await (await bulk({ action: 'disable', items: items(1) })).json();
       expect(body.results).toEqual([{ id: ID(1), outcome, code }]);
+    });
+
+    it.each([
+      ['archive', 'flow_not_found', 'NOT_FOUND'],
+      ['archive', 'partner_wide_forbidden', 'PARTNER_WIDE_FORBIDDEN'],
+      ['archive', 'delegation_scope_restricted', 'DELEGATION_SCOPE_RESTRICTED'],
+      ['archive', 'flow_not_disabled', 'FLOW_NOT_DISABLED'],
+      ['archive', 'flow_has_no_history', 'FLOW_HAS_NO_HISTORY'],
+      ['unarchive', 'flow_not_found', 'NOT_FOUND'],
+      ['unarchive', 'partner_wide_forbidden', 'PARTNER_WIDE_FORBIDDEN'],
+      ['unarchive', 'delegation_scope_restricted', 'DELEGATION_SCOPE_RESTRICTED'],
+    ] as const)('%s: %s → skipped %s, and the next flow still runs', async (action, error, code) => {
+      const service = action === 'archive' ? archiveFlow : unarchiveFlow;
+      vi.mocked(service).mockResolvedValueOnce({ ok: false, error } as never);
+      const body = await (await bulk({ action, items: items(1, 2) })).json();
+      expect(body.results).toEqual([{ id: ID(1), outcome: 'skipped', code }, { id: ID(2), outcome: 'succeeded' }]);
+      expect(service).toHaveBeenLastCalledWith(expect.anything(), ID(2), { auditDetails: { batchId: body.batchId }, onAudit: expect.any(Function) });
+    });
+
+    it.each([['archive', 'ALREADY_ARCHIVED'], ['unarchive', 'NOT_ARCHIVED']] as const)('%s of a flow that already is so is unchanged %s, with or without a listed version', async (action, code) => {
+      vi.mocked(action === 'archive' ? archiveFlow : unarchiveFlow).mockResolvedValue({ ok: true, changed: false, archivedAt: null });
+      const body = await (await bulk({ action, items: [{ id: ID(1) }, { id: ID(2), expectedVersion: 7 }] })).json();
+      expect(body.results).toEqual([{ id: ID(1), outcome: 'unchanged', code }, { id: ID(2), outcome: 'unchanged', code }]);
     });
 
     it.each([

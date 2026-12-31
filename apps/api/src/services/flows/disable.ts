@@ -41,7 +41,7 @@ export const LIVE_FLOW_STATUSES: readonly FlowStatus[] = ['enabled', 'paused'];
 
 /** The audit of a change to a flow's own state; never fails the change. */
 export function auditFlowState(
-  action: 'flow.enable' | 'flow.disable' | 'flow.pause',
+  action: 'flow.enable' | 'flow.disable' | 'flow.pause' | 'flow.archive' | 'flow.unarchive',
   row: Pick<FlowRow, 'id' | 'name' | 'orgId' | 'partnerId'>,
   actor: { id: string; email: string } | null,
   details: Record<string, unknown>,

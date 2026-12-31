@@ -83,7 +83,9 @@ export type EnableFlowResult =
         | 'webhook_secret_missing'
         | 'slug_unavailable' | 'interactive_session_required' | 'delegation_scope_restricted' | 'partner_wide_forbidden'
         // W06 (#5221) B3: a shadow conversion's draft goes live only through the switch.
-        | 'flow_conversion_not_switched';
+        | 'flow_conversion_not_switched'
+        // Archive (#14905): unarchive it first.
+        | 'flow_archived';
     };
 
 /** What `onPublished` sees: the publication just inserted and the flipped flows row. */
@@ -260,6 +262,7 @@ export async function enableFlow(
   if (row.status === 'enabled') return { ok: false, error: 'already_enabled' };
   if (!ENABLEABLE_STATUSES.includes(row.status)) return { ok: false, error: 'version_conflict' };
   if (reach === 'forbidden') return { ok: false, error: 'partner_wide_forbidden' };
+  if (row.archivedAt) return { ok: false, error: 'flow_archived' };
 
   // W06 (#5221) B3: a converted Job's draft goes live only through its switch
   // (shadow gate, generated scripts, the Job retired in the same transaction).

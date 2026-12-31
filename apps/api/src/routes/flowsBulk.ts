@@ -1,13 +1,13 @@
 /**
- * POST /flows/bulk (#7947 W6a): Enable, Disable or Delete draft on many flows
- * in one request, through the services the row routes call
- * (POST /flows/:id/enable, POST /flows/:id/disable, DELETE /flows/:id).
+ * POST /flows/bulk (#7947 W6a): Enable, Disable, Archive, Unarchive or Delete
+ * draft on many flows in one request, through the services the row routes call
+ * (POST /flows/:id/enable, /disable, /archive and /unarchive, DELETE /flows/:id).
  *
  * Request-level checks, each answered before any flow is touched, in the row
  * routes' order. The flows router has already run auth, scope, the FLOWS_ENABLED
  * kill switch and automations.read. Then:
- *  1. the row action's permission: automations.write for enable and disable,
- *     automations.delete for delete_draft (the action is read from the body
+ *  1. the row action's permission: automations.write, or automations.delete
+ *     for delete_draft (the action is read from the body
  *     for this alone; a body without a known action is 400);
  *  2. requireMfa(), once;
  *  3. enable only: an interactive user session, refused once with the row
@@ -23,8 +23,8 @@
  * another tenant's. There is no organization pin: a flow carries its own owner,
  * as on the row routes, so the all-organizations view behaves like a row action.
  *
- * Audit: each service's own row (flow.enable, flow.disable, flow.draft.delete)
- * with the request's `batchId` in `details`. The service hands the event back
+ * Audit: each service's own row (flow.enable, flow.disable, flow.archive,
+ * flow.unarchive, flow.draft.delete) with the request's `batchId` in `details`. The service hands the event back
  * (`onAudit`) inside the flow's transaction and `runBulkItems`' onItemCommitted
  * writes it right after that transaction commits, before the next flow starts
  * (#14729): a request that stops partway leaves an audit row for every flow it
@@ -33,7 +33,7 @@
  */
 import type { Context, Hono, Next } from 'hono';
 import { z } from 'zod';
-import { FLOW_BULK_MAX, type BulkItemsResult, type FlowBulkCode } from '@breeze/shared';
+import { FLOW_BULK_MAX, type BulkItemsResult, type FlowArchiveBulkCode, type FlowBulkCode } from '@breeze/shared';
 import { BulkItemRefusal, runBulkItems } from '../lib/bulkOps';
 import { formatZodError } from '../lib/validation';
 import {
@@ -45,10 +45,11 @@ import {
 } from '../middleware/auth';
 import { markPermissionGate } from '../middleware/permissionGate';
 import { requestLikeFromSnapshot, writeAuditEventAsync, type AuditEventInput } from '../services/auditEvents';
+import { archiveFlow, unarchiveFlow, type ArchiveFlowOptions, type ArchiveFlowResult } from '../services/flows/archive';
 import { deleteDraftFlow, type DeleteDraftFlowResult } from '../services/flows/deleteDraft';
 import { disableFlow, enableFlow, type DisableFlowResult, type EnableFlowResult } from '../services/flows/versions';
 
-export const FLOW_BULK_ACTIONS = ['enable', 'disable', 'delete_draft'] as const;
+export const FLOW_BULK_ACTIONS = ['enable', 'disable', 'archive', 'unarchive', 'delete_draft'] as const;
 export type FlowBulkAction = (typeof FLOW_BULK_ACTIONS)[number];
 
 const versionField = z.number().int().min(1);
@@ -58,6 +59,7 @@ const idField = z.string().uuid();
  * Enable and delete_draft carry each flow's version as listed: a flow changed
  * since is VERSION_CONFLICT. A disable stops whatever is live and checks no
  * version, as the row route does; a listed version is accepted and ignored.
+ * So do archive and unarchive.
  */
 export const flowBulkRequestSchema = z.discriminatedUnion('action', [
   z.strictObject({
@@ -69,16 +71,22 @@ export const flowBulkRequestSchema = z.discriminatedUnion('action', [
     items: z.array(z.strictObject({ id: idField, expectedVersion: versionField.optional() })).min(1).max(FLOW_BULK_MAX),
   }),
   z.strictObject({
+    action: z.enum(['archive', 'unarchive']),
+    items: z.array(z.strictObject({ id: idField, expectedVersion: versionField.optional() })).min(1).max(FLOW_BULK_MAX),
+  }),
+  z.strictObject({
     action: z.literal('delete_draft'),
     items: z.array(z.strictObject({ id: idField, expectedVersion: versionField })).min(1).max(FLOW_BULK_MAX),
   }),
 ]);
 export type FlowBulkRequest = z.infer<typeof flowBulkRequestSchema>;
 
-export type FlowBulkResult = BulkItemsResult<string, FlowBulkCode>;
+/** Every item code this route answers. */
+type Code = FlowBulkCode | FlowArchiveBulkCode;
+export type FlowBulkResult = BulkItemsResult<string, Code>;
 
-type ItemOutcome = { outcome: 'succeeded' | 'unchanged'; code?: FlowBulkCode };
-type Refusal = { outcome: 'skipped' | 'unchanged'; code: FlowBulkCode };
+type ItemOutcome = { outcome: 'succeeded' | 'unchanged'; code?: Code };
+type Refusal = { outcome: 'skipped' | 'unchanged'; code: Code };
 
 // One entry per service refusal, so a new service error fails the typecheck
 // here until someone decides its bulk code. `null`: answered at the request,
@@ -90,6 +98,7 @@ const ENABLE_REFUSALS: Record<Extract<EnableFlowResult, { ok: false }>['error'],
   partner_wide_forbidden: { outcome: 'skipped', code: 'PARTNER_WIDE_FORBIDDEN' },
   delegation_scope_restricted: { outcome: 'skipped', code: 'DELEGATION_SCOPE_RESTRICTED' },
   slug_unavailable: { outcome: 'skipped', code: 'SLUG_UNAVAILABLE' },
+  flow_archived: { outcome: 'skipped', code: 'FLOW_ARCHIVED' },
   flow_conversion_not_switched: { outcome: 'skipped', code: 'CONVERSION_NOT_SWITCHED' },
   // The 422s of the row route's ENABLE_STATUS (routes/flows.ts).
   invalid: { outcome: 'skipped', code: 'VALIDATION_FAILED' },
@@ -109,6 +118,23 @@ const DISABLE_REFUSALS: Record<Extract<DisableFlowResult, { ok: false }>['error'
   delegation_scope_restricted: { outcome: 'skipped', code: 'DELEGATION_SCOPE_RESTRICTED' },
 };
 
+const ARCHIVE_REFUSALS: Record<Extract<ArchiveFlowResult, { ok: false }>['error'], Refusal> = {
+  flow_not_found: { outcome: 'skipped', code: 'NOT_FOUND' },
+  partner_wide_forbidden: { outcome: 'skipped', code: 'PARTNER_WIDE_FORBIDDEN' },
+  delegation_scope_restricted: { outcome: 'skipped', code: 'DELEGATION_SCOPE_RESTRICTED' },
+  flow_not_disabled: { outcome: 'skipped', code: 'FLOW_NOT_DISABLED' },
+  flow_has_no_history: { outcome: 'skipped', code: 'FLOW_HAS_NO_HISTORY' },
+};
+
+/** The two archive actions: the service, and the code of a flow that already is as asked. */
+const ARCHIVE_ACTIONS: Record<'archive' | 'unarchive', {
+  run: (auth: AuthContext, flowId: string, opts: ArchiveFlowOptions) => Promise<ArchiveFlowResult>;
+  repeated: Code;
+}> = {
+  archive: { run: (...args) => archiveFlow(...args), repeated: 'ALREADY_ARCHIVED' },
+  unarchive: { run: (...args) => unarchiveFlow(...args), repeated: 'NOT_ARCHIVED' },
+};
+
 const DELETE_REFUSALS: Record<Extract<DeleteDraftFlowResult, { ok: false }>['error'], Refusal> = {
   flow_not_found: { outcome: 'skipped', code: 'NOT_FOUND' },
   partner_wide_forbidden: { outcome: 'skipped', code: 'PARTNER_WIDE_FORBIDDEN' },
@@ -119,13 +145,15 @@ const DELETE_REFUSALS: Record<Extract<DeleteDraftFlowResult, { ok: false }>['err
 /** A service `{ ok: false, error }` as the item's outcome: a thrown BulkItemRefusal when skipped. */
 function refused(refusal: Refusal | null | undefined, error: string): ItemOutcome {
   if (!refusal) throw new Error(`flows bulk: unexpected per-item refusal ${error}`);
-  if (refusal.outcome === 'skipped') throw new BulkItemRefusal<FlowBulkCode>(refusal.code);
+  if (refusal.outcome === 'skipped') throw new BulkItemRefusal<Code>(refusal.code);
   return { outcome: 'unchanged', code: refusal.code };
 }
 
 const ACTION_PERMISSION: Record<FlowBulkAction, 'write' | 'delete'> = {
   enable: 'write',
   disable: 'write',
+  archive: 'write',
+  unarchive: 'write',
   delete_draft: 'delete',
 };
 
@@ -172,19 +200,26 @@ export function registerFlowBulkRoutes(routes: Hono): void {
       },
     };
 
-    let result: BulkItemsResult<{ id: string }, FlowBulkCode>;
+    let result: BulkItemsResult<{ id: string }, Code>;
     if (request.action === 'enable') {
-      result = await runBulkItems<{ id: string; expectedVersion: number }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
+      result = await runBulkItems<{ id: string; expectedVersion: number }, Code>(ctx, request.items, byId, async (item, batchId) => {
         const r = await enableFlow(auth, item.id, { expectedVersion: item.expectedVersion, preApprovedStepIds: [] }, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(ENABLE_REFUSALS[r.error], r.error);
       }, audited);
     } else if (request.action === 'disable') {
-      result = await runBulkItems<{ id: string }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
+      result = await runBulkItems<{ id: string }, Code>(ctx, request.items, byId, async (item, batchId) => {
         const r = await disableFlow(auth, item.id, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(DISABLE_REFUSALS[r.error], r.error);
       }, audited);
+    } else if (request.action === 'archive' || request.action === 'unarchive') {
+      const { run, repeated } = ARCHIVE_ACTIONS[request.action];
+      result = await runBulkItems<{ id: string }, Code>(ctx, request.items, byId, async (item, batchId) => {
+        const r = await run(auth, item.id, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
+        if (!r.ok) return refused(ARCHIVE_REFUSALS[r.error], r.error);
+        return r.changed ? { outcome: 'succeeded' } : { outcome: 'unchanged', code: repeated };
+      }, audited);
     } else {
-      result = await runBulkItems<{ id: string; expectedVersion: number }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
+      result = await runBulkItems<{ id: string; expectedVersion: number }, Code>(ctx, request.items, byId, async (item, batchId) => {
         const r = await deleteDraftFlow(auth, item.id, item.expectedVersion, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(DELETE_REFUSALS[r.error], r.error);
       }, audited);

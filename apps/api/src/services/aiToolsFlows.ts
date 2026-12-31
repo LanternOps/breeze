@@ -192,7 +192,7 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: [],
     definition: {
       name: 'list_flows',
-      description: "List flows the caller can see, newest first, including the partner's all-organizations flows.",
+      description: "List flows the caller can see, newest first, including the partner's all-organizations flows. Archived flows are left out.",
       input_schema: {
         type: 'object' as const,
         properties: {
