@@ -35,7 +35,7 @@ export const BUILT_IN_ALERT_RULE_SOURCES = [
   // one rule per org; its creator lands with #14131. Recreated in 2027-02-22-100300.
   'patch-outcome',
   // Backup SLA breach (#13895): one rule per org (services/backupSlaAlerts.ts).
-  // Recreated in 2027-03-02-143000.
+  // Recreated in 2027-03-05-143000.
   'backup-sla',
 ] as const;
 
