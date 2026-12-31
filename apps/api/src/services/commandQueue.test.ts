@@ -1828,6 +1828,10 @@ describe('command queue service', () => {
         const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
 
         expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+        // #15350: not after the wait, also when this process stops during it.
+        const deliverBy = vi.mocked(releaseClaimedCommandDelivery).mock.calls[0]![3]!;
+        expect(deliverBy.getTime() - Date.now()).toBeGreaterThan(20_000);
+        expect(deliverBy.getTime() - Date.now()).toBeLessThanOrEqual(30_000);
         expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
         expect(result.status).toBe('completed');
       });

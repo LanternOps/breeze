@@ -325,14 +325,19 @@ export async function releaseClaimedCommandDelivery(
   executedAt: Date,
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
+  /** No sender may take the row after this. Left as it is without one. */
+  deliverBy?: Date,
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
     const released = await db
       .update(deviceCommands)
       .set(
-        deferral === undefined
-          ? { status: 'pending', executedAt: null }
-          : { status: 'pending', executedAt: null, result: { deliveryDeferred: deferral } },
+        {
+          status: 'pending',
+          executedAt: null,
+          ...(deferral === undefined ? {} : { result: { deliveryDeferred: deferral } }),
+          ...(deliverBy ? { deliverBy } : {}),
+        },
       )
       .where(
         and(
