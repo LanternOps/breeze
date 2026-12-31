@@ -1,0 +1,129 @@
+{
+  "object": "activos de red",
+  "tableLabel": "Activos de red",
+  "columns": {
+    "name": "Nombre",
+    "organization": "Organización",
+    "site": "Sitio",
+    "type": "Tipo",
+    "ip": "Dirección IP",
+    "mac": "Dirección MAC",
+    "manufacturer": "Fabricante",
+    "model": "Modelo",
+    "approval": "Aprobación",
+    "monitoring": "Monitoreo",
+    "collection": "Recopilación",
+    "reachability": "Accesibilidad",
+    "snmp": "SNMP",
+    "checks": "Comprobaciones de red",
+    "lastSeen": "Visto por última vez",
+    "linkedDevice": "Dispositivo vinculado",
+    "profile": "Perfil",
+    "tags": "Etiquetas",
+    "supplies": "Consumibles",
+    "lowest": "Consumible más bajo",
+    "runsOut": "Se agota",
+    "pages": "Páginas en 30 días",
+    "lastReading": "Última lectura"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Nunca visto. Agregado: {{when}}",
+    "never": "Nunca",
+    "checksOf": "{{active}} de {{total}} activas",
+    "snmpLine": "SNMP {{version}}, cada {{interval}}",
+    "lastPoll": "Última consulta: {{when}}",
+    "historyMissing": "El historial de consumibles es demasiado largo para leerlo, por lo que no se conoce ninguna fecha de agotamiento",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "La accesibilidad se determina al leer la lista, por lo que no se puede ordenar ni filtrar por ella"
+  },
+  "reachability": {
+    "responding": "Responde",
+    "not_responding": "No responde",
+    "unverified": "Sin verificar",
+    "sources": {
+      "network_check": "comprobación de red",
+      "probe": "comprobar ahora",
+      "scan": "exploración",
+      "unifi": "controlador UniFi",
+      "snmp": "sondeo SNMP"
+    }
+  },
+  "approval": {
+    "pending": "Pendiente",
+    "approved": "Aprobado",
+    "dismissed": "Descartado"
+  },
+  "monitoring": {
+    "active": "Activo",
+    "paused": "En pausa",
+    "none": "Sin monitorear"
+  },
+  "collection": {
+    "failing": "Con fallas",
+    "no_agent": "Sin agente en el sitio",
+    "no_template": "Sin plantilla",
+    "partial": "Parcial",
+    "never_polled": "Aún no consultado",
+    "paused": "En pausa",
+    "collecting": "Recopilando",
+    "not_configured": "Sin configurar"
+  },
+  "filters": {
+    "category": "Activos de red",
+    "network": "Red",
+    "noAddress": "Sin dirección",
+    "outside": "Fuera de las redes exploradas",
+    "linked": "Vinculado a un dispositivo",
+    "unknownProfile": "Perfil desconocido",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Estado de la impresora",
+    "runsOutWithin": "Se agota dentro de (días)",
+    "searchPlaceholder": "Buscar por nombre, nombre de host, IP, MAC, fabricante o modelo",
+    "searchPrintersPlaceholder": "Buscar por nombre, organización, sitio, modelo, número de serie o IP"
+  },
+  "tiles": {
+    "pending": "Pendientes",
+    "approved": "Aprobados",
+    "dismissed": "Descartados",
+    "pendingOfType": "Pendientes: {{type}}",
+    "configured": "Monitoreados",
+    "active": "Activos",
+    "paused": "En pausa",
+    "attention": "La recopilación requiere atención",
+    "unknownCount": "No se pudo cargar el número"
+  },
+  "actions": {
+    "approve": "Aprobar",
+    "dismiss": "Descartar",
+    "overCap": "Elija como máximo {{count}} activos",
+    "oneCustomer": "Descarte los activos de una sola organización a la vez",
+    "confirmTitle": "¿Aprobar los activos de varias organizaciones?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "Se aprueban todos o ninguno.",
+    "approved_one": "{{count}} activo aprobado",
+    "approved_other": "{{count}} activos aprobados",
+    "dismissed_one": "{{count}} activo descartado",
+    "dismissed_other": "{{count}} activos descartados",
+    "approvedSome": "{{changed}} de {{total}} activos aprobados. Los demás no se modificaron.",
+    "dismissedSome": "{{changed}} de {{total}} activos descartados. Los demás no se modificaron.",
+    "approvedUncounted": "Se aprobaron los activos seleccionados",
+    "dismissedUncounted": "Se descartaron los activos seleccionados",
+    "approveFailed": "No se pudieron aprobar los activos seleccionados",
+    "dismissFailed": "No se pudieron descartar los activos seleccionados",
+    "approveUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se aprobaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
+    "dismissUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se descartaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo."
+  },
+  "pages": {
+    "chooseOrgForTab": "Elija una organización para ver esta pestaña",
+    "chooseOrgToAdd": "Elija una organización para agregar un activo de red",
+    "chooseOrgToScan": "Elija una organización para iniciar una exploración",
+    "chooseOrgForUse": "Elija una organización para verlo",
+    "useUnknown": "Elija una organización para ver quién usa esta plantilla antes de eliminarla",
+    "monitored": "Monitoreados",
+    "allDiscovered": "Todos los descubiertos",
+    "emptyDiscovery": "Aún no hay activos de red",
+    "emptyMonitoring": "No hay activos de red monitoreados"
+  }
+}
