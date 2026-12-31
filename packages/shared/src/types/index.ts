@@ -965,6 +965,7 @@ export * from './ticketWork';
 export * from './ticketReply';
 export * from './ticketLinkProvenance';
 export * from './contactOrigin';
+export * from './aiAgentRunFilters';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 export * from './aiAgentImpactHelpdesk';
