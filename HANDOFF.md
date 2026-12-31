@@ -1,8 +1,8 @@
 # Handoff: wave A5, each title waits for itself
 
 PR: none, as the brief asks. Finished text below under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15435`, head `935553bd92`, from wave 15434 (`822b3e38ac`).
-Compare with `822b3e38ac`: 48 files changed, 2512 insertions(+), 85 deletions(-).
+Branch: `feature/15430-software-approve-and-deny/wave-15435`, head `1de3f91378`, from wave 15434 (`822b3e38ac`).
+Compare with `822b3e38ac`: 49 files changed, 2631 insertions(+), 91 deletions(-).
 
 ## Contract
 
@@ -51,7 +51,7 @@ Clear and Approve in the inventory, and the assistant's tools, use the same func
 - **The attempt counter.** It is one for a device and a policy, and the titles of a device now come due one after another. So a title that came due after the last attempt was sent starts it again, also on a device that was given up. Without this, a title could use up all attempts and one that comes due later would never be tried. It happens at most once for each title that comes due, and not without a waiting time. The limit of five and the cooldown are unchanged.
 - **When the last attempt was sent.** `last_remediation_attempt` is also written when a result comes and when a person clicks "remediate now". For such a row the pass takes the time of the last command of this policy on the device. No new column.
 - **The 24 hours.** They stay only for a device whose uninstall was reported as lost: what was lost there is not sent by itself, so only a title that came due in the last 24 hours starts the counter again.
-- **The locks.** The policy route, both tools, the assistant's delete, Approve, Deny and Clear in the inventory, "stop removing" and the generator of managed policies lock the policy row `FOR NO KEY UPDATE`. They wait for status rows, and who holds such a row may write an audit that refers to the policy. "Keep removing" stays at `FOR UPDATE`: it waits for no status row, and this lock is what keeps a pass from writing over its restart of a device that was given up. The remediation job takes its policy `FOR SHARE` first, then the device, then the status row. Who writes many status rows of one policy locks them in id order first, also both deletes, "remediate now" and the generator.
+- **The locks.** The policy route, both tools, the assistant's delete, Approve, Deny and Clear in the inventory, "stop removing" and the generator of managed policies lock the policy row `FOR NO KEY UPDATE`. They wait for status rows, and who holds such a row may write an audit that refers to the policy. "Keep removing" stays at `FOR UPDATE`: this lock is what keeps a pass from writing over its restart of a device that was given up. It does wait for status rows when it goes on to a removal. So a pass and "remediate now", which refer to the policy after they locked rows, take the policy `FOR KEY SHARE` first, and "keep removing" waits for them there. The remediation job takes its policy `FOR SHARE` first, then the device, then the status row. Who writes many status rows of one policy locks them in id order first, also both deletes, "remediate now" and the generator.
 - **`orgMerge.ts` is not in the plan's list.** The job now holds its policy before the device. An organization merge took the two the other way round, so it takes the policies first now, and before them the lock of the losing default lists.
 - `managedPolicyGenerator.ts` and `softwareComplianceRowLock.ts` are not in the plan's list; round 3 names them.
 - `commandClaimEligibility.ts`: one more member in the type `PolicyRemovals`. The cancel code is unchanged.
@@ -90,11 +90,13 @@ The reviewer read the first version and found no path that removes a title soone
 | API: software policy, inventory, keep removing, both assistant tools, workers, delivery, organization merge, security agents, configuration policy, `autoMigrate`, `migrationRlsScope` | 176 of 176 files ran, 4324 passed |
 | `cd apps/api && npx vitest run contract` | 293 of 293 files ran, 9669 passed, 3 skipped |
 | Integration: `software*`, every organization merge suite, `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy` | 93 of 93 files ran, 1031 passed |
+| Again after the last commit (the locks of "remediate now" and the pass): `softwareKeepRemovingRestart`, `softwareRemovalWait`, `softwareRemediationOrgMerge`, `securityAgentsPartnerRls` | 4 of 4 files ran, 87 passed |
+| Again after the last commit: the unit tests of the changed files and of removals and the compliance worker | 30 of 30 files ran, 735 passed |
 | Integration: the export and cascade suites | passed in round 2; not run again, no table or column changed since |
 | `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
 | `pnpm db:check-drift` | no findings in round 1; rounds 2 and 3 change no schema |
-| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors. The test half runs out of memory as one program. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
-| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
+| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors, also after the last commit. The test half (run before the last commit) runs out of memory as one program. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
+| `pnpm pre-pr` (before the last commit) | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
 
 Seen red, before the change (round 1; rounds 2 and 3 are at the end):
 
@@ -114,7 +116,7 @@ None.
 ## Not verified
 
 - The whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
-- The test half of the API typecheck in one run: CI does that.
+- The test half of the API typecheck in one run, and at all after the last commit: CI does that.
 - Nothing was looked at in a browser, and no real agent uninstalled anything.
 
 ## What a person should look at in a browser
@@ -130,8 +132,6 @@ Nothing new is visible. On a local stack with one device:
 - An update of a title starts its wait again, in the pass and at delivery, there also when no pass has seen the update yet. A title that updates itself more often than its waiting time is not removed automatically. Taken: the same answer in both places.
 - The attempt counter (see "Deviations"). Taken: a title that comes due after the last attempt was sent starts it again. On the first pass with this code, a device that was given up earlier can therefore start again for a title that came due since and was never tried. The other choice is a counter for each title, which needs a new column or table.
 - A save that ends the wait of a newer denial beside an older rule now asks for `devices.execute` and MFA. Titles that a pass has found already keep their wait through `waitsSince`; the question is for those not found yet. Taken: ask, as the brief wants it "in every case".
-
-- The lock of "keep removing" on its policy is still `FOR UPDATE`. See "Round 4" at the end: the change that was asked for needs one more step, and that is a choice.
 
 ## Release note
 
@@ -154,7 +154,7 @@ A software policy can wait some hours before it uninstalls a title by itself. Th
 - **What a save asks for.** A save that takes away a denial whose titles still wait needs `devices.execute` and MFA when another rule of the policy removes them sooner. A shorter waiting time needs both, as before.
 - **The attempt counter** starts again when a title comes due after the last attempt was sent, so each title has its attempts.
 - **Switching a policy off** waits for uninstall jobs that are running, and they finish meanwhile. An organization merge takes the software policies before the devices, in the order of those jobs.
-- **One lock order.** Deleting a policy, "remediate now" and the generated security agent policies lock the status rows of a policy in the order in which a pass does.
+- **One lock order.** Deleting a policy, "remediate now" and the generated security agent policies lock the status rows of a policy in the order in which a pass does. A pass and "remediate now" take the policy before its rows, so "keep removing" with a removal waits for them and does not stop them.
 
 Orders by a person do not wait, and the install side is unchanged.
 
@@ -196,11 +196,13 @@ Refs #15430
 | API: software policy, inventory, keep removing, both assistant tools, workers, delivery, organization merge, security agents, configuration policy, `autoMigrate`, `migrationRlsScope` | 176 of 176 files ran, 4324 passed |
 | `cd apps/api && npx vitest run contract` | 293 of 293 files ran, 9669 passed, 3 skipped |
 | Integration: `software*`, every organization merge suite, `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy` | 93 of 93 files ran, 1031 passed |
+| Again after the last commit (the locks of "remediate now" and the pass): `softwareKeepRemovingRestart`, `softwareRemovalWait`, `softwareRemediationOrgMerge`, `securityAgentsPartnerRls` | 4 of 4 files ran, 87 passed |
+| Again after the last commit: the unit tests of the changed files and of removals and the compliance worker | 30 of 30 files ran, 735 passed |
 | Integration: the export and cascade suites | passed in round 2; not run again, no table or column changed since |
 | `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
 | `pnpm db:check-drift` | no findings in round 1; rounds 2 and 3 change no schema |
-| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors. The test half runs out of memory as one program. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
-| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
+| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors, also after the last commit. The test half (run before the last commit) runs out of memory as one program. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
+| `pnpm pre-pr` (before the last commit) | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
 
 The tests of new behaviour were seen red, except the unit tests of the attempt counter that were added after the review. Cases that expect "needs neither" or "as before" are guards.
 
@@ -209,7 +211,7 @@ Export and cascade registration: none needed. The table has no `org_id` and is i
 ### Not verified
 
 - The whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
-- The test half of the API typecheck in one run: CI does that.
+- The test half of the API typecheck in one run, and at all after the last commit: CI does that.
 - Nothing was looked at in a browser, and no real agent uninstalled anything.
 
 ## Checklist
@@ -283,6 +285,8 @@ If a title comes due in the short time in which a job starts, the counter can st
 
 ## Round 4
 
+Its question is answered by "Round 5". `FOR UPDATE` stays, neither of the two ways below is taken, and the test below is not used: its holder breaks the rule of round 5 on purpose.
+
 **Stopped, as the order says: something needs the stronger lock. No code is changed; the branch is still at `935553bd92`.**
 
 **The point holds.** The new test (below) ends in "deadlock detected" on this branch. With `FOR NO KEY UPDATE` at both places in `softwareKeepRemoving.ts` it passes.
@@ -333,3 +337,35 @@ The new test, for the describe "Keep removing against the workers that write the
     expect(await f.state(d.rowId)).toEqual(['failed', 0]);
   });
 ```
+
+## Round 5
+
+The rule holds and turns no other order round. **Who locks status rows of a policy and later writes something that refers to the policy takes `FOR KEY SHARE` on the policy first.**
+
+| Point | What changed | Seen red first |
+|---|---|---|
+| 1. "Remediate now" | Takes the policy after the checks and before the jobs are queued. A policy that is gone by then: 404, and nothing is queued | A third transaction holds the row, "remediate now" waits, then a removal with "keep removing" on the same device: "deadlock detected". The policy deleted meanwhile: 503 instead of 404 |
+| 2. `settlePolicyForce` | The same as its first statement. A policy that is gone: goes on as before | The same with the real pass: "deadlock detected". That pass finds no violation, so it has written no audit; it then writes the row of a device it sees for the first time, which refers to the policy |
+| 4. Comments | `settlePolicyForce` and both locks and `restartGivenUpDevices` in `softwareKeepRemoving.ts` | |
+
+The 3 tests are in `softwareKeepRemovingRestart.integration.test.ts`, with the real routes and the real pass. The 9 tests that were there are unchanged and pass. Five unit tests of the route got the new read in their mock.
+
+**3. The other callers.** None breaks the rule, so none is changed.
+
+| Caller | Policy |
+|---|---|
+| Saves by the route and both tools, the delete by the route and the assistant (`markPolicyOutOfForce`, `lockComplianceRowsOfPolicy`, the cancel in `softwarePolicyUninstallCancel.ts`) | held `FOR NO KEY UPDATE` before the rows |
+| Clear and Approve in the inventory, "stop removing" (the same cancel) | held `FOR NO KEY UPDATE` before the rows |
+| The generator, `dropCachedViolations` | held `FOR NO KEY UPDATE` before the rows |
+| A removal with "keep removing" (`settleAutomaticAttempts`) | held `FOR UPDATE` before the rows; its later audits name this policy only |
+| A removal without it | not held; refers to no policy afterwards |
+| The scan, `markInactivePoliciesOutOfForce` | not held; refers to no policy afterwards |
+
+**Other orders that were looked at.** `FOR KEY SHARE` stops only `FOR UPDATE` and a real delete of the policy row. The delete of a policy only switches it off, so it is not stopped. The erasure of an organization commits each step by itself, so it does not hold status rows while it waits for a policy.
+
+**Not in this wave, not changed, read in the code and not tested:**
+
+- The handler of results (`handleSoftwareRemediationCommandResult`, `routes/agents/helpers.ts`) writes the status row and then an audit that refers to the policy, without the policy first. It and a removal with "keep removing" on the same device can still stop each other.
+- The install job (`admitRemediateDeviceInstall`, `jobs/softwareRemediationWorker.ts`) locks the device, may write the status row, and then writes such an audit. It is no caller of the functions above. A removal with "keep removing" holds the policy and then locks its devices, so the same can happen there.
+
+**What ran, on `1de3f91378`.** The four integration suites: 4 of 4 files ran, 87 passed. The unit tests: 30 of 30 files ran, 735 passed. ESLint on the changed files: no findings. The source half of the API typecheck: no errors. Not run again: the test half of the typecheck, `pnpm pre-pr`, the contract tests and the other suites.
