@@ -71,20 +71,20 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
 vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: m.softwarePolicyExecutableRulesInForce,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('./configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 vi.mock('../routes/patches/helpers', () => ({ resolvePartnerIdForOrg: m.resolvePartnerIdForOrg }));
 vi.mock('./monitors/monitorService', () => ({ getMonitorDefinition: m.getMonitorDefinition }));
@@ -668,16 +668,16 @@ describe('copyConfigPolicy', () => {
       expect(allowed).toMatchObject({ dryRun: false });
     });
 
-    it('a software policy that uninstalls by itself, carried or inherited from the parent, needs devices.execute, in both modes', async () => {
+    it('a software policy that uninstalls or installs by itself, carried or inherited from the parent, needs devices.execute, in both modes', async () => {
       const EXECUTE = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as never;
       const copy = (permissions: never, dryRun = false) => copyConfigPolicy(
         partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun }, { permissions },
       );
-      const carried = () => { setLinks([link('software_policy', SW)]); uninstalls.inForce.mockResolvedValue(true); };
-      const inherited = () => {
+      const carried = (change: 'uninstall' | 'install') => { setLinks([link('software_policy', SW)]); changes.inForce.mockResolvedValue(change); };
+      const inherited = (change: 'uninstall' | 'install') => {
         setLinks([]);
-        uninstalls.inForce.mockResolvedValue(false);
-        uninstalls.parentBrings.mockResolvedValue(true);
+        changes.inForce.mockResolvedValue(null);
+        changes.parentBrings.mockResolvedValue(change);
         m.getConfigPolicy.mockImplementation(async (id: string) => {
           if (id === SOURCE) return source({ parentPolicyId: PARENT });
           if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
@@ -685,22 +685,25 @@ describe('copyConfigPolicy', () => {
         });
       };
       try {
-        for (const arrange of [carried, inherited]) {
-          arrange();
+        for (const [arrange, change, code] of [
+          [carried, 'uninstall', 'ARM_REMOVE_EXECUTE_DENIED'], [inherited, 'uninstall', 'ARM_REMOVE_EXECUTE_DENIED'],
+          [carried, 'install', 'DEVICES_EXECUTE_REQUIRED'], [inherited, 'install', 'DEVICES_EXECUTE_REQUIRED'],
+        ] as const) {
+          arrange(change);
           for (const dryRun of [true, false]) {
             const denied = await refusal(copy(WRITE_ONLY as never, dryRun));
             expect(denied.status).toBe(403);
-            expect(denied.body).toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED' });
+            expect(denied.body).toMatchObject({ code });
           }
           expect(m.createConfigPolicy).not.toHaveBeenCalled();
           expect(await copy(EXECUTE)).toMatchObject({ dryRun: false });
           m.createConfigPolicy.mockClear();
         }
-        expect(uninstalls.inForce).toHaveBeenCalledWith(SW);
-        expect(uninstalls.parentBrings).toHaveBeenCalledWith(PARENT);
+        expect(changes.inForce).toHaveBeenCalledWith(SW);
+        expect(changes.parentBrings).toHaveBeenCalledWith(PARENT);
       } finally {
-        uninstalls.inForce.mockReset().mockResolvedValue(false);
-        uninstalls.parentBrings.mockReset().mockResolvedValue(false);
+        changes.inForce.mockReset().mockResolvedValue(null);
+        changes.parentBrings.mockReset().mockResolvedValue(null);
       }
     });
 

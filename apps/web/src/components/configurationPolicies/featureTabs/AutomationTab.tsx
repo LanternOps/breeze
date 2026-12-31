@@ -311,6 +311,7 @@ export default function AutomationTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   const { t } = useTranslation("policies");
   const { save, remove, saving, error, errorDetail, clearError } =
@@ -782,10 +783,15 @@ export default function AutomationTab({
                                   onChange={(id) =>
                                     updateAction(index, ai, choicePatch(action, id))
                                   }
-                                  endpoint="/scripts?limit=200&includeContent=false"
+                                  // What a policy may run: the scripts of its own organization, those for all
+                                  // organizations and the built-in ones. No address leaves out every
+                                  // organization, as a policy of the MSP needs it: `usable` does.
+                                  endpoint={`/scripts?limit=200&includeContent=false&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
+                                  usable={orgId === null ? (script) => script.isSystem || script.orgId == null : undefined}
                                   itemEndpoint="/scripts"
                                   recordKind="script"
                                   serverSearch
+                                  serverSearchMatchesCase
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -794,7 +800,7 @@ export default function AutomationTab({
                                   )}
                                   compact
                                   transform={(items) =>
-                                    items.map((s: { id: string; name?: string; language?: string; category?: string }) => ({
+                                    items.map((s: { id: string; name?: string; language?: string; category?: string; description?: string | null }) => ({
                                       id: s.id,
                                       name:
                                         s.name ||
@@ -804,6 +810,7 @@ export default function AutomationTab({
                                       extra: s.language
                                         ? `${s.language} — ${s.category || i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")}`
                                         : s.category,
+                                      words: s.description ?? undefined,
                                     }))
                                   }
                                 />

@@ -1,0 +1,33 @@
+{
+  "family": "OneDrive",
+  "columns": {
+    "signedIn": "OneDrive sign-in",
+    "filesOnDemandOn": "Files On-Demand",
+    "kfmRedirected": "Folder backup",
+    "mountedCount": "Mounted libraries",
+    "entitledCount": "Entitled libraries",
+    "driftCount": "Library drift",
+    "lastReportedAt": "OneDrive last report"
+  },
+  "fields": {
+    "signedIn": "OneDrive sign-in",
+    "filesOnDemandOn": "Files On-Demand",
+    "kfmRedirected": "Folders redirected",
+    "mountedCount": "Mounted libraries",
+    "entitledCount": "Entitled libraries",
+    "driftCount": "Library drift",
+    "lastReportedAt": "OneDrive last report",
+    "kfmFolders": "Folders found",
+    "kfmProtected": "All folders protected",
+    "reported": "OneDrive report"
+  },
+  "values": {
+    "on": "On",
+    "off": "Off",
+    "yes": "Yes",
+    "no": "No",
+    "notReported": "Not reported",
+    "unknown": "Unknown",
+    "noneReported": "None reported"
+  }
+}

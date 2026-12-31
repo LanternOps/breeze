@@ -243,6 +243,7 @@ export default function UsersPage() {
       });
 
       showInviteDelivery(t, 'resend', user.email, body);
+      await fetchUsers(true);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.resendInvite'));
     }

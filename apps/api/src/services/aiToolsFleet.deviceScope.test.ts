@@ -326,8 +326,8 @@ describe('manage_deployments — control actions carry the device axis', () => {
   });
 });
 
-// ── 2. manage_automations run/enable/disable ─────────────────────────────────
-describe('manage_automations — run/enable carry the device axis', () => {
+// ── 2. manage_automations enable/disable ─────────────────────────────────
+describe('manage_automations — enable/disable carry the device axis', () => {
   const AUTOMATION = {
     id: 'auto-1', name: 'A', orgId: 'org-1', partnerId: null, trigger: {}, conditions: {},
     managedByAgentId: null, managedByMonitorId: null, enabled: true,
@@ -337,22 +337,21 @@ describe('manage_automations — run/enable carry the device axis', () => {
     mockDb.select.mockReturnValue({
       from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([AUTOMATION]), { for: () => Promise.resolve([AUTOMATION]) }) }) }),
     });
-    mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
-    mockDb.insert.mockReturnValue({ values: () => ({ returning: () => Promise.resolve([{ id: 'run-1' }]) }) });
+    mockDb.update.mockReturnValue({ set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: 'auto-1' }]) }) }) });
   }
 
-  it('denies run when the automation targets a sibling device', async () => {
+  it('denies disable when the automation targets a sibling device', async () => {
     mockAutomation();
     automationTargetMock.mockResolvedValue(['dev-1', 'dev-2']);
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, deviceBoundAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, deviceBoundAuth());
     expect(JSON.parse(r).error).toMatch(/cannot act on the fleet/i);
-    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
-  it('still runs an automation targeting only the run device', async () => {
+  it('still turns off an automation targeting only the run device', async () => {
     mockAutomation();
     automationTargetMock.mockResolvedValue(['dev-1']);
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, deviceBoundAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, deviceBoundAuth());
     expect(JSON.parse(r).success).toBe(true);
   });
 
@@ -366,7 +365,7 @@ describe('manage_automations — run/enable carry the device axis', () => {
 
   it('leaves an unrestricted caller untouched (target resolution never runs)', async () => {
     mockAutomation();
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, unrestrictedAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, unrestrictedAuth());
     expect(JSON.parse(r).success).toBe(true);
     expect(automationTargetMock).not.toHaveBeenCalled();
   });

@@ -17,6 +17,9 @@ vi.mock('../oauth/revocationRetry', () => ({
   writeOAuthRevocationMarkerDurably: vi.fn(),
 }));
 
+const { sweepMailLinks } = vi.hoisted(() => ({ sweepMailLinks: vi.fn() }));
+vi.mock('../services/mailLinks/sweep', () => ({ sweepMailLinks }));
+
 const ROW = {
   id: '11111111-1111-4111-8111-111111111111',
   userId: '22222222-2222-4222-8222-222222222222',
@@ -47,6 +50,7 @@ describe('OAuth revocation retry worker', () => {
   beforeEach(async () => {
     await shutdownOAuthRevocationRetryWorker();
     vi.clearAllMocks();
+    sweepMailLinks.mockResolvedValue({ queued: 0, givenUp: 0, purged: 0 });
     vi.mocked(runOutsideDbContext).mockImplementation((fn: () => unknown) => fn() as never);
     vi.mocked(withSystemDbAccessContext).mockImplementation(
       (async (fn: () => Promise<unknown>) => fn()) as never,
@@ -114,6 +118,41 @@ describe('OAuth revocation retry worker', () => {
     const callsAtShutdown = vi.mocked(db.select).mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(db.select).toHaveBeenCalledTimes(callsAtShutdown);
+    vi.useRealTimers();
+  });
+
+  it('looks for unsent mail links on every tick, one pass at a time, whatever the drain does', async () => {
+    vi.useFakeTimers();
+    vi.mocked(db.select).mockImplementation(() => { throw new Error('drain broken'); });
+    let finish: () => void = () => undefined;
+    sweepMailLinks.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ queued: 1, givenUp: 0, purged: 0 });
+    }));
+
+    try {
+      initializeOAuthRevocationRetryWorker();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sweepMailLinks).toHaveBeenCalledTimes(1);
+      finish();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(sweepMailLinks).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a failed mail link pass without its details and goes on', async () => {
+    vi.useFakeTimers();
+    mockClaimRows([]);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    sweepMailLinks.mockRejectedValue(new Error('insert failed for person@example.com'));
+
+    initializeOAuthRevocationRetryWorker();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sweepMailLinks).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('person@example.com');
+    logged.mockRestore();
     vi.useRealTimers();
   });
 });
