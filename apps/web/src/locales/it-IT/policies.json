@@ -2610,6 +2610,11 @@
       "executableRulesKept_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio.",
       "executableRulesKeptNewMode_one": "Questo criterio contiene anche {{count}} regola sugli eseguibili. Resta invariata al salvataggio e segue la nuova modalità.",
       "executableRulesKeptNewMode_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio e seguono la nuova modalità.",
+      "approvedRulesKept_one": "Questo criterio contiene anche {{count}} titolo approvato. Resta invariato al salvataggio.",
+      "approvedRulesKept_other": "Questo criterio contiene anche {{count}} titoli approvati. Restano invariati al salvataggio.",
+      "deniedRulesKept_one": "Questo criterio contiene anche {{count}} titolo negato. Resta invariato al salvataggio.",
+      "deniedRulesKept_other": "Questo criterio contiene anche {{count}} titoli negati. Restano invariati al salvataggio.",
+      "modeFixedByAnswers": "Questo criterio contiene titoli approvati o negati legati alla modalità attuale, quindi qui la modalità non può essere cambiata. Per un'altra modalità, crea un nuovo criterio.",
       "autoRemove": "Disinstalla se trovata",
       "autoRemoveHelp": "La rimuove da ogni dispositivo governato da questa lista ogni volta che viene trovata, mentre Applica è attivo.",
       "scope": "Ambito",
@@ -3009,7 +3014,13 @@
       "modeAllowlist": "lista consentiti",
       "modeBlocklist": "lista bloccati",
       "queuedNone": "Nulla è stato messo in coda: i dispositivi dell'anteprima non richiedono più la correzione o l'hanno già in sospeso.",
-      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso."
+      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso.",
+      "everything": "Breeze rimuove tutto ciò che questo criterio trova su questi dispositivi al momento della conferma, compresi i titoli non elencati qui.",
+      "managed": "Breeze gestisce questo software su questi dispositivi, quindi la correzione lo lascia installato.",
+      "droppedTitles_one": "Il criterio non trova più {{count}} dei titoli confermati, che è stato quindi escluso.",
+      "droppedTitles_other": "Il criterio non trova più {{count}} dei titoli confermati, che sono stati quindi esclusi.",
+      "withoutTitles_one": "Su {{count}} dispositivo non c'era più nulla da rimuovere.",
+      "withoutTitles_other": "Su {{count}} dispositivi non c'era più nulla da rimuovere."
     },
     "builtinPackagesPanel": {
       "title": "Pacchetti integrati",

@@ -2610,6 +2610,11 @@
       "executableRulesKept_other": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde oldukları gibi kalırlar.",
       "executableRulesKeptNewMode_one": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde olduğu gibi kalır ve yeni moda göre uygulanır.",
       "executableRulesKeptNewMode_other": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde oldukları gibi kalırlar ve yeni moda göre uygulanırlar.",
+      "approvedRulesKept_one": "Bu politikada ayrıca {{count}} onaylanmış başlık var. Kaydettiğinizde olduğu gibi kalır.",
+      "approvedRulesKept_other": "Bu politikada ayrıca {{count}} onaylanmış başlık var. Kaydettiğinizde oldukları gibi kalırlar.",
+      "deniedRulesKept_one": "Bu politikada ayrıca {{count}} reddedilmiş başlık var. Kaydettiğinizde olduğu gibi kalır.",
+      "deniedRulesKept_other": "Bu politikada ayrıca {{count}} reddedilmiş başlık var. Kaydettiğinizde oldukları gibi kalırlar.",
+      "modeFixedByAnswers": "Bu politikada mevcut moda ait onaylanmış veya reddedilmiş başlıklar var, bu nedenle mod burada değiştirilemez. Başka bir mod için yeni bir politika oluşturun.",
       "autoRemove": "Bulunduğunda kaldır",
       "autoRemoveHelp": "Zorla açıkken, bu listenin yönettiği her cihazdan bulunduğu her seferde kaldırır.",
       "scope": "Kapsam",
@@ -3009,7 +3014,13 @@
       "modeAllowlist": "izin listesi",
       "modeBlocklist": "engelleme listesi",
       "queuedNone": "Kuyruğa hiçbir şey eklenmedi: önizlemedeki cihazların artık düzeltmeye ihtiyacı yok ya da düzeltme zaten beklemede.",
-      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede."
+      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede.",
+      "everything": "Breeze, onayladığınızda bu ilkenin bu cihazlarda bulduğu her şeyi kaldırır; burada listelenmeyen başlıklar da buna dahildir.",
+      "managed": "Bu yazılımı bu cihazlarda Breeze yönetir, bu nedenle Düzelt onu yerinde bırakır.",
+      "droppedTitles_one": "İlke, onaylanan başlıklardan {{count}} tanesini artık bulmuyor, bu nedenle atlandı.",
+      "droppedTitles_other": "İlke, onaylanan başlıklardan {{count}} tanesini artık bulmuyor, bu nedenle atlandılar.",
+      "withoutTitles_one": "{{count}} cihazda kaldırılacak bir şey kalmamıştı.",
+      "withoutTitles_other": "{{count}} cihazda kaldırılacak bir şey kalmamıştı."
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",

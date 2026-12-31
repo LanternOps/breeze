@@ -39,6 +39,23 @@ type RemediationPreview = {
   totalTargetDevices: number;
   capped: boolean;
   maxDevices: number;
+  /** Every device with every title it would lose. An older server sends none. */
+  targets?: Array<{
+    deviceId: string;
+    titles: Array<{ name: string; vendor: string | null; version: string | null }>;
+  }>;
+  /** There are more titles than one order may name, and `targets` is empty. */
+  targetsCapped?: boolean;
+  /** Findings that Breeze itself manages on these devices, so they stay. */
+  managedTitles?: unknown;
+};
+
+type RemediationAnswer = {
+  queued?: number;
+  /** Confirmed titles that the policy no longer finds on their device. */
+  droppedTitles?: number;
+  /** Devices that got no order, because nothing was left to remove there. */
+  withoutTitles?: number;
 };
 
 // Every settled state carries the policy it was loaded for. The dialog stays
@@ -71,6 +88,21 @@ function isPreview(value: unknown): value is RemediationPreview {
   );
 }
 
+/** The titles to confirm, or null where the order can only name devices. */
+function titlesToConfirm(preview: RemediationPreview): RemediationPreview["targets"] | null {
+  const { targets, targetsCapped } = preview;
+  return Array.isArray(targets) && targets.length > 0 && !targetsCapped ? targets : null;
+}
+
+function readManagedTitles(preview: RemediationPreview): Array<{ name: string; deviceCount: number | null }> {
+  if (!Array.isArray(preview.managedTitles)) return [];
+  return (preview.managedTitles as Array<{ name?: unknown; deviceCount?: unknown } | null>).flatMap((title) =>
+    typeof title?.name === "string" && title.name
+      ? [{ name: title.name, deviceCount: typeof title.deviceCount === "number" ? title.deviceCount : null }]
+      : [],
+  );
+}
+
 /**
  * Confirmation for software-policy Remediate (#3616, incident #3381).
  *
@@ -80,8 +112,10 @@ function isPreview(value: unknown): value is RemediationPreview {
  * shown. This dialog asks the server for the target set first
  * (GET /:id/remediate/preview), states the blast radius — device count,
  * policy name and mode, the software that will be removed, and a sample of
- * devices — and confirms by POSTing exactly the previewed `deviceIds`, so the
- * set that runs is the set that was shown.
+ * devices — and confirms by POSTing exactly the previewed `targets` (devices
+ * with their titles, #15440), so the set that runs is the set that was shown.
+ * `deviceIds` go beside them for an older server. Where the preview gives no
+ * titles, the order covers whatever is found then, and the dialog says so.
  *
  * Deliberately says nothing about `enforceMode` / auto-uninstall: those govern
  * unattended remediation and are not what authorizes this operator action.
@@ -147,6 +181,8 @@ export default function RemediateConfirmDialog({
       : state;
   const preview = current.status === "ready" ? current.preview : null;
   const count = preview?.deviceCount ?? 0;
+  const targets = preview && titlesToConfirm(preview);
+  const managedTitles = preview ? readManagedTitles(preview) : [];
   const typedOk = typedCountMatches(count, typedCount);
   const modeLabel =
     policy.mode === "allowlist"
@@ -158,11 +194,14 @@ export default function RemediateConfirmDialog({
     setSubmitting(true);
     const requested = preview.deviceIds.length;
     try {
-      const data = await runAction<{ queued?: number } | undefined>({
+      const data = await runAction<RemediationAnswer | undefined>({
         request: () =>
           fetchWithAuth(`/software-policies/${policy.id}/remediate`, {
             method: "POST",
-            body: JSON.stringify({ deviceIds: preview.deviceIds }),
+            body: JSON.stringify({
+              ...(targets ? { targets } : {}),
+              deviceIds: preview.deviceIds,
+            }),
           }),
         errorFallback: t("software.remediateConfirm.failed"),
       });
@@ -171,17 +210,28 @@ export default function RemediateConfirmDialog({
       // route answers those with `queued: 0` (or fewer than requested). Never
       // report that as a plain success.
       const queued = typeof data?.queued === "number" ? data.queued : 0;
+      const dropped = data?.droppedTitles ?? 0;
+      const without = data?.withoutTitles ?? 0;
+      const detail =
+        [
+          dropped > 0 && t("software.remediateConfirm.droppedTitles", { count: dropped }),
+          without > 0 && t("software.remediateConfirm.withoutTitles", { count: without }),
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined;
       if (queued === 0) {
-        showToast({ type: "warning", message: t("software.remediateConfirm.queuedNone") });
+        showToast({ type: "warning", message: t("software.remediateConfirm.queuedNone"), detail });
       } else if (queued < requested) {
         showToast({
           type: "warning",
           message: t("software.remediateConfirm.queuedPartial", { queued, requested }),
+          detail,
         });
       } else {
         showToast({
           type: "success",
           message: t("software.remediateConfirm.queued", { count: queued }),
+          detail,
         });
       }
       onQueued?.();
@@ -268,6 +318,12 @@ export default function RemediateConfirmDialog({
             </p>
           )}
 
+          {!targets && (
+            <p data-testid="software-remediate-everything" className="text-warning-ink">
+              {t("software.remediateConfirm.everything")}
+            </p>
+          )}
+
           <div>
             <p className="text-xs font-medium uppercase text-muted-foreground">
               {t("software.remediateConfirm.softwareHeading")}
@@ -320,6 +376,23 @@ export default function RemediateConfirmDialog({
             label={t("software.remediateConfirm.typeCount", { count })}
             testId="software-remediate-count"
           />
+        </div>
+      )}
+      {managedTitles.length > 0 && (
+        <div data-testid="software-remediate-managed" className="mt-3 space-y-1 text-sm">
+          <p>{t("software.remediateConfirm.managed")}</p>
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+            {managedTitles.map((title) => (
+              <li key={title.name} className="flex justify-between gap-2">
+                <span className="truncate">{title.name}</span>
+                {title.deviceCount !== null && (
+                  <span className="shrink-0 text-muted-foreground">
+                    {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       </StateRegion>

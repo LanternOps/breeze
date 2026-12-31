@@ -46,9 +46,9 @@ const policyFormSchema = z.object({
   autoInstall: z.boolean().optional(),
   gracePeriod: z.coerce.number().int().min(0).max(2160).optional(),
 });
-// Executable rules stay when the form is saved, so a policy that has them
-// needs no software rule.
-const executableRulesPolicyFormSchema = policyFormSchema.extend({
+// Executable rules, and approved or denied titles, stay when the form is saved,
+// so a policy that has them needs no software rule.
+const keptRulesPolicyFormSchema = policyFormSchema.extend({
   software: z.array(softwareRuleSchema),
 });
 export type PolicyFormValues = z.infer<typeof policyFormSchema>;
@@ -73,6 +73,10 @@ type PolicyFormProps = {
   /** How many executable rules the stored policy has. The form shows the number
    *  only; it does not edit the rules or send them. */
   executableRuleCount?: number;
+  /** The stored rules of the policy. The form counts `approved` and `denied`,
+   *  the opposite answers beside the software rules; it does not edit or send
+   *  them. While there are any, the server refuses a change of mode. */
+  keptRules?: { approved?: unknown[]; denied?: unknown[] };
   /** Why the API refused automatic uninstall in the last save, shown at the option. */
   autoUninstallError?: string | null;
   /** Software catalog items available to link a rule to. Fetched once by the
@@ -97,12 +101,17 @@ export default function PolicyForm({
   showOwnerScope = false,
   policyId,
   executableRuleCount = 0,
+  keptRules,
   autoUninstallError = null,
   catalogItems = [],
   catalogUnavailable = false,
   canArmRemoval = false,
 }: PolicyFormProps) {
   useTranslation("policies");
+  const approvedCount = keptRules?.approved?.length ?? 0;
+  const deniedCount = keptRules?.denied?.length ?? 0;
+  const modeFixed = approvedCount + deniedCount > 0;
+  const needsSoftwareRule = executableRuleCount === 0 && !modeFixed;
   const {
     register,
     handleSubmit,
@@ -113,7 +122,7 @@ export default function PolicyForm({
     formState: { errors, isSubmitting },
   } = useForm<PolicyFormValues>({
     resolver: zodResolver(
-      executableRuleCount > 0 ? executableRulesPolicyFormSchema : policyFormSchema,
+      needsSoftwareRule ? policyFormSchema : keptRulesPolicyFormSchema,
     ) as never,
     defaultValues: {
       name: "",
@@ -276,6 +285,7 @@ export default function PolicyForm({
           </label>
           <select
             id="policy-mode"
+            aria-describedby={modeFixed ? "policy-mode-fixed-note" : undefined}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register("mode", {
               onChange: (event: { target: { value: string } }) => {
@@ -296,16 +306,25 @@ export default function PolicyForm({
               },
             })}
           >
-            <option value="blocklist">
+            <option value="blocklist" disabled={modeFixed && defaultValues?.mode !== "blocklist"}>
               {i18n.t("policies:software.policyForm.blocklist")}
             </option>
-            <option value="allowlist">
+            <option value="allowlist" disabled={modeFixed && defaultValues?.mode !== "allowlist"}>
               {i18n.t("policies:software.policyForm.allowlist")}
             </option>
-            <option value="audit">
+            <option value="audit" disabled={modeFixed && defaultValues?.mode !== "audit"}>
               {i18n.t("policies:software.policyForm.auditOnly")}
             </option>
           </select>
+          {modeFixed && (
+            <p
+              id="policy-mode-fixed-note"
+              className="text-xs text-muted-foreground"
+              data-testid="policy-mode-fixed-note"
+            >
+              {i18n.t("policies:software.policyForm.modeFixedByAnswers")}
+            </p>
+          )}
         </div>
 
         <div className="space-y-1 md:col-span-2">
@@ -474,7 +493,7 @@ export default function PolicyForm({
                 <button
                   type="button"
                   onClick={() => remove(index)}
-                  disabled={fields.length <= 1 && executableRuleCount === 0}
+                  disabled={fields.length <= 1 && needsSoftwareRule}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:opacity-30"
                   title={i18n.t("policies:software.policyForm.removeRule")}
                 >
@@ -524,6 +543,27 @@ export default function PolicyForm({
                   "policies:software.policyForm.executableRulesKeptNewMode",
                   { count: executableRuleCount },
                 )}
+          </p>
+        )}
+
+        {approvedCount > 0 && (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="policy-approved-rules-note"
+          >
+            {i18n.t("policies:software.policyForm.approvedRulesKept", {
+              count: approvedCount,
+            })}
+          </p>
+        )}
+        {deniedCount > 0 && (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="policy-denied-rules-note"
+          >
+            {i18n.t("policies:software.policyForm.deniedRulesKept", {
+              count: deniedCount,
+            })}
           </p>
         )}
 

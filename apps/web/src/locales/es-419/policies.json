@@ -2610,6 +2610,11 @@
       "executableRulesKept_other": "Esta política también tiene {{count}} reglas ejecutables. Se conservan tal como están al guardar.",
       "executableRulesKeptNewMode_one": "Esta política también tiene {{count}} regla ejecutable. Se conserva tal como está al guardar y sigue el nuevo modo.",
       "executableRulesKeptNewMode_other": "Esta política también tiene {{count}} reglas ejecutables. Se conservan tal como están al guardar y siguen el nuevo modo.",
+      "approvedRulesKept_one": "Esta política también tiene {{count}} título aprobado. Se conserva tal como está al guardar.",
+      "approvedRulesKept_other": "Esta política también tiene {{count}} títulos aprobados. Se conservan tal como están al guardar.",
+      "deniedRulesKept_one": "Esta política también tiene {{count}} título denegado. Se conserva tal como está al guardar.",
+      "deniedRulesKept_other": "Esta política también tiene {{count}} títulos denegados. Se conservan tal como están al guardar.",
+      "modeFixedByAnswers": "Esta política tiene títulos aprobados o denegados que pertenecen a su modo actual, por lo que el modo no se puede cambiar aquí. Para usar otro modo, cree una política nueva.",
       "autoRemove": "Desinstalar al encontrar",
       "autoRemoveHelp": "La quita de cada dispositivo que rige esta lista siempre que se encuentre, mientras Hacer cumplir esté activado.",
       "scope": "Alcance",
@@ -3009,7 +3014,13 @@
       "modeAllowlist": "lista de permitidos",
       "modeBlocklist": "lista de bloqueados",
       "queuedNone": "No se puso nada en cola: los dispositivos de la vista previa ya no necesitan remediación o ya la tienen pendiente.",
-      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente."
+      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente.",
+      "everything": "Breeze elimina todo lo que esta política encuentre en estos dispositivos cuando usted confirme, incluidos los títulos que no aparecen aquí.",
+      "managed": "Breeze administra este software en estos dispositivos, por lo que Remediar lo deja instalado.",
+      "droppedTitles_one": "La política ya no encuentra {{count}} de los títulos confirmados, por lo que se omitió.",
+      "droppedTitles_other": "La política ya no encuentra {{count}} de los títulos confirmados, por lo que se omitieron.",
+      "withoutTitles_one": "En {{count}} dispositivo ya no quedaba nada por eliminar.",
+      "withoutTitles_other": "En {{count}} dispositivos ya no quedaba nada por eliminar."
     },
     "builtinPackagesPanel": {
       "title": "Paquetes incorporados",
