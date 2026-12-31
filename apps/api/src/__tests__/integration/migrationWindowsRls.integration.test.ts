@@ -58,6 +58,7 @@ import {
   openMigrationWindow,
   sweepMigrationWindows,
 } from '../../services/migrationWindows';
+import { stableEventId } from '../../services/eventIds';
 import { issuePartnerServicePrincipalKey } from '../../services/partnerServicePrincipalKeys';
 import type { Database } from '../../db';
 import { assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions } from './db-utils';
@@ -406,7 +407,9 @@ describe('migration windows (real Postgres, as breeze_app)', () => {
       expect((await statusOf(id)).summaryPublishedAt).not.toBeNull();
       const events = published.filter((e) => e.payload.windowId === id);
       expect(events.map((e) => e.orgId).sort()).toEqual([fx.orgA.id, fx.orgB.id].sort());
-      expect(events.every((e) => e.type === 'migration.window_closed' && e.eventId === `${id}:${e.orgId}`)).toBe(true);
+      const { closedAt } = await statusOf(id);
+      expect(events.every((e) => e.type === 'migration.window_closed'
+        && e.eventId === stableEventId('migration.window_closed', id, e.orgId, closedAt))).toBe(true);
       expect(events[0]!.payload).toMatchObject({ partnerId: fx.partner.id, sourceLabel: 'zammad', ticketsImported: 0, commentsImported: 0, attachmentsImported: 0 });
     }
     expect(published.some((e) => e.payload.windowId === windows.healthy.id)).toBe(false);

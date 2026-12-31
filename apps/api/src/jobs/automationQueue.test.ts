@@ -6,6 +6,8 @@ const { getJobMock, addMock, closeMock } = vi.hoisted(() => ({
   closeMock: vi.fn(),
 }));
 
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 vi.mock('bullmq', () => ({
   Queue: class {
     getJob = getJobMock;

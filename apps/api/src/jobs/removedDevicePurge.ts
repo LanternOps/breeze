@@ -56,7 +56,7 @@ import { and, asc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, organizations } from '../db/schema';
 import { getBullMQConnection, getRedis } from '../services/redis';
-import { createAuditLog } from '../services/auditService';
+import { insertAuditLogInTransaction } from '../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
 import { invalidateOrgDeviceCount } from '../services/agentOrgRateLimit';
 import { captureException } from '../services/sentry';
@@ -169,6 +169,9 @@ export interface RemovedDevicePurgeCandidate {
   orgId: string;
   /** The cutoff that SELECT applied — re-applied here, under the lock. */
   cutoff: Date;
+  /** What the audit row records beside the ids: the device's name and the policy that allowed the purge. */
+  hostname: string | null;
+  purgeRemovedAfterDays: number;
 }
 
 /**
@@ -233,6 +236,33 @@ export async function purgeOneRemovedDevice(
         // No `force`, ever: an unattended job does not get to decide that an
         // unconfirmed agent is fine to orphan (#11153).
         const purged = await purgeRemovedDevice(tx, candidate.deviceId);
+        // The only record that is left of the device, so it commits with the
+        // deletion. If it cannot be written the device stays, and the next run
+        // tries again.
+        await insertAuditLogInTransaction(tx, {
+          orgId: candidate.orgId,
+          actorType: 'system',
+          // `audit_logs.actor_id` is `uuid NOT NULL`, so the job name cannot go
+          // here. Same convention as every other scheduled writer: the
+          // anonymous system actor, with the job named in `details.job`.
+          actorId: ANONYMOUS_ACTOR_ID,
+          action: 'device.permanent_delete',
+          resourceType: 'device',
+          resourceId: candidate.deviceId,
+          resourceName: candidate.hostname ?? candidate.deviceId,
+          details: {
+            job: 'removed-device-purge',
+            // What distinguishes this row from a human's Permanently Delete.
+            retentionPolicy: true,
+            purgeRemovedAfterDays: candidate.purgeRemovedAfterDays,
+            decommissionedAt: stamp.toISOString(),
+            // #11153 — the job never forces; this is the state that allowed it.
+            force: false,
+            uninstallState: purged.uninstallState,
+          },
+          result: 'success',
+          initiatedBy: 'schedule',
+        });
         return { skip: null, screenshotStorageKeys, uninstallState: purged.uninstallState };
       }));
     if (outcome.skip !== null) return { skip: outcome.skip };
@@ -416,6 +446,8 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
           // lock. Recomputing it from a fresh `now()` would let a long run
           // widen its own window as it goes.
           cutoff,
+          hostname: candidate.hostname,
+          purgeRemovedAfterDays: days,
         });
       } catch (err) {
         // One device's failure must not abort the org, let alone the run.
@@ -455,40 +487,6 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
 
       summary.purged += 1;
       purgedThisOrg += 1;
-
-      try {
-        await createAuditLog({
-          orgId,
-          actorType: 'system',
-          // `audit_logs.actor_id` is `uuid NOT NULL`, so the job name cannot go
-          // here (the plan's `'removed-device-purge'` would fail
-          // string_to_uuid). Same convention as every other scheduled writer:
-          // the anonymous system actor, with the job named in `details.job`.
-          actorId: ANONYMOUS_ACTOR_ID,
-          action: 'device.permanent_delete',
-          resourceType: 'device',
-          resourceId: candidate.id,
-          resourceName: candidate.hostname ?? candidate.id,
-          details: {
-            job: 'removed-device-purge',
-            // What distinguishes this row from a human's Permanently Delete.
-            retentionPolicy: true,
-            purgeRemovedAfterDays: days,
-            decommissionedAt: candidate.decommissionedAt?.toISOString() ?? null,
-            // #11153 — the job never forces; this is the state that allowed it.
-            force: false,
-            uninstallState: outcome.uninstallState,
-          },
-          result: 'success',
-          initiatedBy: 'schedule',
-        });
-      } catch (err) {
-        // The deletion has already committed. Nothing here may turn a completed
-        // destructive operation into a failed one — but it must be loud, since
-        // this row was the only record of it.
-        console.error(`${LOG_PREFIX} audit write failed for purged device ${candidate.id}:`, err);
-        captureException(err);
-      }
     }
 
     if (purgedThisOrg > 0) {

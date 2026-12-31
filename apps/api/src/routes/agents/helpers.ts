@@ -103,7 +103,7 @@ import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { MONITOR_KIND_SPECS, applyOverrides } from '../../services/monitors/kinds';
 import { monitorDefinitions } from '../../db/schema/monitorDefinitions';
-import { PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
+import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
 import {
   resolveAgentUpdateConfig,
   type AgentUpdateConfig,
@@ -3913,9 +3913,6 @@ export interface PamConfigUpdateOptions extends DevicePolicyCacheOpts {
   skipCacheWrite?: boolean;
 }
 
-/** #8142: PAM's own rules (raw partner, no role/OS filter). */
-const PAM_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
-
 /** Level DESC, then assignment priority ASC. */
 function compareLevelThenPriority(a: { level: string; assignmentPriority: number }, b: { level: string; assignmentPriority: number }): number {
   const levelDiff = (LEVEL_PRIORITY[b.level] ?? 0) - (LEVEL_PRIORITY[a.level] ?? 0);
@@ -3942,9 +3939,9 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   }
   // 1. Load device
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -4000,6 +3997,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
       eq(configurationPolicies.status, 'active'),
       policyOwnershipCondition({ orgId: device.orgId, partnerId: org?.partnerId ?? null }),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
@@ -4180,8 +4178,8 @@ export interface OnedriveConfigUpdate {
   }>;
 }
 
-/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, no role/OS. */
-const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'none' };
+/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, the assignment's role and OS filters. */
+const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'sql' };
 
 type OnedriveLibraryRow = typeof configPolicyOnedriveLibraries.$inferSelect;
 type OnedriveWinnerRow = {
@@ -4235,9 +4233,9 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   }
   // ---- read path: the former resolveDeviceOnedriveSettings steps 1–6, plus ORDER BY.
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -4303,6 +4301,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
       eq(configurationPolicies.status, 'active'),
       eq(configurationPolicies.orgId, device.orgId),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 

@@ -12,6 +12,8 @@ export interface RemoteConnectionLease {
   state: RemoteWsLeaseState;
   userWs: WSContext | null;
   safeForwardingUntilMonotonicMs: number;
+  /** Regular checks in a row that found no forwarding deadline in force. See remoteCheckTick. */
+  ticksWithoutDeadline?: number;
   cleanupPromise?: Promise<void>;
 }
 
@@ -86,6 +88,77 @@ export function ownsSafeRemoteConnection<T extends RemoteConnectionLease>(
     && hasExactIdentity(current, identity)
     && monotonicNowMs < current.safeForwardingUntilMonotonicMs,
   );
+}
+
+/**
+ * Whether this socket still holds exactly this entry. Says nothing about the
+ * right to forward: that also needs a deadline in force
+ * (ownsSafeRemoteConnection). For bookkeeping and for ending the session, which
+ * must not wait for a renewal.
+ */
+export function holdsRemoteConnection<T extends RemoteConnectionLease>(
+  sessions: Map<string, T>,
+  sessionId: string,
+  identity: RemoteConnectionIdentity,
+  ws: WSContext,
+): boolean {
+  const current = sessions.get(sessionId);
+  return Boolean(
+    current
+    && current.state === 'active'
+    && current.userWs === ws
+    && hasExactIdentity(current, identity),
+  );
+}
+
+export type RemoteCheckTick =
+  /** Check the session now. */
+  | 'run'
+  /** No deadline in force at this moment, a renewal is on its way: come back at the next tick. */
+  | 'skip'
+  /** Nobody could prove the ownership for a whole interval: end the session. */
+  | 'lost'
+  /** The socket is gone, replaced or already closing: the loop is over. */
+  | 'gone';
+
+/**
+ * What a tick of a session's regular check does. The loop lives as long as its
+ * socket. Renewals run every five seconds and close the session when they fail,
+ * so a tick without a deadline means that one is late, not that the check is no
+ * longer needed; a second one in a row means that none ever answered.
+ */
+export function remoteCheckTick<T extends RemoteConnectionLease>(
+  sessions: Map<string, T>,
+  sessionId: string,
+  identity: RemoteConnectionIdentity,
+  ws: WSContext,
+  monotonicNowMs = performance.now(),
+): RemoteCheckTick {
+  const current = sessions.get(sessionId);
+  if (!current || !holdsRemoteConnection(sessions, sessionId, identity, ws)) return 'gone';
+  if (monotonicNowMs < current.safeForwardingUntilMonotonicMs) {
+    current.ticksWithoutDeadline = 0;
+    return 'run';
+  }
+  current.ticksWithoutDeadline = (current.ticksWithoutDeadline ?? 0) + 1;
+  return current.ticksWithoutDeadline < 2 ? 'skip' : 'lost';
+}
+
+/**
+ * Whether a client that is pinged once per interval counts as gone: silent for
+ * longer than an interval plus the timeout, and with a ping it did not answer.
+ * Without the second half a tick that sent no ping would be held against it.
+ */
+export function pongOverdue(
+  session: { lastPongAt: number; lastPingAt?: number },
+  now: number,
+  intervalMs: number,
+  timeoutMs: number,
+): boolean {
+  return now - session.lastPongAt > intervalMs + timeoutMs
+    && session.lastPingAt !== undefined
+    && session.lastPongAt < session.lastPingAt
+    && now - session.lastPingAt > timeoutMs;
 }
 
 export function updateExactRemoteConnectionDeadline<T extends RemoteConnectionLease>(

@@ -91,6 +91,7 @@ vi.mock('./commandClaimEligibility', () => ({
   // services/topology/diagnosticDispatch; here it defaults to "deliver" so the
   // existing dispatch assertions keep exercising the claim path itself.
   registerCommandRevalidation: vi.fn(),
+  registerTypeHold: vi.fn(),
   auditClaimCancels: vi.fn(),
   revalidateCommandForDelivery: revalidateCommandForDeliveryMock,
 }));
@@ -453,7 +454,9 @@ describe('command dispatch helpers', () => {
     });
     expect(vi.mocked(notInArray)).toHaveBeenCalledWith('deviceCommands.type',
       resetVersion === 1
-        ? ['pam_apply_v2', 'pam_cleanup_v2', 'pam_request_notify']
+        // A build that reports the reset capability knows the cleanup, which only
+        // takes rights away, and runs it while its own check is unavailable.
+        ? ['pam_apply_v2', 'pam_request_notify']
         : ['pam_apply_v2', 'pam_cleanup_v2', 'pam_reconcile_v2', 'pam_request_notify']);
   });
 

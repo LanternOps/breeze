@@ -40,6 +40,8 @@ export const INITIAL_FLEET_STATE: FleetState = {
   removed: '',
   page: 1,
 };
+/** Devices, or domains, on one page. */
+export const FLEET_PAGE_SIZE = 50;
 /** The longest domain the API takes. */
 const DOMAIN_MAX_LENGTH = 255;
 /** The longest search the API takes. */
@@ -90,7 +92,7 @@ export function fleetQuery(
   state: FleetState,
   currentOrgId: string | null,
 ): URLSearchParams {
-  const params = new URLSearchParams({ page: String(state.page), limit: '50' });
+  const params = new URLSearchParams({ page: String(state.page), limit: String(FLEET_PAGE_SIZE) });
   for (const key of ['health', 'finding', 'role', 'siteId', 'domain'] as const)
     if (state[key]) params.set(key, state[key]);
   if (state.noDomain) params.set('noDomain', 'true');

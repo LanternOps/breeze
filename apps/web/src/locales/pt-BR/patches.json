@@ -594,11 +594,16 @@
       "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais.",
       "deferred_by_decision": "Ignorado: alguém adiou este patch, então ele aguarda até a data ou uma nova decisão.",
       "declined": "Ignorado: alguém recusou este patch.",
-      "all_patches_left_out_by_decision": "Ignorado: todas as atualizações deste dispositivo foram recusadas ou adiadas, então nada foi instalado."
+      "all_patches_left_out_by_decision": "Ignorado: todas as atualizações deste dispositivo foram recusadas ou adiadas, então nada foi instalado.",
+      "run_not_started_in_time": "Não enviado: a execução não começou em até 30 minutos do horário, então foi encerrada.",
+      "run_stopped_before_device": "Não enviado: a execução terminou ou foi interrompida antes da vez deste dispositivo. Uma execução inicia instalações por até 6 horas, ou até a próxima execução agendada, 10 por vez em cada local.",
+      "maintenance_window": "Ignorado: a execução começou com atraso e uma janela de manutenção estava retendo patches neste dispositivo.",
+      "policy_no_longer_applies": "Ignorado: quando chegou a vez deste dispositivo, a política de patches da execução não se aplicava mais a ele."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",
       "bitlocker_suspend_failed": "Reinicialização retida: não foi possível suspender o BitLocker, então o dispositivo não foi reiniciado.",
+      "install_recorded_late": "Reinicialização retida: a instalação terminou mais de 15 minutos antes do registro do resultado, então o dispositivo não foi reiniciado com atraso. Reinicie-o quando for conveniente.",
       "unknown": "Reinicialização retida."
     },
     "errors": {
