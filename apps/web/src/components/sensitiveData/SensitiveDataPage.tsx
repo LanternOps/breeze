@@ -11,16 +11,16 @@ import ScansTab from './ScansTab';
 import PoliciesTab from './PoliciesTab';
 import { PageHeader } from '../shared/PageHeader';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
-import { SENSITIVE_TABS, tabOf, type SensitiveTab } from './sensitiveDataView';
+import { tabOf, type SensitiveTab } from './sensitiveDataView';
 import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 
 const TEST_ID = 'sensitive-data-tab-';
-const ICONS: Record<SensitiveTab, ReactNode> = {
-  dashboard: <LayoutDashboard className="h-4 w-4" />,
-  findings: <ListChecks className="h-4 w-4" />,
-  scans: <ScanSearch className="h-4 w-4" />,
-  policies: <ShieldCheck className="h-4 w-4" />,
-};
+const TABS: { id: SensitiveTab; icon: ReactNode }[] = [
+  { id: 'dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
+  { id: 'findings', icon: <ListChecks className="h-4 w-4" /> },
+  { id: 'scans', icon: <ScanSearch className="h-4 w-4" /> },
+  { id: 'policies', icon: <ShieldCheck className="h-4 w-4" /> },
+];
 
 export default function SensitiveDataPage() {
   usePageHistory();
@@ -48,7 +48,7 @@ export default function SensitiveDataPage() {
     <div className="space-y-6">
       <PageHeader title={t('sensitiveDataSensitiveDataPage.heading')} />
       <OverflowTabs
-        tabs={SENSITIVE_TABS.map((id) => ({ id, label: t(/* i18n-dynamic */ `sensitiveDataSensitiveDataPage.tabs.${id}`), icon: ICONS[id] }))}
+        tabs={TABS.map(({ id, icon }) => ({ id, label: t(/* i18n-dynamic */ `sensitiveDataSensitiveDataPage.tabs.${id}`), icon }))}
         activeTab={activeTab}
         onTabChange={switchTab}
         testIdPrefix={TEST_ID}
