@@ -32,10 +32,18 @@ export interface DisabledJobFlow {
   name: string;
 }
 
+/** Said to a caller who is limited to sites or devices, when a flow of the Job is still on. */
+export const JOB_FLOW_STILL_ON_MESSAGE =
+  'A flow made from this job is still on, and it runs for the whole organization. Someone with access to the whole organization has to disable that flow first.';
+
 export type DeleteAutomationResult =
   | { deleted: true; disabledFlows: DisabledJobFlow[] }
-  /** The Job was moved to Flows, or deleted, since the caller read it: nothing changed. */
-  | { deleted: false };
+  /**
+   * Nothing changed. Without `refused`: the Job was moved to Flows, or deleted,
+   * since the caller read it. With it: a flow of the Job is still on, and the
+   * caller may not turn a flow off (limited to sites or devices).
+   */
+  | { deleted: false; refused?: 'delegation_scope_restricted' };
 
 /** The live flows of the Job's earlier moves, each locked, in id order. */
 async function liveFlowsOf(automationId: string) {
@@ -81,6 +89,8 @@ export async function deleteAutomation(auth: AuthContext, automationId: string):
         auditDetails: { reason: 'job_deleted', automationId, conversionId: flow.conversionId },
         onAudit: (event) => { audits.push(event); },
       });
+      // Refused before its first write, and for every flow alike, so nothing was changed.
+      if (!off.ok && off.error === 'delegation_scope_restricted') return { deleted: false, refused: off.error };
       if (!off.ok) throw new Error(`flow ${flow.id} of the deleted automation ${automationId} was not disabled: ${off.error}`);
       disabledFlows.push({ id: flow.id, name: flow.name });
     }

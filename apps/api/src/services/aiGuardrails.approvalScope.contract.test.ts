@@ -16,6 +16,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
   checkGuardrails, resolveApprovalScope, isInputAwareTier3, AGENT_HUMAN_ONLY_TOOLS,
 } from './aiGuardrails';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { toolActionEnum } from './aiToolActions';
 import { isMfaGatedToolAction } from './aiToolMfaGate';
 import { AGENT_DENIED_READ_TOOLS, AGENT_HUMAN_ONLY_ACTIONS } from './aiToolExposure';
@@ -116,6 +117,11 @@ describe('tier-3 approval scope classification', () => {
     for (const { tool, action, scope } of scopeTablePairs()) {
       const actionKey = TOOL_ACTION_INPUT_KEYS[tool] ?? 'action';
       const check = checkGuardrails(tool, { [actionKey]: action });
+      // Refused for every caller: its entries only count again when that ends.
+      if (refusedToolAction(tool, action)) {
+        expect(check, `${tool}:${action}`).toMatchObject({ tier: 4, allowed: false, requiresApproval: false });
+        continue;
+      }
       expect(check.tier, `${tool}:${action}`).toBe(3);
       expect(check.approvalScope, `${tool}:${action}`).toBe(scope);
     }

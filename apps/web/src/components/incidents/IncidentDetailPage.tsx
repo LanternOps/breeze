@@ -13,6 +13,7 @@ import { RecordPage, useRecordSource, type RecordTab } from '../shared/record';
 import { readBody } from '../shared/states';
 import { IncidentAffectedDevices } from './IncidentAffectedDevices';
 import { IncidentReportDialog } from './IncidentReportDialog';
+import { IncidentSourceFinding } from './IncidentSourceFinding';
 import { IncidentActionsTable, IncidentEvidenceTable } from './IncidentTables';
 import { AddIncidentNoteDialog, CloseIncidentDialog } from './IncidentTextDialogs';
 import { IncidentTimeline } from './IncidentTimeline';
@@ -128,7 +129,7 @@ function IncidentRecordPage({ incidentId }: { incidentId: string }) {
   );
 }
 
-/** What happened and what was learned, and the devices it is about. */
+/** What happened, what started it and what was learned, and the devices it is about. */
 function IncidentOverview({ record: { incident, timeline } }: { record: IncidentRecord }) {
   const { t } = useTranslation('common');
   const lessons = lessonsLearned(timeline);
@@ -136,6 +137,7 @@ function IncidentOverview({ record: { incident, timeline } }: { record: Incident
   return (
     <div className="space-y-6">
       {incident.summary && <TextCard heading={t('longTail.incidents.IncidentDetailPage.summary')}>{incident.summary}</TextCard>}
+      <IncidentSourceFinding incident={incident} />
       {lessons && <TextCard heading={t('longTail.incidents.IncidentDetailPage.lessonsLearned')}>{lessons}</TextCard>}
       {affectedDevices && <IncidentAffectedDevices deviceIds={affectedDevices} orgId={incident.orgId ?? null} read={incident} />}
       {Boolean(affectedDevices?.length) && <IncidentIsolation incidentId={incident.id} deviceIds={affectedDevices!} />}

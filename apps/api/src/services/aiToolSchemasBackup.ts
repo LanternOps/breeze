@@ -113,8 +113,9 @@ export const backupToolSchemas: Record<string, z.ZodType> = {
   restore_snapshot: z.object({
     snapshotId: uuid,
     deviceId: uuid,
-    // #12638: refused here, before an approval is asked for.
-    targetPath: backupPath.refine((path) => !isVolumeRootRestoreTarget(path), { message: VOLUME_ROOT_TARGET_REFUSAL }).optional(),
+    // #12638: refused here, before an approval is asked for. The device is not
+    // known here: what only macOS reads as a root is left to the handler (#12747).
+    targetPath: backupPath.refine((path) => !isVolumeRootRestoreTarget(path, 'linux'), { message: VOLUME_ROOT_TARGET_REFUSAL }).optional(),
     selectedPaths: z.array(backupPath).max(1000).optional(),
   }),
 

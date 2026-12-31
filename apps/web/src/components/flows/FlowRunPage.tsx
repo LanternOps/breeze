@@ -7,14 +7,21 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { RecordState } from '../shared/record';
 import { StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { cancelFlowRun } from './api';
+import { FlowRunAgain } from './FlowRunAgain';
+import { FlowRunCancelDialog } from './FlowRunCancelDialog';
 import { FlowRunTimeline } from './FlowRunTimeline';
 import { FlowsUnavailable } from './FlowsUnavailable';
 import { formatDurationMs, runDurationMs, statusChipClass } from './flowRunFormat';
 import { useFlowRunPolling } from './useFlowRunPolling';
+
+/** Ends that did not do what the run was started for. */
+const CAN_START_AGAIN: ReadonlySet<string> = new Set(['failed', 'cancelled', 'expired']);
 
 /** Run timeline page (#5219 W4): live status header plus step-by-step timeline. */
 export default function FlowRunPage({ runId }: { runId: string }) {
@@ -32,17 +39,27 @@ function FlowRun({ runId }: { runId: string }) {
   const { can } = usePermissions();
   const organizations = useOrgStore((s) => s.organizations) ?? [];
   const { run, loading, loadError, paused, lastUpdated, retry, refetch } = useFlowRunPolling(runId, enabled);
+  const [asking, setAsking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  /** The server took the cancel, and the run has yet to stop. */
+  const [cancelRequested, setCancelRequested] = useState(false);
+  usePageHistory();
 
   const cancel = async () => {
     if (cancelling) return;
     setCancelling(true);
     try {
-      await cancelFlowRun(runId);
+      const { status } = await cancelFlowRun(runId);
+      setCancelRequested(!isTerminalFlowRunStatus(status));
+      setAsking(false);
       refetch();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (err instanceof ActionError && err.status === 409) refetch(); // already terminal: show the real status
+      if (err instanceof ActionError && err.status === 409) {
+        // already terminal: show the real status
+        setAsking(false);
+        refetch();
+      }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('errors.cancelFailed') }); // ActionError already toasted
     } finally {
       setCancelling(false);
@@ -67,6 +84,7 @@ function FlowRun({ runId }: { runId: string }) {
 
   const terminal = isTerminalFlowRunStatus(run.status);
   const orgName = organizations.find((o) => o.id === run.orgId)?.name ?? run.orgId;
+  const requests = run.steps.filter((s) => s.status === 'awaiting_approval' && s.actionIntentId);
   const unknownOutcome = run.errorCode === 'unknown_outcome' || run.steps.some((s) => s.status === 'unknown_outcome');
 
   return (
@@ -118,9 +136,21 @@ function FlowRun({ runId }: { runId: string }) {
         {run.status === 'awaiting_approval' && (
           <div className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="flow-run-awaiting-approval">
             <span>{t('runDetail.awaitingApproval')} </span>
-            <a className="font-medium text-primary hover:underline" href="/approvals" data-testid="flow-run-approvals-link">
-              {t('runDetail.openApprovals')}
-            </a>
+            {requests.length === 0 ? (
+              <a className="font-medium text-primary hover:underline" href="/approvals" data-testid="flow-run-approvals-link">
+                {t('runDetail.openApprovals')}
+              </a>
+            ) : requests.map((step) => (
+              <a
+                key={step.id}
+                className="mr-3 font-medium text-primary hover:underline"
+                href={`/approvals#intent-${step.actionIntentId}`}
+                onClick={(e) => { claimSamePageHashClick(e); }}
+                data-testid="flow-run-approvals-link"
+              >
+                {requests.length === 1 ? t('runDetail.openRequest') : t('runDetail.openRequestOfItem', { step: step.stepId, index: (step.itemIndex ?? 0) + 1 })}
+              </a>
+            ))}
           </div>
         )}
         {run.status === 'waiting' && (
@@ -141,15 +171,23 @@ function FlowRun({ runId }: { runId: string }) {
           <div className="pt-1">
             <button
               type="button"
-              className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+              className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="flow-run-cancel"
-              disabled={cancelling}
-              onClick={() => { void cancel(); }}
+              // Not `disabled`: the focus comes back here when the question closes.
+              aria-disabled={cancelling || cancelRequested}
+              onClick={() => { if (!cancelling && !cancelRequested) setAsking(true); }}
             >
               {t('actions.cancelRun')}
             </button>
+            {cancelRequested && (
+              <p role="status" className="pt-1 text-sm text-muted-foreground" data-testid="flow-run-cancel-requested">{t('runDetail.cancel.requested')}</p>
+            )}
+            {asking && (
+              <FlowRunCancelDialog run={run} orgName={orgName} busy={cancelling} onClose={() => setAsking(false)} onConfirm={() => { void cancel(); }} />
+            )}
           </div>
         )}
+        {CAN_START_AGAIN.has(run.status) && can('automations', 'write') && <FlowRunAgain run={run} />}
       </header>
 
       {paused && (
@@ -168,7 +206,7 @@ function FlowRun({ runId }: { runId: string }) {
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">{t('runDetail.timeline')}</h2>
-        <FlowRunTimeline runId={run.id} definition={run.definition} steps={run.steps} bodiesPrunedAt={run.bodiesPrunedAt} runActive={!terminal} />
+        <FlowRunTimeline runId={run.id} orgId={run.orgId} definition={run.definition} steps={run.steps} bodiesPrunedAt={run.bodiesPrunedAt} runActive={!terminal} />
       </section>
     </div>
   );

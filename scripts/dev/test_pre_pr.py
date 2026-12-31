@@ -3,7 +3,9 @@ from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -33,6 +35,27 @@ class PrePrTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 packages = pre_pr.typecheck_packages(paths, PACKAGES)
                 self.assertEqual([p["name"] for p in packages], expected)
+
+    def test_changed_paths_in_a_fork(self):
+        with TemporaryDirectory() as tmp, patch.object(pre_pr, "ROOT", Path(tmp)), \
+             patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}):
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                               cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+
+            def commit(name):
+                (Path(tmp) / name).touch()
+                git("add", name)
+                git("commit", "-m", name)
+
+            git("init", "-q")
+            commit("shared.ts")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            commit("merged-upstream.ts")
+            commit("mine.ts")
+            self.assertEqual(pre_pr.changed_paths(), {"merged-upstream.ts", "mine.ts"})
+            git("update-ref", "refs/remotes/upstream/main", "HEAD~1")
+            self.assertEqual(pre_pr.changed_paths(), {"mine.ts"})
 
     def run_main(self, paths, expected=0):
         with patch.object(pre_pr, "changed_paths", return_value=paths), \

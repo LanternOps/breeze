@@ -232,6 +232,7 @@
       "offline": "En file d’attente hors ligne — expire après 1 heure",
       "delivered": "Transmise — en attente d’exécution",
       "noExpected": "Ignorée — aucun fuseau horaire attendu",
+      "otherOrganization": "Non envoyée : l’appareil ne fait plus partie de l’organisation de ce rapport.",
       "outcomes": "Résultats des commandes",
       "checking": "Vérification du fuseau horaire attendu actuel"
     },
@@ -896,6 +897,8 @@
     "refresh": "Actualiser",
     "howThisDeviceFaresAcrossEvery": "Comment cet appareil se comporte à chaque règle de conformité des Politiques de Configuration qui lui est assignée.",
     "check": "Vérifié",
+    "policy": "Politique",
+    "policyNotNamed": "La politique de cette vérification n’a pas pu être indiquée ici.",
     "status": "Statut",
     "remediation": "Assainissement",
     "lastChecked": "Dernière vérification",
@@ -4023,6 +4026,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Une vérification réseau peut déclencher une alerte lorsque l’actif ne répond plus.",
       "emptyTitle": "Aucune alerte de seuil SNMP configurée",
       "emptyDescription": "Aucune valeur relevée sur cet actif ne déclenchera d’alerte pour le moment."
     },

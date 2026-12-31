@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
-import type { IncidentSeverity, IncidentStatus } from '@/lib/incidents';
+import type { CreateIncidentInput, IncidentSeverity, IncidentStatus } from '@/lib/incidents';
 
 export interface Incident {
   id: string;
@@ -19,6 +19,9 @@ export interface Incident {
   closedAt: string | null;
   /** Device ids only; the answer does not carry their names. */
   affectedDevices?: string[];
+  /** The finding it was promoted from: which provider's, and the id by which that one is known. */
+  sourceType?: CreateIncidentInput['sourceType'] | null;
+  sourceRef?: string | null;
 }
 
 export interface TimelineEntry {
