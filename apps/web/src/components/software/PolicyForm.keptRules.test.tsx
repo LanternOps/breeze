@@ -90,4 +90,33 @@ describe("PolicyForm: approved and denied titles that it does not edit", () => {
     );
     expect(screen.getByLabelText("Mode")).toHaveAccessibleDescription(/mode cannot be changed here/);
   });
+
+  describe("Auto-uninstall on an allowlist that allows unknown software, without devices.execute", () => {
+    const renderOpen = (keptRules: { denied?: unknown[] }, canArmRemoval = false) =>
+      render(
+        <PolicyForm
+          policyId="pol-1"
+          canArmRemoval={canArmRemoval}
+          keptRules={keptRules}
+          defaultValues={{ mode: "allowlist", allowUnknown: true, enforceMode: true, software: [{ name: "Zoom" }] }}
+        />,
+      );
+    const autoUninstall = () => screen.getByTestId("policy-auto-uninstall");
+    const reason = () => screen.queryByTestId("policy-auto-uninstall-reason");
+
+    it("needs the permission with a denied title, which is uninstalled there too", () => {
+      renderOpen({ denied: titles(1) });
+      expect(autoUninstall()).toBeDisabled();
+      expect(reason()).toHaveTextContent("devices.execute");
+    });
+
+    it("is offered without denied titles, and to a person with the permission", () => {
+      const { unmount } = renderOpen({ denied: [] });
+      expect(autoUninstall()).toBeEnabled();
+      expect(reason()).not.toBeInTheDocument();
+      unmount();
+      renderOpen({ denied: titles(1) }, true);
+      expect(autoUninstall()).toBeEnabled();
+    });
+  });
 });
