@@ -1733,6 +1733,8 @@
     "genericError": "Une erreur s’est produite",
     "createFailed": "Impossible de créer une clé d’inscription",
     "expiresAtPast": "La date d’expiration doit être dans le futur.",
+    "expiresAtTooLate": "L’expiration peut être au plus {{duration}} à partir de maintenant.",
+    "expiresAtLimit": "Au plus {{duration}} à partir de maintenant.",
     "deleteFailed": "Impossible de supprimer la clé d’inscription",
     "deleted": "Clé d’inscription « {{name}} » supprimée",
     "rotateFailed": "Impossible de faire tourner la clé d’inscription",

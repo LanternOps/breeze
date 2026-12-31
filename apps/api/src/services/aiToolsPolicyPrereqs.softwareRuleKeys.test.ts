@@ -255,6 +255,75 @@ describe('an allowlist that permits no software and automatic uninstall, through
   });
 });
 
+describe('the denied titles of an allowlist, through manage_software_policies', () => {
+  // The list allows unknown software, so without its denials it removes nothing.
+  const DENIAL = { name: 'Example Toolbar', since: '2026-01-01T00:00:00.000Z' };
+  const FLAGGED = { ...DENIAL, autoRemove: true };
+  const AUTO = { autoUninstall: true, gracePeriod: 72 };
+  const rules = (denied: unknown[], over: Record<string, unknown> = {}) =>
+    ({ software: [{ name: 'Example Notes' }], denied, allowUnknown: true, ...over });
+  const CASES: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['turns enforcement on', { enforceMode: false }, { enforceMode: true }],
+    ['turns enforcement on beside a flagged denial', { enforceMode: false, remediationOptions: null, rules: rules([FLAGGED]) }, { enforceMode: true }],
+    ['turns automatic uninstall on', { remediationOptions: null }, { remediationOptions: AUTO }],
+    ['keeps removing a denied title', { remediationOptions: null }, { denied: [FLAGGED] }],
+    ['activates it', { isActive: false }, { isActive: true }],
+    ['stops allowing unknown software, although it removed something before', {}, { allowUnknown: false }],
+    ['takes an allow rule away on a strict one', { rules: rules([DENIAL], { allowUnknown: false, software: [{ name: 'Example Notes' }, { name: 'Example Reader' }] }) }, { software: [{ name: 'Example Notes' }] }],
+    ['shortens the grace period', {}, { remediationOptions: { ...AUTO, gracePeriod: 1 } }],
+  ];
+  const FREE: Array<[string, Record<string, unknown>]> = [
+    ['renames it', { name: 'Renamed' }],
+    ['takes the denial away', { denied: [] }],
+    ['turns automatic uninstall off', { remediationOptions: { autoUninstall: false } }],
+  ];
+  const LISTS = ['software', 'denied', 'allowUnknown'];
+  const run = async (row: Record<string, unknown>, change: Record<string, unknown>) => {
+    mockSelectReturns([{
+      id: POLICY_ID, name: 'Allowed', orgId: ORG_ID, partnerId: null, mode: 'allowlist', isActive: true,
+      enforceMode: true, remediationOptions: AUTO, rules: rules([DENIAL]), ...row,
+    }]);
+    // This tool takes the lists under `rules`.
+    const given = Object.fromEntries(Object.entries(change).filter(([key]) => LISTS.includes(key)));
+    const rest = Object.fromEntries(Object.entries(change).filter(([key]) => !LISTS.includes(key)));
+    const input = { action: 'update', policyId: POLICY_ID, ...rest, ...(Object.keys(given).length > 0 ? { rules: given } : {}) };
+    return JSON.parse(await tool().handler(input, makeOrgAuth()));
+  };
+  beforeEach(() => {
+    mockUpdate();
+    armRemovalRefusalMock.mockReset();
+  });
+
+  it.each(CASES)('an update that %s asks the person-behind-the-session check, and is saved with its yes', async (_label, row, input) => {
+    for (const code of ['ARM_REMOVE_EXECUTE_DENIED', 'MFA_REQUIRED']) {
+      armRemovalRefusalMock.mockResolvedValueOnce({ error: 'refused', code });
+      expect((await run(row, input)).code).toBe(code);
+    }
+    expect(updateMock).not.toHaveBeenCalled();
+    armRemovalRefusalMock.mockResolvedValueOnce(null);
+    expect((await run(row, input)).success).toBe(true);
+    expect(armRemovalRefusalMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(FREE)('an update that %s does not ask', async (_label, input) => {
+    expect((await run({}, input)).success).toBe(true);
+    expect(armRemovalRefusalMock).not.toHaveBeenCalled();
+  });
+
+  it('"keep removing" on a denied Breeze Agent is refused; a stored one does not block another list', async () => {
+    const agent = { name: 'Breeze Agent' };
+    const flagged = { ...agent, autoRemove: true };
+    armRemovalRefusalMock.mockResolvedValue(null);
+    expect((await run({ rules: rules([agent]) }, { denied: [flagged] })).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(updateMock).not.toHaveBeenCalled();
+    expect((await run({ rules: rules([flagged]) }, { software: [{ name: 'Example Reader' }] })).success).toBe(true);
+  });
+
+  it('a strict list with only denials stays refused', async () => {
+    expect((await run({ rules: rules([DENIAL], { software: [] }) }, { allowUnknown: false })).code).toBe('SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY');
+  });
+});
+
 describe('manage_software_policies update writes only the row its gates judged', () => {
   it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and no audit of a change', async () => {
     recordPolicyAuditMock.mockClear();

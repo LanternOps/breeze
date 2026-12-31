@@ -1733,6 +1733,8 @@
     "genericError": "Bir hata oluştu",
     "createFailed": "Kayıt anahtarı oluşturulamadı",
     "expiresAtPast": "Son kullanma tarihi gelecekte olmalıdır.",
+    "expiresAtTooLate": "Son kullanma tarihi şu andan itibaren en fazla {{duration}} sonra olabilir.",
+    "expiresAtLimit": "En fazla şu andan itibaren {{duration}}.",
     "deleteFailed": "Kayıt anahtarı silinemedi",
     "deleted": "Kayıt anahtarı \"{{name}}\" silindi",
     "rotateFailed": "Kayıt anahtarı döndürülemedi",

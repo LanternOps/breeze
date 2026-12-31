@@ -401,6 +401,71 @@ describe('an allowlist that permits no software and automatic uninstall, through
   });
 });
 
+describe('the denied titles of an allowlist, through manage_software_policy', () => {
+  // The list allows unknown software, so without its denials it removes nothing.
+  const DENIAL = { name: 'Example Toolbar', since: '2026-01-01T00:00:00.000Z' };
+  const FLAGGED = { ...DENIAL, autoRemove: true };
+  const AUTO = { autoUninstall: true, gracePeriod: 72 };
+  const rules = (denied: unknown[], over: Record<string, unknown> = {}) =>
+    ({ software: [{ name: 'Example Notes' }], denied, allowUnknown: true, ...over });
+  const CASES: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['turns enforcement on', { enforceMode: false }, { enforceMode: true }],
+    ['turns enforcement on beside a flagged denial', { enforceMode: false, remediationOptions: null, rules: rules([FLAGGED]) }, { enforceMode: true }],
+    ['turns automatic uninstall on', { remediationOptions: null }, { remediationOptions: AUTO }],
+    ['keeps removing a denied title', { remediationOptions: null }, { denied: [FLAGGED] }],
+    ['activates it', { isActive: false }, { isActive: true }],
+    ['stops allowing unknown software, although it removed something before', {}, { allowUnknown: false }],
+    ['takes an allow rule away on a strict one', { rules: rules([DENIAL], { allowUnknown: false, software: [{ name: 'Example Notes' }, { name: 'Example Reader' }] }) }, { software: [{ name: 'Example Notes' }] }],
+    ['shortens the grace period', {}, { remediationOptions: { ...AUTO, gracePeriod: 1 } }],
+  ];
+  const FREE: Array<[string, Record<string, unknown>]> = [
+    ['renames it', { name: 'Renamed' }],
+    ['takes the denial away', { denied: [] }],
+    ['turns automatic uninstall off', { remediationOptions: { autoUninstall: false } }],
+  ];
+  const withMfa = () => ({ ...makeAuth(), token: { mfa: true } }) as unknown as AuthContext;
+  const run = async (row: Record<string, unknown>, input: Record<string, unknown>, auth: AuthContext) => {
+    const existing = policyRow({ enforceMode: true, remediationOptions: AUTO, rules: rules([DENIAL]), ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    return JSON.parse(await handler()({ action: 'update', policyId: POLICY_ID, ...input }, auth));
+  };
+  const allowExecute = (allowed: boolean) => vi.mocked(hasPermission).mockImplementation(
+    (_perms: unknown, resource: string, action: string) => allowed || !(resource === 'devices' && action === 'execute'),
+  );
+
+  it.each(CASES)('an update that %s needs devices.execute and MFA from the person, and a run is refused', async (_label, row, input) => {
+    allowExecute(false);
+    expect((await run(row, input, withMfa())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    allowExecute(true);
+    expect((await run(row, input, makeAuth())).code).toBe('MFA_REQUIRED');
+    for (const kind of ['ai_agent', 'flow']) {
+      expect((await run(row, input, { ...withMfa(), principal: { kind } } as unknown as AuthContext)).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    }
+    expect(mockDb.update).not.toHaveBeenCalled();
+    expect((await run(row, input, withMfa())).success).toBe(true);
+  });
+
+  it.each(FREE)('an update that %s needs neither', async (_label, input) => {
+    allowExecute(false);
+    expect((await run({}, input, makeAuth())).success).toBe(true);
+  });
+
+  it('"keep removing" on a denied Breeze Agent is refused; a stored one does not block another list', async () => {
+    allowExecute(true);
+    const agent = { name: 'Breeze Agent' };
+    const flagged = { ...agent, autoRemove: true };
+    expect((await run({ rules: rules([agent]) }, { denied: [flagged] }, withMfa())).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(mockDb.update).not.toHaveBeenCalled();
+    expect((await run({ rules: rules([flagged]) }, { software: [{ name: 'Example Reader' }] }, withMfa())).success).toBe(true);
+  });
+
+  it('a strict list with only denials stays refused', async () => {
+    allowExecute(true);
+    expect((await run({ rules: rules([DENIAL], { software: [] }) }, { allowUnknown: false }, withMfa())).code).toBe('SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY');
+  });
+});
+
 describe('manage_software_policy update writes only the row its gates judged', () => {
   it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and nothing after the write', async () => {
     const existing = policyRow({ name: 'Blocked', mode: 'blocklist', approvalGeneration: 41 });

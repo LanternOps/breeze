@@ -1733,6 +1733,8 @@
     "genericError": "Ocorreu um erro",
     "createFailed": "Falha ao criar a chave de registro",
     "expiresAtPast": "A expiração deve estar no futuro.",
+    "expiresAtTooLate": "A expiração pode ser no máximo {{duration}} a partir de agora.",
+    "expiresAtLimit": "No máximo {{duration}} a partir de agora.",
     "deleteFailed": "Falha ao excluir a chave de registro",
     "deleted": "Chave de registro \"{{name}}\" excluída",
     "rotateFailed": "Falha ao rotacionar a chave de registro",
