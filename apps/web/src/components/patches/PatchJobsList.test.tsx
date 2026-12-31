@@ -5,7 +5,7 @@ import '@/lib/i18n';
 import PatchJobsList from './PatchJobsList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { replaceUrl } from '@/lib/replaceUrl';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -56,6 +56,8 @@ const JOB_2 = {
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/patches#jobs');
+  // The list writes its page size once it knows whose settings it uses.
+  useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
   useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme Corp' }] } as never);
 });
 
