@@ -29,6 +29,7 @@ const mockState = vi.hoisted(() => ({
   defaultPolicy: undefined as TenantExportPolicyRegistry | undefined,
   isolationLevels: [] as unknown[],
   failOnQuery: undefined as RegExp | undefined,
+  lostRows: 0,
 }));
 
 function sqlToText(q: unknown): string {
@@ -100,7 +101,7 @@ vi.mock('../db', () => ({
       if (mockState.failOnQuery?.test(text)) throw new Error('read failed');
       if (/array_agg/i.test(text)) {
         const rows = mockState.rowsByTable.get(text.match(/FROM\s+"([a-z_]+)"/i)![1]!) ?? [];
-        return Array.from({ length: Math.ceil(rows.length / 5_000) }, (_, i) => ({ part: 'export_partition', tids: `batch-${i}` }));
+        return Array.from({ length: Math.ceil(rows.length / 5_000) }, (_, i) => ({ part: 'export_partition', tids: `batch-${i}`, located: Math.min(5_000, rows.length - i * 5_000) + mockState.lostRows }));
       }
       if (/WITH ORDINALITY/i.test(text)) {
         const batch = Number(JSON.stringify((q as { queryChunks: unknown[] }).queryChunks).match(/batch-(\d+)/)![1]);
@@ -201,6 +202,7 @@ describe('buildOrgExportZip', () => {
     mockState.defaultPolicy = FIXTURE_POLICY;
     mockState.isolationLevels = [];
     mockState.failOnQuery = undefined;
+    mockState.lostRows = 0;
     resetColumns();
   });
 
@@ -523,6 +525,12 @@ describe('buildOrgExportZip', () => {
       await expect(spoolOrgExportZip(ORG, ACTOR)).rejects.toThrow('read failed');
       expect(await spooledFiles()).toEqual([]);
       expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it('rejects when a batch returns fewer rows than it located', async () => {
+      mockState.rowsByTable.set('alerts', Array.from({ length: 20_001 }, (_, i) => ({ id: `a${i}` })));
+      mockState.lostRows = 1;
+      await expect(spoolOrgExportZip(ORG, ACTOR)).rejects.toThrow('5000 of 5001 rows returned');
     });
 
     it('stops reading once the client has left', async () => {

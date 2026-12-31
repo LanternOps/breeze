@@ -9,9 +9,10 @@
  * symmetric. Adding a new org-scoped table to the cascade list also adds
  * it to the export.
  *
- * Memory note: nothing here grows with the size of the org. A large table is
- * read in batches, each batch is hashed and compressed as it arrives, and the
- * route spools the ZIP to a private file before it answers.
+ * Memory note: only the row locations of a large table grow with it, by about
+ * 15 bytes per row. Its rows are read in batches, each batch is hashed and
+ * compressed as it arrives, and the route spools the ZIP to a private file
+ * before it answers.
  *
  * Consistency: each table is one snapshot. Different tables are read in
  * different transactions, so the export as a whole is not.
@@ -25,11 +26,12 @@ import { once } from 'node:events';
 import { open, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { addAbortSignal, PassThrough, Writable, type Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { ZipArchive } from 'archiver';
 import { sql } from 'drizzle-orm';
 import * as dbModule from '../db';
+import { withoutAutoPrepareCounting } from '../db/autoPrepare';
 import { getOrgCascadeDeleteOrder } from './tenantCascade';
 import { createAuditLog } from './auditService';
 import { resolveManifestSpoolBase } from './backupManifestSpool';
@@ -183,7 +185,7 @@ async function writeOrgExportZip(
       } else {
         // Too many for memory: start over, all of it from one new snapshot.
         rows.length = 0;
-        await withTableSnapshot(() => readOrgRowsInBatches(tablePlan, orgId, (batch) => entry.write(batch)));
+        await withTableSnapshot(() => readOrgRowsInBatches(tablePlan, orgId, stop, (batch) => entry.write(batch)));
       }
       files.push({ name, ...(await entry.end()) });
     }
@@ -234,6 +236,9 @@ class JsonArrayEntry {
   async end(): Promise<{ sha256: string; rowCount: number }> {
     await this.send(this.rowCount === 0 ? '[]' : '\n]');
     this.stream.end();
+    // The ZIP takes one entry at a time. A later table must not wait for this
+    // one with its transaction open.
+    await finished(this.stream, { signal: this.stop });
     return { sha256: this.hash.digest('hex'), rowCount: this.rowCount };
   }
 
@@ -280,9 +285,10 @@ function withFreshSystemDbAccessContext<T>(fn: () => Promise<T>): Promise<T> {
 
 /** One snapshot for all statements of a table that takes more than one. */
 function withTableSnapshot<T>(fn: () => Promise<T>): Promise<T> {
-  return dbModule.runOutsideDbContext(() => dbModule.withDbAccessContext(
+  // A rare job with a statement per partition: not worth the shared prepared-statement slots.
+  return withoutAutoPrepareCounting(() => dbModule.runOutsideDbContext(() => dbModule.withDbAccessContext(
     dbModule.systemDbAccessContext('admin.tenantExport.tableSnapshot'), fn, { isolationLevel: 'repeatable read' },
-  ));
+  )));
 }
 
 /**
@@ -346,13 +352,14 @@ async function readOrgRows(
 async function readOrgRowsInBatches(
   plan: ExportTablePlan,
   orgId: string,
+  stop: AbortSignal,
   onRows: (rows: readonly unknown[]) => Promise<void>,
 ): Promise<void> {
   const table = sql.raw(quoteIdent(plan.table));
   const ownRow = sql`${table}.${sql.raw(quoteIdent(plan.organizationKey))} = ${orgId}`;
   // `part` is a regclass as text, which Postgres has already quoted.
   const batches = (await dbModule.db.execute(sql`
-    SELECT part::regclass::text AS part, array_agg(tid ORDER BY n)::text AS tids
+    SELECT part::regclass::text AS part, array_agg(tid ORDER BY n)::text AS tids, count(*)::int AS located
     FROM (
       SELECT tableoid AS part, ctid AS tid, row_number() OVER () - 1 AS n
       FROM ${table}
@@ -360,15 +367,19 @@ async function readOrgRowsInBatches(
     ) located
     GROUP BY n / ${sql.raw(String(BATCH_ROWS))}, part
     ORDER BY min(n)
-  `)) as unknown as Array<{ part: string; tids: string }>;
-  for (const { part, tids } of batches) {
-    await onRows((await dbModule.db.execute(sql`
+  `)) as unknown as Array<{ part: string; tids: string; located: number }>;
+  for (const { part, tids, located } of batches) {
+    stop.throwIfAborted();
+    const rows = (await dbModule.db.execute(sql`
       SELECT ${sql.raw(projectColumns(plan))}
       FROM unnest(${tids}::tid[]) WITH ORDINALITY AS export_batch(export_tid, export_n)
       JOIN ${sql.raw(part)} AS ${table} ON ${table}.ctid = export_batch.export_tid
       WHERE ${ownRow}
       ORDER BY export_batch.export_n
-    `)) as unknown as unknown[]);
+    `)) as unknown as unknown[];
+    // A partition has its own policies: without them it would return nothing, not fail.
+    if (rows.length !== located) throw new Error(`[tenantExport] ${part}: ${rows.length} of ${located} rows returned`);
+    await onRows(rows);
   }
 }
 
