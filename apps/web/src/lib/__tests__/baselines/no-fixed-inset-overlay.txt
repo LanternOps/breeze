@@ -9,7 +9,6 @@ components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx
 components/automations/AutomationsPage.tsx
 components/backup/VaultConfigDialog.tsx
-components/cisHardening/CisBaselineForm.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx

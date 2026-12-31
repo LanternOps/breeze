@@ -2350,6 +2350,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Todas las líneas base",
+      "unlisted": "Otra línea base",
+      "failed": "No se pudieron cargar las líneas base"
+    },
+    "scoreFilter": {
+      "all": "Todos los puntajes",
+      "low": "Menos de 60",
+      "medium": "De 60 a 79",
+      "high": "80 o más"
+    },
     "table": {
       "device": "Dispositivo",
       "baseline": "Base",
@@ -2380,7 +2391,9 @@
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar",
-      "triggerScan": "Escaneo de activación"
+      "triggerScan": "Escaneo de activación",
+      "editPartnerOnly": "Solo un usuario que administra todas las organizaciones puede editar esta línea base.",
+      "scanInactive": "Esta línea base está inactiva, por lo que no se puede escanear. Edítala y márcala como activa primero."
     },
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
@@ -2417,7 +2430,8 @@
     },
     "status": {
       "active": "Activo",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "all": "Todos los estados"
     },
     "badges": {
       "allOrgs": "Todas las orgs",
@@ -2444,7 +2458,13 @@
       "level": "Nivel",
       "benchmarkVersion": "Versión de referencia",
       "enableScheduledScans": "Habilitar análisis programados",
-      "active": "Activo"
+      "active": "Activo",
+      "intervalHours": "Horas entre escaneos"
+    },
+    "exclusions": {
+      "title_one": "{{count}} comprobación excluida",
+      "title_other": "{{count}} comprobaciones excluidas",
+      "hint": "No cuentan en los resultados de esta línea base. Al guardar se conservan."
     },
     "os": {
       "windows": "Windows",
@@ -2474,6 +2494,44 @@
       "partnerWideBaselineParenthetical": "(línea base en todo el socio)",
       "thisOrganizationOnly": "Solo esta organización"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Comprobaciones fallidas",
+    "results": "Mostrar los resultados de esta línea base",
+    "nextScan": "Próximo escaneo",
+    "loading": "Cargando comprobaciones fallidas...",
+    "partial": "De los {{shown}} resultados con los puntajes más bajos, de un total de {{total}} resultados.",
+    "back": "Todas las comprobaciones fallidas",
+    "devicesFailing": "Dispositivos que no superan {{checkId}}",
+    "noneFailing": "Ningún dispositivo de estos resultados falla esta comprobación.",
+    "request": "Solicitud",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivos",
+    "noScored": "No hay resultados con puntuación para esta línea base."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Solicitar corrección",
+    "title": "¿Solicitar la corrección de {{checkId}}?",
+    "message_one": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivo:",
+    "message_other": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivos:",
+    "approval": "Nada cambia en un dispositivo hasta que otra persona apruebe la solicitud en la pestaña Remediaciones.",
+    "devices": "Dispositivos de la solicitud",
+    "leftOut": "Excluidos de la solicitud:",
+    "alreadyWaits": "Ya hay una solicitud para esta comprobación pendiente de aprobación.",
+    "otherOs": "Esta línea base es para otro sistema operativo.",
+    "otherOwner": "Esta línea base no se aplica a la organización del dispositivo.",
+    "waitingUnknown": "No se sabe si ya hay una solicitud para esta comprobación pendiente de aprobación.",
+    "reason": "Motivo (opcional)",
+    "confirm": "Solicitar corrección",
+    "requested_one": "Corrección de {{checkId}} solicitada para {{count}} dispositivo. Está pendiente de aprobación en la pestaña Remediaciones.",
+    "requested_other": "Corrección de {{checkId}} solicitada para {{count}} dispositivos. Están pendientes de aprobación en la pestaña Remediaciones.",
+    "partial": "Corrección de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
+    "failed": "No se pudo solicitar la corrección",
+    "mfaRequired": "Solicitar una corrección requiere una sesión iniciada con autenticación multifactor. Cierra sesión y vuelve a iniciarla con MFA.",
+    "refused": "Rechazados:",
+    "unsure": "No hubo confirmación para {{devices}}. Es posible que la solicitud se haya guardado: revisa la pestaña Remediaciones antes de volver a solicitarla.",
+    "notTried_one": "No se intentó con {{count}} dispositivo.",
+    "notTried_other": "No se intentó con {{count}} dispositivos."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
@@ -2538,6 +2596,7 @@
     },
     "detail": {
       "toggle": "Alternar detalles",
+      "reason": "Motivo de la solicitud",
       "approvedBy": "Aprobado por",
       "approvedAt": "Aprobado el",
       "note": "Nota de aprobación",

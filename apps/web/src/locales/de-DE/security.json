@@ -2350,6 +2350,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Alle Baselines",
+      "unlisted": "Andere Baseline",
+      "failed": "Baselines konnten nicht geladen werden"
+    },
+    "scoreFilter": {
+      "all": "Alle Punktzahlen",
+      "low": "Unter 60",
+      "medium": "60 bis 79",
+      "high": "80 und mehr"
+    },
     "table": {
       "device": "Gerät",
       "baseline": "Baseline",
@@ -2380,7 +2391,9 @@
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten",
-      "triggerScan": "Scan auslösen"
+      "triggerScan": "Scan auslösen",
+      "editPartnerOnly": "Nur ein Benutzer, der alle Organisationen verwaltet, kann diese Baseline bearbeiten.",
+      "scanInactive": "Diese Baseline ist inaktiv und kann daher nicht gescannt werden. Bearbeiten Sie sie und setzen Sie sie zuerst auf Aktiv."
     },
     "messages": {
       "triggerScanFailed": "Der Scan konnte nicht ausgelöst werden",
@@ -2417,7 +2430,8 @@
     },
     "status": {
       "active": "Aktiv",
-      "inactive": "Inaktiv"
+      "inactive": "Inaktiv",
+      "all": "Alle Status"
     },
     "badges": {
       "allOrgs": "Alle Orgs",
@@ -2444,7 +2458,13 @@
       "level": "Ebene",
       "benchmarkVersion": "Benchmark-Version",
       "enableScheduledScans": "Aktivieren Sie geplante Scans",
-      "active": "Aktiv"
+      "active": "Aktiv",
+      "intervalHours": "Stunden zwischen den Scans"
+    },
+    "exclusions": {
+      "title_one": "{{count}} ausgeschlossene Prüfung",
+      "title_other": "{{count}} ausgeschlossene Prüfungen",
+      "hint": "Zählt in den Ergebnissen dieser Baseline nicht mit. Beim Speichern bleibt dies erhalten."
     },
     "os": {
       "windows": "Windows",
@@ -2474,6 +2494,44 @@
       "partnerWideBaselineParenthetical": "(partnerweite Baseline)",
       "thisOrganizationOnly": "Nur diese Organisation"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Fehlgeschlagene Prüfungen",
+    "results": "Ergebnisse dieser Baseline anzeigen",
+    "nextScan": "Nächster Scan",
+    "loading": "Fehlgeschlagene Prüfungen werden geladen...",
+    "partial": "Aus den {{shown}} Ergebnissen mit den niedrigsten Punktzahlen von insgesamt {{total}} Ergebnissen.",
+    "back": "Alle fehlgeschlagenen Prüfungen",
+    "devicesFailing": "Geräte, die {{checkId}} nicht bestehen",
+    "noneFailing": "Kein Gerät in diesen Ergebnissen fällt bei dieser Prüfung durch.",
+    "request": "Anforderung",
+    "devices_one": "{{count}} Gerät",
+    "devices_other": "{{count}} Geräte",
+    "noScored": "Keine bewerteten Ergebnisse für diese Baseline."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Behebung anfordern",
+    "title": "Behebung von {{checkId}} anfordern?",
+    "message_one": "Für {{count}} Gerät wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
+    "message_other": "Für {{count}} Geräte wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
+    "approval": "Auf keinem Gerät ändert sich etwas, bis eine andere Person die Anforderung auf der Registerkarte „Abhilfemaßnahmen“ genehmigt.",
+    "devices": "Geräte der Anforderung",
+    "leftOut": "Nicht in der Anforderung enthalten:",
+    "alreadyWaits": "Eine Anforderung zu dieser Prüfung wartet bereits auf Genehmigung.",
+    "otherOs": "Diese Baseline gilt für ein anderes Betriebssystem.",
+    "otherOwner": "Diese Baseline gilt nicht für die Organisation des Geräts.",
+    "waitingUnknown": "Es ist nicht bekannt, ob bereits eine Anforderung zu dieser Prüfung auf Genehmigung wartet.",
+    "reason": "Grund (optional)",
+    "confirm": "Behebung anfordern",
+    "requested_one": "Behebung von {{checkId}} für {{count}} Gerät angefordert. Sie wartet auf der Registerkarte „Abhilfemaßnahmen“ auf Genehmigung.",
+    "requested_other": "Behebung von {{checkId}} für {{count}} Geräte angefordert. Die Anforderungen warten auf der Registerkarte „Abhilfemaßnahmen“ auf Genehmigung.",
+    "partial": "Behebung von {{checkId}} für {{requested}} von {{total}} Geräten angefordert.",
+    "failed": "Behebung konnte nicht angefordert werden",
+    "mfaRequired": "Zum Anfordern einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
+    "refused": "Abgelehnt:",
+    "unsure": "Für {{devices}} kam keine Bestätigung. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Abhilfemaßnahmen“, bevor Sie sie erneut stellen.",
+    "notTried_one": "{{count}} Gerät wurde nicht versucht.",
+    "notTried_other": "{{count}} Geräte wurden nicht versucht."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
@@ -2538,6 +2596,7 @@
     },
     "detail": {
       "toggle": "Details umschalten",
+      "reason": "Grund der Anforderung",
       "approvedBy": "Genehmigt von",
       "approvedAt": "Genehmigt am",
       "note": "Genehmigungsnotiz",
