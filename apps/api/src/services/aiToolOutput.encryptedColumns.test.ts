@@ -198,6 +198,8 @@ const NOT_IN_RESULT = 'NOT_IN_RESULT';
 
 const STORED_SECRET_COLUMNS: StoredSecretColumn[] = [
   // ---- registered columns with generic names --------------------------------
+  // System-only table: no tool can read it, and none may start to.
+  { column: 'mail_links.payload', table: 'mailLinks', fields: ['payload'], readers: [] },
   {
     column: 'webhooks.url',
     table: 'webhooks',

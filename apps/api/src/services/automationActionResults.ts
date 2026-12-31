@@ -626,6 +626,7 @@ async function reconcileInCurrentContext(
  * here `FOR KEY SHARE`, which conflicts with the cancel's `FOR UPDATE`: either
  * this seed commits first and the cancel's sweep sees its rows, or the cancel
  * commits first and this returns `run_cancelled` without inserting anything.
+ * A run that was closed meanwhile is refused the same way (`run_finished`).
  * The run row is locked BEFORE the device row, matching the run-before-action
  * order every other dispatch path uses.
  */
@@ -634,7 +635,7 @@ export async function seedAutomationActionResults(input: {
   runId: string;
   device: { id: string; orgId: string };
   actions: Array<{ actionIndex: number; actionType: string }>;
-}): Promise<'seeded' | 'run_cancelled'> {
+}): Promise<'seeded' | 'run_cancelled' | 'run_finished'> {
   const indexes = new Set(input.actions.map((action) => action.actionIndex));
   if (indexes.size !== input.actions.length) throw new Error('Automation action indexes must be unique per device');
   if (input.actions.some((action) => action.actionIndex < 0)) throw new Error('Automation action indexes must be non-negative');
@@ -650,6 +651,8 @@ export async function seedAutomationActionResults(input: {
     const run = runRows[0];
     if (!run) throw new Error(`Automation run ${input.runId} not found`);
     if (run.status === 'cancelled') return 'run_cancelled' as const;
+    // Closed meanwhile (the run sweep, under the row lock this waits for).
+    if (run.status !== 'running') return 'run_finished' as const;
 
     const locked = await db.execute(sql`
       SELECT id, org_id
@@ -1101,9 +1104,10 @@ export async function applyAutomationActionTerminal(input: {
   return result.changed;
 }
 
-export async function reconcileAutomationRun(runId: string): Promise<void> {
+/** `publish: false` settles a run long past its time without announcing its outcome. */
+export async function reconcileAutomationRun(runId: string, options: { publish?: boolean } = {}): Promise<void> {
   const publications = await inDeliberateSystemContext(() => reconcileInCurrentContext(runId));
-  await publishAll(publications);
+  if (options.publish !== false) await publishAll(publications);
 }
 
 export const __testOnly = {

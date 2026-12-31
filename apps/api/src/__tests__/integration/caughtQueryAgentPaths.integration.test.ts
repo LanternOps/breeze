@@ -93,6 +93,7 @@ import {
   elevationRequests,
   onedriveDeviceState,
   partners,
+  organizations,
 } from '../../db/schema';
 import { elevationRequestsRoutes } from '../../routes/agents/elevationRequests';
 import { eventLogsRoutes } from '../../routes/agents/eventlogs';
@@ -411,7 +412,19 @@ describe('eventlogs catches inside the request transaction (real PostgreSQL)', (
 
   runDb('a failed forwarding-config read answers 200 and keeps the inserted rows', async () => {
     const device = await deviceFixture();
-    const res = await submitWithFailedSelect(device, 'settings');
+    const res = await submitWithFailedSelect(device, 'orgForwarding');
+    expect(res.status, await res.clone().text()).toBe(200);
+    const rows = await getTestDb().select().from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device.deviceId));
+    expect(rows).toMatchObject([{ toForward: false }]);
+  });
+
+  runDb('a failed write of the forwarding position answers 200 and keeps the inserted rows', async () => {
+    const device = await deviceFixture();
+    await getTestDb().update(organizations).set({
+      settings: { logForwarding: { enabled: true, elasticsearchUrl: 'https://logs.example', indexPrefix: 'logs' } } as never,
+    }).where(eq(organizations.id, device.orgId));
+    await failWritesOn('log_forwarding_cursors', { ops: 'INSERT' });
+    const res = await submit(device, [event(1)]);
     expect(res.status, await res.clone().text()).toBe(200);
     const rows = await getTestDb().select().from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device.deviceId));
     expect(rows).toHaveLength(1);

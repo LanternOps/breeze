@@ -22,7 +22,8 @@ const PAREN_GROUP = /\([^)]*\)/g;
 const TRAILING_VERSION = /\s+\d[\d.]*\s*$/g;
 const MULTISPACE = /\s+/g;
 
-const VENDOR_ALIASES: Record<string, string> = {
+// Only the entries listed here are aliases.
+const VENDOR_ALIASES = new Map(Object.entries({
   'adobe inc.': 'adobe',
   'adobe systems': 'adobe',
   adobe: 'adobe',
@@ -41,7 +42,7 @@ const VENDOR_ALIASES: Record<string, string> = {
   wireshark: 'wireshark',
   'wireshark foundation': 'wireshark',
   'the wireshark developers': 'wireshark',
-};
+}));
 const VENDOR_SUFFIX =
   /\b(inc|inc\.|llc|ltd|corp|corporation|gmbh|co|company|foundation|project|team|the)\b/gi;
 const STOPWORDS = new Set([
@@ -92,15 +93,16 @@ const MIN_DISTINCTIVE_TOKENS = 1;
  * "Microsoft Photos". Its versions (26.x) also use another scheme than that product's
  * (2022.x), so every old CVE matched.
  */
-const NAMES_WITHOUT_PRODUCT: Record<string, ReadonlySet<string>> = {
-  microsoft: new Set(['photos']),
-};
+const NAMES_WITHOUT_PRODUCT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['microsoft', new Set(['photos'])],
+]);
 
 function canonicalVendor(vendor: string): string {
   const v = vendor.toLowerCase().trim();
-  if (VENDOR_ALIASES[v]) return VENDOR_ALIASES[v];
+  const alias = VENDOR_ALIASES.get(v);
+  if (alias) return alias;
   const stripped = v.replace(VENDOR_SUFFIX, '').replace(/\s+/g, ' ').trim();
-  return VENDOR_ALIASES[stripped] ?? stripped;
+  return VENDOR_ALIASES.get(stripped) ?? stripped;
 }
 
 function vendorAgrees(invVendor: string | null, cpeVendor: string | null): boolean {
@@ -303,7 +305,7 @@ export function resolve(
 ): Resolution {
   const normName = normalizeDisplayName(displayName);
 
-  if (vendor && NAMES_WITHOUT_PRODUCT[canonicalVendor(vendor)]?.has(normName)) return NONE;
+  if (vendor && NAMES_WITHOUT_PRODUCT.get(canonicalVendor(vendor))?.has(normName)) return NONE;
 
   // Layer A.1 - curated translation dictionary.
   const curatedHit = curated.get(normName);
