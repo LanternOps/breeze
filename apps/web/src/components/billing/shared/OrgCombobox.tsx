@@ -53,6 +53,8 @@ interface Props {
   note?: ReactNode;
   /** Adds Retry to the note, for a search that failed. */
   onRetry?: () => void;
+  /** Server-search mode: reads the next matches. Given while there are more. */
+  onMore?: () => void;
 }
 
 const MAX_RESULTS = 50;
@@ -80,7 +82,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry, onMore }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -260,6 +262,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             <p className="px-3 py-2 text-xs text-muted-foreground" data-testid={`${testId}-noresults`}>
               {t('billingUi.orgCombobox.noResults')}
             </p>
+          )}
+          {onMore && (
+            <div className="border-t p-1.5">
+              <button
+                type="button"
+                // As with Retry: the button can go away, and typing goes on in the search box.
+                onClick={() => { searchRef.current?.focus(); onMore(); }}
+                className="w-full rounded-sm px-2 py-1 text-xs font-medium text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid={`${testId}-more`}
+              >
+                {t('billingUi.listFooter.loadMore')}
+              </button>
+            </div>
           )}
         </div>
       )}

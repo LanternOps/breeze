@@ -7328,7 +7328,8 @@
     },
     "products": {
       "emptyReason": "Sipariş vermeden önce aktif katalog ürünlerini Pax8 ile eşleştirin.",
-      "shown": "Yalnızca ada göre ilk {{shown}} ürün listeleniyor."
+      "moreFailed": "Sonraki ürünler yüklenemedi.",
+      "namesFailed": "Ürün adları yüklenemedi."
     },
     "enums": {
       "orderStatus": {
@@ -7407,7 +7408,7 @@
       "title": "Siparişler",
       "description": "Bu kuruluş için aşamalı çalışma ve sipariş geçmişini açın.",
       "empty": "Henüz Pax8 siparişi yok.",
-      "shown": "Yalnızca en son {{shown}} sipariş gösteriliyor.",
+      "pageFailed": "Diğer siparişler yüklenemedi.",
       "quoteOrder": "Teklifin yerine getirilmesi emri",
       "directOrder": "Doğrudan sipariş"
     },

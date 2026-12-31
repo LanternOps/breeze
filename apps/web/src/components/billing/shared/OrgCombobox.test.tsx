@@ -200,6 +200,18 @@ describe('OrgCombobox', () => {
     }
   });
 
+  it('offers the next matches below the list while there are more, and the search keeps the focus', () => {
+    const onMore = vi.fn();
+    const props = { options: orgs, value: 'org-1', onSelect: vi.fn(), onQueryChange: vi.fn(), label: 'Customer', testId: 'srv' };
+    const { rerender } = render(<OrgCombobox {...props} onMore={onMore} />);
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    fireEvent.click(screen.getByTestId('srv-more'));
+    expect(onMore).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('srv-search')).toHaveFocus();
+    rerender(<OrgCombobox {...props} />);
+    expect(screen.queryByTestId('srv-more')).toBeNull();
+  });
+
   it('searchPlaceholder replaces the default search text, for a list that is not organizations', () => {
     render(
       <OrgCombobox
