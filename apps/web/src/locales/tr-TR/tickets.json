@@ -64,7 +64,7 @@
     },
     "clockPaused": "Bilet {{status}} iken saat duraklatıldı.",
     "status": {
-      "onHold": "beklemede",
+      "onHold": "askıda",
       "pending": "beklemede"
     }
   },
@@ -84,6 +84,8 @@
     "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "newestMatching": "Eşleşen {{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "olderFailed": "Daha eski biletler yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi.",
+    "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
     "showMore": "Daha fazla göster",
     "searchLabel": "Bu cihazın biletlerinde ara",
     "statusFilter": {
@@ -114,7 +116,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -217,7 +219,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -516,7 +518,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -545,6 +547,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} atlandı{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
+      "allUnchanged_other": "{{count}} bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
+      "allMerged": "Hiçbir şey silinmedi: birleştirilmiş bir bilet geri yüklenemez, bu yüzden dışarıda bırakılır.",
       "failedSuffix": ", {{failed}} başarısız oldu",
       "reasonsSuffix": "— {{reasons}}",
       "reason": {
@@ -554,21 +559,34 @@
         "assigneeWrongPartner": "atanan kişi başka bir ortağa ait",
         "concurrentModification": "başkası tarafından değiştirildi",
         "ticketPartnerUnresolvable": "bilet ortağı çözülemiyor",
+        "ticketMerged": "başka bir biletle birleştirildi",
+        "unchanged": "zaten bu değerde",
+        "assigneeNotEligible": "kişi bu bilet üzerinde çalışamaz",
         "other": "diğer hatalar"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "{{count}} bilet kapatılsın mı?",
-      "title_other": "{{count}} bilet kapatılsın mı?",
-      "message_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
-      "message_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
-      "confirm": "Yine de kapat"
+    "bulkQuestion": {
+      "close_one": "{{count}} bilet kapatılsın mı?",
+      "close_other": "{{count}} bilet kapatılsın mı?",
+      "status_one": "{{count}} biletin durumu “{{status}}” olarak ayarlansın mı?",
+      "status_other": "{{count}} biletin durumu “{{status}}” olarak ayarlansın mı?",
+      "assign_one": "{{count}} bilet şu kişiye atansın mı: {{name}}?",
+      "assign_other": "{{count}} bilet şu kişiye atansın mı: {{name}}?",
+      "unassign_one": "{{count}} biletin ataması kaldırılsın mı?",
+      "unassign_other": "{{count}} biletin ataması kaldırılsın mı?",
+      "openSteps_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "openSteps_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "unchanged_one": "{{count}} bilet daha zaten bu değere sahip ve olduğu gibi kalır.",
+      "unchanged_other": "{{count}} bilet daha zaten bu değere sahip ve olduğu gibi kalır.",
+      "closeAnyway": "Yine de kapat"
     },
     "bulkDeleteDialog": {
       "title": "{{count}} bileti silinsin mi?",
       "title_one": "{{count}} bileti silinsin mi?",
       "title_other": "{{count}} bilet silinsin mi?",
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
+      "merged_one": "{{count}} birleştirilmiş bilet dışarıda bırakılır, çünkü birleştirilmiş bir bilet geri yüklenemez.",
+      "merged_other": "{{count}} birleştirilmiş bilet dışarıda bırakılır, çünkü birleştirilmiş bir bilet geri yüklenemez.",
       "confirm": "Biletleri sil"
     },
     "rowDeleteDialog": {
@@ -612,7 +630,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -822,8 +840,8 @@
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",
-      "setPending": "Ayarlama bekleniyor",
-      "putOnHold": "Beklemeye al"
+      "setPending": "Beklemeye al",
+      "putOnHold": "Askıya al"
     },
     "description": {
       "empty": "Açıklama yok.",

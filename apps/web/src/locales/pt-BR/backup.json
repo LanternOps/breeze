@@ -438,6 +438,10 @@
     "latestBackupJob": "Job de backup mais recente",
     "oneOrMoreVssWritersAreNotStable": "Um ou mais VSS writers não estão estáveis. Revise os estados mais recentes dos writers antes da próxima execução.",
     "vssUnprotectedVolumes": "Lido do volume ativo, não de uma cópia de sombra VSS: {{volumes}}. Arquivos em uso nesses volumes podem ter sido ignorados ou capturados em um estado inconsistente.",
+    "shadowSpace": "Espaço para cópias de sombra",
+    "shadowSpaceDrive": "{{drive}} (guardadas em {{storage}})",
+    "shadowSpaceLine": "{{drive}} limite {{limit}}, último uso {{used}}, máximo {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} sem limite, último uso {{used}}, máximo {{highest}}",
     "lastBackupFailed": "O último backup falhou",
     "lastBackupFailedWithCategory": "O último backup falhou: {{category}}",
     "lastBackupCompletedWithWarnings": "O último backup foi concluído com avisos",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "O Breeze deixou de receber sinais do dispositivo durante a execução."
+    },
+    "shadow_copy_lost": {
+      "label": "Cópia de sombra perdida",
+      "hint": "O Windows removeu a cópia de sombra antes que o backup lesse todos os arquivos, por isso a execução parou. A mensagem completa indica o motivo e o que fazer antes do próximo backup."
     },
     "destination": {
       "title": "{{name}}: o último backup falhou em {{failing}} de {{total}} dispositivos",

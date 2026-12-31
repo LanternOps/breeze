@@ -277,6 +277,12 @@ export default function DeviceAlertHistory({
     }
     if (request === newestRowTicket.current) setRowTicket({ alert, severity, open, checkFailed });
   };
+  // Not offered any more, so not finished either, and not back when it is offered again.
+  useEffect(() => {
+    if (canCreateTicket) return;
+    newestRowTicket.current += 1;
+    setRowTicket(null);
+  }, [canCreateTicket]);
   // A form or an answer still to come would name an alert of the device before.
   useEffect(() => () => {
     newestRowTicket.current += 1;
@@ -614,7 +620,7 @@ export default function DeviceAlertHistory({
         </HashLink>
       )}
       <AlertActionDialogs actions={actions} />
-      {rowTicket && (
+      {canCreateTicket && rowTicket && (
         <CreateTicketFromAlertDialog
           alertId={rowTicket.alert.id}
           alertTitle={rowTicket.alert.title}

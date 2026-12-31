@@ -445,16 +445,42 @@ describe('SignedAgreementsPage', () => {
       expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('embeds keep chip state local and never touch the hash', async () => {
-      window.location.hash = 'status=closed';
+    it('in the organization record, the view and the unlinked filter survive a reload beside the open tab', async () => {
+      window.history.replaceState(null, '', '/organizations/org-1#billing&invoices.status=sent');
+      const first = render(<SignedAgreementsPage lockedOrgId="org-1" />);
+      await screen.findAllByTestId('contract-document-row');
+      fireEvent.click(screen.getByTestId('signed-agreements-unlinked-filter'));
+      await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith({ orgId: 'org-1', linked: 'unlinked' }));
+      fireEvent.click(screen.getByTestId('agreements-status-pending'));
+      await screen.findAllByTestId('agreement-request-row');
+      expect(window.location.hash).toMatch(/^#billing&invoices\.status=sent&/);
+      first.unmount();
+
+      render(<SignedAgreementsPage lockedOrgId="org-1" />);
+      expect(await screen.findAllByTestId('agreement-request-row')).toHaveLength(1);
+      expect(requestsApi.listAgreementRequests).toHaveBeenLastCalledWith({ status: 'pending', orgId: 'org-1', contractId: undefined });
+      fireEvent.click(screen.getByTestId('agreements-status-signed'));
+      expect(await screen.findByTestId('signed-agreements-unlinked-filter')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('signed-agreements-unlinked-filter'));
+      expect(window.location.hash).toBe('#billing&invoices.status=sent');
+    });
+
+    it('in the organization record, the keys of another list in the address are not its own', async () => {
+      window.location.hash = 'billing&status=closed&unlinked=1&agreements.status=wrong';
       render(<SignedAgreementsPage lockedOrgId="org-1" />);
       await screen.findAllByTestId('contract-document-row');
-      // A hash from the host page is ignored: the embed starts on Signed.
+      expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
+      expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith({ orgId: 'org-1', linked: 'all' });
+    });
+
+    it('in a contract, the view stays local and the address is not touched', async () => {
+      window.location.hash = 'status=closed&agreements.status=closed';
+      render(<SignedAgreementsPage lockedContractId="ct-1" />);
+      await screen.findAllByTestId('contract-document-row');
       expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('agreements-status-pending'));
       await screen.findAllByTestId('agreement-request-row');
-      expect(window.location.hash).toBe('#status=closed');
-      expect(requestsApi.listAgreementRequests).toHaveBeenLastCalledWith({ status: 'pending', orgId: 'org-1', contractId: undefined });
+      expect(window.location.hash).toBe('#status=closed&agreements.status=closed');
     });
 
     it('pins requests to the contract in the contract embed', async () => {

@@ -31,13 +31,18 @@ import { TicketMarks, TicketOwner, TicketPriorityChip, TicketStatusChip } from '
 import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
 import { deviceTicketStatus, useDeviceTickets } from './useDeviceTickets';
 
-type DeviceTicketsProps = { deviceId: string; orgId?: string };
+type DeviceTicketsProps = {
+  deviceId: string;
+  orgId?: string;
+  /** A ticket was assigned or deleted: what counts the tickets of the device reads again. */
+  onChanged?: () => void;
+};
 
-export default function DeviceTicketsTab(props: DeviceTicketsProps) {
+export default function DeviceTicketsTab({ onChanged, ...props }: DeviceTicketsProps) {
   return (
     <>
       {/* A list of its own for each device: nothing of the one before stays, nor its late answer. */}
-      <TicketList key={`${props.deviceId}:${props.orgId ?? ''}`} {...props} />
+      <TicketList key={`${props.deviceId}:${props.orgId ?? ''}`} {...props} onChanged={onChanged} />
       <EarlierChats {...props} />
     </>
   );
@@ -55,7 +60,7 @@ const CARD_ROW = '@max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4x
 const CELL = 'px-3 py-2.5 @max-4xl:max-w-full @max-4xl:p-0';
 const STICKY_END = '@4xl:sticky @4xl:right-0 @4xl:z-[1] @4xl:bg-card';
 
-function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
+function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const mayWrite = can('tickets', 'write');
@@ -69,7 +74,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const status = deviceTicketStatus(filters.ticketStatus);
   const search = filters.ticketSearch.slice(0, SEARCH_MAX).trim();
   const size = tabRowsWanted(filters.ticketRows);
-  const { tickets, total, growing, error, reload, patch } = useDeviceTickets(send, { deviceId, status, search, size });
+  const { tickets, total, growing, error, stale, incomplete, reload, patch } = useDeviceTickets(send, { deviceId, status, search, size });
 
   // The names a partner gave its statuses and priorities; they are the partner's, whatever organization asks.
   const [config, setConfig] = useState<TicketConfig | null>(null);
@@ -89,28 +94,33 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
       setBusyIds((ids) => new Set([...ids].filter((other) => other !== id)));
     }
   };
-  const assignMe = async (ticket: TicketSummary) => {
-    const owner = await whileBusy(ticket.id, () => assignTicketToMe(ticket, t, { send }));
-    if (!owner) return;
-    patch(ticket.id, owner);
-    reload();
-  };
   const shown = useRef(tickets);
   shown.current = tickets;
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Writes an accepted change into the list. When that takes the row with the keyboard focus away, the next one takes it. */
+  const show = (id: string, change: Partial<TicketSummary> | null) => {
+    const rows = shown.current ?? [];
+    const place = rows.findIndex((row) => row.id === id);
+    const next = rows[place + 1] ?? rows[place - 1];
+    const row = document.getElementById(rowLinkId(id))?.closest('tr');
+    const hadFocus = document.activeElement === document.body || (row?.contains(document.activeElement) ?? false);
+    flushSync(() => patch(id, change));
+    if (place < 0 || !hadFocus || document.getElementById(rowLinkId(id))) return;
+    (document.getElementById(next ? rowLinkId(next.id) : '')?.querySelector('a') ?? heading.current)?.focus({ preventScroll: true });
+  };
+  const assignMe = async (ticket: TicketSummary) => {
+    const assigned = await whileBusy(ticket.id, () => assignTicketToMe(ticket, t, { send }));
+    if (!assigned) return;
+    show(ticket.id, assigned);
+    onChanged?.();
+    reload();
+  };
   const remove = async (ticket: TicketSummary) => {
     const result = await whileBusy(ticket.id, () => deleteTicket(ticket, t, send));
     if (result === 'signedOut') return;
-    if (result === 'deleted') {
-      const rows = shown.current ?? [];
-      const place = rows.findIndex((row) => row.id === ticket.id);
-      const next = rows[place + 1] ?? rows[place - 1];
-      const row = document.getElementById(rowLinkId(ticket.id))?.closest('tr');
-      const hadFocus = document.activeElement === document.body || (row?.contains(document.activeElement) ?? false);
-      flushSync(() => patch(ticket.id, null));
-      // The row that had the keyboard focus is gone: the next one takes it.
-      if (place >= 0 && hadFocus) (document.getElementById(next ? rowLinkId(next.id) : '')?.querySelector('a') ?? heading.current)?.focus({ preventScroll: true });
-    }
+    if (result === 'deleted') show(ticket.id, null);
+    // Not confirmed, it may be gone all the same.
+    onChanged?.();
     reload();
   };
 
@@ -176,7 +186,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
             <ListSkeleton columnCount={6} label={t('deviceTicketsTab.loading')} testId="device-tickets-loading" />
           )
         ) : tickets.length === 0 ? (
-          filtered ? (
+          total > 0 ? null : filtered ? (
             <NoMatchState object={t('common:stateParts.objects.tickets')} variant="plain" size="sm" onClearFilters={clearFilters} testId="device-tickets-no-match" />
           ) : (
             <EmptyState variant="plain" size="sm" title={t('deviceTicketsTab.empty')} testId="device-tickets-empty" />
@@ -242,19 +252,26 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
             </table>
           </div>
         )}
-        {more && (
+        {tickets !== null && (more || error || incomplete) && (
           <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm text-muted-foreground">
-            <span>
-              {filtered
-                ? t('deviceTicketsTab.newestMatching', { shown: tickets.length, count: total })
-                : t('deviceTicketsTab.newestShown', { shown: tickets.length, count: total })}
-            </span>
-            {error && <span role="alert" className="text-destructive">{t('deviceTicketsTab.olderFailed')}</span>}
-            {error ? (
+            {more && (
+              <span>
+                {filtered
+                  ? t('deviceTicketsTab.newestMatching', { shown: tickets.length, count: total })
+                  : t('deviceTicketsTab.newestShown', { shown: tickets.length, count: total })}
+              </span>
+            )}
+            {(error || incomplete) && (
+              <span role="alert" className="text-destructive">
+                {!error ? t('deviceTicketsTab.incomplete') : stale ? t('deviceTicketsTab.refreshFailed') : t('deviceTicketsTab.olderFailed')}
+              </span>
+            )}
+            {(error || incomplete) && (
               <button type="button" onClick={reload} className="rounded-md border px-3 py-1.5 font-medium text-foreground hover:bg-muted">
                 {t('common:actions.retry')}
               </button>
-            ) : size < MAX_TAB_ROWS && (
+            )}
+            {more && (!error || stale) && size < MAX_TAB_ROWS && (
               <button
                 type="button"
                 // Not `disabled`, which would drop the focus.

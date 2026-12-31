@@ -2138,6 +2138,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
+          "approvalCheckFailed": "The chosen entries could not be read again, so nothing was approved. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
           "loadTimesheetFailed": "The timesheet could not be loaded.",
           "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
@@ -2147,6 +2148,9 @@
           "bulkSkipped": "{{updated}} updated, {{skipped}} skipped ({{reasons}})",
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
+          "leftOut_one": "{{count}} entry was left out, because it was changed, approved or deleted meanwhile: {{entries}}",
+          "leftOut_other": "{{count}} entries were left out, because they were changed, approved or deleted meanwhile: {{entries}}",
+          "andMore": "{{entries}} and {{count}} more",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
@@ -2163,6 +2167,24 @@
           "other_other": "{{count}} could not be changed"
         },
         "title": "Timesheet",
+        "views": {
+          "label": "Timesheet views",
+          "week": "Week",
+          "unapproved": "Not approved"
+        },
+        "unapproved": {
+          "intro": "Finished entries that are not approved yet, of every week.",
+          "introOwn": "The finished entries of your own that are not approved yet, of every week.",
+          "allTechnicians": "All technicians",
+          "oneTechnician": "One technician",
+          "count_one": "{{shown}} entry not approved",
+          "count_other": "{{shown}} entries not approved",
+          "selectPage": "Select all entries on this page",
+          "open": "Open in week",
+          "openEntry": "Open in week: {{entry}}",
+          "empty": "No entries wait for approval",
+          "loadFailed": "The entries could not be loaded."
+        },
         "selectTechnician": "Select technician",
         "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",
@@ -2719,6 +2741,16 @@
         "backToIncidents": "Back to incidents",
         "severity": "Severity",
         "assignedTo": "Assigned to",
+        "sourceFinding": {
+          "heading": "Started by",
+          "s1_threat": "SentinelOne threat",
+          "huntress_incident": "Huntress incident",
+          "edr_detection": "EDR detection",
+          "elsewhere": "It belongs to another organization than the one chosen. Choose that organization at the top of the page to open it.",
+          "unsure": "It is not certain which finding this is: none, or more than one, fits what the incident recorded.",
+          "showList": "Show the findings with this name",
+          "failed": "The finding could not be looked up"
+        },
         "dates": {
           "detected": "Detected",
           "contained": "Contained",
