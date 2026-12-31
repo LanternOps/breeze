@@ -805,8 +805,8 @@
       "modelDefault": "Predeterminado del modelo",
       "orgOverrides_one": "{{count}} anulación de organización",
       "orgOverrides_other": "{{count}} anulaciones de organizaciones",
-      "orgsNotListed_one": "{{count}} organización que no está en su lista",
-      "orgsNotListed_other": "{{count}} organizaciones que no están en su lista",
+      "orgsMore_one": "y {{count}} más",
+      "orgsMore_other": "y {{count}} más",
       "changedElsewhere": "Cambiado en otro lugar; al guardar se sobrescribe",
       "unsaved": "Cambios sin guardar",
       "discard": "Descartar",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Nota personal para el correo electrónico de invitación"
+    },
+    "disableDialog": {
+      "title": "Desactivar usuario del portal",
+      "message": "¿Desactivar a {{person}}? Con esta cuenta no se podrá iniciar sesión en el portal de esta organización, ni con contraseña ni con Microsoft o Google, hasta que alguien la reactive. Si tiene una sesión abierta ahora, se cerrará."
     },
     "removeDialog": {
       "title": "Eliminar usuario del portal",
@@ -5769,7 +5773,6 @@
     "approvalSecurity": "Seguridad de aprobación",
     "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Estos dispositivos pueden confirmar aprobaciones de alto riesgo (acceso privilegiado y acciones de AI) mediante datos biométricos. Su teléfono se registra automáticamente cuando inicia sesión en la aplicación móvil Breeze; también puede registrar este navegador con Windows Hello o Touch ID. Para aprobar una solicitud de riesgo alto o crítico se necesita uno de estos dispositivos, salvo que la política de aprobación de su partner lo desactive. Las demás aprobaciones funcionan sin ellos.",
     "loadingApproverDevices": "Cargando dispositivos aprobadores...",
-    "tryAgain": "Intentar otra vez",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Aún no se han registrado dispositivos aprobadores. Inicie sesión en la aplicación móvil Breeze en su teléfono y aparecerá aquí automáticamente, o registre este navegador a continuación para aprobar con un biométrico.",
     "hardwareAttested": "Con atestación de hardware",
     "notAttested": "Sin atestación",
@@ -5783,8 +5786,8 @@
     "registerThisBrowser": "Registre este navegador",
     "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Opcional: su teléfono se convierte en un dispositivo aprobador cuando inicia sesión en la aplicación móvil. También puede registrar este navegador; se le solicitará Windows Hello, Touch ID o los datos biométricos del dispositivo.",
     "deviceName": "Nombre del dispositivo",
+    "unnamedDevice": "Dispositivo sin nombre",
     "frontDeskLaptop": "Equipo portátil en la recepción",
-    "close": "Cerrar",
     "thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan": "Este dispositivo ya no puede aprobar solicitudes con datos biométricos. Puede volver a registrarlo en cualquier momento.",
     "failedToRegisterThisDevice": "No se pudo registrar este dispositivo",
     "failedToRevokeDevice": "No se pudo revocar el dispositivo",
@@ -5794,7 +5797,6 @@
     "save": "Guardar",
     "registering": "Registrándose…",
     "registerThisDevice": "Registre este dispositivo",
-    "revoking": "Revocando…",
     "revokeDevice": "Revocar dispositivo",
     "incorrectCode": "Código incorrecto.",
     "incorrectPassword": "Contraseña incorrecta.",
@@ -8658,6 +8660,7 @@
     "unknownSite": "Sitio no disponible",
     "objectPlural": "contactos",
     "empty": "Todavía no hay contactos. Agregue uno o importe un CSV de su herramienta anterior.",
+    "searchTooMany": "{{total}} contactos son demasiados para buscar aquí: el límite es {{max}}. Acote la lista por sitio y rol.",
     "loading": "Cargando contactos…",
     "deleteTitle": "¿Eliminar el contacto?",
     "confirmDelete": "¿Eliminar a {{name}}? Esta acción no se puede deshacer.",
@@ -8673,6 +8676,7 @@
       "retry": "Reintentar"
     },
     "filters": {
+      "search": "Buscar por nombre, correo o teléfono",
       "site": "Filtrar por sitio",
       "role": "Filtrar por rol",
       "allSites": "Todos los sitios",

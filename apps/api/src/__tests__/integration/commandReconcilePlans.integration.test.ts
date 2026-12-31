@@ -88,9 +88,9 @@ const isPrepared = ({ query, params }: Sent) => {
 };
 
 /** The index each read of `device_commands` uses, which its name says; "Seq Scan" when none. */
-async function readsOf({ query, params }: Sent): Promise<string[]> {
+async function readsOf({ query, params }: Sent, on: postgres.ISql = client): Promise<string[]> {
   type Plan = { 'Relation Name'?: string; 'Node Type': string; 'Index Name'?: string; Plans?: Plan[] };
-  const [row] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
+  const [row] = await on.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
   const reads: string[] = [];
   const visit = (node: Plan): void => {
     if (node['Index Name']?.includes('device_commands')) reads.push(node['Index Name']);
@@ -133,7 +133,12 @@ describe('the look for a newer command before a re-send', () => {
 
       const take = await sentBy('update "device_commands" set "redelivered_at"', () => socket!.answer(request, 'never_accepted'));
       expect((await rowOf(id)).redeliveredAt).not.toBeNull();
-      const reads = await readsOf(take);
+      const reads = await client.begin(async (tx) => {
+        await tx`DROP INDEX idx_device_commands_device`; // would hide that a type has no partial index of its own
+        const planned = await readsOf(take, tx);
+        await tx`ROLLBACK AND CHAIN`; // the index is back
+        return planned;
+      });
       expect(reads.length).toBeGreaterThan(1);
       expect(reads.filter((read) => !DEVICE_SCOPED.includes(read))).toEqual([]);
       expect(isPrepared(take)).toBe(false);
@@ -152,11 +157,11 @@ describe('the look for an older command that waits or is on its way', () => {
   /** A fleet with a long past and much that is open, of the type. */
   async function busyFleet(type: string): Promise<void> {
     await finishedElsewhere(type, new Date(Date.now() - 30 * 24 * 3_600_000));
-    // The device's own past, which may be long too.
+    // The device's own past, a small part of the fleet's: with a fifth of all commands, the planner may read that past instead.
     await getTestDb().execute(sql`
       INSERT INTO device_commands (device_id, type, payload, status, created_at, executed_at, completed_at)
       SELECT ${device.deviceId}::uuid, ${type}, '{}', 'completed', t, t, t
-        FROM (SELECT now() - i * interval '1 minute' AS t FROM generate_series(1, 5000) i) AS times`);
+        FROM (SELECT now() - i * interval '1 minute' AS t FROM generate_series(1, 500) i) AS times`);
     // And what waits for the rest of the fleet.
     await getTestDb().execute(sql`
       WITH fleet AS (

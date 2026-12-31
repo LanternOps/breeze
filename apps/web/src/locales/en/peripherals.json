@@ -81,7 +81,7 @@
     "allStatus": "All Status",
     "createPolicy": "Create Policy",
     "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
-    "notListed": "The policy you opened is not in this list. It may be hidden by a filter, or it was removed.",
+    "viewOnly": "View only. Your role can view this policy but not change it.",
     "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
     "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",

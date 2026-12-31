@@ -6,6 +6,7 @@ import { CIS_TABS } from '../components/cisHardening/useCisList';
 import { DISCOVERY_TABS } from '../components/discovery/discoveryHash';
 import { DNS_TABS } from '../components/dnsSecurity/dnsView';
 import { MONITORING_TABS } from '../components/monitoring/monitoringHash';
+import { PAM_TABS } from '../components/pam/pamTabs';
 import { PATCHES_TABS } from '../components/patches/patchesHash';
 import { allPaletteEntries, type PaletteEntry } from './paletteIndex';
 import { PAGE_NAME_KEYS, PALETTE_RECORDS, PALETTE_VIEWS, SETTINGS_KEYWORDS } from './palettePages';
@@ -40,7 +41,7 @@ const PAGE_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
   '/discovery': DISCOVERY_TABS,
   '/cis-hardening': CIS_TABS,
   '/dns-security': DNS_TABS,
-  '/pam': quoted(declared('components/pam/PamPage.tsx', 'VALID_TABS')),
+  '/pam': PAM_TABS,
   '/sensitive-data': ids(declared('components/sensitiveData/SensitiveDataPage.tsx', 'TABS')),
   '/audit-baselines': ids(declared('components/auditBaselines/AuditBaselinesPage.tsx', 'tabs')),
   '/backup': quoted(declared('components/backup/BackupTabStrip.tsx', 'ALL_TABS')),

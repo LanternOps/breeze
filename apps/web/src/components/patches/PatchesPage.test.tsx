@@ -121,6 +121,7 @@ describe('PatchesPage', () => {
     // Org-scoped session: the API derives the target org from auth.orgId, so the
     // bulk-approve request fires without an explicit org/ring selection.
     orgState.currentOrgId = 'org-1';
+    let approved = false; // The page reads the list again after the approval.
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
@@ -138,7 +139,7 @@ describe('PatchesPage', () => {
               source: 'microsoft',
               os: 'windows',
               releaseDate: '2026-04-01T00:00:00.000Z',
-              approvalStatus: 'pending',
+              approvalStatus: approved ? 'approved' : 'pending',
             },
             {
               id: 'patch-2',
@@ -154,6 +155,7 @@ describe('PatchesPage', () => {
       }
 
       if (url === '/patches/bulk-approve') {
+        approved = true;
         return makeJsonResponse({
           success: true,
           approved: ['patch-1'],
@@ -187,7 +189,7 @@ describe('PatchesPage', () => {
     });
 
     await screen.findByText('Failed to approve 1 patch');
-    expect(desktop().getAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
+    expect(await desktop().findAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
     expect(desktop().getAllByRole('button', { name: 'Review' })).toHaveLength(1);
   });
 

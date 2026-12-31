@@ -302,6 +302,15 @@ describe('bulk-lifecycle routes mount order (#2787)', () => {
     expect(await res.json()).toMatchObject({ evaluatedAt: 'counts-handler' });
   });
 
+  it('GET /devices/query/fields is not read as a device id', async () => {
+    rigDeviceLookup([]);
+    const res = await app.request('/devices/query/fields', { headers: { Authorization: 'Bearer test-token' } });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ searchAlso: [], limits: { projections: expect.any(Number) } });
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
   it('a no-credentials request is still rejected (401) through the assembled routes', async () => {
     const res = await app.request('/devices/bulk/restore', {
       method: 'POST',

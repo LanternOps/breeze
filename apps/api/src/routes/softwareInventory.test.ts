@@ -27,6 +27,7 @@ vi.mock('../db/schema', () => ({
     id: 'sites.id',
     orgId: 'sites.orgId',
   },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     orgId: 'softwareInventory.orgId',
     deviceId: 'softwareInventory.deviceId',
@@ -176,15 +177,17 @@ function mockDrilldownRows(rows: any[], whereArgs: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn((where) => {
-          whereArgs.push(where);
-          return {
-            orderBy: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({
-                offset: vi.fn().mockResolvedValue(rows),
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn((where) => {
+            whereArgs.push(where);
+            return {
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue(rows),
+                }),
               }),
-            }),
-          };
+            };
+          }),
         }),
       }),
     }),

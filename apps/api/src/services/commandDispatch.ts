@@ -74,8 +74,9 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   never wait for a result, and surface `reason` to the requester.
  * - `held`: left `pending` for the next heartbeat claim (an eligibility lookup
  *   failed, a per-type hold or the power-state barrier applies, an older
- *   command of its group may still be on its way, or the claim lost a lock
- *   race to a concurrent writer — `claim_lock_conflict`).
+ *   command of its group may still be on its way, the result row of an install
+ *   it would cancel is busy, or the claim lost a lock race to a concurrent
+ *   writer — `claim_lock_conflict`).
  * - `not_claimable`: nothing done here — the row is gone, no longer `pending`,
  *   past its deadline, invisible to this context, or locked by a concurrent
  *   claim (which then owns its delivery).
