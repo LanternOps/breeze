@@ -989,7 +989,13 @@ export const deviceCommands = pgTable('device_commands', {
   // Written by queueCommand, read by partitionClaimable. See
   // services/commandAuthorizationSubject.ts and
   // 2027-02-28-150000-device-commands-authorization-subject.sql.
-  authorizationSubject: jsonb('authorization_subject')
+  authorizationSubject: jsonb('authorization_subject'),
+  // #16022 -- the order of writing, for commands with the same `created_at` (all
+  // of one transaction). The database numbers every row; never set it. NULL on
+  // rows from before the column. Read by services/commandOlderInFlight.ts. Not
+  // for a client: it counts the commands of every tenant (stripped in
+  // services/commandAudit.ts). See 2027-03-05-120000-device-commands-queue-seq.sql.
+  queueSeq: bigint('queue_seq', { mode: 'number' }).default(sql`nextval('device_commands_queue_seq_seq'::regclass)`)
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
