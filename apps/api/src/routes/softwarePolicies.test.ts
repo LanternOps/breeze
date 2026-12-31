@@ -92,9 +92,12 @@ vi.mock('../services/permissions', () => ({
 // covered). Here it covers whatever the route asks about, or the two fixture
 // devices for the implicit path, unless a test narrows it.
 const remediationCoveredDeviceIds = vi.hoisted(() => vi.fn<(policyId: string, restrictTo?: readonly string[]) => Promise<string[]>>());
+// #15436: what the last pass found on each device. One title each, unless a test says otherwise.
+const remediationTitlesByDevice = vi.hoisted(() => vi.fn<(policyId: string, deviceIds: readonly string[]) => Promise<Map<string, unknown[]>>>());
 vi.mock('../services/softwarePolicyRemediationPreview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/softwarePolicyRemediationPreview')>()),
   remediationCoveredDeviceIds,
+  remediationTitlesByDevice,
 }));
 
 import {
@@ -262,6 +265,8 @@ describe('POST /:id/remediate — site scope', () => {
   const SITE_DENIED = 'bbbbbbbb-0000-0000-0000-000000000002';
   const DEVICE_ALLOWED = '33333333-3333-3333-3333-333333333333';
   const DEVICE_DENIED = '55555555-5555-5555-5555-555555555555';
+  const ZOOM = { name: 'Zoom', vendor: 'Zoom Inc', version: '5.1' };
+  const STEAM = { name: 'Steam', vendor: null, version: null };
 
   let app: Hono;
 
@@ -350,6 +355,7 @@ describe('POST /:id/remediate — site scope', () => {
     vi.mocked(scheduleSoftwareRemediation).mockResolvedValue(1 as any);
     remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
       restrictTo ? [...restrictTo] : [DEVICE_ALLOWED, DEVICE_DENIED]);
+    remediationTitlesByDevice.mockImplementation(async (_policyId, deviceIds) => new Map(deviceIds.map((id) => [id, [ZOOM]])));
     mockComplianceUpdate();
     app = new Hono();
     app.route('/software-policies', softwarePoliciesRoutes);
@@ -478,7 +484,146 @@ describe('POST /:id/remediate — site scope', () => {
 
     expect(res.status).toBe(200);
     const options = vi.mocked(scheduleSoftwareRemediation).mock.calls[0]![2];
-    expect(options).toEqual({ trigger: 'manual', requestedByUserId: 'user-123' });
+    expect(options).toEqual({ trigger: 'manual', requestedByUserId: 'user-123', titles: new Map([[DEVICE_ALLOWED, [ZOOM]]]) });
+  });
+
+  // ── #15436: the order holds the titles that the person saw ──
+  const post = (body: unknown) => app.request(`/software-policies/${POLICY_ID}/remediate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  /** An unrestricted caller who may reach these devices. */
+  function reach(...ids: string[]) {
+    setAuth();
+    mockPolicyLookup();
+    mockExplicitDeviceSelect(ids.map((id) => ({ id })));
+    mockPolicyLock();
+  }
+  const ordered = () => {
+    const [, deviceIds, options] = vi.mocked(scheduleSoftwareRemediation).mock.calls[0]! as any[];
+    return { deviceIds, titles: Object.fromEntries(options.titles) };
+  };
+
+  it('stores the confirmed titles per device', async () => {
+    reach(DEVICE_ALLOWED, DEVICE_DENIED);
+    remediationTitlesByDevice.mockResolvedValue(new Map([[DEVICE_ALLOWED, [ZOOM, STEAM]], [DEVICE_DENIED, [ZOOM, STEAM]]]));
+    const res = await post({ targets: [
+      { deviceId: DEVICE_ALLOWED, titles: [ZOOM] },
+      { deviceId: DEVICE_DENIED, titles: [{ name: 'STEAM ', vendor: '', version: null }] },
+    ] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ordered()).toEqual({ deviceIds: [DEVICE_ALLOWED, DEVICE_DENIED], titles: { [DEVICE_ALLOWED]: [ZOOM], [DEVICE_DENIED]: [STEAM] } });
+    expect(await res.json()).toMatchObject({ titleCount: 2, droppedTitles: 0, withoutTitles: 0 });
+  });
+
+  it('a title that is no finding of the device is dropped, and the answer counts it', async () => {
+    reach(DEVICE_ALLOWED);
+    const res = await post({ targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM, STEAM, { ...ZOOM, version: '6' }] }] });
+    expect(ordered().titles).toEqual({ [DEVICE_ALLOWED]: [ZOOM] });
+    expect(await res.json()).toMatchObject({ titleCount: 1, droppedTitles: 2 });
+  });
+
+  it('an empty list for one device removes nothing there: no order for it', async () => {
+    reach(DEVICE_ALLOWED, DEVICE_DENIED);
+    const res = await post({ targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }, { deviceId: DEVICE_DENIED, titles: [] }] });
+    expect(ordered()).toEqual({ deviceIds: [DEVICE_ALLOWED], titles: { [DEVICE_ALLOWED]: [ZOOM] } });
+    expect(await res.json()).toMatchObject({ deviceIds: [DEVICE_ALLOWED], withoutTitles: 1 });
+  });
+
+  it('an order in which nothing is left queues nothing and says so', async () => {
+    reach(DEVICE_ALLOWED);
+    const res = await post({ targets: [{ deviceId: DEVICE_ALLOWED, titles: [STEAM] }] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ queued: 0, droppedTitles: 1, withoutTitles: 1 });
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('deviceIds alone stores the findings of now', async () => {
+    reach(DEVICE_ALLOWED);
+    remediationTitlesByDevice.mockResolvedValue(new Map([[DEVICE_ALLOWED, [ZOOM, STEAM]]]));
+    expect((await post({ deviceIds: [DEVICE_ALLOWED] })).status).toBe(200);
+    expect(ordered().titles).toEqual({ [DEVICE_ALLOWED]: [ZOOM, STEAM] });
+  });
+
+  it('reads the findings after the policy is locked', async () => {
+    setAuth();
+    mockPolicyLookup();
+    mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }]);
+    const lock = mockPolicyLock();
+    await post({ deviceIds: [DEVICE_ALLOWED] });
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan(remediationTitlesByDevice.mock.invocationCallOrder[0]!);
+  });
+
+  it('targets and deviceIds that differ are refused', async () => {
+    setAuth();
+    for (const deviceIds of [[DEVICE_DENIED], [DEVICE_ALLOWED, DEVICE_DENIED]]) {
+      mockPolicyLookup();
+      const res = await post({ deviceIds, targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }] });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/same devices/);
+    }
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+  });
+
+  it('targets and deviceIds with the same devices are accepted, whatever the order and the case', async () => {
+    reach(DEVICE_ALLOWED, 'abcdefab-5555-4555-8555-555555555555');
+    const res = await post({
+      deviceIds: ['abcdefab-5555-4555-8555-555555555555', DEVICE_ALLOWED],
+      targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }, { deviceId: 'ABCDEFAB-5555-4555-8555-555555555555', titles: [ZOOM] }],
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ordered().deviceIds).toHaveLength(2);
+  });
+
+  it.each([
+    ['no device', { targets: [] }],
+    ['null', { targets: null }],
+    ['a device twice', { targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }, { deviceId: DEVICE_ALLOWED, titles: [STEAM] }] }],
+    ['a device without a list', { targets: [{ deviceId: DEVICE_ALLOWED }] }],
+    ['a title without a vendor field', { targets: [{ deviceId: DEVICE_ALLOWED, titles: [{ name: 'Zoom', version: '5.1' }] }] }],
+  ])('refuses targets with %s, and does not read it as "all"', async (_case, body) => {
+    setAuth();
+    mockPolicyLookup();
+    expect((await post(body)).status).toBe(400);
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+  });
+
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const many = (devices: number, titles: number) => Array.from({ length: devices }, (_, d) => ({
+    deviceId: uuid(d), titles: Array.from({ length: titles }, (_unused, n) => ({ ...ZOOM, name: `App ${n}` })),
+  }));
+  it.each([
+    ['500 devices', many(500, 1), many(501, 1)],
+    ['1,000 titles per device', many(1, 1000), many(1, 1001)],
+    ['20,000 titles per request', many(500, 40), [...many(499, 40), { ...many(500, 41)[499]! }]],
+  ])('accepts %s and refuses one more', async (_case, at, over) => {
+    reach(...at.map((target) => target.deviceId));
+    remediationTitlesByDevice.mockResolvedValue(new Map(at.map((target) => [target.deviceId, target.titles])));
+    const res = await post({ targets: at });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).titleCount).toBe(at.reduce((sum, target) => sum + target.titles.length, 0));
+    vi.mocked(scheduleSoftwareRemediation).mockClear();
+    mockPolicyLookup();
+    expect((await post({ targets: over })).status).toBe(400);
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+  });
+
+  it('one device outside the sites refuses all', async () => {
+    setAuth([SITE_ALLOWED]);
+    mockPolicyLookup();
+    mockSiteResolution([{ id: DEVICE_ALLOWED, siteId: SITE_ALLOWED }, { id: DEVICE_DENIED, siteId: SITE_DENIED }]);
+    const res = await post({ targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }, { deviceId: DEVICE_DENIED, titles: [ZOOM] }] });
+    expect(res.status).toBe(403);
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+  });
+
+  it('one device that the caller cannot reach refuses all', async () => {
+    setAuth();
+    mockPolicyLookup();
+    mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }]);
+    const res = await post({ targets: [{ deviceId: DEVICE_ALLOWED, titles: [ZOOM] }, { deviceId: DEVICE_DENIED, titles: [ZOOM] }] });
+    expect(res.status).toBe(403);
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
   });
 });
 

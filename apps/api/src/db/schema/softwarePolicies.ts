@@ -112,6 +112,13 @@ export type SoftwarePolicyRemediationOptions = {
   maintenanceWindowOnly?: boolean; // not yet implemented
 };
 
+/** One title of a person's order, with the values of the finding they saw. Null: the finding has none. */
+export type SoftwareRemediationTitle = {
+  name: string;
+  vendor: string | null;
+  version: string | null;
+};
+
 export type RemediationError = {
   softwareName?: string;
   message: string;
@@ -264,6 +271,9 @@ export const softwareRemediationRequests = pgTable('software_remediation_request
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  // #15436: the only titles the order may remove. An empty list removes nothing;
+  // NULL is an order from before this column and covers every finding.
+  titles: jsonb('titles').$type<SoftwareRemediationTitle[]>(),
 }, (table) => ({
   orgIdIdx: index('software_remediation_requests_org_id_idx').on(table.orgId),
   partnerIdIdx: index('software_remediation_requests_partner_id_idx').on(table.partnerId),

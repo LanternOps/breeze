@@ -30,6 +30,7 @@ export type BodyLimitRule =
   | 'agent-command-result'
   | 'script-bundle'
   | 'software-inventory-bulk'
+  | 'software-remediate'
   | 'image-upload'
   | 'avatar'
   | 'contract-template'
@@ -184,6 +185,13 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // covers that with the envelope. The schema's own cap answers above it.
   if (path === '/api/v1/software-inventory/bulk' || path === '/api/v1/software-inventory/query/targets') {
     return { rule: 'software-inventory-bulk', maxSize: 4.5 * 1024 * 1024, error: 'Request body too large' };
+  }
+  // Software policy Remediate (#15436): the confirmed titles of up to 500
+  // devices, 20,000 in all. The preview offers at most 4 MiB of them
+  // (MAX_REMEDIATION_TARGETS_BYTES), so what it offers can be sent back beside
+  // the device ids.
+  if (/^\/api\/v1\/software-policies\/[^/]+\/remediate$/.test(path)) {
+    return { rule: 'software-remediate', maxSize: 4.5 * 1024 * 1024, error: 'Request body too large' };
   }
   // Multipart image/document uploads that the UI advertises at 5 MB (10 MB for
   // contract templates). Each of these routes already registers its OWN

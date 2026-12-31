@@ -9,6 +9,7 @@ import {
   softwareComplianceStatus,
   softwarePolicies,
   type SoftwarePolicyRulesDefinition,
+  type SoftwareRemediationTitle,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { managedSoftwarePolicyRefusal } from '../services/securityAgents/managedSoftwarePolicyGuard';
@@ -26,9 +27,14 @@ import { computeInstallPreviewEligibleDeviceCount } from '../services/softwarePo
 import { getSoftwarePolicyCoverage } from '../services/softwarePolicyCoverage';
 import {
   MAX_REMEDIATION_DEVICES,
+  MAX_REMEDIATION_TITLES,
+  MAX_REMEDIATION_TITLES_PER_DEVICE,
+  confirmedRemediationTitles,
   implicitRemediationConditions,
   queryRemediationPreview,
   remediationCoveredDeviceIds,
+  remediationTitleKey,
+  remediationTitlesByDevice,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -171,6 +177,33 @@ const violationsQuerySchema = z.object({
 
 const optionalDeviceIdsSchema = z.object({
   deviceIds: z.array(z.string().guid()).min(1).max(MAX_REMEDIATION_DEVICES).optional(),
+});
+
+// #15436: what a person confirmed, as the preview listed it. The lengths leave
+// room for what inventory can hold (its columns count characters, not UTF-16 units).
+const remediationTitleSchema = z.object({
+  name: z.string().min(1).max(1000),
+  vendor: z.string().max(400).nullable(),
+  version: z.string().max(200).nullable(),
+});
+const remediateSchema = optionalDeviceIdsSchema.extend({
+  targets: z.array(z.object({
+    deviceId: z.string().guid().toLowerCase(),
+    titles: z.array(remediationTitleSchema)
+      .max(MAX_REMEDIATION_TITLES_PER_DEVICE, `At most ${MAX_REMEDIATION_TITLES_PER_DEVICE} titles per device`),
+  })).min(1).max(MAX_REMEDIATION_DEVICES, `At most ${MAX_REMEDIATION_DEVICES} devices per request`).optional(),
+}).superRefine(({ deviceIds, targets }, ctx) => {
+  if (!targets) return;
+  const refuse = (message: string) => ctx.addIssue({ code: 'custom', path: ['targets'], message });
+  const named = new Set(targets.map((target) => target.deviceId));
+  if (named.size !== targets.length) refuse('targets names a device more than once');
+  if (targets.reduce((sum, target) => sum + target.titles.length, 0) > MAX_REMEDIATION_TITLES) {
+    refuse(`At most ${MAX_REMEDIATION_TITLES} titles per request`);
+  }
+  if (deviceIds) {
+    const ids = new Set(deviceIds.map((id) => id.toLowerCase()));
+    if (ids.size !== named.size || [...ids].some((id) => !named.has(id))) refuse('targets and deviceIds must name the same devices');
+  }
 });
 
 /**
@@ -1170,7 +1203,8 @@ async function resolveRemediationSiteAllowlist(
 // to devices that hold at least one `unauthorized` violation (the only kind the
 // uninstall worker acts on), and returns the exact `deviceIds` the dialog must
 // send back on confirm — so what runs is what was shown, and the set cannot
-// widen between preview and confirm. Read-only, like /:id/install-preview:
+// widen between preview and confirm. `targets` lists the titles of each device,
+// and the confirm sends them back (#15436). Read-only, like /:id/install-preview:
 // arms and queues nothing, so it takes the read gate and no MFA (the confirm
 // POST keeps both the execute permission and MFA).
 softwarePoliciesRoutes.get(
@@ -1233,12 +1267,13 @@ softwarePoliciesRoutes.post(
     } catch {
       return c.json({ error: 'Invalid JSON in request body' }, 400);
     }
-    const parsed = optionalDeviceIdsSchema.safeParse(rawPayload);
+    const parsed = remediateSchema.safeParse(rawPayload);
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues.map((issue) => issue.message).join('; ') }, 400);
     }
 
-    let targetDeviceIds = parsed.data.deviceIds ?? [];
+    const { targets } = parsed.data;
+    let targetDeviceIds = targets?.map((target) => target.deviceId) ?? parsed.data.deviceIds ?? [];
     /** Named devices in the caller's scope that the policy does not cover when this runs. */
     let notCovered = 0;
 
@@ -1271,6 +1306,10 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
+      // A confirmed list is an order as a whole: one device out of reach refuses it.
+      if (targets && allowedDevices.length !== targets.length) {
+        return c.json({ error: 'Access to one or more devices denied' }, 403);
+      }
       // Only devices the policy covers when this runs (the preview selected the same way).
       targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
       notCovered = allowedDevices.length - targetDeviceIds.length;
@@ -1308,6 +1347,29 @@ softwarePoliciesRoutes.post(
       return c.json({ error: 'Policy not found' }, 404);
     }
 
+    // #15436: the order holds titles, not "whatever is found when it runs": the
+    // confirmed ones that are findings of the device now, or without `targets`
+    // all findings of now. A device with none gets no order.
+    const found = await remediationTitlesByDevice(policy.id, targetDeviceIds);
+    const confirmed = targets && new Map(targets.map((target) => [target.deviceId, target.titles]));
+    const titles = new Map<string, SoftwareRemediationTitle[]>();
+    let titleCount = 0;
+    let droppedTitles = 0;
+    for (const deviceId of targetDeviceIds) {
+      const findings = found.get(deviceId) ?? [];
+      const asked = confirmed?.get(deviceId);
+      const ordered = confirmed ? confirmedRemediationTitles(findings, asked ?? []) : findings;
+      if (asked) droppedTitles += new Set(asked.map(remediationTitleKey)).size - ordered.length;
+      titleCount += ordered.length;
+      if (ordered.length > 0) titles.set(deviceId, ordered);
+    }
+    const withoutTitles = targetDeviceIds.length - titles.size;
+    targetDeviceIds = [...titles.keys()];
+    const counts = { notCovered, titleCount, droppedTitles, withoutTitles };
+    if (targetDeviceIds.length === 0) {
+      return c.json({ message: 'Nothing to remove: none of this software is found on these devices now', queued: 0, ...counts });
+    }
+
     let queued: number;
     try {
       // `trigger: 'manual'` is stamped server-side, never taken from the request
@@ -1318,6 +1380,7 @@ softwarePoliciesRoutes.post(
       queued = await scheduleSoftwareRemediation(policy.id, targetDeviceIds, {
         trigger: 'manual',
         requestedByUserId: auth.user.id,
+        titles,
       });
     } catch (error) {
       console.error(`[softwarePolicies] Failed to schedule remediation for policy ${id}:`, error);
@@ -1353,7 +1416,7 @@ softwarePoliciesRoutes.post(
       actorId: auth.user.id,
       details: {
         requestedCount: targetDeviceIds.length,
-        notCovered,
+        ...counts,
         queued,
       },
     }).catch((err) => {
@@ -1368,7 +1431,7 @@ softwarePoliciesRoutes.post(
       resourceName: policy.name,
       details: {
         requestedCount: targetDeviceIds.length,
-        notCovered,
+        ...counts,
         queued,
       },
     });
@@ -1377,7 +1440,7 @@ softwarePoliciesRoutes.post(
       message: `Remediation scheduled for ${queued} device(s)`,
       queued,
       deviceIds: targetDeviceIds,
-      notCovered,
+      ...counts,
     });
   }
 );
