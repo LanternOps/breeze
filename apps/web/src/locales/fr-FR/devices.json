@@ -232,6 +232,7 @@
       "offline": "En file d’attente hors ligne — expire après 1 heure",
       "delivered": "Transmise — en attente d’exécution",
       "noExpected": "Ignorée — aucun fuseau horaire attendu",
+      "otherOrganization": "Non envoyée : l’appareil ne fait plus partie de l’organisation de ce rapport.",
       "outcomes": "Résultats des commandes",
       "checking": "Vérification du fuseau horaire attendu actuel"
     },

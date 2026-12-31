@@ -293,7 +293,6 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       // policies, and schedule peripheral reconciliation — supervised.
       ['manage_groups', 'add_devices'],
       ['manage_groups', 'remove_devices'],
-      ['manage_automations', 'run'],
       // W01-D3 (#6755): handler-disabled today, escalated so re-enabling the
       // handler cannot silently reopen an unallowlisted agent write.
       ['manage_maintenance_windows', 'create'],
@@ -639,6 +638,11 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
     const result = checkGuardrails('nonexistent_tool', { action: 'list' });
     expect(result.tier).toBe(4);
     expect(result.allowed).toBe(false);
+  });
+
+  it('refuses to start an automation without asking for an approval', () => {
+    const result = checkGuardrails('manage_automations', { action: 'run', automationId: 'a1' });
+    expect(result).toMatchObject({ allowed: false, requiresApproval: false, reason: expect.stringContaining('Jobs page') });
   });
 
   // --- Base tier without action → uses base tier ---

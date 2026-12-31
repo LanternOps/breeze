@@ -201,6 +201,44 @@ it('searches the domains too, which have an order of their own', async () => {
   expect(m.domains.mock.calls[0]![0]).toMatchObject({ search: 'front', includeDecommissioned: false });
   expect((await app.request('/time-status/domains?sort=device')).status).toBe(400);
 });
+const deviceIdAt = (n: number) => `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`;
+const deviceIdList = (count: number) => Array.from({ length: count }, (_, n) => deviceIdAt(n));
+it('hands several devices to the list, with the other filters', async () => {
+  for (const ids of [deviceIdList(1), deviceIdList(100)]) {
+    m.list.mockClear();
+    const response = await app.request(
+      `/time-status?deviceIds=${encodeURIComponent(ids.join(','))}&role=member&page=2&limit=10`,
+    );
+    expect(response.status).toBe(200);
+    expect(m.list.mock.calls[0]![0]).toEqual({ deviceIds: ids, role: 'member', page: 2, limit: 10 });
+  }
+});
+it.each([
+  ['an empty list', 'deviceIds='],
+  ['an empty entry', `deviceIds=${deviceIdAt(1)},`],
+  ['something that is no id', `deviceIds=${deviceIdAt(1)},server-1`],
+  ['the same id twice', `deviceIds=${deviceIdAt(1)},${deviceIdAt(1)}`],
+  ['the same id twice, in upper case', `deviceIds=aaaaaaaa-6666-4666-8666-000000000001,AAAAAAAA-6666-4666-8666-000000000001`],
+  ['more than 100 ids', `deviceIds=${deviceIdList(101).join(',')}`],
+  ['the parameter twice', `deviceIds=${deviceIdAt(1)}&deviceIds=${deviceIdAt(2)}`],
+  ['one device and several together', `deviceId=${deviceIdAt(1)}&deviceIds=${deviceIdAt(1)}`],
+])('refuses %s', async (_what, query) => {
+  expect((await app.request(`/time-status?${query}`)).status).toBe(400);
+  expect(m.list).not.toHaveBeenCalled();
+});
+it('takes several devices for the list only', async () => {
+  const query = `deviceIds=${deviceIdAt(1)}`;
+  for (const path of [
+    `/domains?${query}`,
+    `/export?${query}`,
+    `/history/export?${query}&from=2026-09-28&to=2026-09-28`,
+  ])
+    expect((await app.request(`/time-status${path}`)).status, path).toBe(400);
+});
+it('still takes one device', async () => {
+  expect((await app.request(`/time-status?deviceId=${deviceIdAt(1)}`)).status).toBe(200);
+  expect(m.list.mock.calls[0]![0]).toEqual({ deviceId: deviceIdAt(1), page: 1, limit: 50 });
+});
 it('hands a caller without the new parameters on as before', async () => {
   await app.request('/time-status?role=member');
   expect(m.list.mock.calls[0]![0]).toEqual({ role: 'member', page: 1, limit: 50 });

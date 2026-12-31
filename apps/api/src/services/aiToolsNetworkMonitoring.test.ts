@@ -36,7 +36,8 @@ const h = vi.hoisted(() => {
     svc: {
       resolveAssetForMutation: vi.fn(),
       resolveOrgIdForAsset: vi.fn(),
-      runAssetProbe: vi.fn(),
+      stampAssetProbe: vi.fn(),
+      runStampedProbe: vi.fn(),
       loadAssetMetricHistory: vi.fn(),
       loadSnmpDashboard: vi.fn(),
       getConnection: vi.fn(),
@@ -68,7 +69,7 @@ vi.mock('./assetAccessScope', async (importOriginal) => ({
   resolveAssetForMutation: h.svc.resolveAssetForMutation,
   resolveOrgIdForAsset: h.svc.resolveOrgIdForAsset,
 }));
-vi.mock('./assetProbeRun', () => ({ runAssetProbe: h.svc.runAssetProbe }));
+vi.mock('./assetProbeRun', () => ({ stampAssetProbe: h.svc.stampAssetProbe, runStampedProbe: h.svc.runStampedProbe }));
 vi.mock('./snmpMetricHistory', () => ({ loadAssetMetricHistory: h.svc.loadAssetMetricHistory, MAX_INSTANCES_PER_OID: 64 }));
 vi.mock('./snmpDashboard', () => ({ loadSnmpDashboard: h.svc.loadSnmpDashboard }));
 vi.mock('./unifi/unifiConnectionService', () => ({ getConnection: h.svc.getConnection }));
@@ -161,7 +162,7 @@ describe('MFA parity: every REST write route carries requireMfa()', () => {
     expect(h.db.insert).not.toHaveBeenCalled();
     expect(h.db.update).not.toHaveBeenCalled();
     expect(h.db.delete).not.toHaveBeenCalled();
-    expect(h.svc.runAssetProbe).not.toHaveBeenCalled();
+    expect(h.svc.stampAssetProbe).not.toHaveBeenCalled();
     expect(h.svc.enqueueUnifiSync).not.toHaveBeenCalled();
   });
 
@@ -359,6 +360,7 @@ describe('get_snmp_metrics', () => {
 
 describe('probe_network_asset', () => {
   const asset = { id: ASSET, orgId: ORG, siteId: SITE, linkedDeviceId: null, ipAddress: '192.0.2.10' };
+  beforeEach(() => { h.svc.stampAssetProbe.mockResolvedValue({ probe: { assetId: ASSET } }); });
 
   it('a resolver refusal (404 or 403) is one answer', async () => {
     h.svc.resolveAssetForMutation.mockResolvedValueOnce({ error: 'Asset not found', status: 404 });
@@ -367,12 +369,12 @@ describe('probe_network_asset', () => {
     const b = await call('probe_network_asset', { assetId: ASSET });
     expect(a).toEqual(b);
     expect(a.code).toBe('NOT_FOUND');
-    expect(h.svc.runAssetProbe).not.toHaveBeenCalled();
+    expect(h.svc.stampAssetProbe).not.toHaveBeenCalled();
   });
 
   it('the route locking resolver is given the caller site allowlist', async () => {
     h.svc.resolveAssetForMutation.mockResolvedValue({ asset });
-    h.svc.runAssetProbe.mockResolvedValue({ status: 200, body: { probe: { state: 'ok' }, reachability: null } });
+    h.svc.runStampedProbe.mockResolvedValue({ status: 200, body: { probe: { state: 'ok' }, reachability: null } });
     await call('probe_network_asset', { assetId: ASSET }, makeAuth(restricted([SITE])));
     expect(h.svc.resolveAssetForMutation).toHaveBeenCalledWith(expect.anything(), { allowedSiteIds: [SITE] }, ASSET);
   });
@@ -382,12 +384,12 @@ describe('probe_network_asset', () => {
     expect(h.svc.resolveAssetForMutation).not.toHaveBeenCalled();
     h.svc.resolveAssetForMutation.mockResolvedValue({ asset });
     expect((await call('probe_network_asset', { assetId: ASSET }, makeAuth({ allowedDeviceIds: [DEV] }))).code).toBe('NOT_FOUND');
-    expect(h.svc.runAssetProbe).not.toHaveBeenCalled();
+    expect(h.svc.stampAssetProbe).not.toHaveBeenCalled();
   });
 
   it('a dispatch that never reached the agent is an error, not an "unreachable" asset', async () => {
     h.svc.resolveAssetForMutation.mockResolvedValue({ asset });
-    h.svc.runAssetProbe.mockResolvedValue({ status: 200, body: { probe: { state: 'failed', error: 'dispatch offline: relay seal failed: boom' }, reachability: null } });
+    h.svc.runStampedProbe.mockResolvedValue({ status: 200, body: { probe: { state: 'failed', error: 'dispatch offline: relay seal failed: boom' }, reachability: null } });
     const out = await call('probe_network_asset', { assetId: ASSET });
     expect(out.code).toBe('DISPATCH_FAILED');
     expect(JSON.stringify(out)).not.toMatch(/relay|boom/);
@@ -395,11 +397,11 @@ describe('probe_network_asset', () => {
 
   it('maps the probe outcomes: 200 verbatim, 202 with a hint, 409/422 as a coded error', async () => {
     h.svc.resolveAssetForMutation.mockResolvedValue({ asset });
-    h.svc.runAssetProbe.mockResolvedValueOnce({ status: 200, body: { probe: { state: 'ok', responseMs: 3 }, reachability: null } });
+    h.svc.runStampedProbe.mockResolvedValueOnce({ status: 200, body: { probe: { state: 'ok', responseMs: 3 }, reachability: null } });
     expect((await call('probe_network_asset', { assetId: ASSET })).probe.state).toBe('ok');
-    h.svc.runAssetProbe.mockResolvedValueOnce({ status: 202, body: { probe: { state: 'pending' }, reachability: null } });
+    h.svc.runStampedProbe.mockResolvedValueOnce({ status: 202, body: { probe: { state: 'pending' }, reachability: null } });
     expect((await call('probe_network_asset', { assetId: ASSET })).note).toMatch(/get_network_asset_reachability/);
-    h.svc.runAssetProbe.mockResolvedValueOnce({ status: 409, body: { error: 'No online agent in this asset’s site', code: 'NO_AGENT_IN_SITE' } });
+    h.svc.stampAssetProbe.mockResolvedValueOnce({ refused: { status: 409, body: { error: 'No online agent in this asset’s site', code: 'NO_AGENT_IN_SITE' } } });
     expect(await call('probe_network_asset', { assetId: ASSET })).toEqual({ error: 'No online agent in this asset’s site', code: 'NO_AGENT_IN_SITE' });
   });
 });

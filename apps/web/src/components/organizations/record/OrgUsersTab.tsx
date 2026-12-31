@@ -218,6 +218,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
         onUnauthorized: handleSessionExpired,
       });
       showInviteDelivery(tSettings, 'resend', user.email, delivery);
+      members.reload();
     } catch (err) {
       handleActionError(err, fallback);
       if (!(err instanceof ActionError && err.status === 401)) members.reload();

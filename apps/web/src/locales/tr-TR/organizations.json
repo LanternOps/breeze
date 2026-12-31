@@ -855,10 +855,13 @@
       "success": "{{name}} geri yüklendi — durum: {{status}}.",
       "recreateRequiredNote": "Tekrar tam olarak kullanılabilir olmadan önce: {{items}}",
       "suspendedNote": "Arşivlenmeden önce askıya alınmıştı, bu nedenle askıya alınmış olarak geri yüklendi — normal erişimi sürdürmeden önce bunu çözün.",
+      "erasureWithdrawnNote": "Bu kuruluş için kalıcı silme onaylanmıştı ve henüz başlamamıştı. Geri çekildi ve hiçbir şey silinmedi. Hâlâ isteniyorsa yeniden talep edilmelidir.",
       "errors": {
         "restore": "Kuruluş geri yüklenemedi",
         "mfaRequired": "Kuruluşları geri yüklemek çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA'yı etkinleştirin ve tekrar deneyin.",
-        "purging": "Bu kuruluş zaten kalıcı olarak siliniyor ve artık geri yüklenemez."
+        "purging": "Bu kuruluş zaten kalıcı olarak siliniyor ve artık geri yüklenemez.",
+        "erasureBegun": "{{name}} geri yüklenemez: kalıcı silme işlemi başladı ve verilerinin bir kısmı zaten silinmiş olabilir.",
+        "partlyErased": "{{name}} geri yüklenemez: kalıcı silme işlemi kesintiye uğradı ve verilerinin bir kısmı zaten silinmiş olabilir."
       }
     },
     "add": {
