@@ -1022,6 +1022,11 @@ describe('what an Approve did', () => {
       .toBe('1 title was already allowed and required. Its rule stays · 2 approved and allowed');
   });
 
+  it('an organization keeps the full stop of its name', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'Example Inc.' }] as never });
+    expect((await approveOne({ waitingRemovals: 1, uninstallsCancelled: 4 })).detail).toMatch(/^Organization: Example Inc\. · /);
+  });
+
   it('a title that a rule already requires says that the rule stays', async () => {
     expect(await approveOne({ alreadyRequired: 1 })).toEqual({
       type: 'success', message: '"Zoom" approved. A rule already allows and requires it, and stays.',
@@ -1293,6 +1298,17 @@ describe('what an Approve did', () => {
       queuedRemovals.set(`${ORG_A}|Zoom|`, 1);
       (await approveMany({ ...one, ...results('skipped', 'succeeded') })).action!.onClick();
       expectDrawer(lastHref(), 'Slack', null, null);
+    });
+
+    it('of many titles knows a title that the answer spells without its spaces', async () => {
+      queuedRemovals.set(`${ORG_A}|Slack |`, 2);
+      fetchMock.mockResolvedValueOnce(json(bulkResult({
+        ...waiting,
+        results: [{ id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: 'succeeded' }, { id: { name: 'Slack', vendor: null }, outcome: 'succeeded' }],
+      })));
+      const ids = [row(), row({ name: 'Slack ', vendor: null }), row({ name: 'Slack', vendor: null })].map(titleRowId);
+      await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+      expect(onlyToast().action?.label).toBe('Show waiting uninstalls');
     });
 
     it.each([

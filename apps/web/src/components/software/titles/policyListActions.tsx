@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ERROR_CODES,
   SOFTWARE_TITLE_BULK_MAX,
+  titleKeyIdentity,
   type BulkItemsResult,
   type SoftwareApproveFacts,
   type SoftwareTitleApproval,
@@ -27,7 +28,7 @@ import { movedOrganizationLine, noteDefaultListWrite, showApproveAnswer, type De
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
 import { useTitlesChange } from './useTitlesChange';
-import { titleKeyFromRowId, titleRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
+import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 type ListWrite = 'approve' | 'deny' | 'clear';
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
@@ -157,9 +158,10 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
 
 /** The titles the server recorded an answer for, or undefined when `results` does not tell for every title. */
 function answeredTitles(titles: SoftwareTitleKey[], results: BulkWriteResult['results']): SoftwareTitleKey[] | undefined {
-  const outcomes = new Map(results.flatMap(({ id, outcome }) => (id ? [[titleRowId(id), outcome] as const] : [])));
-  if (!titles.every((title) => outcomes.has(titleRowId(title)))) return undefined;
-  return titles.filter((title) => outcomes.get(titleRowId(title)) !== 'skipped');
+  // The server's own idea of one title: it trims the names and answers two spellings once.
+  const outcomes = new Map(results.flatMap(({ id, outcome }) => (id ? [[titleKeyIdentity(id), outcome] as const] : [])));
+  if (!titles.every((title) => outcomes.has(titleKeyIdentity(title)))) return undefined;
+  return titles.filter((title) => outcomes.get(titleKeyIdentity(title)) !== 'skipped');
 }
 
 /** The bulk answer as one toast: counts, each skip reason, and the titles another policy still governs. */

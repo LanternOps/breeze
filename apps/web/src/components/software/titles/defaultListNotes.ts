@@ -96,7 +96,7 @@ function sentence(text: string): string {
   return /[.!?]$/.test(said) ? said : `${said}.`;
 }
 
-/** The parts of a toast's detail in one line; only the last one keeps its full stop. */
+/** The sentences of a toast's detail in one line; only the last one keeps its full stop. */
 const joinParts = (parts: readonly string[]) =>
   parts.map((part, i) => (i < parts.length - 1 ? part.replace(/\.$/, '') : part)).join(' · ');
 
@@ -272,12 +272,11 @@ export function showApproveAnswer(
   const action = approveLink(answer, where);
   const stays = act.length > 0;
   const said = stays ? sentence(toast.message) : toast.message;
-  const detail = joinParts([
+  const detail = [
+    // Not among the parts: a full stop at its end belongs to the name.
     ...(stays ? organizationLine(where.orgId) : movedOrganizationLine(where.orgId)),
-    ...(toast.lead ?? []),
-    ...info,
-    ...toast.details,
-  ]);
+    joinParts([...(toast.lead ?? []), ...info, ...toast.details]),
+  ].filter(Boolean).join(' · ');
   showToast({
     type: warns ? 'warning' : toast.type,
     message: [said, ...act].join(' '),
