@@ -520,6 +520,75 @@ func (p *LocalProvider) DownloadLimited(ctx context.Context, remotePath, localPa
 	return p.downloadBounded(ctx, remotePath, localPath, maxBytes)
 }
 
+// StreamObject implements ObjectStreamer.
+func (p *LocalProvider) StreamObject(ctx context.Context, remotePath string, start func() io.Writer) error {
+	reader, _, closeObject, err := p.openObject(ctx, remotePath)
+	if err != nil {
+		return err
+	}
+	defer closeObject()
+	if _, err := io.Copy(DownloadProgressWriter(ctx, start()), reader); err != nil {
+		return fmt.Errorf("copy backup object: %w", err)
+	}
+	return nil
+}
+
+// openObject opens an object for reading, decompressed when its key ends in
+// ".gz". The caller calls the returned func when done.
+func (p *LocalProvider) openObject(ctx context.Context, remotePath string) (_ io.Reader, _ os.FileInfo, _ func(), err error) {
+	if remotePath == "" {
+		return nil, nil, nil, errors.New("remote path is required")
+	}
+	var open []io.Closer
+	closeObject := func() {
+		for i := len(open) - 1; i >= 0; i-- {
+			_ = open[i].Close() // read-only
+		}
+	}
+	defer func() {
+		if err != nil {
+			closeObject()
+		}
+	}()
+	tree, err := p.openStore(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil, fmt.Errorf("%w: %s", ErrObjectNotFound, err)
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	open = append(open, tree)
+	key, err := p.objectRelative(tree, remotePath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	source, err := tree.Open(key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil, fmt.Errorf("%w: %s", ErrObjectNotFound, err)
+	}
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("open backup object: %w", err)
+	}
+	open = append(open, source)
+	info, err := source.Stat()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, nil, errors.New("backup object is not a regular file")
+	}
+	var reader io.Reader = &contextReader{ctx: ctx, reader: source}
+	if strings.HasSuffix(remotePath, ".gz") {
+		zipped, err := gzip.NewReader(reader)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("open compressed object: %w", err)
+		}
+		open = append(open, zipped)
+		reader = io.LimitReader(zipped, maxDecompressSize)
+	}
+	return reader, info, closeObject, nil
+}
+
 func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -527,42 +596,11 @@ func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPa
 	if remotePath == "" || localPath == "" {
 		return errors.New("remote and local paths are required")
 	}
-	tree, err := p.openStore(false)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s", ErrObjectNotFound, err)
-	}
+	reader, info, closeObject, err := p.openObject(ctx, remotePath)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tree.Close() }()
-	key, err := p.objectRelative(tree, remotePath)
-	if err != nil {
-		return err
-	}
-	source, err := tree.Open(key)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s", ErrObjectNotFound, err)
-	}
-	if err != nil {
-		return fmt.Errorf("open backup object: %w", err)
-	}
-	defer func() { _ = source.Close() }()
-	info, err := source.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("backup object is not a regular file")
-	}
-	var reader io.Reader = &contextReader{ctx: ctx, reader: source}
-	if strings.HasSuffix(remotePath, ".gz") {
-		zipped, err := gzip.NewReader(reader)
-		if err != nil {
-			return fmt.Errorf("open compressed object: %w", err)
-		}
-		defer func() { _ = zipped.Close() }()
-		reader = io.LimitReader(zipped, maxDecompressSize)
-	}
+	defer closeObject()
 	// localPath is the caller's destination, not a store key: its missing
 	// parents get the mode every other provider gives them, and the restored
 	// file itself is owner-only.

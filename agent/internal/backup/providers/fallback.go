@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 )
@@ -103,8 +104,49 @@ func (f *FallbackProvider) DownloadContext(ctx context.Context, remotePath, loca
 // SourceCount is the number of sources a download may be served from.
 func (f *FallbackProvider) SourceCount() int { return len(f.providers) }
 
+func fetchFile(ctx context.Context, p BackupProvider, remotePath, localPath string) error {
+	if d, ok := p.(ContextDownloader); ok {
+		return d.DownloadContext(ctx, remotePath, localPath)
+	}
+	return p.Download(remotePath, localPath)
+}
+
+func fetchStream(ctx context.Context, p BackupProvider, remotePath string, start func() io.Writer) error {
+	s, ok := Streamer(p)
+	if !ok {
+		return fmt.Errorf("provider %T cannot stream objects", p)
+	}
+	return s.StreamObject(ctx, remotePath, start)
+}
+
+// StreamObject implements ObjectStreamer with the source order of
+// DownloadContext.
+func (f *FallbackProvider) StreamObject(ctx context.Context, remotePath string, start func() io.Writer) error {
+	return f.StreamSkipping(ctx, remotePath, start, 0)
+}
+
+// StreamSkipping implements SourceSkipper; see DownloadSkipping.
+func (f *FallbackProvider) StreamSkipping(ctx context.Context, remotePath string, start func() io.Writer, skip int) error {
+	return f.fetchSkipping(ctx, remotePath, skip, func(ctx context.Context, p BackupProvider) error {
+		return fetchStream(ctx, p, remotePath, start)
+	})
+}
+
+// StreamOnly implements SourceSkipper; see DownloadOnly.
+func (f *FallbackProvider) StreamOnly(ctx context.Context, remotePath string, start func() io.Writer, idx int) error {
+	return f.fetchOnly(ctx, idx, func(ctx context.Context, p BackupProvider) error {
+		return fetchStream(ctx, p, remotePath, start)
+	})
+}
+
 // DownloadOnly implements SourceSkipper: download from source idx alone.
 func (f *FallbackProvider) DownloadOnly(ctx context.Context, remotePath, localPath string, idx int) error {
+	return f.fetchOnly(ctx, idx, func(ctx context.Context, p BackupProvider) error {
+		return fetchFile(ctx, p, remotePath, localPath)
+	})
+}
+
+func (f *FallbackProvider) fetchOnly(ctx context.Context, idx int, fetch func(context.Context, BackupProvider) error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -114,11 +156,7 @@ func (f *FallbackProvider) DownloadOnly(ctx context.Context, remotePath, localPa
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	p := f.providers[idx]
-	if d, ok := p.(ContextDownloader); ok {
-		return d.DownloadContext(ctx, remotePath, localPath)
-	}
-	return p.Download(remotePath, localPath)
+	return fetch(ctx, f.providers[idx])
 }
 
 // DownloadSkipping implements SourceSkipper: DownloadContext over every
@@ -126,6 +164,12 @@ func (f *FallbackProvider) DownloadOnly(ctx context.Context, remotePath, localPa
 // not match the snapshot's checks calls it with skip = 1 to read the same
 // object from primary storage instead.
 func (f *FallbackProvider) DownloadSkipping(ctx context.Context, remotePath, localPath string, skip int) error {
+	return f.fetchSkipping(ctx, remotePath, skip, func(ctx context.Context, p BackupProvider) error {
+		return fetchFile(ctx, p, remotePath, localPath)
+	})
+}
+
+func (f *FallbackProvider) fetchSkipping(ctx context.Context, remotePath string, skip int, fetch func(context.Context, BackupProvider) error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -138,19 +182,13 @@ func (f *FallbackProvider) DownloadSkipping(ctx context.Context, remotePath, loc
 
 	var lastErr error
 	for i := skip; i < len(f.providers); i++ {
-		p := f.providers[i]
 		if err := ctx.Err(); err != nil {
 			if lastErr != nil {
 				return fmt.Errorf("download of %s stopped: %w (last provider error: %v)", remotePath, err, lastErr)
 			}
 			return err
 		}
-		var err error
-		if d, ok := p.(ContextDownloader); ok {
-			err = d.DownloadContext(ctx, remotePath, localPath)
-		} else {
-			err = p.Download(remotePath, localPath)
-		}
+		err := fetch(ctx, f.providers[i])
 		if err == nil {
 			if i > 0 {
 				slog.Info("fallback download succeeded on secondary provider",
