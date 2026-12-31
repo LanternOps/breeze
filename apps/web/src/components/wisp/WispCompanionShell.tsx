@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { CurrentActivity } from '@breeze/shared';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { wispPaneHandedOff } from '@/stores/aiPageContext';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import WispRailStrip from './WispRailStrip';
 
 /** Tailwind's `lg`: the rail sits beside the thread from here up, and collapses to the strip below. */

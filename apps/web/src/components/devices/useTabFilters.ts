@@ -7,6 +7,7 @@ import { useHashState } from '@/lib/useHashState';
 export const TAB_FILTER_KEYS = {
   alerts: ['alertStatus', 'alertFrom', 'alertTo', 'alertSeverity', 'alertRows'],
   performance: ['perfRange', 'storageRange'],
+  software: ['swSearch', 'swPublisher', 'swType', 'swPage'],
   vulnerabilities: ['vulnStatus', 'vulnShow'],
 } as const;
 

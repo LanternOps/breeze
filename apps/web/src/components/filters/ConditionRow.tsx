@@ -154,8 +154,6 @@ export function getDefaultValue(type: string, operator: FilterOperator, enumValu
   }
 
   switch (type) {
-    case 'number':
-      return 0;
     case 'boolean':
       return true;
     case 'date':
