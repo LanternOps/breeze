@@ -6,6 +6,7 @@ import { isValidEmail } from '@/lib/email';
 import { mintStepUpGrant, sendStepUpSmsCode, StepUpMintError } from '@/lib/mfaStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { Dialog } from '../shared/Dialog';
 import { pickReauthTier } from './StepUpPrompt';
 import { useDiscardGuard } from './useDiscardGuard';
@@ -109,12 +110,12 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
       return t('profilePage.passkeyConfirmationCanceled');
     }
     if (!(err instanceof StepUpMintError)) {
-      return t(err instanceof TypeError ? 'profilePage.emailChange.noConnection' : 'profilePage.emailChange.failed');
+      return err instanceof TypeError ? t('profilePage.emailChange.noConnection') : t('profilePage.emailChange.failed');
     }
     if (err.status === 429) return t('profilePage.passkeyStepUpTooManyAttempts');
     if (err.responseCode === 'mfa_proof_invalid' || err.status === 400) {
       if (factor === 'passkey') return t('profilePage.passkeyProofRejected');
-      return t(factor === 'totp' ? 'profilePage.authenticatorCodeRejectedWaitForNext' : 'profilePage.passkeyStepUpIncorrectCode');
+      return factor === 'totp' ? t('profilePage.authenticatorCodeRejectedWaitForNext') : t('profilePage.passkeyStepUpIncorrectCode');
     }
     if (err.status !== undefined && err.status >= 500) return t('profilePage.emailChange.failed');
     return t('profilePage.emailChange.confirmAgain');
@@ -333,7 +334,7 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
               ) : (
                 <>
                   <label htmlFor={`${id}-code`} className="text-sm font-medium">
-                    {t(factor === 'totp' ? 'stepUpPrompt.authenticatorCode' : 'mFASettings.verificationCode')}
+                    {factor === 'totp' ? t('stepUpPrompt.authenticatorCode') : t('mFASettings.verificationCode')}
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -365,9 +366,9 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
                   disabled={busy}
                   className="text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {t(otherFactor === 'passkey'
-                    ? 'stepUpPrompt.usePasskeyInstead'
-                    : otherFactor === 'totp' ? 'stepUpPrompt.switchToAuthenticatorCode' : 'profilePage.emailChange.useTextMessage')}
+                  {otherFactor === 'passkey'
+                    ? t('stepUpPrompt.usePasskeyInstead')
+                    : otherFactor === 'totp' ? t('stepUpPrompt.switchToAuthenticatorCode') : t('profilePage.emailChange.useTextMessage')}
                 </button>
               )}
             </div>
@@ -377,7 +378,7 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               <p>{error.text}</p>
               {error.href && (
-                <a href={error.href} className="font-medium underline">{t('profilePage.emailChange.setUpFactor')}</a>
+                <a href={error.href} onClick={(event) => claimSamePageHashClick(event)} className="font-medium underline">{t('profilePage.emailChange.setUpFactor')}</a>
               )}
             </div>
           )}
@@ -392,7 +393,7 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               data-testid="change-email-submit"
             >
-              {t(busy ? 'profilePage.emailChange.sending' : 'profilePage.emailChange.submit')}
+              {busy ? t('profilePage.emailChange.sending') : t('profilePage.emailChange.submit')}
             </button>
           </div>
         </form>
