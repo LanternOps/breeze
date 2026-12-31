@@ -433,7 +433,8 @@ registerTool({
       // tool cannot express. Judged below and stored as judged.
       const existingRules = (existing.rules ?? {}) as { executable?: unknown[] };
       const nextMode = (typeof input.mode === 'string' ? input.mode : existing.mode) as SoftwarePolicyRuleMode;
-      const listGiven = SOFTWARE_RULE_LISTS.some((list) => Array.isArray(input[list]));
+      const listsGiven = SOFTWARE_RULE_LISTS.filter((list) => Array.isArray(input[list]));
+      const listGiven = listsGiven.length > 0;
       const nextRules = listGiven || input.allowUnknown !== undefined
         ? rulesToStore(existing, {
           ...givenRuleLists(input, normalizeSoftwarePolicyRules(softwareListsOf(input))),
@@ -453,10 +454,9 @@ registerTool({
 
       // #8959: the same protected-title, empty-allowlist and removal-arming gates as the route
       // PATCH, over the post-write state.
-      if (nextRules && Array.isArray(input.software)) {
-        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextRules);
-        if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
-      }
+      // The first judges only the lists this call gives, so a stored rule never blocks another change.
+      const updateProtectedRefusal = protectedAutoRemoveRefusal(nextRules, listsGiven);
+      if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
       const removalPatch = {
         mode: typeof input.mode === 'string' ? input.mode : undefined,
         enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,

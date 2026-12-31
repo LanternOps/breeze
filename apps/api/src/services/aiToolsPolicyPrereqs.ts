@@ -56,7 +56,7 @@ import {
 } from '../jobs/peripheralJobs';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
-import type { SoftwarePolicyRuleMode } from '@breeze/shared';
+import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode, type SoftwareRuleList } from '@breeze/shared';
 import { ruleListChanges, ruleListSaveRefusal, rulesToStore, type StoredRules } from './softwarePolicyRuleLists';
 import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
@@ -105,13 +105,11 @@ async function softwareAutoRemoveRefusal(
   auth: AuthContext,
   stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
-  softwareGiven: boolean,
+  listsGiven: readonly SoftwareRuleList[],
 ): Promise<string | null> {
-  // Only a list this call gives, so a stored rule never blocks another change.
-  if (softwareGiven) {
-    const protectedRefusal = protectedAutoRemoveRefusal(patch.rules);
-    if (protectedRefusal) return JSON.stringify(protectedRefusal);
-  }
+  // Only the lists this call gives, so a stored rule never blocks another change.
+  const protectedRefusal = protectedAutoRemoveRefusal(patch.rules, listsGiven);
+  if (protectedRefusal) return JSON.stringify(protectedRefusal);
   const emptyRefusal = emptyAllowlistRefusal(stored, patch);
   if (emptyRefusal) return JSON.stringify(emptyRefusal);
   if (!willBeArmedForRemoval(stored, patch)) return null;
@@ -628,7 +626,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           isActive: input.isActive !== false,
           rules: input.rules ?? { software: [] },
           remediationOptions: input.remediationOptions,
-        }, true);
+        }, SOFTWARE_RULE_LISTS);
         if (createAutoRemoveRefusal) return createAutoRemoveRefusal;
 
         // Contract-A D4: AI callers may never arm software installation.
@@ -733,7 +731,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             // As the write below: an absent or empty value keeps the stored options.
             remediationOptions: input.remediationOptions ? input.remediationOptions : undefined,
           },
-          Array.isArray(givenRules?.software),
+          SOFTWARE_RULE_LISTS.filter((list) => Array.isArray(givenRules?.[list])),
         );
         if (updateAutoRemoveRefusal) return updateAutoRemoveRefusal;
 
