@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '../../lib/i18n';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
@@ -45,6 +45,38 @@ describe('AlertVerdictBadge', () => {
   it('carries the rationale as the badge title/tooltip', () => {
     render(<AlertVerdictBadge verdict={baseVerdict} onFeedback={vi.fn()} />);
     expect(screen.getByTestId('alert-verdict-badge').getAttribute('title')).toBe(baseVerdict.rationale);
+  });
+
+  const pressed = () => ['up', 'down'].filter((v) => screen.getByTestId(`alert-verdict-feedback-${v}`).getAttribute('aria-pressed') === 'true');
+
+  it('does not show the vote on one verdict at the verdict that takes its place', async () => {
+    const onFeedback = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<AlertVerdictBadge verdict={baseVerdict} onFeedback={onFeedback} />);
+    fireEvent.click(screen.getByTestId('alert-verdict-feedback-up'));
+    await waitFor(() => expect(pressed()).toEqual(['up']));
+    rerender(<AlertVerdictBadge verdict={{ ...baseVerdict }} onFeedback={onFeedback} />);
+    expect(pressed()).toEqual(['up']);
+    rerender(<AlertVerdictBadge verdict={{ ...baseVerdict, id: 'verdict-2' }} onFeedback={onFeedback} />);
+    expect(pressed()).toEqual([]);
+    rerender(<AlertVerdictBadge verdict={{ ...baseVerdict, id: 'verdict-3', feedback: 'down' }} onFeedback={onFeedback} />);
+    expect(pressed()).toEqual(['down']);
+  });
+
+  it('takes over a stored vote that changed', () => {
+    const { rerender } = render(<AlertVerdictBadge verdict={baseVerdict} onFeedback={vi.fn()} />);
+    rerender(<AlertVerdictBadge verdict={{ ...baseVerdict, feedback: 'down' }} onFeedback={vi.fn()} />);
+    expect(pressed()).toEqual(['down']);
+  });
+
+  it('keeps a vote that arrives late at the verdict it was given for', async () => {
+    let done!: () => void;
+    const onFeedback = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    const { rerender } = render(<AlertVerdictBadge verdict={baseVerdict} onFeedback={onFeedback} />);
+    fireEvent.click(screen.getByTestId('alert-verdict-feedback-up'));
+    rerender(<AlertVerdictBadge verdict={{ ...baseVerdict, id: 'verdict-2' }} onFeedback={onFeedback} />);
+    expect(screen.getByTestId('alert-verdict-feedback-up')).toBeEnabled();
+    await act(async () => done());
+    expect(pressed()).toEqual([]);
   });
 
   it('clicking thumbs-up calls onFeedback("up"), marks it selected, and re-enables both buttons once resolved', async () => {

@@ -81,8 +81,8 @@ describe('ReportBuilder live preview', () => {
   });
 
   it('renders live table rows from report API data', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(
-      makeJsonResponse({
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      makeJsonResponse(url.includes('/contacts') ? { data: [] } : {
         data: {
           rows: [
             {
@@ -105,8 +105,8 @@ describe('ReportBuilder live preview', () => {
 
   // Pre-release sweep: Last seen printed "2026-09-29T18:28:51.233Z".
   it('formats timestamp cells with the app date formatter, not raw ISO', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(
-      makeJsonResponse({
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      makeJsonResponse(url.includes('/contacts') ? { data: [] } : {
         data: {
           rows: [{ hostname: 'api-atlas-01', osType: 'windows', osVersion: '11', status: 'online', lastSeenAt: '2026-02-09T16:22:00.000Z' }]
         }
@@ -305,7 +305,7 @@ describe('ReportBuilder save feedback', () => {
     vi.clearAllMocks();
   });
 
-  it('toasts success and navigates to /reports on a 201 create with no onSubmit (the /reports/builder mount)', async () => {
+  it('toasts success and navigates to /reports on a 201 create with no onSubmit (the /reports/new page)', async () => {
     fetchWithAuthMock.mockResolvedValue(
       makeJsonResponse({ data: { id: 'report-9' } }, true, 201)
     );
@@ -367,7 +367,7 @@ describe('ReportBuilder recipients', () => {
     useOrgStore.setState({ currentOrgId: 'org-1' });
   });
 
-  it('adds a contact and explicitly converts a legacy address', async () => {
+  it('adds a contact on Save and explicitly converts a legacy address', async () => {
     fetchWithAuthMock.mockImplementation(async (url, init) => {
       if (url.includes('/orgs/organizations/org-1/contacts')) {
         return makeJsonResponse({
@@ -409,17 +409,6 @@ describe('ReportBuilder recipients', () => {
     );
 
     await userEvent.click(
-      await screen.findByTestId('report-recipient-contact-contact-1')
-    );
-    expect(fetchWithAuthMock).toHaveBeenCalledWith(
-      expect.stringContaining('/reports/report-1/recipients'),
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ contactId: 'contact-1' })
-      })
-    );
-
-    await userEvent.click(
       screen.getByTestId('report-recipient-convert-legacy@example.test')
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
@@ -429,6 +418,17 @@ describe('ReportBuilder recipients', () => {
         body: JSON.stringify({ email: 'legacy@example.test' })
       })
     );
+
+    await userEvent.click(screen.getByTestId('report-recipient-contact-contact-1'));
+    await userEvent.type(screen.getByTestId('report-builder-name'), 'Fleet');
+    await userEvent.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(
+      expect.stringContaining('/reports/report-1/recipients'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ contactId: 'contact-1' })
+      })
+    ));
   });
 
   it('shows an error when contacts or recipients cannot be loaded', async () => {
@@ -534,7 +534,7 @@ describe('ReportBuilder edit: contacts come from the report\'s own org', () => {
     );
 
     expect(await screen.findByTestId('report-recipient-contact-contact-7')).toHaveTextContent('Nora Northwind');
-    expect(contactsUrls()).toEqual(['/orgs/organizations/org-7/contacts']);
+    expect(contactsUrls()).toEqual(['/orgs/organizations/org-7/contacts?limit=100']);
     const [, init] = fetchWithAuthMock.mock.calls.find(([url]) => String(url).includes('/contacts'))!;
     expect(init).toMatchObject({ orgIdOverride: 'org-7' });
   });

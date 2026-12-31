@@ -974,7 +974,7 @@ async function fetchRegularMsiUncached(
   // runs on every manifest-verified asset.
   if (getBinarySource() === 'github') {
     // fetchVerifiedGithubReleaseArtifact throws when no manifest key is
-    // configured; verifyGithubReleaseArtifactBuffer (used here before #7976)
+    // configured; verifyGithubReleaseArtifactFile (used here before #7976)
     // soft-passed outside production and served the MSI unverified.
     const request = {
       assetUrl: getGithubRegularMsiUrl(),
