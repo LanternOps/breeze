@@ -100,7 +100,11 @@ func TestSeedRecordsFlushed(t *testing.T) {
 	s.slice(t, 1, "", "")
 	dir := seedStateDir(s.stage, "cfg")
 	for _, name := range []string{"active.json", "publish-time.json", filepath.Join(inventoryDir("", s.next.LayoutFingerprint), "rate")} {
-		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !flushed[string(data)] {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if filepath.Base(name) == "rate" && errors.Is(err, os.ErrNotExist) {
+			continue // too fast to measure
+		}
+		if err != nil || !flushed[string(data)] {
 			t.Errorf("%s was not flushed: %v", name, err)
 		}
 	}
@@ -401,6 +405,18 @@ func TestSeedPowerCutAnyFile(t *testing.T) {
 			settledFile(t, filepath.Join(s.root, sub), "file", sub)
 		}
 		phases[phase].make(t, s)
+		// An upload that is too fast to measure saves no rate.
+		list := inventoryDir(seedStateDir(s.stage, "cfg"), s.next.LayoutFingerprint)
+		if _, err := os.Stat(list); err == nil {
+			f, err := os.OpenFile(filepath.Join(list, "rate"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err == nil {
+				_, err = f.WriteString(`{"Rate":1000}`)
+				err = errors.Join(err, f.Close())
+			}
+			if err != nil && !errors.Is(err, os.ErrExist) {
+				t.Fatal(err)
+			}
+		}
 		files := map[string][]string{}
 		if err := filepath.WalkDir(s.stage, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() || strings.HasSuffix(p, ".lock") {
