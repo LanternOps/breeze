@@ -383,6 +383,23 @@ async function recordMonitorEvaluationInTx(
             eq(monitorDeviceState.deviceId, input.deviceId),
           ),
         );
+      // #14965: an alert whose link failed is stored, but its episode names
+      // none. The alert names the episode, so the link is made up here. An
+      // escalation alert names it too and has no rule.
+      await tx
+        .update(monitorEpisodes)
+        .set({
+          alertId: sql`(SELECT a.id FROM alerts a
+            WHERE a.device_id = ${input.deviceId} AND a.episode_id = ${openEpisodeId} AND a.rule_id IS NOT NULL
+            ORDER BY a.triggered_at, a.id LIMIT 1)`,
+          updatedAt: now,
+        })
+        .where(and(
+          eq(monitorEpisodes.id, openEpisodeId),
+          isNull(monitorEpisodes.alertId),
+          sql`EXISTS (SELECT 1 FROM alerts a
+            WHERE a.device_id = ${input.deviceId} AND a.episode_id = ${openEpisodeId} AND a.rule_id IS NOT NULL)`,
+        ));
       return {
         episodeId: openEpisodeId,
         episodeOpened: false,

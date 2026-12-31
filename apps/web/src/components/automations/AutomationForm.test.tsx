@@ -164,3 +164,53 @@ describe('AutomationForm — typed alert workflow filters (#6367 W05c2)', () => 
     });
   });
 });
+
+describe('AutomationForm — an empty Simple condition (#15548)', () => {
+  const setup = () => {
+    const onSubmit = vi.fn();
+    render(<AutomationForm onSubmit={onSubmit} defaultValues={{ name: 'A' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add condition/i }));
+    return onSubmit;
+  };
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
+  const value = () => screen.getByTestId('automation-condition-0-value');
+
+  it('is named at the row in Simple mode, until it has a value', async () => {
+    const onSubmit = setup();
+    expect(value()).not.toHaveAttribute('aria-invalid');
+    save();
+    const problem = await screen.findByTestId('automation-condition-0-value-error');
+    expect(problem).toHaveTextContent('Value is required');
+    expect(value()).toHaveAttribute('aria-invalid', 'true');
+    expect(value()).toHaveAttribute('aria-describedby', problem.id);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(value(), { target: { value: 'Head office' } });
+    await waitFor(() => expect(screen.queryByTestId('automation-condition-0-value-error')).toBeNull());
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].conditions).toEqual([{ type: 'site', operator: 'is', value: 'Head office' }]);
+  });
+
+  it('opens a closed targeting section, so that the message can be seen', async () => {
+    const onSubmit = setup();
+    fireEvent.click(screen.getByRole('button', { name: /Device Targeting/i }));
+    expect(screen.queryByTestId('automation-condition-0-value')).toBeNull();
+    save();
+    expect(await screen.findByTestId('automation-condition-0-value-error')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('does not hold the save back in Advanced mode, and is still there in Simple mode', async () => {
+    const onSubmit = setup();
+    fireEvent.click(screen.getByRole('button', { name: /^Advanced$/i }));
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ targetConfig: { type: 'all' }, conditions: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Simple$/i }));
+    save();
+    expect(await screen.findByTestId('automation-condition-0-value-error')).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});

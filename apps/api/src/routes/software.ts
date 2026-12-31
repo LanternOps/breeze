@@ -3,12 +3,13 @@ import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator, optionalJsonValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, sql, desc, ilike, isNotNull, like, or, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, desc, ilike, isNotNull, like, or, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   softwareCatalog,
   softwareVersions,
   softwareInventory,
+  deviceSoftwareInventoryState,
   devices,
 } from '../db/schema';
 import {
@@ -50,6 +51,7 @@ import { softwareUploadRoutes } from './softwareUploads';
 import { softwareInstallMethodRoutes } from './softwareInstallMethods';
 import { packageSearchRoutes } from './packageSearch';
 import { createSoftwareDeployment } from '../services/softwareDeployment';
+import { inventoryStateJoin, softwareLastSeen } from '../services/softwareInventoryFreshness';
 import {
   detectionRulesSchema,
   successExitCodesSchema,
@@ -1603,7 +1605,9 @@ softwareRoutes.get(
       conditions.push(like(softwareInventory.name, `%${query.search}%`));
     }
 
-    const items = await db.select().from(softwareInventory)
+    const items = await db.select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
+      .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(and(...conditions))
       .orderBy(softwareInventory.name);
 
@@ -1638,7 +1642,9 @@ softwareRoutes.get(
       }
     }
 
-    const items = await db.select().from(softwareInventory)
+    const items = await db.select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
+      .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(eq(softwareInventory.deviceId, deviceId))
       .orderBy(softwareInventory.name);
 
