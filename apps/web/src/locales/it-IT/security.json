@@ -1194,6 +1194,7 @@
     "declineRecordUntrusted": "Rifiutata: registro della decisione del dispositivo non disponibile",
     "endedWithAnother": "Terminata in anticipo: un’altra elevazione su questo dispositivo doveva terminare.",
     "notConfirmed": "Non confermato dal dispositivo.",
+    "notConfirmedYet": "Non ancora confermato dal dispositivo.",
     "notDispatchedInTime": "Non inviata in tempo. Non verrà avviata.",
     "userDecisionPending": "Nessuna risposta sul dispositivo",
     "userDeclined": "Rifiutata sul dispositivo",
@@ -1280,7 +1281,9 @@
       "title": "Decisioni recenti",
       "empty": "Nessuna richiesta decisa ancora.",
       "newest": "{{count}} decisioni recenti, prima l’ultima",
-      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti."
+      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti.",
+      "oldSince": "{{status}}: letto {{time}}",
+      "neverRead": "{{status}}: non letto"
     },
     "expires": {
       "expired": "scaduta"
@@ -1292,6 +1295,7 @@
     "liveStatus": {
       "live": "Live",
       "offline": "Offline",
+      "partial": "In parte non aggiornato",
       "polling": "Si aggiorna ogni {{seconds}} secondi",
       "lastRead": "ultima lettura: {{time}}"
     },
@@ -1315,6 +1319,8 @@
       "search": "Cerca utente, dispositivo o programma",
       "organization": "Organizzazione",
       "allOrganizations": "Tutte le organizzazioni",
+      "orgNotApplied": "Il link chiede le richieste di {{asked}}, ma la pagina mostra {{shown}}. Il filtro per organizzazione non si applica.",
+      "removeOrg": "Rimuovi questo filtro",
       "device": "Dispositivo: {{value}}",
       "allDevices": "tutti",
       "oneDevice": "un dispositivo",
@@ -1423,7 +1429,7 @@
       "revoked": "Elevazione revocata"
     },
     "title": "Revoca elevazione attiva",
-    "description": "Termina immediatamente la finestra di elevazione per <target>{{target}}</target> su <device>{{device}}</device>.",
+    "description": "Revoca l’elevazione per <target>{{target}}</target> su <device>{{device}}</device>. L’accesso termina quando il dispositivo lo conferma.",
     "form": {
       "reasonRequired": "Motivo (obbligatorio)",
       "reasonPlaceholder": "Registrato nel registro di controllo"
@@ -1586,31 +1592,31 @@
     "criteria": {
       "signer": {
         "is": "Firmato da {{value}}",
-        "not": "Non firmato da {{value}}"
+        "not": "Firmato, ma non da {{value}}"
       },
       "thumbprint": {
         "is": "Il certificato di firma è {{value}}",
-        "not": "Il certificato di firma non è {{value}}"
+        "not": "Il certificato di firma è noto e non è {{value}}"
       },
       "signerGroup": {
         "is": "Firmato da un membro del gruppo",
-        "not": "Non firmato da alcun membro del gruppo"
+        "not": "Firmato, ma da nessun membro del gruppo"
       },
       "hash": {
         "is": "L’hash del file è {{value}}",
-        "not": "L’hash del file non è {{value}}"
+        "not": "L’hash del file è noto e non è {{value}}"
       },
       "path": {
         "is": "Il percorso corrisponde a {{value}}",
-        "not": "Il percorso non corrisponde a {{value}}"
+        "not": "Il percorso è noto e non corrisponde a {{value}}"
       },
       "parent": {
         "is": "Avviato da {{value}}",
-        "not": "Non avviato da {{value}}"
+        "not": "Avviato da un programma noto, ma non da {{value}}"
       },
       "commandLine": {
         "is": "La riga di comando contiene {{value}}",
-        "not": "La riga di comando non contiene {{value}}"
+        "not": "La riga di comando è nota e non contiene {{value}}"
       },
       "user": {
         "is": "L’utente è {{value}}",
@@ -1618,21 +1624,22 @@
       },
       "adGroup": {
         "is": "L’utente è nel gruppo AD {{value}}",
-        "not": "L’utente non è nel gruppo AD {{value}}"
+        "not": "I gruppi AD dell’utente sono noti e non includono {{value}}"
       },
       "tool": {
         "is": "Lo strumento IA è {{value}}",
-        "not": "Lo strumento IA non è {{value}}"
+        "not": "Uno strumento IA, ma non {{value}}"
       },
       "riskTier": {
         "is": "Il tier di rischio è {{value}}",
-        "not": "Il tier di rischio non è {{value}}"
+        "not": "Il tier di rischio è noto e non è {{value}}"
       },
-      "window": "Tra le {{start}} e le {{end}} ({{timezone}})"
+      "window": "Tra le {{start}} e le {{end}} ({{timezone}})",
+      "windowOvernight": "Tra le 00:00 e le {{end}}, e tra le {{start}} e le 24:00 ({{timezone}})",
+      "windowInvalid": "Mai: la finestra oraria {{start}} – {{end}} ({{timezone}}) non è valida"
     },
     "names": {
       "unread": "Impossibile leggere il nome",
-      "unreadWithId": "Impossibile leggere il nome ({{id}})",
       "failed": "Impossibile leggere alcuni nomi di siti o gruppi firmatari."
     },
     "deleteDialog": {

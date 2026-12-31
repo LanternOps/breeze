@@ -1194,6 +1194,7 @@
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
     "endedWithAnother": "Erken sona erdi: Bu cihazdaki başka bir yükseltmenin bitmesi gerekiyordu.",
     "notConfirmed": "Cihaz tarafından onaylanmadı.",
+    "notConfirmedYet": "Cihaz henüz onaylamadı.",
     "notDispatchedInTime": "Zamanında gönderilmedi. Başlatılmayacak.",
     "userDecisionPending": "Cihazda yanıt verilmedi",
     "userDeclined": "Cihazda reddedildi",
@@ -1280,7 +1281,9 @@
       "title": "Son kararlar",
       "empty": "Henüz kararlaştırılan bir istek yok.",
       "newest": "{{count}} yakın tarihli karar, en sonuncusu başta",
-      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir."
+      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir.",
+      "oldSince": "{{status}}: {{time}} itibarıyla",
+      "neverRead": "{{status}}: okunmadı"
     },
     "expires": {
       "expired": "süresi doldu"
@@ -1292,6 +1295,7 @@
     "liveStatus": {
       "live": "Canlı",
       "offline": "Çevrimdışı",
+      "partial": "Kısmen güncel değil",
       "polling": "Her {{seconds}} saniyede bir yenilenir",
       "lastRead": "son okuma: {{time}}"
     },
@@ -1315,6 +1319,8 @@
       "search": "Kullanıcı, cihaz veya program ara",
       "organization": "Organizasyon",
       "allOrganizations": "Tüm organizasyonlar",
+      "orgNotApplied": "Bağlantı {{asked}} isteklerini soruyor, ancak sayfa {{shown}} isteklerini gösteriyor. Organizasyon filtresi uygulanmıyor.",
+      "removeOrg": "Bu filtreyi kaldır",
       "device": "Cihaz: {{value}}",
       "allDevices": "tümü",
       "oneDevice": "bir cihaz",
@@ -1423,7 +1429,7 @@
       "revoked": "Yükseklik iptal edildi"
     },
     "title": "Etkin yükseltmeyi iptal et",
-    "description": "<target>{{target}}</target> için <device>{{device}}</device> üzerinde yükselme penceresini hemen sonlandırır.",
+    "description": "<device>{{device}}</device> üzerinde <target>{{target}}</target> için verilen yükseltmeyi iptal eder. Erişim, cihaz bunu onayladığında sona erer.",
     "form": {
       "reasonRequired": "Sebep (gerekli)",
       "reasonPlaceholder": "Denetim takibine kaydedildi"
@@ -1586,31 +1592,31 @@
     "criteria": {
       "signer": {
         "is": "İmzalayan: {{value}}",
-        "not": "İmzalayan şu değil: {{value}}"
+        "not": "İmzalı, ancak imzalayan şu değil: {{value}}"
       },
       "thumbprint": {
         "is": "İmza sertifikası: {{value}}",
-        "not": "İmza sertifikası şu değil: {{value}}"
+        "not": "İmza sertifikası biliniyor ve şu değil: {{value}}"
       },
       "signerGroup": {
         "is": "Şu gruptan biri imzalamış:",
-        "not": "Şu gruptan hiç kimse imzalamamış:"
+        "not": "İmzalı, ancak şu gruptan hiç kimse imzalamamış:"
       },
       "hash": {
         "is": "Dosya karması: {{value}}",
-        "not": "Dosya karması şu değil: {{value}}"
+        "not": "Dosya karması biliniyor ve şu değil: {{value}}"
       },
       "path": {
         "is": "Yol şununla eşleşir: {{value}}",
-        "not": "Yol şununla eşleşmez: {{value}}"
+        "not": "Yol biliniyor ve şununla eşleşmiyor: {{value}}"
       },
       "parent": {
         "is": "Başlatan: {{value}}",
-        "not": "Başlatan şu değil: {{value}}"
+        "not": "Bilinen bir program başlattı, ancak şu değil: {{value}}"
       },
       "commandLine": {
         "is": "Komut satırı şunu içerir: {{value}}",
-        "not": "Komut satırı şunu içermez: {{value}}"
+        "not": "Komut satırı biliniyor ve şunu içermiyor: {{value}}"
       },
       "user": {
         "is": "Kullanıcı: {{value}}",
@@ -1618,21 +1624,22 @@
       },
       "adGroup": {
         "is": "Kullanıcı şu AD grubunda: {{value}}",
-        "not": "Kullanıcı şu AD grubunda değil: {{value}}"
+        "not": "Kullanıcının AD grupları biliniyor ve şunu içermiyor: {{value}}"
       },
       "tool": {
         "is": "Yapay zekâ aracı: {{value}}",
-        "not": "Yapay zekâ aracı şu değil: {{value}}"
+        "not": "Bir yapay zekâ aracı, ancak şu değil: {{value}}"
       },
       "riskTier": {
         "is": "Risk katmanı: {{value}}",
-        "not": "Risk katmanı şu değil: {{value}}"
+        "not": "Risk katmanı biliniyor ve şu değil: {{value}}"
       },
-      "window": "{{start}} ile {{end}} arasında ({{timezone}})"
+      "window": "{{start}} ile {{end}} arasında ({{timezone}})",
+      "windowOvernight": "00:00 ile {{end}} arasında ve {{start}} ile 24:00 arasında ({{timezone}})",
+      "windowInvalid": "Hiçbir zaman: {{start}} – {{end}} ({{timezone}}) zaman aralığı geçerli değil"
     },
     "names": {
       "unread": "Ad okunamadı",
-      "unreadWithId": "Ad okunamadı ({{id}})",
       "failed": "Bazı site veya imzalayan grubu adları okunamadı."
     },
     "deleteDialog": {

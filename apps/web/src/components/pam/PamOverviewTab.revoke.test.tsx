@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElevationRequest } from './types';
 
@@ -18,6 +18,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import PamOverviewTab from './PamOverviewTab';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { answer, deferred, settle, type Handler } from '../security/readStatesTestKit';
 
@@ -87,6 +88,53 @@ describe('Overview: revoking an active elevation', () => {
     await settle();
     expect(row).toHaveTextContent('Not confirmed by the device yet');
     expect(screen.queryByTestId('pam-active-row-act-1')).toBeNull();
+  });
+
+  describe('of an older request, behind ten newer revocations', () => {
+    const newer = Array.from({ length: 10 }, (_, i) => ({ ...revoked, id: `new-${i}`, requestedAt: '2026-06-11T12:00:00.000Z', revokedAt: '2026-06-11T12:05:00.000Z', cleanupState: null }));
+    /** What the server says of the one request, asked for by its own time. */
+    let own: ElevationRequest[];
+    beforeEach(() => {
+      own = [];
+      revokeAnswer = () => {
+        server = { active: [], revoked: newer };
+        return answer({ success: true, id: 'act-1', status: 'revoked', enforcementStatus: 'cleanup_pending' });
+      };
+      const normal = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.includes('from=')
+        ? answer({ requests: own, pagination: { page: 1, limit: 10, total: own.length } }) : normal(url, init)));
+    });
+
+    it('stays after each refresh, and does not say that Breeze keeps trying', async () => {
+      const { rerender } = render(<PamOverviewTab liveTick={0} />);
+      await revoke();
+      await settle();
+      rerender(<PamOverviewTab liveTick={1} />);
+      await settle();
+      const row = screen.getByTestId('pam-decision-act-1');
+      expect(row).toHaveTextContent('Not confirmed by the device yet.');
+      expect(row).not.toHaveTextContent('keeps trying');
+    });
+
+    it('says what the server says of it as soon as that is known', async () => {
+      const { rerender } = render(<PamOverviewTab liveTick={0} />);
+      own = [{ ...revoked, revokedAt: new Date().toISOString() }];
+      await revoke();
+      await waitFor(() => expect(screen.getByTestId('pam-decision-act-1')).toHaveTextContent('Breeze keeps trying'));
+      own = [{ ...revoked, revokedAt: new Date().toISOString(), cleanupState: null }];
+      rerender(<PamOverviewTab liveTick={1} />);
+      await waitFor(() => expect(screen.queryByTestId('pam-open-cleanup-act-1')).toBeNull());
+      expect(screen.getByTestId('pam-decision-act-1')).toHaveTextContent('Revoked');
+    });
+
+    it('a failed look at it is said, and what was known of it stays', async () => {
+      const normal = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.includes('from=') ? answer({}, 500) : normal(url, init)));
+      render(<PamOverviewTab liveTick={0} />);
+      await revoke();
+      expect(await screen.findByTestId('pam-recent-failed')).toHaveTextContent('Revoked: as read');
+      expect(screen.getByTestId('pam-decision-act-1')).toHaveTextContent('Not confirmed by the device yet.');
+    });
   });
 
   it('a read that began before the answer does not bring the elevation back', async () => {
@@ -166,6 +214,68 @@ describe('Overview: revoking an active elevation', () => {
     await screen.findByTestId('pam-active-row-act-1');
     expect(screen.queryByTestId('pam-active-revoke-act-1')).toBeNull();
   });
+});
+
+describe('Overview: a part that cannot be read', () => {
+  it('says which decisions are old, and since when, and does not report a full read', async () => {
+    const onRead = vi.fn();
+    const normal = fetchWithAuth.getMockImplementation()!;
+    let approvedFails = false;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!url.includes('status=approved')) return normal(url, init);
+      return approvedFails ? answer({}, 500) : answer({ requests: [elevation], pagination: { page: 1, limit: 10, total: 1 } });
+    });
+    const { rerender } = render(<PamOverviewTab liveTick={0} onRead={onRead} />);
+    await screen.findByTestId('pam-decision-act-1');
+    expect(onRead).toHaveBeenLastCalledWith(expect.any(Date));
+    approvedFails = true;
+    rerender(<PamOverviewTab liveTick={1} onRead={onRead} />);
+    const notice = await screen.findByTestId('pam-recent-failed');
+    expect(notice).toHaveTextContent('Approved: as read');
+    expect(notice).not.toHaveTextContent('Denied');
+    expect(onRead).toHaveBeenLastCalledWith('partial');
+  });
+
+  it('says of decisions that were never read that they are missing', async () => {
+    const normal = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.includes('status=denied') ? answer({}, 500) : normal(url, init)));
+    render(<PamOverviewTab liveTick={0} />);
+    expect(await screen.findByTestId('pam-recent-failed')).toHaveTextContent('Denied: not read');
+  });
+});
+
+it('nothing of the former organization stays after a switch, also when its answer comes late', async () => {
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+  const { rerender } = render(<PamOverviewTab liveTick={0} />);
+  await screen.findByTestId('pam-active-row-act-1');
+  const former = deferred<Response>();
+  const normal = fetchWithAuth.getMockImplementation()!;
+  fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === '/pam/active' ? former.promise : normal(url, init)));
+  rerender(<PamOverviewTab liveTick={1} />);
+  const next = deferred<Response>();
+  fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === '/pam/active' ? next.promise : normal(url, init)));
+  act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+  expect(screen.queryByTestId('pam-active-row-act-1')).toBeNull();
+  former.resolve(answer({ active: [elevation] }));
+  await settle();
+  expect(screen.queryByTestId('pam-active-row-act-1')).toBeNull();
+  next.resolve(answer({ active: [{ ...elevation, id: 'act-9' }] }));
+  expect(await screen.findByTestId('pam-active-row-act-9')).toBeInTheDocument();
+});
+
+it('the answer to a revocation in the former organization does not reach the list of the next one', async () => {
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+  const late = deferred<Response>();
+  revokeAnswer = () => late.promise;
+  render(<PamOverviewTab liveTick={0} />);
+  await revoke();
+  server = { active: [], revoked: [] };
+  act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+  await settle();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  late.resolve(answer({ success: true, id: 'act-1', status: 'revoked', enforcementStatus: 'cleanup_pending' }));
+  await settle();
+  expect(screen.queryByTestId('pam-decision-act-1')).toBeNull();
 });
 
 it('the device of a recent decision opens its record', async () => {

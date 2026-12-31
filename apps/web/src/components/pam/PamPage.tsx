@@ -1,10 +1,11 @@
 import '@/lib/i18n';
 import { usePageHistory } from '@/lib/usePageHistory';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHashState } from '@/lib/useHashState';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import MaturityBadge from '../shared/MaturityBadge';
 import { PageHeader } from '../shared/PageHeader';
 import { useEventStream } from '../../hooks/useEventStream';
@@ -46,8 +47,13 @@ export default function PamPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const eventRefreshAt = useRef(-Infinity);
 
-  // What became of the last read of the open tab, and when it last brought data.
-  const [lastRead, setLastRead] = useState<{ tab: PamTab; at: Date | null; failed: boolean } | null>(null);
+  // One opening of a tab, in one organization: what an earlier opening of the same tab still reads says nothing about this one.
+  const scope = orgScopeKey(useOrgScope());
+  const visit = useMemo(() => ({ tab: activeTab, scope }), [activeTab, scope]);
+  const openVisit = useRef(visit);
+  openVisit.current = visit;
+  // What became of its last read, and when one last brought all of its data.
+  const [lastRead, setLastRead] = useState<{ visit: object; at: Date | null; result: 'full' | 'partial' | 'failed' | 'refused' } | null>(null);
   const [unanswered, setUnanswered] = useState(false);
   // Runs from the first read that got no answer yet; a later one does not start it again.
   const noAnswer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,22 +64,19 @@ export default function PamPage() {
   const startWaiting = useCallback(() => {
     noAnswer.current ??= setTimeout(() => setUnanswered(true), NO_ANSWER_MS);
   }, []);
-  const openTab = useRef(activeTab);
-  openTab.current = activeTab;
   const onRead = useCallback((outcome: ReadOutcome) => {
-    // A late answer to a tab that was left says nothing about the open one.
-    if (openTab.current !== activeTab) return;
+    if (openVisit.current !== visit) return;
     stopWaiting();
     setUnanswered(false);
     setLastRead((prev) => (outcome instanceof Date
-      ? { tab: activeTab, at: outcome, failed: false }
-      : { tab: activeTab, at: prev?.tab === activeTab ? prev.at : null, failed: outcome === 'failed' }));
-  }, [activeTab, stopWaiting]);
+      ? { visit, at: outcome, result: 'full' }
+      : { visit, at: prev?.visit === visit ? prev.at : null, result: outcome }));
+  }, [visit, stopWaiting]);
   useEffect(() => {
     setUnanswered(false);
     startWaiting();
     return stopWaiting;
-  }, [activeTab, startWaiting, stopWaiting]);
+  }, [visit, startWaiting, stopWaiting]);
 
   const refresh = useCallback(() => {
     if (document.visibilityState === 'hidden') return;
@@ -125,9 +128,10 @@ export default function PamPage() {
     };
   }, [connected, refresh]);
 
-  const ownRead = lastRead?.tab === activeTab ? lastRead : null;
-  const offline = unanswered || ownRead?.failed === true;
-  const live = connected && !offline;
+  const ownRead = lastRead?.visit === visit ? lastRead : null;
+  const offline = unanswered || ownRead?.result === 'failed';
+  const partial = !offline && ownRead?.result === 'partial';
+  const live = connected && !offline && !partial;
 
   return (
     <div className="space-y-6">
@@ -141,7 +145,7 @@ export default function PamPage() {
             className={`inline-flex max-w-full items-center gap-1.5 rounded-2xl border px-2.5 py-1 text-xs font-medium ${
               live
                 ? 'border-success/30 bg-success/10 text-success-ink'
-                : offline ? 'border-warning/40 bg-warning/10 text-warning-ink' : 'border-border bg-muted text-muted-foreground'
+                : offline || partial ? 'border-warning/40 bg-warning/10 text-warning-ink' : 'border-border bg-muted text-muted-foreground'
             }`}
             data-testid="pam-live-indicator"
           >
@@ -150,7 +154,7 @@ export default function PamPage() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />
               )}
               <span
-                className={`relative inline-flex h-1.5 w-1.5 rounded-full ${live ? 'bg-success' : offline ? 'bg-warning' : 'bg-muted-foreground'}`}
+                className={`relative inline-flex h-1.5 w-1.5 rounded-full ${live ? 'bg-success' : offline || partial ? 'bg-warning' : 'bg-muted-foreground'}`}
               />
             </span>
             <span className="flex min-w-0 flex-wrap gap-x-1.5">
@@ -159,7 +163,9 @@ export default function PamPage() {
                   ? t('pamPamPage.liveStatus.live')
                   : offline
                     ? t('pamPamPage.liveStatus.offline')
-                    : t('pamPamPage.liveStatus.polling', { seconds: DISCONNECTED_REFRESH_MS / 1000 })}
+                    : partial
+                      ? t('pamPamPage.liveStatus.partial')
+                      : t('pamPamPage.liveStatus.polling', { seconds: DISCONNECTED_REFRESH_MS / 1000 })}
               </span>
               {!live && ownRead?.at && (
                 <time dateTime={ownRead.at.toISOString()} className="font-normal">
@@ -214,11 +220,14 @@ export default function PamPage() {
         </TabButton>
       </div>
 
-      {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
-      {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
+      {/* A question about something of the former organization closes with a switch. */}
+      <Fragment key={scope}>
+        {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
+        {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
+      </Fragment>
     </div>
   );
 }

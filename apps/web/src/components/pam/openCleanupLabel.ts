@@ -13,6 +13,8 @@ export function openCleanupLabel(t: TFunction, r: ElevationRequest): string | nu
       return t('security:pamEnforcement.waitingForDevice', { defaultValue: 'Not confirmed by the device yet. Breeze keeps trying.' });
     case 'waiting':
       return t('security:pamEnforcement.waitingForOther', { defaultValue: 'Waiting for another elevation on this device to end.' });
+    case 'unconfirmed':
+      return t('security:pamEnforcement.notConfirmedYet');
     case 'stopped':
       return t('security:pamEnforcement.notConfirmed', { defaultValue: 'Not confirmed by the device.' });
     default:

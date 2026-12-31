@@ -7,14 +7,13 @@ import { usePermissions } from '../../lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
-import HashLink from '@/components/shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
-import { ReadRegion, StateRegion, useRead } from '../shared/states';
+import { ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
+import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
 import { useLiveRead, type OnRead } from './useLiveRead';
-import { type PamRule, type PamSignerGroup } from './types';
+import { type PamSignerGroup } from './types';
 import {
   DialogHeader,
   EmptyState,
@@ -49,7 +48,6 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const read = useLiveRead(
     '/pam/signer-groups',
@@ -61,53 +59,6 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
     liveTick,
     onRead,
   );
-
-  // The server refuses the deletion of a group that a rule uses: the question names those rules first.
-  const rulesRead = useRead(deleteTarget && canManage ? '/pam/rules' : null, async (url, signal) => {
-    const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
-    if (!Array.isArray(body.rules)) throw new Error('No list of rules in the answer');
-    return body.rules;
-  });
-  const usedBy = (rulesRead.data ?? []).filter((rule) => rule.matchSignerGroupId === deleteTarget?.id);
-
-  const confirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    const group = deleteTarget;
-    setDeleting(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/pam/signer-groups/${group.id}`, { method: 'DELETE' }),
-        errorFallback: t('pamPamSignerGroupsTab.errors.deleteGroup', {
-          defaultValue: 'Failed to delete signer group',
-        }),
-        successMessage: t('pamPamSignerGroupsTab.toasts.groupDeleted', {
-          defaultValue: 'Signer group "{{name}}" deleted',
-          name: group.name,
-        }),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      read.reload();
-      setDeleteTarget(null);
-    } catch (err) {
-      // A rule began to use the group meanwhile (runAction said so): the question stays and names it.
-      if (err instanceof ActionError && err.status === 409) {
-        rulesRead.reload();
-        return;
-      }
-      setDeleteTarget(null);
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) {
-        showToast({
-          type: 'error',
-          message: t('pamPamSignerGroupsTab.errors.deleteGroup', {
-            defaultValue: 'Failed to delete signer group',
-          }),
-        });
-      }
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -237,43 +188,15 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         )}
       </ReadRegion>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        // Like Cancel, Escape waits for the answer.
-        onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        onConfirm={() => void confirmDelete()}
-        title={t('pamPamSignerGroupsTab.deleteDialog.title', { defaultValue: 'Delete signer group' })}
-        message={t('pamPamSignerGroupsTab.deleteDialog.question', { name: deleteTarget?.name ?? '' })}
-        confirmDisabled={rulesRead.loading || usedBy.length > 0}
-        confirmLabel={t('pamPamSignerGroupsTab.deleteDialog.confirm', { defaultValue: 'Delete group' })}
-        variant="destructive"
-        isLoading={deleting}
-        confirmTestId="pam-signer-group-delete-confirm"
-      >
-        <StateRegion label={t('pamPamPage.tabs.rules')}>
-          {rulesRead.error ? (
-            <ReadFailed
-              message={t('pamPamSignerGroupsTab.deleteDialog.rulesFailed')}
-              onRetry={rulesRead.reload}
-              testId="pam-signer-group-rules-failed"
-            />
-          ) : rulesRead.loading ? (
-            <p role="status" className="text-sm text-muted-foreground">{t('pamPamSignerGroupsTab.deleteDialog.checking')}</p>
-          ) : usedBy.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('pamPamSignerGroupsTab.deleteDialog.unused')}</p>
-          ) : (
-            <div className="space-y-2 text-sm">
-              <p>{t('pamPamSignerGroupsTab.deleteDialog.usedBy', { count: usedBy.length })}</p>
-              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 [overflow-wrap:anywhere]" data-testid="pam-signer-group-used-by">
-                {usedBy.map((rule) => <li key={rule.id}>{rule.name}</li>)}
-              </ul>
-              <HashLink hash="rules" className="font-medium text-primary underline underline-offset-2">
-                {t('pamPamSignerGroupsTab.deleteDialog.openRules')}
-              </HashLink>
-            </div>
-          )}
-        </StateRegion>
-      </ConfirmDialog>
+      {deleteTarget && (
+        <DeleteSignerGroupDialog
+          key={deleteTarget.id}
+          group={deleteTarget}
+          liveTick={liveTick}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={read.reload}
+        />
+      )}
 
       {(creating || editing) && (
         <PamSignerGroupModal

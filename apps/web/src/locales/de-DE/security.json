@@ -1194,6 +1194,7 @@
     "declineRecordUntrusted": "Abgelehnt: Entscheidungsprotokoll des Geräts nicht verfügbar",
     "endedWithAnother": "Vorzeitig beendet: Eine andere Rechteerhöhung auf diesem Gerät musste beendet werden.",
     "notConfirmed": "Vom Gerät nicht bestätigt.",
+    "notConfirmedYet": "Vom Gerät noch nicht bestätigt.",
     "notDispatchedInTime": "Nicht rechtzeitig gesendet. Startet nicht mehr.",
     "userDecisionPending": "Keine Antwort auf dem Gerät",
     "userDeclined": "Auf dem Gerät abgelehnt",
@@ -1280,7 +1281,9 @@
       "title": "Aktuelle Entscheidungen",
       "empty": "Noch keine entschiedenen Anträge.",
       "newest": "{{count}} aktuelle Entscheidungen, die letzte zuerst",
-      "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen."
+      "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen.",
+      "oldSince": "{{status}}: Stand {{time}}",
+      "neverRead": "{{status}}: nicht gelesen"
     },
     "expires": {
       "expired": "abgelaufen"
@@ -1292,6 +1295,7 @@
     "liveStatus": {
       "live": "Live",
       "offline": "Offline",
+      "partial": "Teilweise veraltet",
       "polling": "Aktualisiert alle {{seconds}} Sekunden",
       "lastRead": "zuletzt gelesen {{time}}"
     },
@@ -1315,6 +1319,8 @@
       "search": "Benutzer, Gerät oder Programm suchen",
       "organization": "Organisation",
       "allOrganizations": "Alle Organisationen",
+      "orgNotApplied": "Der Link fragt nach Anfragen von {{asked}}, die Seite zeigt aber {{shown}}. Der Organisationsfilter gilt hier nicht.",
+      "removeOrg": "Diesen Filter entfernen",
       "device": "Gerät: {{value}}",
       "allDevices": "alle",
       "oneDevice": "ein Gerät",
@@ -1423,7 +1429,7 @@
       "revoked": "Rechteerhöhung widerrufen"
     },
     "title": "Aktive Rechteerhöhung widerrufen",
-    "description": "Beendet das Zeitfenster für die Rechteerhöhung von <target>{{target}}</target> auf <device>{{device}}</device> sofort.",
+    "description": "Widerruft die Rechteerhöhung für <target>{{target}}</target> auf <device>{{device}}</device>. Der Zugriff endet, sobald das Gerät es bestätigt.",
     "form": {
       "reasonRequired": "Grund (erforderlich)",
       "reasonPlaceholder": "Im Audit Trail aufgezeichnet"
@@ -1586,31 +1592,31 @@
     "criteria": {
       "signer": {
         "is": "Signiert von {{value}}",
-        "not": "Nicht signiert von {{value}}"
+        "not": "Signiert, aber nicht von {{value}}"
       },
       "thumbprint": {
         "is": "Signaturzertifikat ist {{value}}",
-        "not": "Signaturzertifikat ist nicht {{value}}"
+        "not": "Signaturzertifikat ist bekannt und ist nicht {{value}}"
       },
       "signerGroup": {
         "is": "Signiert von einem Mitglied der Gruppe",
-        "not": "Nicht signiert von irgendeinem Mitglied der Gruppe"
+        "not": "Signiert, aber von keinem Mitglied der Gruppe"
       },
       "hash": {
         "is": "Datei-Hash ist {{value}}",
-        "not": "Datei-Hash ist nicht {{value}}"
+        "not": "Datei-Hash ist bekannt und ist nicht {{value}}"
       },
       "path": {
         "is": "Pfad entspricht {{value}}",
-        "not": "Pfad entspricht nicht {{value}}"
+        "not": "Pfad ist bekannt und entspricht nicht {{value}}"
       },
       "parent": {
         "is": "Gestartet von {{value}}",
-        "not": "Nicht gestartet von {{value}}"
+        "not": "Von einem bekannten Programm gestartet, aber nicht von {{value}}"
       },
       "commandLine": {
         "is": "Befehlszeile enthält {{value}}",
-        "not": "Befehlszeile enthält nicht {{value}}"
+        "not": "Befehlszeile ist bekannt und enthält nicht {{value}}"
       },
       "user": {
         "is": "Benutzer ist {{value}}",
@@ -1618,21 +1624,22 @@
       },
       "adGroup": {
         "is": "Benutzer ist in der AD-Gruppe {{value}}",
-        "not": "Benutzer ist nicht in der AD-Gruppe {{value}}"
+        "not": "AD-Gruppen des Benutzers sind bekannt und enthalten nicht {{value}}"
       },
       "tool": {
         "is": "KI-Werkzeug ist {{value}}",
-        "not": "KI-Werkzeug ist nicht {{value}}"
+        "not": "Ein KI-Werkzeug, aber nicht {{value}}"
       },
       "riskTier": {
         "is": "Risikostufe ist {{value}}",
-        "not": "Risikostufe ist nicht {{value}}"
+        "not": "Risikostufe ist bekannt und ist nicht {{value}}"
       },
-      "window": "Zwischen {{start}} und {{end}} ({{timezone}})"
+      "window": "Zwischen {{start}} und {{end}} ({{timezone}})",
+      "windowOvernight": "Zwischen 00:00 und {{end}} sowie zwischen {{start}} und 24:00 ({{timezone}})",
+      "windowInvalid": "Nie: Das Zeitfenster {{start}} – {{end}} ({{timezone}}) ist nicht gültig"
     },
     "names": {
       "unread": "Name konnte nicht gelesen werden",
-      "unreadWithId": "Name konnte nicht gelesen werden ({{id}})",
       "failed": "Einige Namen von Standorten oder Unterzeichnergruppen konnten nicht gelesen werden."
     },
     "deleteDialog": {
