@@ -35,6 +35,7 @@ import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
 import { useListSelection } from './useListSelection';
 import { useRovingRows } from './useRovingRows';
+import { chooserItemsForVisit, useVisitColumns } from './visitColumns';
 
 /** What a filter toolbar reads and changes. Every change goes through the list's URL state. */
 export interface ListToolbarApi {
@@ -82,6 +83,13 @@ export interface ObjectListProps<Row, Q = unknown> {
   object: string;
   columns: ListColumn<Row>[];
   defaultColumns: string[];
+  /**
+   * Columns to show for this visit as well (a link that asks for them, #15690):
+   * after the person's own, in this order, and never saved. Unticking one
+   * hides it until the page is opened again; any other column's tick is saved
+   * as always. An id the list does not know is ignored.
+   */
+  visitColumns?: readonly string[];
   source: ListSource<Row, Q>;
   getRowId(row: Row): string;
   /** The row's name in "Select <name>" and "Actions for <name>". Defaults to the row id. */
@@ -93,6 +101,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "select all matching" and no bulk bar. Row actions stay.
    */
   rowSelection?: boolean;
+  /**
+   * False for a list whose actions work on ticked rows only: a fully ticked page
+   * does not offer "select all matching". Ticks still stay over pages. Absent: true.
+   */
+  allMatching?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
@@ -229,11 +242,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     object,
     columns,
     defaultColumns,
+    visitColumns,
     source,
     getRowId,
     getRowFacts,
     isSelectable,
     rowSelection = true,
+    allMatching = true,
     bulkEmptyHint,
     bulkInlineCount,
     actions = [],
@@ -292,11 +307,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const hashSortUsable = hash.sort === null || sortUsable(hash.sort);
   const sort: ListSort | null = (hashSortUsable ? hash.sort : null) ?? ownSort;
 
-  const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
-  const { shown, chooserItems } = useMemo(
-    () => resolveColumns(columns, prefs.preferences.columns.map((c) => c.id), visibleSet, ctx),
-    [columns, prefs.preferences, visibleSet, ctx],
-  );
+  const visit = useVisitColumns({ visitColumns, columns, prefs });
+  const { order: columnOrder, visibleIds: visibleSet, addedIds } = visit;
+  const { shown, chooserItems } = useMemo(() => {
+    const resolved = resolveColumns(columns, columnOrder, visibleSet, ctx);
+    return { shown: resolved.shown, chooserItems: chooserItemsForVisit(resolved.chooserItems, columns, addedIds) };
+  }, [columns, columnOrder, visibleSet, addedIds, ctx]);
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
 
   // The default sort this list wrote into the address in place of the saved one.
@@ -524,7 +540,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   }, [refusedSort, sort, savedSort, listId, update, t]);
 
   const resetColumns = () => {
-    prefs.resetColumns();
+    visit.resetColumns();
     sortToSave.current = undefined;
     if (hash.sort !== null) update({ sort: null });
   };
@@ -617,6 +633,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
+    allMatching &&
     rowsCurrent &&
     source.kind === 'server' &&
     data.query !== null &&
@@ -661,7 +678,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             <ColumnChooser
               items={chooserItems}
               visibleIds={visibleSet}
-              onToggle={prefs.toggleColumn}
+              onToggle={visit.toggleColumn}
               onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
               onReset={resetColumns}
               testId={`${testId}-columns`}

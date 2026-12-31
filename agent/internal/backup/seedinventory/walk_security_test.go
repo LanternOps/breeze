@@ -23,7 +23,7 @@ func (d listedName) Name() string { return d.name }
 func TestUnsafeListedNames(t *testing.T) {
 	names := []string{".", "..", "self/..", "a/b"}
 	if runtime.GOOS == "windows" {
-		names = append(names, "x.", "x ", "...")
+		names = append(names, "file:stream")
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {

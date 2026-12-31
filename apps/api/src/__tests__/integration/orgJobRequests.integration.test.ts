@@ -5,10 +5,11 @@
  * row before any destructive step. These scenarios prove the claim contract
  * against the real table, its row-level security and concurrent claimers:
  *   - two workers racing for one row: exactly one wins
- *   - a retry of the same job re-uses its own claim; no other job can
+ *   - a retry of the same merge job re-uses its own claim; no other job can.
+ *     An erasure is claimed once: adminErasureOnce.integration.test.ts
  *   - a job naming no row, an expired row, a row for another organization
  *     (or another merge pair / partner) cannot claim
- *   - a claim lapses: a claimed row past the claim window is not claimable,
+ *   - a merge claim lapses: a claimed row past the claim window is not claimable,
  *     not even by the job id that claimed it
  *   - a closed request (completed, refused or failed) cannot be claimed
  *     again, not even by its own job, and keeps no confirmation text
@@ -32,11 +33,19 @@ import { sweepOffboardingTenants } from '../../services/tenantOffboarding';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 describe('org job request claims (real Postgres)', () => {
+  /** A merge request of two organizations, and the claim of it by a job. */
+  async function mergeRequest() {
+    const pair = { subjectOrgId: randomUUID(), survivorOrgId: randomUUID(), subjectPartnerId: randomUUID() };
+    const request = await createOrgJobRequest({ kind: 'org_merge', basis: 'org_merge', requestedBy: randomUUID(), confirmation: 'Loser Org', ...pair });
+    return { request, claim: (jobId: string) => claimOrgJobRequest({ requestId: request.id, kind: 'org_merge', ...pair, jobId }) };
+  }
+
   runDb('two workers racing for one row: exactly one claim succeeds', async () => {
     const orgId = randomUUID();
     const request = await createOrgJobRequest({
       kind: 'tenant_erasure',
       subjectOrgId: orgId,
+      subjectPartnerId: randomUUID(),
       requestedBy: randomUUID(),
       basis: 'platform_admin',
       confirmation: 'admin@example.test',
@@ -51,13 +60,11 @@ describe('org job request claims (real Postgres)', () => {
     expect(attempts.filter((a) => !a.ok)).toHaveLength(5);
   });
 
-  runDb('a retry of the same job re-uses its claim; another job cannot', async () => {
-    const orgId = randomUUID();
-    const request = await createOrgJobRequest({ kind: 'tenant_erasure', subjectOrgId: orgId, basis: 'archive_purge' });
-
-    const first = await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId: 'job-a' });
-    const retry = await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId: 'job-a' });
-    const other = await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId: 'job-b' });
+  runDb('a retry of the same merge job re-uses its claim; another job cannot', async () => {
+    const { claim } = await mergeRequest();
+    const first = await claim('job-a');
+    const retry = await claim('job-a');
+    const other = await claim('job-b');
 
     expect(first.ok).toBe(true);
     expect(retry.ok).toBe(true);
@@ -65,16 +72,8 @@ describe('org job request claims (real Postgres)', () => {
   });
 
   runDb('a claimed row past its expiry cannot be claimed again by the same job id', async () => {
-    const orgId = randomUUID();
-    const jobId = `tenant-erasure-${orgId}`;
-    const request = await createOrgJobRequest({
-      kind: 'tenant_erasure',
-      subjectOrgId: orgId,
-      requestedBy: randomUUID(),
-      basis: 'platform_admin',
-      confirmation: 'admin@example.test',
-    });
-    expect((await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId })).ok).toBe(true);
+    const { request, claim } = await mergeRequest();
+    expect((await claim('job-m')).ok).toBe(true);
     await withSystemDbAccessContext(() => db.execute(sql`
       UPDATE org_job_requests
          SET created_at = now() - interval '41 days',
@@ -82,16 +81,13 @@ describe('org job request claims (real Postgres)', () => {
              claimed_at = now() - interval '40 days'
        WHERE id = ${request.id}::uuid`));
 
-    const again = await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId });
-    expect(again.ok).toBe(false);
+    expect((await claim('job-m')).ok).toBe(false);
   });
 
-  runDb('the same job id re-claims inside the claim window and is refused after it, while the request is unexpired', async () => {
+  runDb('the same merge job id re-claims inside the claim window and is refused after it, while the request is unexpired', async () => {
     async function claimedSince(hoursAgo: number) {
-      const orgId = randomUUID();
-      const jobId = `tenant-erasure-${orgId}`;
-      const request = await createOrgJobRequest({ kind: 'tenant_erasure', subjectOrgId: orgId, basis: 'archive_purge' });
-      expect((await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId })).ok).toBe(true);
+      const { request, claim } = await mergeRequest();
+      expect((await claim('job-m')).ok).toBe(true);
       // Only the claim time moves; the request itself stays well inside its expiry.
       await withSystemDbAccessContext(() => db.execute(sql`
         UPDATE org_job_requests
@@ -99,7 +95,7 @@ describe('org job request claims (real Postgres)', () => {
                expires_at = now() + interval '12 hours',
                claimed_at = now() - make_interval(hours => ${hoursAgo})
          WHERE id = ${request.id}::uuid`));
-      return claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId });
+      return claim('job-m');
     }
 
     expect((await claimedSince(1)).ok).toBe(true);
@@ -107,14 +103,15 @@ describe('org job request claims (real Postgres)', () => {
     expect((await claimedSince(7)).ok).toBe(false);
   });
 
-  runDb('the offboarding sweep clears the typed confirmation of a row that lapsed without closing, and keeps live ones', async () => {
-    async function adminRow(adjust: (id: string) => ReturnType<typeof sql>, claim = false) {
+  runDb('the offboarding sweep clears the typed confirmation of a request that lapsed, closes it when it is an erasure, and keeps live ones', async () => {
+    async function adminRow(adjust: (id: string) => ReturnType<typeof sql>, claim = false, merge = false) {
       const orgId = randomUUID();
       const request = await createOrgJobRequest({
-        kind: 'tenant_erasure',
+        ...(merge
+          ? { kind: 'org_merge' as const, basis: 'org_merge' as const, survivorOrgId: randomUUID(), subjectPartnerId: randomUUID() }
+          : { kind: 'tenant_erasure' as const, basis: 'platform_admin' as const, subjectPartnerId: randomUUID() }),
         subjectOrgId: orgId,
         requestedBy: randomUUID(),
-        basis: 'platform_admin',
         confirmation: 'admin@example.test',
       });
       if (claim) {
@@ -126,9 +123,12 @@ describe('org job request claims (real Postgres)', () => {
     const expiredUnclaimed = await adminRow((id) => sql`
       UPDATE org_job_requests SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute'
        WHERE id = ${id}::uuid`);
+    const expiredMerge = await adminRow((id) => sql`
+      UPDATE org_job_requests SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute'
+       WHERE id = ${id}::uuid`, false, true);
     const liveUnclaimed = await adminRow((id) => sql`SELECT ${id}::uuid`);
     const claimPastWindow = await adminRow((id) => sql`
-      UPDATE org_job_requests SET created_at = now() - interval '8 hours', claimed_at = now() - interval '7 hours'
+      UPDATE org_job_requests SET created_at = now() - interval '8 hours', claimed_at = now() - interval '7 hours', alive_at = now() - interval '7 hours'
        WHERE id = ${id}::uuid`, true);
     const claimInWindow = await adminRow((id) => sql`SELECT ${id}::uuid`, true);
 
@@ -137,10 +137,11 @@ describe('org job request claims (real Postgres)', () => {
     const rows = await withSystemDbAccessContext(() => db.execute(sql`
       SELECT id::text AS id, confirmation, closed_at IS NULL AS open
         FROM org_job_requests
-       WHERE id IN (${expiredUnclaimed}::uuid, ${liveUnclaimed}::uuid, ${claimPastWindow}::uuid, ${claimInWindow}::uuid)`)) as unknown as Array<{ id: string; confirmation: string | null; open: boolean }>;
+       WHERE id IN (${expiredUnclaimed}::uuid, ${expiredMerge}::uuid, ${liveUnclaimed}::uuid, ${claimPastWindow}::uuid, ${claimInWindow}::uuid)`)) as unknown as Array<{ id: string; confirmation: string | null; open: boolean }>;
     const byId = new Map(rows.map((r) => [r.id, r]));
-    expect(byId.get(expiredUnclaimed)).toEqual({ id: expiredUnclaimed, confirmation: null, open: true });
-    expect(byId.get(claimPastWindow)).toEqual({ id: claimPastWindow, confirmation: null, open: true });
+    expect(byId.get(expiredUnclaimed)).toEqual({ id: expiredUnclaimed, confirmation: null, open: false });
+    expect(byId.get(expiredMerge)).toEqual({ id: expiredMerge, confirmation: null, open: true });
+    expect(byId.get(claimPastWindow)).toEqual({ id: claimPastWindow, confirmation: null, open: false });
     expect(byId.get(liveUnclaimed)?.confirmation).toBe('admin@example.test');
     expect(byId.get(claimInWindow)?.confirmation).toBe('admin@example.test');
   });
@@ -209,6 +210,7 @@ describe('org job request claims (real Postgres)', () => {
       const request = await createOrgJobRequest({
         kind: 'tenant_erasure',
         subjectOrgId: orgId,
+        subjectPartnerId: randomUUID(),
         requestedBy: randomUUID(),
         basis: 'platform_admin',
         confirmation: 'admin@example.test',
@@ -230,11 +232,10 @@ describe('org job request claims (real Postgres)', () => {
   });
 
   runDb('only the job holding the claim can close a request', async () => {
-    const orgId = randomUUID();
-    const request = await createOrgJobRequest({ kind: 'tenant_erasure', subjectOrgId: orgId, basis: 'archive_purge' });
-    expect((await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId: 'job-own' })).ok).toBe(true);
+    const { request, claim } = await mergeRequest();
+    expect((await claim('job-own')).ok).toBe(true);
     await closeOrgJobRequest(request.id, 'job-other', 'refused', 'status_guard');
-    expect((await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: orgId, jobId: 'job-own' })).ok).toBe(true);
+    expect((await claim('job-own')).ok).toBe(true);
   });
 
   runDb('a merge request must name a requester, a survivor and a partner', async () => {

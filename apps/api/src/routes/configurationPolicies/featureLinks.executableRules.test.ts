@@ -63,20 +63,20 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 import { featureLinkRoutes } from './featureLinks';
@@ -244,16 +244,18 @@ describe('software_policy link writes that bring automatic uninstalls into force
     state.auth = {};
     app = buildApp();
     executableRulesInForceMock.mockResolvedValue(false);
-    uninstalls.inForce.mockImplementation(async (id: string) => id === SW_ARMED);
+    changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? 'uninstall' : null));
     addFeatureLinkMock.mockResolvedValue(swLink(LINK_ID, SW_ARMED));
     updateFeatureLinkMock.mockResolvedValue(swLink(LINK_ID, SW_ARMED));
     removeFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'software_policy' });
   });
 
-  async function needsExecute(send: (app: Hono) => Response | Promise<Response>, ok: number, write: ReturnType<typeof vi.fn>) {
+  async function needsExecute(
+    send: (app: Hono) => Response | Promise<Response>, ok: number, write: ReturnType<typeof vi.fn>, code = 'ARM_REMOVE_EXECUTE_DENIED',
+  ) {
     const denied = await send(app);
     expect(denied.status).toBe(403);
-    expect((await denied.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect((await denied.json()).code).toBe(code);
     state.permissions = EXECUTE;
     state.mfa = false;
     const noMfa = await send(buildApp());
@@ -277,6 +279,24 @@ describe('software_policy link writes that bring automatic uninstalls into force
     await needsExecute((a) => post(a, SW_ARMED), 201, addFeatureLinkMock);
   });
 
+  it('one that installs software by itself: linking, repointing and restoring it need the same, with the code for installs', async () => {
+    const doors = [
+      [POLICY, (a: Hono) => post(a, SW_ARMED), 201, addFeatureLinkMock],
+      [{ ...POLICY, featureLinks: [swLink(LINK_ID, SW_PLAIN)] }, (a: Hono) => patch(a, SW_ARMED), 200, updateFeatureLinkMock],
+      [{
+        ...POLICY, parentPolicyId: PARENT_ID, parentPolicy: { id: PARENT_ID, featureLinks: [swLink('p', SW_ARMED)] },
+        featureLinks: [swLink(LINK_ID, SW_PLAIN)],
+      }, del, 200, removeFeatureLinkMock],
+    ] as const;
+    changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? 'install' : null));
+    for (const [stored, send, ok, write] of doors) {
+      getConfigPolicyMock.mockResolvedValue(stored);
+      state.permissions = WRITE;
+      app = buildApp();
+      await needsExecute(send, ok, write, 'DEVICES_EXECUTE_REQUIRED');
+    }
+  });
+
   it('repointing a link at one needs it; keeping the same reference, or one that uninstalls nothing, does not', async () => {
     getConfigPolicyMock.mockResolvedValue({ ...POLICY, featureLinks: [swLink(LINK_ID, SW_PLAIN)] });
     await needsExecute((a) => patch(a, SW_ARMED), 200, updateFeatureLinkMock);
@@ -293,9 +313,12 @@ describe('software_policy link writes that bring automatic uninstalls into force
       options?.onLockedPrevious?.({ ...swLink(LINK_ID, SW_PLAIN), configPolicyId: POLICY_ID });
       return swLink(LINK_ID, SW_ARMED);
     });
-    const res = await patch(app, SW_ARMED);
-    expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    for (const [change, code] of [['uninstall', 'ARM_REMOVE_EXECUTE_DENIED'], ['install', 'DEVICES_EXECUTE_REQUIRED']] as const) {
+      changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? change : null));
+      const res = await patch(app, SW_ARMED);
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe(code);
+    }
     state.permissions = EXECUTE;
     expect((await patch(buildApp(), SW_ARMED)).status).toBe(200);
   });

@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { actionBadgeClass } from './auditPresentation';
+import { expectReadable, QUEUE_BASES } from '../../testUtils/themeContrast';
+import { ACTION_BADGE_CLASS } from './auditPresentation';
 
-describe('actionBadgeClass (#9672)', () => {
-  it('keys the badge on the first segment of the dotted code', () => {
-    expect(actionBadgeClass('user.login')).toBe(actionBadgeClass('user.logout'));
-    expect(actionBadgeClass('script.execute')).toBe(actionBadgeClass('script.run'));
-    expect(actionBadgeClass('agent.command.script')).toBe(actionBadgeClass('agent.sessions.submit'));
+const RAW_PALETTE =
+  /-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d/;
+
+// That every action code draws this one class string is pinned on the table
+// itself, in AuditLogViewer.test.tsx.
+describe('ACTION_BADGE_CLASS (#15916)', () => {
+  it('is built from theme tokens only', () => {
+    expect(ACTION_BADGE_CLASS).not.toMatch(RAW_PALETTE);
+    expect(ACTION_BADGE_CLASS).not.toContain('dark:');
   });
 
-  it('gives different families different colours', () => {
-    const families = ['user.login', 'device.update', 'script.execute', 'agent.enroll', 'backup.restore.create'];
-    expect(new Set(families.map(actionBadgeClass)).size).toBe(families.length);
-  });
-
-  it('falls back to the neutral style for an unknown or bare code', () => {
-    expect(actionBadgeClass('zzz.unknown')).toBe(actionBadgeClass('session_initiated'));
-    expect(actionBadgeClass('zzz.unknown')).toContain('slate');
+  it('is readable in both themes, also in a hovered or selected row', () => {
+    expectReadable('audit action badge', ACTION_BADGE_CLASS, [], QUEUE_BASES);
   });
 });

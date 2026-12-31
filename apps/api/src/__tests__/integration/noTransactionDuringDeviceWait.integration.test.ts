@@ -25,6 +25,7 @@ import { getTestDb } from './setup';
 
 const IDLE_TIMEOUT_MS = 1_000;
 const DEVICE_TAKES_MS = 2_500;
+const LEFT_OPEN_MS = 300;
 
 type Frame = { id: string; type: string; payload: Record<string, unknown> };
 const ws = vi.hoisted(() => ({
@@ -106,12 +107,28 @@ async function seed(scope: 'organization' | 'partner' = 'organization') {
 }
 type Seeded = Awaited<ReturnType<typeof seed>>;
 
-/** Transactions of the API's pool that are open and wait for their client. */
-async function idleTransactions(): Promise<number> {
-  const [row] = await rows<{ n: number }>(sql`
-    SELECT count(*)::int AS n FROM pg_stat_activity
-    WHERE datname = current_database() AND application_name = 'breeze-api' AND state LIKE 'idle in transaction%'`);
-  return row!.n;
+/**
+ * Transactions of the API's pool that were left open. A healthy one waits for its
+ * client too, for less than a millisecond between two statements, and one look can
+ * hit that: the audit entry after a stored result has its own transaction. So only
+ * one that has been open for LEFT_OPEN_MS counts. Postgres ends an idle one after
+ * IDLE_TIMEOUT_MS, so waiting alone would hide it: the first look finds the old ones,
+ * the second those that were open already, the third one that opened just after.
+ */
+async function transactionsLeftOpen(): Promise<number> {
+  const look = async () => {
+    const [row] = await rows<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND application_name = 'breeze-api' AND state LIKE 'idle in transaction%'
+        AND clock_timestamp() - xact_start >= ${LEFT_OPEN_MS} * interval '1 millisecond'`);
+    return row!.n;
+  };
+  let found = await look();
+  for (let again = 0; again < 2 && found === 0; again++) {
+    await pause(LEFT_OPEN_MS);
+    found = await look();
+  }
+  return found;
 }
 
 const complete = (frame: Frame, stdout: unknown) => rows(sql`
@@ -125,8 +142,8 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function answersLate(stdout: unknown, meanwhile: (frame: Frame) => Promise<unknown> = async () => {}) {
   const seen: { idle?: number; command?: Record<string, unknown>; audit?: Array<Record<string, unknown>> } = {};
   ws.device = async (frame) => {
-    await pause(DEVICE_TAKES_MS);
-    seen.idle = await idleTransactions();
+    await pause(DEVICE_TAKES_MS - 2 * LEFT_OPEN_MS);
+    seen.idle = await transactionsLeftOpen();
     [seen.command] = await rows(sql`SELECT type, status, created_by FROM device_commands WHERE id = ${frame.id}`);
     seen.audit = await rows(sql`
       SELECT action, result, org_id FROM audit_logs WHERE details->>'commandId' = ${frame.id}`);
@@ -196,6 +213,25 @@ describe('a request that waits for a device', () => {
     const [row] = await appDb.withSystemDbAccessContext(async () =>
       await appDb.db.execute(sql`SHOW idle_in_transaction_session_timeout`)) as unknown as Array<Record<string, string>>;
     expect(row).toEqual({ idle_in_transaction_session_timeout: '1s' });
+  });
+
+  // It depends on real time, so a stalled runner gets another try; a wrong check fails each of them.
+  runDb('is checked for a transaction left open, not for one between two statements', { retry: 2, timeout: 30_000 }, async () => {
+    /** Looks when a transaction has been open for `age`, and leaves it open until `closed`. */
+    const lookAt = async (age: number, closed: (looked: Promise<unknown>) => Promise<unknown>) => {
+      let looked!: Promise<number>;
+      await appDb.withSystemDbAccessContext(async () => {
+        await appDb.db.execute(sql`SELECT 1`);
+        await pause(age);
+        looked = transactionsLeftOpen();
+        await closed(looked);
+      });
+      return looked;
+    };
+    const soon = () => pause(LEFT_OPEN_MS / 3);
+    expect(await lookAt(0, soon)).toBe(0);
+    expect(await lookAt(0, (looked) => looked)).toBe(1);
+    expect(await lookAt(2 * LEFT_OPEN_MS, soon)).toBe(1); // gone before the second look
   });
 
   runDb.each([
@@ -415,7 +451,7 @@ describe('a client that goes away during the wait', () => {
       // The device answers all the same, and its result is stored.
       await vi.waitFor(async () => expect(await route.stored(s.deviceId)).toHaveLength(1), { timeout: 10_000 });
       expect(seen.idle).toBe(0);
-      expect(await idleTransactions()).toBe(0);
+      expect(await transactionsLeftOpen()).toBe(0);
       expect(unhandled).toEqual([]);
     } finally {
       process.off('unhandledRejection', onUnhandled);

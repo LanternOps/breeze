@@ -119,7 +119,8 @@ done
 # The QEMU job's dependency set, pinned beside this script (see that file's
 # header). Missing or empty means we cannot tell what the job depends on, so
 # every agent/ change runs it (fail closed).
-QEMU_GATE_FILE="$(dirname "${BASH_SOURCE[0]}")/qemu-gate-paths.txt"
+# ci-area-gating.test.mjs starts this script thousands of times: no subshells here.
+QEMU_GATE_FILE="${BASH_SOURCE[0]%/*}/qemu-gate-paths.txt"
 qemu_gate_entries=()
 if [[ -r "${QEMU_GATE_FILE}" ]]; then
   while IFS= read -r line; do
@@ -147,7 +148,7 @@ qemu_gate_hit() {
 }
 
 # Protected integration floor, independent of the PR exclusion rules.
-INTEGRATION_FLOOR_FILE="$(dirname "${BASH_SOURCE[0]}")/integration-floor-paths.txt"
+INTEGRATION_FLOOR_FILE="${BASH_SOURCE[0]%/*}/integration-floor-paths.txt"
 floor_entries=()
 if [[ -r "${INTEGRATION_FLOOR_FILE}" ]]; then
   while IFS= read -r line; do
@@ -175,15 +176,15 @@ floor_hit() {
 }
 
 # Docs-only changes can affect tests which read documentation by path.
-READER_MAP_FILE="$(dirname "${BASH_SOURCE[0]}")/path-reader-map.txt"
+READER_MAP_FILE="${BASH_SOURCE[0]%/*}/path-reader-map.txt"
 reader_files=()
 reader_patterns=()
 reader_hits=()
 readers_unknown=false
 if [[ -r "${READER_MAP_FILE}" ]]; then
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    line="${line%%#*}"
-    read -r reader pattern <<< "${line}"
+  while read -r reader pattern || [[ -n "${reader}" ]]; do
+    line="${reader} ${pattern}"
+    [[ "${line}" == *"#"* ]] && read -r reader pattern <<< "${line%%#*}"
     [[ -z "${reader}" ]] && continue
     reader_files+=("${reader}")
     reader_patterns+=("${pattern}")
