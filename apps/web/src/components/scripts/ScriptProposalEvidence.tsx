@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ScriptProposalDetailDto, ScriptProposalExecutionDto } from '@breeze/shared';
+import type { ScriptProposalDetailDto, ScriptProposalExecutionDto, ScriptVerificationClaim } from '@breeze/shared';
 import { useRunContextLabel, type RunContextValue } from '@/components/common/RunContext';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceScriptsHash } from '@/lib/deviceScriptsLink';
@@ -34,6 +34,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dd className="whitespace-pre-wrap break-words">{children}</dd>
     </div>
   );
+}
+
+/** How the result will be checked. A kind that the page does not know is shown as the server sent it. */
+function Claim({ claim }: { claim: unknown }) {
+  const { t } = useTranslation('scripts');
+  const known = claim as ScriptVerificationClaim | null;
+  switch (known?.kind) {
+    case undefined: return <MissingValue reason="none" />;
+    case 'exit_code': return <>{t('scriptProposalDetail.claim.exitCode', { code: known.equals ?? 0 })}</>;
+    case 'service_running': return <>{t('scriptProposalDetail.claim.serviceRunning', { name: known.name })}</>;
+    case 'process_absent': return <>{t('scriptProposalDetail.claim.processAbsent', { name: known.name })}</>;
+    case 'file_exists': return <>{t('scriptProposalDetail.claim.fileExists', { path: known.path })}</>;
+    case 'output_matches': return <>{t('scriptProposalDetail.claim.outputMatches', { pattern: known.regex })}</>;
+    default: return <>{String((claim as { kind: unknown }).kind)}</>;
+  }
 }
 
 /** The status by its name; one the page does not know is shown as the server sent it. */
@@ -88,7 +103,7 @@ function Runs({ runs }: { runs: ScriptProposalExecutionDto[] }) {
  * device, so all of it is drawn as plain text. Read only: Approvals decides.
  */
 export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetailDto }) {
-  const { t } = useTranslation(['scripts', 'ai', 'common', 'devices']);
+  const { t } = useTranslation(['scripts', 'ai', 'common', 'devices', 'settings']);
   const runContextLabel = useRunContextLabel();
   const { proposal, review, devices, executions, verification } = detail;
 
@@ -98,11 +113,15 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
         <h2 className="text-lg font-semibold">{t('ai:scriptProposal.expectedEffect')}</h2>
         <p className="mt-2 whitespace-pre-wrap break-words text-sm">{proposal.expectedEffect}</p>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+          <div data-testid="script-proposal-verification">
+            <Field label={t('ai:scriptProposal.verificationClaim')}><Claim claim={proposal.verification} /></Field>
+          </div>
           {proposal.rollbackNote && <Field label={t('ai:scriptProposal.rollback')}>{proposal.rollbackNote}</Field>}
           <Field label={t('common:runContext.label')}>{runContextLabel(proposal.runAs as RunContextValue)}</Field>
           <Field label={t('scriptForm.fields.timeoutSeconds')}>{formatNumber(proposal.timeoutSeconds)}</Field>
           {proposal.touchClasses.length > 0 && (
-            <Field label={t('ai:scriptProposal.touches')}>{proposal.touchClasses.join(', ')}</Field>
+            <Field label={t('ai:scriptProposal.touches')}>{proposal.touchClasses
+              .map((name) => t(/* i18n-dynamic */ `settings:scriptAuthoringPage.class.${name}`, { defaultValue: name })).join(', ')}</Field>
           )}
           {(review?.blastRadius.length ?? 0) > 0 && (
             <Field label={t('ai:scriptProposal.blastRadius')}>{review!.blastRadius.join(', ')}</Field>
@@ -132,7 +151,7 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
                 <li key={i} className="break-words">
                   <span className="font-medium">{t(/* i18n-dynamic */ SEVERITY_KEYS[finding.severity] ?? SEVERITY_KEYS.info)}</span>{' '}
                   {finding.text}
-                  {finding.lineRef !== undefined && ` (L${finding.lineRef})`}
+                  {finding.lineRef !== undefined && ` ${t('scriptProposalDetail.findingLine', { line: finding.lineRef })}`}
                 </li>
               ))}
             </ul>
@@ -143,7 +162,7 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
       <section className={CARD}>
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-lg font-semibold">{t('automationForm.fields.script')}</h2>
-          <span className="text-xs text-muted-foreground">{proposal.language}</span>
+          <span className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `scriptExecutionsPage.languages.${proposal.language}`, { defaultValue: proposal.language })}</span>
         </div>
         <pre
           // Focusable, so that a script longer than the box can be scrolled with the keyboard.

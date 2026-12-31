@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AlertOctagon, AlertTriangle } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,12 @@ export interface ConfirmDialogProps {
    * which repeats the usage counts) rather than just click Confirm.
    */
   dialogTestId?: string;
+  /**
+   * Opens with the focus on the dismiss button. For a dialog whose `children`
+   * hold an action of their own: the focus would start there, and a second
+   * Enter would run it.
+   */
+  startOnCancel?: boolean;
   /** Optional extra content (e.g. a note field) rendered under the message. */
   children?: ReactNode;
 }
@@ -48,6 +54,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   confirmTestId,
   dialogTestId,
+  startOnCancel = false,
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
@@ -71,6 +78,10 @@ export function ConfirmDialog({
   // Confirm enabled again. A passive effect runs a task later when the render
   // came from a network response, and a press in that gap hit a held latch and
   // did nothing, while the button looked enabled.
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // After the effect of `Dialog`, which notes where the focus was; Dialog leaves a focus that is inside alone.
+  useEffect(() => { if (open && startOnCancel) cancelRef.current?.focus(); }, [open, startOnCancel]);
+
   const confirmLatchRef = useRef(false);
   useLayoutEffect(() => {
     if (!open || !isLoading) confirmLatchRef.current = false;
@@ -140,6 +151,7 @@ export function ConfirmDialog({
       </div>
       <div className="mt-6 flex justify-end gap-3">
         <button
+          ref={cancelRef}
           type="button"
           onClick={isLoading ? undefined : onClose}
           aria-disabled={isLoading}

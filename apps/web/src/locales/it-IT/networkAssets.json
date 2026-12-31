@@ -1,0 +1,129 @@
+{
+  "object": "asset di rete",
+  "tableLabel": "Asset di rete",
+  "columns": {
+    "name": "Nome",
+    "organization": "Organizzazione",
+    "site": "Sito",
+    "type": "Tipo",
+    "ip": "Indirizzo IP",
+    "mac": "Indirizzo MAC",
+    "manufacturer": "Produttore",
+    "model": "Modello",
+    "approval": "Approvazione",
+    "monitoring": "Monitoraggio",
+    "collection": "Raccolta",
+    "reachability": "Raggiungibilità",
+    "snmp": "SNMP",
+    "checks": "Controlli di rete",
+    "lastSeen": "Ultimo rilevamento",
+    "linkedDevice": "Dispositivo collegato",
+    "profile": "Profilo",
+    "tags": "Tag",
+    "supplies": "Materiali di consumo",
+    "lowest": "Materiale più basso",
+    "runsOut": "Esaurimento",
+    "pages": "Pagine in 30 giorni",
+    "lastReading": "Ultima lettura"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Mai rilevato. Aggiunto: {{when}}",
+    "never": "Mai",
+    "checksOf": "{{active}} di {{total}} attivi",
+    "snmpLine": "SNMP {{version}}, ogni {{interval}}",
+    "lastPoll": "Ultima interrogazione: {{when}}",
+    "historyMissing": "La cronologia dei materiali di consumo è troppo lunga da leggere, quindi non è nota alcuna data di esaurimento",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "La raggiungibilità viene determinata alla lettura dell’elenco, quindi non si può usare per ordinare o filtrare"
+  },
+  "reachability": {
+    "responding": "Risponde",
+    "not_responding": "Non risponde",
+    "unverified": "Non verificato",
+    "sources": {
+      "network_check": "controllo di rete",
+      "probe": "controlla ora",
+      "scan": "scansione",
+      "unifi": "controller UniFi",
+      "snmp": "interrogazione SNMP"
+    }
+  },
+  "approval": {
+    "pending": "In sospeso",
+    "approved": "Approvato",
+    "dismissed": "Ignorato"
+  },
+  "monitoring": {
+    "active": "Attivo",
+    "paused": "In pausa",
+    "none": "Non monitorato"
+  },
+  "collection": {
+    "failing": "Non riuscita",
+    "no_agent": "Nessun agente nel sito",
+    "no_template": "Nessun modello",
+    "partial": "Parziale",
+    "never_polled": "Non ancora interrogato",
+    "paused": "In pausa",
+    "collecting": "Raccolta in corso",
+    "not_configured": "Non configurato"
+  },
+  "filters": {
+    "category": "Asset di rete",
+    "network": "Rete",
+    "noAddress": "Nessun indirizzo",
+    "outside": "Fuori dalle reti scansionate",
+    "linked": "Collegato a un dispositivo",
+    "unknownProfile": "Profilo sconosciuto",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Stato della stampante",
+    "runsOutWithin": "Si esaurisce entro (giorni)",
+    "searchPlaceholder": "Cerca per nome, nome host, IP, MAC, produttore o modello",
+    "searchPrintersPlaceholder": "Cerca per nome, organizzazione, sito, modello, numero di serie o IP"
+  },
+  "tiles": {
+    "pending": "In sospeso",
+    "approved": "Approvati",
+    "dismissed": "Ignorati",
+    "pendingOfType": "In sospeso: {{type}}",
+    "configured": "Monitorati",
+    "active": "Attivi",
+    "paused": "In pausa",
+    "attention": "Raccolta da verificare",
+    "unknownCount": "Impossibile caricare il numero"
+  },
+  "actions": {
+    "approve": "Approva",
+    "dismiss": "Ignora",
+    "overCap": "Scegli al massimo {{count}} asset",
+    "oneCustomer": "Ignora gli asset di una sola organizzazione alla volta",
+    "confirmTitle": "Approvare gli asset di più organizzazioni?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "Vengono approvati tutti o nessuno.",
+    "approved_one": "{{count}} asset approvato",
+    "approved_other": "{{count}} asset approvati",
+    "dismissed_one": "{{count}} asset ignorato",
+    "dismissed_other": "{{count}} asset ignorati",
+    "approvedSome": "{{changed}} asset approvati su {{total}}. Gli altri non sono stati modificati.",
+    "dismissedSome": "{{changed}} asset ignorati su {{total}}. Gli altri non sono stati modificati.",
+    "approvedUncounted": "Gli asset selezionati sono stati approvati",
+    "dismissedUncounted": "Gli asset selezionati sono stati ignorati",
+    "approveFailed": "Impossibile approvare gli asset selezionati",
+    "dismissFailed": "Impossibile ignorare gli asset selezionati",
+    "approveUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati approvati. L’elenco viene riletto: controllalo prima di riprovare.",
+    "dismissUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati ignorati. L’elenco viene riletto: controllalo prima di riprovare."
+  },
+  "pages": {
+    "chooseOrgForTab": "Scegli un’organizzazione per vedere questa scheda",
+    "chooseOrgToAdd": "Scegli un’organizzazione per aggiungere un asset di rete",
+    "chooseOrgToScan": "Scegli un’organizzazione per avviare una scansione",
+    "chooseOrgForUse": "Scegli un’organizzazione per vederlo",
+    "useUnknown": "Scegli un’organizzazione per vedere chi usa questo modello prima di eliminarlo",
+    "monitored": "Monitorati",
+    "allDiscovered": "Tutti quelli rilevati",
+    "emptyDiscovery": "Ancora nessun asset di rete",
+    "emptyMonitoring": "Nessun asset di rete monitorato"
+  }
+}

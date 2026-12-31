@@ -249,7 +249,7 @@
     "invalidUuid": "{{name}} muss eine gültige ID sein.",
     "inputsInvalid": "Einige Eingaben sind ungültig:",
     "notEnabled": "Dieser Flow ist nicht aktiviert und kann nicht ausgeführt werden.",
-    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, der für die gesamte Organisation läuft.",
+    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, stoppen oder deaktivieren, der für die gesamte Organisation läuft.",
     "interactiveUserRequired": "Nur angemeldete Personen können einen manuellen Lauf starten. Melden Sie sich in der Web-App an und versuchen Sie es erneut.",
     "orgForbidden": "Sie haben keinen Zugriff auf diese Organisation.",
     "notManual": "Dieser Flow wird nicht manuell gestartet. Er läuft über seinen Auslöser."
