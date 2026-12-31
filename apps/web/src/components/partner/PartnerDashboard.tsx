@@ -3,8 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Building2, FileBarChart2, Laptop, Search, ShieldCheck } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { ApproximateMoneyLine } from '@/components/billing/shared/ApproximateMoneyLine';
 import { formatMoney, sumByCurrency } from '@/components/billing/shared/format';
 import { encodeAlertsHash } from '../alerts/alertsHash';
@@ -17,7 +20,15 @@ import { MissingValue } from '../shared/states/MissingValue';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerDevices from './PartnerDevices';
-import { arrangeOrganizations, readPartnerOrganizations, type PartnerSortKey } from './partnerPortfolio';
+import {
+  DEFAULT_PARTNER_VIEW,
+  arrangeOrganizations,
+  readPartnerOrganizations,
+  readPartnerView,
+  writePartnerView,
+  type PartnerSortKey,
+  type PartnerView,
+} from './partnerPortfolio';
 
 const OPEN_ALERTS_HASH = encodeAlertsHash({ status: [...OPEN_ALERT_STATUSES] });
 const HEADER_LINK = 'inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted';
@@ -70,6 +81,9 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: ReactNode; ch
 }
 
 export default function PartnerDashboard() {
+  usePageHistory();
+  // The page is of every organization, whichever the header names: its view still holds.
+  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { permissions, can } = usePermissions();
@@ -77,8 +91,14 @@ export default function PartnerDashboard() {
   const [payload, setPayload] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [query, setQuery] = useState('');
-  const [sortKey, setSortKey] = useState<PartnerSortKey>('name');
+  const [view, setView] = useHashState<PartnerView>(DEFAULT_PARTNER_VIEW, readPartnerView);
+  // In place, as the shared lists do: typing leaves no steps for Back.
+  const changeView = (patch: Partial<PartnerView>) => {
+    const next = { ...view, ...patch };
+    setView(next);
+    const { pathname, search, hash } = window.location;
+    replaceUrl(`${pathname}${search}${writePartnerView(hash, next)}`);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -102,7 +122,7 @@ export default function PartnerDashboard() {
     () => readPartnerOrganizations(payload, (index) => t('longTail.partner.PartnerDashboard.fallbackOrganization', { index })),
     [payload, t],
   );
-  const shown = useMemo(() => arrangeOrganizations(organizations, query, sortKey), [organizations, query, sortKey]);
+  const shown = useMemo(() => arrangeOrganizations(organizations, view.search, view.sort), [organizations, view]);
   // Portfolio MRR, segmented by the currency each contract was stamped in:
   // never one summed figure wearing a single (wrong) currency label.
   const portfolioByCurrency = useMemo(
@@ -204,15 +224,15 @@ export default function PartnerDashboard() {
                   type="search"
                   aria-label={t('longTail.partner.PartnerDashboard.searchOrganizations')}
                   placeholder={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  value={view.search}
+                  onChange={(event) => changeView({ search: event.target.value })}
                   className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
               </div>
               <FilterSelect
                 label={t('longTail.partner.PartnerDashboard.sortFilterLabel')}
-                value={sortKey}
-                onChange={(event) => setSortKey(event.target.value as PartnerSortKey)}
+                value={view.sort}
+                onChange={(event) => changeView({ sort: event.target.value as PartnerSortKey })}
                 className="h-10 w-full max-w-full sm:w-auto"
               >
                 <option value="name">{t('longTail.partner.PartnerDashboard.sort.name')}</option>

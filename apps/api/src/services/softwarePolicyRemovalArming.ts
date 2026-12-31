@@ -7,10 +7,11 @@
  * (softwarePolicyAuthorization.ts asserts it). Imports nothing that reaches the
  * database, so the AI tools can decide before loading the permission lookup.
  */
-import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
+import { ERROR_CODES, SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS, SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { matchesRuleName } from './softwareRuleNameMatch';
 import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
+import { readRuleList } from './softwarePolicyRuleLists';
 
 /**
  * A policy write is conditional on the approval generation of the row its
@@ -232,24 +233,53 @@ export function emptyAllowlistRefusal(
   };
 }
 
+/** The rule lists a save names; one that is no array counts as left out. */
+type GivenRuleLists = Partial<Record<SoftwareRuleList, unknown>>;
+
+type CarriedListRefusal = { error: string; code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE' };
+
+/**
+ * A policy that holds `approved` or `denied` changes its mode only in a save
+ * that sends each list it has: none of them means the same in another mode.
+ */
+export function carriedRuleListsRefusal(
+  stored: { mode: string; rules: unknown },
+  mode: unknown,
+  given: GivenRuleLists | undefined,
+): CarriedListRefusal | null {
+  if (typeof mode !== 'string' || mode === stored.mode) return null;
+  const held = SOFTWARE_RULE_LISTS.filter((list) => readRuleList(stored.rules, list).length > 0);
+  if (!held.some((list) => list !== 'software')) return null;
+  const missing = held.filter((list) => !Array.isArray(given?.[list]));
+  if (missing.length === 0) return null;
+  return {
+    error: `The stored lists were made for ${stored.mode} mode. To change to ${mode} mode, read the policy and send every list `
+      + `it has in the same request (an empty list clears one). Missing: ${missing.join(', ')}.`,
+    code: ERROR_CODES.SOFTWARE_LIST_REQUIRED_FOR_MODE,
+  };
+}
+
 /**
  * A software list is what an allowlist keeps and what a blocklist or audit
  * policy finds. For a caller that shows nobody the stored list (the
  * assistant's tools): changing the mode to or from allowlist needs the list
  * for the new mode, so the stored one never turns into its opposite unseen.
+ * Any change of mode needs every list of a policy with `approved` or `denied`.
  */
 export function carriedSoftwareListRefusal(
   stored: { mode: string; rules: unknown },
   mode: unknown,
-  listGiven: boolean,
-): { error: string; code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE' } | null {
-  if (listGiven || typeof mode !== 'string') return null;
+  given: GivenRuleLists | undefined,
+): CarriedListRefusal | null {
+  const carried = carriedRuleListsRefusal(stored, mode, given);
+  if (carried) return carried;
+  if (Array.isArray(given?.software) || typeof mode !== 'string') return null;
   if ((stored.mode === 'allowlist') === (mode === 'allowlist')) return null;
   if (readSoftwareRules(stored.rules).length === 0) return null;
   return {
     error: `The stored software list was made for ${stored.mode} mode and would mean the opposite in ${mode} mode. `
       + 'Read the policy, and send the software list for the new mode in the same call.',
-    code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE',
+    code: ERROR_CODES.SOFTWARE_LIST_REQUIRED_FOR_MODE,
   };
 }
 

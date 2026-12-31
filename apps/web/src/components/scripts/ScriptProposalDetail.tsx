@@ -6,7 +6,10 @@ import { EntityLink } from '../shared/EntityLink';
 import { LoadErrorState, loadErrorFromStatus, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { usePageItemName } from '../layout/usePageItemName';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { formatRemaining, REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
+import Breadcrumbs from '../layout/Breadcrumbs';
+import { PageHeader } from '../shared/PageHeader';
+import { REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
+import { formatDuration } from './ExecutionHistory';
 import { ScriptProposalEvidence } from './ScriptProposalEvidence';
 
 type RiskTier = 'low' | 'medium' | 'high' | 'critical';
@@ -73,17 +76,23 @@ export default function ScriptProposalDetail({ proposalId }: { proposalId: strin
 
   return (
     <StateRegion label={t('scriptProposalDetail.object')}>
-      {read.data === 'erased' ? (
-        <div data-testid="script-proposal-evidence-erased" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-          {t('scriptProposalDetail.evidenceErased')}
-        </div>
-      ) : proposal ? (
-        <ProposalContent proposalId={proposalId} proposal={proposal} />
-      ) : read.error ? (
-        <LoadErrorState error={read.error} onRetry={read.reload} title={t('scriptProposalDetail.loadError')} testId="script-proposal-failed" />
-      ) : (
-        <LoadingState layout="record" label={t('scriptProposalDetail.loading')} testId="script-proposal-loading" />
-      )}
+      <div className="space-y-6">
+        <Breadcrumbs items={[
+          { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
+          { label: t('scriptProposalDetail.pageName') },
+        ]} />
+        {read.data === 'erased' ? (
+          <div data-testid="script-proposal-evidence-erased" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
+            {t('scriptProposalDetail.evidenceErased')}
+          </div>
+        ) : proposal ? (
+          <ProposalContent proposalId={proposalId} proposal={proposal} />
+        ) : read.error ? (
+          <LoadErrorState error={read.error} onRetry={read.reload} title={t('scriptProposalDetail.loadError')} testId="script-proposal-failed" />
+        ) : (
+          <LoadingState layout="record" label={t('scriptProposalDetail.loading')} testId="script-proposal-loading" />
+        )}
+      </div>
     </StateRegion>
   );
 }
@@ -97,14 +106,18 @@ function ProposalContent({ proposalId, proposal }: { proposalId: string; proposa
   const verdict = review?.recommendedAction ? REVIEW_VERDICT_KEY[review.recommendedAction] : undefined;
   const riskTier = reviewFailure ? null : (review?.riskTier ?? proposal.proposal.riskTier);
   const { expiresAt, promotedScriptId } = proposal.proposal;
+  const secondsLeft = (new Date(expiresAt).getTime() - Date.now()) / 1000;
   // An unknown future status falls back to the raw value rather than a blank.
   const statusLabel = (status: string) => (STATUS_KEYS[status] ? t(/* i18n-dynamic */ STATUS_KEYS[status]) : status);
 
   return (
     <div className="space-y-6">
+      {/* The goal is written by a model: a long word in it must not widen the page. */}
+      <div className="[overflow-wrap:anywhere]">
+        <PageHeader title={proposal.proposal.goal} />
+      </div>
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <h1 className="text-lg font-semibold">{proposal.proposal.goal}</h1>
-        <dl className="mt-4 space-y-2 text-sm">
+        <dl className="space-y-2 text-sm">
           <div>
             <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
             <dd>{statusLabel(proposal.proposal.status)}</dd>
@@ -146,8 +159,8 @@ function ProposalContent({ proposalId, proposal }: { proposalId: string; proposa
         )}
         {UNDECIDED_STATUSES.has(rawStatus) && (
           <p className="mt-4 text-sm text-muted-foreground" data-testid="script-proposal-expiry">
-            {new Date(expiresAt).getTime() > Date.now()
-              ? t('ai:scriptProposal.expiresIn', { duration: formatRemaining(expiresAt) })
+            {secondsLeft > 0
+              ? t('ai:scriptProposal.expiresIn', { duration: formatDuration(secondsLeft) })
               : statusLabel('expired')}
             {` · ${formatDateTime(expiresAt)}`}
           </p>

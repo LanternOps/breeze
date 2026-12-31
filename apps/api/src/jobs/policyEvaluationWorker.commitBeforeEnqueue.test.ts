@@ -47,7 +47,7 @@ vi.mock('bullmq', () => ({
 }));
 
 vi.mock('../db', () => ({
-  db: { select: selectMock },
+  db: { select: selectMock, execute: vi.fn(async () => [{ locked: true }]) },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
     const opensTransaction = txState.depth === 0;
     txState.depth += 1;

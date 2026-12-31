@@ -118,6 +118,31 @@
     "enableReadsConfirmMessage": "{{count}} Tool(s) können von Breeze AI ohne Genehmigung aufgerufen werden:",
     "enableReadsConfirmEmpty": "Keine Tools sind berechtigt — die übrigen sind bereits aktiviert, nicht Stufe 1, oder benötigen noch eine Überprüfung.",
     "enableReadsConfirmSkipped": "{{count}} weitere(s) Tool(s) benötigen noch eine Überprüfung und werden nicht aktiviert.",
+    "enableSelected": "Ausgewählte aktivieren",
+    "enableSelectedTitle_one": "{{count}} Tool aktivieren?",
+    "enableSelectedTitle_other": "{{count}} Tools aktivieren?",
+    "enableSelectedMessage": "Breeze AI kann aufrufen, was Sie hier aktivieren.",
+    "enableSelectedActs_one": "{{count}} davon kann im verbundenen System etwas ändern:",
+    "enableSelectedActs_other": "{{count}} davon können im verbundenen System etwas ändern:",
+    "enableSelectedReads_one": "{{count}} ist in Breeze als nur lesend eingestuft und wird ohne Genehmigung aufgerufen:",
+    "enableSelectedReads_other": "{{count}} sind in Breeze als nur lesend eingestuft und werden ohne Genehmigung aufgerufen:",
+    "enableSelectedUnchecked": "Das ist die in Breeze festgelegte Risikostufe. Breeze prüft nicht, was ein Aufruf beim Anbieter bewirkt.",
+    "enableSelectedChanged": "Es wurde nichts aktiviert. Diese Tools haben sich seit der Frage geändert, prüfen Sie die Liste daher erneut:",
+    "enableSelectedChange": {
+      "gone": "nicht mehr verfügbar",
+      "definition": "Definition geändert",
+      "review": "muss überprüft werden"
+    },
+    "enableSelectedNoneLeft": "Keines der ausgewählten Tools kann jetzt aktiviert werden.",
+    "enableSelectedUnread": "Die Tools konnten nicht erneut gelesen werden, daher wurde nichts aktiviert. Versuchen Sie es erneut.",
+    "enableSelectedUnsent": {
+      "left": "die Seite wurde verlassen",
+      "signedOut": "Ihre Sitzung wurde beendet"
+    },
+    "notSelectable": {
+      "enabled": "Bereits aktiviert",
+      "review": "Legen Sie zuerst die Risikostufe fest: Die Definition muss überprüft werden"
+    },
     "disableAll": "Alle deaktivieren",
     "test": "Testen",
     "tier1": "Stufe 1 — Lesen",

@@ -152,6 +152,20 @@
     },
     "dismissHint": "Dismiss: takes this alert off the list. It cannot be made active again; filter by Status to see it."
   },
+  "alertStale": {
+    "badge": "Device offline",
+    "since": "Offline since {{date}}",
+    "explain": "No new readings arrive while the device is offline, so this alert may be out of date.",
+    "filter": "Not checked while offline",
+    "filterActive": "Only alerts not checked while offline",
+    "yes": "yes",
+    "no": "no",
+    "summary_one": "{{count}} on an offline device",
+    "summary_other": "{{count}} on offline devices",
+    "notStaleCount_one": "{{count}} left open because the device is no longer offline",
+    "notStaleCount_other": "{{count}} left open because the devices are no longer offline",
+    "bulkResolve": "An alert whose device is back online by then is left open. A condition that is still true when the device returns raises a new alert after the cooldown. An alert about an event comes back only when it happens again."
+  },
   "alertFilters": {
     "category": "Alert",
     "ofDevice": "Device: {{name}}",
@@ -803,26 +817,13 @@
     "close": "Close",
     "couldnTCheckForExistingTicketsOn": "Couldn't check for existing tickets on this alert — a duplicate may already be open.",
     "openTicketNoNumberWarning": "This alert already has an open ticket. Creating another is allowed but may duplicate work.",
-    "subject": "Subject",
-    "description": "Description",
-    "priority": "Priority",
-    "category": "Category",
-    "none": "None",
-    "categoriesCouldnTBeLoaded": "Categories couldn't be loaded.",
-    "retry": "Retry",
     "cancel": "Cancel",
     "failedToCreateTicket": "Failed to create ticket",
     "ticketCreatedWithNumber": "Ticket {{ticket}} created",
     "ticketCreated": "Ticket created",
     "openTicketWarning": "This alert already has open ticket {{ticket}}. Creating another is allowed but may duplicate work.",
     "creating": "Creating…",
-    "createTicket": "Create ticket",
-    "priorityOption": {
-      "low": "Low",
-      "normal": "Normal",
-      "high": "High",
-      "urgent": "Urgent"
-    }
+    "createTicket": "Create ticket"
   },
   "notificationChannelForm": {
     "channelName": "Channel name",

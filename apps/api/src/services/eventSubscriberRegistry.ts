@@ -17,6 +17,26 @@ export interface DurableEventSubscriber {
   handler: (event: BreezeEvent) => Promise<void>;
   /** Per-subscriber BullMQ retry policy for deliver-event jobs. */
   retry?: { attempts: number; backoffMs: number };
+  /**
+   * Skip an event that happened longer ago than this. For subscribers that act
+   * on a device: an event that waited in an outbox through an outage must not
+   * start a script hours later. Every other subscriber still gets the event.
+   */
+  maxEventAgeMs?: number;
+}
+
+/** True when `event` is past the subscriber's age limit. An unreadable time is not too old. */
+export function isEventTooOldFor(sub: DurableEventSubscriber, event: BreezeEvent, now = Date.now()): boolean {
+  if (sub.maxEventAgeMs === undefined) return false;
+  const occurredAt = Date.parse(event.metadata?.timestamp ?? '');
+  return Number.isFinite(occurredAt) && now - occurredAt > sub.maxEventAgeMs;
+}
+
+export function logEventTooOld(sub: DurableEventSubscriber, event: BreezeEvent): void {
+  console.warn('[EventBus] event too old for subscriber; not handled', JSON.stringify({
+    errorId: 'EVENT_TOO_OLD_FOR_SUBSCRIBER', eventId: event.id, eventType: event.type, orgId: event.orgId,
+    subscriberId: sub.id, occurredAt: event.metadata.timestamp, maxEventAgeMs: sub.maxEventAgeMs,
+  }));
 }
 
 const registry = new Map<SubscriberId, DurableEventSubscriber>();

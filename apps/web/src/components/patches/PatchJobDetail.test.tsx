@@ -117,6 +117,9 @@ describe('PatchJobDetail', () => {
           skipped('h', 'requested_patches_no_longer_eligible'),
           skipped('i', 'declined'),
           skipped('j', 'all_patches_left_out_by_decision'),
+          skipped('k', 'run_not_started_in_time'),
+          skipped('l', 'run_stopped_before_device'),
+          skipped('m', 'maintenance_window'),
         ],
       },
     }));
@@ -155,6 +158,9 @@ describe('PatchJobDetail', () => {
     expect(screen.getByTestId('patch-job-result-skip-reason-j')).toHaveTextContent(
       'Skipped: every update for this device was declined or deferred by somebody, so nothing was installed.',
     );
+    expect(screen.getByTestId('patch-job-result-skip-reason-k')).toHaveTextContent('the run did not start within 30 minutes of its time');
+    expect(screen.getByTestId('patch-job-result-skip-reason-l')).toHaveTextContent("the run ended or was interrupted before it was this device's turn");
+    expect(screen.getByTestId('patch-job-result-skip-reason-m')).toHaveTextContent('a maintenance window was holding patches back');
   });
 
   it('shows an empty-results message when the job has no per-device results', async () => {
@@ -239,6 +245,11 @@ describe('PatchJobDetail', () => {
       expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
         'Restart held: BitLocker could not be suspended, so the device was not restarted.',
       );
+    });
+
+    it('says that the install was recorded too late for its restart', async () => {
+      load([patchRow(), holdOnly('install_recorded_late')]);
+      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent('so the device was not restarted late');
     });
 
     it('shows a generic line for a reason it does not know', async () => {

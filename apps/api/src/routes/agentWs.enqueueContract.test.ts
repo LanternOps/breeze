@@ -61,11 +61,11 @@ describe('agentWs enqueue context contract (#1105)', () => {
       }
     }
 
-    // Known sites: monitor, SNMP (orphaned + tracked), discovery x2, backup,
-    // DR reconcile — five now in agentWs.ts and two in the extracted handlers.
+    // Known sites: monitor, SNMP (orphaned + tracked), discovery x2,
+    // DR reconcile — four now in agentWs.ts and two in the extracted handlers.
     // If the scan finds fewer, the regex rotted or a site moved to a third file
     // — fix the scan, don't delete the assertion.
-    expect(total).toBeGreaterThanOrEqual(7);
+    expect(total).toBeGreaterThanOrEqual(6);
   });
 });
 
@@ -73,31 +73,27 @@ describe('agentWs enqueue context contract (#1105)', () => {
  * Static contract (#3027): the backup `process-results` payload is built by a
  * HAND-MAINTAINED, key-by-key object literal in agentWs.ts. Every key the queue
  * schema declares has to appear in it, or that field is silently dropped on the
- * primary (Redis-up) path while every other test still passes.
+ * way to the queue while every other test still passes.
  *
  * This is not hypothetical — it is how #3027 stayed hidden. `vssMetadata` could
  * be added to both zod schemas, persisted correctly, projected correctly, and
  * covered by tests at every individual hop, and STILL never reach the database,
  * because the one line that forwards it lives in a literal nothing asserts on.
  * Per-field tests cannot catch that class; only a completeness check can.
- *
- * Note the asymmetry that makes the literal the fragile half: the Redis-DOWN
- * branch a few lines below spreads `...(backupData ?? {})` and is structurally
- * immune to this failure.
  */
 describe('agentWs backup enqueue payload completeness (#3027)', () => {
   // Keys legitimately absent from the literal, with the reason. Adding to this
   // set must be a deliberate, reviewed decision — that is the whole point.
   const NOT_IN_LITERAL = new Map<string, string>([
-    ['jobId', 'passed as a positional argument to enqueueBackupResults, not inside the result object'],
+    ['jobId', 'passed as a positional argument to buildBackupResultsJob, not inside the result object'],
   ]);
 
   it('forwards every key backupProcessResultSchema declares', () => {
-    const start = source.indexOf('await runOutsideDbContext(() => enqueueBackupResults(');
+    const start = source.indexOf('resultJob = queueJobFor(');
     expect(start, 'the backup enqueue call site moved — fix this scan, do not delete it').toBeGreaterThan(-1);
     // Bound the window to the call, not the rest of the file, so an unrelated
     // mention of a key elsewhere cannot make this pass vacuously.
-    const literal = source.slice(start, source.indexOf('Redis unavailable', start));
+    const literal = source.slice(start, source.indexOf('instanceof z.ZodError', start));
     expect(literal.length).toBeGreaterThan(0);
 
     const declaredKeys = Object.keys(backupProcessResultSchema.shape);
@@ -112,7 +108,7 @@ describe('agentWs backup enqueue payload completeness (#3027)', () => {
 
     expect(
       missing,
-      `agentWs.ts's enqueueBackupResults literal is missing ${missing.join(', ')} — ` +
+      `agentWs.ts's backup result literal is missing ${missing.join(', ')} — ` +
         'those fields are declared on the queue schema but never forwarded, so they are ' +
         'silently dropped on the primary path (#3027).'
     ).toEqual([]);

@@ -664,6 +664,12 @@ export async function generateAlertSummaryReport(
   }
 
   const whereCondition = and(...conditions);
+  // Named only inside the report's org and sites, as in the Executive Summary.
+  const namedDeviceJoin = and(
+    eq(alerts.deviceId, devices.id),
+    eq(devices.orgId, orgId),
+    authority.scope.kind === 'restricted' ? inArray(devices.siteId, authority.scope.siteIds) : undefined,
+  );
 
   const data = await db
     .select({
@@ -677,7 +683,7 @@ export async function generateAlertSummaryReport(
       ruleName: alertRules.name
     })
     .from(alerts)
-    .leftJoin(devices, eq(alerts.deviceId, devices.id))
+    .leftJoin(devices, namedDeviceJoin)
     .leftJoin(alertRules, eq(alerts.ruleId, alertRules.id))
     .where(whereCondition)
     .orderBy(desc(alerts.triggeredAt));

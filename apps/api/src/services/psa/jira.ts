@@ -4,6 +4,9 @@
  * Supports both Jira Cloud and Jira Server/Data Center
  */
 import { psaFetch } from './http';
+import { psaApiError, psaUnreadableAnswerError, readPsaJson } from './httpError';
+
+const MAX_DISPLAY_NAME_LENGTH = 100;
 
 export interface JiraCredentials {
   type: 'cloud' | 'server';
@@ -101,10 +104,12 @@ class JiraClient {
   ): Promise<T> {
     const url = `${this.credentials.baseUrl}/rest/api/3${path}`;
 
+    const authHeaders = { 'Authorization': this.getAuthHeader() };
+
     const response = await psaFetch(url, {
       method,
       headers: {
-        'Authorization': this.getAuthHeader(),
+        ...authHeaders,
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
@@ -112,31 +117,26 @@ class JiraClient {
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Jira API error (${response.status}): ${error}`);
+      throw await psaApiError('Jira', response, { credentials: this.credentials, authHeaders });
     }
 
     if (response.status === 204) {
       return undefined as T;
     }
 
-    return response.json();
+    return readPsaJson<T>('Jira', response);
   }
 
   /**
    * Test connection to Jira
    */
-  async testConnection(): Promise<{ success: boolean; message: string; user?: string }> {
+  async testConnection(): Promise<{ success: boolean; message: string }> {
     try {
-      const myself = await this.request<{ displayName: string; emailAddress: string }>(
-        'GET',
-        '/myself'
-      );
-      return {
-        success: true,
-        message: `Connected as ${myself.displayName}`,
-        user: myself.emailAddress || myself.displayName
-      };
+      // An answer without a name did not come from Jira.
+      const myself = await this.request<{ displayName?: unknown } | null | undefined>('GET', '/myself');
+      const name = typeof myself?.displayName === 'string' ? myself.displayName.trim() : '';
+      if (!name) throw psaUnreadableAnswerError('Jira', 200);
+      return { success: true, message: `Connected as ${name.slice(0, MAX_DISPLAY_NAME_LENGTH)}` };
     } catch (err) {
       return {
         success: false,

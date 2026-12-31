@@ -154,6 +154,24 @@ describe('focus after an archive or a restore', () => {
     await waitFor(() => expect(oneHeading()).toHaveFocus());
   });
 
+  it('a restore says when it withdrew a confirmed permanent deletion', async () => {
+    restoreAnswers(() => json({ status: 'active', recreateRequired: [], erasureWithdrawn: true }));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/^Acme Dental was restored\. A permanent deletion of this organization was confirmed/),
+    })));
+  });
+
+  it('a restore refused after a deletion has begun names the organization and not its id', async () => {
+    restoreAnswers(() => json({ error: `Organization ${ORG} cannot be restored`, code: 'ERASURE_BEGUN' }, 409));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringMatching(/^Acme Dental cannot be restored: its permanent deletion has begun/),
+    })));
+  });
+
   it('a restore to a suspended organization gives focus to the heading of its card, however late the card comes', async () => {
     let restored = false;
     let answerReports!: (res: Response) => void;

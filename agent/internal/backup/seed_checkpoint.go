@@ -17,6 +17,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
 const checkpointKind = "seed_checkpoint"
@@ -194,7 +195,7 @@ func (c *seedCheckpoint) excluded(key, label string) bool {
 			continue
 		}
 		rel, err := c.names.relative(root, key)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !seedinventory.LocalPath(rel) {
 			continue
 		}
 		if c.exclude == nil {
@@ -415,7 +416,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 				c.coverage.RootViews[f.SeedRoot] = "live"
 			} else {
 				for i, root := range c.roots {
-					if rel, err := c.names.relative(root, c.names.entryKey(f)); err == nil && filepath.IsLocal(rel) {
+					if rel, err := c.names.relative(root, c.names.entryKey(f)); err == nil && seedinventory.LocalPath(rel) {
 						c.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "live"
 					}
 				}
@@ -624,7 +625,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 func (c *seedCheckpoint) liveDirectory(name string) string {
 	label, rel, _ := strings.Cut(name, "/")
 	root := c.liveRoots[label]
-	if root == "" || rel != "" && !filepath.IsLocal(filepath.FromSlash(rel)) {
+	if root == "" || rel != "" && !seedinventory.LocalPath(filepath.FromSlash(rel)) {
 		return ""
 	}
 	return filepath.Join(root, filepath.FromSlash(rel))
