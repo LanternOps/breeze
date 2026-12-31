@@ -20,6 +20,13 @@ describe.each(locales)('ticket statuses in %s', (locale) => {
     expect(status.on_hold).not.toBe(status.pending);
   });
 
+  it('the SLA texts name them differently', () => {
+    const { pending, onHold } = tickets.slaTimers.status;
+    expect(pending).toBeTruthy();
+    expect(onHold).toBeTruthy();
+    expect(onHold).not.toBe(pending);
+  });
+
   it('the buttons that set them read differently', () => {
     const { setPending, putOnHold } = tickets.ticketWorkbench.pending;
     expect(putOnHold).toBeTruthy();
