@@ -56,7 +56,7 @@ func TestStreamObjectMatchesDownload(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			noSleep(t)
 			const key = "snapshots/s1/files/a"
-			run := func(read func(p *Provider) error) (err error, requests int) {
+			run := func(read func(p *Provider) error) (requests int, err error) {
 				storage := newFakeStorage(t)
 				storage.put(key, data)
 				storage.setHook(func(w http.ResponseWriter, _ *http.Request) bool {
@@ -65,14 +65,15 @@ func TestStreamObjectMatchesDownload(t *testing.T) {
 				})
 				cp := newFakeControlPlane(t, storage)
 				p := newTestProvider(t, cp, testDescriptor(cp, time.Now()), Options{})
-				return read(p), requests
+				err = read(p)
+				return requests, err
 			}
 
 			dst := filepath.Join(t.TempDir(), "a")
-			fileErr, fileRequests := run(func(p *Provider) error { return p.DownloadContext(t.Context(), key, dst) })
+			fileRequests, fileErr := run(func(p *Provider) error { return p.DownloadContext(t.Context(), key, dst) })
 			var got bytes.Buffer
 			attempts := 0
-			streamErr, streamRequests := run(func(p *Provider) error {
+			streamRequests, streamErr := run(func(p *Provider) error {
 				return p.StreamObject(t.Context(), key, func() io.Writer { attempts++; got.Reset(); return &got })
 			})
 

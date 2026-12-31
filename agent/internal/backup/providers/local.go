@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -541,8 +542,8 @@ func (p *LocalProvider) openObject(ctx context.Context, remotePath string) (_ io
 	}
 	var open []io.Closer
 	closeObject := func() {
-		for i := len(open) - 1; i >= 0; i-- {
-			_ = open[i].Close() // read-only
+		for _, c := range slices.Backward(open) {
+			_ = c.Close() // read-only
 		}
 	}
 	defer func() {
