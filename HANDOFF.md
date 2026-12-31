@@ -146,3 +146,38 @@ Review run: in-session reviewer subagent. It found no access defect.
 - Of the integration files, those named in the table were run; other files that only mention "impact" or `aiAgentRuns` in their text were left to CI.
 
 Refused calls: none. No private note.
+
+## Round 2
+
+Branch `fix/agent-run-filters`, pushed, with the newest `main` merged in. No pull request. Both points held in the code and are fixed; nothing was refused as wrong.
+
+| point | what changed | test that shows it |
+|---|---|---|
+| 1. A link to an agent that is not in the list | The effect that dropped the condition is gone. The condition stays in the filter and in the address, and the server is asked with it. The chip reads "Agent is an agent that is not in the list" (8 languages), or has the name that the agent's runs carry. The picker offers the agents that were read, and beside them only the one the filter holds. | `RunsListPage.test.tsx`: "shows the runs of that agent, says in words that it is not in the list, and can be let go"; "takes the name of that agent from its runs"; "keeps an agent that is not in the list beside the status"; "asks for an agent that is not in the list in the organization of the address"; the switch to the organization of a link now keeps the agent too |
+| 2. An agent or organization that is no id | Nothing is read, and the page says that the filter cannot be applied, as for a device. With one organization selected in the header, an organization that is no id is a chip that can be removed, not a link to another organization. | `RunsListPage.filters.test.tsx`: "reads nothing for an agent that is no id …", "… beside another filter", "… for an organization that is no id …"; "is shown as the filter that cannot be applied, and taking it away lists the runs" |
+| 3. The missing test | No code changed; it was right. | `RunsListPage.filters.test.tsx`: "asks from local midnight to local midnight", to summer time and back (America/Denver), chosen in the bar |
+
+- `#agent=%` (a broken escape) used to list all runs. It is no id, so it now says that the filter cannot be applied; that test was changed.
+- The test ids `a1`, `org-1` and the like became real ids, because the page no longer takes the short ones.
+- A held filter and a failed read of the agents are as they were. While the agents are being read, the chip says "Unknown agent" unless a run names the agent.
+
+**Seen red first:** 11 tests. Nine failed on the code of round 1. The two for the clocks passed on it, so they were seen red on a copy of the code that counts a day as 24 hours.
+
+**Ran**
+
+| check | result |
+|---|---|
+| `components/aiAgents`, after the merge | 20 files, 701 passed |
+| all web tests that read the source from disk (196 of 196 files), with `src/locales` and `src/lib/i18n`, after the merge | 208 files, 4492 passed, 1 todo |
+| the filter label test | passed |
+| ESLint on the changed files | passed |
+| web type check (`astro check`), before the merge of three unrelated commits from `main` | 0 errors |
+
+**Did not run:** API tests and API type check (no API file changed), `pnpm pre-pr`, Playwright, a browser.
+
+**Sentences that are different now**
+
+- "Pull request text", third bullet of the summary: after "`?agentId=`, `#agent=`, `#status=` and `#org=` still open." add "A link to an agent that is not in the list, for example one that is switched off, shows the runs of that agent."
+- "Pull request text", Testing: `components/aiAgents` has 701 tests now.
+- "Release note": add "A link to the runs of an agent that is switched off shows that agent's runs."
+- "Decisions for the owner", 7: no longer true. The agent stays in the filter.
