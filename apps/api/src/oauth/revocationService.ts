@@ -4,6 +4,7 @@ import { oauthClients, oauthClientPartnerGrants, oauthGrants, oauthRefreshTokens
 import { revokeGrantsDurablyInCurrentDbContext } from './grantStatus';
 import { writeOAuthRevocationMarkerDurably } from './revocationRetry';
 import { ERROR_IDS, logOauthError } from './log';
+import { countPeopleOfLiveGrants } from '../services/connectedAppPeople';
 
 // Grant-marker TTL must outlive the longest access JWT minted under a grant.
 // Kept in sync with `ACCESS_TOKEN_TTL_SECONDS` in oauth/provider.ts (1800s
@@ -36,6 +37,8 @@ export type OAuthRevocationScope =
 export interface RevokeClientFamiliesResult {
   grants: number;
   refreshTokens: number;
+  /** Partner scope only: that partner's people who lose a living connection. */
+  affectedPeople?: number;
 }
 
 /**
@@ -173,6 +176,11 @@ async function revokeClientFamiliesInSystemContext(
   const grantIds = grants.map((g) => g.id);
   const refreshIds = refreshRows.map((r) => r.id);
 
+  // Counted from exactly the grants this transaction revokes, before the stamp.
+  const affectedPeople = scope.kind === 'partner'
+    ? await countPeopleOfLiveGrants(scope.partnerId, grantIds, now)
+    : undefined;
+
   // Consumes every live authorization code for these Grants, then stamps
   // revoked_at — see revokeGrantsDurablyInCurrentDbContext for why that order.
   // The explicit refresh rows are revoked separately below because a partner
@@ -215,7 +223,11 @@ async function revokeClientFamiliesInSystemContext(
   }
 
   return {
-    result: { grants: grants.length, refreshTokens: refreshRows.length },
+    result: {
+      grants: grants.length,
+      refreshTokens: refreshRows.length,
+      ...(affectedPeople === undefined ? {} : { affectedPeople }),
+    },
     retryQueued,
   };
 }

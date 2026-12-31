@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   // job is just authorization (join-row check), scope selection, and 503 on
   // marker-write failure. The service's own behavior is covered in
   // oauth/revocationService.test.ts + the integration suite.
-  revokeClientFamilies: vi.fn(async () => ({ grants: 0, refreshTokens: 0 })),
+  revokeClientFamilies: vi.fn(async () => ({ grants: 0, refreshTokens: 0, affectedPeople: 0 })),
   permissionDenied: false,
   mfaDenied: false,
   eq: vi.fn((left: unknown, right: unknown) => ({ op: 'eq', left, right })),
@@ -81,6 +81,13 @@ vi.mock('../config/env', () => ({ MCP_OAUTH_ENABLED: true }));
 const toolListModes = vi.hoisted(() => ({ getPartnerClientToolListModes: vi.fn() }));
 vi.mock('../services/mcpConnectionToolListMode', () => toolListModes);
 
+// The query is proved on real Postgres in connectedAppsAuthorizedBy.integration.test.ts.
+const people = vi.hoisted(() => ({ getPartnerConnectedAppPeople: vi.fn() }));
+vi.mock('../services/connectedAppPeople', () => people);
+
+const audit = vi.hoisted(() => ({ writeRouteAudit: vi.fn() }));
+vi.mock('../services/auditEvents', () => audit);
+
 import { connectedAppsRoutes } from './connectedApps';
 
 function resetAuth(partnerId: string | null = 'current-partner') {
@@ -142,11 +149,13 @@ describe('connectedAppsRoutes', () => {
     mocks.update.mockReset();
     mocks.delete.mockReset();
     mocks.revokeClientFamilies.mockReset();
-    mocks.revokeClientFamilies.mockResolvedValue({ grants: 0, refreshTokens: 0 });
+    mocks.revokeClientFamilies.mockResolvedValue({ grants: 0, refreshTokens: 0, affectedPeople: 0 });
     mocks.permissionDenied = false;
     mocks.mfaDenied = false;
     toolListModes.getPartnerClientToolListModes.mockReset();
     toolListModes.getPartnerClientToolListModes.mockResolvedValue((id: string) => (id === 'client-1' ? 'mixed' : null));
+    people.getPartnerConnectedAppPeople.mockReset();
+    people.getPartnerConnectedAppPeople.mockResolvedValue(() => ({ people: [], count: 0 }));
     resetAuth();
   });
 
@@ -199,6 +208,15 @@ describe('connectedAppsRoutes', () => {
         disabledAt: null,
       },
     ]);
+    people.getPartnerConnectedAppPeople.mockResolvedValue((id: string) => (id === 'client-1'
+      ? {
+          people: [{
+            id: 'u2', name: 'Ada', email: 'ada@example.test',
+            authorizedAt: new Date('2026-04-21T09:00:00.000Z'), lastUsedAt: null,
+          }],
+          count: 73,
+        }
+      : { people: [], count: 0 }));
     const res = await loadApp().request('/api/v1/settings/connected-apps');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -209,6 +227,11 @@ describe('connectedAppsRoutes', () => {
           created_at: '2026-04-20T12:00:00.000Z',
           last_used_at: '2026-04-22T12:00:00.000Z',
           mcp_tool_list_mode: 'mixed',
+          authorized_by: [{
+            id: 'u2', name: 'Ada', email: 'ada@example.test',
+            authorized_at: '2026-04-21T09:00:00.000Z', last_used_at: null,
+          }],
+          authorized_by_count: 73,
         },
         {
           client_id: 'client-2',
@@ -216,12 +239,17 @@ describe('connectedAppsRoutes', () => {
           created_at: '2026-04-21T12:00:00.000Z',
           last_used_at: null,
           mcp_tool_list_mode: null,
+          authorized_by: [],
+          authorized_by_count: 0,
         },
       ],
     });
     // #12429: summarised for the caller's own partner, and no other.
     expect(toolListModes.getPartnerClientToolListModes).toHaveBeenCalledTimes(1);
     expect(toolListModes.getPartnerClientToolListModes).toHaveBeenCalledWith('current-partner');
+    // One read for all apps, for the caller's own partner.
+    expect(people.getPartnerConnectedAppPeople).toHaveBeenCalledTimes(1);
+    expect(people.getPartnerConnectedAppPeople).toHaveBeenCalledWith('current-partner');
   });
 
   it('returns an empty client list', async () => {
@@ -260,6 +288,8 @@ describe('connectedAppsRoutes', () => {
           created_at: '2026-04-21T12:00:00.000Z',
           last_used_at: null,
           mcp_tool_list_mode: null,
+          authorized_by: [],
+          authorized_by_count: 0,
         },
       ],
     });
@@ -347,13 +377,22 @@ describe('connectedAppsRoutes', () => {
     // scope so code-only grants are revoked and other partners on the shared
     // client are left untouched (MCP-OAUTH-07).
     queueSelect([{ clientId: 'client-1', partnerId: 'current-partner' }], 'limit');
+    mocks.revokeClientFamilies.mockResolvedValueOnce({ grants: 5, refreshTokens: 4, affectedPeople: 3 });
 
     const res = await loadApp().request('/api/v1/settings/connected-apps/client-1', {
       method: 'DELETE',
     });
 
-    expect(res.status).toBe(204);
-    expect(await res.text()).toBe('');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ affected_people: 3 });
+    expect(audit.writeRouteAudit).toHaveBeenCalledTimes(1);
+    expect(audit.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      action: 'oauth.client.partner_revoke',
+      resourceType: 'oauth_client',
+      resourceId: 'client-1',
+      details: { affectedPeople: 3, grantsRevoked: 5, refreshTokensRevoked: 4 },
+    });
     expect(mocks.revokeClientFamilies).toHaveBeenCalledTimes(1);
     expect(mocks.revokeClientFamilies).toHaveBeenCalledWith('client-1', {
       kind: 'partner',
@@ -383,6 +422,7 @@ describe('connectedAppsRoutes', () => {
     });
 
     expect(res.status).toBe(503);
+    expect(audit.writeRouteAudit).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 });

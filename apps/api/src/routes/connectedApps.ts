@@ -11,6 +11,8 @@ import { MCP_OAUTH_ENABLED } from '../config/env';
 import { PERMISSIONS } from '../services/permissions';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { getPartnerClientToolListModes } from '../services/mcpConnectionToolListMode';
+import { getPartnerConnectedAppPeople } from '../services/connectedAppPeople';
+import { writeRouteAudit } from '../services/auditEvents';
 
 export const connectedAppsRoutes = new Hono();
 
@@ -64,16 +66,30 @@ if (MCP_OAUTH_ENABLED) {
     // each edits their own under Account → Connected apps.
     const toolListModeOf = await getPartnerClientToolListModes(partnerId);
 
+    // Who a disconnect would affect: this partner's people with a living connection.
+    const peopleOf = await getPartnerConnectedAppPeople(partnerId);
+
     return c.json({
       clients: rows
         .filter((r) => !r.disabledAt)
-        .map((r) => ({
-          client_id: r.clientId,
-          client_name: ((r.metadata as { client_name?: string } | null)?.client_name) ?? r.clientId,
-          created_at: r.createdAt,
-          last_used_at: r.lastUsedAt,
-          mcp_tool_list_mode: toolListModeOf(r.clientId),
-        })),
+        .map((r) => {
+          const { people, count } = peopleOf(r.clientId);
+          return {
+            client_id: r.clientId,
+            client_name: ((r.metadata as { client_name?: string } | null)?.client_name) ?? r.clientId,
+            created_at: r.createdAt,
+            last_used_at: r.lastUsedAt,
+            mcp_tool_list_mode: toolListModeOf(r.clientId),
+            authorized_by: people.map((p) => ({
+              id: p.id,
+              name: p.name,
+              email: p.email,
+              authorized_at: p.authorizedAt,
+              last_used_at: p.lastUsedAt,
+            })),
+            authorized_by_count: count,
+          };
+        }),
     });
   });
 
@@ -105,8 +121,9 @@ if (MCP_OAUTH_ENABLED) {
     // rather than a hidden-but-partially-revoked app. Only this partner's
     // join row is removed; other partners on the same shared client keep
     // working.
+    let revoked: Awaited<ReturnType<typeof revokeClientFamilies>>;
     try {
-      await revokeClientFamilies(clientId, { kind: 'partner', partnerId });
+      revoked = await revokeClientFamilies(clientId, { kind: 'partner', partnerId });
     } catch (err) {
       logOauthError({
         errorId: ERROR_IDS.OAUTH_REVOCATION_CACHE_WRITE_FAILED,
@@ -117,6 +134,19 @@ if (MCP_OAUTH_ENABLED) {
       throw new HTTPException(503, { message: 'revocation failed — the app may still have access; please retry' });
     }
 
-    return c.body(null, 204);
+    const affectedPeople = revoked.affectedPeople ?? 0;
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'oauth.client.partner_revoke',
+      resourceType: 'oauth_client',
+      resourceId: clientId,
+      details: {
+        affectedPeople,
+        grantsRevoked: revoked.grants,
+        refreshTokensRevoked: revoked.refreshTokens,
+      },
+    });
+
+    return c.json({ affected_people: affectedPeople });
   });
 }
