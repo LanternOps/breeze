@@ -467,6 +467,19 @@ describe('the time zone', () => {
     await open();
     expect(calls('/orgs/sites/')).toEqual([]);
   });
+
+  it.each([
+    ['there is no site', {}],
+    ['the site has none', { siteId: SITE }],
+  ])('is the one of the partner when %s', async (_why, choice) => {
+    answer = (url) => {
+      if (url === '/partner/me') return json({ timezone: 'America/Denver' });
+      return url.startsWith('/orgs/sites/') ? json({ id: SITE, orgId: A, timezone: null }) : undefined;
+    };
+    put(choice);
+    await open();
+    expect(zone()).toBe('America/Denver');
+  });
 });
 
 describe('whose choice it is', () => {

@@ -221,6 +221,24 @@ describe('verifyMicrosoftAdminIdentity', () => {
     });
   });
 
+  // #15047: the reason names what to fix, and never a value of the token.
+  it.each([
+    ['no wids claim', { wids: undefined }, 'roles_claim_missing'],
+    ['no other required claim', { oid: undefined }, 'claim_missing'],
+    ['another application', { aud: TENANT_ID }, 'audience_mismatch'],
+    ['another issuer', { iss: 'https://login.microsoftonline.com/other/v2.0' }, 'issuer_mismatch'],
+    ['another nonce', { nonce: 'stale-nonce' }, 'nonce_mismatch'],
+    ['an expired token', { exp: NOW_SECONDS - 1 }, 'token_expired'],
+    ['roles that are no list', { wids: GLOBAL_ADMIN_ROLE_ID }, 'token_malformed'],
+  ])('says why the token is refused: %s', async (_label, overrides, reason) => {
+    await expect(verify(await sign(overrides))).rejects.toMatchObject({ code: 'identity_token_invalid', reason });
+  });
+
+  it('says that the signature is the reason, and that a broken token is one', async () => {
+    await expect(verify(await sign({}, otherPrivateKey))).rejects.toMatchObject({ reason: 'signature_invalid' });
+    await expect(verify('not-a-token' as OpaqueIdentityToken)).rejects.toMatchObject({ reason: 'token_malformed' });
+  });
+
   it('returns preferred_username only when it is a bounded printable string', async () => {
     expect((await verify(await sign({ preferred_username: 'admin@tenant.example' }), { expectedTenantId: null }))
       .administratorUsername).toBe('admin@tenant.example');

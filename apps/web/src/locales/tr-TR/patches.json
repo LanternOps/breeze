@@ -302,8 +302,14 @@
       "derivedNote": "Türetilmiş derecelendirme",
       "derivedTooltip": "Satıcı bu güncelleme için bir derecelendirme yayımlamadı. Bu önem derecesi, sınıflandırmasından ve başlığından türetildi."
     },
+    "needed": {
+      "only": "Yalnızca bir cihazın ihtiyaç duyduğu yamalar",
+      "emptyTitle": "Hiçbir cihazın yamaya ihtiyacı yok",
+      "emptyDescription": "Bildirilen tüm yamalar kurulu veya artık sunulmuyor.",
+      "showAll": "Hiçbir cihazın ihtiyaç duymadığı yamaları göster"
+    },
     "approval": {
-      "pending": "Beklemede",
+      "pending": "Onaylanmadı",
       "approved": "Onaylandı",
       "declined": "Reddedildi",
       "deferred": "Ertelendi",

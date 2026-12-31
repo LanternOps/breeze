@@ -18,6 +18,7 @@ import { networkAssetScopeCondition, type NetworkAssetScope } from '../networkAs
 import { assetBaseFrom, isMonitoredSql, type AssetJoin } from './assetBase';
 import { compileNetworkAssetFilter } from './filter';
 import { readNetworkAssetFields, toNetworkAssetListRow } from './rows';
+import { scannedRangesFor } from './scannedNetworks';
 import { networkAssetSearch } from './search';
 import { networkAssetOrder } from './sort';
 
@@ -31,7 +32,8 @@ export async function runNetworkAssetList(
 
   // Everything the request can be refused for, before any read and for every caller alike.
   const order = networkAssetOrder(query.sortBy, query.sortDir);
-  const filter = compileNetworkAssetFilter(query.filter ?? null, { scope, siteId: scope.siteId, ranges: null });
+  const asked = query.filter ?? null;
+  const filter = compileNetworkAssetFilter(asked, { scope, siteId: scope.siteId, ranges: scannedRangesFor(scope, asked) });
   const search = query.search ? networkAssetSearch(query.search) : undefined;
 
   // A caller restricted to no site at all (`restrictedToNothing`).
@@ -47,6 +49,7 @@ export async function runNetworkAssetList(
 
   const ids = await boundedRead(deadline, Date.now, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
+      ${filter.with}
       SELECT ${discoveredAssets.id} AS id
         FROM ${assetBaseFrom(scope, new Set([...matching, ...order.needs]))}
        WHERE ${where}
@@ -68,6 +71,7 @@ export async function runNetworkAssetList(
   let total: number | null = null;
   if (query.includeTotal) {
     const [row] = await boundedRead(deadline, Date.now, (tx) => tx.execute<{ total: unknown }>(sql`
+      ${filter.with}
       SELECT count(*) AS total FROM ${assetBaseFrom(scope, matching)} WHERE ${where}`), undefined, 'counts');
     total = Number(row?.total ?? 0);
   }

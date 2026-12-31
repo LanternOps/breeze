@@ -151,6 +151,15 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       expect(await screen.findByText('Device Results')).toBeInTheDocument();
     });
 
+    it('no device to run on: says so, and links to the skipped run (#14024)', async () => {
+      const toast = await runNow(() => jsonResponse({ run: { ...RUN, status: 'skipped', devicesTargeted: 0 } }));
+      expect(toast).toMatchObject({
+        type: 'warning',
+        message: '“Nightly cleanup” ran on no device: its target has none right now.',
+        action: { label: 'View run' },
+      });
+    });
+
     it.each(['started', 'no answer'])('its link still works from another page (%s)', async (outcome) => {
       const toast = await runNow(() => jsonResponse(outcome === 'started' ? { run: RUN } : null, outcome === 'started' ? 200 : 504));
       cleanup();
