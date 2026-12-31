@@ -32,7 +32,8 @@ it('refuses the step until the number is typed, and sends the typed 0', async ()
   render(<DeploymentWizard initialCatalogId="cat-m" />);
   await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+  // The first one is the choice of the target; the device list has an "Advanced" of its own.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Advanced' })[0]!);
   fireEvent.click(screen.getByRole('button', { name: 'Advanced Filter' }));
   fireEvent.click(screen.getByTestId('condition-field-button'));
   fireEvent.click(screen.getByTestId('condition-field-hardware.cpuCores'));
