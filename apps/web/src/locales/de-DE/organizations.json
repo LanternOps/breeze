@@ -724,15 +724,12 @@
       "newTicket": "Neues Ticket",
       "workHere": "In dieser Organisation arbeiten",
       "settings": "Einstellungen",
-      "edit": "Organisation bearbeiten",
       "archive": "Organisation archivieren",
       "merge": "In eine andere Organisation zusammenführen",
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
-    "search": {
-      "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen"
-    },
+    "search": { "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen" },
     "filters": {
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
@@ -742,18 +739,7 @@
       "unlinked": "Nicht verknüpft",
       "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "columns": {
-      "setup": "Einrichtung",
-      "account": "Kontodaten",
-      "tickets": "Offene Tickets",
-      "integrations": "Integrationen",
-      "order": "Reihenfolge",
-      "name": "Organisation",
-      "status": "Status",
-      "devices": "Geräte",
-      "sites": "Standorte",
-      "contact": "Hauptansprechpartner"
-    },
+    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
     "band": {
       "label": "Bereitschaft der Organisationen",
       "all": "Organisationen",
@@ -801,17 +787,8 @@
       "backup": "Backup für {{orgName}} öffnen"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "DNS-Filter"
-      },
-      "state": {
-        "linked": "Verknüpft",
-        "pending": "Ausstehend",
-        "error": "Erfordert Aufmerksamkeit",
-        "identity": "Nur Identität",
-        "not_linked": "Nicht verknüpft"
-      },
+      "system": { "psa": "PSA", "dns_filter": "DNS-Filter" },
+      "state": { "linked": "Verknüpft", "pending": "Ausstehend", "error": "Erfordert Aufmerksamkeit", "identity": "Nur Identität", "not_linked": "Nicht verknüpft" },
       "reason": {
         "suggested_match": "Vorgeschlagene Zuordnung, noch nicht bestätigt",
         "sync_error": "Letzte Synchronisierung fehlgeschlagen",
@@ -840,11 +817,7 @@
         "openSettings": "{{system}}-Einstellungen öffnen"
       }
     },
-    "tickets": {
-      "open": "{{count}} offen",
-      "awaiting": "{{count}} warten auf Kunde",
-      "sla": "{{count}} SLA verletzt"
-    },
+    "tickets": { "open": "{{count}} offen", "awaiting": "{{count}} warten auf Kunde", "sla": "{{count}} SLA verletzt" },
     "meta": {
       "workspace": "Arbeitsbereich",
       "devices_one": "{{count}} Gerät",
@@ -904,10 +877,9 @@
       "submit": "Status ändern",
       "updated": "Status von {{name}} geändert.",
       "confirm": {
-        "suspended": "{{name}} wird ausgesetzt: seine Benutzer verlieren den Zugriff und seine Geräte melden sich nicht, bis es reaktiviert wird.",
-        "churned": "{{name}} wird als gekündigt markiert: die Organisation ist geschäftlich geschlossen und ihre Daten beginnen das Aufbewahrungsfenster.",
-        "offboarding": "{{name}} geht in das Offboarding: der Drain-Reaper sammelt seine restlichen Arbeiten ein, bevor die Organisation schließt.",
-        "reactivate": "{{name}} wird reaktiviert: seine Benutzer erhalten wieder Zugriff und seine Geräte melden sich wieder.",
+        "suspended": "{{name}} wird ausgesetzt: seine Geräte melden sich nicht mehr und können nicht verwaltet werden, und seine Benutzer können sich nicht anmelden. Verträge und Rechnungen laufen weiter. API-Schlüssel und OAuth-Grants funktionieren nicht mehr und werden später nicht wiederhergestellt. Du kannst es über den Filter „Ausgesetzt“ reaktivieren.",
+        "offboarding": "{{name}} wird offboarded: seine Benutzer werden abgemeldet und der Agent von seinen Geräten deinstalliert. Danach wird die Organisation gekündigt, und dein Personal kann sie nicht zurückholen. Wenn du die Option behalten willst, sie wiederherzustellen, archiviere sie stattdessen.",
+        "reactivate": "{{name}} wird reaktiviert: seine Geräte können sich wieder melden und dein Personal kann sie verwalten. API-Schlüssel und OAuth-Grants, die gekappt wurden, müssen neu erstellt werden.",
         "move": "{{name}} wird zu {{target}} verschoben."
       }
     },

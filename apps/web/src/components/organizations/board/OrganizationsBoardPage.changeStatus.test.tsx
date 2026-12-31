@@ -102,21 +102,47 @@ describe('OrganizationsBoardPage — change status', () => {
     vi.useRealTimers();
   });
 
-  it('offers Change status on a live org and opens the dialog with its targets and confirmation', async () => {
+  it('offers Change status on a live org and opens the dialog with its targets, nothing preselected', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
     fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-changeStatus-/));
     await flush();
     const dialog = screen.getByRole('dialog');
-    // An active org may move to trial, suspended, churned or offboarding.
+    // An active org may move to trial, suspended or offboarding. Churned is
+    // not a direct target: active/trial → churned skips the agent uninstall,
+    // leaving devices with an agent that can no longer sign in.
     expect(within(dialog).getByTestId('org-status-target-trial')).toBeTruthy();
     expect(within(dialog).getByTestId('org-status-target-suspended')).toBeTruthy();
-    expect(within(dialog).getByTestId('org-status-target-churned')).toBeTruthy();
     expect(within(dialog).getByTestId('org-status-target-offboarding')).toBeTruthy();
-    // The first target is preselected and its confirmation explains the move.
-    expect((within(dialog).getByTestId('org-status-target-trial') as HTMLInputElement).checked).toBe(true);
-    expect(within(dialog).getByTestId('org-status-confirm-text')).toHaveTextContent('Alpha Ltd will move to Trial.');
+    expect(within(dialog).queryByTestId('org-status-target-churned')).toBeNull();
+    // Nothing is preselected: no radio is checked and the confirm button
+    // stays disabled until a choice is made.
+    expect((within(dialog).getByTestId('org-status-target-trial') as HTMLInputElement).checked).toBe(false);
+    expect((within(dialog).getByTestId('org-status-target-suspended') as HTMLInputElement).checked).toBe(false);
+    expect((within(dialog).getByTestId('org-status-target-offboarding') as HTMLInputElement).checked).toBe(false);
+    expect((within(dialog).getByRole('button', { name: 'Change status' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('suspended rows hide the work actions and keep only the status change', async () => {
+    mockBoardApi(fetchMock, { orgs: [ALPHA, SUSPENDED] });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    const menu = openMenu(SUSPENDED.id);
+    // A suspended org's devices stop reporting and its users cannot sign in:
+    // ticket, settings, archive and merge are hidden for it.
+    expect(menu.queryByTestId(/^org-board-action-newTicket-/)).toBeNull();
+    expect(menu.queryByTestId(/^org-board-action-settings-/)).toBeNull();
+    expect(menu.queryByTestId(/^org-board-action-archive-/)).toBeNull();
+    expect(menu.queryByTestId(/^org-board-action-merge-/)).toBeNull();
+    // The status change back is the one action it keeps.
+    expect(menu.getByTestId(/^org-board-action-changeStatus-/)).toBeTruthy();
+    // A live org still offers them.
+    const liveMenu = openMenu(ALPHA.id);
+    expect(liveMenu.getByTestId(/^org-board-action-newTicket-/)).toBeTruthy();
+    expect(liveMenu.getByTestId(/^org-board-action-settings-/)).toBeTruthy();
+    expect(liveMenu.getByTestId(/^org-board-action-archive-/)).toBeTruthy();
+    expect(liveMenu.getByTestId(/^org-board-action-merge-/)).toBeTruthy();
   });
 
   it('PATCHes only the status on confirm, toasts, closes, and the row shows the new status', async () => {
@@ -180,5 +206,24 @@ describe('OrganizationsBoardPage — change status', () => {
     const statusFetch = fetchMock.mock.calls.find((c) => String(c[0]).includes('status=suspended'));
     expect(statusFetch).toBeTruthy();
     expect(desktop().getByText('Eta Suspended')).toBeTruthy();
+  });
+
+  it('re-reads the filtered list after a status change, so the row does not linger under its old status', async () => {
+    window.location.hash = `filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'suspended' }] }))}`;
+    mockBoardApi(fetchMock, { statusOrgs: [SUSPENDED] });
+    render(<OrganizationsBoardPage />);
+    await flush(400);
+    const before = fetchMock.mock.calls.filter((c) => String(c[0]).includes('status=suspended')).length;
+    fireEvent.click(openMenu(SUSPENDED.id).getByTestId(/^org-board-action-changeStatus-/));
+    await flush();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByTestId('org-status-target-active'));
+    await flush();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change status' }));
+    await flush(400);
+    // The normal list was re-read AND the filtered list too: a second
+    // status=suspended fetch after the PATCH.
+    const after = fetchMock.mock.calls.filter((c) => String(c[0]).includes('status=suspended')).length;
+    expect(after).toBe(before + 1);
   });
 });

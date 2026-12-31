@@ -405,7 +405,9 @@ export default function OrganizationsBoardPage() {
   };
   const handleOnChangeStatus = (org: Organization) => {
     setTargetOrg(org);
-    setStatusTarget(CHANGE_STATUS_TARGETS[org.status]?.[0] ?? '');
+    // No preselected target: the dialog opens with nothing chosen and the
+    // confirm button stays disabled until a choice is made.
+    setStatusTarget('');
     setModalMode('changeStatus');
   };
   const handleCloseModal = () => setModalMode('closed');
@@ -546,6 +548,9 @@ export default function OrganizationsBoardPage() {
         parseSuccess: (data) => data,
       });
       await refreshOrgs();
+      // The filtered list is a separate read: a reactivated org must leave the
+      // Suspended filter too, not linger there under its old status.
+      if (statusAsked) statusFiltered.retry();
       handleCloseModal();
       showToast({ type: 'success', message: t('orgBoard.changeStatus.updated', { name: targetOrg.name }) });
     } catch (err) {
@@ -563,7 +568,6 @@ export default function OrganizationsBoardPage() {
     if (!targetOrg) return '';
     const name = targetOrg.name;
     if (target === 'suspended') return t('orgBoard.changeStatus.confirm.suspended', { name });
-    if (target === 'churned') return t('orgBoard.changeStatus.confirm.churned', { name });
     if (target === 'offboarding') return t('orgBoard.changeStatus.confirm.offboarding', { name });
     if (targetOrg.status === 'suspended') return t('orgBoard.changeStatus.confirm.reactivate', { name });
     return t('orgBoard.changeStatus.confirm.move', { name, target: statusLabel(target) });

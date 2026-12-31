@@ -724,15 +724,12 @@
       "newTicket": "Novo chamado",
       "workHere": "Trabalhar nesta organização",
       "settings": "Configurações",
-      "edit": "Editar organização",
       "archive": "Arquivar organização",
       "merge": "Mesclar com outra organização",
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "search": {
-      "label": "Buscar organizações, contatos e e-mails"
-    },
+    "search": { "label": "Buscar organizações, contatos e e-mails" },
     "filters": {
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
@@ -742,18 +739,7 @@
       "unlinked": "Sem vínculo",
       "notHere": "A lista de organizações não pode ser filtrada por isto"
     },
-    "columns": {
-      "setup": "Configuração",
-      "account": "Dados da conta",
-      "tickets": "Chamados abertos",
-      "integrations": "Integrações",
-      "order": "Ordem",
-      "name": "Organização",
-      "status": "Status",
-      "devices": "Dispositivos",
-      "sites": "Locais",
-      "contact": "Contato principal"
-    },
+    "columns": { "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "integrations": "Integrações", "order": "Ordem", "name": "Organização", "status": "Status", "devices": "Dispositivos", "sites": "Locais", "contact": "Contato principal" },
     "band": {
       "label": "Prontidão das organizações",
       "all": "Organizações",
@@ -801,17 +787,8 @@
       "backup": "Abrir o backup de {{orgName}}"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "Filtro DNS"
-      },
-      "state": {
-        "linked": "Vinculado",
-        "pending": "Pendente",
-        "error": "Requer atenção",
-        "identity": "Somente identidade",
-        "not_linked": "Não vinculado"
-      },
+      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
+      "state": { "linked": "Vinculado", "pending": "Pendente", "error": "Requer atenção", "identity": "Somente identidade", "not_linked": "Não vinculado" },
       "reason": {
         "suggested_match": "Correspondência sugerida, ainda não confirmada",
         "sync_error": "Falha na última sincronização",
@@ -840,11 +817,7 @@
         "openSettings": "Abrir as configurações do {{system}}"
       }
     },
-    "tickets": {
-      "open": "{{count}} abertos",
-      "awaiting": "{{count}} aguardando o cliente",
-      "sla": "{{count}} SLA violados"
-    },
+    "tickets": { "open": "{{count}} abertos", "awaiting": "{{count}} aguardando o cliente", "sla": "{{count}} SLA violados" },
     "meta": {
       "workspace": "Espaço de trabalho",
       "devices_one": "{{count}} dispositivo",
@@ -904,10 +877,9 @@
       "submit": "Alterar status",
       "updated": "Status de {{name}} alterado.",
       "confirm": {
-        "suspended": "{{name}} será suspenso: seus usuários perdem o acesso e seus dispositivos param de reportar até ser reativado.",
-        "churned": "{{name}} será marcado como perdido: a organização fecha e seus dados entram na janela de retenção.",
-        "offboarding": "{{name}} entrará no desligamento: o coletor de drenagem recolhe seu trabalho restante antes da organização fechar.",
-        "reactivate": "{{name}} será reativado: seus usuários recuperam o acesso e seus dispositivos voltam a reportar.",
+        "suspended": "Suspender {{name}}? Seus dispositivos param de reportar e não podem ser gerenciados, e seus usuários não podem entrar. Contratos e faturas continuam. Chaves de API e concessões OAuth param de funcionar e não são restauradas depois. Você pode reativá-lo pelo filtro Suspensos.",
+        "offboarding": "Colocar {{name}} em offboarding? Seus usuários são desconectados e o agente é desinstalado dos seus dispositivos. Quando isso terminar, a organização se torna churned, e sua equipe não pode trazê-la de volta. Para manter a opção de restaurá-la, arquive-a em vez disso.",
+        "reactivate": "Reativar {{name}}? Seus dispositivos podem reportar novamente e sua equipe pode gerenciá-lo. Chaves de API e concessões OAuth que foram cortadas precisam ser criadas novamente.",
         "move": "{{name}} passará para {{target}}."
       }
     },

@@ -724,15 +724,12 @@
       "newTicket": "Nuovo ticket",
       "workHere": "Lavora in questa organizzazione",
       "settings": "Impostazioni",
-      "edit": "Modifica organizzazione",
       "archive": "Archivia organizzazione",
       "merge": "Unisci a un'altra organizzazione",
       "restore": "Ripristina",
       "restoring": "Ripristino in corso…"
     },
-    "search": {
-      "label": "Cerca organizzazioni, contatti ed e-mail"
-    },
+    "search": { "label": "Cerca organizzazioni, contatti ed e-mail" },
     "filters": {
       "setupIncomplete": "Configurazione incompleta",
       "accountMissing": "Dati anagrafici mancanti",
@@ -742,18 +739,7 @@
       "unlinked": "Non collegati",
       "notHere": "L’elenco delle organizzazioni non può essere filtrato in base a questo"
     },
-    "columns": {
-      "setup": "Configurazione",
-      "account": "Dati anagrafici",
-      "tickets": "Ticket aperti",
-      "integrations": "Integrazioni",
-      "order": "Ordine",
-      "name": "Organizzazione",
-      "status": "Stato",
-      "devices": "Dispositivi",
-      "sites": "Siti",
-      "contact": "Contatto principale"
-    },
+    "columns": { "setup": "Configurazione", "account": "Dati anagrafici", "tickets": "Ticket aperti", "integrations": "Integrazioni", "order": "Ordine", "name": "Organizzazione", "status": "Stato", "devices": "Dispositivi", "sites": "Siti", "contact": "Contatto principale" },
     "band": {
       "label": "Completezza delle organizzazioni",
       "all": "Organizzazioni",
@@ -801,17 +787,8 @@
       "backup": "Apri il backup di {{orgName}}"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "Filtro DNS"
-      },
-      "state": {
-        "linked": "Collegato",
-        "pending": "In sospeso",
-        "error": "Richiede attenzione",
-        "identity": "Solo identità",
-        "not_linked": "Non collegato"
-      },
+      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
+      "state": { "linked": "Collegato", "pending": "In sospeso", "error": "Richiede attenzione", "identity": "Solo identità", "not_linked": "Non collegato" },
       "reason": {
         "suggested_match": "Corrispondenza suggerita, non ancora confermata",
         "sync_error": "Ultima sincronizzazione non riuscita",
@@ -840,11 +817,7 @@
         "openSettings": "Apri le impostazioni di {{system}}"
       }
     },
-    "tickets": {
-      "open": "{{count}} aperti",
-      "awaiting": "{{count}} in attesa del cliente",
-      "sla": "{{count}} SLA violati"
-    },
+    "tickets": { "open": "{{count}} aperti", "awaiting": "{{count}} in attesa del cliente", "sla": "{{count}} SLA violati" },
     "meta": {
       "workspace": "Spazio di lavoro",
       "devices_one": "{{count}} dispositivo",
@@ -904,10 +877,9 @@
       "submit": "Cambia stato",
       "updated": "Stato di {{name}} modificato.",
       "confirm": {
-        "suspended": "{{name}} sarà sospeso: i suoi utenti perdono l'accesso e i suoi dispositivi smettono di segnalare finché non viene riattivato.",
-        "churned": "{{name}} sarà segnato come perso: l'organizzazione chiude e i suoi dati entrano nella finestra di ritenzione.",
-        "offboarding": "{{name}} entrerà nel disattivamento: il raccolto di drenaggio raccoglie il lavoro restante prima che l'organizzazione chiuda.",
-        "reactivate": "{{name}} sarà riattivato: i suoi utenti riacquistano l'accesso e i suoi dispositivi tornano a segnalare.",
+        "suspended": "Sospendere {{name}}? I suoi dispositivi smettono di segnalare e non possono essere gestiti, e i suoi utenti non possono accedere. I contratti e le fatture continuano. Le chiavi API e le concessioni OAuth smettono di funzionare e non vengono ripristinate in seguito. Puoi riattivarlo dal filtro Sospeso.",
+        "offboarding": "Mettere {{name}} in offboarding? I suoi utenti vengono disconnessi e l'agente viene disinstallato dai suoi dispositivi. Una volta completato, l'organizzazione diventa churned, e il tuo personale non può ripristinarla. Per mantenere la possibilità di ripristinarla, archiviala invece.",
+        "reactivate": "Riattivare {{name}}? I suoi dispositivi possono segnalare di nuovo e il tuo personale può gestirlo. Le chiavi API e le concessioni OAuth che sono state interrotte devono essere create di nuovo.",
         "move": "{{name}} passerà a {{target}}."
       }
     },

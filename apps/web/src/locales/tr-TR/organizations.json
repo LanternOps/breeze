@@ -724,15 +724,12 @@
       "newTicket": "Yeni bilet",
       "workHere": "Bu kuruluşta çalış",
       "settings": "Ayarlar",
-      "edit": "Organizasyonu düzenle",
       "archive": "Kuruluşu arşivle",
       "merge": "Başka bir kuruluşla birleştir",
       "restore": "Geri yükle",
       "restoring": "Geri yükleniyor…"
     },
-    "search": {
-      "label": "Kuruluş, kişi ve e-posta ara"
-    },
+    "search": { "label": "Kuruluş, kişi ve e-posta ara" },
     "filters": {
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
@@ -742,18 +739,7 @@
       "unlinked": "Bağlı olmayan",
       "notHere": "Kuruluşlar listesi buna göre filtrelenemez"
     },
-    "columns": {
-      "setup": "Kurulum",
-      "account": "Hesap verileri",
-      "tickets": "Açık biletler",
-      "integrations": "Entegrasyonlar",
-      "order": "Sıra",
-      "name": "Kuruluş",
-      "status": "Durum",
-      "devices": "Cihazlar",
-      "sites": "Siteler",
-      "contact": "Birincil kişi"
-    },
+    "columns": { "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "integrations": "Entegrasyonlar", "order": "Sıra", "name": "Kuruluş", "status": "Durum", "devices": "Cihazlar", "sites": "Siteler", "contact": "Birincil kişi" },
     "band": {
       "label": "Kuruluş hazırlığı",
       "all": "Kuruluşlar",
@@ -801,17 +787,8 @@
       "backup": "{{orgName}} yedeklemesini aç"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "DNS filtresi"
-      },
-      "state": {
-        "linked": "Bağlı",
-        "pending": "Beklemede",
-        "error": "İlgilenilmesi gerekiyor",
-        "identity": "Yalnızca kimlik",
-        "not_linked": "Bağlı değil"
-      },
+      "system": { "psa": "PSA", "dns_filter": "DNS filtresi" },
+      "state": { "linked": "Bağlı", "pending": "Beklemede", "error": "İlgilenilmesi gerekiyor", "identity": "Yalnızca kimlik", "not_linked": "Bağlı değil" },
       "reason": {
         "suggested_match": "Önerilen eşleşme, henüz onaylanmadı",
         "sync_error": "Son eşitleme başarısız oldu",
@@ -840,11 +817,7 @@
         "openSettings": "{{system}} ayarlarını aç"
       }
     },
-    "tickets": {
-      "open": "{{count}} açık",
-      "awaiting": "{{count}} müşteri yanıtı bekliyor",
-      "sla": "{{count}} SLA ihlali"
-    },
+    "tickets": { "open": "{{count}} açık", "awaiting": "{{count}} müşteri yanıtı bekliyor", "sla": "{{count}} SLA ihlali" },
     "meta": {
       "workspace": "Çalışma alanı",
       "devices_one": "{{count}} cihaz",
@@ -904,10 +877,9 @@
       "submit": "Durumu değiştir",
       "updated": "{{name}} durumu değiştirildi.",
       "confirm": {
-        "suspended": "{{name}} askıya alınacak: kullanıcıları erişimini kaybeder ve yeniden etkinleştirilene kadar cihazları bildirim durdurur.",
-        "churned": "{{name}} kayıp olarak işaretlenecek: organizasyon kapanır ve verileri saklama penceresine girer.",
-        "offboarding": "{{name}} ayrılma sürecine girecek: drenaj toplayıcısı organizasyon kapanmadan önce kalan işini toplar.",
-        "reactivate": "{{name}} yeniden etkinleştirilecek: kullanıcıları erişimini yeniden kazanır ve cihazları bildirime geri döner.",
+        "suspended": "{{name}} askıya alınsın mı? Cihazları raporlamayı durdurur ve yönetilemez, kullanıcıları oturum açamaz. Sözleşmeler ve faturalar devam eder. API anahtarları ve OAuth izinleri çalışmayı durdurur ve sonra geri yüklenmez. Askıya Alınan filtresinden yeniden etkinleştirebilirsiniz.",
+        "offboarding": "{{name}} çıkışa alınsın mı? Kullanıcılarının oturumu kapanır ve ajan cihazlarından kaldırılır. Tamamlandığında organizasyon churned olur ve personeliniz onu geri getiremez. Geri yükleme seçeneğini korumak istiyorsanız bunun yerine arşivleyin.",
+        "reactivate": "{{name}} yeniden etkinleştirilsin mi? Cihazları yeniden raporlayabilir ve personeliniz onu yönetebilir. Kesilen API anahtarları ve OAuth izinleri yeniden oluşturulmalı.",
         "move": "{{name}} {{target}} durumuna geçecek."
       }
     },

@@ -144,6 +144,7 @@ import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 import { partnerVisibleOrgConditions } from '../services/partnerVisibleOrgs';
+import { listStatusFilteredOrgs, resolveStatusFilteredOrgScope } from '../services/statusFilteredOrgReads';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { partnerPageSizeWire } from '../services/documentThemes';
 const emailTemplateOverrideSchema = z.object({
@@ -1861,7 +1862,8 @@ const listOrganizationsSchema = z.object({
   includeArchived: z.enum(['true', 'false']).optional(),
   // #16016 — comma-separated org statuses to list (e.g. "suspended"). Replaces
   // the partner's default visible set (active/trial only) with the requested
-  // statuses; see the handler.
+  // statuses, served by the system-context read in the handler; ignored for
+  // callers without organizations:read, as includeArchived is.
   status: z.string().optional()
 });
 
@@ -1966,8 +1968,9 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   // visible set (active/trial). A suspended (or churned/offboarding) org is
   // otherwise invisible to a partner session and its filter chip matches
   // nothing. The parameter replaces the default visible set with the requested
-  // statuses; membership is re-read under system context for 'selected' (same
-  // rule as the lifecycle exception in updateOrgHandler).
+  // statuses; the rows are read under a system context in the partner branch
+  // below (the request's own RLS context hides them), bounded by
+  // `resolvePartnerOrgReach`.
   const ORG_LIST_STATUSES: readonly OrgStatusValue[] = ['active', 'trial', 'suspended', 'churned', 'offboarding'];
   const requestedStatuses = statusParam
     ? [...new Set(statusParam.split(',').map((s) => s.trim()).filter((s): s is OrgStatusValue => (ORG_LIST_STATUSES as readonly string[]).includes(s)))]
@@ -2018,6 +2021,38 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
     ? await resolveArchivedOrgScope(auth, queryPartnerId)
     : null;
 
+  // #16016 — the status filter asks for statuses beyond the board's default
+  // visible set (active/trial). Those rows are outside `accessibleOrgIds` AND
+  // outside the request's own RLS context, so folding a recomputed id list
+  // into the paginated query below would still return nothing — the request
+  // context's row security filters the suspended row out again. The filter is
+  // therefore served by its own read under a system context, the way the
+  // archived block is read; the boundary is `resolvePartnerOrgReach`, which
+  // fails closed for 'none' access and an unresolved membership. Callers
+  // without organizations:read ignore `status` entirely, as they ignore
+  // `includeArchived` (nameLevelOnly above).
+  if (auth.scope === 'partner' && requestedStatuses.length > 0 && !nameLevelOnly) {
+    const statusScope = await resolveStatusFilteredOrgScope(auth);
+    const statusRead = statusScope
+      ? await listStatusFilteredOrgs({
+          scope: statusScope,
+          statuses: requestedStatuses,
+          search: trimmedSearch,
+          limit,
+          offset,
+        })
+      : { orgs: [] as Array<Record<string, unknown>>, total: 0 };
+    // Archived orgs ride along on the LAST page exactly as in the live path.
+    const statusArchived = archivedScope && isFinalOrganizationsPage(offset, statusRead.orgs.length, statusRead.total)
+      ? await listArchivedOrgs({ scope: archivedScope, search: trimmedSearch, limit })
+      : null;
+    return c.json({
+      data: [...statusRead.orgs, ...(statusArchived?.orgs ?? [])].map(withMaskedSettings),
+      pagination: { page, limit, total: statusRead.total },
+      ...(statusArchived ? { archivedTruncated: statusArchived.truncated } : {}),
+    });
+  }
+
   // The hidden 'quick_support' org is inside accessibleOrgIds by design (RLS),
   // so it has to be excluded from the paginated list — one shared `conditions`
   // covers both the count and the row query below.
@@ -2030,32 +2065,7 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   let noLiveOrgs = false;
   const statusCondition = requestedStatuses.length > 0 ? inArray(organizations.status, requestedStatuses) : undefined;
   if (auth.scope === 'partner') {
-    let orgIds = auth.accessibleOrgIds ?? [];
-    if (requestedStatuses.length > 0) {
-      // #16016 — `accessibleOrgIds` allowlists active/trial only (#2879), so a
-      // suspended (or churned/offboarding) org is outside it. Recompute the
-      // partner's org set for the requested statuses under system context,
-      // membership included for 'selected' (same rule as the archived scope).
-      orgIds = await runOutsideDbContext(() =>
-        withSystemDbAccessContext(async () => {
-          const rows = await db
-            .select({ id: organizations.id })
-            .from(organizations)
-            .where(and(eq(organizations.partnerId, auth.partnerId as string), inArray(organizations.status, requestedStatuses), isNull(organizations.deletedAt), notHiddenOrgType()));
-          let ids = rows.map((r) => r.id);
-          if (auth.partnerOrgAccess === 'selected') {
-            const [membership] = await db
-              .select({ orgIds: partnerUsers.orgIds })
-              .from(partnerUsers)
-              .where(and(eq(partnerUsers.userId, auth.user.id), eq(partnerUsers.partnerId, auth.partnerId as string)))
-              .limit(1);
-            const orgIdsOfMembership = membership?.orgIds;
-            if (orgIdsOfMembership) ids = ids.filter((id) => orgIdsOfMembership.includes(id));
-          }
-          return ids;
-        }),
-      );
-    }
+    const orgIds = auth.accessibleOrgIds ?? [];
     noLiveOrgs = orgIds.length === 0;
     // An explicit impossible predicate, not `undefined`: the live queries are
     // skipped below, but a `where(undefined)` left behind by a future edit
@@ -2063,7 +2073,7 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
     conditions = noLiveOrgs
       ? sql`false`
       // Shared with the partner settings inheritance counts (#9170).
-      : and(...partnerVisibleOrgConditions(orgIds), searchCondition, statusCondition);
+      : and(...partnerVisibleOrgConditions(orgIds), searchCondition);
   } else {
     // #4166 — system scope short-circuits every RLS predicate and this branch
     // carries NO status filter, so archive-lifecycle orgs already come back

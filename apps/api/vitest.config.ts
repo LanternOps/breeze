@@ -206,6 +206,9 @@ export default defineConfig({
       // so the no-DB unit runner would fail it on connect. Belongs to
       // vitest.integration.config.ts (registered in its include list).
       'src/routes/approvalsReportSuspiciousPartnerScope.integration.test.ts',
+      // #16016 — real-RLS status-filter proof; runs only against the real
+      // integration stacks, never the no-DB unit job.
+      'src/routes/orgsStatusFilter.integration.test.ts',
       // Create-path atomicity + tenant-isolation real-DB test (Task 7): imports
       // `__tests__/integration/setup` (real postgres pool + autoMigrate) and
       // lives in src/services/actionIntents/ outside the

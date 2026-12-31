@@ -724,15 +724,12 @@
       "newTicket": "Nouveau billet",
       "workHere": "Travailler dans cette organisation",
       "settings": "Paramètres",
-      "edit": "Modifier l'organisation",
       "archive": "Archiver l'organisation",
       "merge": "Fusionner avec une autre organisation",
       "restore": "Restaurer",
       "restoring": "Restauration…"
     },
-    "search": {
-      "label": "Rechercher des organisations, des contacts et des courriels"
-    },
+    "search": { "label": "Rechercher des organisations, des contacts et des courriels" },
     "filters": {
       "setupIncomplete": "Configuration incomplète",
       "accountMissing": "Données du compte manquantes",
@@ -742,18 +739,7 @@
       "unlinked": "Non liés",
       "notHere": "La liste des organisations ne peut pas être filtrée par ceci"
     },
-    "columns": {
-      "setup": "Configuration",
-      "account": "Données du compte",
-      "tickets": "Billets ouverts",
-      "integrations": "Intégrations",
-      "order": "Ordre",
-      "name": "Organisation",
-      "status": "Statut",
-      "devices": "Appareils",
-      "sites": "Sites",
-      "contact": "Contact principal"
-    },
+    "columns": { "setup": "Configuration", "account": "Données du compte", "tickets": "Billets ouverts", "integrations": "Intégrations", "order": "Ordre", "name": "Organisation", "status": "Statut", "devices": "Appareils", "sites": "Sites", "contact": "Contact principal" },
     "band": {
       "label": "Préparation des organisations",
       "all": "Organisations",
@@ -801,17 +787,8 @@
       "backup": "Ouvrir la sauvegarde pour {{orgName}}"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "Filtre DNS"
-      },
-      "state": {
-        "linked": "Lié",
-        "pending": "En attente",
-        "error": "Nécessite une attention",
-        "identity": "Identité seulement",
-        "not_linked": "Non lié"
-      },
+      "system": { "psa": "PSA", "dns_filter": "Filtre DNS" },
+      "state": { "linked": "Lié", "pending": "En attente", "error": "Nécessite une attention", "identity": "Identité seulement", "not_linked": "Non lié" },
       "reason": {
         "suggested_match": "Correspondance suggérée, pas encore confirmée",
         "sync_error": "Échec de la dernière synchronisation",
@@ -840,11 +817,7 @@
         "openSettings": "Ouvrir les paramètres de {{system}}"
       }
     },
-    "tickets": {
-      "open": "{{count}} ouverts",
-      "awaiting": "{{count}} en attente du client",
-      "sla": "{{count}} SLA dépassés"
-    },
+    "tickets": { "open": "{{count}} ouverts", "awaiting": "{{count}} en attente du client", "sla": "{{count}} SLA dépassés" },
     "meta": {
       "workspace": "Espace de travail",
       "devices_one": "{{count}} appareil",
@@ -904,10 +877,9 @@
       "submit": "Changer le statut",
       "updated": "Statut de {{name}} modifié.",
       "confirm": {
-        "suspended": "{{name}} sera suspendu : ses utilisateurs perdent l'accès et ses appareils cessent de signaler tant qu'il n'est pas réactivé.",
-        "churned": "{{name}} sera marqué comme perdu : l'organisation ferme et ses données entrent dans la fenêtre de rétention.",
-        "offboarding": "{{name}} passera au département : le moissonneur de drainage collecte son travail restant avant la fermeture de l'organisation.",
-        "reactivate": "{{name}} sera réactivé : ses utilisateurs recouvrent l'accès et ses appareils reprennent le signalement.",
+        "suspended": "Suspendre {{name}} ? Ses appareils cessent de signaler et ne peuvent plus être gérés, et ses utilisateurs ne peuvent plus se connecter. Les contrats et les factures continuent. Les clés d'API et les autorisations OAuth cessent de fonctionner et ne sont pas restaurées plus tard. Vous pouvez le réactiver depuis le filtre Suspendu.",
+        "offboarding": "Placer {{name}} en sortie ? Ses utilisateurs sont déconnectés et l'agent est désinstallé de ses appareils. Une fois terminé, l'organisation devient perdue, et votre personnel ne peut pas la récupérer. Pour garder la possibilité de la restaurer, archivez-la plutôt.",
+        "reactivate": "Réactiver {{name}} ? Ses appareils peuvent signaler à nouveau et votre personnel peut le gérer. Les clés d'API et les autorisations OAuth qui ont été coupées doivent être recréées.",
         "move": "{{name}} passera à {{target}}."
       }
     },

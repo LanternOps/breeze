@@ -4612,26 +4612,60 @@ describe('org routes', () => {
       });
     });
 
-    // #16016 — the board's status filter asks for statuses beyond the default
-    // visible set (active/trial). A partner's suspended org is outside
-    // accessibleOrgIds, so the handler recomputes the partner's org set for the
-    // requested statuses under system context and lists it.
-    it('lists a suspended org for a partner when the status filter asks for it (#16016)', async () => {
-      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'all', accessibleOrgIds: ['org-active'] });
-      const recomputeWhere = vi.fn().mockResolvedValue([{ id: 'org-sus' }]);
-      const pageQuery = (rows: Array<Record<string, unknown>>) =>
-        ({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) }) }) }) }) }) as any;
+    // #16016 — the status filter asks for statuses beyond the board's default
+    // visible set (active/trial). Those rows are outside the request's own RLS
+    // context, so the filter is served by its own system-context read
+    // (services/statusFilteredOrgReads.ts), bounded by resolvePartnerOrgReach —
+    // never by folding recomputed ids into the paginated query the request
+    // context would filter again. The real-RLS proof is
+    // orgsStatusFilter.integration.test.ts.
+    const suspendedOrgRow = { id: 'org-sus', name: 'Suspended Co', status: 'suspended' };
+    const mockStatusRead = (rows: Array<Record<string, unknown>>, deviceCounts: Array<{ orgId: string; count: number }> = []) => {
       vi.mocked(db.select)
-        // 1. the status recompute under system context (partner branch)
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: recomputeWhere }) } as any)
-        // 2. the count
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 1 }]) }) } as any)
-        // 3. the preferred-order settings read
+        // 1. the count (system-context status read)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: rows.length }]) }) } as any);
+      // The service returns before the settings/page/device reads when the
+      // count is zero — queueing them anyway would leak unconsumed
+      // mockReturnValueOnce values into the next test (clearAllMocks does not
+      // flush the once-queue).
+      if (rows.length === 0) return;
+      vi.mocked(db.select)
+        // 2. the preferred-order settings read
         .mockReturnValueOnce(mockPartnerOrderSettings() as any)
-        // 4. the page query
-        .mockReturnValueOnce(pageQuery([{ id: 'org-sus', name: 'Suspended Co', slug: 'suspended-co', status: 'suspended', settings: {} }]) as any)
-        // 5. the device counts
-        .mockReturnValueOnce(mockOrgDeviceCounts([{ orgId: 'org-sus', count: 0 }]) as any);
+        // 3. the page query
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockReturnValue({
+                  orderBy: vi.fn().mockResolvedValue(rows)
+                })
+              })
+            })
+          })
+        } as any)
+        // 4. the device counts
+        .mockReturnValueOnce(mockOrgDeviceCounts(deviceCounts) as any);
+    };
+
+    it('serves a status filter from the system-context read, not the request RLS query (#16016)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'all', accessibleOrgIds: [] });
+      mockStatusRead([suspendedOrgRow], [{ orgId: 'org-sus', count: 2 }]);
+
+      const res = await app.request('/orgs/organizations?status=suspended&page=1&limit=5');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.pagination.total).toBe(1);
+      expect(body.data).toHaveLength(1);
+      expect(body.data[0].id).toBe('org-sus');
+      expect(body.data[0].deviceCount).toBe(2);
+    });
+
+    it('bounds the status read by the member selection for selected access (#16016)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'selected', accessibleOrgIds: [] });
+      selectedOrgIds.current = ['org-sus'];
+      mockStatusRead([suspendedOrgRow]);
 
       const res = await app.request('/orgs/organizations?status=suspended');
 
@@ -4639,9 +4673,58 @@ describe('org routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe('org-sus');
-      // The recompute ran for the status filter (it is what reached the org
-      // outside the active/trial accessible set).
-      expect(recomputeWhere).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed for none access: empty list, no read at all (#16016)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'none', accessibleOrgIds: [] });
+
+      const res = await app.request('/orgs/organizations?status=suspended');
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ data: [], pagination: { total: 0 } });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('fails closed for an unresolved membership: an empty selection is an impossible predicate (#16016)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'selected', accessibleOrgIds: [] });
+      selectedOrgIds.current = [];
+      mockStatusRead([]);
+
+      const res = await app.request('/orgs/organizations?status=suspended');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toHaveLength(0);
+    });
+
+    it('ignores the status filter for callers without organizations:read (#16016)', async () => {
+      // The name-level gate denies the strict read; the handler falls back to
+      // the name-level projection of the accessible set and the status
+      // parameter never reaches the status read.
+      permissionMockState.granted = false;
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'all', accessibleOrgIds: ['org-1'] });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 1 }]) }) } as any)
+        .mockReturnValueOnce(mockPartnerOrderSettings() as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockReturnValue({
+                  orderBy: vi.fn().mockResolvedValue([{ id: 'org-1', name: 'Alpha' }])
+                })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request('/orgs/organizations?status=suspended');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(1);
+      // Three reads (count + settings + name-level page), not the status
+      // read's four (which would add the device counts).
+      expect(db.select).toHaveBeenCalledTimes(3);
     });
 
     // The partner happy-path (permission granted → 200) is already covered by

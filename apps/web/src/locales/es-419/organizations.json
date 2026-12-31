@@ -724,15 +724,12 @@
       "newTicket": "Nuevo ticket",
       "workHere": "Trabajar en esta organización",
       "settings": "Configuración",
-      "edit": "Editar organización",
       "archive": "Archivar organización",
       "merge": "Fusionar con otra organización",
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "search": {
-      "label": "Buscar organizaciones, contactos y correos"
-    },
+    "search": { "label": "Buscar organizaciones, contactos y correos" },
     "filters": {
       "setupIncomplete": "Configuración incompleta",
       "accountMissing": "Faltan datos de la cuenta",
@@ -742,18 +739,7 @@
       "unlinked": "Sin vincular",
       "notHere": "La lista de organizaciones no se puede filtrar por esto"
     },
-    "columns": {
-      "setup": "Configuración",
-      "account": "Datos de la cuenta",
-      "tickets": "Tickets abiertos",
-      "integrations": "Integraciones",
-      "order": "Orden",
-      "name": "Organización",
-      "status": "Estado",
-      "devices": "Dispositivos",
-      "sites": "Sitios",
-      "contact": "Contacto principal"
-    },
+    "columns": { "setup": "Configuración", "account": "Datos de la cuenta", "tickets": "Tickets abiertos", "integrations": "Integraciones", "order": "Orden", "name": "Organización", "status": "Estado", "devices": "Dispositivos", "sites": "Sitios", "contact": "Contacto principal" },
     "band": {
       "label": "Preparación de las organizaciones",
       "all": "Organizaciones",
@@ -801,17 +787,8 @@
       "backup": "Abrir el respaldo de {{orgName}}"
     },
     "integrations": {
-      "system": {
-        "psa": "PSA",
-        "dns_filter": "Filtro DNS"
-      },
-      "state": {
-        "linked": "Vinculado",
-        "pending": "Pendiente",
-        "error": "Requiere atención",
-        "identity": "Solo identidad",
-        "not_linked": "Sin vincular"
-      },
+      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
+      "state": { "linked": "Vinculado", "pending": "Pendiente", "error": "Requiere atención", "identity": "Solo identidad", "not_linked": "Sin vincular" },
       "reason": {
         "suggested_match": "Coincidencia sugerida, aún sin confirmar",
         "sync_error": "La última sincronización falló",
@@ -840,11 +817,7 @@
         "openSettings": "Abrir la configuración de {{system}}"
       }
     },
-    "tickets": {
-      "open": "{{count}} abiertos",
-      "awaiting": "{{count}} en espera del cliente",
-      "sla": "{{count}} SLA incumplidos"
-    },
+    "tickets": { "open": "{{count}} abiertos", "awaiting": "{{count}} en espera del cliente", "sla": "{{count}} SLA incumplidos" },
     "meta": {
       "workspace": "Espacio de trabajo",
       "devices_one": "{{count}} dispositivo",
@@ -904,10 +877,9 @@
       "submit": "Cambiar estado",
       "updated": "Estado de {{name}} cambiado.",
       "confirm": {
-        "suspended": "{{name}} quedará suspendido: sus usuarios pierden el acceso y sus dispositivos dejan de reportar hasta que se reactive.",
-        "churned": "{{name}} se marcará como perdido: la organización cierra y sus datos entran en la ventana de retención.",
-        "offboarding": "{{name}} pasará a la salida: el recolector de drenaje recopila su trabajo pendiente antes de que la organización cierre.",
-        "reactivate": "{{name}} será reactivado: sus usuarios recuperan el acceso y sus dispositivos vuelven a reportar.",
+        "suspended": "¿Suspender {{name}}? Sus dispositivos dejan de reportar y no se pueden gestionar, y sus usuarios no pueden iniciar sesión. Los contratos y las facturas continúan. Las claves de API y los permisos de OAuth dejan de funcionar y no se restauran más adelante. Puedes reactivarlo desde el filtro Suspendido.",
+        "offboarding": "¿Enviar {{name}} a la salida? Sus usuarios cierran sesión y el agente se desinstala de sus dispositivos. Cuando eso termine, la organización se marcará como perdida, y tu personal no puede recuperarla. Para mantener la opción de restaurarla, archívala en su lugar.",
+        "reactivate": "¿Reactivar {{name}}? Sus dispositivos pueden reportar de nuevo y tu personal puede gestionarlo. Las claves de API y los permisos de OAuth que se cortaron deben crearse de nuevo.",
         "move": "{{name}} pasará a {{target}}."
       }
     },

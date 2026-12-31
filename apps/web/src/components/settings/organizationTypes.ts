@@ -23,16 +23,6 @@ export type Organization = {
    * check this rather than assuming the list already filtered it out.
    */
   type?: 'customer' | 'internal' | 'quick_support';
-  /**
-   * URL-safe slug, unique per partner for the row's lifetime. Present on the
-   * full partner/system row projection of `GET /orgs/organizations`; absent
-   * from the organization-scoped and name-level projections. The board's edit
-   * dialog seeds it so a slug edit is manual, never a silent rewrite.
-   */
-  slug?: string;
-  /** ISO contract window, or absent/null when unset. Full-row projection only. */
-  contractStart?: string | null;
-  contractEnd?: string | null;
   deviceCount?: number;
   createdAt: string;
   /**
