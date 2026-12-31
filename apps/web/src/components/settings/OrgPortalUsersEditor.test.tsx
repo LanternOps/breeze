@@ -43,6 +43,17 @@ describe('OrgPortalUsersEditor', () => {
     expect(screen.queryByTestId('portal-user-badge-entra-pu-2')).toBeNull();
   });
 
+  it('says when the invitation mail did not go out', async () => {
+    const invited = { name: null, status: 'invited', effectiveStatus: 'pending_setup', lastLoginAt: null, invitedAt: null, browserAccess: 'granted', identityProviders: [] };
+    fetchWithAuth.mockResolvedValue(ok({ data: [
+      { ...invited, id: 'pu-1', email: 'a@acme.example', inviteMail: 'not_sent' },
+      { ...invited, id: 'pu-2', email: 'b@acme.example', inviteMail: 'sent' },
+    ] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await waitFor(() => expect(screen.getByTestId('portal-user-invite-mail-pu-1')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('portal-user-invite-mail-pu-2')).toBeNull();
+  });
+
   // W4 (#11381): MSP grants browser access to an add-in account (no epoch bump server-side).
   it('grant browser access calls the route and reloads', async () => {
     const addin = { id: 'pu-1', email: 'a@acme.example', name: 'A', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, browserAccess: 'none', identityProviders: ['entra'] };
@@ -126,6 +137,112 @@ describe('OrgPortalUsersEditor', () => {
     await waitFor(() => expect(screen.getByText('a@acme.example')).toBeInTheDocument());
     expect(screen.getByText('b@acme.example')).toBeInTheDocument();
     expect(screen.getByText(/pending setup/i)).toBeInTheDocument();
+  });
+
+  describe('disabling a portal user asks first', () => {
+    const pat = { id: 'pu-1', email: 'pat@acme.example', name: 'Pat Doe', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null };
+    const patches = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    const openDialog = async (user: Record<string, unknown> = pat) => {
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [user] }));
+      render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+      fireEvent.click(await screen.findByTestId('portal-user-disable-pu-1'));
+      return screen.findByTestId('portal-user-disable-dialog');
+    };
+
+    it('names the person and says what happens, and sends nothing until it is confirmed', async () => {
+      const dialog = await openDialog();
+      expect(dialog).toHaveTextContent('Pat Doe (pat@acme.example)');
+      expect(dialog).toHaveTextContent(
+        "This account can't be used to sign in to this organization's portal, with a password, Microsoft or Google, until someone reactivates it. If it is signed in now, it is signed out.",
+      );
+      expect(patches()).toHaveLength(0);
+
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'disabled' } }));
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
+      fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
+      await screen.findByTestId('portal-user-enable-pu-1');
+      expect(patches()).toEqual([[`/orgs/organizations/${ORG_ID}/portal-users/pu-1`, expect.objectContaining({ body: JSON.stringify({ status: 'disabled' }) })]]);
+      expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull();
+      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'User disabled' }));
+    });
+
+    it('uses the email address alone for a person without a name, and Cancel sends nothing', async () => {
+      const dialog = await openDialog({ ...pat, name: null });
+      expect(dialog).toHaveTextContent('pat@acme.example');
+      expect(dialog).not.toHaveTextContent('(pat@acme.example)');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull());
+      expect(patches()).toHaveLength(0);
+    });
+
+    it('locks the button and stays open while the request runs', async () => {
+      await openDialog();
+      fetchWithAuth.mockReturnValueOnce(new Promise(() => {}));
+      const confirm = screen.getByTestId('portal-user-disable-confirm');
+      fireEvent.click(confirm);
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'));
+      fireEvent.click(confirm);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByTestId('portal-user-disable-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('portal-user-disable-pu-1')).toBeDisabled();
+      expect(patches()).toHaveLength(1);
+    });
+
+    it('a failure keeps the dialog open with the reason, and it can be tried again', async () => {
+      const dialog = await openDialog();
+      fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'This portal user is in an unknown state.' }) });
+      fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('This portal user is in an unknown state.');
+      expect(showToastMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('portal-user-disable-confirm')).toHaveAttribute('aria-disabled', 'false');
+
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'disabled' } }));
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
+      fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
+      await screen.findByTestId('portal-user-enable-pu-1');
+      expect(patches()).toHaveLength(2);
+    });
+
+    it('a reason from an earlier try is gone when the question is opened again', async () => {
+      const dialog = await openDialog();
+      fetchWithAuth.mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(screen.getByTestId('portal-user-disable-confirm'));
+      await within(dialog).findByRole('alert');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(await screen.findByTestId('portal-user-disable-pu-1'));
+      expect(within(await screen.findByTestId('portal-user-disable-dialog')).queryByRole('alert')).toBeNull();
+    });
+
+    it('another row that finishes meanwhile does not unlock the running request, and Cancel works before it starts', async () => {
+      const off = { ...pat, id: 'pu-2', email: 'off@acme.example', name: null, status: 'disabled', effectiveStatus: 'disabled' };
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [pat, off] }));
+      render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+      let failOther: (response: unknown) => void = () => {};
+      fetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { failOther = resolve; }));
+      fireEvent.click(await screen.findByTestId('portal-user-enable-pu-2'));
+      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull());
+
+      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      fetchWithAuth.mockReturnValueOnce(new Promise(() => {}));
+      fireEvent.click(await screen.findByTestId('portal-user-disable-confirm'));
+      failOther({ ok: false, status: 409, json: async () => ({ error: 'no' }) });
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'no' })));
+      expect(screen.getByTestId('portal-user-disable-confirm')).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('enabling needs no question', async () => {
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [{ ...pat, status: 'disabled', effectiveStatus: 'disabled' }] }));
+      render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+      const enable = await screen.findByTestId('portal-user-enable-pu-1');
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'active' } }));
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [pat] }));
+      fireEvent.click(enable);
+      await screen.findByTestId('portal-user-disable-pu-1');
+      expect(patches()).toHaveLength(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('shows Reactivate (not Resend) for a disabled row, and Resend only for pending_setup', async () => {
@@ -366,16 +483,72 @@ describe('OrgPortalUsersEditor — directory deprovisioning', () => {
     ));
   });
 
-  it('a refused restore toasts the server error and keeps the row', async () => {
+  it('a refused restore says why in the question and keeps the row and the choice', async () => {
     fetchWithAuth
-      .mockResolvedValueOnce(ok({ data: [user({ disabledBy: 'msp' })] }))
+      .mockResolvedValueOnce(ok({ data: [user()] }))
       .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'Your team disabled this portal account. Confirm that you want to reactivate it.', code: 'PORTAL_ACCOUNT_MSP_DISABLED_CONFIRM' }) });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     fireEvent.click(await screen.findByTestId('portal-user-identity-restore-ident-1'));
-    fireEvent.click(await screen.findByTestId('portal-user-restore-confirm'));
-    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    fireEvent.click(await screen.findByTestId('portal-user-restore-reactivate'));
+    fireEvent.click(screen.getByTestId('portal-user-restore-confirm'));
+    const dialog = screen.getByTestId('portal-user-restore-dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Your team disabled this portal account.');
+    expect(showToastMock).not.toHaveBeenCalled();
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('portal-user-restore-reactivate')).not.toBeChecked();
     expect(screen.getByTestId('identity-directory-disabled-ident-1')).toBeInTheDocument();
+  });
+
+  describe.each([
+    { what: 'removing a portal user', open: 'portal-user-delete-pu-1', confirm: 'portal-user-delete-confirm' },
+    { what: 'restoring a sign-in method', open: 'portal-user-identity-restore-ident-1', confirm: 'portal-user-restore-confirm' },
+    { what: 'removing a sign-in method', open: 'portal-user-identity-remove-ident-1', confirm: 'portal-user-identity-remove-confirm' },
+  ])('the question for $what', ({ open, confirm }) => {
+    const refused = { ok: false, status: 409, json: async () => ({ error: 'Not possible right now.' }) };
+    const ask = async () => {
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [user()] }));
+      render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+      fireEvent.click(await screen.findByTestId(open));
+      return screen.findByTestId(confirm);
+    };
+
+    it('stays open on a failure with the reason, and closes once a second try succeeds', async () => {
+      await ask();
+      fetchWithAuth.mockResolvedValueOnce(refused);
+      fireEvent.click(screen.getByTestId(confirm));
+      expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Not possible right now.');
+      expect(showToastMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('portal-user-row-pu-1')).toBeInTheDocument();
+
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: {} })).mockResolvedValueOnce(ok({ data: [] }));
+      fireEvent.click(screen.getByTestId(confirm));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+      await waitFor(() => expect(screen.queryByTestId('portal-user-row-pu-1')).toBeNull());
+    });
+
+    it('cannot be closed or sent again while the request runs', async () => {
+      const button = await ask();
+      fetchWithAuth.mockReturnValueOnce(new Promise(() => {}));
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+      fireEvent.click(button);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not show the reason of an earlier try when it is opened again', async () => {
+      await ask();
+      fetchWithAuth.mockResolvedValueOnce(refused);
+      fireEvent.click(screen.getByTestId(confirm));
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(screen.getByTestId(open));
+      await screen.findByTestId(confirm);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 });
 

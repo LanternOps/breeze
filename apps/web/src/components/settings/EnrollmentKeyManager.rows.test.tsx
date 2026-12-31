@@ -46,7 +46,7 @@ const params = (url: string) => new URL(url, 'http://x').searchParams;
 
 let rows: ReturnType<typeof row>[];
 let limit: number;
-let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number } | undefined>;
+let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number; maxTtlMinutes?: number } | undefined>;
 let sites: object[];
 const lists = () => fetchMock.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/enrollment-keys?'));
 
@@ -90,6 +90,42 @@ async function openCreate() {
 }
 const noClipboard = () => vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('refused')) } });
 
+describe('EnrollmentKeyManager — the site of a key', () => {
+  it('leads to the site', async () => {
+    await openPage();
+    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s-1');
+  });
+
+  it('is plain text for someone who may not open sites', async () => {
+    session.granted = ['organizations:read'];
+    await openPage();
+    expect(screen.getByTestId('key-site-1')).toHaveTextContent('HQ');
+    expect(within(screen.getByTestId('key-site-1')).queryByRole('link')).toBeNull();
+  });
+});
+
+describe('EnrollmentKeyManager — the download menu of a key', () => {
+  it('opens outside the table, which would cut it off, and leads to the window for the platform', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('key-download-2'));
+    const menu = await screen.findByRole('menu');
+    expect(menu.closest('.overflow-x-auto')).toBeNull();
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Windows (.msi)', 'macOS (.zip)']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'macOS (.zip)' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Key 2');
+  });
+
+  it.each([
+    ['an expired key', { expiresAt: '2020-01-01T00:00:00Z' }],
+    ['a key without a site', { siteId: null }],
+  ])('is not offered for %s', async (_what, change) => {
+    rows[0] = { ...rows[0]!, ...change } as (typeof rows)[number];
+    await openPage();
+    expect(screen.queryByTestId('key-download-1')).toBeNull();
+    expect(screen.getByTestId('key-download-2')).toBeInTheDocument();
+  });
+});
+
 describe('EnrollmentKeyManager — rows', () => {
   it('names the organization of each key while all are in view', async () => {
     await openPage();
@@ -117,7 +153,7 @@ describe('EnrollmentKeyManager — rows', () => {
   it('offers nothing that changes a key without organizations:write', async () => {
     session.granted = ['organizations:read'];
     await openPage();
-    for (const name of ['Create Key', 'Delete expired', 'Download', 'Rotate', 'Delete']) {
+    for (const name of ['Create Key', 'Delete expired', 'Download pre-configured installer', 'Rotate', 'Delete']) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
   });
@@ -164,14 +200,14 @@ describe('EnrollmentKeyManager — create', () => {
 
   it('shows the defaults of the organization of the form', async () => {
     store.state.currentOrgId = A;
-    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60 };
-    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440 };
+    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60, maxTtlMinutes: 525600 };
+    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440, maxTtlMinutes: 525600 };
     await openCreate();
     expect(screen.getByPlaceholderText('10 (org default)')).toBeInTheDocument();
     chooseOrg(B);
     expect(screen.queryByPlaceholderText('10 (org default)')).toBeNull();
     expect(await screen.findByPlaceholderText('7 (org default)')).toBeInTheDocument();
-    expect(screen.getByText('Leave blank for 1 day (org default).')).toBeInTheDocument();
+    expect(screen.getByText('Leave blank for 1 day (org default). At most 365 days from now.')).toBeInTheDocument();
   });
 
   it('names no number as the default of an organization when it was not read', async () => {

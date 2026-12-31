@@ -63,6 +63,7 @@ Because a desktop session is peer-to-peer, screen and input traffic flows straig
 The agent holds a short lease and renews it about every 25 seconds over its existing control connection. Each renewal re-checks, live, that the technician is still allowed to be there:
 
 - the session is still open and the user account is still active;
+- the user has not signed out since the session started (see below), and has not changed their password or a sign-in factor;
 - the user is still a member of the customer organisation the device belongs to;
 - their role, role permissions, and site scope have not changed since the session started;
 - the device is still inside their site scope;
@@ -72,6 +73,8 @@ The agent holds a short lease and renews it about every 25 seconds over its exis
 The MFA check evaluates the role's *actual, effective* MFA policy, not just its raw flag — a Partner Admin who hasn't enrolled an MFA factor no longer has their desktop sessions revoked when MFA isn't actually required by policy.
 
 If any of those checks fails, the session ends within about half a minute: the agent stops capture and input, the viewer shows **Session ended: access revoked**, and the session record is marked disconnected. Removing a technician's membership or changing their role now ends their live sessions immediately as well, rather than only blocking the next one.
+
+**Signing out.** When a technician signs out of the Breeze console, their remote sessions end on every device: a direct (WebRTC) desktop at once or at the next lease renewal, and the viewer shows **You signed out, so the session ended.** When the console signs them out for inactivity, a direct desktop in the viewer app goes on, because they may be working in it while the console is idle; sessions that run through the server (terminal, the WebSocket fallback, VNC and web tunnels) end. If the connection of that desktop drops, sign in and connect again. A script that signs a person out has to send `"trigger": "user_request"` to `POST /auth/logout` for this. Signing out of the phone app ends the sessions of that phone only.
 
 With agents from this release on, the WebSocket (JPEG) fallback keeps the same lease: the agent renews it over the same connection and stops capturing when it is revoked or lapses, exactly as on WebRTC. Older agents do not hold a lease on this transport; for them the server re-checks the session about every 30 seconds and stops relaying frames and input when it no longer passes. With any agent version, ending a session (**End**, or any server-side teardown) stops relaying a WebSocket-fallback session at once, rather than at the relay's next half-minute check.
 
@@ -313,6 +316,10 @@ Scaling and audio are remembered per device, along with keyboard mode. These pre
 **Fullscreen keyboard lock.** In fullscreen, the viewer captures system shortcuts such as Alt+Tab, the Windows key and Esc, so they reach the remote instead of your computer. Exit fullscreen with the toolbar button or the fullscreen shortcut. Where the platform does not support keyboard lock, nothing changes and **Send Keys** remains the way to send those combinations.
 
 **macOS viewer.** Cmd+H, Cmd+M and Cmd+W go to the remote; Hide, Minimize and Close Window are still in the menu bar. Cmd+Q asks before quitting while sessions are open.
+
+### Wallpaper
+
+Breeze blacks out the device's desktop wallpaper during a remote desktop session and restores it when the session ends, which saves bandwidth. To leave the wallpaper as it is, turn off **Black out wallpaper** on the **Remote Access** feature of a configuration policy. It is on by default. The setting applies to sessions started after the change, and needs an agent that supports it; older agents always black out the wallpaper.
 
 ### Clipboard
 
@@ -610,7 +617,7 @@ pending → connecting → active → disconnected / failed / denied
 | `failed` | Connection could not be established, or an active connection dropped unexpectedly |
 | `denied` | The end user declined the connection at the consent prompt (or the policy's *"When consent can't be asked"* fallback was set to **Block**). The technician sees that the user denied the remote connection. |
 
-A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
+A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:signed_out`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
 
 When a session ends (`disconnected` or `failed`), the platform records `durationSeconds` (calculated from start time). The `bytesTransferred` field is available but must be supplied by the caller when ending the session via `POST /remote/sessions/:id/end`.
 
@@ -632,7 +639,7 @@ Every remote session that ends records a reason, shown under its status in **Fle
 | Screen capture stopped | The device stopped producing video mid-session and ended it; the details panel shows the device's reason. |
 | Failed to start | The device or the API could not start the session; the details panel shows the error. |
 | Consent declined | The person at the device declined the consent prompt. |
-| Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), or their account was changed (password or MFA reset, deactivation). |
+| Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), their account was changed (password or MFA reset, deactivation), or they signed out. |
 | Maximum session duration reached | The session reached the policy's maximum duration, or the 24-hour server limit. |
 | Device removed or reinstalled | The device was decommissioned, reinstalled, or had its credentials revoked. |
 

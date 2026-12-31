@@ -3,12 +3,12 @@ import { db } from '../../db';
 import { devices, monitorDefinitions } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { deviceScopeCondition, deviceSiteDenied, siteScopeCondition } from '../aiToolsSiteScope';
-import { resolveMonitorsForDevice, type EffectiveMonitor } from './monitorResolver';
+import { resolveMonitorsForDevices } from './monitorBatchResolver';
+import type { EffectiveMonitor } from './monitorResolver';
 
 /**
- * Upper bound on devices resolved per call. Resolution is per device (several
- * indexed queries each), so an unbounded partner-wide listing would issue tens
- * of thousands of queries from one AI tool call. The result says when it was cut.
+ * Upper bound on devices resolved per call, so one AI tool call never resolves
+ * or lists a whole partner's fleet. The result says when it was cut.
  */
 export const SERVICE_MONITOR_LIST_DEVICE_CAP = 250;
 
@@ -47,12 +47,14 @@ export async function listEffectiveServiceMonitors(
   const truncated = candidates.length > SERVICE_MONITOR_LIST_DEVICE_CAP;
 
   const effectiveByDevice: Array<{ deviceId: string; monitors: EffectiveMonitor[] }> = [];
-  for (const device of candidates.slice(0, SERVICE_MONITOR_LIST_DEVICE_CAP)) {
-    // App-layer re-check on top of the SQL narrowing (and RLS): never resolve a
-    // device the caller cannot reach.
-    if (!auth.canAccessOrg(device.orgId) || deviceSiteDenied(auth, device.siteId, device.id)) continue;
-    const resolution = await resolveMonitorsForDevice(device.id);
-    if (resolution.kind === 'device_missing') {
+  // App-layer re-check on top of the SQL narrowing (and RLS): never resolve a
+  // device the caller cannot reach.
+  const reachable = candidates.slice(0, SERVICE_MONITOR_LIST_DEVICE_CAP)
+    .filter((device) => auth.canAccessOrg(device.orgId) && !deviceSiteDenied(auth, device.siteId, device.id));
+  const resolutions = await resolveMonitorsForDevices(reachable.map((device) => device.id));
+  for (const device of reachable) {
+    const resolution = resolutions.get(device.id);
+    if (resolution?.kind !== 'resolved') {
       throw new Error('Device disappeared while resolving monitors; retry the list.');
     }
     const monitors = resolution.monitors.filter((m) => !configPolicyId || m.sourcePolicyId === configPolicyId);

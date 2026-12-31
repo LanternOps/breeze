@@ -267,11 +267,12 @@ describe('applyNetworkAttachmentChange', () => {
     await applyFor(t, t.laptopId, [eth({ localAddress: '192.168.1.58' }), wifi()], { wan: '203.0.113.20' });
     expect(await wanRows()).toEqual(first);
 
-    await admin(sql`UPDATE learned_network_wan_addresses SET last_seen_at = now() - interval '40 days'
+    await admin(sql`UPDATE learned_network_wan_addresses SET last_seen_at = ${NOW.toISOString()}::timestamptz - interval '40 days'
       WHERE org_id = ${t.orgId}::uuid`);
     await admin(sql`INSERT INTO learned_network_wan_addresses (org_id, network_id, address, first_seen_at, last_seen_at)
       SELECT ${t.orgId}::uuid, ${primaryNetwork}::uuid, ('203.0.113.' || (100 + i))::inet,
-             now() - make_interval(days => 39 - i), now() - make_interval(days => 39 - i)
+             ${NOW.toISOString()}::timestamptz - make_interval(days => 39 - i),
+             ${NOW.toISOString()}::timestamptz - make_interval(days => 39 - i)
         FROM generate_series(1, 31) AS i`);
     expect(await wanRows()).toHaveLength(32);
     await applyFor(t, t.laptopId, [eth({ localAddress: '192.168.1.59' }), wifi()], { wan: '198.51.100.7' });

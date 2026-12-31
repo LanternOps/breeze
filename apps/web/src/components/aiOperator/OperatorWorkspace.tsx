@@ -12,25 +12,28 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useOrgStore } from '../../stores/orgStore';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import OperatorTaskList from './OperatorTaskList';
 import RecipeLibrary from './RecipeLibrary';
 import StartRecipeForm from './StartRecipeForm';
-import { readHashParam, readHashParams, writeHashParam } from './operatorHash';
+import { readHashParam, readHashParams, writeHashParam, writeHashParams } from './operatorHash';
 
 const TABS = ['tasks', 'library'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_PREFIX = 'operator-tab-';
 
-/** What stays when the header changes the organization: the tab and the filter of the tasks. A recipe is what one organization can start. */
+/** What stays when the header changes the organization: the tab and the filters of the tasks. A recipe is what one organization can start. */
+const KEPT_KEYS: readonly string[] = ['tab', 'state', 'waiting', 'q'];
 function orgAgnosticHash(hash: string): string {
   const params = readHashParams(hash);
-  return new URLSearchParams([...params].filter(([key]) => key === 'tab' || key === 'state')).toString();
+  return writeHashParams(new URLSearchParams([...params].filter(([key]) => KEPT_KEYS.includes(key))));
 }
 
 export default function OperatorWorkspace() {
+  usePageHistory();
   const { t } = useTranslation('aiOperator');
   const orgId = useOrgStore((s) => s.currentOrgId);
   const [tab, setTab] = useHashState<Tab>('tasks', (hash) => {

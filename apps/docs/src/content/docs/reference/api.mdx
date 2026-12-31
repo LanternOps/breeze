@@ -1166,17 +1166,17 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 |---|---|---|---|
 | `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields |
 | `POST` | `/pax8/integration` | Yes | Create or update the integration; queues an initial sync when active |
-| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? | error? }` |
+| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? \| error? }` |
 | `POST` | `/pax8/sync` | Yes | Queue a company, subscription, and product sync; returns `{ queued, jobId, integrationId }` |
 | `GET` | `/pax8/companies` | No | List company mappings and non-PII ordering-readiness flags |
 | `POST` | `/pax8/companies/map` | Yes | Map, unmap, or ignore a Pax8 company |
 | `GET` | `/pax8/subscriptions` | No | List subscription observations, contract-line linkage, and Breeze billing quantities |
 | `POST` | `/pax8/subscriptions/link` | Yes | Link or re-point a subscription snapshot to a manual contract line |
 | `DELETE` | `/pax8/subscriptions/link` | Yes | Unlink a subscription snapshot (idempotent) |
-| `GET` | `/pax8/products` | No | List up to 200 active catalog items mapped to Pax8 products |
+| `GET` | `/pax8/products` | No | List active catalog items mapped to Pax8 products: the first 200, or a page with `search`, `productIds`, `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/products/:productId/provision-details` | No | Read live Pax8 provisioning-field metadata for a product |
 | `GET` | `/pax8/products/:productId/dependencies` | No | Read live Pax8 commitment/dependency rules for a product |
-| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history |
+| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history. The newest 100, or a page with `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/orders/:id` | No | Get `{ order, lines }` for an accessible order |
 | `POST` | `/pax8/orders` | Yes | Create or reuse the organization's mutable direct order |
 | `POST` | `/pax8/orders/:id/lines` | Yes | Stage a new subscription, quantity change, or cancellation on a mutable direct order |
@@ -1631,7 +1631,6 @@ A few mounted route groups are documented on their feature pages rather than rep
 | `/s1`, `/huntress` | SentinelOne and Huntress EDR integration endpoints (credentials, mappings, webhooks, sync). See [EDR Integrations](/features/edr-integrations/). |
 | `/edr` | Provider-framework EDR integrations (Bitdefender GravityZone first): connections, company-to-organization mappings, and synced endpoints with their device links and open detection counts. API only in v0.122.1. See [EDR Integrations](/features/edr-integrations/). |
 | `/m365`, `/onedrive`, `/office-addin` | Microsoft 365 tenant connection, Graph sync, OneDrive helper, and Office add-in endpoints. See [Cloud Tenant Integrations (M365)](/features/identity-integrations/) and [OneDrive Helper](/features/onedrive-helper/). |
-| `/browser-security` | **Deprecated.** Browser extension inventory and policies. See [Browser Security](/features/browser-security/). |
 | `/integrations` | **Deprecated.** Communication, monitoring, ticketing, and legacy PSA settings. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). |
 | `/trust`, `/trust/access`, `/trust/attestation` | Public Trust Center endpoints: the published page payload, document access requests, and the signed attestation (`/trust/attestation/jwks.json`, `/trust/attestation/:partnerSlug[/:orgSlug]`). Unauthenticated. See [Trust Center](/security/trust-center/) and [Trust Center attestation](/security/trust-center-attestation/). |
 

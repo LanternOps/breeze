@@ -576,8 +576,14 @@
   },
   "devices": {
     "title": "Cihazlar",
+    "count": "Cihazlar ({{formatted}})",
+    "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
+    "limit": "Bu liste eksik olabilir: en fazla {{formatted}} cihaz içerir ve monitör daha fazlasını kapsayabilir. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "unavailable": "Kaldırıldı veya kullanılamıyor",
+    "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
+    "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgUnknown": "kuruluş bilinmiyor",
     "columns": {
-      "device": "Cihaz",
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
       "source": "Kaynak politika"
@@ -591,7 +597,6 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "device": "Cihaz",
       "state": "Durum",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
@@ -613,13 +618,18 @@
       "success": "Yükseltme sıfırlandı",
       "error": "Yükseltme sıfırlanamadı"
     },
-    "empty": {
-      "title": "Henüz etkinlik yok",
-      "body": "Bu izleyici henüz hiçbir cihazı değerlendirmedi."
+    "filters": {
+      "search": "Cihazları ada veya siteye göre arayın",
+      "responsesPaused": "Yanıtlar duraklatıldı",
+      "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
     },
     "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
+    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi. O zamana kadar üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgsFailed": "Cihazların kuruluşları yüklenemedi.",
     "episodes": {
       "title": "Olaylar",
+      "titleOf": "{{device}} üzerindeki olaylar",
+      "show": "Olayları göster",
       "empty": "Bu cihazda henüz olay yok.",
       "loadFailed": "Bu cihazın olayları yüklenemedi.",
       "openAlert": "Uyarıyı aç",
@@ -785,6 +795,7 @@
     "title": "Etkin monitörler",
     "empty": "Bu cihaza uygulanan monitör yok.",
     "error": "Etkin monitörler yüklenemedi.",
+    "resetConfirm": "{{device}} cihazındaki “{{monitor}}” monitörünün yükseltmesi sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
     "monitor": "Monitör",
     "kind": "Tür",
     "policy": "Kaynak ilke",

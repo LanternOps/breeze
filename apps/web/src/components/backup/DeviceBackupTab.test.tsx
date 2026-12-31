@@ -523,6 +523,23 @@ describe('DeviceBackupTab', () => {
       expect(within(banner).getByRole('link', { name: 'Troubleshooting guide' })).toBeTruthy();
     });
 
+    it('a run that an agent restart interrupted is neutral in the banner and in its row (#14315)', async () => {
+      const run = {
+        ...baseJob, status: 'failed', errorLog: 'backup stopped because the agent was updated or restarted', errorCount: 0,
+        failureCategory: 'cancelled', failureCause: 'agent_restarted',
+      };
+      mockTab({ lastJob: run, jobs: [run] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('device-backup-job-status').textContent).toBe('Interrupted');
+      expect(row.innerHTML).not.toMatch(/destructive/);
+      const banner = screen.getByTestId('backup-last-job-diagnostic');
+      expect(within(banner).getByText('Interrupted by an agent restart')).toBeTruthy();
+      expect(banner.outerHTML).not.toMatch(/destructive/);
+    });
+
     it('says on the last job and in its row that the backup cannot finish in time', async () => {
       const run = {
         ...baseJob, status: 'failed', errorLog: 'backup stopped', errorDetail: 'backup stopped\nat file 7', errorCount: 2,
@@ -1086,6 +1103,39 @@ describe('DeviceBackupTab', () => {
 
       const warnings = await screen.findByTestId('backup-vss-warnings');
       expect(warnings.textContent).toContain('0x80042308');
+    });
+
+    it('shows the space for shadow copies in one line per drive', async () => {
+      const gb = 1024 ** 3;
+      mockStatusWithVss({
+        shadowCopyId: 'set-1',
+        writers: [{ name: 'SqlServerWriter', state: 'stable' }],
+        shadowStorage: [
+          { volume: 'C:', storageVolume: 'C:', limitBytes: 9.25 * gb, usedBytes: 2 * gb, highestUsedBytes: 8.5 * gb },
+          { volume: 'D:', storageVolume: 'E:', usedBytes: 0, highestUsedBytes: 3 * gb },
+        ],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const lines = within(await screen.findByTestId('backup-vss-shadow-space')).getAllByRole('listitem');
+      expect(lines.map((line) => line.textContent)).toEqual([
+        'C: limit 9.25 GB, last used 2.00 GB, highest 8.50 GB',
+        'D: (kept on E:) no limit, last used 0 B, highest 3.00 GB',
+      ]);
+    });
+
+    it.each([
+      ['an older agent', undefined],
+      ['an older server, which stored the text as it came', '[{"volume":"C:"}]'],
+      ['entries without numbers', [{ volume: 'C:' }, null, { usedBytes: 1, highestUsedBytes: 1 }]],
+    ])('shows no space for shadow copies from %s', async (_name, shadowStorage) => {
+      mockStatusWithVss({ shadowCopyId: 'set-1', writers: [{ name: 'SqlServerWriter', state: 'stable' }], shadowStorage });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      expect(await screen.findByText('SqlServerWriter')).toBeTruthy();
+      expect(screen.queryByTestId('backup-vss-shadow-space')).toBeNull();
     });
 
     it('hides the panel entirely when the run reported no VSS metadata (non-Windows / VSS off)', async () => {

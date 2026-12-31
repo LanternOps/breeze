@@ -26,7 +26,8 @@
  * Site visibility (spec §11's user-facing site restriction) is genuinely NEW
  * behaviour here — `GET /runs` has no site gate at all (baseline §9.5). A
  * task with a device target outside the caller's `auth.allowedSiteIds`
- * allowlist is treated as not found: 404 on detail, omitted from the list.
+ * allowlist, or with no device at all, is treated as not found for a
+ * site-restricted caller: 404 on detail, omitted from the list.
  * This is intentionally 404, not 403 — the existing devices routes use 403
  * for an explicit site-scoped operation, but a task detail/list is a read
  * surface where confirming "this task exists, you just can't see it" would
@@ -236,7 +237,8 @@ aiOperatorTasksRoutes.post(
  * Org-wide keyset-paginated task list — every task the caller's accessible
  * orgs admitted, newest-created first. Optional `deviceId`/`state` filters
  * per spec §12's `GET /tasks` contract, plus an optional `orgId` that narrows
- * to one accessible org (#10112).
+ * to one accessible org (#10112), `waitReason` (one or several, unfinished
+ * tasks only), `needsPerson` (those a person must act on) and `search` (the objective and the name of the target).
  *
  * Sorted by `created_at`, not `updated_at` (review fix, PR #5254) — see
  * `operatorTasksListCursor.ts`'s header for why a keyset needs an immutable
@@ -250,7 +252,7 @@ aiOperatorTasksRoutes.get(
   zValidator('query', operatorTaskListQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { cursor: cursorToken, limit, deviceId, state, orgId } = c.req.valid('query');
+    const { cursor: cursorToken, limit, deviceId, state, orgId, waitReason, needsPerson, search } = c.req.valid('query');
 
     // Optional single-org filter (#10112) — same contract as `GET /ai/agents/runs`.
     // `fetchWithAuth` injects `?orgId=<selected>` whenever the org switcher has
@@ -261,7 +263,9 @@ aiOperatorTasksRoutes.get(
       return c.json({ error: 'Access to this organization denied' }, 403);
     }
 
-    const result = await listOperatorTasks(auth, { cursorToken, limit, deviceId, state, orgId });
+    const result = await listOperatorTasks(auth, {
+      cursorToken, limit, deviceId, state, orgId, waitReasons: waitReason, needsPerson: needsPerson === 'true', search,
+    });
     if (!result.ok) return c.json({ error: 'Invalid or malformed cursor' }, 400);
     return c.json({ data: result.data, nextCursor: result.nextCursor });
   },

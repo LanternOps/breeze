@@ -7,6 +7,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { ActionMenu } from '../shared/ActionMenu';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
@@ -156,7 +157,6 @@ export default function EnrollmentKeyManager() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
-  const [downloadDropdownId, setDownloadDropdownId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [installerTarget, setInstallerTarget] = useState<InstallerDownloadTarget | null>(null);
   const [hideExpired, setHideExpired] = useState(false);
@@ -264,13 +264,6 @@ export default function EnrollmentKeyManager() {
     };
   }, [modalMode, defaultsInStore, formOrgId]);
 
-  useEffect(() => {
-    if (!downloadDropdownId) return;
-    const handler = () => setDownloadDropdownId(null);
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, [downloadDropdownId]);
-
   // Load the site list for the create form's selected org.
   useEffect(() => {
     if (modalMode !== 'create' || !formOrgId) {
@@ -359,16 +352,23 @@ export default function EnrollmentKeyManager() {
 
   // datetime-local values are local wall-clock time without a zone, which is
   // exactly how `new Date(value)` parses them. `min` uses the same format.
-  const expiryMin = (() => {
-    const now = new Date();
+  const toLocalInput = (at: Date) => {
     const pad = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  })();
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  };
+  const expiryMin = toLocalInput(new Date());
   const expiryInPast = formExpiresAt !== '' && new Date(formExpiresAt).getTime() <= Date.now();
+  // The partner's cap (#2776). The server refuses a later date; unread, it alone knows.
+  const expiryLatest = enrollmentDefaults
+    ? new Date(Date.now() + enrollmentDefaults.maxTtlMinutes * 60_000)
+    : null;
+  const expiryTooLate =
+    formExpiresAt !== '' && expiryLatest !== null && new Date(formExpiresAt).getTime() > expiryLatest.getTime();
+  const expiryLimit = enrollmentDefaults ? formatDefaultDuration(enrollmentDefaults.maxTtlMinutes, i18n.language) : '';
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formSiteId || expiryInPast) return;
+    if (!formSiteId || expiryInPast || expiryTooLate) return;
     setSubmitting(true);
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
@@ -843,7 +843,9 @@ export default function EnrollmentKeyManager() {
                         </td>
                       )}
                       <td className="px-4 py-3" data-testid={`key-site-${key.id}`}>
-                        {key.siteName ?? '—'}
+                        {key.siteId && key.siteName && can('sites', 'read')
+                          ? <EntityLink kind="site" id={key.siteId} name={key.siteName} tone="muted" />
+                          : key.siteName ?? '—'}
                       </td>
                       <td className="px-4 py-3">
                         {key.shortCode ? (
@@ -962,52 +964,26 @@ export default function EnrollmentKeyManager() {
                         {formatDate(key.createdAt)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="relative inline-flex items-center gap-1">
-                          {/* Download Installer Dropdown — gated on the PARENT
+                        <div className="inline-flex items-center gap-1">
+                          {/* Download installer menu — gated on the PARENT
                               key being redeemable, not the token-derived row
                               status: the authenticated installer routes 410 on
                               an expired key, so a row kept "Active" by a live
                               installer token must not offer a download that
                               can only fail. */}
                           {canWrite && isParentActive(key) && key.siteId && (
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDownloadDropdownId(downloadDropdownId === key.id ? null : key.id);
-                                }}
-                                disabled={downloading}
-                                className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-                                title={t('enrollmentKeys.downloadInstaller')}
-                              >
-                                {downloading ? t('enrollmentKeys.downloading') : t('common:actions.download')}
-                              </button>
-                              {downloadDropdownId === key.id && (
-                                <div className="absolute right-0 top-full z-10 mt-1 w-44 rounded-md border bg-popover py-1 shadow-md">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'windows');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    Windows (.msi)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'macos');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    macOS (.zip)
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            // The shared menu is drawn over the page: the table's
+                            // scroll box cannot cut it off.
+                            <ActionMenu
+                              label={t('enrollmentKeys.downloadInstaller')}
+                              trigger={downloading ? t('enrollmentKeys.downloading') : t('common:actions.download')}
+                              triggerClassName="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted"
+                              testId={`key-download-${key.id}`}
+                              items={[
+                                { id: 'windows', label: 'Windows (.msi)', disabled: downloading, onSelect: () => openInstallerDialog(key, 'windows') },
+                                { id: 'macos', label: 'macOS (.zip)', disabled: downloading, onSelect: () => openInstallerDialog(key, 'macos') },
+                              ]}
+                            />
                           )}
                           {canWrite && (
                             <>
@@ -1189,25 +1165,28 @@ export default function EnrollmentKeyManager() {
                 <label htmlFor={`${formId}-expires-at`} className="text-sm font-medium">{t('enrollmentKeys.expiresAt')}</label>
                 <input
                   id={`${formId}-expires-at`}
-                  aria-describedby={`${formId}-expires-at-help`}
+                  aria-describedby={`${formId}-expires-at-help${expiryInPast || expiryTooLate ? ` ${formId}-expires-at-error` : ''}`}
                   type="datetime-local"
                   data-testid="enrollment-key-expires-at"
                   value={formExpiresAt}
                   min={expiryMin}
-                  aria-invalid={expiryInPast}
+                  max={expiryLatest ? toLocalInput(expiryLatest) : undefined}
+                  aria-invalid={expiryInPast || expiryTooLate}
                   onChange={(e) => setFormExpiresAt(e.target.value)}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
                 <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
                   {enrollmentDefaults
-                    ? t('enrollmentKeys.expiresAtHelp', {
+                    ? `${t('enrollmentKeys.expiresAtHelp', {
                         duration: formatDefaultDuration(enrollmentDefaults.ttlMinutes, i18n.language),
-                      })
+                      })} ${t('enrollmentKeys.expiresAtLimit', { duration: expiryLimit })}`
                     : t('enrollmentKeys.expiresAtHelpUnread')}
                 </p>
-                {expiryInPast && (
-                  <p role="alert" className="mt-1 text-xs text-destructive">
-                    {t('enrollmentKeys.expiresAtPast')}
+                {(expiryInPast || expiryTooLate) && (
+                  <p id={`${formId}-expires-at-error`} role="alert" className="mt-1 text-xs text-destructive">
+                    {expiryInPast
+                      ? t('enrollmentKeys.expiresAtPast')
+                      : t('enrollmentKeys.expiresAtTooLate', { duration: expiryLimit })}
                   </p>
                 )}
               </div>
@@ -1222,7 +1201,7 @@ export default function EnrollmentKeyManager() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast}
+                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast || expiryTooLate}
                   className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? t('enrollmentKeys.creating') : t('enrollmentKeys.createKey')}

@@ -33,7 +33,7 @@ import {
 } from '../services/monitors/monitorService';
 import { buildCompiledCondition } from '../services/monitors/monitorCompiler';
 import { MONITOR_KIND_SPECS } from '../services/monitors/kinds';
-import { resolveMonitorsForDevice } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
 import {
   monitorsLinkSettings,
   readMonitorsLink,
@@ -682,15 +682,16 @@ monitorDefinitionRoutes.get(
     const activity = await listMonitorDeviceActivity(monitor.id, auth);
     const activityByDevice = new Map(activity.map((row) => [row.deviceId, row]));
 
+    const resolutions = await resolveMonitorsForDevices(candidates.map((device) => device.id));
     const data: Array<Record<string, unknown>> = [];
     for (const device of candidates) {
       // A device that vanished between the candidate query above and here
       // (raced a delete) resolves as `device_missing`, not a fabricated
       // "zero monitors apply" — either way it drops out of this listing,
       // but the two must stay distinguishable at the resolver (#5677).
-      const resolution = await resolveMonitorsForDevice(device.id);
+      const resolution = resolutions.get(device.id);
       const match =
-        resolution.kind === 'resolved'
+        resolution?.kind === 'resolved'
           ? resolution.monitors.find((m) => m.monitorId === monitor.id)
           : undefined;
       if (!match) continue;

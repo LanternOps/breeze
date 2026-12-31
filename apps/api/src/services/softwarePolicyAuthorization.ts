@@ -114,10 +114,10 @@ export async function assertMayArmInstall(
 }
 
 // ---------------------------------------------------------------------------
-// Removal arming (#8959 W4a): `autoRemove` on a blocklist rule ("keep
-// removing") uninstalls that title from every device the list governs, and
-// `remediationOptions.autoUninstall` uninstalls every title a blocklist names,
-// or an allowlist does not. Running a removal needs devices.execute and MFA
+// Removal arming (#8959 W4a): `autoRemove` on a blocklist rule or on a denied
+// title of an allowlist ("keep removing") uninstalls that title from every
+// device the list governs, and `remediationOptions.autoUninstall` uninstalls
+// every title a blocklist names, or an allowlist denies or does not name. Running a removal needs devices.execute and MFA
 // (routes/softwareInventoryRemoval.ts), and a policy that removes more by
 // itself is the same authority, so such a write needs both on top of the
 // policy write gate, as autoInstall does above.
@@ -160,20 +160,25 @@ export async function aiCallerArmRemovalRefusal(
   auth: AuthContext,
   stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
-): Promise<ArmRemovalRefusal | null> {
-  return willBeArmedForRemoval(stored, patch) ? aiCallerRemovalRefusal(auth, ARM_REMOVE_EXECUTE_DENIED_MESSAGE) : null;
+): Promise<DevicesExecuteRefusal<'ARM_REMOVE_EXECUTE_DENIED'> | null> {
+  return willBeArmedForRemoval(stored, patch)
+    ? aiCallerDevicesExecuteRefusal(auth, { error: ARM_REMOVE_EXECUTE_DENIED_MESSAGE, code: 'ARM_REMOVE_EXECUTE_DENIED' })
+    : null;
 }
 
-export type ArmRemovalRefusal = { error: string; code: 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED' };
+export type DevicesExecuteRefusal<Code extends string> = { error: string; code: Code | 'MFA_REQUIRED' };
 
 /**
  * devices.execute and MFA of the person behind the session, for a write with
- * no route context that makes Breeze uninstall software by itself. Also used
- * by the configuration-policy tools and the inventory's re-link, which bring
- * such a software policy into force.
+ * no route context that makes Breeze uninstall or install software by itself.
+ * Also used by the configuration-policy tools and the inventory's re-link,
+ * which bring such a software policy into force. `denied` is the answer to a
+ * person without the permission.
  */
-export async function aiCallerRemovalRefusal(auth: AuthContext, deniedMessage: string): Promise<ArmRemovalRefusal | null> {
-  const denied = { error: deniedMessage, code: 'ARM_REMOVE_EXECUTE_DENIED' as const };
+export async function aiCallerDevicesExecuteRefusal<Code extends string>(
+  auth: AuthContext,
+  denied: { readonly error: string; readonly code: Code },
+): Promise<DevicesExecuteRefusal<Code> | null> {
   if (isAutomationPrincipal(auth)) return denied;
   const perms = await getUserPermissions(auth.user.id, {
     partnerId: auth.partnerId || undefined,
