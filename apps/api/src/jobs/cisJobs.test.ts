@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getJobMock, addMock, closeMock } = vi.hoisted(() => ({
+const { getJobMock, addMock, closeMock, worker, reads } = vi.hoisted(() => ({
+  worker: { process: null as null | ((job: { data: unknown }) => Promise<unknown>) },
+  /** What each `db.select` answers, in order; an error is thrown. */
+  reads: [] as Array<unknown[] | Error>,
   getJobMock: vi.fn(),
   addMock: vi.fn(),
   closeMock: vi.fn(),
@@ -11,8 +14,11 @@ vi.mock('bullmq', () => ({
     getJob = getJobMock;
     add = addMock;
     close = closeMock;
+    getRepeatableJobs = vi.fn(async () => []);
+    removeRepeatableByKey = vi.fn();
   },
   Worker: class {
+    constructor(_name: string, process: (job: { data: unknown }) => Promise<unknown>) { worker.process = process; }
     close = closeMock;
     on = vi.fn();
   },
@@ -20,7 +26,16 @@ vi.mock('bullmq', () => ({
 }));
 
 vi.mock('../db', () => ({
-  db: {},
+  db: {
+    select: vi.fn(() => {
+      const chain: Record<string, unknown> = {};
+      for (const step of ['from', 'where', 'orderBy', 'limit', 'innerJoin', 'leftJoin']) chain[step] = () => chain;
+      const answer = reads.shift() ?? [];
+      chain.then = (resolve: (rows: unknown) => unknown, reject: (error: unknown) => unknown) =>
+        (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)).then(resolve, reject);
+      return chain;
+    }),
+  },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
@@ -39,8 +54,10 @@ vi.mock('../services/cisHardening', () => ({
 }));
 
 vi.mock('../services/cisCatalog', () => ({
-  seedDefaultCisCheckCatalog: vi.fn(),
+  seedDefaultCisCheckCatalog: vi.fn(async () => 0),
 }));
+
+vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
 vi.mock('../services/eventBus', () => ({
   publishEvent: vi.fn(),
@@ -56,7 +73,8 @@ vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
 
-import { scheduleCisRemediationWithResult, scheduleCisScan, shutdownCisJobs } from './cisJobs';
+import { captureException } from '../services/sentry';
+import { initializeCisJobs, scheduleCisRemediationWithResult, scheduleCisScan, shutdownCisJobs } from './cisJobs';
 
 describe('scheduleCisScan', () => {
   beforeEach(async () => {
@@ -124,5 +142,46 @@ describe('scheduleCisRemediationWithResult', () => {
       expect.objectContaining({ jobId: 'cis-remediation-action-1' }),
     );
     expect(result.queuedActionIds).toEqual(['action-1']);
+  });
+});
+
+describe('the hourly tick', () => {
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    getJobMock.mockReset().mockResolvedValue(null);
+    addMock.mockReset().mockResolvedValue({ id: 'queue-job-1' });
+    reads.length = 0;
+    await initializeCisJobs();
+    addMock.mockClear();
+  });
+  afterEach(() => shutdownCisJobs());
+
+  it('queues approved changes that were not sent, after the scans', async () => {
+    reads.push([], [{ id: 'action-1' }]);
+    await worker.process!({ data: { type: 'schedule-scans' } });
+    expect(addMock.mock.calls.map(([name, data]) => [name, data])).toEqual([
+      ['remediate-action', { type: 'remediate-action', actionId: 'action-1' }],
+    ]);
+  });
+
+  it('queues all of them, a page at a time', async () => {
+    const page = Array.from({ length: 500 }, (_, i) => ({ id: `action-${i}` }));
+    reads.push([], page, [{ id: 'action-500' }]);
+    await worker.process!({ data: { type: 'schedule-scans' } });
+    expect(addMock).toHaveBeenCalledTimes(501);
+  });
+
+  it('stands although that failed', async () => {
+    reads.push([], new Error('the database was away'));
+    await expect(worker.process!({ data: { type: 'schedule-scans' } })).resolves.toBeDefined();
+    expect(reads).toEqual([]);
+    expect(captureException).toHaveBeenCalled();
+  });
+
+  it('queues them although the scans could not be read, and fails', async () => {
+    reads.push(new Error('the database was away'), [{ id: 'action-1' }]);
+    await expect(worker.process!({ data: { type: 'schedule-scans' } })).rejects.toThrow('the database was away');
+    expect(addMock.mock.calls.map(([name]) => name)).toEqual(['remediate-action']);
   });
 });

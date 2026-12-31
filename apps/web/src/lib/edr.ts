@@ -1,7 +1,7 @@
 import { fetchWithAuth } from '../stores/auth';
 import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
-import { runAction } from './runAction';
+import { runAction, type RunActionOptions } from './runAction';
 import { showToast } from '../components/shared/Toast';
 
 export type S1ThreatActionType = 'kill' | 'quarantine' | 'rollback';
@@ -139,23 +139,36 @@ export async function isolateDevice(
   });
 }
 
-/** The route answers 200 with `warnings` when the request went out but something about it did not work. */
-export async function runS1ThreatAction(
+/**
+ * Asks SentinelOne to act on one threat. The route answers 200 with `warnings`,
+ * which this gives back, when the request went out but something about it did not work.
+ */
+export async function requestS1ThreatAction(
   orgId: string,
   threatId: string,
   action: S1ThreatActionType,
-  messages: { success: string; warning: string; error: string },
-): Promise<void> {
+  options: Pick<RunActionOptions<unknown>, 'errorFallback' | 'suppressErrorToast'>,
+): Promise<string[]> {
   const answer = await runAction<{ warnings?: unknown } | null>({
+    ...options,
     request: () =>
       fetchForOrg(orgId, '/s1/threat-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),
       }),
-    errorFallback: messages.error,
   });
-  const warnings = Array.isArray(answer?.warnings) ? answer.warnings.filter((w) => typeof w === 'string' && w) : [];
+  return Array.isArray(answer?.warnings) ? answer.warnings.filter((w): w is string => typeof w === 'string' && w !== '') : [];
+}
+
+/** One action on one threat, and what the toast says of it. */
+export async function runS1ThreatAction(
+  orgId: string,
+  threatId: string,
+  action: S1ThreatActionType,
+  messages: { success: string; warning: string; error: string },
+): Promise<void> {
+  const warnings = await requestS1ThreatAction(orgId, threatId, action, { errorFallback: messages.error });
   showToast(
     warnings.length > 0
       ? { type: 'warning', message: messages.warning, detail: warnings.join(' ') }

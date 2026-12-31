@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
  * Boot wiring of the start-up policy pass. `index.ts` starts servers, workers
@@ -12,9 +13,9 @@ import { describe, expect, it } from 'vitest';
 const indexSource = readFileSync(fileURLToPath(new URL('./index.ts', import.meta.url)), 'utf-8');
 const workerSource = readFileSync(fileURLToPath(new URL('./worker.ts', import.meta.url)), 'utf-8');
 
-/** The source of `async function <name>(` up to the closing brace at column 0. */
+/** The source of `function <name>(` up to the closing brace at column 0. */
 function functionBody(source: string, name: string): string {
-  const start = source.indexOf(`async function ${name}(`);
+  const start = source.search(new RegExp(`(async )?function ${name}\\(`));
   expect(start, `${name} not found`).toBeGreaterThan(-1);
   const end = source.indexOf('\n}\n', start);
   expect(end, `${name} has no end`).toBeGreaterThan(start);
@@ -56,6 +57,26 @@ describe('start-up policy pass wiring (index.ts)', () => {
     expect(handler).toMatch(/captureException\(/);
     // Even the handler's own logging and reporting cannot throw out of it.
     expect(handler).toMatch(/try \{[\s\S]*captureException\([\s\S]*\} catch \{/);
+  });
+
+  // #15349: installSignalHandlers() starts the shutdown at once when a signal
+  // came during the start. That shutdown finds no pass to stop, so none may follow.
+  it.each([[true, 0], [false, 1]])('with a stop during the start: %s, the pass is started %i time(s)', async (stopped, starts) => {
+    const tail = bootstrap.slice(bootstrap.lastIndexOf('installSignalHandlers();'), -1);
+    const handlers = functionBody(indexSource, 'installSignalHandlers');
+    const code = ts.transpileModule(
+      `let shutdownInProgress = false; let policyPredicatePass: any = null;
+       async function shutdownRuntime(signal: string) { ${shutdown.slice(shutdown.indexOf('{') + 1, shutdown.indexOf('  console.log('))} }
+       ${handlers}
+       ${tail}`,
+      { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+    ).outputText;
+    const start = vi.fn(() => ({ done: Promise.resolve(), stop: vi.fn() }));
+    const proc = { once: vi.fn(), on: vi.fn() };
+    new Function('startPolicyPredicatePass', 'startupStopGuard', 'process', 'captureException', code)(
+      start, { handOver: () => (stopped ? 'SIGTERM' : null) }, proc, vi.fn(),
+    );
+    expect(start).toHaveBeenCalledTimes(starts);
   });
 
   it('never awaits the pass in bootstrap', () => {

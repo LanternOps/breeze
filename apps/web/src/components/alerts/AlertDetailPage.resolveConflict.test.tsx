@@ -19,7 +19,8 @@ vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => nu
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock('../shared/Toast', async (importOriginal) => {
 });
 
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 
 const ALERT_ID = 'a-cas-1';
 
@@ -108,7 +110,8 @@ describe('AlertDetailPage — losing the resolve race', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    const resolveButton = await screen.findByRole('button', { name: /resolve/i });
+    await screen.findByRole('heading', { name: 'CPU high' });
+    const resolveButton = recordAction('Resolve')!;
     await userEvent.click(resolveButton);
     await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
@@ -129,7 +132,8 @@ describe('AlertDetailPage — losing the resolve race', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
     await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     // Suppressing the banner must not become suppressing the FEEDBACK — a resolve
@@ -145,7 +149,8 @@ describe('AlertDetailPage — losing the resolve race', () => {
     mockPlainServerError();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
     await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     // The toast is the answer (#14905); the record stays, still open and actionable.
@@ -173,7 +178,8 @@ describe('AlertDetailPage — resolve request body (#9622)', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
     await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     await waitFor(() => {

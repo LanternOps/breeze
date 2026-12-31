@@ -1,7 +1,7 @@
 import { backupJobKind } from '../../services/backupJobKind';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm';
+import { eq, and, gte, isNull, lte, sql, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupJobs, backupConfigs, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
@@ -9,7 +9,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { createManualBackupJobIfIdle, deviceHelperQueues, loadActiveBackupSelections } from '../../services/backupJobCreation';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
-import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
+import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob, stopCancelledBackupJob } from '../../services/backupJobCancel';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { backupJobColumns, backupJobWarning, isWaitingForDevice, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
@@ -72,6 +72,10 @@ type RunAllNotStartedReason =
   | 'offline' | 'already_running' | 'broken_profile' | 'no_config' | 'create_failed' | 'dispatch_failed'
   | 'seed_not_due';
 
+/**
+ * Only while the job still waits. By now the regular pass can have found it and
+ * a worker taken it (jobs/backupDispatchSweep.ts); that backup keeps its state.
+ */
 async function markBackupJobDispatchFailed(jobId: string, error: string) {
   const now = new Date();
   await db
@@ -82,7 +86,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string) {
       updatedAt: now,
       errorLog: error,
     })
-    .where(eq(backupJobs.id, jobId));
+    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending'), isNull(backupJobs.dispatchClaimedAt)));
 }
 
 jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', jobListSchema), async (c) => {
@@ -722,13 +726,14 @@ jobsRoutes.post(
   }
 
   const jobId = c.req.valid('param').id;
-  const outcome = await cancelBackupJob({
+  // #14784: no ambient request transaction here
+  // (middleware/selfManagedDbContextRoutes.ts), so the cancel is committed
+  // before the device is told to stop.
+  const outcome = await withAuthDbAccessContext(auth, () => cancelBackupJob({
     orgId,
     jobId,
     permissions: c.get('permissions') as UserPermissions | undefined,
-    userId: auth?.user?.id,
-    audit: (event) => writeRouteAudit(c, event),
-  });
+  }));
 
   if (!outcome.ok) {
     if (outcome.reason === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -737,13 +742,16 @@ jobsRoutes.post(
   }
 
   const response = toJobResponse(outcome.row);
-  if (!outcome.alreadyCancelled && outcome.stopSignalNotSent) {
-    return c.json({ ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING });
-  }
-  return c.json(response);
+  if (outcome.alreadyCancelled) return c.json(response);
+  const { stopSignalNotSent } = await stopCancelledBackupJob({
+    cancelled: outcome,
+    userId: auth?.user?.id,
+    audit: (event) => writeRouteAudit(c, event),
+  });
+  return c.json(stopSignalNotSent ? { ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING } : response);
 });
 
-function toJobResponse(stored: Omit<BackupJobRow, 'seedResult'> & { startedOver?: boolean; laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
+function toJobResponse(stored: Omit<BackupJobRow, 'seedResult' | 'receivedResult'> & { startedOver?: boolean; laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
   const row = withoutDiscardNote(stored);
   return {
     id: row.id,

@@ -44,7 +44,7 @@ const passthroughTag = (tag: string) => [
 ];
 const COMPOSE_SCHEMA = CORE_SCHEMA.withTags([...passthroughTag('!reset'), ...passthroughTag('!override')]);
 
-type Service = { command?: string; secrets?: string[]; environment?: Record<string, string> };
+type Service = { image?: string; entrypoint?: unknown; command?: string; secrets?: string[]; environment?: Record<string, string> };
 type ComposeFile = { services: Record<string, Service>; secrets?: Record<string, { environment?: string; file?: string }> };
 
 function compose(rel: string): ComposeFile {
@@ -161,6 +161,14 @@ describe('docker-compose.monitoring.yml: the exporter reads metrics only as the 
     expect(command).toContain('exec /redis_exporter');
   });
 
+  // The image's entrypoint is the exporter and its plain variant has no shell, so
+  // without both of these the script never runs (#15522).
+  it('can run its shell script: the entrypoint is cleared and the default image has a shell', () => {
+    expect(exporter.entrypoint).toEqual([]);
+    expect(command).toMatch(/^sh -ec '/);
+    expect(exporter.image).toMatch(/^\$\{REDIS_EXPORTER_IMAGE_REF:-oliver006\/redis_exporter:v[\d.]+-alpine@sha256:[0-9a-f]{64}\}$/);
+  });
+
   it('stops with a message naming the setting and the opt-in override when the metrics password is not set', () => {
     expect(command).not.toContain('/run/secrets/redis_password');
     expect(command).toMatch(/ERROR[^']*REDIS_METRICS_PASSWORD[^']*docker-compose\.monitoring\.legacy-redis\.yml/);
@@ -180,6 +188,10 @@ describe('docker-compose.monitoring.legacy-redis.yml: an opt-in full-password fa
     const { services, exporter } = load();
     expect(services).toEqual(['redis-exporter']);
     expect(exporter?.secrets).toEqual(['redis_password']);
+  });
+
+  it('clears the entrypoint, so that its shell script runs (#15522)', () => {
+    expect(load().exporter?.entrypoint).toEqual([]);
   });
 
   it('still prefers the metrics user when the metrics password is set', () => {

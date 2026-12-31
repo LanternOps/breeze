@@ -26,6 +26,8 @@ import { showToast } from '../shared/Toast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const ONE_TIME = 'one-time-value';
+/** Noon on 1 September 2026 where the test runs: the page writes the reader's own day. */
+const CREATED_AT = new Date(2026, 8, 1, 12).toISOString();
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -37,7 +39,7 @@ async function renderPage(createdBy: string, userAnswer = () => json({ id: 'u2',
       return json({
         data: [{
           id: 'key-1', name: 'CI deploy key', keyPrefix: 'brz_abc', scopes: ['devices:read'], status: 'active',
-          createdAt: '2026-09-01T00:00:00.000Z', lastUsedAt: null, expiresAt: null, rateLimit: null, createdBy,
+          createdAt: CREATED_AT, lastUsedAt: null, expiresAt: null, rateLimit: null, createdBy,
         }],
         pagination: { page: 1, limit: 20, total: 1 },
       });

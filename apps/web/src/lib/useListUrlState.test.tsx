@@ -112,4 +112,16 @@ describe('useListUrlState', () => {
     await waitFor(() => expect(state()).toEqual([true, 'beta', null, 2, 50]));
     expect(screen.getByLabelText('search')).toHaveValue('beta');
   });
+
+  it('takes a filter whose values are ids: the test decides which it reads', () => {
+    const filters = { owner: (value: string) => /^o\d+$/.test(value) };
+    const Ids = () => <output data-testid="state">{JSON.stringify(useListUrlState({ tabs: TABS, filters, scope: 'org-1' }).filters)}</output>;
+    window.history.replaceState(null, '', '#two&owner=o12');
+    const { unmount } = render(<Ids />);
+    expect(state()).toEqual({ owner: 'o12' });
+    unmount();
+    window.history.replaceState(null, '', '#two&owner=nobody');
+    render(<Ids />);
+    expect(state()).toEqual({});
+  });
 });

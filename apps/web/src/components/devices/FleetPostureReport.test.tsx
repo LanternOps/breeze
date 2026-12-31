@@ -278,6 +278,13 @@ describe('FleetPostureReport across an organization switch (#14316)', () => {
     expect(orgSwitchKeptHash()).toBeNull();
   });
 
+  it('keeps the window too, never the opened product of the old organization', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#backup&window=30&open=org-1,Datto%20RMM,active&posture.page=3';
+    render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBe('backup&window=30');
+  });
+
   it('keeps nothing when the hash names no known category', () => {
     mockSummaries(summaryPayload());
     window.location.hash = '#posture.page=3';

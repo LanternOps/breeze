@@ -39,15 +39,30 @@ describe('deliverable-status subscriber (spec §6)', () => {
   });
 
   it('passes the resolution note and the status-change actor through on resolve, under a labelled system context', async () => {
-    rows.push([{ id: 'o1' }], [{ resolutionNote: 'Reviewed, no findings' }], [{ userId: 'u7' }]);
+    rows.push([{ id: 'o1' }], [{ status: 'resolved', resolutionNote: 'Reviewed, no findings' }], [{ userId: 'u7' }]);
     await handleDeliverableTicketStatusChanged(evt({ ticketId: 't1', from: 'open', to: 'resolved' }));
     expect(applyMock).toHaveBeenCalledWith({ ticketId: 't1', orgId: 'org1', to: 'resolved', actorUserId: 'u7', resolutionNote: 'Reviewed, no findings' });
     expect(contextLabels).toEqual(['deliverableStatusSubscriber']);
   });
 
   it('forwards a reopen with a null note', async () => {
-    rows.push([{ id: 'o1' }], [{ resolutionNote: null }], []);
+    rows.push([{ id: 'o1' }], [{ status: 'open', resolutionNote: null }], []);
     await handleDeliverableTicketStatusChanged(evt({ ticketId: 't1', from: 'resolved', to: 'open' }));
     expect(applyMock).toHaveBeenCalledWith({ ticketId: 't1', orgId: 'org1', to: 'open', actorUserId: null, resolutionNote: null });
+  });
+
+  it('ignores a repeated event the ticket has moved on from', async () => {
+    // Resolved, then reopened; the first event comes last.
+    rows.push([{ id: 'o1' }], [{ status: 'open', resolutionNote: 'Done' }], []);
+    await handleDeliverableTicketStatusChanged(evt({ ticketId: 't1', from: 'open', to: 'resolved' }));
+    rows.length = 0;
+    rows.push([{ id: 'o1' }], [{ status: 'closed', resolutionNote: 'Done' }], []);
+    await handleDeliverableTicketStatusChanged(evt({ ticketId: 't1', from: 'resolved', to: 'open' }));
+    expect(applyMock).not.toHaveBeenCalled();
+    // Resolved and then closed is the same answer: still done.
+    rows.length = 0;
+    rows.push([{ id: 'o1' }], [{ status: 'closed', resolutionNote: 'Done' }], []);
+    await handleDeliverableTicketStatusChanged(evt({ ticketId: 't1', from: 'open', to: 'resolved' }));
+    expect(applyMock).toHaveBeenCalledTimes(1);
   });
 });
