@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -25,6 +25,8 @@ export const TOKENS_HASH_PREFIX = 'tokens';
 
 /** What the list knows of a token. The plaintext is left out: only whether this page still has it. */
 interface TokenRow extends FilteredToken {
+  /** What the token, its device and its snapshot are called, in lower case. */
+  names: string;
   id: string;
   deviceId: string | null;
   deviceName: string | null;
@@ -42,7 +44,7 @@ interface TokenRow extends FilteredToken {
 
 const time = (value: string | null | undefined) => (value ? Date.parse(value) || null : null);
 
-function toRow(token: RecoveryTokenRecord, snapshotLabel: string | null): TokenRow {
+export function toRow(token: RecoveryTokenRecord, snapshotLabel: string | null): TokenRow {
   const status = tokenStatus(token);
   const row = {
     id: token.id,
@@ -61,10 +63,20 @@ function toRow(token: RecoveryTokenRecord, snapshotLabel: string | null): TokenR
     hasPlaintext: Boolean(token.token),
     previewBlock: previewBlockReason(token),
   };
-  const searchText = [
-    row.id, row.deviceId, row.deviceName, row.deviceHostname, token.snapshotId, snapshotLabel, row.typeLabel, row.statusLabel, row.target,
-  ].filter(Boolean).join('\n').toLowerCase();
-  return { ...row, searchText };
+  const textOf = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join('\n').toLowerCase();
+  const names = textOf([row.id, row.deviceId, row.deviceName, row.deviceHostname, token.snapshotId, snapshotLabel]);
+  return { ...row, names, searchText: textOf([names, row.typeLabel, row.statusLabel, row.target]) };
+}
+
+/** Clears a search that the address already held when the page opened it. */
+function SearchInAddress({ search, isSecret, onSecret }: { search: string; isSecret: (text: string) => boolean; onSecret: () => void }) {
+  const secret = isSecret(search);
+  const refuse = useRef(onSecret);
+  refuse.current = onSecret;
+  useEffect(() => {
+    if (secret) refuse.current();
+  }, [secret, search]);
+  return null;
 }
 
 const nameOf = (row: TokenRow) => [row.deviceName, row.id].filter(Boolean).join(', ');
@@ -162,6 +174,19 @@ export function RecoveryTokenList({
 }: RecoveryTokenListProps) {
   const { t } = useTranslation(['backup', 'common']);
   const [secretTyped, setSecretTyped] = useState(false);
+  // The search field keeps a refused text of its own, so each refusal starts the bar again, with the focus where it was.
+  const [refusals, setRefusals] = useState(0);
+  const bar = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const refuseSearch = () => {
+    refocus.current = bar.current?.querySelector('[data-list-search]') === document.activeElement;
+    setSecretTyped(true);
+    setRefusals((n) => n + 1);
+  };
+  useEffect(() => {
+    if (refocus.current) bar.current?.querySelector<HTMLElement>('[data-list-search]')?.focus();
+    refocus.current = false;
+  }, [refusals]);
   // The token the question is about, as it was when asked.
   const [revoking, setRevoking] = useState<RecoveryTokenRecord | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -178,6 +203,13 @@ export function RecoveryTokenList({
   const rows = useMemo(() => (opening ? [] : [...tokens])
     .sort((a, b) => (time(b.createdAt) ?? 0) - (time(a.createdAt) ?? 0))
     .map((token) => toRow(token, snapshotLabelFor(token.snapshotId))), [tokens, opening, snapshotLabelFor, t]);
+
+  const isSecret = (text: string): boolean => {
+    const holds = holdsRecoverySecret(text);
+    if (holds !== 'maybe') return holds === 'yes';
+    const typed = text.trim().toLowerCase();
+    return !rows.some((row) => row.names.includes(typed));
+  };
 
   const complete = !missing;
   const columns = useMemo(() => {
@@ -256,16 +288,25 @@ export function RecoveryTokenList({
         sortAllowed={() => complete}
         actions={actions}
         toolbar={(api) => (
-          <div className="space-y-2">
+          <div className="space-y-2" ref={bar}>
+            <SearchInAddress
+              search={api.search}
+              // Whether a name looks like that is known once the tokens are there.
+              isSecret={(text) => (opening ? holdsRecoverySecret(text) === 'yes' : isSecret(text))}
+              onSecret={() => {
+                refuseSearch();
+                api.setSearch('');
+              }}
+            />
             <FilterBar
+              key={refusals}
               state={{
                 ...api,
                 // The search is kept in the address: a pasted secret must not get there.
                 setSearch: (text) => {
-                  // What a row says is no secret, whatever its shape: the name of a device can look like a code.
-                  const known = rows.some((row) => row.searchText.includes(text.trim().toLowerCase()));
-                  const secret = !known && holdsRecoverySecret(text);
-                  setSecretTyped(secret);
+                  const secret = isSecret(text);
+                  if (secret) refuseSearch();
+                  else setSecretTyped(false);
                   api.setSearch(secret ? '' : text);
                 },
               }}
@@ -289,6 +330,9 @@ export function RecoveryTokenList({
         }}
         testId="recovery-tokens"
       />
+      {missing && !opening && (
+        <p data-testid="recovery-tokens-range-note" className="text-xs text-muted-foreground">{t('recoveryBootstrapTab.pagerCountsLoaded')}</p>
+      )}
 
       {failed && !nothingRead ? (
         <ErrorState testId="recovery-tokens-error" title={t('recoveryBootstrapTab.failedToLoadMoreTokens')} onRetry={onLoadMore} />

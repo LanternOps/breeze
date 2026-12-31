@@ -1164,7 +1164,7 @@ describe('RecoveryBootstrapTab token list', () => {
     fireEvent.click(within(screen.getByTestId('recovery-token-lookup')).getByRole('button', { name: 'Load' }));
     await press('token-1', 'Revoke');
     await confirmRevoke();
-    await answer('DELETE /backup/bmr/tokens/token-1', {});
+    await answer('DELETE /backup/bmr/tokens/token-1', { id: 'token-1', status: 'revoked' });
     await answer('GET /backup/bmr/tokens/token-1', token(1));
     expect(rowOf('token-1')).toHaveTextContent('Revoked');
   });
@@ -1195,7 +1195,7 @@ describe('RecoveryBootstrapTab token list', () => {
     await press('token-7', 'Preview');
     await press('token-7', 'Revoke');
     await confirmRevoke();
-    await answer('DELETE /backup/bmr/tokens/token-7', {});
+    await answer('DELETE /backup/bmr/tokens/token-7', { id: 'token-7', status: 'revoked' });
     await answer('GET /backup/bmr/tokens/token-7', token(7));
     expect([...waiting.keys()].some((key) => key.includes('authenticate'))).toBe(false);
     expect(rowOf('token-7')).toHaveTextContent('Revoked');
@@ -1204,6 +1204,7 @@ describe('RecoveryBootstrapTab token list', () => {
   it('keeps the bundles of a revoked token expired when an older read answers last', async () => {
     const bundle = { id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'ready_signed', downloadPath: '/d' };
     pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({ data: [bundle] });
+    pages['/backup/bmr/tokens/token-1'] = () => makeJsonResponse({ id: 'token-1', status: 'revoked' });
     pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({}, false);
     render(<RecoveryBootstrapTab />);
     expect(await screen.findByText('Ready Signed')).toBeInTheDocument();

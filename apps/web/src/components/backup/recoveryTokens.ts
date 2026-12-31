@@ -151,11 +151,20 @@ export function tokenStatusLabel(status: string): string {
 }
 
 /**
- * Whether a text is, or holds, a secret of a recovery: the plaintext of a token, whole or without its prefix, or a
- * one-time code. A person can paste one into the search, and the search is kept in the address.
+ * Whether a text is, or holds, a secret of a recovery. A person can paste one into the search, and the search is kept
+ * in the address. `yes`: the plaintext of a token, whole or without its prefix. `maybe`: a part of one, or the shape
+ * of a one-time code. A name can look like that too, so it is a secret unless a token of the list is called so.
  */
-export const holdsRecoverySecret = (text: string): boolean =>
-  /brz_rec_|[a-f0-9]{64}/i.test(text) || /^\s*[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}\s*$/i.test(text);
+export function holdsRecoverySecret(text: string): 'yes' | 'maybe' | 'no' {
+  if (/brz_rec_|[a-f0-9]{64}/i.test(text)) return 'yes';
+  return /[a-f0-9]{32}/i.test(text) || /^\s*[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}\s*$/i.test(text) ? 'maybe' : 'no';
+}
+
+/** The token after a sign-in with it, as the server writes its state: one that was used up stays so. */
+export function signedInToken(token: RecoveryTokenRecord): RecoveryTokenRecord {
+  const opens = token.status === 'active' || (token.status === 'used' && !token.completedAt);
+  return opens ? { ...token, status: 'authenticated', sessionStatus: 'authenticated' } : token;
+}
 
 export function formatStatusLabel(status?: string | null): string {
   if (!status) return 'Unknown';

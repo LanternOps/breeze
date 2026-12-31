@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
+import { signedInToken } from './recoveryTokens';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
@@ -246,7 +247,7 @@ describe('what the token actions say (SF6)', () => {
     answers['DELETE /backup/bmr/tokens/token-1'] = NO_ANSWER;
     answers['GET /backup/bmr/tokens/token-1'] = () => json(token(1));
     await revoke('token-1');
-    await waitFor(() => expect(toasts()).toEqual(['warning: No answer came for token token-1, so it is not known whether it was revoked. It was read again and is not revoked now.']));
+    await waitFor(() => expect(toasts()).toEqual(['warning: No usable answer came for token token-1, so it is not known whether it was revoked. It was read again and is not revoked now.']));
     expect(asked('GET /backup/bmr/tokens/token-1')).toBe(1);
     expect(screen.queryByTestId('recovery-token-revoke-dialog')).toBeNull();
     expect(rowOf('token-1')).toHaveTextContent('Active');
@@ -266,13 +267,13 @@ describe('what the token actions say (SF6)', () => {
     answers['DELETE /backup/bmr/tokens/token-1'] = NO_ANSWER;
     answers['GET /backup/bmr/tokens/token-1'] = NO_ANSWER;
     await revoke('token-1');
-    await waitFor(() => expect(toasts()).toEqual(['warning: No answer came for token token-1, so it is not known whether it was revoked. It could not be read again either: refresh it before you rely on it.']));
+    await waitFor(() => expect(toasts()).toEqual(['warning: No usable answer came for token token-1, so it is not known whether it was revoked. It could not be read again either: refresh it before you rely on it.']));
   });
 
   it.each([
     ['says that it signed in', () => json({ authenticatedAt: '2026-04-02T10:01:00Z', bootstrap: { version: 1 } }), 'success: Bootstrap preview loaded. The token now has a recovery session.', 1],
     ['gives the reason of the server, also when that is a 401', () => json({ error: 'Token is used' }, 401), 'error: Token is used', 1],
-    ['without an answer says that the outcome is not known, and reads the token again', NO_ANSWER, 'warning: No answer came for the preview of token token-7, so it is not known whether it signed in. Check the token before you preview it again.', 2],
+    ['without an answer says that the outcome is not known, and reads the token again', NO_ANSWER, 'warning: No usable answer came for the preview of token token-7, so it is not known whether it signed in. Check the token before you preview it again.', 2],
   ] as const)('Preview %s', async (_name, answer, toast, reads) => {
     withNewToken();
     answers['GET /backup/bmr/tokens/token-7'] = () => json(token(7));
@@ -347,14 +348,236 @@ describe('what the token actions say (SF6)', () => {
   });
 
   it.each([
-    ['says that it started', () => json({ id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'pending' }), 'success: Recovery bundle build started.', 2],
+    ['says that it started', () => json({ id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'pending' }), 'success: The recovery bundle is being built.', 2],
     ['gives the reason of the server', () => json({ error: 'Token is not active' }, 409), 'error: Token is not active', 1],
-    ['without an answer says that the outcome is not known, and reads the bundles again', NO_ANSWER, 'warning: No answer came, so it is not known whether the bundle build started. The bundles were read again.', 2],
+    ['without an answer says that the outcome is not known, and reads the bundles again', NO_ANSWER, 'warning: No usable answer came, so it is not known whether the bundle build started. The bundles were read again.', 2],
   ] as const)('Create bundle %s', async (_name, answer, toast, reads) => {
     await start();
     answers['POST /backup/bmr/media'] = answer;
     fireEvent.click(screen.getByRole('button', { name: 'Create bundle' }));
     await waitFor(() => expect(toasts()).toEqual([toast]));
     expect(asked('GET /backup/bmr/media?limit=100')).toBe(reads);
+  });
+});
+
+/** An answer that comes when the test says so. */
+const later = (key: string) => {
+  let give!: (response: Response) => void;
+  answers[key] = () => new Promise((resolve) => { give = resolve; });
+  return async (response: Response) => act(async () => { give(response); await new Promise((resolve) => setTimeout(resolve, 0)); });
+};
+const search = () => screen.getByTestId('recovery-tokens-filter-search') as HTMLInputElement;
+const range = () => screen.getByTestId('recovery-tokens-pager-range');
+
+describe('a secret and the search', () => {
+  it.each([
+    ['a token', SECRET],
+    ['a token without its prefix', SECRET.slice(8)],
+    ['a part of a token', SECRET.slice(20, 52)],
+    ['a one-time code', 'ABC-DEF-GH2'],
+  ])('takes %s out of an address that already holds it, and adds no history entry', async (_name, secret) => {
+    window.location.hash = `#recovery-bootstrap&tokens.q=${secret}`;
+    const entries = window.history.length;
+    await start();
+    await waitFor(() => expect(window.location.hash).not.toContain('tokens.q'));
+    expect(screen.getByTestId('recovery-search-secret')).toHaveTextContent('not kept');
+    expect(search()).toHaveValue('');
+    expect(shown()).toHaveLength(3);
+    expect(window.history.length).toBe(entries);
+  });
+
+  it('keeps the name of a device in the address although it has the shape of a code', async () => {
+    window.location.hash = '#recovery-bootstrap&tokens.q=lab-srv-001';
+    answers[FIRST] = page([token(1), token(2, { device: { displayName: 'LAB-SRV-001', hostname: null } })]);
+    await start();
+    await waitFor(() => expect(shown()).toEqual(['token-2']));
+    expect(window.location.hash).toContain('tokens.q=lab-srv-001');
+  });
+
+  it('empties the field and keeps the focus in it when a secret is pasted', async () => {
+    await start();
+    search().focus();
+    fireEvent.change(search(), { target: { value: SECRET } });
+    expect(search()).toHaveValue('');
+    expect(search()).toHaveFocus();
+    fireEvent.change(search(), { target: { value: 'ABC-DEF-GH2' } });
+    expect(search()).toHaveValue('');
+  });
+
+  it('refuses a part of a token, and a code that only the note of a target holds', async () => {
+    withNewToken();
+    answers['POST /backup/bmr/tokens'] = () => json(token(7, { targetConfig: { note: 'code abc-def-gh2' } }), 201);
+    await start();
+    await createToken();
+    for (const pasted of [SECRET.slice(20, 52), 'abc-def-gh2']) {
+      fireEvent.change(search(), { target: { value: 'cedar' } });
+      fireEvent.change(search(), { target: { value: pasted } });
+      expect(window.location.hash).not.toContain('tokens.q');
+      expect(screen.getByTestId('recovery-search-secret')).toBeInTheDocument();
+    }
+  });
+});
+
+describe('an answer to Revoke that does not say what it should', () => {
+  it.each([
+    ['cannot be read', () => ({ ok: true, status: 200, statusText: '', json: async () => { throw new SyntaxError('Unexpected token <'); } }) as unknown as Response],
+    ['is about another token', () => json({ id: 'token-2', status: 'revoked' })],
+    ['names another status', () => json({ id: 'token-1', status: 'active' })],
+  ])('that %s is no success: the token is read again', async (_name, answer) => {
+    await start();
+    answers['DELETE /backup/bmr/tokens/token-1'] = answer;
+    answers['GET /backup/bmr/tokens/token-1'] = () => json(token(1));
+    await revoke('token-1');
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining('It was read again and is not revoked now.')]));
+    expect(toasts()[0]).toMatch(/^warning/);
+    expect(rowOf('token-1')).toHaveTextContent('Active');
+  });
+
+  it('sends one request for a double click on the question', async () => {
+    await start();
+    const answer = later('DELETE /backup/bmr/tokens/token-1');
+    choose('token-1', 'Revoke');
+    const confirm = await screen.findByTestId('recovery-token-revoke-confirm');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await answer(json({ id: 'token-1', status: 'revoked' }));
+    expect(asked('DELETE /backup/bmr/tokens/token-1')).toBe(1);
+    expect(toasts()).toEqual(['success: Recovery token revoked.']);
+  });
+});
+
+describe('a token after its Preview', () => {
+  const SIGNED_IN = { authenticatedAt: '2026-04-02T10:01:00Z', bootstrap: { version: 1 } };
+
+  it('is in use: in the row, the filter and the reason beside Create bundle', async () => {
+    withNewToken();
+    answers['GET /backup/bmr/tokens/token-7'] = () => json(token(7));
+    answers['POST /backup/bmr/recover/authenticate'] = () => json(SIGNED_IN);
+    await start();
+    await createToken();
+    choose('token-7', 'Preview');
+    await waitFor(() => expect(rowOf('token-7')).toHaveTextContent('In use'));
+    expect(screen.getByRole('button', { name: 'Create bundle' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'In use' }));
+    expect(shown()).toEqual(['token-7']);
+  });
+
+  it.each([
+    ['active', { status: 'active' }, 'authenticated'],
+    ['used and not completed', { status: 'used' }, 'authenticated'],
+    ['used and completed', { status: 'used', completedAt: '2026-04-02T10:00:00Z' }, 'used'],
+  ])('that was %s has the status that the server gives it', (_name, before, after) => {
+    expect(signedInToken({ id: 'token-1', ...before }).status).toBe(after);
+  });
+
+  const previewing = async () => {
+    withNewToken();
+    answers['GET /backup/bmr/tokens/token-7'] = () => json(token(7));
+    await start();
+    await createToken();
+    const answer = later('POST /backup/bmr/recover/authenticate');
+    choose('token-7', 'Preview');
+    await waitFor(() => expect(asked('POST /backup/bmr/recover/authenticate')).toBe(1));
+    return answer;
+  };
+  it('does not take the place of a token that was opened meanwhile', async () => {
+    const answer = await previewing();
+    fireEvent.click(within(rowOf('token-2')).getByRole('button', { name: /^View/ }));
+    await waitFor(() => expect(window.location.hash).toContain('tokens.open=token-2'));
+    await answer(json(SIGNED_IN));
+    expect(window.location.hash).toContain('tokens.open=token-2');
+    expect(rowOf('token-7')).toHaveTextContent('In use');
+  });
+  it('does not take the place of the one that was open already and that the person chose again', async () => {
+    const answer = await previewing();
+    for (const id of ['token-2', 'token-3']) {
+      fireEvent.click(within(rowOf(id)).getByRole('button', { name: /^View/ }));
+      await waitFor(() => expect(window.location.hash).toContain(`tokens.open=${id}`));
+    }
+    await answer(json(SIGNED_IN));
+    expect(window.location.hash).toContain('tokens.open=token-3');
+  });
+});
+
+describe('an answer that would open a token', () => {
+  const view = async (id: string) => {
+    fireEvent.click(within(rowOf(id)).getByRole('button', { name: /^View/ }));
+    await waitFor(() => expect(window.location.hash).toContain(`tokens.open=${id}`));
+  };
+
+  it('opens the new token when nothing else was opened', async () => {
+    withNewToken();
+    await start();
+    await createToken();
+    expect(window.location.hash).toContain('tokens.open=token-7');
+  });
+
+  it('leaves the token open that was opened while another one was made, and says how to reach the new one', async () => {
+    withNewToken();
+    await start();
+    const answer = later('POST /backup/bmr/tokens');
+    await screen.findByRole('option', { name: /Nightly/ });
+    fireEvent.change(document.getElementById('recovery-bootstrap-snapshot')!, { target: { value: 's1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    await view('token-2');
+    await answer(json(token(7, { token: SECRET }), 201));
+    expect(shown()).toContain('token-7');
+    expect(window.location.hash).toContain('tokens.open=token-2');
+    expect(screen.getByText(/Recovery token token-7 created. Open it with View/)).toBeInTheDocument();
+    await view('token-7');
+    expect(document.body.textContent).toContain(SECRET);
+  });
+
+  it('leaves the token open that was opened while another one was looked up', async () => {
+    await start();
+    const answer = later('GET /backup/bmr/tokens/token-50');
+    fireEvent.change(document.getElementById('recovery-bootstrap-load-id')!, { target: { value: 'token-50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await view('token-2');
+    await answer(json(token(50)));
+    expect(shown()).toContain('token-50');
+    expect(window.location.hash).toContain('tokens.open=token-2');
+  });
+});
+
+describe('Create bundle and the bundle that is there', () => {
+  it.each([
+    ['ready_signed', 'success: This bundle is ready already. It was not built again.'],
+    ['legacy_unsigned', 'success: This bundle is ready already. It was not built again.'],
+    ['building', 'success: The recovery bundle is being built.'],
+  ])('says for one that is %s which of the two it is', async (status, toast) => {
+    await start();
+    answers['POST /backup/bmr/media'] = () => json({ id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status });
+    fireEvent.click(screen.getByRole('button', { name: 'Create bundle' }));
+    await waitFor(() => expect(toasts()).toEqual([toast]));
+  });
+});
+
+describe('a page and a number of a filtered list', () => {
+  const mixed = (from: number, to: number) => many(from, to).map((row, i) => (i % 4 === 0 ? { ...row, status: 'revoked' } : row));
+  const REVOKED = encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'revoked' }] });
+
+  it('reads on until the named page of the filtered rows is filled', async () => {
+    window.location.hash = `#recovery-bootstrap&tokens.page=2&tokens.size=25&tokens.filters=${encodeURIComponent(REVOKED)}`;
+    answers[FIRST] = page(mixed(1, 100), 300);
+    answers['GET /backup/bmr/tokens?limit=100&offset=100'] = page(mixed(101, 200), 300);
+    await start();
+    await waitFor(() => expect(shown()).toHaveLength(25));
+    expect(shown()[0]).toBe('token-101');
+    expect(window.location.hash).toContain('tokens.page=2');
+    // Page two is filled: the rest stays where it is.
+    expect(asked('GET /backup/bmr/tokens?limit=100&offset=200')).toBe(0);
+  });
+
+  it('gives the number of filtered rows, and says that it counts the loaded ones while some are missing', async () => {
+    answers[FIRST] = page(mixed(1, 100), 101);
+    answers['GET /backup/bmr/tokens?limit=100&offset=100'] = page([token(101)], 101);
+    await start();
+    fireEvent.change(search(), { target: { value: 'token-10' } });
+    await waitFor(() => expect(range()).toHaveTextContent('1–2 of 2'));
+    expect(screen.getByTestId('recovery-tokens-range-note')).toHaveTextContent('count only the loaded tokens');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+    await waitFor(() => expect(range()).toHaveTextContent('1–3 of 3'));
+    expect(screen.queryByTestId('recovery-tokens-range-note')).toBeNull();
   });
 });
