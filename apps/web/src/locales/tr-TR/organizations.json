@@ -901,17 +901,26 @@
       "submit": "Kuruluş oluştur",
       "created": "{{name}} eklendi. Satırı sırada ne kurulacağını gösterir."
     },
-    "edit": {
-      "title": "Organizasyonu düzenle",
-      "description": "Aşağıdaki organizasyon bilgilerini güncelleyin.",
-      "submit": "Değişiklikleri kaydet",
-      "updated": "{{name}} güncellendi."
+    "changeStatus": {
+      "title": "Durumu değiştir",
+      "description": "{{name}} için yeni durumu seçin. Değişiklik hemen etkili olur.",
+      "currentTarget": "Geçerli durum: {{status}}",
+      "submit": "Durumu değiştir",
+      "updated": "{{name}} durumu değiştirildi.",
+      "confirm": {
+        "suspended": "{{name}} askıya alınacak: kullanıcıları erişimini kaybeder ve yeniden etkinleştirilene kadar cihazları bildirim durdurur.",
+        "churned": "{{name}} kayıp olarak işaretlenecek: organizasyon kapanır ve verileri saklama penceresine girer.",
+        "offboarding": "{{name}} ayrılma sürecine girecek: drenaj toplayıcısı organizasyon kapanmadan önce kalan işini toplar.",
+        "reactivate": "{{name}} yeniden etkinleştirilecek: kullanıcıları erişimini yeniden kazanır ve cihazları bildirime geri döner.",
+        "move": "{{name}} {{target}} durumuna geçecek."
+      }
     },
     "errors": {
       "fetchOrganizations": "Kuruluşlar getirilemedi",
       "generic": "Bir hata oluştu",
       "saveOrder": "Kuruluş sırası kaydedilemedi",
-      "saveOrganization": "Kuruluş kaydedilemedi"
+      "saveOrganization": "Kuruluş kaydedilemedi",
+      "saveStatus": "Durum değiştirilemedi"
     },
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",

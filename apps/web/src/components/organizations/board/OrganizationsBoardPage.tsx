@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
-import OrganizationForm, { slugifyOrganizationName } from '@/components/settings/OrganizationForm';
+import OrganizationForm from '@/components/settings/OrganizationForm';
 import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
 import { MergeNotice, type NoticedMerge } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
@@ -30,18 +30,19 @@ import { useEventStreamScope } from '@/hooks/useEventStream';
 import { useAccountReadiness } from './useAccountReadiness';
 import { useManualOrder } from './useManualOrder';
 import { useArchivedOrganizations } from './useArchivedOrganizations';
+import { useStatusFilteredOrganizations } from './useStatusFilteredOrganizations';
 import { RollupBand, type RollupCell } from './RollupBand';
 import { OrganizationFilterBar, isYes } from './OrganizationFilterBar';
-import { boardFilterSupports, boardVerdict, CHECKED_FIELDS, checkedAnswer, hasFigures, wantsArchived, type CheckedField } from './boardFilterQuery';
+import { boardFilterSupports, boardVerdict, CHECKED_FIELDS, checkedAnswer, extraStatuses, hasFigures, wantsArchived, type CheckedField } from './boardFilterQuery';
 import { DEFAULT_COLUMNS, REORDER_HINT_ID, useBoardColumns } from './boardColumns';
-import { useBoardActions } from './useBoardActions';
+import { useBoardActions, CHANGE_STATUS_TARGETS } from './useBoardActions';
 import { useBoardAddress } from './useBoardAddress';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { erasureRefusalText } from '../erasureRefusalText';
 
 type BoardOrganization = Organization & { partnerId?: string };
 
-type ModalMode = 'closed' | 'add' | 'edit' | 'archive' | 'merge';
+type ModalMode = 'closed' | 'add' | 'changeStatus' | 'archive' | 'merge';
 
 export const ROW_HIGHLIGHT_MS = 2000;
 /**
@@ -53,7 +54,7 @@ export const ROW_HIGHLIGHT_MS = 2000;
  */
 export const RESTORE_PURGING_ERROR_TEXT = 'Organization is already purging and can no longer be restored';
 const ADD_ORG_TITLE_ID = 'org-board-add-dialog-title';
-const EDIT_ORG_TITLE_ID = 'org-board-edit-dialog-title';
+const CHANGE_STATUS_TITLE_ID = 'org-board-change-status-dialog-title';
 const noop = () => {};
 const NO_ROWS: BoardRow[] = [];
 const rowId = (row: BoardRow) => row.org.id;
@@ -112,6 +113,8 @@ export default function OrganizationsBoardPage() {
   const [error, setError] = useState<string>();
   const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
+  /** The target status picked in the change-status dialog; reset when it opens. */
+  const [statusTarget, setStatusTarget] = useState<string>('');
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
   /** A merge that goes on after its dialog closed without knowing the result. */
@@ -141,6 +144,10 @@ export default function OrganizationsBoardPage() {
   const held = query.unreadableFilter !== undefined || (query.filter !== null && !supports(query.filter).ok);
   const archivedAsked = !held && wantsArchived(query.filter);
   const archived = useArchivedOrganizations({ enabled: archivedAsked, search: query.search });
+  /** Statuses the filter asks for beyond the default visible set; the board fetches them when asked. */
+  const statusAsks = extraStatuses(query.filter);
+  const statusAsked = !held && statusAsks.length > 0;
+  const statusFiltered = useStatusFilteredOrganizations({ enabled: statusAsked, statuses: statusAsks, search: query.search });
 
   /**
    * `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast.
@@ -217,14 +224,30 @@ export default function OrganizationsBoardPage() {
     [archived.archivedOrgs, isSystem, partnerId],
   );
 
+  const statusRows: BoardRow[] = useMemo(
+    () =>
+      (statusFiltered.orgs as BoardOrganization[])
+        .filter((org) => !isSystem || org.partnerId === undefined || org.partnerId === partnerId)
+        .map((org) => ({ org, readiness: undefined, state: 'ready' as const, chips: null, badges: null })),
+    [statusFiltered.orgs, isSystem, partnerId],
+  );
+
   /** What the list holds; its filter and search leave the others out. */
   const listedRows = useMemo(() => {
-    if (!archivedAsked) return rows;
-    // Archived somewhere else since the live ones were read: the archive is right.
-    const gone = new Set(archivedRows.map(rowId));
-    // A system session finds them, without the mark, among the live ones too.
-    return [...rows.filter(({ org }) => !gone.has(org.id) && org.status !== 'archived'), ...archivedRows];
-  }, [rows, archivedRows, archivedAsked]);
+    let held = rows;
+    if (archivedAsked) {
+      // Archived somewhere else since the live ones were read: the archive is right.
+      const gone = new Set(archivedRows.map(rowId));
+      // A system session finds them, without the mark, among the live ones too.
+      held = [...rows.filter(({ org }) => !gone.has(org.id) && org.status !== 'archived'), ...archivedRows];
+    }
+    if (statusAsked) {
+      // The status-filtered read is the right for its rows; the live ones never carry those statuses.
+      const gone = new Set(statusRows.map(rowId));
+      held = [...held.filter(({ org }) => !gone.has(org.id)), ...statusRows];
+    }
+    return held;
+  }, [rows, archivedRows, archivedAsked, statusRows, statusAsked]);
   // The list leaves equal rows as they come: by any column but the order they come by name.
   const byColumn = query.sort !== null && query.sort.key !== PARTNER_ORDER.key;
   const sortedRows = useMemo(
@@ -380,9 +403,10 @@ export default function OrganizationsBoardPage() {
     setTargetOrg(org);
     setModalMode('merge');
   };
-  const handleEdit = (org: Organization) => {
+  const handleOnChangeStatus = (org: Organization) => {
     setTargetOrg(org);
-    setModalMode('edit');
+    setStatusTarget(CHANGE_STATUS_TARGETS[org.status]?.[0] ?? '');
+    setModalMode('changeStatus');
   };
   const handleCloseModal = () => setModalMode('closed');
   /** LIST-STATE UPDATE ONLY: the modal stays open on its own `done` phase. */
@@ -510,20 +534,20 @@ export default function OrganizationsBoardPage() {
     }
   };
 
-  const handleSubmitEdit = async (values: OrganizationFormValues) => {
+  const handleSubmitChangeStatus = async (status: string) => {
     if (!targetOrg) return;
     setSubmitting(true);
     try {
       // runAction, not setError: the page banner renders behind the dialog overlay.
       await runAction<unknown>({
-        request: () => fetchWithAuth(`/orgs/organizations/${targetOrg.id}`, { method: 'PATCH', body: JSON.stringify(values) }),
-        errorFallback: t('orgBoard.errors.saveOrganization'),
+        request: () => fetchWithAuth(`/orgs/organizations/${targetOrg.id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+        errorFallback: t('orgBoard.errors.saveStatus'),
         onUnauthorized: handleSessionExpired,
         parseSuccess: (data) => data,
       });
       await refreshOrgs();
       handleCloseModal();
-      showToast({ type: 'success', message: t('orgBoard.edit.updated', { name: values.name }) });
+      showToast({ type: 'success', message: t('orgBoard.changeStatus.updated', { name: targetOrg.name }) });
     } catch (err) {
       if (!(err instanceof ActionError)) {
         showToast({ message: err instanceof Error ? err.message : t('orgBoard.errors.generic'), type: 'error' });
@@ -533,6 +557,18 @@ export default function OrganizationsBoardPage() {
     }
   };
 
+  const statusLabel = (status: string) => t(`settings:${statusLabelKeys[status as keyof typeof statusLabelKeys] ?? ''}`);
+  /** The confirmation line for the picked target: what the choice does to this organization. */
+  const statusConfirmText = (target: string) => {
+    if (!targetOrg) return '';
+    const name = targetOrg.name;
+    if (target === 'suspended') return t('orgBoard.changeStatus.confirm.suspended', { name });
+    if (target === 'churned') return t('orgBoard.changeStatus.confirm.churned', { name });
+    if (target === 'offboarding') return t('orgBoard.changeStatus.confirm.offboarding', { name });
+    if (targetOrg.status === 'suspended') return t('orgBoard.changeStatus.confirm.reactivate', { name });
+    return t('orgBoard.changeStatus.confirm.move', { name, target: statusLabel(target) });
+  };
+
   const actions = useBoardActions({
     rows: listedRows,
     mayCreateTickets: mode === 'native' && can('tickets', 'write'),
@@ -540,7 +576,7 @@ export default function OrganizationsBoardPage() {
     mayMerge: canMergeOrgs,
     restoringOrgId,
     onWorkHere: handleWorkHere,
-    onEdit: handleEdit,
+    onChangeStatus: handleOnChangeStatus,
     onArchive: handleArchive,
     onMerge: handleMerge,
     onRestore: handleRestore,
@@ -746,33 +782,45 @@ export default function OrganizationsBoardPage() {
           <OrganizationForm onSubmit={handleSubmit} onCancel={handleCloseModal} submitLabel={t('orgBoard.add.submit')} loading={submitting} className="space-y-6 p-6" />
         </Dialog>
       )}
-      {modalMode === 'edit' && targetOrg && (
-        <Dialog open onClose={submitting ? noop : handleCloseModal} title={t('orgBoard.edit.title')} labelledBy={EDIT_ORG_TITLE_ID} maxWidth="2xl" alignTop>
+      {modalMode === 'changeStatus' && targetOrg && (
+        <Dialog open onClose={submitting ? noop : handleCloseModal} title={t('orgBoard.changeStatus.title')} labelledBy={CHANGE_STATUS_TITLE_ID} maxWidth="lg">
           <div className="border-b px-6 py-4">
-            <h2 id={EDIT_ORG_TITLE_ID} className="text-lg font-semibold">
-              {t('orgBoard.edit.title')}
+            <h2 id={CHANGE_STATUS_TITLE_ID} className="text-lg font-semibold">
+              {t('orgBoard.changeStatus.title')}
             </h2>
-            <p className="text-sm text-muted-foreground">{t('orgBoard.edit.description')}</p>
+            <p className="text-sm text-muted-foreground">{t('orgBoard.changeStatus.description', { name: targetOrg.name })}</p>
           </div>
-          {/* key: a different org must remount the form — its initial values are read once, on mount. */}
-          <OrganizationForm
-            key={targetOrg.id}
-            defaultValues={{
-              name: targetOrg.name,
-              // The schema requires a slug; orgs predating slugs have none, so
-              // seed the generated one rather than presenting an invalid empty field.
-              slug: targetOrg.slug ?? slugifyOrganizationName(targetOrg.name),
-              type: targetOrg.type === 'internal' ? 'internal' : 'customer',
-              status: targetOrg.status as OrganizationFormValues['status'],
-              contractStart: targetOrg.contractStart ?? undefined,
-              contractEnd: targetOrg.contractEnd ?? undefined,
-            }}
-            onSubmit={handleSubmitEdit}
-            onCancel={handleCloseModal}
-            submitLabel={t('orgBoard.edit.submit')}
-            loading={submitting}
-            className="space-y-6 p-6"
-          />
+          <div className="space-y-4 p-6">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">
+                {t('orgBoard.changeStatus.currentTarget', { status: statusLabel(targetOrg.status) })}
+              </legend>
+              {(CHANGE_STATUS_TARGETS[targetOrg.status] ?? []).map((target) => (
+                <label key={target} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="org-status-target"
+                    value={target}
+                    checked={statusTarget === target}
+                    onChange={() => setStatusTarget(target)}
+                    data-testid={`org-status-target-${target}`}
+                  />
+                  {statusLabel(target)}
+                </label>
+              ))}
+            </fieldset>
+            <p className="text-sm text-muted-foreground" data-testid="org-status-confirm-text">
+              {statusConfirmText(statusTarget)}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={handleCloseModal} disabled={submitting} className={SECONDARY_BUTTON}>
+                {t('common:cancel')}
+              </button>
+              <button type="button" onClick={() => handleSubmitChangeStatus(statusTarget)} disabled={submitting || !statusTarget} className={PRIMARY_BUTTON}>
+                {submitting ? t('common:saving') : t('orgBoard.changeStatus.submit')}
+              </button>
+            </div>
+          </div>
         </Dialog>
       )}
       {modalMode === 'archive' && targetOrg && (

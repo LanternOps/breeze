@@ -901,17 +901,26 @@
       "submit": "Create organization",
       "created": "{{name}} added. Its row shows what to set up next."
     },
-    "edit": {
-      "title": "Edit organization",
-      "description": "Update the organization's details below.",
-      "submit": "Save changes",
-      "updated": "{{name}} updated."
+    "changeStatus": {
+      "title": "Change status",
+      "description": "Pick the new status for {{name}}. The change takes effect immediately.",
+      "currentTarget": "Current status: {{status}}",
+      "submit": "Change status",
+      "updated": "Status of {{name}} changed.",
+      "confirm": {
+        "suspended": "{{name}} will be suspended: its users lose access and its devices stop reporting until it is reactivated.",
+        "churned": "{{name}} will be marked churned: the org is closed for business and its data begins the retention window.",
+        "offboarding": "{{name}} will enter offboarding: the drain reaper collects its remaining work before the org closes.",
+        "reactivate": "{{name}} will be reactivated: its users regain access and its devices resume reporting.",
+        "move": "{{name}} will move to {{target}}."
+      }
     },
     "errors": {
       "fetchOrganizations": "Failed to fetch organizations",
       "generic": "An error occurred",
       "saveOrder": "Failed to save organization order",
-      "saveOrganization": "Failed to save organization"
+      "saveOrganization": "Failed to save organization",
+      "saveStatus": "Failed to change status"
     },
     "unchecked": {
       "title_one": "{{count}} organization could not be checked",
