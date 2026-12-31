@@ -354,6 +354,14 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
     // So: vault ref when configured, otherwise the integration's own secret
     // sealed under auth_mode 'client-secret-legacy' (the stored-only mode that
     // exists for exactly this case), and only skip when there is neither.
+    //
+    // The inline branch must write profile/credential_domain 'legacy-direct',
+    // not 'customer-graph-read': m365_connections_credential_location_check
+    // only allows a non-null client_secret with a null vault_ref on the
+    // legacy-direct profile, and every other reader of a raw secret
+    // (m365DirectGraph, aiToolsM365, callerTarget) selects on that profile too.
+    // Writing 'customer-graph-read' here made the insert fail the check and the
+    // connection never landed.
     if (integration.entra_enabled && orgId && integration.entra_client_id) {
       const vaultRef = process.env.M365_CUSTOMER_GRAPH_READ_VAULT_REF?.trim() || '';
       const credentialVersion = process.env.M365_CUSTOMER_GRAPH_READ_CREDENTIAL_VERSION?.trim() || '';
@@ -361,31 +369,41 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
         ? null
         : decryptCippSecret(integration.entra_client_secret_encrypted);
 
-      if (vaultRef && credentialVersion) {
-        try {
-          await db.execute(sql`INSERT INTO m365_connections
+      // Side write, not part of the tenant's row sync. It runs outside the held
+      // transaction so a failure here cannot abort it and leave the NEXT insert
+      // reporting the abort instead of its own error — the customer_email_domains
+      // comment below names the same trap, and this one cost the whole job.
+      await runOutsideDbContext(() =>
+        withSystemDbAccessContext(async () => {
+          if (vaultRef && credentialVersion) {
+            try {
+              await db.execute(sql`INSERT INTO m365_connections
               (org_id, tenant_id, client_id, client_secret, profile, auth_mode, credential_domain, vault_ref, credential_version, status, created_at, updated_at)
             VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, NULL, 'customer-graph-read', 'application-certificate', 'customer-graph-read', ${vaultRef}, ${credentialVersion}, 'active', now(), now())
             ON CONFLICT (org_id, profile)
             DO UPDATE SET tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, vault_ref = EXCLUDED.vault_ref,
               credential_version = EXCLUDED.credential_version, status = 'active', updated_at = now()`);
-        } catch (error) {
-          // Never let the connection write kill the tenant's sync (domains,
-          // contacts, MFA, groups, licenses, devices still land).
-          console.error(`[cipp-sync] m365_connections upsert failed for org ${orgId}:`, error);
-        }
-      } else if (inlineSecret) {
-        try {
-          await db.execute(sql`INSERT INTO m365_connections
+            } catch (error) {
+              // Never let the connection write kill the tenant's sync (domains,
+              // contacts, MFA, groups, licenses, devices still land).
+              console.error(`[cipp-sync] m365_connections upsert failed for org ${orgId}:`, error);
+            }
+          } else if (inlineSecret) {
+            try {
+              await db.execute(sql`INSERT INTO m365_connections
               (org_id, tenant_id, client_id, client_secret, profile, auth_mode, credential_domain, vault_ref, credential_version, status, created_at, updated_at)
-            VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, ${inlineSecret}, 'customer-graph-read', 'client-secret-legacy', 'customer-graph-read', NULL, NULL, 'active', now(), now())
+            VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, ${inlineSecret}, 'legacy-direct', 'client-secret-legacy', 'legacy-direct', NULL, NULL, 'active', now(), now())
             ON CONFLICT (org_id, profile)
             DO UPDATE SET tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
               auth_mode = EXCLUDED.auth_mode, status = 'active', updated_at = now()`);
-        } catch (error) {
-          console.error(`[cipp-sync] m365_connections upsert failed for org ${orgId}:`, error);
-        }
-      } else if (!connectionWriteSkipped) {
+            } catch (error) {
+              console.error(`[cipp-sync] m365_connections upsert failed for org ${orgId}:`, error);
+            }
+          }
+        }),
+      );
+
+      if (!vaultRef && !credentialVersion && !inlineSecret && !connectionWriteSkipped) {
         connectionWriteSkipped = true;
         console.warn('[cipp-sync] m365_connections not populated: no M365_CUSTOMER_GRAPH_READ_VAULT_REF / _CREDENTIAL_VERSION and no sealed Entra client secret on the integration');
       }
