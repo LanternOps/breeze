@@ -28,13 +28,14 @@
  * not_running > missing > service_unverified > compliant (a stopped service
  * proves an install; a fresh absence outranks a telemetry gap).
  *
- * "No inventory" is read from the presence of the rule's own `missing`
- * violation. A rule with neither a `missing` violation nor an inventory match
- * is left alone. Only catalog ids present in `serviceNamesByCatalogId`
- * participate, so the caller narrows that map to the rules applicable to the
- * device (#6960 managed applicability, #10126) and filters the result
- * afterwards: a not-applicable rule's `missing` is never turned into a
- * service violation here.
+ * Inventory is asked per rule: whether it matched this very rule. A running
+ * service proves that the software is there, not its version, so a looser rule
+ * of the same name and catalog item settles nothing for a stricter one. A rule
+ * with neither an inventory match nor its own `missing` violation is left alone.
+ * Only catalog ids present in `serviceNamesByCatalogId` participate, so the
+ * caller narrows that map to the rules applicable to the device (#6960 managed
+ * applicability, #10126) and filters the result afterwards: a not-applicable
+ * rule's `missing` is never turned into a service violation here.
  *
  * Pure: no database, no clock (the caller passes `now`).
  */
@@ -126,6 +127,13 @@ function outcomeFor(obs: EffectiveObservation, inventoryMatched: boolean, constr
   return 'service_unverified';
 }
 
+type NamedRule = Pick<ServiceRule, 'name' | 'catalogId' | 'minVersion' | 'maxVersion'>;
+
+/** Whether a finding names this rule. It does not say the vendor. */
+const isNamed = (rule: ServiceRule, named: NamedRule | undefined): boolean =>
+  rule.name === named?.name && rule.catalogId === named.catalogId
+  && rule.minVersion === named.minVersion && rule.maxVersion === named.maxVersion;
+
 /**
  * Whether inventory matched the required rule that a finding names. Asked per
  * rule and not per name: a permitted rule of the same name, or a required one
@@ -136,12 +144,9 @@ function outcomeFor(obs: EffectiveObservation, inventoryMatched: boolean, constr
 export function requiredRuleMatched<R extends ServiceRule>(
   rules: readonly R[],
   matched: ReadonlySet<R>,
-  named: Pick<ServiceRule, 'name' | 'catalogId' | 'minVersion' | 'maxVersion'> | undefined,
+  named: NamedRule | undefined,
 ): boolean {
-  if (!named) return false;
-  const required = rules.filter((rule) => rule.permittedOnly !== true
-    && rule.name === named.name && rule.catalogId === named.catalogId
-    && rule.minVersion === named.minVersion && rule.maxVersion === named.maxVersion);
+  const required = rules.filter((rule) => rule.permittedOnly !== true && isNamed(rule, named));
   return required.length > 0 && required.every((rule) => matched.has(rule));
 }
 
@@ -160,6 +165,8 @@ export function applyServiceRules<R extends ServiceRule>(input: {
 }): SoftwarePolicyViolation[] {
   if (input.mode !== 'allowlist') return input.violations;
 
+  // Findings that already belong to a rule: rules that differ by vendor alone name the same one.
+  const taken = new Set<number>();
   const removed = new Set<number>();
   const added: SoftwarePolicyViolation[] = [];
   const replaced = new Map<number, SoftwarePolicyViolation>();
@@ -172,15 +179,11 @@ export function applyServiceRules<R extends ServiceRule>(input: {
     const names = input.serviceNamesByCatalogId.get(rule.catalogId) ?? [];
     if (names.length === 0) continue;
 
-    const missingIndex = input.violations.findIndex((v, i) =>
-      !removed.has(i) && !replaced.has(i)
-      && v.type === 'missing' && v.rule?.name === rule.name && v.rule?.catalogId === rule.catalogId);
-    const inventoryMatched = missingIndex === -1;
-    // Required rules of one name and catalog item share their evidence; a
-    // permitted rule gives none.
-    if (inventoryMatched && !input.rules.some((other) => other.permittedOnly !== true
-      && other.name === rule.name && other.catalogId === rule.catalogId
-      && input.inventoryMatchedRules.has(other))) continue;
+    const inventoryMatched = input.inventoryMatchedRules.has(rule);
+    const missingIndex = inventoryMatched ? -1 : input.violations.findIndex((v, i) =>
+      !taken.has(i) && v.type === 'missing' && isNamed(rule, v.rule));
+    if (!inventoryMatched && missingIndex === -1) continue;
+    taken.add(missingIndex);
 
     const constrained = Boolean(rule.vendor || rule.minVersion || rule.maxVersion);
     let worst: { outcome: Outcome; name: string; obs: EffectiveObservation } | null = null;

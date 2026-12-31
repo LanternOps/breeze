@@ -15,10 +15,10 @@ const NOW = new Date('2026-10-24T12:00:00.000Z');
 const CATALOG = '11111111-1111-4111-8111-111111111111';
 const RULE = { name: 'Control D', catalogId: CATALOG };
 
-function missing(rule: { name: string; catalogId?: string; minVersion?: string } = RULE): SoftwarePolicyViolation {
+function missing(rule: { name: string; catalogId?: string; minVersion?: string; maxVersion?: string } = RULE): SoftwarePolicyViolation {
   return {
     type: 'missing',
-    rule: { name: rule.name, catalogId: rule.catalogId, minVersion: rule.minVersion },
+    rule: { name: rule.name, catalogId: rule.catalogId, minVersion: rule.minVersion, maxVersion: rule.maxVersion },
     severity: 'high',
     detectedAt: '2026-10-24T11:00:00.000Z',
   };
@@ -255,7 +255,7 @@ describe('applyServiceRules: matched rules are kept per rule', () => {
   });
 
   it('a permitted match adds no service finding to a required rule that inventory did not match', () => {
-    // The first required rule takes the only missing finding, so none is left for the second.
+    // One finding for two equal rules: the first takes it, and none is left for the second.
     const second = { ...LIMITED };
     const input = { violations: [missing(LIMITED)], observations: { ctrld: obs('stopped') } };
     const before = run({ ...input, rules: [LIMITED, second], matchedRules: [] });
@@ -263,11 +263,52 @@ describe('applyServiceRules: matched rules are kept per rule', () => {
     expect(run({ ...input, rules: [LIMITED, second, PERMITTED_ITEM], matchedRules: [PERMITTED_ITEM] })).toEqual(before);
   });
 
-  it('two required rules for one catalog item settle as today', () => {
-    // Inventory matches the first; the service is running, so the second is settled too.
-    expect(run({ rules: [RULE, LIMITED], matchedRules: [RULE], violations: [missing(LIMITED)], observations: { ctrld: obs('running') } })).toEqual([]);
-    const stopped = run({ rules: [RULE, LIMITED], matchedRules: [RULE], violations: [missing(LIMITED)], observations: { ctrld: obs('stopped') } });
-    expect(stopped.map((v) => [v.type, v.rule?.minVersion])).toEqual([['not_running', undefined], ['not_running', '9.0']]);
+  describe.each([
+    ['the loose rule first', [RULE, LIMITED]],
+    ['the strict rule first', [LIMITED, RULE]],
+  ])('two required rules for one catalog item, %s', (_label, rules) => {
+    const kinds = (out: SoftwarePolicyViolation[]) => out.map((v) => `${v.type} ${v.rule?.minVersion ?? 'any'}`).sort();
+
+    // An old version is installed. A service proves the software, not its version.
+    it.each([
+      ['running', { ctrld: obs('running') }, ['missing 9.0']],
+      ['stopped', { ctrld: obs('stopped') }, ['not_running 9.0', 'not_running any']],
+      ['not found', { ctrld: obs('not_found') }, ['missing 9.0', 'not_running any']],
+      ['not observed', {}, ['service_unverified 9.0', 'service_unverified any']],
+    ] as Array<[string, Record<string, ServiceObservation>, string[]]>)('inventory matches the loose one, service %s', (_status, observations, expected) => {
+      expect(kinds(run({ rules, matchedRules: [RULE], violations: [missing(LIMITED)], observations }))).toEqual(expected);
+    });
+
+    it.each([
+      ['running', { ctrld: obs('running') }, ['missing 9.0']],
+      ['stopped', { ctrld: obs('stopped') }, ['not_running 9.0', 'not_running any']],
+      ['not found', { ctrld: obs('not_found') }, ['missing 9.0', 'missing any']],
+      ['not observed', {}, ['service_unverified 9.0', 'service_unverified any']],
+    ] as Array<[string, Record<string, ServiceObservation>, string[]]>)('inventory matches neither, service %s', (_status, observations, expected) => {
+      expect(kinds(run({ rules, matchedRules: [], violations: rules.map(missing), observations }))).toEqual(expected);
+    });
+  });
+
+  it.each([['minimum', { minVersion: '9.0' }, { minVersion: '5.0' }], ['maximum', { maxVersion: '3.0' }, { maxVersion: '5.0' }]])(
+    'two required rules that differ by their %s version keep their own finding', (_label, first, second) => {
+      const [matched, unmatched] = [{ ...RULE, ...second }, { ...RULE, ...first }];
+      for (const rules of [[matched, unmatched], [unmatched, matched]]) {
+        const finding = missing(unmatched);
+        const input = { rules, matchedRules: [matched], violations: [finding] };
+        expect(run({ ...input, observations: { ctrld: obs('running') } })).toEqual([finding]);
+        expect(run({ ...input, observations: { ctrld: obs('not_found') } }))
+          .toEqual([finding, expect.objectContaining({ type: 'not_running', rule: { name: RULE.name, catalogId: CATALOG, ...second } })]);
+      }
+    });
+
+  it('two required rules that differ by vendor: the matched one does not take the finding of the other', () => {
+    const vendor = { ...RULE, vendor: 'Example' };
+    for (const rules of [[RULE, vendor], [vendor, RULE]]) {
+      const finding = missing(vendor);
+      expect(run({ rules, matchedRules: [RULE], violations: [finding], observations: { ctrld: obs('running') } })).toEqual([finding]);
+      // With neither matched, the service settles the one without a vendor only.
+      expect(run({ rules, matchedRules: [], violations: rules.map(missing), observations: { ctrld: obs('running') } })).toHaveLength(1);
+    }
   });
 });
 

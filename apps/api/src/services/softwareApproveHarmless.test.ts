@@ -191,16 +191,18 @@ describe('an Approve adds no finding, no uninstall and no install', () => {
     }
   });
 
-  it('two required rules for one catalog item, the second settled only by the first: approving the title starts no install', () => {
+  it('two required rules for one catalog item, the stricter one not met: approving the title changes nothing', () => {
     const w: World = {
       policy: { mode: 'allowlist', enforceMode: true, remediationOptions: { autoUninstall: false }, isActive: true },
       rules: { software: [{ name: 'Agent', catalogId: CAT_B }, { name: 'Agent', catalogId: CAT_B, minVersion: '2.0' }], allowUnknown: false },
       inventory: [{ name: 'Agent', version: '1.0', vendor: 'Example', catalogId: null }],
       observations: new Map([[serviceObservationKey('svc-b'), { status: 'running', observedAt: NOW, agentSupportsAbsence: true }]]),
     };
-    expect(pass(w, w.rules)).toMatchObject({ findings: [], installs: [] });
+    const before = pass(w, w.rules);
+    expect(before).toMatchObject({ findings: [expect.stringContaining('missing')], installs: [CAT_B], attemptsReset: false });
     const rules = approve(w, { name: 'Agent', vendor: 'Example' });
     expect(rules.software.slice(0, 2)).toEqual(w.rules.software);
-    expect(pass(w, rules)).toMatchObject({ findings: [], installs: [] });
+    const after = pass(w, rules);
+    expect([after.findings, after.installs, after.attemptsReset]).toEqual([before.findings, before.installs, false]);
   });
 });
