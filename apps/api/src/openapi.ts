@@ -66,6 +66,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
     { name: 'Users', description: 'User management and invitations' },
     { name: 'Organizations', description: 'Partners, organizations, and sites management' },
     { name: 'Devices', description: 'Device management and monitoring' },
+    { name: 'Software', description: 'Software packages and deployments' },
     { name: 'Scripts', description: 'Script library and execution' },
     { name: 'Alerts', description: 'Alert rules, alerts, and notifications' },
     { name: 'Incidents', description: 'Security incidents: status, notes and close' },
@@ -3723,6 +3724,94 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/software/deployments/window-preview': {
+      post: {
+        operationId: 'previewSoftwareDeploymentWindows',
+        tags: ['Software'],
+        summary: 'Preview the maintenance windows of a software deployment',
+        description: 'Counts, for the devices that a software deployment with these targets would reach, how many have a maintenance window from a Configuration Policy and when the windows open. Creates no deployment. Needs the devices:execute permission and MFA, as the create does. The counts are a picture of the moment `asOf`.',
+        parameters: [
+          { name: 'orgId', in: 'query', schema: { type: 'string', format: 'uuid' }, description: 'The organization of the deployment. Required when the caller can access several.' }
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['targetType'],
+                properties: {
+                  targetType: { type: 'string', enum: ['devices', 'groups', 'sites', 'all', 'filter'], description: '`sites` is refused, as for a create.' },
+                  targetIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                  targetFilter: { type: 'object' }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'The counts per organization',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['asOf', 'organizations'],
+                  properties: {
+                    asOf: { type: 'string', format: 'date-time' },
+                    organizations: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['orgId', 'counts'],
+                        properties: {
+                          orgId: { type: 'string', format: 'uuid' },
+                          counts: {
+                            type: 'object',
+                            required: ['devices', 'withWindow', 'openNow', 'withoutWindow', 'suppressPatching', 'nextOpening', 'lastDeviceOpening'],
+                            properties: {
+                              devices: { type: 'integer' },
+                              withWindow: { type: 'integer', description: 'Devices whose window opens within 35 days, the open ones included.' },
+                              openNow: { type: 'integer', description: 'A part of withWindow.' },
+                              withoutWindow: {
+                                type: 'object',
+                                required: ['none', 'opensTooLate'],
+                                properties: {
+                                  none: { type: 'integer', description: 'No Configuration Policy gives the device a window.' },
+                                  opensTooLate: { type: 'integer', description: 'The window does not open within 35 days.' }
+                                }
+                              },
+                              suppressPatching: { type: 'integer', description: 'The devices of withWindow whose window suppresses patching.' },
+                              nextOpening: {
+                                type: 'object',
+                                nullable: true,
+                                description: 'The first opening among the devices of withWindow whose window is not open yet.',
+                                required: ['at', 'timezone'],
+                                properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
+                              },
+                              lastDeviceOpening: {
+                                type: 'object',
+                                nullable: true,
+                                description: 'The last opening among the same devices.',
+                                required: ['at', 'timezone'],
+                                properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' }
         }
       }
     },

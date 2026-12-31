@@ -1123,6 +1123,9 @@ export * from './siteAppliedPolicies';
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
 
+// Software deployments in the maintenance windows of policies (#15447)
+export * from './policyWindowDeployment';
+
 // Multi-select bulk actions (#7947)
 export type {
   BulkItemOutcome,
