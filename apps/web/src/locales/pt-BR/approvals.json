@@ -3,6 +3,7 @@
   "description": "Analise as ações de IA e outras solicitações de alto impacto que aguardam sua decisão.",
   "loading": "Carregando aprovações…",
   "loadError": "Não foi possível carregar as aprovações. Tente novamente.",
+  "refreshFailed": "Não foi possível atualizar a lista. Última leitura: {{when}}.",
   "retry": "Tentar novamente",
   "empty": {
     "title": "Nenhuma aprovação pendente",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Organização",
     "allOrganizations": "Todas as organizações ({{count}})",
+    "allOrganizationsLoaded": "Todas as organizações ({{formatted}} carregadas)",
     "orgOption": "{{name}} ({{count}} pendentes)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} carregadas)",
+    "everyOrganization": "São listadas as solicitações de todas as organizações, não apenas as de {{name}}.",
+    "onlyOrganization": "Mostrar apenas {{name}}",
     "searchLabel": "Pesquisar",
     "searchPlaceholder": "Pesquisar por ação, máquina ou agente…",
     "sortLabel": "Ordenar por",
     "sortExpiringSoonest": "Expirando em breve",
     "sortNewest": "Mais recentes",
     "showingLoaded": "Mostrando {{shown}} de {{loaded}} carregadas",
+    "loadedOnly": "A busca considera apenas as {{loaded}} solicitações carregadas. Há outras aguardando.",
     "clearFilters": "Limpar filtros",
     "noMatches": {
       "title": "Nenhuma aprovação corresponde aos seus filtros",
-      "description": "Tente outra organização ou termo de pesquisa, ou limpe seus filtros."
+      "description": "Tente outra organização ou termo de pesquisa, ou limpe seus filtros.",
+      "descriptionLoaded": "Nenhuma das {{loaded}} solicitações carregadas corresponde. Há outras aguardando: carregue mais para incluí-las."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Tentar novamente",
     "decisionReasonLabel": "Motivo do aprovador",
     "empty": "Nada foi finalizado recentemente.",
+    "newestOnly": "Apenas as {{formatted}} mais recentes são listadas.",
     "status": {
       "failed": "Falhou",
       "rejected": "Negada",
