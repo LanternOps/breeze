@@ -1,5 +1,23 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Run",
+      "queued": "Queued",
+      "last24Hours": "Last 24 hours",
+      "last7Days": "Last 7 days",
+      "last30Days": "Last 30 days",
+      "unknownDevice": "a device that cannot be shown",
+      "counted": {
+        "ticketsTriaged": "Runs that triaged a ticket, {{from}} to {{to}}",
+        "narrativesDelivered": "Runs that delivered a weekly report, {{from}} to {{to}}",
+        "fleetDesignsDelivered": "Runs that delivered a fleet design, {{from}} to {{to}}"
+      },
+      "refused": {
+        "notHere": "The runs list cannot be filtered by this",
+        "twice": "The list takes one condition on this field",
+        "timeRange": "This time range cannot be used"
+      }
+    },
     "live": {
       "label": "Updating live"
     },
@@ -3350,9 +3368,7 @@
       "description": "Every run across your accessible organizations, newest first.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "All agents",
-        "status": "Status",
-        "allStatuses": "All statuses"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agent",

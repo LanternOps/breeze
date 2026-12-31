@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) =>
     selector({ currentOrgId: 'org-1', allOrgs: false, organizations: [], organizationsLoaded: true }),
@@ -10,6 +10,7 @@ vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], 
 
 import RunsListPage from './RunsListPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { addFilter } from './runFilterTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -106,7 +107,7 @@ describe('RunsListPage: the list keeps up with the server', () => {
     server = Array.from({ length: 30 }, (_, i) => run(i + 1, 'running'));
     render(<RunsListPage />);
     await tick(0);
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'running' } });
+    addFilter('status', 'running');
     await tick(0);
     server[29] = run(30, 'completed');
     await tick(10_000);

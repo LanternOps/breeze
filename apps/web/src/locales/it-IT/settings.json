@@ -1,5 +1,23 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Esecuzione",
+      "queued": "In coda dal",
+      "last24Hours": "Ultime 24 ore",
+      "last7Days": "Ultimi 7 giorni",
+      "last30Days": "Ultimi 30 giorni",
+      "unknownDevice": "un dispositivo che non può essere mostrato",
+      "counted": {
+        "ticketsTriaged": "Esecuzioni che hanno smistato un ticket, dal {{from}} al {{to}}",
+        "narrativesDelivered": "Esecuzioni che hanno consegnato un report settimanale, dal {{from}} al {{to}}",
+        "fleetDesignsDelivered": "Esecuzioni che hanno consegnato una progettazione della flotta, dal {{from}} al {{to}}"
+      },
+      "refused": {
+        "notHere": "L’elenco delle esecuzioni non può essere filtrato in questo modo",
+        "twice": "L’elenco accetta una sola condizione su questo campo",
+        "timeRange": "Questo intervallo di tempo non può essere usato"
+      }
+    },
     "live": {
       "label": "Aggiornamento in tempo reale"
     },
@@ -3350,9 +3368,7 @@
       "description": "Tutte le esecuzioni nelle organizzazioni a cui hai accesso, più recenti per prime.",
       "filters": {
         "agent": "Agente",
-        "allAgents": "Tutti gli agenti",
-        "status": "Stato",
-        "allStatuses": "Tutti gli stati"
+        "status": "Stato"
       },
       "columns": {
         "agent": "Agente",

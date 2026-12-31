@@ -12,6 +12,7 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
@@ -87,6 +88,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
   softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },

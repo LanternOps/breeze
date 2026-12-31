@@ -1,5 +1,23 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Çalıştırma",
+      "queued": "Sıraya alınma",
+      "last24Hours": "Son 24 saat",
+      "last7Days": "Son 7 gün",
+      "last30Days": "Son 30 gün",
+      "unknownDevice": "gösterilemeyen bir cihaz",
+      "counted": {
+        "ticketsTriaged": "Bir bileti sınıflandıran çalıştırmalar, {{from}} – {{to}}",
+        "narrativesDelivered": "Haftalık rapor teslim eden çalıştırmalar, {{from}} – {{to}}",
+        "fleetDesignsDelivered": "Filo tasarımı teslim eden çalıştırmalar, {{from}} – {{to}}"
+      },
+      "refused": {
+        "notHere": "Çalıştırma listesi buna göre filtrelenemez",
+        "twice": "Liste bu alan için tek bir koşul kabul eder",
+        "timeRange": "Bu zaman aralığı kullanılamaz"
+      }
+    },
     "live": {
       "label": "Canlı güncelleniyor"
     },
@@ -3350,9 +3368,7 @@
       "description": "Erişebildiğiniz tüm organizasyonlardaki her çalıştırma, en yeniden en eskiye.",
       "filters": {
         "agent": "Aracı",
-        "allAgents": "Tüm aracılar",
-        "status": "Durum",
-        "allStatuses": "Tüm durumlar"
+        "status": "Durum"
       },
       "columns": {
         "agent": "Aracı",

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 // Pin the org-scope selectors so the page doesn't try to read a real store —
 // same pattern as AlertsPage.test.tsx. Defaults to a single org selected
@@ -40,6 +40,7 @@ import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { fetchWithAuth } from '../../stores/auth';
 import germanSettings from '../../locales/de-DE/settings.json';
 import { showToast } from '../shared/Toast';
+import { addFilter, chip, editFilter, inAddress } from './runFilterTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -181,13 +182,13 @@ describe('RunsListPage', () => {
       }
       return Promise.resolve(json({ data: [] }));
     });
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    addFilter('status', 'failed');
     await waitFor(() => expect(screen.getByText('No runs match these filters.')).toBeInTheDocument());
     expect(screen.queryByText('Configure AI agents')).not.toBeInTheDocument();
     expect(screen.getAllByText('Clear filters').length).toBeGreaterThan(0);
-    // The filter select itself must stay visible so the user can change it
-    // back — only a truly empty, unfiltered list hides the filter chrome.
-    expect(screen.getByTestId('runs-list-filter-status')).toBeInTheDocument();
+    // The filter itself must stay visible so the user can change it back —
+    // only a truly empty, unfiltered list hides the filter chrome.
+    expect(chip('status')).toHaveTextContent('Status is Failed');
   });
 
   it('shows a Load more button when a nextCursor is returned, and appends on click', async () => {
@@ -228,7 +229,7 @@ describe('RunsListPage', () => {
       }
       return Promise.resolve(json({ data: [] }));
     });
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    addFilter('status', 'failed');
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-2')).toBeInTheDocument());
     expect(screen.queryByTestId('runs-list-row-run-1')).not.toBeInTheDocument();
@@ -475,7 +476,7 @@ describe('RunsListPage agent deep link', () => {
     mockEndpoints();
     render(<RunsListPage />);
 
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
     await waitFor(() => {
       const runsCall = fetchMock.mock.calls.find(([url]) => (url as string).startsWith('/ai/agents/runs'));
       expect(runsCall?.[0]).toContain('agentId=a1');
@@ -487,7 +488,7 @@ describe('RunsListPage agent deep link', () => {
     mockEndpoints();
     render(<RunsListPage />);
 
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
   });
 
   it('prefers the #agent hash over the legacy ?agentId= query param when both are present', async () => {
@@ -495,7 +496,7 @@ describe('RunsListPage agent deep link', () => {
     mockEndpoints();
     render(<RunsListPage />);
 
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
   });
 
   it('leaves the agent filter unset when neither the hash nor the query param is present', async () => {
@@ -504,7 +505,7 @@ describe('RunsListPage agent deep link', () => {
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('');
+    expect(chip('agentId')).toBeNull();
   });
 
   // Review finding #1: a malformed percent-escape in the hash used to throw
@@ -517,7 +518,7 @@ describe('RunsListPage agent deep link', () => {
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('');
+    expect(chip('agentId')).toBeNull();
   });
 
   // Review finding #5: the previous `if (fromUrl !== undefined)` guard meant
@@ -528,12 +529,12 @@ describe('RunsListPage agent deep link', () => {
     window.history.pushState({}, '', '/ai-agents/runs#agent=a1');
     mockEndpoints();
     render(<RunsListPage />);
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
 
     window.history.pushState({}, '', '/ai-agents/runs');
     fireEvent(window, new Event('hashchange'));
 
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue(''));
+    await waitFor(() => expect(chip('agentId')).toBeNull());
   });
 });
 
@@ -564,7 +565,7 @@ describe('RunsListPage agent filter desync', () => {
 
     // Once the agents list has genuinely loaded, the unmatched filter is
     // dropped and the dropdown falls back to "All agents" for real.
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue(''));
+    await waitFor(() => expect(chip('agentId')).toBeNull());
     expect(window.location.hash).toBe('');
   });
 
@@ -573,13 +574,13 @@ describe('RunsListPage agent filter desync', () => {
     mockEndpoints(); // agents: [{ id: 'a1', ... }]
     render(<RunsListPage />);
 
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
     // Give the agents-loaded validation effect a tick to run — it must not
     // clear a filter that legitimately matches.
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1');
+    expect(chip('agentId')).toHaveTextContent('Agent is Triage');
   });
 
   it('does not drop the filter while the agents list has not yet loaded (fetch failure)', async () => {
@@ -668,13 +669,13 @@ describe('RunsListPage clear filters', () => {
     render(<RunsListPage />);
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
 
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    addFilter('status', 'failed');
     await waitFor(() => expect(screen.getByTestId('runs-list-clear-filters')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('runs-list-clear-filters'));
     await waitFor(() => expect(screen.queryByTestId('runs-list-clear-filters')).not.toBeInTheDocument());
-    expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('');
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('');
+    expect(chip('status')).toBeNull();
+    expect(chip('agentId')).toBeNull();
   });
 });
 
@@ -726,7 +727,7 @@ describe('RunsListPage polling', () => {
     });
     expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    addFilter('status', 'failed');
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -1021,8 +1022,7 @@ describe('RunsListPage filter chrome visibility', () => {
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-empty')).toBeInTheDocument());
-    expect(screen.queryByTestId('runs-list-filter-agent')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('runs-list-filter-status')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('runs-filter')).not.toBeInTheDocument();
     expect(screen.queryByTestId('runs-list-toggle-cost')).not.toBeInTheDocument();
   });
 
@@ -1031,7 +1031,7 @@ describe('RunsListPage filter chrome visibility', () => {
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
-    expect(screen.getByTestId('runs-list-filter-agent')).toBeInTheDocument();
+    expect(screen.getByTestId('runs-filter')).toBeInTheDocument();
     expect(screen.getByTestId('runs-list-toggle-cost')).toBeInTheDocument();
   });
 
@@ -1040,7 +1040,7 @@ describe('RunsListPage filter chrome visibility', () => {
     mockEndpoints({ runs: [] });
     try {
       render(<RunsListPage />);
-      await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+      await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
     } finally {
       window.history.pushState({}, '', '/');
     }
@@ -1271,11 +1271,11 @@ describe('RunsListPage filters in the address', () => {
   it('writes the chosen agent and status to the address and takes them out on clear', async () => {
     mockEndpoints();
     render(<RunsListPage />);
-    await screen.findByRole('option', { name: 'Triage' });
-    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
-    expect(window.location.hash).toBe('#agent=a1');
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
-    expect(window.location.hash).toBe('#agent=a1&status=failed');
+    await screen.findByTestId('runs-list-row-run-1');
+    addFilter('agentId', 'a1');
+    expect(inAddress()).toEqual({ agentId: 'a1' });
+    addFilter('status', 'failed');
+    expect(inAddress()).toEqual({ agentId: 'a1', status: 'failed' });
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
       (url as string).includes('agentId=a1') && (url as string).includes('status=failed'))).toBe(true));
     fireEvent.click(await screen.findByTestId('runs-list-clear-filters'));
@@ -1286,29 +1286,29 @@ describe('RunsListPage filters in the address', () => {
     window.history.pushState({}, '', '/ai-agents/runs#status=failed');
     mockEndpoints();
     render(<RunsListPage />);
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed'));
+    await waitFor(() => expect(chip('status')).toHaveTextContent('Status is Failed'));
     const firstRuns = fetchMock.mock.calls.find(([url]) => (url as string).startsWith('/ai/agents/runs'));
     expect(firstRuns?.[0]).toContain('status=failed');
 
     window.history.pushState({}, '', '/ai-agents/runs#status=nonsense');
     fireEvent(window, new Event('hashchange'));
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue(''));
+    await waitFor(() => expect(chip('status')).toBeNull());
   });
 
   it('keeps the status when an unknown agent is dropped', async () => {
     window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&status=failed');
     mockEndpoints();
     render(<RunsListPage />);
-    await waitFor(() => expect(window.location.hash).toBe('#status=failed'));
-    expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed');
+    await waitFor(() => expect(inAddress()).toEqual({ status: 'failed' }));
+    expect(chip('status')).toHaveTextContent('Status is Failed');
   });
 
   it('drops the old ?agentId= once the filter is changed here', async () => {
     window.history.pushState({}, '', '/ai-agents/runs?agentId=a1');
     mockEndpoints();
     render(<RunsListPage />);
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
-    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: '' } });
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
+    fireEvent.click(screen.getByTestId('runs-filter-chip-agentId-remove'));
     expect(window.location.search).toBe('');
   });
 });
@@ -1349,12 +1349,12 @@ describe('RunsListPage failed reads', () => {
     render(<RunsListPage />);
     expect(await screen.findByTestId('runs-list-agents-failed')).toHaveTextContent('agents could not be read');
     // The filter in force is still shown, by the name its runs carry.
-    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveDisplayValue('Triage'));
+    await waitFor(() => expect(chip('agentId')).toHaveTextContent('Agent is Triage'));
 
     mockEndpoints();
     fireEvent.click(screen.getByTestId('runs-list-agents-retry'));
     await waitFor(() => expect(screen.queryByTestId('runs-list-agents-failed')).not.toBeInTheDocument());
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1');
+    expect(chip('agentId')).toHaveTextContent('Agent is Triage');
   });
 });
 
@@ -1371,7 +1371,6 @@ describe('RunsListPage trigger', () => {
     // A long title is cut, so that it leaves room for the other columns.
     expect(link.closest('td')).toHaveClass('max-w-48');
     expect(link.closest('td')).toHaveAttribute('title', 'Disk almost full');
-    expect(screen.getByTestId('runs-list-filter-agent')).toHaveClass('max-w-full');
     const card = screen.getByTestId('runs-list-card-run-2');
     expect(within(card).getByRole('link', { name: 'T-1042 Printer is offline' })).toHaveAttribute('href', '/tickets/ti-1');
     expect(card).toHaveTextContent('Ticket');
@@ -1401,28 +1400,33 @@ describe('RunsListPage organization filter', () => {
     mockEndpoints({ nextCursor: 'CUR1' });
     render(<RunsListPage />);
     await screen.findByTestId('runs-list-row-run-1');
+    fireEvent.click(screen.getByTestId('runs-filter-add'));
+    fireEvent.click(screen.getByTestId('runs-filter-field-orgId'));
     const select = screen.getByRole('combobox', { name: 'Organization' });
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All organizations', 'Acme Corp', 'Zenith Dental']);
+    expect(select.querySelectorAll('option:not([disabled])')).toHaveLength(2);
+    expect(within(select).getAllByRole('option').slice(1).map((o) => o.textContent)).toEqual(['Acme Corp', 'Zenith Dental']);
+    // Nothing is narrowed before an organization is chosen.
     expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
 
     fireEvent.change(select, { target: { value: 'org-2' } });
-    expect(window.location.hash).toBe('#org=org-2');
+    fireEvent.click(screen.getByTestId('runs-filter-chip-orgId-apply'));
+    expect(inAddress()).toEqual({ orgId: 'org-2' });
     await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
     fireEvent.click(await screen.findByTestId('runs-list-load-more'));
     await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2&cursor=CUR1'));
 
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
-    expect(new URLSearchParams(window.location.hash.slice(1)).get('org')).toBe('org-2');
+    addFilter('status', 'failed');
+    expect(inAddress()).toEqual({ orgId: 'org-2', status: 'failed' });
     fireEvent.click(await screen.findByTestId('runs-list-clear-filters'));
     expect(window.location.hash).toBe('');
-    expect(select).toHaveValue('');
+    expect(chip('orgId')).toBeNull();
   });
 
   it('opens with the organization of the address', async () => {
     window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
     mockEndpoints({ runs: [] });
     render(<RunsListPage />);
-    expect(await screen.findByTestId('runs-list-filter-org')).toHaveDisplayValue('Zenith Dental');
+    expect(await screen.findByTestId('runs-filter-chip-orgId')).toHaveTextContent('Organization is Zenith Dental');
     expect(runsUrls()[0]).toBe('/ai/agents/runs?limit=25&orgId=org-2');
     expect(await screen.findByTestId('runs-list-empty')).toHaveTextContent('No runs match these filters. Change or clear the filters.');
   });
@@ -1440,11 +1444,11 @@ describe('RunsListPage organization filter', () => {
     const refused = await screen.findByTestId('runs-list-org-refused');
     expect(refused).toHaveTextContent('This organization cannot be shown.');
     expect(refused).toHaveAttribute('role', 'alert');
-    expect(screen.getByTestId('runs-list-filter-org')).toHaveDisplayValue('Unknown organization');
+    expect(chip('orgId')).toHaveTextContent('Organization is Unknown organization');
     expect(screen.queryByTestId('runs-list-error')).toBeNull();
     fireEvent.click(within(refused).getByRole('button', { name: 'Show all organizations' }));
     await screen.findByTestId('runs-list-row-run-2');
-    expect(window.location.hash).toBe('#status=failed');
+    expect(inAddress()).toEqual({ status: 'failed' });
   });
 
   it('a refusal that is not about the organization keeps its own message', async () => {
@@ -1459,19 +1463,19 @@ describe('RunsListPage organization filter', () => {
     window.history.pushState({}, '', '/ai-agents/runs#status=failed&org=org-2');
     mockEndpoints();
     render(<RunsListPage />);
-    await screen.findByRole('option', { name: 'Triage' });
-    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
-    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-2'));
-    fireEvent.change(screen.getByTestId('runs-list-filter-org'), { target: { value: 'org-1' } });
-    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-1'));
-    expect(Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))).toEqual({ agent: 'a1', status: 'failed', org: 'org-1' });
+    await screen.findByTestId('runs-list-row-run-1');
+    addFilter('agentId', 'a1');
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&status=failed&agentId=a1&orgId=org-2'));
+    editFilter('orgId', 'org-1');
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&status=failed&agentId=a1&orgId=org-1'));
+    expect(inAddress()).toEqual({ agentId: 'a1', status: 'failed', orgId: 'org-1' });
   });
 
   it('keeps the organization when an agent that is gone is dropped', async () => {
     window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&org=org-2');
     mockEndpoints();
     render(<RunsListPage />);
-    await waitFor(() => expect(window.location.hash).toBe('#org=org-2'));
+    await waitFor(() => expect(inAddress()).toEqual({ orgId: 'org-2' }));
     await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
   });
 
@@ -1482,7 +1486,7 @@ describe('RunsListPage organization filter', () => {
     window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
     fireEvent(window, new Event('hashchange'));
     await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
-    expect(screen.getByTestId('runs-list-filter-org')).toHaveValue('org-2');
+    expect(chip('orgId')).toHaveTextContent('Zenith Dental');
   });
 
   describe('a link for another organization than the one of the header', () => {
@@ -1498,7 +1502,7 @@ describe('RunsListPage organization filter', () => {
       render(<RunsListPage />);
       await screen.findByTestId('runs-list-row-run-1');
       // Also after the agent that is gone was dropped from the address.
-      await waitFor(() => expect(window.location.hash).toBe('#status=failed&org=org-2'));
+      await waitFor(() => expect(inAddress()).toEqual({ status: 'failed', orgId: 'org-2' }));
       const note = screen.getByTestId('runs-list-link-org');
       expect(note).toHaveTextContent('This link is for Zenith Dental, but Acme Corp is selected in the header. You see Acme Corp.');
       fireEvent.click(within(note).getByRole('button', { name: 'Switch to Zenith Dental' }));
@@ -1506,7 +1510,10 @@ describe('RunsListPage organization filter', () => {
       // Any other organization of the header drops the filters, as before.
       expect(orgSwitchKeptHash()).toBeNull();
       mockCurrentOrgId = 'org-2';
-      expect(orgSwitchKeptHash()).toBe('status=failed');
+      const kept = orgSwitchKeptHash();
+      expect(kept).not.toBeNull();
+      window.history.pushState({}, '', `/ai-agents/runs#${kept}`);
+      expect(inAddress()).toEqual({ status: 'failed' });
     });
 
     it('offers no switch to an organization that the person cannot see, and lets them stay', async () => {
@@ -1542,7 +1549,9 @@ describe('RunsListPage organization filter', () => {
     mockEndpoints();
     render(<RunsListPage />);
     await screen.findByTestId('runs-list-row-run-1');
-    expect(screen.queryByTestId('runs-list-filter-org')).toBeNull();
+    expect(chip('orgId')).toBeNull();
+    fireEvent.click(screen.getByTestId('runs-filter-add'));
+    expect(screen.queryByTestId('runs-filter-field-orgId')).toBeNull();
     expect(screen.queryByTestId('runs-list-clear-filters')).toBeNull();
     expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
   });

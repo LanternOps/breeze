@@ -1,5 +1,23 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Lauf",
+      "queued": "In Warteschlange seit",
+      "last24Hours": "Letzte 24 Stunden",
+      "last7Days": "Letzte 7 Tage",
+      "last30Days": "Letzte 30 Tage",
+      "unknownDevice": "ein Gerät, das nicht angezeigt werden kann",
+      "counted": {
+        "ticketsTriaged": "Läufe, die ein Ticket sortiert haben, {{from}} bis {{to}}",
+        "narrativesDelivered": "Läufe, die einen Wochenbericht geliefert haben, {{from}} bis {{to}}",
+        "fleetDesignsDelivered": "Läufe, die ein Flottendesign geliefert haben, {{from}} bis {{to}}"
+      },
+      "refused": {
+        "notHere": "Die Liste der Läufe kann danach nicht gefiltert werden",
+        "twice": "Die Liste nimmt eine Bedingung für dieses Feld an",
+        "timeRange": "Dieser Zeitraum kann nicht verwendet werden"
+      }
+    },
     "live": {
       "label": "Wird live aktualisiert"
     },
@@ -3350,9 +3368,7 @@
       "description": "Alle Ausführungen in Ihren zugänglichen Organisationen, neueste zuerst.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "Alle Agenten",
-        "status": "Status",
-        "allStatuses": "Alle Status"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agent",
