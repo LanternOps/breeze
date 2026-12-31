@@ -43,6 +43,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // DB context (#1105), so the handler reads in short caller-scoped contexts
   // and sends outside them.
   { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
+  // Asset "Check now" (#14322): the pending stamp must COMMIT before the wait of
+  // up to 8 s, or the agent's result, written by another transaction, finds no
+  // row to answer. The handler stamps in a short caller-scoped context.
+  { method: 'POST', pattern: /^\/api\/v1\/discovery\/assets\/[0-9a-f-]{36}\/probe\/?$/i },
   // #14253 — with a shared upload directory these take a Redis lock BEFORE any
   // transaction opens and release it only AFTER the write has committed, so a
   // second process never reads a stale bytesReceived (routes/softwareUploads.ts).
@@ -505,6 +509,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // only its rows) and its pushes go out after that block commits. Preview and
   // the reads keep the ambient transaction.
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
+  // Fleet finding remediation: the run and its targets commit in a short
+  // withAuthDbAccessContext block, and its dispatch and poll jobs are queued
+  // after it. The worker reads the run on its own connection.
+  { method: 'POST', pattern: /^\/api\/v1\/fleet\/findings\/[^/]+\/remediate\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction

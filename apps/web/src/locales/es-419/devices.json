@@ -232,6 +232,7 @@
       "offline": "En cola sin conexión — vence después de 1 hora",
       "delivered": "Entregado — pendiente de ejecución",
       "noExpected": "Omitido — no hay zona horaria esperada",
+      "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
       "checking": "Verificando la zona horaria esperada actual"
     },

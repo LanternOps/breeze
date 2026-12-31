@@ -855,10 +855,13 @@
       "success": "{{name}} restaurée — statut : {{status}}.",
       "recreateRequiredNote": "Avant qu'elle soit à nouveau pleinement utilisable : {{items}}",
       "suspendedNote": "Elle était suspendue avant son archivage ; elle a donc été restaurée à l'état suspendu — réglez ce point avant qu'elle ne reprenne un accès normal.",
+      "erasureWithdrawnNote": "Une suppression définitive de cette organisation était confirmée et n'avait pas commencé. Elle est annulée et rien n'a été supprimé. Si elle est toujours souhaitée, elle doit être demandée à nouveau.",
       "errors": {
         "restore": "Échec de la restauration de l'organisation",
         "mfaRequired": "La restauration des organisations nécessite l'authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
-        "purging": "Cette organisation est déjà en cours de suppression définitive et ne peut plus être restaurée."
+        "purging": "Cette organisation est déjà en cours de suppression définitive et ne peut plus être restaurée.",
+        "erasureBegun": "{{name}} ne peut pas être restaurée : sa suppression définitive a commencé et une partie de ses données est peut-être déjà supprimée.",
+        "partlyErased": "{{name}} ne peut pas être restaurée : sa suppression définitive a été interrompue et une partie de ses données est peut-être déjà supprimée."
       }
     },
     "add": {

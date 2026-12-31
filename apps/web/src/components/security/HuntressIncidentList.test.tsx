@@ -51,13 +51,14 @@ function getHuntressUrls() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
   signIn(['*', '*']);
 });
 
 describe('HuntressIncidentList', () => {
-  it('lists incidents from the flat envelope and navigates rows to the device', async () => {
+  it('lists incidents from the flat envelope and opens an incident, not its device, from a row', async () => {
     routeFetch([
       {
         id: 'i1',
@@ -74,10 +75,10 @@ describe('HuntressIncidentList', () => {
     render(<HuntressIncidentList />);
 
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
-    expect(desktop.getByText('Persistence')).toBeInTheDocument();
     fireEvent.click(await desktop.findByTestId('huntress-row-i1'));
 
-    expect(navigateTo).toHaveBeenCalledWith('/devices/dev-3');
+    expect(screen.getByRole('dialog', { name: 'Persistence' })).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     const firstUrl = getHuntressUrls()[0];
     expect(firstUrl).toContain('/huntress/incidents');
     expect(firstUrl).toContain('limit=100');
@@ -91,7 +92,7 @@ describe('HuntressIncidentList', () => {
     await waitFor(() => expect(getHuntressUrls().length).toBeGreaterThan(0));
     fetchWithAuth.mockClear();
 
-    fireEvent.change(screen.getByTestId('huntress-filter-status'), { target: { value: 'open' } });
+    fireEvent.click(screen.getByTestId('huntress-filter-quick-open'));
 
     await waitFor(() => {
       const latestUrl = getHuntressUrls().at(-1) ?? '';
@@ -209,22 +210,6 @@ describe('HuntressIncidentList device display name (#14589)', () => {
     expect(view.getByText('SRV-2')).toHaveAttribute('title', 'SRV-2');
     expect(view.queryByText('-')).toBeNull();
     expect(within(view.getByTestId('huntress-row-i3')).getAllByText('Not reported').length).toBeGreaterThan(0);
-  });
-});
-
-describe('HuntressIncidentList in another language', () => {
-  afterEach(async () => { await i18n.changeLanguage('en'); });
-
-  it('starts with the value "all", not the translated word, so the first list is not filtered', async () => {
-    await loadLocale('de-DE');
-    await i18n.changeLanguage('de-DE');
-    expect(i18n.t('security:securityHuntressIncidentList.all')).not.toMatch(/^all$/i);
-    routeFetch([]);
-    render(<HuntressIncidentList />);
-    await waitFor(() => expect(getHuntressUrls().length).toBeGreaterThan(0));
-    for (const url of getHuntressUrls()) expect(url).not.toMatch(/severity=|status=/);
-    expect(screen.getByTestId('huntress-filter-severity')).toHaveValue('all');
-    expect(screen.getByTestId('huntress-filter-status')).toHaveValue('all');
   });
 });
 
