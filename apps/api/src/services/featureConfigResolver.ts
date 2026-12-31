@@ -77,7 +77,7 @@ import {
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
 } from './executionGroupMembers';
-import { executionCandidatesWithLink } from './executionGatedAssignments';
+import { executionCandidatesWithLink, primeExecutionGroups } from './executionGatedAssignments';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -1243,7 +1243,7 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
   return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
 }
 
-/** maintenance's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+/** The rules of maintenance and system_protection on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
 const MAINTENANCE_APPLICABILITY: ApplicabilityRule = {
   ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
 };
@@ -3676,6 +3676,20 @@ export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date)
   return maintenanceWindowStatusOf(await resolveMaintenanceConfigForDevice(deviceId), now);
 }
 
+/** {@link checkDeviceMaintenanceWindow} for many devices, with a fixed number of reads per 500. */
+export async function checkDeviceMaintenanceWindows(deviceIds: readonly string[]): Promise<Map<string, MaintenanceWindowStatus>> {
+  const sets = await loadDevicePolicySets(deviceIds, ['maintenance']);
+  await primeExecutionGroups([...sets.values()]);
+  const statuses = new Map<string, MaintenanceWindowStatus>();
+  for (const deviceId of deviceIds) {
+    const policySet = sets.get(deviceId);
+    statuses.set(deviceId, maintenanceWindowStatusOf(
+      policySet ? await resolveMaintenanceConfigForDevice(deviceId, { policySet }) : null,
+    ));
+  }
+  return statuses;
+}
+
 /** The window status of a device's winning maintenance settings; inactive when it has none. */
 export function maintenanceWindowStatusOf(
   settings: Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>,
@@ -3938,10 +3952,23 @@ export interface ResolvedSystemProtection {
  * It NEVER throws into the caller: it falls back to the platform defaults --
  * which are legacy parity (beforePatching true), never "everything off" -- logs
  * a warning, and sets `invalidStoredSettings` so the fallback is reportable.
+ *
+ * With `opts.policySet` (read for `system_protection`) no statement is run.
  */
 export async function resolveSystemProtectionForDevice(
   deviceId: string,
+  opts?: DevicePolicySetOpts,
 ): Promise<ResolvedSystemProtection> {
+  const set = policySetFor(deviceId, opts);
+  if (set) {
+    const linked = candidatesWithLink(set, 'system_protection', MAINTENANCE_APPLICABILITY);
+    return systemProtectionOf(deviceId, set.hierarchy.orgId, linked.map(({ candidate, link }) => ({
+      featureLinkId: link.id, sourcePolicyId: link.sourcePolicyId ?? null, inlineSettings: link.inlineSettings,
+      linkUpdatedAt: link.updatedAt ?? null, assignmentLevel: candidate.level,
+      assignmentPriority: candidate.priority, assignmentCreatedAt: candidate.assignmentCreatedAt,
+    })));
+  }
+
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return systemProtectionPlatformDefault();
 
@@ -3981,15 +4008,28 @@ export async function resolveSystemProtectionForDevice(
       configPolicyAssignments.createdAt,
     );
 
+  return systemProtectionOf(deviceId, hierarchy.orgId, rows);
+}
+
+/** The settings of the closest candidate, or the platform defaults. */
+function systemProtectionOf(deviceId: string, orgId: string, rows: ReadonlyArray<{
+  featureLinkId: string;
+  sourcePolicyId: string | null;
+  inlineSettings: unknown;
+  linkUpdatedAt: Date | null;
+  assignmentLevel: PolicyCandidate['level'];
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
+}>): ResolvedSystemProtection {
   if (rows.length === 0) return systemProtectionPlatformDefault();
 
-  const winner = sortByHierarchy(rows)[0]!;
+  const winner = sortByHierarchy([...rows])[0]!;
   const policyRevision = winner.linkUpdatedAt ? new Date(winner.linkUpdatedAt).toISOString() : null;
   const parsed = systemProtectionInlineSettingsSchema.safeParse(winner.inlineSettings ?? {});
   if (!parsed.success) {
     reportInvalidStoredSettings({
       feature: 'system_protection',
-      orgId: hierarchy.orgId,
+      orgId,
       deviceId,
       featureLinkId: winner.featureLinkId,
       sourcePolicyId: winner.sourcePolicyId,

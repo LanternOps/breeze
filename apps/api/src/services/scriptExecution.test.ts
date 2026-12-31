@@ -20,7 +20,7 @@ vi.mock('../db', () => ({
 
 // Maintenance window check — keep devices executable by default.
 vi.mock('./featureConfigResolver', () => ({
-  checkDeviceMaintenanceWindow: vi.fn().mockResolvedValue({ active: false, suppressScripts: false }),
+  checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
 // Per-device dispatch core (#3409 PR 0) — the service is now a thin caller
@@ -59,7 +59,7 @@ vi.mock('./tenantVariableResolution', () => ({
 // allowedSiteIds is set, which these tests don't exercise.
 
 import { db } from '../db';
-import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './featureConfigResolver';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { executeScriptOnDevices } from './scriptExecution';
@@ -801,14 +801,14 @@ describe('executeScriptOnDevices — maintenance window suppression', () => {
     vi.clearAllMocks();
     vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'inserted-1' }]) as any);
     vi.mocked(db.update).mockReturnValue(updateChain() as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenanceStatus({ active: false, suppressScripts: false }));
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map());
   });
 
   it('returns a typed rejection when every target device is in a script-suppressing maintenance window', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)
       .mockReturnValueOnce(devicesSelectChain([baseDevice({ id: 'device-1', orgId: 'org-b' })]) as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenanceStatus({ active: true, suppressScripts: true }));
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map([['device-1', maintenanceStatus({ active: true, suppressScripts: true })]]));
 
     const result = await executeScriptOnDevices({
       scriptId: 'script-1',
@@ -831,11 +831,10 @@ describe('executeScriptOnDevices — maintenance window suppression', () => {
         baseDevice({ id: 'device-1', orgId: 'org-b' }),
         baseDevice({ id: 'device-2', orgId: 'org-b' }),
       ]) as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockImplementation(async (deviceId: string) =>
-      deviceId === 'device-1'
-        ? maintenanceStatus({ active: true, suppressScripts: true })
-        : maintenanceStatus({ active: false, suppressScripts: false }),
-    );
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map([
+      ['device-1', maintenanceStatus({ active: true, suppressScripts: true })],
+      ['device-2', maintenanceStatus({ active: false, suppressScripts: false })],
+    ]));
 
     const result = await executeScriptOnDevices({
       scriptId: 'script-1',

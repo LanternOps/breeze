@@ -66,6 +66,13 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => {
         suppressScripts: true, rebootIfPending: false, endsAt: null,
       } as never
       : actual.checkDeviceMaintenanceWindow(deviceId, now),
+    checkDeviceMaintenanceWindows: async (deviceIds: readonly string[]) => new Map([
+      ...await actual.checkDeviceMaintenanceWindows(deviceIds),
+      ...deviceIds.filter((id) => hooks.suppressed.has(id)).map((id) => [id, {
+        active: true, suppressAlerts: false, suppressPatching: false, suppressAutomations: false,
+        suppressScripts: true, rebootIfPending: false, endsAt: null,
+      } as never] as const),
+    ]),
   };
 });
 

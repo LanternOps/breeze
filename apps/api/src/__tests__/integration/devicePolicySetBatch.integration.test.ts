@@ -9,14 +9,15 @@ import { describe, expect, it } from 'vitest';
 import { loadDeviceHierarchies, loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { DevicePolicySetFeatureNotReadError, loadDevicePolicySet, requireFeatureRead } from '../../services/devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../../services/devicePolicySetBatch';
+import { checkDeviceMaintenanceWindow, checkDeviceMaintenanceWindows, resolveSystemProtectionForDevice } from '../../services/featureConfigResolver';
 import { resolveMonitorsForDevices } from '../../services/monitors/monitorBatchResolver';
 import { resolveMonitorsForDevice, type MonitorResolution } from '../../services/monitors/monitorResolver';
 import {
-  alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
+  ALWAYS_OPEN, alertDevice, alertMonitor, alertPolicy, alertTenant, NEVER_OPEN, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
 } from './alertEvaluationFixtures';
 import { createOrganization, createSite } from './db-utils';
 import { policyWinnerFleet } from './policyWinnerFleet';
-import { seedDevice, sys } from './policySetFixtures';
+import { seedDevice, seedPolicy, sys, type SeedAssignment, type SeedLink } from './policySetFixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -50,7 +51,8 @@ describe('policy sets read in one batch (#14572)', () => {
       const own = await sys(async () => loadDevicePolicySet((await loadDeviceHierarchy(id))!));
       // The heartbeat's set reads more features, and returns a policy that has none of them.
       const shape = (set: typeof own) => set.candidates.filter((c) => c.links.monitors)
-        .map(({ links, ...candidate }) => ({ ...candidate, monitors: links.monitors }));
+        // Only the batch reads the link's own policy and time.
+        .map(({ links, ...candidate }) => ({ ...candidate, monitors: { ...links.monitors, sourcePolicyId: undefined, updatedAt: undefined } }));
       expect(shape(sets.get(id)!)).toEqual(shape(own));
       expect(sets.get(id)!.hierarchy).toEqual(own.hierarchy);
       expect(sets.get(id)!.candidates.map((c) => c.policyId)).not.toContain(fleet.policies.stranger);
@@ -156,5 +158,76 @@ describe('monitors resolved in one batch (#14572)', () => {
     const reached = ids.filter((id) => { const r = batch.get(id); return r?.kind === 'resolved' && r.monitors.length > 0; });
     expect(batch.size).toBe(POLICY_SET_BATCH_SIZE + 1);
     expect(reached).toEqual([ids.at(-1)]);
+  });
+});
+
+describe('what a script run reads for its devices in one batch', () => {
+  /** Devices reached at every level, by the reviewed group with and without admission, by a parent's link and by nothing. */
+  async function scriptFleet() {
+    const t = await alertTenant();
+    const site2 = (await createSite({ orgId: t.orgId })).id;
+    const otherOrg = (await createOrganization({ partnerId: t.partnerId })).id;
+    const names = ['plain', 'admitted', 'proposed', 'grouped', 'own', 'inherits'] as const;
+    const devices = {} as Record<(typeof names)[number] | 'site2' | 'linux' | 'otherOrg', string>;
+    for (const name of names) devices[name] = await alertDevice(t);
+    devices.site2 = await seedDevice(t.orgId, site2, 'site2');
+    devices.linux = await seedDevice(t.orgId, t.siteId, 'linux', 'linux');
+    devices.otherOrg = await seedDevice(otherOrg, (await createSite({ orgId: otherOrg })).id, 'other');
+    const reviewed = await reviewedGroup(t, { members: [devices.admitted, devices.proposed], admitted: [devices.admitted] });
+    const grouped = await staticGroup(t, [devices.grouped]);
+    const levels: Record<string, SeedAssignment> = {
+      partner: { level: 'partner', targetId: t.partnerId },
+      site: { level: 'site', targetId: site2 },
+      reviewed: { level: 'device_group', targetId: reviewed },
+      group: { level: 'device_group', targetId: grouped },
+      linux: { level: 'organization', targetId: t.orgId, osFilter: ['linux'] },
+      device: { level: 'device', targetId: devices.own },
+    };
+    return { t, devices, levels };
+  }
+
+  runDb('the maintenance windows equal the ones read device by device', async () => {
+    const { t, devices, levels } = await scriptFleet();
+    const open = { ...ALWAYS_OPEN, suppressScripts: true };
+    await alertPolicy(partnerOwned(t), { maintenance: NEVER_OPEN, assignments: [levels.partner!] });
+    for (const level of ['site', 'reviewed', 'group', 'linux', 'device']) {
+      await alertPolicy(orgOwned(t), { maintenance: open, assignments: [levels[level]!] });
+    }
+    // A link without settings is no window, and hides none.
+    await alertPolicy(orgOwned(t), { maintenance: 'no settings', assignments: [{ level: 'device', targetId: devices.grouped }] });
+    const parentPolicyId = await alertPolicy(orgOwned(t), { status: 'inactive', maintenance: open });
+    await alertPolicy(orgOwned(t), { parentPolicyId, assignments: [{ level: 'device', targetId: devices.inherits }] });
+
+    const ids = [...Object.values(devices), GONE];
+    const batch = await sys(() => checkDeviceMaintenanceWindows(ids));
+    // The end of an open window follows the clock.
+    const still = ({ windowEndsAt, ...status }: { windowEndsAt?: unknown }) => ({ ...status, ends: Boolean(windowEndsAt) });
+    for (const id of ids) {
+      expect(still(batch.get(id)!)).toEqual(still(await sys(() => checkDeviceMaintenanceWindow(id))));
+    }
+    expect(Object.entries(devices).filter(([, id]) => batch.get(id)!.suppressScripts).map(([name]) => name).sort())
+      .toEqual(['admitted', 'grouped', 'inherits', 'linux', 'own', 'site2']);
+  });
+
+  runDb('the system protection settings equal the ones read device by device', async () => {
+    const { t, devices, levels } = await scriptFleet();
+    const link = (labelPrefix: string) => [{ featureType: 'system_protection' as const, inlineSettings: { beforeScripts: true, labelPrefix } }] satisfies SeedLink[];
+    await seedPolicy({ owner: partnerOwned(t), links: link('partner'), assignments: [levels.partner!] });
+    for (const level of ['site', 'reviewed', 'group', 'linux', 'device']) {
+      await seedPolicy({ owner: orgOwned(t), links: link(level), assignments: [levels[level]!] });
+    }
+    const parentPolicyId = await seedPolicy({ owner: orgOwned(t), status: 'inactive', links: link('parent') });
+    await seedPolicy({ owner: orgOwned(t), parentPolicyId, assignments: [{ level: 'device', targetId: devices.inherits }] });
+
+    const ids = Object.values(devices);
+    const sets = await sys(() => loadDevicePolicySets(ids, ['system_protection']));
+    const found = new Set<string>();
+    for (const id of ids) {
+      const fromSet = await sys(() => resolveSystemProtectionForDevice(id, { policySet: sets.get(id)! }));
+      expect(fromSet).toEqual(await sys(() => resolveSystemProtectionForDevice(id)));
+      found.add(JSON.stringify(fromSet));
+    }
+    // Not all the same answer: partner, site, reviewed, group, linux, device, parent.
+    expect(found.size).toBeGreaterThanOrEqual(7);
   });
 });
