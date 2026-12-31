@@ -579,8 +579,10 @@ export default function ComplianceDashboard({
       storedOptions?.gracePeriod == null &&
       values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     // An edit sends only what the person changed: the server keeps a list that
-    // the request leaves out, as it is stored (#15440). Another mode gives the
-    // software rules another meaning, so they go with it.
+    // the request leaves out, as it is stored (#15440). The software rules and
+    // the mode go together, because the mode says what the rules mean, and
+    // `allowUnknown` goes with them, because the server reads it as off when it
+    // is missing beside new rules.
     const before = isEdit ? policyToFormDefaults(selectedPolicy) : null;
     const modeChanged = before?.mode !== values.mode;
     const software = softwareRulesToSend(values.software, values.mode);
@@ -588,11 +590,11 @@ export default function ComplianceDashboard({
       modeChanged ||
       JSON.stringify(software) !== JSON.stringify(softwareRulesToSend(before?.software ?? [], values.mode));
     const allowUnknownEdited =
-      values.mode === "allowlist" && (modeChanged || values.allowUnknown !== before?.allowUnknown);
+      values.mode === "allowlist" && (softwareEdited || values.allowUnknown !== before?.allowUnknown);
     const body = {
       name: values.name,
       description: values.description || undefined,
-      mode: modeChanged ? values.mode : undefined,
+      mode: softwareEdited ? values.mode : undefined,
       // Ownership is immutable after create — only send the intent on create.
       // The server derives the partner from the caller's own token (#2126).
       ownerScope: modalMode === "create" ? values.ownerScope : undefined,

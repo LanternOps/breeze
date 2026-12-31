@@ -81,8 +81,15 @@ async function savedBody(): Promise<Record<string, unknown> & { rules?: Record<s
   return JSON.parse((call()![1] as RequestInit).body as string);
 }
 
-/** What the server stores: a list that the request leaves out stays (mergeRuleLists). */
-const afterSave = (policy: Stored, body: { rules?: Record<string, unknown> }) => ({ ...policy.rules, ...body.rules });
+/**
+ * What the server stores (mergeRulesUpdate): a list that the request leaves out
+ * stays, but software rules without `allowUnknown` turn that option off.
+ */
+const afterSave = (policy: Stored, body: { rules?: Record<string, unknown> }) => ({
+  ...policy.rules,
+  ...((body.rules?.software as unknown[] | undefined)?.length ? { allowUnknown: false } : {}),
+  ...body.rules,
+});
 
 const rename = () =>
   fireEvent.change(screen.getByLabelText("Policy Name"), { target: { value: "Renamed" } });
@@ -104,12 +111,13 @@ describe("ComplianceDashboard: a save sends no array that the person did not edi
   );
 
   it.each([["blocklist", BLOCKLIST], ["allowlist", ALLOWLIST]])(
-    "a change of the visible list sends that list alone (%s)",
-    async (_mode, policy) => {
+    "a change of the visible list sends no other list, and the mode that it was made for (%s)",
+    async (mode, policy) => {
       await openEditor(policy);
       fireEvent.change(screen.getAllByPlaceholderText("Reason")[0]!, { target: { value: "New reason" } });
       const body = await savedBody();
-      expect(Object.keys(body.rules!)).toEqual(["software"]);
+      expect(Object.keys(body.rules!)).toEqual(mode === "allowlist" ? ["software", "allowUnknown"] : ["software"]);
+      expect(body.mode).toBe(mode);
       const sent = body.rules!.software as Array<Record<string, unknown>>;
       expect(sent.map((rule) => rule.name)).toEqual((policy.rules.software as Array<{ name: string }>).map((rule) => rule.name));
       expect(sent[0]!.reason).toBe("New reason");
@@ -140,7 +148,10 @@ describe("ComplianceDashboard: a save sends no array that the person did not edi
   it('"Allow unknown software" alone sends no list', async () => {
     await openEditor(ALLOWLIST);
     fireEvent.click(screen.getByLabelText(/Allow unknown software/));
-    expect((await savedBody()).rules).toEqual({ allowUnknown: false });
+    const body = await savedBody();
+    expect(body.rules).toEqual({ allowUnknown: false });
+    // A mode without its list could turn a list that changed meanwhile into its opposite.
+    expect(body).not.toHaveProperty("mode");
   });
 
   it("a change of mode that the form allows sends the visible list for the new mode, and no other", async () => {

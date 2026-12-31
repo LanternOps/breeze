@@ -52,7 +52,7 @@ type RemediationPreview = {
 
 type RemediationAnswer = {
   queued?: number;
-  /** Confirmed titles that the policy no longer finds on their device. */
+  /** Confirmed titles that are no finding of their device now, counted for each device. */
   droppedTitles?: number;
   /** Devices that got no order, because nothing was left to remove there. */
   withoutTitles?: number;
@@ -267,6 +267,24 @@ export default function RemediateConfirmDialog({
     : 0;
   const moreDevices = preview ? count - preview.sampleDevices.length : 0;
 
+  const managedNote = managedTitles.length > 0 && (
+    <div data-testid="software-remediate-managed" className="space-y-1 text-sm">
+      <p>{t("software.remediateConfirm.managed")}</p>
+      <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+        {managedTitles.map((title) => (
+          <li key={title.name} className="flex justify-between gap-2">
+            <span className="truncate">{title.name}</span>
+            {title.deviceCount !== null && (
+              <span className="shrink-0 text-muted-foreground">
+                {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
   return (
     <ConfirmDialog
       open={open}
@@ -280,6 +298,7 @@ export default function RemediateConfirmDialog({
       confirmDisabled={current.status !== "ready" || count === 0 || !typedOk}
       confirmTestId="confirm-software-remediate"
       dialogTestId="software-remediate-dialog"
+      scrollBody
     >
       <StateRegion label={t("software.remediateConfirm.devicesHeading")}>
       {current.status === "error" && current.error && (
@@ -295,9 +314,12 @@ export default function RemediateConfirmDialog({
         <LoadingState layout="block" label={t("software.remediateConfirm.loading")} testId="software-remediate-loading" />
       )}
       {preview && count === 0 && (
-        <p data-testid="software-remediate-empty" className="text-sm text-muted-foreground">
-          {t("software.remediateConfirm.nothingQueued")}
-        </p>
+        <div className="space-y-3">
+          <p data-testid="software-remediate-empty" className="text-sm text-muted-foreground">
+            {t("software.remediateConfirm.nothingQueued")}
+          </p>
+          {managedNote}
+        </div>
       )}
       {preview && count > 0 && (
         <div data-testid="software-remediate-preview" className="space-y-3 text-sm">
@@ -369,6 +391,8 @@ export default function RemediateConfirmDialog({
             </ul>
           </div>
 
+          {managedNote}
+
           <TypedCountConfirm
             count={count}
             value={typedCount}
@@ -376,23 +400,6 @@ export default function RemediateConfirmDialog({
             label={t("software.remediateConfirm.typeCount", { count })}
             testId="software-remediate-count"
           />
-        </div>
-      )}
-      {managedTitles.length > 0 && (
-        <div data-testid="software-remediate-managed" className="mt-3 space-y-1 text-sm">
-          <p>{t("software.remediateConfirm.managed")}</p>
-          <ul className="max-h-32 space-y-0.5 overflow-y-auto">
-            {managedTitles.map((title) => (
-              <li key={title.name} className="flex justify-between gap-2">
-                <span className="truncate">{title.name}</span>
-                {title.deviceCount !== null && (
-                  <span className="shrink-0 text-muted-foreground">
-                    {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
       </StateRegion>

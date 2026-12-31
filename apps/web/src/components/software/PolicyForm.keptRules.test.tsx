@@ -85,7 +85,9 @@ describe("PolicyForm: approved and denied titles that it does not edit", () => {
     renderForm(mode, kept);
     expect(option(own)).toBeEnabled();
     for (const name of others) expect(option(name)).toBeDisabled();
-    expect(screen.getByTestId(FIXED)).toHaveTextContent(/approved or denied titles.*mode cannot be changed here/);
+    expect(screen.getByTestId(FIXED)).toHaveTextContent(
+      /^This policy has approved or denied titles, so its mode cannot be changed here\. For another mode, create a new policy\.$/,
+    );
     expect(screen.getByLabelText("Mode")).toHaveAccessibleDescription(/mode cannot be changed here/);
   });
 });

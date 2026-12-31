@@ -272,21 +272,21 @@ describe("RemediateConfirmDialog (#3616)", () => {
       expect(toast.type).toBe("warning");
       expect(toast.message).toContain("1 of 2");
       expect(toast.detail).toBe(
-        "The policy no longer finds 2 of the confirmed titles, so they were left out. On 1 device there was nothing left to remove.",
+        "2 confirmed removals were left out, because the policy no longer finds that software in that version on the device. 1 device was left out, because nothing that was to be removed is found there now.",
       );
     });
 
     it("a title that was gone does not turn a complete order into a warning", async () => {
       const { toast } = await confirmed({ targets }, { queued: 2, droppedTitles: 1, withoutTitles: 0 });
       expect(toast.type).toBe("success");
-      expect(toast.detail).toBe("The policy no longer finds 1 of the confirmed titles, so it was left out.");
+      expect(toast.detail).toBe("1 confirmed removal was left out, because the policy no longer finds that software in that version on the device.");
     });
 
     it("says it too when nothing was queued", async () => {
       const { toast } = await confirmed({ targets }, { queued: 0, droppedTitles: 3, withoutTitles: 2 });
       expect(toast.type).toBe("warning");
-      expect(toast.detail).toContain("3 of the confirmed titles");
-      expect(toast.detail).toContain("On 2 devices");
+      expect(toast.detail).toContain("3 confirmed removals");
+      expect(toast.detail).toContain("2 devices were left out");
     });
 
     it.each([[{ queued: 2 }], [{ queued: 2, droppedTitles: 0, withoutTitles: 0 }]])(

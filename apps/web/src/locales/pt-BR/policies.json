@@ -2614,7 +2614,7 @@
       "approvedRulesKept_other": "Esta política também tem {{count}} títulos aprovados. Eles permanecem como estão ao salvar.",
       "deniedRulesKept_one": "Esta política também tem {{count}} título negado. Ele permanece como está ao salvar.",
       "deniedRulesKept_other": "Esta política também tem {{count}} títulos negados. Eles permanecem como estão ao salvar.",
-      "modeFixedByAnswers": "Esta política tem títulos aprovados ou negados que pertencem ao modo atual, por isso o modo não pode ser alterado aqui. Para outro modo, crie uma nova política.",
+      "modeFixedByAnswers": "Esta política tem títulos aprovados ou negados, por isso o modo dela não pode ser alterado aqui. Para outro modo, crie uma nova política.",
       "autoRemove": "Desinstalar quando encontrado",
       "autoRemoveHelp": "Remove-o de todo dispositivo regido por esta lista sempre que for encontrado, enquanto Aplicar estiver ativado.",
       "scope": "Escopo",
@@ -3017,10 +3017,10 @@
       "queuedPartial": "Correção enfileirada para {{queued}} de {{requested}} dispositivo(s) da prévia; os demais não precisam mais dela ou já a têm pendente.",
       "everything": "O Breeze remove tudo o que esta política encontrar nestes dispositivos quando você confirmar, inclusive títulos que não estão listados aqui.",
       "managed": "O Breeze gerencia este software nestes dispositivos, por isso a correção o mantém instalado.",
-      "droppedTitles_one": "A política não encontra mais {{count}} dos títulos confirmados, por isso ele foi deixado de fora.",
-      "droppedTitles_other": "A política não encontra mais {{count}} dos títulos confirmados, por isso eles foram deixados de fora.",
-      "withoutTitles_one": "Em {{count}} dispositivo não havia mais nada a remover.",
-      "withoutTitles_other": "Em {{count}} dispositivos não havia mais nada a remover."
+      "droppedTitles_one": "{{count}} desinstalação confirmada foi deixada de fora, porque a política não encontra mais esse software nessa versão no dispositivo.",
+      "droppedTitles_other": "{{count}} desinstalações confirmadas foram deixadas de fora, porque a política não encontra mais esse software nessa versão no dispositivo.",
+      "withoutTitles_one": "{{count}} dispositivo foi deixado de fora, porque nada do que devia ser removido é encontrado nele agora.",
+      "withoutTitles_other": "{{count}} dispositivos foram deixados de fora, porque nada do que devia ser removido é encontrado neles agora."
     },
     "builtinPackagesPanel": {
       "title": "Pacotes integrados",

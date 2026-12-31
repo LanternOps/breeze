@@ -134,6 +134,7 @@ describe("ComplianceDashboard: editing a policy with executable rules", () => {
     await waitFor(() => expect(call()).toBeTruthy());
     expect(JSON.parse((call()![1] as RequestInit).body as string).rules).toEqual({
       software: [{ name: "Zoom", reason: "Checked" }],
+      allowUnknown: true,
     });
   });
 

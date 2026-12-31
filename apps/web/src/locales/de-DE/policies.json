@@ -2614,7 +2614,7 @@
       "approvedRulesKept_other": "Diese Richtlinie enthält außerdem {{count}} genehmigte Titel. Sie bleiben beim Speichern unverändert.",
       "deniedRulesKept_one": "Diese Richtlinie enthält außerdem {{count}} abgelehnten Titel. Er bleibt beim Speichern unverändert.",
       "deniedRulesKept_other": "Diese Richtlinie enthält außerdem {{count}} abgelehnte Titel. Sie bleiben beim Speichern unverändert.",
-      "modeFixedByAnswers": "Diese Richtlinie enthält genehmigte oder abgelehnte Titel, die zum jetzigen Modus gehören. Daher kann der Modus hier nicht geändert werden. Erstellen Sie für einen anderen Modus eine neue Richtlinie.",
+      "modeFixedByAnswers": "Diese Richtlinie enthält genehmigte oder abgelehnte Titel, daher kann ihr Modus hier nicht geändert werden. Erstellen Sie für einen anderen Modus eine neue Richtlinie.",
       "autoRemove": "Bei Fund deinstallieren",
       "autoRemoveHelp": "Entfernt sie von jedem Gerät, das diese Liste steuert, sobald sie gefunden wird, solange Durchsetzen aktiv ist.",
       "scope": "Umfang",
@@ -3017,10 +3017,10 @@
       "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus.",
       "everything": "Breeze entfernt alles, was diese Richtlinie bei Ihrer Bestätigung auf diesen Geräten findet, auch Titel, die hier nicht aufgeführt sind.",
       "managed": "Breeze verwaltet diese Software auf diesen Geräten, daher bleibt sie bei der Abhilfe dort installiert.",
-      "droppedTitles_one": "Die Richtlinie findet {{count}} der bestätigten Titel nicht mehr, daher wurde er ausgelassen.",
-      "droppedTitles_other": "Die Richtlinie findet {{count}} der bestätigten Titel nicht mehr, daher wurden sie ausgelassen.",
-      "withoutTitles_one": "Auf {{count}} Gerät gab es nichts mehr zu entfernen.",
-      "withoutTitles_other": "Auf {{count}} Geräten gab es nichts mehr zu entfernen."
+      "droppedTitles_one": "{{count}} bestätigte Deinstallation wurde ausgelassen, weil die Richtlinie diese Software in dieser Version auf dem Gerät nicht mehr findet.",
+      "droppedTitles_other": "{{count}} bestätigte Deinstallationen wurden ausgelassen, weil die Richtlinie diese Software in dieser Version auf dem Gerät nicht mehr findet.",
+      "withoutTitles_one": "{{count}} Gerät wurde ausgelassen, weil dort jetzt nichts mehr gefunden wird, das entfernt werden sollte.",
+      "withoutTitles_other": "{{count}} Geräte wurden ausgelassen, weil dort jetzt nichts mehr gefunden wird, das entfernt werden sollte."
     },
     "builtinPackagesPanel": {
       "title": "Integrierte Pakete",

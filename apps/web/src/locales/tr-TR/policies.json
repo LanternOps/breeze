@@ -2614,7 +2614,7 @@
       "approvedRulesKept_other": "Bu politikada ayrıca {{count}} onaylanmış başlık var. Kaydettiğinizde oldukları gibi kalırlar.",
       "deniedRulesKept_one": "Bu politikada ayrıca {{count}} reddedilmiş başlık var. Kaydettiğinizde olduğu gibi kalır.",
       "deniedRulesKept_other": "Bu politikada ayrıca {{count}} reddedilmiş başlık var. Kaydettiğinizde oldukları gibi kalırlar.",
-      "modeFixedByAnswers": "Bu politikada mevcut moda ait onaylanmış veya reddedilmiş başlıklar var, bu nedenle mod burada değiştirilemez. Başka bir mod için yeni bir politika oluşturun.",
+      "modeFixedByAnswers": "Bu politikada onaylanmış veya reddedilmiş başlıklar var, bu nedenle modu burada değiştirilemez. Başka bir mod için yeni bir politika oluşturun.",
       "autoRemove": "Bulunduğunda kaldır",
       "autoRemoveHelp": "Zorla açıkken, bu listenin yönettiği her cihazdan bulunduğu her seferde kaldırır.",
       "scope": "Kapsam",
@@ -3017,10 +3017,10 @@
       "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede.",
       "everything": "Breeze, onayladığınızda bu ilkenin bu cihazlarda bulduğu her şeyi kaldırır; burada listelenmeyen başlıklar da buna dahildir.",
       "managed": "Bu yazılımı bu cihazlarda Breeze yönetir, bu nedenle Düzelt onu yerinde bırakır.",
-      "droppedTitles_one": "İlke, onaylanan başlıklardan {{count}} tanesini artık bulmuyor, bu nedenle atlandı.",
-      "droppedTitles_other": "İlke, onaylanan başlıklardan {{count}} tanesini artık bulmuyor, bu nedenle atlandılar.",
-      "withoutTitles_one": "{{count}} cihazda kaldırılacak bir şey kalmamıştı.",
-      "withoutTitles_other": "{{count}} cihazda kaldırılacak bir şey kalmamıştı."
+      "droppedTitles_one": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke bu yazılımı bu sürümle cihazda artık bulmuyor.",
+      "droppedTitles_other": "Onaylanan {{count}} kaldırma işlemi atlandı, çünkü ilke bu yazılımları bu sürümlerle cihazda artık bulmuyor.",
+      "withoutTitles_one": "{{count}} cihaz atlandı, çünkü kaldırılması gerekenlerden hiçbiri artık orada bulunmuyor.",
+      "withoutTitles_other": "{{count}} cihaz atlandı, çünkü kaldırılması gerekenlerden hiçbiri artık orada bulunmuyor."
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",
