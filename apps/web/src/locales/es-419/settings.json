@@ -805,8 +805,8 @@
       "modelDefault": "Predeterminado del modelo",
       "orgOverrides_one": "{{count}} anulación de organización",
       "orgOverrides_other": "{{count}} anulaciones de organizaciones",
-      "orgsNotListed_one": "{{count}} organización que no está en su lista",
-      "orgsNotListed_other": "{{count}} organizaciones que no están en su lista",
+      "orgsMore_one": "y {{count}} más",
+      "orgsMore_other": "y {{count}} más",
       "changedElsewhere": "Cambiado en otro lugar; al guardar se sobrescribe",
       "unsaved": "Cambios sin guardar",
       "discard": "Descartar",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Nota personal para el correo electrónico de invitación"
+    },
+    "disableDialog": {
+      "title": "Desactivar usuario del portal",
+      "message": "¿Desactivar a {{person}}? Con esta cuenta no se podrá iniciar sesión en el portal de esta organización, ni con contraseña ni con Microsoft o Google, hasta que alguien la reactive. Si tiene una sesión abierta ahora, se cerrará."
     },
     "removeDialog": {
       "title": "Eliminar usuario del portal",

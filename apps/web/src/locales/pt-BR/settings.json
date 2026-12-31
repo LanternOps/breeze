@@ -805,8 +805,8 @@
       "modelDefault": "Padrão do modelo",
       "orgOverrides_one": "{{count}} substituição de organização",
       "orgOverrides_other": "{{count}} substituições de organizações",
-      "orgsNotListed_one": "{{count}} organização que não está na sua lista",
-      "orgsNotListed_other": "{{count}} organizações que não estão na sua lista",
+      "orgsMore_one": "e mais {{count}}",
+      "orgsMore_other": "e mais {{count}}",
       "changedElsewhere": "Alterado em outro lugar; salvar substitui",
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "cliente@exemplo.com",
       "message": "Observação pessoal para o e-mail de convite"
+    },
+    "disableDialog": {
+      "title": "Desativar usuário do portal",
+      "message": "Desativar {{person}}? Não será possível entrar no portal desta organização com esta conta, seja com senha, Microsoft ou Google, até que alguém a reative. Se ela estiver com uma sessão aberta agora, a sessão será encerrada."
     },
     "removeDialog": {
       "title": "Remover usuário do portal",
