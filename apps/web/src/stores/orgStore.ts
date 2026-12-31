@@ -2,6 +2,7 @@ import type { ResolvedEnrollmentDefaults } from '@breeze/shared';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchWithAuth, registerOrgIdProvider } from './auth';
+import { registerLogoutHook } from './logoutHooks';
 import { isGlobalScopeRoute } from '../lib/routeScope';
 import { orgScopeChanged } from '../lib/orgScopeStamp';
 import { fetchAllOrganizations } from '../lib/fetchAllOrganizations';
@@ -120,7 +121,8 @@ interface OrgState {
   /**
    * Which service-desk/billing module the current partner runs (#5075 W04).
    * Persisted so the sidebar renders the right sections on the very first paint
-   * after a reload, before the Sidebar's `/orgs/partners/me` fetch resolves —
+   * after a reload, before the shell's read resolves (`/orgs/partners/me` for
+   * partner users, `/users/me` for organization users) —
    * without it, a partner running `off` sees Service Desk and Billing flash in
    * and then vanish on every navigation.
    *
@@ -153,7 +155,7 @@ interface OrgState {
   fetchOrganizations: () => Promise<void>;
   fetchSites: () => Promise<void>;
   clearOrgContext: () => void;
-  /** Adopt the partner's stored Service Management mode (Sidebar's /orgs/partners/me fetch). */
+  /** Adopt the partner's stored Service Management mode (the Sidebar, from the read for the user's scope). */
   setServiceManagementMode: (mode: ServiceManagementMode) => void;
   /** Last switched-to orgs, newest first (max MAX_RECENT_ORGS). Written only by `applyOrgSwitch`. */
   recentOrgIds: string[];
@@ -483,6 +485,10 @@ registerOrgIdProvider(() => {
 useOrgStore.subscribe((now, before) => {
   if (now.currentOrgId !== before.currentOrgId || now.currentPartnerId !== before.currentPartnerId || now.allOrgs !== before.allOrgs) orgScopeChanged();
 });
+
+// Sign-out does not reload the page, so the mode would stay in memory (and be
+// written back) for the next person, who may belong to another partner.
+registerLogoutHook(() => useOrgStore.getState().setServiceManagementMode('native'));
 
 // Helper to get current organization details
 export function getCurrentOrganization(): Organization | null {

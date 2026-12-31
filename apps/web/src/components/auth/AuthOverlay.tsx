@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureServiceManagementMode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { getJwtClaims } from '../../lib/authScope';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useFeaturesStore, usePartnerPreviewsForSession } from '../../stores/featuresStore';
 import { Loader2 } from 'lucide-react';
@@ -380,6 +381,14 @@ export default function AuthOverlay() {
   useEffect(() => {
     if (isLoading || !isAuthenticated || !hasAccessToken || !permissionsUnknown) return;
     void ensureSessionPermissions();
+  }, [isLoading, isAuthenticated, hasAccessToken, permissionsUnknown, sessionGeneration]);
+
+  // An organization user learns the partner's Service Management mode from
+  // /users/me (partner users: /orgs/partners/me, in the Sidebar). The store
+  // helper owns the once-per-session guard.
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !hasAccessToken || permissionsUnknown) return;
+    if (getJwtClaims().scope === 'organization') void ensureServiceManagementMode();
   }, [isLoading, isAuthenticated, hasAccessToken, permissionsUnknown, sessionGeneration]);
 
   // #13604: the partner's preview features, read once per signed-in identity from the shell, so

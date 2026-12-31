@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useCallback, useMemo, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -851,7 +851,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // Hidden features the server previews (/config, loaded by the gates above).
   const previewFeatures = usePreviewFeatures();
   // #5075 W04 — persisted, so the first paint after a reload already has the
-  // right sections; the /orgs/partners/me effect below refreshes it.
+  // right sections; the effects below refresh it.
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
 
   const [apiVersion, setApiVersion] = useState<string | null>(null);
@@ -928,6 +928,18 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       .finally(() => { if (!cancelled) setBrandAnswered(true); });
     return () => { cancelled = true; };
   }, [jwtScope]);
+
+  // Organization users cannot ask partners/me: their mode comes with /users/me,
+  // which the shell reads (stores/auth.ts). Same rule: anything but a known mode
+  // is `native`. A layout effect, so the pages it takes away are gone before the
+  // paint that shows the permissions of the same answer.
+  const sessionServiceMode = useAuthStore((state) => state.user?.serviceManagementMode);
+  useLayoutEffect(() => {
+    if (jwtScope !== 'organization') return;
+    useOrgStore.getState().setServiceManagementMode(
+      SERVICE_MANAGEMENT_MODES.find((mode) => mode === sessionServiceMode) ?? 'native',
+    );
+  }, [jwtScope, sessionServiceMode]);
 
   useEffect(() => {
     const mqTablet = window.matchMedia('(max-width: 1023px)');

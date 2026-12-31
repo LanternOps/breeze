@@ -120,6 +120,11 @@ export interface User {
   // persisted before the field. Compare with `=== true`: absent means unknown,
   // and the UI must not offer an authenticator proof it cannot vouch for.
   totpEnrolled?: boolean;
+  // The partner's Service Management mode, from `GET /users/me`. Kept on the
+  // user so it ends with the session. The Sidebar hands it to orgStore for
+  // ORGANIZATION users only (partner users read /orgs/partners/me) and counts
+  // an absent or unknown value as 'native', hence the plain string.
+  serviceManagementMode?: string;
   preferences?: UserPreferences;
 }
 
@@ -2487,32 +2492,70 @@ export function ensureSessionPermissions(): Promise<void> {
   return fetchAndApplyPreferences();
 }
 
-export async function fetchAndApplyPreferences(): Promise<void> {
+/** Session generation /users/me was last asked for, by any of the callers of `readSessionProfile`. */
+let profileReadGeneration: number | null = null;
+
+/** GET /users/me for the session of this moment; null when there is no answer that belongs to it. */
+async function readSessionProfile(caller: string, skipped: string) {
   // Fence on the session: a same-document sign-out followed by another
   // account's sign-in must never receive the previous account's /users/me
   // (permissions, platform-admin flag, preferences, locale).
   const generation = useAuthStore.getState().sessionGeneration;
-  try {
-    const response = await fetchWithAuth('/users/me');
-    if (!response.ok) {
-      console.warn(
-        `[fetchAndApplyPreferences] GET /users/me returned ${response.status}; locale resolution skipped`
-      );
-      return;
-    }
+  profileReadGeneration = generation;
+  const response = await fetchWithAuth('/users/me');
+  if (!response.ok) {
+    console.warn(`[${caller}] GET /users/me returned ${response.status}; ${skipped}`);
+    return null;
+  }
 
-    const data = await response.json();
-    if (useAuthStore.getState().sessionGeneration !== generation) {
-      console.warn('[fetchAndApplyPreferences] session changed while /users/me was in flight; response dropped');
-      return;
-    }
-    // A refresh cookie for a different account than the persisted user (another
-    // tab signed in elsewhere) must not graft that account's grants onto it.
-    const storedUserId = useAuthStore.getState().user?.id;
-    if (typeof data.id === 'string' && storedUserId && data.id !== storedUserId) {
-      console.warn('[fetchAndApplyPreferences] /users/me answered for a different user; response dropped');
-      return;
-    }
+  const data = await response.json();
+  if (useAuthStore.getState().sessionGeneration !== generation) {
+    console.warn(`[${caller}] session changed while /users/me was in flight; response dropped`);
+    return null;
+  }
+  // A refresh cookie for a different account than the persisted user (another
+  // tab signed in elsewhere) must not graft that account's grants onto it.
+  const storedUserId = useAuthStore.getState().user?.id;
+  if (typeof data.id === 'string' && storedUserId && data.id !== storedUserId) {
+    console.warn(`[${caller}] /users/me answered for a different user; response dropped`);
+    return null;
+  }
+  return data;
+}
+
+function applyServiceManagementMode(mode: unknown): void {
+  // An answer without the field (an older server) clears an earlier value.
+  useAuthStore.getState().updateUser({ serviceManagementMode: typeof mode === 'string' ? mode : undefined });
+}
+
+/**
+ * The partner's Service Management mode for an organization user whose session
+ * was already open when this document loaded. Such a load reads /users/me for
+ * nothing else, so without this a mode the partner changed would reach the
+ * person only at the next sign-in. Called from the dashboard shell
+ * (AuthOverlay), which survives page changes: one read per document and
+ * session, none when a sign-in on this document has already asked. A failed
+ * read keeps the last known mode.
+ */
+export async function ensureServiceManagementMode(): Promise<void> {
+  const { user, isAuthenticated, tokens, sessionGeneration } = useAuthStore.getState();
+  if (!isAuthenticated || !user || !tokens?.accessToken) return;
+  if (profileReadGeneration === sessionGeneration) return;
+  try {
+    const data = await readSessionProfile('ensureServiceManagementMode', 'last known mode kept');
+    if (data) applyServiceManagementMode(data.serviceManagementMode);
+  } catch (err) {
+    console.warn('[ensureServiceManagementMode] failed to fetch /users/me; last known mode kept:', err);
+  }
+}
+
+export async function fetchAndApplyPreferences(): Promise<void> {
+  try {
+    const data = await readSessionProfile('fetchAndApplyPreferences', 'locale resolution skipped');
+    if (!data) return;
+    // Before the permissions: until those are known the menu shows none of the
+    // pages the mode takes away, so a sign-in never flashes them.
+    applyServiceManagementMode(data.serviceManagementMode);
     // isPlatformAdmin rides along with this refresh: fresh logins carry it in
     // the login payload, but sessions persisted before the field existed only
     // learn it here — without the merge, the platform-admin nav stays hidden
