@@ -133,7 +133,10 @@ describe('ticket_mailbox_connections RLS — partner-axis forge (breeze_app role
     const connection = await withDbAccessContext(context, () => getMailboxConnection(row.id, partnerB.id));
     expect(connection?.id).toBe(row.id);
     expect(connection).not.toHaveProperty('imapPasswordEncrypted');
-    expect(await withDbAccessContext(context, () => countConnectedMailboxes(partnerB.id))).toBe(0);
+    // #10952 review item 8: the poller ships with this feature, so a connected
+    // IMAP row counts toward the inbound-email card's connected-mailbox count
+    // (it was excluded while the poller was still unscheduled).
+    expect(await withDbAccessContext(context, () => countConnectedMailboxes(partnerB.id))).toBe(1);
     expect(await withDbAccessContext(partnerAContext, () => disableConnection(row.id, partnerB.id))).toBe(false);
     expect(await withDbAccessContext(context, () => disableConnection(row.id, partnerB.id))).toBe(true);
     const [disabled] = await withDbAccessContext(context, () =>
