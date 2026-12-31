@@ -42,7 +42,7 @@ import {
   type FactOffer,
 } from './factRequest';
 import { DEVICE_FACT_COLUMNS, factFamilyLabel } from './index';
-import { familyOfField, familyOfSort, pageFieldOf, pageFieldsOf } from './pageFields';
+import { familyOfField, familyOfSort, pageFieldOf } from './pageFields';
 import { useDeviceFacts } from './useDeviceFacts';
 
 /** `show=<family>[,<family>]` in the address switches on the family's default columns for one visit. */
@@ -241,9 +241,11 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
   const hiddenFields = useMemo<readonly string[]>(() => {
     const read = new Set([...page, ...(JSON.parse(requested) as string[])]);
     const own = new Set(filterFields.map((field) => field.key));
-    return DEVICE_FACT_FAMILIES.filter((family) => !read.has(projectionOf(family)))
-      .flatMap((family) => pageFieldsOf(family).map((field) => field.key)).filter((key) => !own.has(key));
-  }, [page, requested, filterFields]);
+    return fields.map((field) => field.key).filter((key) => {
+      const family = pageFieldOf(key) && familyOfField(key);
+      return family !== undefined && !own.has(key) && !read.has(projectionOf(family));
+    });
+  }, [fields, page, requested, filterFields]);
 
   // Whether the server takes the sort, as far as it has said.
   const sortTaken = useCallback(
