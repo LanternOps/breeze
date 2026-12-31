@@ -229,6 +229,7 @@
     "acknowledgeAlert": "Teşekkür: {{title}}",
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
+    "createTicketFor": "Bilet oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",
