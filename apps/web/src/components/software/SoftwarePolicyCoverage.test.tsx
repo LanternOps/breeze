@@ -208,9 +208,10 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "warning", message: expect.stringContaining('"MSP Blocklist"') }),
+        expect.objectContaining({ type: "success", detail: expect.stringContaining('"MSP Blocklist"') }),
       ),
     );
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -228,7 +229,7 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
     });
   };
 
-  it("shows the saved entry and one warning that the default list was not linked, with the API's reason", async () => {
+  it("says in one warning that the entry was saved and that the default list was not linked, with the API's reason", async () => {
     fetchMock.mockImplementation(answerWith({ linked: false, error: REASON, code: "PAM_MANAGE_POLICY_REQUIRED" }));
 
     render(<SoftwareInventory />);
@@ -240,12 +241,11 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
     );
     const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });
-    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" approved and allowed') }));
-    const warnings = toasts.filter((t) => t.type === "warning");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]!.message).toContain('"Default Allowlist"');
-    expect(warnings[0]!.message).toContain("not linked");
-    expect(warnings[0]!.message).toContain(REASON);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]!.message).toContain('"Zoom" approved and allowed');
+    expect(toasts[0]!.message).toContain('"Default Allowlist"');
+    expect(toasts[0]!.message).toContain("not linked");
+    expect(toasts[0]!.message).toContain(REASON);
   });
 
   it("shows plain success when the default list was linked", async () => {

@@ -217,7 +217,7 @@ describe('software title row actions', () => {
     }));
     await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
     expect(showToastMock.mock.calls).toEqual([[{
-      type: 'warning', message: '"Zoom" approved and allowed. Another rule still denies "Zoom": Zoom*.', duration: 0,
+      type: 'warning', message: '"Zoom" approved. Another rule still denies "Zoom": Zoom*.', duration: 0,
     }]]);
   });
 
@@ -303,15 +303,15 @@ describe('software title row actions', () => {
     expect(c.refresh).not.toHaveBeenCalled();
   });
 
-  it('a not-linked default list is noted on its own, with no reason given', async () => {
+  it('a not-linked default list is noted on its own after a Deny, with no reason given', async () => {
     const c = ctx();
     fetchMock.mockResolvedValueOnce(json({ success: true, defaultConfigPolicyLink: { linked: false } }));
-    await runOn(c, 'approve', row());
+    await runOn(c, 'deny', row());
     const warnings = showToastMock.mock.calls.map(([t]) => t as { type: string; message: string }).filter((t) => t.type === 'warning');
     expect(warnings).toEqual([
       {
         type: 'warning',
-        message: '"Default Allowlist" was saved, but it was not linked to this organization\'s default configuration policy: ',
+        message: '"Default Blocklist" was saved, but it was not linked to this organization\'s default configuration policy: ',
       },
     ]);
   });
@@ -939,11 +939,92 @@ describe('what an Approve did', () => {
     it('all matching', async () => {
       expect(await approveMatching({})).toEqual({ type: 'success', message: '2 changed' });
     });
-    it('the notes of an older server stay toasts of their own', async () => {
-      fetchMock.mockResolvedValueOnce(json({ success: true, defaultConfigPolicyLink: { linked: false, error: 'no' } }));
-      await runOn(ctx({ orgId: ORG_A }), 'approve', row());
-      expect(showToastMock.mock.calls.map(([t]) => (t as Shown).type)).toEqual(['success', 'warning']);
+  });
+
+  describe('the notes on the default list are part of the one toast', () => {
+    const notes = {
+      overrides: [{ policyId: 'p3', name: 'Old Blocklist', mode: 'blocklist', partnerWide: true, configPolicyId: 'c2', configPolicyName: null, deviceCount: 1 }],
+      defaultConfigPolicyLink: { linked: false, error: 'it carries Privileged Access settings' },
+    };
+    const notLinked = '"Default Allowlist" was saved, but it was not linked to this organization\'s default configuration policy';
+    const overridden = '"Default Allowlist" now takes precedence over partner-wide "Old Blocklist" on this organization\'s devices.';
+
+    it('one title', async () => {
+      expect(await approveOne(notes)).toEqual({
+        type: 'warning',
+        message: `"Zoom" approved and allowed. ${notLinked}: it carries Privileged Access settings.`,
+        detail: `Organization: First Org · ${overridden}`,
+        duration: 0,
+      });
     });
+
+    it('many titles', async () => {
+      const shown = await approveMany(notes);
+      expect(shown).toMatchObject({ type: 'warning', message: `2 changed. ${notLinked}: it carries Privileged Access settings.`, duration: 0 });
+      expect(shown.detail).toContain(overridden);
+    });
+
+    it('a failed link without a reason, and one with a sentence as its reason', async () => {
+      expect((await approveOne({ defaultConfigPolicyLink: { linked: false } })).message).toBe(`"Zoom" approved and allowed. ${notLinked}.`);
+      showToastMock.mockClear();
+      expect((await approveOne({ defaultConfigPolicyLink: { linked: false, error: 'It is locked.' } })).message)
+        .toBe(`"Zoom" approved and allowed. ${notLinked}: It is locked.`);
+    });
+
+    it('policies that are only overridden are good to know, not a warning', async () => {
+      expect(await approveOne({ overrides: notes.overrides, defaultConfigPolicyLink: { linked: true } })).toEqual({
+        type: 'success', message: '"Zoom" approved and allowed', detail: overridden,
+      });
+    });
+  });
+
+  it('a field that is null does not hide what the others say', async () => {
+    const none = { reach: null, waitingRemovals: null, alreadyRequired: null, alsoAllows: null, switchedOffLists: null, overrides: null, defaultConfigPolicyLink: null, uninstallsCancelled: null };
+    const rules = [{ name: 'Zoom*', vendor: null, removes: true }];
+    expect(await approveOne({ ...none, stillCoveredBy: rules })).toMatchObject({
+      type: 'warning', message: expect.stringContaining('can uninstall it still denies "Zoom": Zoom*.'),
+    });
+    showToastMock.mockClear();
+    expect(await approveMany({ ...none, approval: null, stillCovered: [{ title: { name: 'Zoom', vendor: null }, rules }] })).toMatchObject({
+      type: 'warning', message: expect.stringContaining('1 title is still denied by another rule that can uninstall it: Zoom*.'),
+    });
+  });
+
+  describe('a title that a rule still denies is not called allowed', () => {
+    const rules = [{ name: 'Zoom*', vendor: null, removes: false }];
+
+    it('one title', async () => {
+      expect((await approveOne({ stillCoveredBy: rules })).message).toBe('"Zoom" approved. Another rule still denies "Zoom": Zoom*.');
+    });
+
+    it('one title that a rule also requires: that goes to the detail', async () => {
+      const shown = await approveOne({ stillCoveredBy: rules, alreadyRequired: 1 });
+      expect(shown.message).toBe('"Zoom" approved. Another rule still denies "Zoom": Zoom*.');
+      expect(shown.detail).toContain('1 title was already allowed and required. Its rule stays.');
+    });
+
+    it('one title that was only taken off the blocklist still says so', async () => {
+      const { message } = await approveOne({ approval: 'taken_off_blocklist', stillCoveredBy: rules });
+      expect(message).toMatch(/^"Zoom" taken off the blocklist\. .*Another rule still denies "Zoom": Zoom\*\.$/);
+    });
+
+    it('many titles: neither the sentence nor the count says so', async () => {
+      const { message, detail } = await approveMany({
+        approval: { allowed: 1, takenOffBlocklist: 1 }, stillCovered: [{ title: { name: 'Zoom', vendor: null }, rules }],
+      });
+      expect(message).toBe('2 changed. 1 title is still denied by another rule: Zoom*.');
+      expect(detail).toBe('Organization: First Org · 1 approved · 1 taken off the Default Blocklist, not added to the Default Allowlist');
+    });
+  });
+
+  it('a part of the detail loses its full stop before the next one', async () => {
+    expect((await approveMany({ alreadyRequired: 1, approval: { allowed: 2, takenOffBlocklist: 0 } })).detail)
+      .toBe('1 title was already allowed and required. Its rule stays · 2 approved and allowed');
+  });
+
+  it('an organization keeps the full stop of its name', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'Example Inc.' }] as never });
+    expect((await approveOne({ waitingRemovals: 1, uninstallsCancelled: 4 })).detail).toMatch(/^Organization: Example Inc\. · /);
   });
 
   it('a title that a rule already requires says that the rule stays', async () => {
@@ -982,14 +1063,14 @@ describe('what an Approve did', () => {
   it('a removal that a person ordered and that waits is a warning in the message', async () => {
     expect(await approveOne({ waitingRemovals: 1 })).toEqual({
       type: 'warning',
-      message: '"Zoom" approved and allowed. An uninstall of "Zoom" that a person ordered still waits on 1 device. Approve does not cancel it.',
+      message: '"Zoom" approved and allowed. 1 device in the organization still waits for an uninstall of "Zoom" that a person ordered. Approve does not cancel it.',
       detail: 'Organization: First Org',
       duration: 0,
     });
     showToastMock.mockClear();
     const many = await approveMany({ waitingRemovals: 3 });
     expect(many.type).toBe('warning');
-    expect(many.message).toBe('2 changed. Uninstalls that a person ordered still wait on 3 devices. Approve does not cancel them.');
+    expect(many.message).toBe('2 changed. 3 devices in the organization still wait for uninstalls that a person ordered. Approve does not cancel them.');
     expect(many.duration).toBe(0);
   });
 
@@ -1037,8 +1118,8 @@ describe('what an Approve did', () => {
     });
     expect(shown.type).toBe('warning');
     expect(shown.message).toBe(
-      '2 changed. 2 approved titles are still denied by another rule that can uninstall them: Z*. '
-      + '1 approved title is still denied by another rule: Zoom.',
+      '2 changed. 2 titles are still denied by another rule that can uninstall them: Z*. '
+      + '1 title is still denied by another rule: Zoom.',
     );
   });
 
@@ -1053,7 +1134,7 @@ describe('what an Approve did', () => {
       stillCoveredBy: [{ name: 'Zoom', vendor: 'Zoom Inc', removes: false }, { name: 'Zoom*', vendor: null, removes: true }],
     });
     const order = [shown.message, shown.detail!].join('\n');
-    const at = ['requires it', 'can uninstall it', 'still waits on 2 devices', 'Another rule still denies', 'switched-off list', '\nOrganization: First Org', '"MSP Allowlist" (5)', 'from Zoom Inc', 'cancelled before delivery: 4']
+    const at = ['"Zoom" approved.', 'can uninstall it', '2 devices in the organization still wait', 'Another rule still denies', 'switched-off list', '\nOrganization: First Org', '"MSP Allowlist" (5)', 'from Zoom Inc', 'already allowed and required', 'cancelled before delivery: 4']
       .map((part) => order.indexOf(part));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -1066,7 +1147,7 @@ describe('what an Approve did', () => {
     });
     expect(type).toBe('warning');
     expect([duration, action?.label]).toEqual([0, 'Show inactive policies']);
-    // In the message: the detail is cut after three lines.
+    // In the message, with what a person has to act on.
     expect(message).toBe(
       '2 of 5 changed. 2 skipped: there is no Default Allowlist; create one under Software Policies. '
       + '1 skipped: the default list that could take the answer is switched off.',
@@ -1193,12 +1274,52 @@ describe('what an Approve did', () => {
     });
 
     it('of many titles is offered when one title holds all of them', async () => {
+      const results = TWO.map(({ name, vendor }) => ({ id: { name, vendor }, outcome: 'succeeded' }));
       queuedRemovals.set(`${ORG_A}|Slack|`, 2);
-      (await approveMany(waiting)).action!.onClick();
+      (await approveMany({ ...waiting, results })).action!.onClick();
       expectDrawer(lastHref(), 'Slack', null, null);
       showToastMock.mockClear();
       queuedRemovals.set(`${ORG_A}|Zoom|`, 2);
-      expect((await approveMany(waiting)).action).toBeUndefined();
+      expect((await approveMany({ ...waiting, results })).action).toBeUndefined();
+    });
+
+    it('of many titles looks at the answered ones only', async () => {
+      const results = (zoom: string, slack: string) => ({
+        results: [{ id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: zoom }, { id: { name: 'Slack', vendor: null }, outcome: slack }],
+      });
+      const one = { waitingRemovals: 1 };
+      // The one that waits is Zoom's, ordered on a device's page. Slack was skipped, so its removal is not in the count.
+      queuedRemovals.set(`${ORG_A}|Slack|`, 1);
+      expect((await approveMany({ ...one, ...results('succeeded', 'skipped') })).action).toBeUndefined();
+      showToastMock.mockClear();
+      expect((await approveMany({ ...one, ...results('succeeded', 'unchanged') })).action!.label).toBe('Show waiting uninstalls');
+      showToastMock.mockClear();
+      // A skipped title does not stand in the way of the answered one either.
+      queuedRemovals.set(`${ORG_A}|Zoom|`, 1);
+      (await approveMany({ ...one, ...results('skipped', 'succeeded') })).action!.onClick();
+      expectDrawer(lastHref(), 'Slack', null, null);
+    });
+
+    it('of many titles knows a title that the answer spells without its spaces', async () => {
+      queuedRemovals.set(`${ORG_A}|Slack |`, 2);
+      fetchMock.mockResolvedValueOnce(json(bulkResult({
+        ...waiting,
+        results: [{ id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: 'succeeded' }, { id: { name: 'Slack', vendor: null }, outcome: 'succeeded' }],
+      })));
+      const ids = [row(), row({ name: 'Slack ', vendor: null }), row({ name: 'Slack', vendor: null })].map(titleRowId);
+      await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+      expect(onlyToast().action?.label).toBe('Show waiting uninstalls');
+    });
+
+    it.each([
+      ['none', undefined], ['null', null], ['empty', []],
+      ['of other titles', [{ id: { name: 'Zed', vendor: null }, outcome: 'succeeded' }]],
+      ['without ids', [{ outcome: 'succeeded' }, {}]],
+    ])('of many titles is not offered without usable results: %s', async (_what, results) => {
+      queuedRemovals.set(`${ORG_A}|Slack|`, 2);
+      const shown = await approveMany({ ...waiting, results });
+      expect(shown.message).toContain('2 devices in the organization still wait');
+      expect(shown.action).toBeUndefined();
     });
 
     it('goes to the switched-off policies when only such a list is named, and to the removal when both are', async () => {
