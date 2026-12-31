@@ -132,6 +132,7 @@
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
     "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
+    "linkedMissing": "La entrada que abrió no está en esta lista. Puede ser anterior a las que se muestran o pertenecer a otra organización.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -1174,6 +1175,7 @@
     "declineRecordUntrusted": "Rechazada: el registro de decisión del dispositivo no está disponible",
     "endedWithAnother": "Finalizó antes de tiempo: otra elevación en este dispositivo tenía que terminar.",
     "notConfirmed": "El dispositivo no lo confirmó.",
+    "notConfirmedYet": "El dispositivo aún no lo ha confirmado.",
     "notDispatchedInTime": "No se envió a tiempo. No se iniciará.",
     "userDecisionPending": "Sin respuesta en el dispositivo",
     "userDeclined": "Rechazada en el dispositivo",
@@ -1260,7 +1262,9 @@
       "title": "Decisiones recientes",
       "empty": "Aún no hay solicitudes decididas.",
       "newest": "{{count}} decisiones recientes, la última primero",
-      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes.",
+      "oldSince": "{{status}}: leído {{time}}",
+      "neverRead": "{{status}}: sin leer"
     },
     "expires": {
       "expired": "venció"
@@ -1271,7 +1275,10 @@
     "description": "Solicitudes de elevación, reglas de aprobación e historial de auditorías en toda la flota.",
     "liveStatus": {
       "live": "En vivo",
-      "offline": "Desconectado"
+      "offline": "Desconectado",
+      "partial": "Parcialmente desactualizado",
+      "polling": "Se actualiza cada {{seconds}} segundos",
+      "lastRead": "última lectura: {{time}}"
     },
     "tabs": {
       "overview": "Descripción general",
@@ -1289,12 +1296,23 @@
       "status": "Estado",
       "allStatuses": "Todos los estados",
       "flow": "Flujo",
-      "allFlows": "Todos los flujos"
+      "allFlows": "Todos los flujos",
+      "search": "Buscar usuario, dispositivo o programa",
+      "organization": "Organización",
+      "allOrganizations": "Todas las organizaciones",
+      "orgNotApplied": "El enlace pide las solicitudes de {{asked}}, pero la página muestra {{shown}}. El filtro de organización no se aplica.",
+      "removeOrg": "Quitar este filtro",
+      "device": "Dispositivo: {{value}}",
+      "allDevices": "todos",
+      "oneDevice": "un dispositivo",
+      "clearDevice": "Mostrar todos los dispositivos"
     },
     "summary": {
-      "requestCount": "solicitudes {{count}}",
-      "requestCount_one": "solicitud {{count}}",
-      "requestCount_other": "solicitudes {{count}}"
+      "requestCount": "{{count}} solicitudes",
+      "requestCount_one": "{{count}} solicitud",
+      "requestCount_other": "{{count}} solicitudes",
+      "onPage": "{{shown}} de {{loaded}}",
+      "pageOnly": "La búsqueda y el filtro de organización solo revisan las solicitudes de esta página. {{total}} solicitudes cumplen los demás filtros."
     },
     "empty": {
       "title": "No hay solicitudes de elevación",
@@ -1392,7 +1410,7 @@
       "revoked": "Elevación revocada"
     },
     "title": "Revocar elevación activa",
-    "description": "Finaliza la ventana de elevación para <target>{{target}}</target> en <device>{{device}}</device> inmediatamente.",
+    "description": "Revoca la elevación para <target>{{target}}</target> en <device>{{device}}</device>. El acceso termina cuando el dispositivo lo confirma.",
     "form": {
       "reasonRequired": "Razón (requerido)",
       "reasonPlaceholder": "Registrado en la pista de auditoría"
@@ -1552,6 +1570,59 @@
       "enabled": "Activado",
       "orgWide": "En toda la organización"
     },
+    "criteria": {
+      "signer": {
+        "is": "Firmado por {{value}}",
+        "not": "Firmado, pero no por {{value}}"
+      },
+      "thumbprint": {
+        "is": "El certificado de firma es {{value}}",
+        "not": "El certificado de firma se conoce y no es {{value}}"
+      },
+      "signerGroup": {
+        "is": "Firmado por un miembro del grupo",
+        "not": "Firmado, pero por ningún miembro del grupo"
+      },
+      "hash": {
+        "is": "El hash del archivo es {{value}}",
+        "not": "El hash del archivo se conoce y no es {{value}}"
+      },
+      "path": {
+        "is": "La ruta coincide con {{value}}",
+        "not": "La ruta se conoce y no coincide con {{value}}"
+      },
+      "parent": {
+        "is": "Iniciado por {{value}}",
+        "not": "Iniciado por un programa conocido, pero no por {{value}}"
+      },
+      "commandLine": {
+        "is": "La línea de comandos contiene {{value}}",
+        "not": "La línea de comandos se conoce y no contiene {{value}}"
+      },
+      "user": {
+        "is": "El usuario es {{value}}",
+        "not": "El usuario no es {{value}}"
+      },
+      "adGroup": {
+        "is": "El usuario está en el grupo de AD {{value}}",
+        "not": "Los grupos de AD del usuario se conocen y no incluyen {{value}}"
+      },
+      "tool": {
+        "is": "La herramienta de IA es {{value}}",
+        "not": "Una herramienta de IA, pero no {{value}}"
+      },
+      "riskTier": {
+        "is": "El nivel de riesgo es {{value}}",
+        "not": "El nivel de riesgo se conoce y no es {{value}}"
+      },
+      "window": "Entre las {{start}} y las {{end}} ({{timezone}})",
+      "windowOvernight": "Entre las 00:00 y las {{end}}, y entre las {{start}} y las 24:00 ({{timezone}})",
+      "windowInvalid": "Nunca: el intervalo de tiempo {{start}} – {{end}} ({{timezone}}) no es válido"
+    },
+    "names": {
+      "unread": "No se pudo leer el nombre",
+      "failed": "No se pudieron leer algunos nombres de sitios o grupos de firmantes."
+    },
     "deleteDialog": {
       "title": "Eliminar regla PAM",
       "message": "¿Eliminar la regla \"{{name}}\"? Las solicitudes de elevación ya no coincidirán con él.",
@@ -1589,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "Eliminar grupo de firmantes",
-      "message": "¿Eliminar el grupo de firmantes \"{{name}}\"? Las reglas que hacen referencia a él deben actualizarse primero.",
+      "question": "¿Eliminar el grupo de firmantes \"{{name}}\"?",
+      "checking": "Buscando reglas que lo usan…",
+      "unused": "Ninguna regla que usted puede ver lo usa.",
+      "usedBy": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "usedBy_one": "{{count}} regla lo usa y debe cambiarse primero:",
+      "usedBy_other": "{{count}} reglas lo usan y deben cambiarse primero:",
+      "rulesFailed": "No se pudieron leer las reglas que lo usan. Un grupo usado por una regla no se eliminará.",
+      "openRules": "Abrir las reglas",
       "confirm": "Eliminar grupo"
     },
     "modal": {
@@ -2272,6 +2350,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Todas las líneas base",
+      "unlisted": "Otra línea base",
+      "failed": "No se pudieron cargar las líneas base"
+    },
+    "scoreFilter": {
+      "all": "Todos los puntajes",
+      "low": "Menos de 60",
+      "medium": "De 60 a 79",
+      "high": "80 o más"
+    },
     "table": {
       "device": "Dispositivo",
       "baseline": "Base",
@@ -2302,7 +2391,9 @@
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar",
-      "triggerScan": "Escaneo de activación"
+      "triggerScan": "Escaneo de activación",
+      "editPartnerOnly": "Solo un usuario que administra todas las organizaciones puede editar esta línea base.",
+      "scanInactive": "Esta línea base está inactiva, por lo que no se puede escanear. Edítala y márcala como activa primero."
     },
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
@@ -2339,7 +2430,8 @@
     },
     "status": {
       "active": "Activo",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "all": "Todos los estados"
     },
     "badges": {
       "allOrgs": "Todas las orgs",
@@ -2366,7 +2458,13 @@
       "level": "Nivel",
       "benchmarkVersion": "Versión de referencia",
       "enableScheduledScans": "Habilitar análisis programados",
-      "active": "Activo"
+      "active": "Activo",
+      "intervalHours": "Horas entre escaneos"
+    },
+    "exclusions": {
+      "title_one": "{{count}} comprobación excluida",
+      "title_other": "{{count}} comprobaciones excluidas",
+      "hint": "No cuentan en los resultados de esta línea base. Al guardar se conservan."
     },
     "os": {
       "windows": "Windows",
@@ -2396,6 +2494,44 @@
       "partnerWideBaselineParenthetical": "(línea base en todo el socio)",
       "thisOrganizationOnly": "Solo esta organización"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Comprobaciones fallidas",
+    "results": "Mostrar los resultados de esta línea base",
+    "nextScan": "Próximo escaneo",
+    "loading": "Cargando comprobaciones fallidas...",
+    "partial": "De los {{shown}} resultados con los puntajes más bajos, de un total de {{total}} resultados.",
+    "back": "Todas las comprobaciones fallidas",
+    "devicesFailing": "Dispositivos que no superan {{checkId}}",
+    "noneFailing": "Ningún dispositivo de estos resultados falla esta comprobación.",
+    "request": "Solicitud",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivos",
+    "noScored": "No hay resultados con puntuación para esta línea base."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Solicitar corrección",
+    "title": "¿Solicitar la corrección de {{checkId}}?",
+    "message_one": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivo:",
+    "message_other": "Se guarda una solicitud para corregir esta comprobación en {{count}} dispositivos:",
+    "approval": "Nada cambia en un dispositivo hasta que otra persona apruebe la solicitud en la pestaña Remediaciones.",
+    "devices": "Dispositivos de la solicitud",
+    "leftOut": "Excluidos de la solicitud:",
+    "alreadyWaits": "Ya hay una solicitud para esta comprobación pendiente de aprobación.",
+    "otherOs": "Esta línea base es para otro sistema operativo.",
+    "otherOwner": "Esta línea base no se aplica a la organización del dispositivo.",
+    "waitingUnknown": "No se sabe si ya hay una solicitud para esta comprobación pendiente de aprobación.",
+    "reason": "Motivo (opcional)",
+    "confirm": "Solicitar corrección",
+    "requested_one": "Corrección de {{checkId}} solicitada para {{count}} dispositivo. Está pendiente de aprobación en la pestaña Remediaciones.",
+    "requested_other": "Corrección de {{checkId}} solicitada para {{count}} dispositivos. Están pendientes de aprobación en la pestaña Remediaciones.",
+    "partial": "Corrección de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
+    "failed": "No se pudo solicitar la corrección",
+    "mfaRequired": "Solicitar una corrección requiere una sesión iniciada con autenticación multifactor. Cierra sesión y vuelve a iniciarla con MFA.",
+    "refused": "Rechazados:",
+    "unsure": "No hubo confirmación para {{devices}}. Es posible que la solicitud se haya guardado: revisa la pestaña Remediaciones antes de volver a solicitarla.",
+    "notTried_one": "No se intentó con {{count}} dispositivo.",
+    "notTried_other": "No se intentó con {{count}} dispositivos."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
@@ -2460,6 +2596,7 @@
     },
     "detail": {
       "toggle": "Alternar detalles",
+      "reason": "Motivo de la solicitud",
       "approvedBy": "Aprobado por",
       "approvedAt": "Aprobado el",
       "note": "Nota de aprobación",
@@ -2563,8 +2700,7 @@
       "os": "OS",
       "profile": "Perfil",
       "active": "Activo",
-      "updated": "Actualizado",
-      "actions": "Acciones"
+      "updated": "Actualizado"
     },
     "emptyHint": "Cree una línea de base para comparar los dispositivos con ella y aplicarla.",
     "os": {
@@ -2751,7 +2887,6 @@
       "devices": "Dispositivos",
       "created": "Creado",
       "expires": "Vence",
-      "actions": "Acciones",
       "requestedBy": "Solicitado por"
     },
     "approvalFilters": {
@@ -2773,6 +2908,7 @@
       "you": "Usted",
       "requesterLoading": "Cargando el nombre...",
       "requesterUnnamed": "Otro usuario (nombre no disponible)",
+      "ownRequest": "Otra persona debe aprobar su solicitud.",
       "namesLoading": "Cargando los nombres de los dispositivos...",
       "unnamedDevices_one": "{{count}} dispositivo más cuyo nombre no se puede mostrar",
       "unnamedDevices_other": "{{count}} dispositivos más cuyos nombres no se pueden mostrar"

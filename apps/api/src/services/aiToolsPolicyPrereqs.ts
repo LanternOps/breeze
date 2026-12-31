@@ -52,8 +52,8 @@ import { findCiphertextShapedValue } from './backupProviderConfigSealing';
 import { localDestinationTargetError } from './localStoreTargets';
 import {
   resolvePeripheralPolicyDeviceIds,
-  schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
+import { schedulePeripheralPolicyDevicesAfterCommit } from './peripheralPolicyDelivery';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode, type SoftwareRuleList } from '@breeze/shared';
@@ -948,7 +948,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (!policy) return JSON.stringify({ error: 'Failed to create peripheral policy' });
 
         const affectedDeviceIds = await resolvePeripheralPolicyDeviceIds(policy);
-        await schedulePeripheralPolicyDevices(affectedDeviceIds, 'ai-prereq-create');
+        schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, 'ai-prereq-create');
 
         return JSON.stringify({
           success: true,
@@ -985,7 +985,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         await db.update(peripheralPolicies).set(updates).where(eq(peripheralPolicies.id, existing.id));
         const updatedSnapshot = { ...existing, ...updates };
         const newDeviceIds = await resolvePeripheralPolicyDeviceIds(updatedSnapshot);
-        await schedulePeripheralPolicyDevices(
+        schedulePeripheralPolicyDevicesAfterCommit(
           [...new Set([...oldDeviceIds, ...newDeviceIds])],
           'ai-prereq-update',
         );

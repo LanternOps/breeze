@@ -34,6 +34,7 @@ import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './r
 import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
+import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
 import {
   AUTHORIZATION_REVOKED_REASON,
   loadSubjectAuthorities,
@@ -183,7 +184,13 @@ export type ClaimHoldReason =
    * #15086: an older command of its group may still be on its way to the agent
    * (services/commandOlderInFlight.ts). Only a claim asks for it, never a reconcile re-send.
    */
-  | 'behind_older_command';
+  | 'behind_older_command'
+  /**
+   * An install the claim would cancel, whose deployment result row another
+   * transaction holds. The claim holds the command, so it may not wait for the
+   * row ({@link holdInstallsWithBusyRow}). Judged again at the next claim.
+   */
+  | 'install_row_busy';
 
 /**
  * The device facts claim-time eligibility needs. Deliberately NOT carrying a
@@ -858,6 +865,28 @@ export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId
 }
 
 /**
+ * A cancel of an install also ends its deployment result row. The order is row,
+ * then command, and the claim already holds the command, so it takes the rows
+ * without waiting, before it writes anything. An install whose row is busy moves
+ * from `cancelled` to `held` and stays `pending`, untouched. The locks last
+ * until the claim's transaction ends, so the cancel below never waits either.
+ */
+async function holdInstallsWithBusyRow(
+  tx: Tx,
+  rows: readonly ClaimCandidate[],
+  cancelled: ClaimCancellation[],
+  held: ClaimPartition['held'],
+): Promise<void> {
+  const refused = new Set(cancelled.map(({ id }) => id));
+  const installs = rows.filter((row) => refused.has(row.id) && deploymentIdOfInstall(row) !== null);
+  if (installs.length === 0) return;
+  const locks = await lockInstallRowsOfCommands(tx, installs.map(({ id }) => id), { skipLocked: true });
+  const isBusy = ({ id }: { id: string }) => locks.get(id)?.kind === 'busy';
+  held.push(...cancelled.filter(isBusy).map(({ id }) => ({ id, reason: 'install_row_busy' as const })));
+  cancelled.splice(0, cancelled.length, ...cancelled.filter((c) => !isBusy(c)));
+}
+
+/**
  * Splits claim candidates into claimable / cancelled / held (#5128 §G).
  *
  * A queued command may be claimed days after it was requested, so the
@@ -1265,6 +1294,9 @@ export async function partitionClaimable(
 
     claimable.push(row);
   }
+
+  // Before the order rule, which must know what really ends here.
+  await holdInstallsWithBusyRow(tx, rows, cancelled, held);
 
   // Before the barrier: a command that waits does not go out, so it must not
   // keep a restart waiting.

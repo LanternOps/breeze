@@ -28,7 +28,7 @@ type PeripheralPolicyFormProps = {
 // The form has no target picker (#9620). On edit it shows the current target
 // read-only and leaves targetType/targetIds out of the body, which the API
 // treats as "unchanged".
-function targetSummary(
+export function targetSummary(
   policy: PeripheralPolicy,
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string | null {

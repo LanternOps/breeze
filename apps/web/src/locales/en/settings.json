@@ -805,8 +805,8 @@
       "modelDefault": "Model default",
       "orgOverrides_one": "{{count}} organization override",
       "orgOverrides_other": "{{count}} organization overrides",
-      "orgsNotListed_one": "{{count}} organization that is not in your list",
-      "orgsNotListed_other": "{{count}} organizations that are not in your list",
+      "orgsMore_one": "and {{count}} more",
+      "orgsMore_other": "and {{count}} more",
       "changedElsewhere": "Changed elsewhere; saving overwrites it",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Personal note for the invite email"
+    },
+    "disableDialog": {
+      "title": "Disable portal user",
+      "message": "Disable {{person}}? This account can't be used to sign in to this organization's portal, with a password, Microsoft or Google, until someone reactivates it. If it is signed in now, it is signed out."
     },
     "removeDialog": {
       "title": "Remove portal user",
@@ -5769,7 +5773,6 @@
     "approvalSecurity": "Approval security",
     "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "These devices can confirm high-risk approvals (privileged access, AI actions) with a biometric. Your phone registers itself automatically when you sign in to the Breeze mobile app; you can also register this browser with Windows Hello or Touch ID. Approving a high-risk or critical request needs one of these devices unless your partner's approval policy turns that off. Other approvals work without one.",
     "loadingApproverDevices": "Loading approver devices…",
-    "tryAgain": "Try again",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "No approver devices registered yet. Sign in to the Breeze mobile app on your phone and it appears here automatically, or register this browser below to approve with a biometric.",
     "hardwareAttested": "Hardware-attested",
     "notAttested": "Not attested",
@@ -5783,8 +5786,8 @@
     "registerThisBrowser": "Register this browser",
     "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Optional — your phone is already an approver once you sign in to the mobile app. Register this browser too and you'll be prompted for Windows Hello, Touch ID, or your device's biometric.",
     "deviceName": "Device name",
+    "unnamedDevice": "Unnamed device",
     "frontDeskLaptop": "Front-desk laptop",
-    "close": "Close",
     "thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan": "This device can no longer approve requests with a biometric. You can re-register it at any time.",
     "failedToRegisterThisDevice": "Failed to register this device",
     "failedToRevokeDevice": "Failed to revoke device",
@@ -5794,7 +5797,6 @@
     "save": "Save",
     "registering": "Registering…",
     "registerThisDevice": "Register this device",
-    "revoking": "Revoking…",
     "revokeDevice": "Revoke device",
     "incorrectCode": "Incorrect code.",
     "incorrectPassword": "Incorrect password.",
@@ -8749,6 +8751,7 @@
     "unknownSite": "Site unavailable",
     "objectPlural": "contacts",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
+    "searchTooMany": "{{total}} contacts are too many to search here: the limit is {{max}}. Narrow the list by site and role.",
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
@@ -8764,6 +8767,7 @@
       "retry": "Try again"
     },
     "filters": {
+      "search": "Search by name, email or phone",
       "site": "Filter by site",
       "role": "Filter by role",
       "allSites": "Every site",

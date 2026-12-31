@@ -805,8 +805,8 @@
       "modelDefault": "Modellstandard",
       "orgOverrides_one": "{{count}} Organisations-Überschreibung",
       "orgOverrides_other": "{{count}} Organisations-Überschreibungen",
-      "orgsNotListed_one": "{{count}} Organisation, die nicht in Ihrer Liste steht",
-      "orgsNotListed_other": "{{count}} Organisationen, die nicht in Ihrer Liste stehen",
+      "orgsMore_one": "und {{count}} weitere",
+      "orgsMore_other": "und {{count}} weitere",
       "changedElsewhere": "Anderswo geändert; Speichern überschreibt dies",
       "unsaved": "Nicht gespeicherte Änderungen",
       "discard": "Verwerfen",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Persönliche Notiz für die Einladungs-E-Mail"
+    },
+    "disableDialog": {
+      "title": "Portalbenutzer deaktivieren",
+      "message": "{{person}} deaktivieren? Mit diesem Konto ist keine Anmeldung im Portal dieser Organisation mehr möglich, weder mit Passwort noch mit Microsoft oder Google, bis jemand es reaktiviert. Ist es gerade angemeldet, wird es abgemeldet."
     },
     "removeDialog": {
       "title": "Portalbenutzer entfernen",
@@ -5769,7 +5773,6 @@
     "approvalSecurity": "Zulassungssicherheit",
     "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Diese Geräte können risikoreiche Genehmigungen (privilegierter Zugang, KI-Aktionen) mit biometrischen Daten bestätigen. Ihr Telefon registriert sich automatisch, wenn Sie sich bei der mobilen Breeze-App anmelden. Sie können diesen Browser auch bei Windows Hello oder Touch ID registrieren. Für die Genehmigung einer Anfrage mit hohem oder kritischem Risiko ist eines dieser Geräte erforderlich, sofern die Genehmigungsrichtlinie Ihres Partners dies nicht deaktiviert. Andere Genehmigungen funktionieren auch ohne.",
     "loadingApproverDevices": "Genehmigergeräte werden geladen…",
-    "tryAgain": "Versuchen Sie es erneut",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Es sind noch keine genehmigenden Geräte registriert. Melden Sie sich auf Ihrem Telefon bei der mobilen Breeze-App an und sie wird hier automatisch angezeigt, oder registrieren Sie diesen Browser unten, um die Genehmigung mit einer Biometrie zu erhalten.",
     "hardwareAttested": "Hardware-attestiert",
     "notAttested": "Nicht attestiert",
@@ -5783,8 +5786,8 @@
     "registerThisBrowser": "Registrieren Sie diesen Browser",
     "optionalYourPhoneIsAlreadyAnApproverOnceYouSignInToTheMo": "Optional – Ihr Telefon ist bereits ein Genehmiger, sobald Sie sich bei der mobilen App anmelden. Registrieren Sie auch diesen Browser und Sie werden aufgefordert, Windows Hello, Touch ID oder die Biometrie Ihres Geräts einzugeben.",
     "deviceName": "Gerätename",
+    "unnamedDevice": "Unbenanntes Gerät",
     "frontDeskLaptop": "Laptop an der Rezeption",
-    "close": "Schließen",
     "thisDeviceCanNoLongerApproveRequestsWithABiometricYouCan": "Dieses Gerät kann keine biometrischen Anfragen mehr genehmigen. Sie können es jederzeit erneut registrieren.",
     "failedToRegisterThisDevice": "Dieses Gerät konnte nicht registriert werden",
     "failedToRevokeDevice": "Gerät konnte nicht widerrufen werden",
@@ -5794,7 +5797,6 @@
     "save": "Speichern",
     "registering": "Registrieren…",
     "registerThisDevice": "Registrieren Sie dieses Gerät",
-    "revoking": "Widerrufen…",
     "revokeDevice": "Gerät widerrufen",
     "incorrectCode": "Falscher Code.",
     "incorrectPassword": "Falsches Passwort.",
@@ -7593,9 +7595,9 @@
     },
     "status": {
       "active": "Aktiv",
-      "trial": "Prozess",
+      "trial": "Testphase",
       "suspended": "Suspendiert",
-      "churned": "Aufgewühlt",
+      "churned": "Abgewandert",
       "offboarding": "Abmeldung läuft",
       "merging": "Zusammenführung läuft",
       "archived": "Archiviert",
@@ -8658,6 +8660,7 @@
     "unknownSite": "Standort nicht verfügbar",
     "objectPlural": "Kontakte",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
+    "searchTooMany": "{{total}} Kontakte sind zu viele, um sie hier zu durchsuchen: Das Limit liegt bei {{max}}. Grenzen Sie die Liste nach Standort und Rolle ein.",
     "loading": "Kontakte werden geladen…",
     "deleteTitle": "Kontakt löschen?",
     "confirmDelete": "{{name}} löschen? Das lässt sich nicht rückgängig machen.",
@@ -8673,6 +8676,7 @@
       "retry": "Erneut versuchen"
     },
     "filters": {
+      "search": "Nach Name, E-Mail oder Telefon suchen",
       "site": "Nach Standort filtern",
       "role": "Nach Rolle filtern",
       "allSites": "Alle Standorte",
