@@ -1142,6 +1142,7 @@ describe('RecoveryBootstrapTab token list', () => {
     await createToken();
     await screen.findByText('token-7', { selector: 'td p' });
     pages['/backup/bmr/tokens?limit=100'] = page([token(7), token(1)], 0, 4);
+    pages['/backup/bmr/tokens?limit=100&offset=2'] = page([token(2)], 2, 4);
     // This answer is from before: it does not know token-7, and token-3 is missing in it.
     await act(async () => late(page([token(2)], 1, 3)()));
     await waitFor(() => expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('3 of 4 tokens loaded'));
