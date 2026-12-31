@@ -349,7 +349,9 @@ export default function EdrTenantMapping({
           onClose={() => { if (!saving[remap.tenantId]) setRemap(null); }}
           onConfirm={() => void handleMap(remap.tenantId, remap.tenant, remap.fromOrgId, remap.orgId)}
           title={t("edrProviders.tenantRemapTitle", { tenant: remap.tenant })}
-          message={t(remap.orgId ? "edrProviders.tenantRemapConfirm" : "edrProviders.tenantUnmapConfirm", { tenant: remap.tenant, from: remap.from, to: remap.to })}
+          message={remap.orgId
+            ? t("edrProviders.tenantRemapConfirm", { tenant: remap.tenant, from: remap.from, to: remap.to })
+            : t("edrProviders.tenantUnmapConfirm", { tenant: remap.tenant, from: remap.from })}
           confirmLabel={t("edrProviders.tenantRemapAction")}
           isLoading={saving[remap.tenantId]}
           confirmTestId="edr-tenant-remap-confirm"
