@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Exécution",
+      "queued": "En file d’attente depuis",
+      "last24Hours": "24 dernières heures",
+      "last7Days": "7 derniers jours",
+      "last30Days": "30 derniers jours",
+      "unlistedAgent": "un agent qui n’est pas dans la liste",
+      "unknownDevice": "un appareil qui ne peut pas être affiché",
+      "counted": {
+        "ticketsTriaged": "Exécutions qui ont trié un ticket, du {{from}} au {{to}}",
+        "narrativesDelivered": "Exécutions qui ont livré un rapport hebdomadaire, du {{from}} au {{to}}",
+        "fleetDesignsDelivered": "Exécutions qui ont livré une conception du parc, du {{from}} au {{to}}"
+      },
+      "refused": {
+        "notHere": "La liste des exécutions ne peut pas être filtrée par ce critère",
+        "twice": "La liste accepte une seule condition sur ce champ",
+        "timeRange": "Cette période ne peut pas être utilisée"
+      }
+    },
     "live": {
       "label": "Mise à jour en direct"
     },
@@ -3352,9 +3371,7 @@
       "description": "Toutes les exécutions dans vos organisations accessibles, les plus récentes en premier.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "Tous les agents",
-        "status": "Statut",
-        "allStatuses": "Tous les statuts"
+        "status": "Statut"
       },
       "columns": {
         "agent": "Agent",
@@ -3803,6 +3820,7 @@
         "alertsJudged": "Alertes évaluées",
         "noiseFlagged": "Signalées comme bruit",
         "ticketsTriaged": "Tickets triés",
+        "ticketsTriagedNote": "« Tickets triés » est compté une fois par jour. La liste qu’il ouvre est lue maintenant et peut donc montrer des exécutions qui ne sont pas encore comptées.",
         "draftsSent": "Brouillons envoyés",
         "fixesExecuted": "Correctifs appliqués",
         "promoteEligible": "Opérations admissibles à la promotion",

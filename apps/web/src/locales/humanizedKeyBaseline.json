@@ -3139,8 +3139,6 @@
   "settings.aiAgentsPage.runningBadge.notRunning",
   "settings.aiAgentsPage.runs.detail.flags.budgetExceeded",
   "settings.aiAgentsPage.runs.detail.labels.noDevice",
-  "settings.aiAgentsPage.runs.filters.allAgents",
-  "settings.aiAgentsPage.runs.filters.allStatuses",
   "settings.aiAgentsPage.runs.fleetDesign.openReport",
   "settings.aiAgentsPage.runs.loadMore",
   "settings.aiAgentsPage.runs.narrative.openReport",

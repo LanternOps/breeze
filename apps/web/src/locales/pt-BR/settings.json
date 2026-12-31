@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Execução",
+      "queued": "Na fila desde",
+      "last24Hours": "Últimas 24 horas",
+      "last7Days": "Últimos 7 dias",
+      "last30Days": "Últimos 30 dias",
+      "unlistedAgent": "um agente que não está na lista",
+      "unknownDevice": "um dispositivo que não pode ser exibido",
+      "counted": {
+        "ticketsTriaged": "Execuções que fizeram a triagem de um chamado, de {{from}} a {{to}}",
+        "narrativesDelivered": "Execuções que entregaram um relatório semanal, de {{from}} a {{to}}",
+        "fleetDesignsDelivered": "Execuções que entregaram um projeto de frota, de {{from}} a {{to}}"
+      },
+      "refused": {
+        "notHere": "A lista de execuções não pode ser filtrada por isto",
+        "twice": "A lista aceita uma condição neste campo",
+        "timeRange": "Este intervalo de tempo não pode ser usado"
+      }
+    },
     "live": {
       "label": "Atualizando ao vivo"
     },
@@ -3352,9 +3371,7 @@
       "description": "Todas as execuções em suas organizações acessíveis, mais recentes primeiro.",
       "filters": {
         "agent": "Agente",
-        "allAgents": "Todos os agentes",
-        "status": "Status",
-        "allStatuses": "Todos os status"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agente",
@@ -3803,6 +3820,7 @@
         "alertsJudged": "Alertas avaliados",
         "noiseFlagged": "Marcados como ruído",
         "ticketsTriaged": "Chamados triados",
+        "ticketsTriagedNote": "“Chamados triados” é contado uma vez por dia. A lista que ele abre é lida agora e, por isso, pode mostrar execuções que ainda não foram contadas.",
         "draftsSent": "Rascunhos enviados",
         "fixesExecuted": "Correções executadas",
         "promoteEligible": "Operações elegíveis para promoção",

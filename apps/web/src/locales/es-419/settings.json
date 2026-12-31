@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Ejecución",
+      "queued": "En cola desde",
+      "last24Hours": "Últimas 24 horas",
+      "last7Days": "Últimos 7 días",
+      "last30Days": "Últimos 30 días",
+      "unlistedAgent": "un agente que no está en la lista",
+      "unknownDevice": "un dispositivo que no se puede mostrar",
+      "counted": {
+        "ticketsTriaged": "Ejecuciones que clasificaron un ticket, del {{from}} al {{to}}",
+        "narrativesDelivered": "Ejecuciones que entregaron un informe semanal, del {{from}} al {{to}}",
+        "fleetDesignsDelivered": "Ejecuciones que entregaron un diseño de flota, del {{from}} al {{to}}"
+      },
+      "refused": {
+        "notHere": "La lista de ejecuciones no se puede filtrar por esto",
+        "twice": "La lista acepta una sola condición en este campo",
+        "timeRange": "Este intervalo de tiempo no se puede usar"
+      }
+    },
     "live": {
       "label": "Actualizando en vivo"
     },
@@ -3352,9 +3371,7 @@
       "description": "Todas las ejecuciones en las organizaciones a las que tiene acceso, más recientes primero.",
       "filters": {
         "agent": "Agente",
-        "allAgents": "Todos los agentes",
-        "status": "Estado",
-        "allStatuses": "Todos los estados"
+        "status": "Estado"
       },
       "columns": {
         "agent": "Agente",
@@ -3803,6 +3820,7 @@
         "alertsJudged": "Alertas evaluadas",
         "noiseFlagged": "Marcadas como ruido",
         "ticketsTriaged": "Tickets clasificados",
+        "ticketsTriagedNote": "“Tickets clasificados” se cuenta una vez al día. La lista que abre se lee ahora, por lo que puede mostrar ejecuciones que aún no se han contado.",
         "draftsSent": "Borradores enviados",
         "fixesExecuted": "Correcciones ejecutadas",
         "promoteEligible": "Operaciones aptas para promoción",
