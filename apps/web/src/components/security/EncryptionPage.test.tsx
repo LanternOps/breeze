@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_FACTS, type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { pageFieldOf } from '../devices/facts/pageFields';
 import { forgetDeviceFacts } from '../devices/facts/useDeviceFacts';
 import { decodeListFilter } from '../shared/list/listFilterCodec';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
@@ -26,6 +27,7 @@ import EncryptionPage, { ENCRYPTION_TILES } from './EncryptionPage';
 import { encryptionStatusLabel } from './encryptionLabels';
 import { i18n } from '@/lib/i18n';
 import {
+  SECURITY_FILTER_KEYS,
   COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
 } from './securityTestFixtures';
 
@@ -578,7 +580,7 @@ describe('EncryptionPage on the shared device list', () => {
   const AGENT_REPORTED_METHODS = ['bitlocker', 'filevault', 'luks', 'zfs', 'none', 'unknown'];
 
   it('offers the method filter as every method an agent reports, as the server compares them', () => {
-    const method = DEVICE_FACTS.security.fields.find((fact) => fact.key === 'securityStatus.encryptionMethod');
+    const method = pageFieldOf('securityStatus.encryptionMethod');
     expect(method).toMatchObject({ type: 'enum' });
     expect([...method!.values!].sort()).toEqual([...AGENT_REPORTED_METHODS].sort());
   });
@@ -654,7 +656,7 @@ describe('EncryptionPage: links, "Open in Devices" and older servers (#15690)', 
     expect(within(await table()).getAllByTestId(/^encryption-status-/)).toHaveLength(4);
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    for (const fact of DEVICE_FACTS.security.fields) expect(screen.getByTestId(`filter-add-field-${fact.key}`)).toBeInTheDocument();
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
   });
 
   it('the method is picked from a list, as the server compares its values, and never typed', async () => {

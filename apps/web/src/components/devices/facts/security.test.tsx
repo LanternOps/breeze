@@ -6,9 +6,10 @@ import { DEVICE_FACTS, DEVICE_LIST_COLUMN_IDS, type DeviceFactsAnswer, type Devi
 
 import { i18n } from '../../../lib/i18n';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import { notReportedFixture, securityStatusFixture } from '../../security/securityTestFixtures';
+import { SECURITY_FILTER_KEYS, notReportedFixture, securityStatusFixture } from '../../security/securityTestFixtures';
 import { summary } from '../list/deviceListTestKit';
 import { factFilterFields } from './factRequest';
+import { pageFieldOf, pageFieldsOf } from './pageFields';
 import { SECURITY_FACT_COLUMNS } from './security';
 
 const t = i18n.getFixedT('en', ['factsSecurity', 'security']) as never;
@@ -85,8 +86,9 @@ describe('the security columns', () => {
       ['localAccounts', 'securityStatus.localAccounts', 'localAccounts'],
       ['adminAccounts', 'securityStatus.adminAccounts', 'adminAccounts'],
     ]);
-    // Every fact that sorts has its column, and the file holds the same projection's value.
-    expect(columns.map((col) => col.sortKey).sort()).toEqual(DEVICE_FACTS.security.fields.flatMap((fact) => fact.sortKey ?? []).sort());
+    // Everything that sorts has its column, and the file holds the same projection's value.
+    const sorts = [...DEVICE_FACTS.security.fields.flatMap((fact) => fact.sortKey ?? []), ...pageFieldsOf('security').map((field) => field.key)];
+    expect(columns.map((col) => col.sortKey).sort()).toEqual([...new Set(sorts)].sort());
     expect(new Set(columns.map((col) => col.exportProjection?.projection))).toEqual(new Set(['securityStatus']));
   });
 
@@ -134,15 +136,18 @@ describe('the security filter fields', () => {
   };
   const labels = SECURITY_FACT_COLUMNS.filterLabels(t);
 
-  it('filter fields equal the shared definitions', () => {
+  /** What a list can be filtered by: the shared facts, without those the web defines as page fields. */
+  const defined = [...DEVICE_FACTS.security.fields.filter((fact) => !pageFieldOf(fact.key)), ...pageFieldsOf('security')];
+
+  it('filter fields equal the shared definitions, and the page fields the web\'s own', () => {
     const fields = factFilterFields('security', { answer: LIST_ONLY }, labels, 'Security');
     expect(fields.map(({ key, type, operators, enumValues }) => ({ key, type, operators, values: enumValues })))
-      .toEqual(DEVICE_FACTS.security.fields.map(({ key, type, operators, values }) => ({ key, type, operators, values })));
-    expect(Object.keys(labels).sort()).toEqual(DEVICE_FACTS.security.fields.map((fact) => fact.key).sort());
+      .toEqual(defined.map(({ key, type, operators, values }) => ({ key, type, operators, values })));
+    expect(Object.keys(labels).sort()).toEqual([...SECURITY_FILTER_KEYS].sort());
   });
 
   it('every value has a name', () => {
-    for (const fact of DEVICE_FACTS.security.fields) {
+    for (const fact of defined) {
       for (const value of fact.values ?? []) expect(labels[fact.key]!.values?.[value]?.trim(), `${fact.key} = ${value}`).toBeTruthy();
     }
     expect(labels['securityStatus.provider']!.values).toMatchObject({ windows_defender: 'Microsoft Defender', unknown: 'Unknown' });
@@ -155,7 +160,7 @@ describe('the security filter fields', () => {
     ] as const) {
       expect(labels[key]!.values).toEqual({ true: text(id, reported(value(true))), false: text(id, reported(value(false))) });
     }
-    for (const encryptionMethod of DEVICE_FACTS.security.fields.find((fact) => fact.key === 'securityStatus.encryptionMethod')!.values!) {
+    for (const encryptionMethod of pageFieldOf('securityStatus.encryptionMethod')!.values!) {
       expect(labels['securityStatus.encryptionMethod']!.values![encryptionMethod]).toBe(text('encryptionMethod', reported({ encryptionMethod })));
     }
     // A yes/no field has names for its values, and stays a yes/no field.

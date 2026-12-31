@@ -722,9 +722,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   const sortAllowedForClass = useCallback((key: string) => sortAllowed(listClass, key), [listClass, sortAllowed]);
   const orgScoped = context.scope === 'org';
   const hiddenFields = useMemo(() => {
-    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter)];
+    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter), ...facts.hiddenFields];
     return fields.length > 0 ? fields : undefined;
-  }, [orgScoped, presetFilter]);
+  }, [orgScoped, presetFilter, facts.hiddenFields]);
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
     const own = new Map(extraColumns?.map((col) => [col.id, col]));

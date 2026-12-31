@@ -1,13 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, FilterCondition } from '@breeze/shared';
 
-import '../../../lib/i18n';
+import { i18n } from '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
-import { factsNamed, factsNotFound, filterHash, securityStatusFixture } from '../../security/securityTestFixtures';
+import { FACTS_URL, factsNamed, factsNotFound, filterHash, securityStatusFixture } from '../../security/securityTestFixtures';
 import { DeviceListView } from '../list/DeviceListView';
-import { serveDeviceList, summary } from '../list/deviceListTestKit';
+import { json, serveDeviceList, summary } from '../list/deviceListTestKit';
 import { forgetDeviceFacts } from './useDeviceFacts';
 
 // The real security family on a list that is not a security page (#15690).
@@ -29,6 +29,22 @@ const UNENCRYPTED: FilterCondition = { field: 'securityStatus.encryptionStatus',
 const FIREWALL_OFF: FilterCondition = { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false };
 
 const header = (name: string) => screen.queryByRole('columnheader', { name: new RegExp(`^${name}$`) });
+
+/** Read from the report's JSON: filters of the projection, not facts every list has. Key, column id, name. */
+const PAGE_FIELDS = [
+  ['encryptionStatus', 'Encryption', 'encrypted'],
+  ['encryptionMethod', 'Encryption method', 'bitlocker'],
+  ['passwordPolicyCompliant', 'Password policy', true],
+  ['localAccounts', 'Local accounts', 3],
+  ['adminAccounts', 'Admin accounts', 2],
+] as const;
+const SECURITY_STATUS = [{ name: 'securityStatus', args: {} }];
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+const addField = (name: string) => screen.queryByTestId(`filter-add-field-securityStatus.${name}`);
+/** A server whose group rules take the family's facts. */
+const factsInRules = (url: string): Response | undefined => (url === FACTS_URL
+  ? json({ families: { security: { list: true, group: true } }, searchAlso: [], limits: { projections: 3, exportProjectionColumns: 24, classAllSort: true } })
+  : undefined);
 
 async function open(hash: string, facts: (url: string) => Response | undefined) {
   window.history.replaceState(null, '', `/devices${hash}`);
@@ -87,8 +103,83 @@ it('an older server leaves the list as it was: no fact is offered or asked for',
   expect(screen.queryByTestId('filter-add-field-securityStatus.firewallEnabled')).toBeNull();
 });
 
-it('any list offers the encryption method as a choice, by the names the column shows', async () => {
+it('a list that does not read the projection offers no filter on its page fields; one that shows a security column does', async () => {
   const server = await open('', factsNamed);
+  await settle();
+  fireEvent.click(screen.getByTestId('filter-more-button'));
+  expect(addField('firewallEnabled')).toBeInTheDocument();
+  for (const [name] of PAGE_FIELDS) expect(addField(name), name).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+  fireEvent.click(screen.getByTestId(`${LIST}-columns-trigger`));
+  fireEvent.click(within(screen.getByTestId(`${LIST}-columns-option-firewallEnabled`)).getByRole('checkbox'));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await waitFor(() => expect(server.queries.at(-1)?.include).toEqual(SECURITY_STATUS));
+  await settle();
+  if (!addField('firewallEnabled')) fireEvent.click(screen.getByTestId('filter-more-button'));
+  for (const [name, label] of PAGE_FIELDS) expect(addField(name), name).toHaveTextContent(label);
+});
+
+it.each(PAGE_FIELDS)('a request that filters by %s, or sorts by it, reads the projection, whatever columns are shown', async (name, label, value) => {
+  const condition: FilterCondition = { field: `securityStatus.${name}`, operator: 'equals', value };
+  const server = await open(filterHash(condition), factsNamed);
+  await settle();
+  expect(server.queries).toEqual([expect.objectContaining({ include: SECURITY_STATUS, filter: { operator: 'AND', conditions: [condition] } })]);
+  expect(screen.getByTestId(`filter-chip-securityStatus.${name}`)).toHaveTextContent(label);
+  cleanup();
+  forgetDeviceFacts();
+  const sorted = await open(`#sort=securityStatus.${name}.desc`, factsNamed);
+  await settle();
+  expect(sorted.queries).toEqual([expect.objectContaining({ include: SECURITY_STATUS, sort: { key: `securityStatus.${name}`, dir: 'desc' } })]);
+});
+
+it.each(PAGE_FIELDS)('showing the column of %s alone reads the projection', async (name) => {
+  window.localStorage.setItem('breeze.list.u1.facts.security.test', JSON.stringify({ v: 1, pageSize: 50, columns: ['hostname', name].map((id) => ({ id, visible: true })) }));
+  const server = await open('', factsNamed);
+  await settle();
+  expect(server.queries).toEqual([expect.objectContaining({ include: SECURITY_STATUS })]);
+});
+
+it.each(PAGE_FIELDS)('a filter by %s is never saved as a device group, also where rules take the facts, and says why', async (name, _label, value) => {
+  const saveButton = async (...conditions: FilterCondition[]) => {
+    await open(filterHash(...conditions), factsInRules);
+    await settle();
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    return screen.findByTestId('device-group-menu-save-as-group');
+  };
+  const button = await saveButton(FIREWALL_OFF, { field: `securityStatus.${name}`, operator: 'equals', value });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupPageFields'));
+  cleanup();
+  forgetDeviceFacts();
+  expect(await saveButton(FIREWALL_OFF)).toBeEnabled();
+});
+
+it('class All is not sorted by a page field, also where it is by a fact', async () => {
+  const sortOf = async (name: string) => {
+    const server = await open(`#class=all&sort=securityStatus.${name}.asc`, factsInRules);
+    await settle();
+    const { sort } = server.queries.at(-1)!;
+    cleanup();
+    forgetDeviceFacts();
+    return sort?.key;
+  };
+  expect(await sortOf('firewallEnabled')).toBe('securityStatus.firewallEnabled');
+  for (const [name] of PAGE_FIELDS) expect(await sortOf(name), name).toBeUndefined();
+});
+
+it('an older server is not asked for a page field: the link holds the list and names the field', async () => {
+  window.history.replaceState(null, '', `/devices${filterHash(UNENCRYPTED)}`);
+  const server = serveDeviceList(fetchMock, () => ({ rows: [], total: 0 }), factsNotFound);
+  render(<DeviceListView listId="facts.security.test" context={{ scope: 'all' }} handlers={{}} messagingEnabled={false} defaultColumns={['hostname']} />);
+  await settle();
+  expect(server.queries).toEqual([]);
+  expect(document.body).toHaveTextContent(i18n.t('common:filterBar.unknownField', { field: 'Encryption' }));
+});
+
+it('a list that shows the security columns offers the encryption method as a choice, by the names the column shows', async () => {
+  const server = await open('#show=security', factsNamed);
+  await waitFor(() => expect(header('Firewall')).not.toBeNull());
   fireEvent.click(await screen.findByTestId('filter-more-button'));
   fireEvent.click(await screen.findByTestId('filter-add-field-securityStatus.encryptionMethod'));
   await waitFor(() => expect(server.queries.at(-1)?.filter).toEqual({

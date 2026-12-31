@@ -94,6 +94,7 @@ describe('factFilterFields', () => {
     'securityStatus.localAccounts': { label: 'Local accounts' },
   };
   const fieldsOf = (offer: FactOffer) => factFilterFields('security', offer, labels, 'Security');
+  const driftOf = (offer: FactOffer) => factFilterFields('onedrive', offer, { 'onedrive.driftCount': { label: 'Drift' } }, 'OneDrive')[0]!.operators;
 
   it('fields left out of the answer are not offered', () => {
     expect(fieldsOf(NONE)).toEqual([]);
@@ -107,16 +108,16 @@ describe('factFilterFields', () => {
   });
 
   it('newOperators are offered only when the server names the family', () => {
-    const accounts = (offer: FactOffer) => fieldsOf(offer).find((field) => field.key === 'securityStatus.localAccounts')!.operators;
-    expect(accounts({ ...NONE, own: 'security' })).not.toContain('isNull');
-    expect(accounts({ ...NONE, own: 'security' })).toContain('greaterThan');
-    expect(accounts({ ...BOTH, own: 'security' })).toEqual(expect.arrayContaining(['greaterThan', 'isNull', 'isNotNull']));
+    expect(driftOf({ ...NONE, own: 'onedrive' })).not.toContain('isNull');
+    expect(driftOf({ ...NONE, own: 'onedrive' })).toContain('greaterThan');
+    expect(driftOf({ ...BOTH, own: 'onedrive' })).toEqual(expect.arrayContaining(['greaterThan', 'isNull', 'isNotNull']));
   });
 
   it('a fact can be in a rule once the server takes the family there, compared as a rule can', () => {
     const open = answer({ security: { list: true, group: true }, onedrive: { list: true, group: true } });
     expect(fieldsOf(BOTH).some((field) => field.inRules)).toBe(false);
-    expect(fieldsOf(open).every((field) => field.inRules)).toBe(true);
+    // Never a page field.
+    expect(fieldsOf(open).filter((field) => field.inRules).map((field) => field.key)).toEqual(['securityStatus.antivirusStatus']);
     const lastReport = (operator: string) => ({ field: 'onedrive.lastReportedAt', operator, value: '2026-01-01' }) as never;
     expect([factInRules(lastReport('withinLast'), open), factInRules(lastReport('before'), open), factInRules(lastReport('withinLast'), BOTH)])
       .toEqual([true, false, false]);

@@ -68,6 +68,12 @@ export function countsAnswer(byKey: Record<string, number>) {
 export const countsCalls = (server: { calls: Array<{ url: string; body: unknown }> }): CountsCall[] =>
   server.calls.filter((call) => call.url === COUNTS_URL).map((call) => call.body as CountsCall);
 
+/** Every security field a list that reads the report can be filtered by: the shared facts and the web's page fields. */
+export const SECURITY_FILTER_KEYS = [
+  'reported', 'provider', 'antivirusStatus', 'realTimeProtection', 'firewallEnabled', 'threatsDetected', 'recoveryKeyEscrowed',
+  'encryptionStatus', 'encryptionMethod', 'passwordPolicyCompliant', 'localAccounts', 'adminAccounts',
+].map((name) => `securityStatus.${name}`);
+
 /** `GET /devices/query/fields`: which device facts the server names (#15690). An older server answers 404. */
 export const FACTS_URL = '/devices/query/fields';
 const SECURITY_NAMED: DeviceFactsAnswer = {

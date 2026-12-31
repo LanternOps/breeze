@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_FACTS, type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
@@ -23,6 +23,7 @@ import AntivirusPage from './AntivirusPage';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
 import { ANTIVIRUS_DEFAULT_SORT, ANTIVIRUS_TILES } from './antivirusDeviceList';
 import {
+  SECURITY_FILTER_KEYS,
   COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
 } from './securityTestFixtures';
 
@@ -395,6 +396,6 @@ describe('AntivirusPage: links, "Open in Devices" and older servers (#15690)', (
     expect(within(await table()).getAllByTestId(/^antivirus-status-/)).toHaveLength(3);
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    for (const fact of DEVICE_FACTS.security.fields) expect(screen.getByTestId(`filter-add-field-${fact.key}`)).toBeInTheDocument();
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
   });
 });

@@ -16,6 +16,7 @@ import type { DeviceRow } from '../../../lib/deviceList/types';
 import { encryptionMethodLabel } from '../../security/encryptionLabels';
 import type { ListColumn } from '../../shared/list/types';
 import { CountValue, NotReported, Pill, Unknown, type PillTone } from './cells';
+import { pageFieldOf, pageFieldsOf } from './pageFields';
 import type { DeviceFactColumns } from './types';
 
 type Report = DeviceListSecurityStatusProjection;
@@ -137,9 +138,15 @@ function columns(t: TFunction): ListColumn<DeviceRow>[] {
 /** The yes/no facts whose column says On and Off. */
 const ON_OFF: ReadonlySet<string> = new Set(['securityStatus.firewallEnabled', 'securityStatus.realTimeProtection']);
 
-/** Every fact's name in the filter, and its values' names. */
+/** What the filter offers: the shared facts and the page fields, whose definition is the web's (`pageFields.ts`). */
+const FILTER_FIELDS: ReadonlyArray<{ key: string; values?: readonly string[] }> = [
+  ...DEVICE_FACTS.security.fields.filter(({ key }) => !pageFieldOf(key)),
+  ...pageFieldsOf('security'),
+];
+
+/** Every filter field's name, and its values' names. */
 const filterLabels: DeviceFactColumns['filterLabels'] = (t) =>
-  Object.fromEntries(DEVICE_FACTS.security.fields.map(({ key, values }) => [key, {
+  Object.fromEntries(FILTER_FIELDS.map(({ key, values }) => [key, {
     label: t(/* i18n-dynamic */ `factsSecurity:fields.${key.slice(key.lastIndexOf('.') + 1)}`),
     ...(values ? { values: Object.fromEntries(values.map((value) => [value, t(/* i18n-dynamic */ `factsSecurity:values.${value}`)])) } : {}),
     ...(ON_OFF.has(key) ? { values: { true: t('factsSecurity:values.on'), false: t('factsSecurity:values.off') } } : {}),
@@ -166,7 +173,7 @@ export function securityFilterField(
     key: `securityStatus.${key}`,
     label,
     category: 'computed' as const,
-    operators: (fact?.operators ?? []).filter((operator) => !fact?.newOperators?.includes(operator)),
+    operators: [...(pageFieldOf(`securityStatus.${key}`)?.operators ?? (fact?.operators ?? []).filter((operator) => !fact?.newOperators?.includes(operator)))],
   };
   if (typeof kind === 'object') return { ...base, type: 'enum', enumValues: [...kind.values], enumLabels: kind.labels };
   return { ...base, type: kind === 'count' ? 'number' : 'boolean' };

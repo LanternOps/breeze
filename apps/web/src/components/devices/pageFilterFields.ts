@@ -6,7 +6,8 @@
  * reaching another list on the page, a filter preview or a device group.
  */
 import { createContext, useContext, useMemo } from 'react';
-import { deviceFactFamilyOf, type FilterCondition, type FilterConditionGroup, type FilterFieldDefinition } from '@breeze/shared';
+import { type FilterCondition, type FilterConditionGroup, type FilterFieldDefinition } from '@breeze/shared';
+import { familyOfField } from './facts/pageFields';
 import { V2_FILTER_FIELDS, getAllFilterFields, getFieldDef } from './filterFields';
 
 const CATALOG_KEYS = new Set(V2_FILTER_FIELDS.map((field) => field.key));
@@ -32,8 +33,9 @@ export const FactInRulesContext = createContext<FactInRules | null>(null);
 /**
  * Whether the group has, at any depth, a condition that only the page's list
  * can evaluate: one on `fields`, or on a device fact that rules do not take. A
- * link can name a fact the list has no field for, so facts are asked about by
- * their key (`factInRules`), not by what is offered.
+ * link can name a fact the list has no field for, so facts, and the page fields
+ * of their families, are asked about by their key (`factInRules`), not by what
+ * is offered.
  */
 export function filterUsesFields(
   group: FilterConditionGroup | null | undefined,
@@ -43,7 +45,7 @@ export function filterUsesFields(
   if (!group || (fields.length === 0 && !factInRules)) return false;
   return group.conditions.some((condition) => {
     if ('conditions' in condition) return filterUsesFields(condition, fields, factInRules);
-    if (factInRules && deviceFactFamilyOf(condition.field)) return !factInRules(condition);
+    if (factInRules && familyOfField(condition.field)) return !factInRules(condition);
     return fields.some((field) => field.key === condition.field && !field.inRules);
   });
 }

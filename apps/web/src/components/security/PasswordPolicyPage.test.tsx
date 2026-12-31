@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_FACTS, type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
@@ -22,6 +22,7 @@ vi.mock('@/lib/listPreferences', () => ({
 import PasswordPolicyPage, { PASSWORD_POLICY_TILES } from './PasswordPolicyPage';
 import { i18n, loadLocale } from '@/lib/i18n';
 import {
+  SECURITY_FILTER_KEYS,
   COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
 } from './securityTestFixtures';
 
@@ -437,7 +438,7 @@ describe('PasswordPolicyPage: links, "Open in Devices" and older servers (#15690
     expect(within(await table()).getAllByTestId(/^password-compliant-/)).toHaveLength(2);
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    for (const fact of DEVICE_FACTS.security.fields) expect(screen.getByTestId(`filter-add-field-${fact.key}`)).toBeInTheDocument();
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
   });
 
   it('an account count of 0, Unknown and Not reported look different', async () => {
@@ -453,7 +454,7 @@ describe('PasswordPolicyPage: links, "Open in Devices" and older servers (#15690
     }
   });
 
-  it.each([['localAccounts', 'Local accounts'], ['adminAccounts', 'Admin accounts']])('"is unknown" on an account count is offered only when the server names the family: %s', async (field, label) => {
+  it.each([['localAccounts', 'Local accounts'], ['adminAccounts', 'Admin accounts']])('an account count is compared by what every server takes, "is unknown" left out: %s', async (field, label) => {
     const operators = async (facts: typeof factsNamed) => {
       await open(filterHash({ field: `securityStatus.${field}`, operator: 'greaterThan', value: 1 }), facts);
       if (facts === factsNamed) await screen.findByTestId(`${LIST}-open-in-devices`);
@@ -464,8 +465,8 @@ describe('PasswordPolicyPage: links, "Open in Devices" and older servers (#15690
       forgetDeviceFacts();
       return offered;
     };
-    const old = await operators(factsNotFound);
-    expect(old).toEqual(['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals']);
-    expect(await operators(factsNamed)).toEqual([...old, 'isNull', 'isNotNull']);
+    for (const facts of [factsNotFound, factsNamed]) {
+      expect(await operators(facts)).toEqual(['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals']);
+    }
   });
 });
