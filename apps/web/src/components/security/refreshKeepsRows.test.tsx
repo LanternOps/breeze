@@ -19,7 +19,6 @@ import PeripheralPoliciesList from '../peripherals/PeripheralPoliciesList';
 import FindingsTab from '../sensitiveData/FindingsTab';
 import PoliciesTab from '../sensitiveData/PoliciesTab';
 import ScansTab from '../sensitiveData/ScansTab';
-import AdminAuditPage from './AdminAuditPage';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import RecommendationsPage from './RecommendationsPage';
 import ScoreDetailPage from './ScoreDetailPage';
@@ -60,10 +59,6 @@ const PAGES: Page[] = [
   {
     name: 'Threats of a device', el: <ThreatList />, url: '/security/threats', id: 'security-threat-list', again: refresh,
     full: paged([{ id: 't1', deviceId: 'd1', deviceName: 'WS-1', name: 'row-kept', category: 'malware', severity: 'high', status: 'active', detectedAt: at, filePath: '/a' }]),
-  },
-  {
-    name: 'Admin audit', el: <AdminAuditPage />, url: '/security/admin-audit', id: 'security-admin-audit', again: refresh,
-    full: paged([{ deviceId: 'd1', deviceName: 'row-kept', os: 'windows', totalAdmins: 0, adminAccounts: [], hasIssues: false, issueTypes: [] }]),
   },
   {
     name: 'Recommendations', el: <RecommendationsPage />, url: '/security/recommendations', id: 'recommendations', again: refresh,

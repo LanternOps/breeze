@@ -310,6 +310,10 @@ while IFS= read -r path; do
     apps/api/src/services/tenantOffboarding.ts|\
     apps/api/src/services/unassignedPool/deliveryEligibility.ts|\
     apps/api/src/services/updateRingQueuedWork.ts) web=true ;;
+    # security/threats/findingLabels.test.ts compares the names of the threat list with the EDR provider keys and
+    # the stored threat statuses, so a new one gets its word in the web app.
+    apps/api/src/services/edrProviders/providerKeys.ts|\
+    apps/api/src/db/schema/security.ts) web=true ;;
     # organizations/record/orgMemberRefusals.test.ts reads the refusal texts these files answer with.
     apps/api/src/routes/orgUsers.ts|\
     apps/api/src/routes/users.ts|\

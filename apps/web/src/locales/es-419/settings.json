@@ -7264,7 +7264,8 @@
     },
     "products": {
       "emptyReason": "Asocia productos activos del catálogo con Pax8 antes de pedir.",
-      "shown": "Solo se listan los primeros {{shown}} productos por nombre."
+      "moreFailed": "No se pudieron cargar los productos siguientes.",
+      "namesFailed": "No se pudieron cargar los nombres de los productos."
     },
     "enums": {
       "orderStatus": {
@@ -7343,7 +7344,7 @@
       "title": "Pedidos",
       "description": "Trabajo preparado e historial de pedidos de esta organización.",
       "empty": "Aún no hay pedidos de Pax8.",
-      "shown": "Solo se muestran los {{shown}} pedidos más recientes.",
+      "pageFailed": "No se pudieron cargar los demás pedidos.",
       "quoteOrder": "Pedido de cumplimiento de cotización",
       "directOrder": "Pedido directo"
     },
