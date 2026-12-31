@@ -6,6 +6,7 @@ import {
   type FlowConversionDto,
   type FlowConversionFinding,
   type FlowConversionPreviewDto,
+  type FlowDocumentV1,
 } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -56,6 +57,7 @@ export function SwitchDialog({
   isWebhook,
   conversion,
   preview,
+  steps,
   flowVersion,
   onClose,
   onSwitched,
@@ -68,6 +70,8 @@ export function SwitchDialog({
   isWebhook: boolean;
   conversion: FlowConversionDto;
   preview: FlowConversionPreviewDto;
+  /** The draft flow's steps: the switch publishes the draft, which may have been edited since the conversion. */
+  steps: FlowDocumentV1['steps'];
   /** The draft flow's `definitionVersion` (the switch's optimistic-concurrency check). */
   flowVersion: number;
   onClose: () => void;
@@ -103,9 +107,13 @@ export function SwitchDialog({
   const widensScope = conversion.findings.some((f) => f.code === 'site_ceiling_removed');
   const scripts = preview.generatedScripts;
   const candidates = preview.preApprovalCandidates;
-  const steps = preview.document?.steps ?? [];
-  // A generated script is not in the library yet: the preview itself has its name.
-  const generatedName = (stepId: string) => scripts.find((s) => s.stepId === stepId)?.name;
+  // A generated script is not in the library yet: the preview has its name, for as long as the draft's step still runs it.
+  const scriptOf = (list: FlowDocumentV1['steps'], stepId: string) => list.find((s) => s.id === stepId)?.input?.scriptId;
+  const generatedName = (stepId: string) => {
+    const scriptId = scriptOf(steps, stepId);
+    const unchanged = scriptId !== undefined && scriptId === scriptOf(preview.document?.steps ?? [], stepId);
+    return unchanged ? scripts.find((s) => s.stepId === stepId)?.name : undefined;
+  };
   const names = useFlowStepNames(open
     ? steps.filter((s) => namesOneScript(s) && candidates.some((c) => c.stepId === s.id) && generatedName(s.id) === undefined)
     : []);

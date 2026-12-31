@@ -71,6 +71,7 @@ function renderDialog(props: Partial<Parameters<typeof SwitchDialog>[0]> = {}) {
       isWebhook={false}
       conversion={conversion()}
       preview={preview()}
+      steps={[]}
       flowVersion={3}
       onClose={vi.fn()}
       onSwitched={onSwitched}
@@ -102,7 +103,7 @@ describe('SwitchDialog', () => {
     const { unmount } = render(
       <SwitchDialog
         open jobName="J" partnerWide={false} isWebhook={false} conversion={conversion({}, 5 * 60_000)}
-        preview={preview({ preApprovalCandidates: [] })} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => NOW}
+        preview={preview({ preApprovalCandidates: [] })} steps={[]} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => NOW}
       />,
     );
     expect(screen.getByTestId('conversion-switch-too-new')).toBeTruthy();
@@ -184,7 +185,7 @@ describe('SwitchDialog', () => {
     const { unmount } = render(
       <SwitchDialog
         open jobName="J" partnerWide={false} isWebhook={false} conversion={conversion()}
-        preview={preview({ preApprovalCandidates: [] })} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => NOW}
+        preview={preview({ preApprovalCandidates: [] })} steps={[]} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => NOW}
       />,
     );
     expect(screen.queryByTestId('conversion-switch-accept-scope')).toBeNull();
@@ -252,7 +253,7 @@ describe('SwitchDialog', () => {
       render(
         <SwitchDialog
           open jobName="J" partnerWide={false} isWebhook={false} conversion={conversion({}, 9 * 60_000)}
-          preview={preview({ preApprovalCandidates: [] })} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => clock}
+          preview={preview({ preApprovalCandidates: [] })} steps={[]} flowVersion={3} onClose={vi.fn()} onSwitched={vi.fn()} now={() => clock}
         />,
       );
       tick('conversion-switch-accept-delegator');
@@ -279,17 +280,19 @@ describe('SwitchDialog', () => {
 
 describe('SwitchDialog layout and step names', () => {
   const RECALL = '11111111-1111-4111-8111-111111111111';
-  const withSteps = () => preview({
-    document: {
-      version: 1, name: 'n', trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, inputs: [],
-      steps: [
-        { id: 'targets', tool: 'resolve_targets', input: {} },
-        { id: 'a0_run_script', tool: 'run_script_on_targets', input: { scriptId: RECALL } },
-        { id: 'a1_command', tool: 'run_script_on_targets', input: { scriptId: '33333333-3333-4333-8333-333333333333' } },
-      ],
-    } as never,
-    preApprovalCandidates: [{ stepId: 'a0_run_script', currentTargetCount: 12 }, { stepId: 'a1_command', currentTargetCount: 12 }],
-    generatedScripts: [{ stepId: 'a1_command', name: 'Moved from Job "Nightly" - command 1', language: 'bash', body: 'true' }],
+  const PLACEHOLDER = '33333333-3333-4333-8333-333333333333';
+  const script = (id: string, scriptId: string) => ({ id, tool: 'run_script_on_targets', input: { scriptId } });
+  const converted = [{ id: 'targets', tool: 'resolve_targets', input: {} }, script('a0_run_script', RECALL), script('a1_command', PLACEHOLDER)];
+  /** The steps of the draft flow, which are the ones that the switch publishes. */
+  const withSteps = (draft: unknown[] = converted) => ({
+    steps: draft as never,
+    preview: preview({
+      document: {
+        version: 1, name: 'n', trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, inputs: [], steps: converted,
+      } as never,
+      preApprovalCandidates: [{ stepId: 'a0_run_script', currentTargetCount: 12 }, { stepId: 'a1_command', currentTargetCount: 12 }],
+      generatedScripts: [{ stepId: 'a1_command', name: 'Moved from Job "Nightly" - command 1', language: 'bash', body: 'true' }],
+    }),
   });
   const title = (id: string) => screen.getByTestId(`flow-step-title-${id}`).textContent;
 
@@ -300,15 +303,24 @@ describe('SwitchDialog layout and step names', () => {
 
   it('leads each pre-approval with its number in the flow and its script, a generated one included', async () => {
     fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [{ id: RECALL, name: 'Disable Windows Recall' }] }) });
-    renderDialog({ preview: withSteps() });
+    renderDialog(withSteps());
     await waitFor(() => expect(title('a0_run_script')).toBe('Action 2: Disable Windows Recall'));
     expect(title('a1_command')).toBe('Action 3: Moved from Job "Nightly" - command 1');
     expect(screen.getByTestId('conversion-switch-step-a0_run_script')).toHaveTextContent('a0_run_script');
   });
 
-  it('says the kind when the name cannot be read or the preview has no document', async () => {
+  it('names what the draft runs, not what the job would convert to, when the draft was edited', async () => {
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const rows = [{ id: RECALL, name: 'Disable Windows Recall' }, { id: OTHER, name: 'Wipe temp files' }];
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: rows }) });
+    renderDialog(withSteps([converted[0], { id: 'wait', tool: 'notify', input: {} }, script('a0_run_script', OTHER), script('a1_command', RECALL)]));
+    await waitFor(() => expect(title('a0_run_script')).toBe('Action 3: Wipe temp files'));
+    expect(title('a1_command')).toBe('Action 4: Disable Windows Recall');
+  });
+
+  it('says the kind when the name cannot be read or the flow does not hold the step', async () => {
     fetchWithAuth.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
-    renderDialog({ preview: withSteps() });
+    renderDialog(withSteps());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(title('a0_run_script')).toBe('Action 2: Run a script on devices');
@@ -320,7 +332,7 @@ describe('SwitchDialog layout and step names', () => {
   });
 
   it('reads no names while it is closed', () => {
-    renderDialog({ open: false, preview: withSteps() });
+    renderDialog({ open: false, ...withSteps() });
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
