@@ -805,8 +805,8 @@
       "modelDefault": "Modellstandard",
       "orgOverrides_one": "{{count}} Organisations-Überschreibung",
       "orgOverrides_other": "{{count}} Organisations-Überschreibungen",
-      "orgsNotListed_one": "{{count}} Organisation, die nicht in Ihrer Liste steht",
-      "orgsNotListed_other": "{{count}} Organisationen, die nicht in Ihrer Liste stehen",
+      "orgsMore_one": "und {{count}} weitere",
+      "orgsMore_other": "und {{count}} weitere",
       "changedElsewhere": "Anderswo geändert; Speichern überschreibt dies",
       "unsaved": "Nicht gespeicherte Änderungen",
       "discard": "Verwerfen",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Persönliche Notiz für die Einladungs-E-Mail"
+    },
+    "disableDialog": {
+      "title": "Portalbenutzer deaktivieren",
+      "message": "{{person}} deaktivieren? Diese Person kann sich nicht mehr im Portal dieser Organisation anmelden, auch nicht mit Microsoft oder Google, bis jemand sie reaktiviert, und sie kann das Office-Add-in nicht verwenden. Ist sie gerade angemeldet, wird sie abgemeldet."
     },
     "removeDialog": {
       "title": "Portalbenutzer entfernen",

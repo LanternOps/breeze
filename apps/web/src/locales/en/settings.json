@@ -805,8 +805,8 @@
       "modelDefault": "Model default",
       "orgOverrides_one": "{{count}} organization override",
       "orgOverrides_other": "{{count}} organization overrides",
-      "orgsNotListed_one": "{{count}} organization that is not in your list",
-      "orgsNotListed_other": "{{count}} organizations that are not in your list",
+      "orgsMore_one": "and {{count}} more",
+      "orgsMore_other": "and {{count}} more",
       "changedElsewhere": "Changed elsewhere; saving overwrites it",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Personal note for the invite email"
+    },
+    "disableDialog": {
+      "title": "Disable portal user",
+      "message": "Disable {{person}}? They can't sign in to this organization's portal until someone reactivates them. That includes Microsoft and Google sign-in, and the Office add-in stops working for them too. If they are signed in now, they are signed out."
     },
     "removeDialog": {
       "title": "Remove portal user",

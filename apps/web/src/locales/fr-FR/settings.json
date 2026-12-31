@@ -805,8 +805,8 @@
       "modelDefault": "Valeur par défaut du modèle",
       "orgOverrides_one": "{{count}} remplacement d'organisation",
       "orgOverrides_other": "{{count}} remplacements d'organisations",
-      "orgsNotListed_one": "{{count}} organisation absente de votre liste",
-      "orgsNotListed_other": "{{count}} organisations absentes de votre liste",
+      "orgsMore_one": "et {{count}} autre",
+      "orgsMore_other": "et {{count}} autres",
       "changedElsewhere": "Modifié ailleurs ; l'enregistrement l'écrasera",
       "unsaved": "Modifications non enregistrées",
       "discard": "Annuler les modifications",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Note personnelle pour l’email d’invitation"
+    },
+    "disableDialog": {
+      "title": "Désactiver l’utilisateur du portail",
+      "message": "Désactiver {{person}} ? Cette personne ne pourra plus se connecter au portail de cette organisation, y compris avec Microsoft ou Google, ni utiliser le complément Office tant que quelqu’un ne l’aura pas réactivée. Si elle est connectée en ce moment, elle sera déconnectée."
     },
     "removeDialog": {
       "title": "Supprimer l’utilisateur du portail",

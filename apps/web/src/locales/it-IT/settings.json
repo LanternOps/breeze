@@ -805,8 +805,8 @@
       "modelDefault": "Predefinito del modello",
       "orgOverrides_one": "{{count}} override dell'organizzazione",
       "orgOverrides_other": "{{count}} override delle organizzazioni",
-      "orgsNotListed_one": "{{count}} organizzazione che non è nel tuo elenco",
-      "orgsNotListed_other": "{{count}} organizzazioni che non sono nel tuo elenco",
+      "orgsMore_one": "e {{count}} altra",
+      "orgsMore_other": "e altre {{count}}",
       "changedElsewhere": "Modificato altrove; il salvataggio lo sovrascrive",
       "unsaved": "Modifiche non salvate",
       "discard": "Annulla modifiche",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Nota personale per l'email di invito"
+    },
+    "disableDialog": {
+      "title": "Disabilita utente del portale",
+      "message": "Disabilitare {{person}}? Non potrà accedere al portale di questa organizzazione, nemmeno con Microsoft o Google, né usare il componente aggiuntivo di Office finché qualcuno non riattiverà l'account. Se ha una sessione aperta, verrà chiusa."
     },
     "removeDialog": {
       "title": "Rimuovi utente del portale",

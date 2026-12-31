@@ -69,6 +69,8 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [invitingPending, setInvitingPending] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PortalUser | null>(null);
+  const [pendingDisable, setPendingDisable] = useState<PortalUser | null>(null);
+  const [disableError, setDisableError] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<IdentityTarget | null>(null);
   const [removeIdentityTarget, setRemoveIdentityTarget] = useState<IdentityTarget | null>(null);
 
@@ -154,6 +156,32 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
       await load();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // The question stays open on a failure and shows the reason, so no toast repeats it.
+  const disable = async (target: PortalUser) => {
+    setBusyId(target.id);
+    setDisableError(null);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`${base(orgId)}/${target.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'disabled' })
+        }),
+        errorFallback: t('orgPortalUsersEditor.errors.action'),
+        successMessage: t('orgPortalUsersEditor.toasts.disabled'),
+        suppressErrorToast: () => true,
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+      setPendingDisable(null);
+      await load();
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+      if (err.status !== 401) setDisableError(err.message);
     } finally {
       setBusyId(null);
     }
@@ -373,7 +401,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                         type="button"
                         data-testid={`portal-user-disable-${u.id}`}
                         disabled={busyId === u.id}
-                        onClick={() => void mutate(u.id, `/${u.id}`, 'PATCH', { status: 'disabled' }, t('orgPortalUsersEditor.toasts.disabled'))}
+                        onClick={() => { setDisableError(null); setPendingDisable(u); }}
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
                       >
                         {t('common:actions.disable')}
@@ -466,6 +494,25 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDisable !== null}
+        onClose={() => { if (busyId === null) setPendingDisable(null); }}
+        onConfirm={() => { if (pendingDisable) void disable(pendingDisable); }}
+        title={t('orgPortalUsersEditor.disableDialog.title')}
+        message={pendingDisable
+          ? t('orgPortalUsersEditor.disableDialog.message', {
+            person: pendingDisable.name ? `${pendingDisable.name} (${pendingDisable.email})` : pendingDisable.email,
+          })
+          : ''}
+        confirmLabel={t('common:actions.disable')}
+        variant="warning"
+        isLoading={busyId !== null && busyId === pendingDisable?.id}
+        confirmTestId="portal-user-disable-confirm"
+        dialogTestId="portal-user-disable-dialog"
+      >
+        {disableError !== null && <p role="alert" className="text-sm text-destructive">{disableError}</p>}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingRemove !== null}
