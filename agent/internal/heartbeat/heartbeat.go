@@ -1449,6 +1449,11 @@ type Heartbeat struct {
 	backupForwarderOverride backupHelperForwarder
 	verificationClock       func() time.Time
 
+	// backupLeftoverDir and backupLeftoverDelay replace where and when
+	// clearBackupLeftovers looks. Test seams; zero in production.
+	backupLeftoverDir   string
+	backupLeftoverDelay time.Duration
+
 	// backupHelperInstallMu serializes installBackupBinary so the periodic
 	// reconcile and any future manual dev-push surface for this component
 	// can't race on the shared install path, mirroring userHelperInstallMu.
@@ -3042,6 +3047,7 @@ func (h *Heartbeat) Start() {
 		{name: "inventory", run: h.sendInventory},
 		{name: "hardware inventory", run: h.sendHardwareInventory},
 		{name: "patch inventory", run: h.sendPatchInventory},
+		{name: "backup temporary files", run: h.clearBackupLeftovers},
 	}, startupStaggerWindow, rand.Float64, time.After)
 	go h.runProcessSampler() // already waits one interval before its first sample
 

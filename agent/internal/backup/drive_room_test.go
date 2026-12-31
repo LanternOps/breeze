@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,12 +75,14 @@ type fileStore struct {
 	manifest []byte
 	sizes    map[string]int64
 	// begin runs as an object's download starts, chunk after each MiB.
-	begin        func(ctx context.Context, key, dest string) error
-	chunk        func(key string, written int64)
-	afterMain    func()
-	mu           sync.Mutex
-	started      map[string]int64 // key to bytes written
-	running, top int
+	begin         func(ctx context.Context, key, dest string) error
+	chunk         func(key string, written int64)
+	afterMain     func() // after the manifest
+	manifestRead  bool
+	manifestBytes int
+	mu            sync.Mutex
+	started       map[string]int64 // key to bytes written
+	running, top  int
 }
 
 func newFileStore(t *testing.T, vol *fakeVolume, sizes ...int64) *fileStore {
@@ -111,7 +114,25 @@ func (s *fileStore) DownloadContext(ctx context.Context, key, dest string) error
 		if s.afterMain != nil {
 			defer s.afterMain()
 		}
-		return os.WriteFile(dest, s.manifest, 0o600)
+		f, err := os.Create(dest)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		w := providers.DownloadProgressWriter(ctx, f)
+		for part := range slices.Chunk(s.manifest, mib) {
+			if _, err := w.Write(part); err != nil {
+				return err
+			}
+			s.manifestBytes += len(part)
+			if s.chunk != nil {
+				s.chunk(key, int64(s.manifestBytes))
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	s.mu.Lock()
 	s.running++
@@ -358,8 +379,12 @@ func TestSessionEndsWhileAFileWaitsForRoom(t *testing.T) {
 func TestNoRoomForTheManifestOrTheLists(t *testing.T) {
 	eachWriter(t, func(t *testing.T, run roomRun) {
 		for name, prepare := range map[string]func(*fileStore){
-			"manifest": func(s *fileStore) { s.vol.other.Add(mib) },
-			"lists":    func(s *fileStore) { s.afterMain = func() { s.vol.other.Add(6 * mib) } },
+			"manifest": func(s *fileStore) {
+				s.vol.other.Add(mib)
+				s.afterMain = func() { s.manifestRead = true }
+			},
+			// Below the reserve, but not below half of it: no write is stopped.
+			"lists": func(s *fileStore) { s.afterMain = func() { s.manifestRead = true; s.vol.other.Add(2 * mib) } },
 		} {
 			t.Run(name, func(t *testing.T) {
 				vol := newFakeVolume(t, mib/2)
@@ -369,6 +394,9 @@ func TestNoRoomForTheManifestOrTheLists(t *testing.T) {
 				if err != nil || got.status != "partial" || got.verified+got.failed != 0 ||
 					!strings.HasPrefix(got.err, "Nothing was checked because "+driveName(vol.dir)+" does not have enough free space.") {
 					t.Fatalf("%+v, %v", got, err)
+				}
+				if s.manifestRead != (name == "lists") {
+					t.Errorf("manifest downloaded: %v", s.manifestRead)
 				}
 				if left, _ := filepath.Glob(filepath.Join(vol.dir, "restore-work", "*")); len(left) != 0 {
 					t.Errorf("left behind: %v", left)
@@ -437,4 +465,44 @@ func TestTestRestoreWritesIntoItsOwnRunFolder(t *testing.T) {
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("a test restore that may still run was removed: %v", err)
 	}
+}
+
+func TestListsStopWhenTheDriveRunsLow(t *testing.T) {
+	vol := newFakeVolume(t, mib)
+	s := entrySpool{dir: vol.dir, room: roomLeft}
+	defer s.close()
+	add := func() {
+		for range restoreBatch {
+			s.add(&SnapshotFile{BackupPath: "a"})
+		}
+	}
+	add()
+	if s.err != nil {
+		t.Fatal(s.err)
+	}
+	vol.other.Add(7 * mib)
+	add()
+	if err := s.replay(func([]SnapshotFile) error { return nil }); !isNoRoom(err) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDriveRunsLowDuringTheManifest(t *testing.T) {
+	eachWriter(t, func(t *testing.T, run roomRun) {
+		vol := newFakeVolume(t, 60*mib)
+		s := newFileStore(t, vol, mib)
+		s.manifest = append(s.manifest, strings.Repeat(" ", 40*mib)...)
+		s.chunk = func(_ string, written int64) {
+			if written == 10*mib {
+				vol.other.Add(56 * mib)
+			}
+		}
+		got, err := run(t.Context(), s, vol, VerifyOptions{})
+		if err != nil || got.status != "partial" || !strings.HasPrefix(got.err, "Nothing was checked because ") {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		if s.manifestBytes > 17*mib {
+			t.Errorf("wrote %d MiB of the manifest", s.manifestBytes/mib)
+		}
+	})
 }
