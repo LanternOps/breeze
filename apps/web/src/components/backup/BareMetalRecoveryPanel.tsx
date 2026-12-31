@@ -18,6 +18,7 @@ import {
 import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { EntityLink } from '../shared/EntityLink';
@@ -138,6 +139,9 @@ export interface BareMetalRecoveryPanelProps {
 
 export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanelProps) {
   const { t } = useTranslation('backup');
+  const { permissions, can } = usePermissions();
+  // Unknown permissions (still loading) refuse nothing: the server's answer decides.
+  const mayCreate = !permissions || (can('backup', 'write') && can('devices', 'execute'));
   const [snapshots, setSnapshots] = useState<RecoverySnapshotOption[]>([]);
   const [snapshotsState, setSnapshotsState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
@@ -436,12 +440,16 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           <button
             type="button"
             className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-            disabled={creating}
+            disabled={creating || !mayCreate}
+            aria-describedby={mayCreate ? undefined : 'bare-metal-recovery-blocked'}
             onClick={() => void handleCreate()}
           >
             {creating ? <Loader2 className="mr-1 inline h-4 w-4 animate-spin" /> : null}
             {t('bareMetalRecovery.createButton')}
           </button>
+          {!mayCreate && (
+            <p id="bare-metal-recovery-blocked" className="text-xs text-muted-foreground">{t('bareMetalRecovery.createNotAllowed')}</p>
+          )}
         </div>
       )}
 

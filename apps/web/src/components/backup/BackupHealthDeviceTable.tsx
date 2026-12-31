@@ -1,5 +1,5 @@
 // apps/web/src/components/backup/BackupHealthDeviceTable.tsx
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isFirstBackupInProgress, isOverdueBackup, verifiedBootableState, type BackupHealth, type BackupHealthRow } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -7,12 +7,15 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { EmptyState } from '../shared/EmptyState';
 import { ENTITY_LINK_CLASS, entityHref, EntityLink } from '../shared/EntityLink';
 import { ObjectList, type ListColumn } from '../shared/list';
+import { parseListHash } from '../shared/list/useListHashState';
 import { ErrorState } from '../shared/states/ErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
+import { HEALTH_HASH_PREFIX } from './backupHealthAddress';
 import { formatBytes } from './backupDashboardHelpers';
 import { HEALTH_DOT_CLASS, HISTORY_CELL_CLASS } from './backupHealthBuckets';
 import '../../lib/i18n';
@@ -126,7 +129,9 @@ function DeviceName({ row }: { row: BackupHealthRow }) {
         {deviceId ? (
           <EntityLink kind="device" id={deviceId} name={name} className="font-medium" testId={`backup-health-device-link-${row.key}`} />
         ) : (
-          <span data-testid={`backup-health-name-${row.key}`} className="font-medium text-foreground">{name}</span>
+          // Takes the focus the link of another row has, so the list's one tab stop and its arrow keys work
+          // from a row without a link. The table gives it the tab stop; in a phone card it stays out of it.
+          <span tabIndex={-1} data-testid={`backup-health-name-${row.key}`} className="font-medium text-foreground">{name}</span>
         )}
         {otherName && (
           <div className="truncate text-xs text-muted-foreground" title={`${t('backupHealth.table.computerName')}: ${otherName}`}>
@@ -265,6 +270,43 @@ function columnsOf(t: T): ListColumn<BackupHealthRow>[] {
 }
 
 const getRowId = (row: BackupHealthRow) => row.key;
+const HASH = { hashPrefix: HEALTH_HASH_PREFIX };
+const sortInAddress = () => parseListHash(window.location.hash, HASH).sort;
+
+/**
+ * The column a kept order applies to since the last page arrived, or null. The rows then
+ * change places without a click on a header, so the list says why until the order changes.
+ */
+function useAppliedOrder(complete: boolean, loading: boolean, narrowKey: string | undefined): string | null {
+  const [applied, setApplied] = useState<{ sort: string; column: string; of: string | undefined } | null>(null);
+  const partOf = useRef<{ key: string | undefined } | null>(null);
+  // Runs after the list's own effects: the address names the order shown.
+  useEffect(() => {
+    if (!complete) {
+      partOf.current = { key: narrowKey };
+      setApplied(null);
+      return;
+    }
+    if (loading) return;
+    const wasPart = partOf.current?.key === narrowKey && partOf.current !== null;
+    partOf.current = null;
+    const sort = wasPart ? sortInAddress() : null;
+    if (sort) setApplied({ sort: JSON.stringify(sort), column: sort.key, of: narrowKey });
+  }, [complete, loading, narrowKey]);
+  useEffect(() => {
+    if (!applied) return undefined;
+    const check = () => {
+      if (JSON.stringify(sortInAddress()) !== applied.sort) setApplied(null);
+    };
+    window.addEventListener(URL_CHANGE_EVENT, check);
+    window.addEventListener('hashchange', check);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, check);
+      window.removeEventListener('hashchange', check);
+    };
+  }, [applied]);
+  return applied && applied.of === narrowKey ? applied.column : null;
+}
 
 /**
  * One row for each backup, not for each device: a device that Breeze and a
@@ -291,27 +333,37 @@ export default function BackupHealthDeviceTable({ rows, complete = true, loading
       column.sortKey ? { ...column, sortKey: undefined, sortDisabledReason: t('backupHealth.sortNeedsAll') } : column
     ));
   }, [t, complete]);
+  const orderedBy = useAppliedOrder(complete, loading, narrowKey);
   const defaultColumns = useMemo(() => columns.map((column) => column.id), [columns]);
 
   return (
-    <ObjectList<BackupHealthRow>
-      listId="backup-health"
-      hashPrefix="health"
-      label={t('backupHealth.title')}
-      object={t('backupHealth.object')}
-      columns={columns}
-      defaultColumns={defaultColumns}
-      source={{ kind: 'static', rows, loading, error: failed ? { kind: 'network', message: '' } : null, onRetry }}
-      getRowId={getRowId}
-      getRowLabel={(row) => rowName(row, t)}
-      rowSelection={false}
-      sortAllowed={() => complete}
-      narrowKey={narrowKey}
-      states={{
-        empty: <EmptyState title={t('backupHealth.empty')} testId="backup-health-empty" />,
-        error: <ErrorState title={t('backupHealth.error')} onRetry={onRetry} busy={loading} testId="backup-health-error" />,
-      }}
-      testId="backup-health"
-    />
+    <>
+      <p role="status" className={orderedBy ? 'text-sm text-muted-foreground' : 'sr-only'}>
+        {orderedBy && (
+          <span data-testid="backup-health-order-applied">
+            {t('backupHealth.orderApplied', { column: columns.find((column) => column.sortKey === orderedBy)?.label ?? orderedBy })}
+          </span>
+        )}
+      </p>
+      <ObjectList<BackupHealthRow>
+        listId="backup-health"
+        hashPrefix={HEALTH_HASH_PREFIX}
+        label={t('backupHealth.title')}
+        object={t('backupHealth.object')}
+        columns={columns}
+        defaultColumns={defaultColumns}
+        source={{ kind: 'static', rows, loading, error: failed ? { kind: 'network', message: '' } : null, onRetry }}
+        getRowId={getRowId}
+        getRowLabel={(row) => rowName(row, t)}
+        rowSelection={false}
+        sortAllowed={() => complete}
+        narrowKey={narrowKey}
+        states={{
+          empty: <EmptyState title={t('backupHealth.empty')} testId="backup-health-empty" />,
+          error: <ErrorState title={t('backupHealth.error')} onRetry={onRetry} busy={loading} testId="backup-health-error" />,
+        }}
+        testId="backup-health"
+      />
+    </>
   );
 }

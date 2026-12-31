@@ -328,6 +328,25 @@ describe('BackupHealthDeviceTable on the shared list (F42)', () => {
     expect(table().queryByText('Acme')).toBeNull();
   });
 
+  it('keeps the list in the tab order when the first row has no link', () => {
+    render(<BackupHealthDeviceTable rows={[
+      makeRow({ key: 'provider:p1', source: 'provider', deviceId: null, name: 'A-MACHINE', computerName: 'A-MACHINE' }),
+      makeRow({ name: 'B-MACHINE', computerName: 'B-MACHINE' }),
+    ]} />);
+    const name = table().getByTestId('backup-health-name-provider:p1');
+    expect(name).toHaveProperty('tabIndex', 0);
+    name.focus();
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(name, { key: 'ArrowDown' });
+    const link = table().getByTestId('backup-health-device-link-breeze:dev-1');
+    expect(link).toHaveFocus();
+    expect(link).toHaveProperty('tabIndex', 0);
+    fireEvent.keyDown(link, { key: 'ArrowUp' });
+    expect(name).toHaveFocus();
+    // A phone card has no rows to move between: its name is no stop.
+    expect(within(screen.getByTestId('backup-health-cards')).getByTestId('backup-health-name-provider:p1').tabIndex).toBe(-1);
+  });
+
   it('offers no checkbox, as no action takes several rows', () => {
     render(<BackupHealthDeviceTable rows={[makeRow()]} />);
     expect(screen.queryByRole('checkbox')).toBeNull();

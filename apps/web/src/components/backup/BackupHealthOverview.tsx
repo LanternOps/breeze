@@ -1,28 +1,47 @@
 // apps/web/src/components/backup/BackupHealthOverview.tsx
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { BackupHealth, BackupHealthRow, BackupHealthSummary } from '@breeze/shared';
+import type { BackupHealthRow, BackupHealthSummary } from '@breeze/shared';
 
 import { formatNumber } from '@/lib/i18n/format';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
+import { HEALTH_STATES, healthFiltersOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { recencyBuckets, statusBuckets } from './backupHealthBuckets';
 import '../../lib/i18n';
 
-type Filters = {
-  health: BackupHealth | 'all';
-  source: 'all' | 'breeze' | 'provider';
-  search: string;
-  withBackup: boolean;
-};
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /** The most rows that the server gives at once. */
 const PAGE_ROWS = 200;
+/** The most pages read at once to reach the page that the address names. */
+const MAX_READS = 10;
 const NO_ROWS: BackupHealthRow[] = [];
-const EMPTY_FILTERS: Filters = { health: 'all', source: 'all', search: '', withBackup: true };
+
+/** Rows can move between two reads, so a page may bring one that is there already: it keeps its place and takes the newer values. */
+function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHealthRow[] {
+  return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
+}
+
+/** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
+function SummaryPlaceholder() {
+  const card = 'h-72 rounded-lg border bg-card shadow-xs';
+  return (
+    <div aria-hidden="true" className="space-y-6">
+      <div className="h-9" />
+      <div className="h-4" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className={card} />
+        <div className={card} />
+      </div>
+    </div>
+  );
+}
 
 function BarGroup({
   title,
@@ -72,12 +91,19 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [unmappedDevices, setUnmappedDevices] = useState(0);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useHashState<HealthFilters>(NO_HEALTH_FILTERS, healthFiltersOfHash);
+  // The address is taken up after the first render: the first read waits for its filters.
+  const [ready, setReady] = useState(false);
+  useIsomorphicLayoutEffect(() => setReady(true), []);
   const [loading, setLoading] = useState(true);
   // The page whose read failed (null: the first), for Retry to ask for again.
   const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
-  // The organization the answer on screen is of. Another one's is never shown.
-  const [answerOf, setAnswerOf] = useState<string | null | undefined>(undefined);
+  // Which list is asked for: the organization and its filters. A blank typed after the search asks for the same one.
+  const { health, source, withBackup } = filters;
+  const search = filters.search.trim();
+  const list = JSON.stringify([orgId, health, source, search, withBackup]);
+  // The list the answer on screen is of. Another one's is never shown.
+  const [answerOf, setAnswerOf] = useState<string | null>(null);
 
   // Which list the rows on screen are of, and how many pages of it were asked
   // for; only the newest read is shown.
@@ -86,23 +112,26 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const load = useCallback(
     async (cursor: string | null) => {
       const mine = ++latest.current;
-      const list = JSON.stringify([orgId, filters]);
       const same = shown.current.of === list;
       if (cursor) shown.current.pages += 1;
       // Read again behind the rows: as many pages as there are on screen.
-      let pages = cursor || !same ? 1 : shown.current.pages;
+      // A list opened on a later page needs the pages before it as well.
+      const pages = cursor ? 1 : same ? shown.current.pages
+        : Math.min(MAX_READS, Math.ceil(healthRowsNeeded(window.location.hash) / PAGE_ROWS));
       setLoading(true);
       const params = new URLSearchParams();
       if (orgId) params.set('orgId', orgId);
-      if (filters.health !== 'all') params.set('health', filters.health);
-      if (filters.source !== 'all') params.set('source', filters.source);
-      if (filters.search.trim()) params.set('search', filters.search.trim());
-      params.set('withBackup', String(filters.withBackup));
+      if (health !== 'all') params.set('health', health);
+      if (source !== 'all') params.set('source', source);
+      if (search) params.set('search', search);
+      params.set('withBackup', String(withBackup));
       params.set('limit', String(PAGE_ROWS));
       if (cursor) params.set('cursor', cursor);
       try {
         const read: BackupHealthRow[] = [];
         let data;
+        let reads = 0;
+        let anyStale = false;
         do {
           const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
           if (!response.ok) throw new Error(`${response.status}`);
@@ -111,15 +140,17 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           data = payload?.data ?? {};
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
-          pages -= 1;
-        } while (pages > 0 && data.nextCursor);
-        if (!same) shown.current = { of: list, pages: 1 };
+          anyStale ||= Boolean(data.stale);
+          reads += 1;
+        } while (reads < pages && data.nextCursor);
+        if (!same) shown.current = { of: list, pages: reads };
         setFailed(null);
-        setAnswerOf(orgId);
-        setRows((current) => (cursor ? [...current, ...read] : read));
+        setAnswerOf(list);
+        setRows((current) => mergeRows(cursor ? current : [], read));
         setSummary(data.summary ?? null);
         setNextCursor(data.nextCursor ?? null);
-        setStale(Boolean(data.stale));
+        // One page of old data is enough for the notice.
+        setStale((before) => anyStale || (cursor !== null && before));
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
@@ -136,20 +167,20 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         }
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.
-        setAnswerOf(orgId);
+        setAnswerOf(list);
         setFailed({ cursor });
       } finally {
         if (mine === latest.current) setLoading(false);
       }
     },
-    [filters, orgId],
+    [orgId, health, source, search, withBackup, list],
   );
 
   useEffect(() => {
-    void load(null);
-  }, [load, readAgain]);
+    if (ready) void load(null);
+  }, [ready, load, readAgain]);
 
-  const current = answerOf === orgId;
+  const current = answerOf === list;
   const shownRows = current ? rows : NO_ROWS;
   const shownSummary = current ? summary : null;
   const shownFailed = current ? failed : null;
@@ -158,7 +189,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const providerLabels = [...new Set(shownRows.flatMap((row) => row.providerKey ? [row.providerKey] : []))]
     .map((provider) => t(/* i18n-dynamic */ `integrations:backupProviders.${provider}`, { defaultValue: provider }));
 
-  const patchFilters = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  const patchFilters = (patch: Partial<HealthFilters>) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    replaceUrl(window.location.pathname + window.location.search + writeHealthFilters(window.location.hash, next));
+  };
 
   return (
     <div className="space-y-6">
@@ -185,6 +220,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         <ErrorState title={t('backupHealth.error')} onRetry={retry} busy={loading} testId="backup-health-error" />
       )}
 
+      {!current && <SummaryPlaceholder />}
       {shownSummary && (
         <>
           <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
@@ -227,11 +263,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           data-testid="backup-health-filter-health"
           aria-label={t('backupHealth.title')}
           value={filters.health}
-          onChange={(e) => patchFilters({ health: e.target.value as Filters['health'] })}
+          onChange={(e) => patchFilters({ health: e.target.value as HealthFilters['health'] })}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
           <option value="all">{t('backupHealth.healthAll')}</option>
-          {(['critical', 'warning', 'healthy', 'unknown'] as const).map((value) => (
+          {HEALTH_STATES.map((value) => (
             <option key={value} value={value}>
               {t(/* i18n-dynamic */ `backupHealth.health.${value}`)}
             </option>
@@ -241,7 +277,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           data-testid="backup-health-filter-source"
           aria-label={t('backupHealth.table.source')}
           value={filters.source}
-          onChange={(e) => patchFilters({ source: e.target.value as Filters['source'] })}
+          onChange={(e) => patchFilters({ source: e.target.value as HealthFilters['source'] })}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
           <option value="all">{t('backupHealth.sourceAll')}</option>
@@ -284,12 +320,14 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       )}
 
       <BackupHealthDeviceTable
+        // Taking up the filters of the address narrows nothing: the page it names stays.
+        key={ready ? 'list' : 'first'}
         rows={shownRows}
         complete={!(current && nextCursor)}
         loading={loading || !current}
         failed={shownFailed !== null && shownRows.length === 0}
         onRetry={retry}
-        narrowKey={JSON.stringify([orgId, filters])}
+        narrowKey={list}
       />
     </div>
   );
