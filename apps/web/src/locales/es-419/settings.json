@@ -3817,6 +3817,7 @@
         "alertsJudged": "Alertas evaluadas",
         "noiseFlagged": "Marcadas como ruido",
         "ticketsTriaged": "Tickets clasificados",
+        "ticketsTriagedNote": "“Tickets clasificados” se cuenta una vez al día. La lista que abre se lee ahora, por lo que puede mostrar ejecuciones que aún no se han contado.",
         "draftsSent": "Borradores enviados",
         "fixesExecuted": "Correcciones ejecutadas",
         "promoteEligible": "Operaciones aptas para promoción",

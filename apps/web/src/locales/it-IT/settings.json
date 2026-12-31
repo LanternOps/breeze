@@ -3817,6 +3817,7 @@
         "alertsJudged": "Avvisi valutati",
         "noiseFlagged": "Contrassegnati come rumore",
         "ticketsTriaged": "Ticket smistati",
+        "ticketsTriagedNote": "“Ticket smistati” viene contato una volta al giorno. L’elenco che apre viene letto ora, quindi può mostrare esecuzioni non ancora conteggiate.",
         "draftsSent": "Bozze inviate",
         "fixesExecuted": "Correzioni eseguite",
         "promoteEligible": "Operazioni idonee alla promozione",

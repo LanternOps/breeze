@@ -3817,6 +3817,7 @@
         "alertsJudged": "Değerlendirilen uyarılar",
         "noiseFlagged": "Gürültü olarak işaretlenenler",
         "ticketsTriaged": "Sınıflandırılan biletler",
+        "ticketsTriagedNote": "“Sınıflandırılan biletler” günde bir kez sayılır. Açtığı liste şimdi okunur, bu yüzden henüz sayılmamış çalıştırmaları gösterebilir.",
         "draftsSent": "Gönderilen taslaklar",
         "fixesExecuted": "Uygulanan düzeltmeler",
         "promoteEligible": "Yükseltmeye uygun işlemler",

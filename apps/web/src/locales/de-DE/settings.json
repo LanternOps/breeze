@@ -3817,6 +3817,7 @@
         "alertsJudged": "Bewertete Warnmeldungen",
         "noiseFlagged": "Als Rauschen markiert",
         "ticketsTriaged": "Sortierte Tickets",
+        "ticketsTriagedNote": "„Sortierte Tickets“ wird einmal am Tag gezählt. Die Liste, die sich dahinter öffnet, wird jetzt gelesen und kann daher Läufe zeigen, die noch nicht gezählt sind.",
         "draftsSent": "Gesendete Entwürfe",
         "fixesExecuted": "Ausgeführte Behebungen",
         "promoteEligible": "Für Freigabe geeignete Vorgänge",

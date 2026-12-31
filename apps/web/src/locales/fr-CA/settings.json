@@ -3817,6 +3817,7 @@
         "alertsJudged": "Alertes évaluées",
         "noiseFlagged": "Signalées comme bruit",
         "ticketsTriaged": "Tickets triés",
+        "ticketsTriagedNote": "« Tickets triés » est compté une fois par jour. La liste qu’il ouvre est lue maintenant et peut donc montrer des exécutions qui ne sont pas encore comptées.",
         "draftsSent": "Brouillons envoyés",
         "fixesExecuted": "Correctifs appliqués",
         "promoteEligible": "Opérations admissibles à la promotion",

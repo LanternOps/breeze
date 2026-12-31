@@ -3817,6 +3817,7 @@
         "alertsJudged": "Alertas avaliados",
         "noiseFlagged": "Marcados como ruído",
         "ticketsTriaged": "Chamados triados",
+        "ticketsTriagedNote": "“Chamados triados” é contado uma vez por dia. A lista que ele abre é lida agora e, por isso, pode mostrar execuções que ainda não foram contadas.",
         "draftsSent": "Rascunhos enviados",
         "fixesExecuted": "Correções executadas",
         "promoteEligible": "Operações elegíveis para promoção",

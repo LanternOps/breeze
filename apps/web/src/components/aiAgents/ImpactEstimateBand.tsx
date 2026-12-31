@@ -36,6 +36,8 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // Type-only import: erased at compile time, so this is NOT a runtime cycle with
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
+import { countedRunsHref } from './runFilterQuery';
+import { useSiteLimit } from './useSiteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
 const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -110,6 +112,8 @@ export function weightLabel(t: (key: string) => string, key: (typeof IMPACT_WEIG
 
 export interface ImpactEstimateBandProps {
   dto: AiAgentImpactDto;
+  /** The one organization the figures are of, null for all of them. */
+  orgId: string | null;
   chartRows: ImpactChartRow[];
   /** True whenever any counter is non-zero: gates the tile groups. */
   hasAnyOutcome: boolean;
@@ -120,12 +124,23 @@ export interface ImpactEstimateBandProps {
 
 export default function ImpactEstimateBand({
   dto,
+  orgId,
   chartRows,
   hasAnyOutcome,
   hasChartOutcome,
   weights,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
+  // The list leaves out what a person limited to certain sites may not see; the figure does not.
+  const mayLink = useSiteLimit(dto.totals.ticketsTriaged > 0) === false && dto.totals.ticketsTriaged > 0;
+  const firstDay = dto.series[0]?.day;
+  const triagedHref = mayLink && firstDay
+    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
+    : undefined;
+  // `rebuiltAt` is the oldest count among the days. Only when that one was made after
+  // the last day ended is it sure that every run the list shows was there to be counted.
+  const lastDayEnded = Date.parse(`${dto.through}T00:00:00Z`) + 86_400_000;
+  const mayListMore = triagedHref !== undefined && !(dto.rebuiltAt && Date.parse(dto.rebuiltAt) >= lastDayEnded);
 
   return (
     <>
@@ -153,6 +168,7 @@ export default function ImpactEstimateBand({
             icon={Ticket}
             label={t('aiAgentsPage.impact.tiles.ticketsTriaged')}
             value={formatNumber(dto.totals.ticketsTriaged)}
+            href={triagedHref}
           />
           <SecurityStatCard
             testId="ai-impact-tile-drafts-sent"
@@ -161,6 +177,11 @@ export default function ImpactEstimateBand({
             value={formatNumber(dto.totals.draftsSent)}
           />
         </div>
+        {mayListMore && (
+          <p data-testid="ai-impact-counted-note" className="mt-2 text-xs text-muted-foreground">
+            {t('aiAgentsPage.impact.tiles.ticketsTriagedNote')}
+          </p>
+        )}
       </div>
 
       <div>

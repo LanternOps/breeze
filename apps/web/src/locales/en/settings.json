@@ -3817,6 +3817,7 @@
         "alertsJudged": "Alerts judged",
         "noiseFlagged": "Flagged as noise",
         "ticketsTriaged": "Tickets triaged",
+        "ticketsTriagedNote": "Tickets triaged is counted once a day. The list that it opens is read now, so it can show runs that are not counted yet.",
         "draftsSent": "Drafts sent",
         "fixesExecuted": "Fixes executed",
         "promoteEligible": "Promotion-eligible operations",
