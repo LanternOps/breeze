@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -350,5 +350,38 @@ describe('ConfirmDialog — confirmDisabled (#2787)', () => {
     );
     fireEvent.click(screen.getByTestId('confirm-btn'));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ConfirmDialog — a dangerous control in its content', () => {
+  const Host = ({ startOnCancel }: { startOnCancel?: boolean }) => {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open</button>
+        <ConfirmDialog open={open} onClose={() => setOpen(false)} onConfirm={vi.fn()} title="Stop" message="Sure?" startOnCancel={startOnCancel}>
+          <button type="button">Force</button>
+        </ConfirmDialog>
+      </>
+    );
+  };
+  const nextFrame = () => act(async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve(null))); });
+
+  it('starts on Cancel when asked to, and gives the focus back to the button that opened it', async () => {
+    render(<Host startOnCancel />);
+    screen.getByText('Open').focus();
+    fireEvent.click(screen.getByText('Open'));
+    expect(screen.getByText('Cancel')).toHaveFocus();
+    await nextFrame();
+    expect(screen.getByText('Cancel')).toHaveFocus();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByText('Open')).toHaveFocus();
+  });
+
+  it('starts on the first control of its content otherwise, such as a note field', async () => {
+    render(<Host />);
+    fireEvent.click(screen.getByText('Open'));
+    await nextFrame();
+    expect(screen.getByText('Force')).toHaveFocus();
   });
 });

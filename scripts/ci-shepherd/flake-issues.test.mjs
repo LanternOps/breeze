@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ingestRun } from './evidence.mjs';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { FLAKE_LABEL, MAX_BODY, accrueQuarantine, flakeKey, loadRecords, mergeSightings, neutralText, parseFlakeIssue, refreshIndex, renderFlakeIssue, trustedEdit, upsertFlakeIssues } from './flake-issues.mjs';
@@ -11,6 +10,7 @@ import { createWorld } from './fake-world.mjs';
 import { createGitHub } from './github.mjs';
 import { CLOSING_KEYWORD } from './markers.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
+import { tempDir } from './test-temp.mjs';
 import { createWriter, readOnlyGitHub } from './writer.mjs';
 
 // One flaky-test issue per test, carrying its evidence (W06c C1, #10750).
@@ -29,7 +29,7 @@ const sighting = (over = {}) => ({
   kind: 'fail_pass',
   run: 1,
   attempt: 1,
-  job: 'Test Web (shard 3/4)',
+  job: 'Test Web (shard 3/6)',
   pr: 11312,
   event: 'merge_group',
   // Its own commit and queue chain per run unless a test says otherwise.
@@ -290,7 +290,7 @@ test('a fork sighting never reaches an issue', async () => {
   const env = setup();
   const facts = (run, headRepo) => ({
     run: { id: run, attempt: 1, headRepo, event: 'pull_request', pr: 5, headSha: 'f'.repeat(40), updatedAt: iso(NOW - H) },
-    jobs: [{ name: 'Test Web (shard 3/4)', runner: 'vitest', label: 'web-3', completedAt: iso(NOW - H), report: { schema: 2, flaky: [ID], first: { failures: [ID] }, second: { failures: [] } } }],
+    jobs: [{ name: 'Test Web (shard 3/6)', runner: 'vitest', label: 'web-3', completedAt: iso(NOW - H), report: { schema: 2, flaky: [ID], first: { failures: [ID] }, second: { failures: [] } } }],
   });
   const fromForks = [...ingestRun(facts(1, 'someone/breeze'), { repo: REPO, repoRoot: REPO_ROOT, changed: new Set() }), ...ingestRun(facts(2, 'other/breeze'), { repo: REPO, repoRoot: REPO_ROOT, changed: new Set() })];
   assert.deepEqual(fromForks, []);
@@ -466,7 +466,7 @@ test('refresh reports unreadable operator records and an over-cap listing', asyn
 });
 
 test('loadRecords drops entries that are not records', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ci-shepherd-records-'));
+  const dir = tempDir('records');
   const good = { runner: 'vitest-web', id: ID, file: FILE, total: { fail_pass: 1, fail_fail: 0, fail_other: 0 }, quarantine_days: 0, quarantine_through: null, sightings: [] };
   writeFileSync(join(dir, 'r.json'), JSON.stringify({ a: good, b: {}, c: { ...good, sightings: 'x' } }));
   assert.deepEqual(Object.keys(loadRecords(join(dir, 'r.json'))), ['a']);
