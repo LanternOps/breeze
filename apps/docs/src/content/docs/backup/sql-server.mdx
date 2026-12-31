@@ -39,15 +39,17 @@ Breeze can discover, back up, and restore SQL Server databases directly — no t
 </Aside>
 
 Each instance shows:
-- Instance name, version, and edition
-- Authentication type and port — informational only; Breeze always connects locally over Windows Authentication regardless of what's shown here
-- Status (Online / Offline)
+- Instance name, with the device it runs on
+- Version and edition
+- Port — informational only; Breeze always connects locally over Windows Authentication
+- Status (Online, Offline, or Unknown)
+- Number of databases, and which of them are being backed up because someone clicked **Backup Now** on this page
 
 Click **Databases** on an instance to open its databases, including:
-- Database name and size
+- Database name
 - Recovery model (Simple, Full, Bulk-logged)
+- Size
 - TDE (Transparent Data Encryption) status
-- Compatibility level
 
 ---
 
@@ -71,7 +73,8 @@ SQL Server supports three backup types:
 
 <Steps>
 1. On the **SQL Server** tab, click **Databases** on the instance.
-2. Click **Backup Now** on the database you want to back up. A full backup starts at once.
+2. Click **Backup Now** on the database you want to back up. This makes a full backup. If another backup is running on the same device, it waits for that one.
+3. The page says whether the backup was queued, has started, or has already finished. It follows the job for about two hours while the page is open; after that, and for more detail, open the job with **View backup jobs**.
 </Steps>
 
 There's no field to choose the output path. Breeze runs `BACKUP DATABASE ... TO DISK` into the instance's **default backup directory**, under a `breeze` subfolder, then uploads the resulting `.bak`/`.trn` file and deletes the local copy — it doesn't accumulate on the SQL Server host. Backups are compressed except on **Express Edition**, which doesn't support backup compression.
