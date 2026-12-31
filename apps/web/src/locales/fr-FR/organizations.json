@@ -730,7 +730,9 @@
       "restore": "Restaurer",
       "restoring": "Restauration…"
     },
-    "search": { "label": "Rechercher des organisations, des contacts et des e-mails" },
+    "search": {
+      "label": "Rechercher des organisations, des contacts et des e-mails"
+    },
     "filters": {
       "setupIncomplete": "Configuration incomplète",
       "accountMissing": "Données du compte manquantes",
@@ -740,7 +742,18 @@
       "unlinked": "Non liés",
       "notHere": "La liste des organisations ne peut pas être filtrée ainsi"
     },
-    "columns": { "setup": "Configuration", "account": "Données du compte", "tickets": "Tickets ouverts", "integrations": "Intégrations", "order": "Ordre", "name": "Organisation", "status": "Statut", "devices": "Appareils", "sites": "Sites", "contact": "Contact principal" },
+    "columns": {
+      "setup": "Configuration",
+      "account": "Données du compte",
+      "tickets": "Tickets ouverts",
+      "integrations": "Intégrations",
+      "order": "Ordre",
+      "name": "Organisation",
+      "status": "Statut",
+      "devices": "Appareils",
+      "sites": "Sites",
+      "contact": "Contact principal"
+    },
     "band": {
       "label": "Préparation des organisations",
       "all": "Organisations",
@@ -788,8 +801,17 @@
       "backup": "Ouvrir la sauvegarde de {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "Filtre DNS" },
-      "state": { "linked": "Lié", "pending": "En attente", "error": "Nécessite une attention", "identity": "Identité seulement", "not_linked": "Non lié" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "Filtre DNS"
+      },
+      "state": {
+        "linked": "Lié",
+        "pending": "En attente",
+        "error": "Nécessite une attention",
+        "identity": "Identité seulement",
+        "not_linked": "Non lié"
+      },
       "reason": {
         "suggested_match": "Correspondance suggérée, pas encore confirmée",
         "sync_error": "Échec de la dernière synchronisation",
@@ -818,7 +840,11 @@
         "openSettings": "Ouvrir les paramètres {{system}}"
       }
     },
-    "tickets": { "open": "{{count}} ouverts", "awaiting": "{{count}} en attente du client", "sla": "{{count}} SLA dépassés" },
+    "tickets": {
+      "open": "{{count}} ouverts",
+      "awaiting": "{{count}} en attente du client",
+      "sla": "{{count}} SLA dépassés"
+    },
     "meta": {
       "workspace": "Espace de travail",
       "devices_one": "{{count}} appareil",
@@ -871,17 +897,26 @@
       "submit": "Créer une organisation",
       "created": "{{name}} ajoutée. Sa ligne indique ce qu'il reste à configurer."
     },
-    "edit": {
-      "title": "Modifier l'organisation",
-      "description": "Mettez à jour les coordonnées de l'organisation ci-dessous.",
-      "submit": "Enregistrer les modifications",
-      "updated": "{{name}} mise à jour."
+    "changeStatus": {
+      "title": "Changer le statut",
+      "description": "Choisissez le nouveau statut pour {{name}}. Le changement prend effet immédiatement.",
+      "currentTarget": "Statut actuel : {{status}}",
+      "submit": "Changer le statut",
+      "updated": "Statut de {{name}} modifié.",
+      "confirm": {
+        "suspended": "{{name}} sera suspendu : ses utilisateurs perdent l'accès et ses appareils cessent de signaler tant qu'il n'est pas réactivé.",
+        "churned": "{{name}} sera marqué comme perdu : l'organisation ferme et ses données entrent dans la fenêtre de rétention.",
+        "offboarding": "{{name}} passera au département : le moissonneur de drainage collecte son travail restant avant la fermeture de l'organisation.",
+        "reactivate": "{{name}} sera réactivé : ses utilisateurs recouvrent l'accès et ses appareils reprennent le signalement.",
+        "move": "{{name}} passera à {{target}}."
+      }
     },
     "errors": {
       "fetchOrganizations": "Impossible de récupérer des organisations",
       "generic": "Une erreur s’est produite",
       "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
-      "saveOrganization": "Impossible d’enregistrer l’organisation"
+      "saveOrganization": "Impossible d’enregistrer l’organisation",
+      "saveStatus": "Échec du changement de statut"
     },
     "unchecked": {
       "title_one": "{{count}} organisation n’a pas pu être vérifiée",

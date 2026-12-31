@@ -730,7 +730,9 @@
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "search": { "label": "Buscar organizações, contatos e e-mails" },
+    "search": {
+      "label": "Buscar organizações, contatos e e-mails"
+    },
     "filters": {
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
@@ -740,7 +742,18 @@
       "unlinked": "Sem vínculo",
       "notHere": "A lista de organizações não pode ser filtrada por isto"
     },
-    "columns": { "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "integrations": "Integrações", "order": "Ordem", "name": "Organização", "status": "Status", "devices": "Dispositivos", "sites": "Locais", "contact": "Contato principal" },
+    "columns": {
+      "setup": "Configuração",
+      "account": "Dados da conta",
+      "tickets": "Chamados abertos",
+      "integrations": "Integrações",
+      "order": "Ordem",
+      "name": "Organização",
+      "status": "Status",
+      "devices": "Dispositivos",
+      "sites": "Locais",
+      "contact": "Contato principal"
+    },
     "band": {
       "label": "Prontidão das organizações",
       "all": "Organizações",
@@ -788,8 +801,17 @@
       "backup": "Abrir o backup de {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
-      "state": { "linked": "Vinculado", "pending": "Pendente", "error": "Requer atenção", "identity": "Somente identidade", "not_linked": "Não vinculado" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "Filtro DNS"
+      },
+      "state": {
+        "linked": "Vinculado",
+        "pending": "Pendente",
+        "error": "Requer atenção",
+        "identity": "Somente identidade",
+        "not_linked": "Não vinculado"
+      },
       "reason": {
         "suggested_match": "Correspondência sugerida, ainda não confirmada",
         "sync_error": "Falha na última sincronização",
@@ -818,7 +840,11 @@
         "openSettings": "Abrir as configurações do {{system}}"
       }
     },
-    "tickets": { "open": "{{count}} abertos", "awaiting": "{{count}} aguardando o cliente", "sla": "{{count}} SLA violados" },
+    "tickets": {
+      "open": "{{count}} abertos",
+      "awaiting": "{{count}} aguardando o cliente",
+      "sla": "{{count}} SLA violados"
+    },
     "meta": {
       "workspace": "Espaço de trabalho",
       "devices_one": "{{count}} dispositivo",
@@ -871,17 +897,26 @@
       "submit": "Criar organização",
       "created": "{{name}} adicionada. A linha mostra o que configurar a seguir."
     },
-    "edit": {
-      "title": "Editar organização",
-      "description": "Atualize os dados da organização abaixo.",
-      "submit": "Salvar alterações",
-      "updated": "{{name}} atualizada."
+    "changeStatus": {
+      "title": "Alterar status",
+      "description": "Escolha o novo status para {{name}}. A alteração tem efeito imediato.",
+      "currentTarget": "Status atual: {{status}}",
+      "submit": "Alterar status",
+      "updated": "Status de {{name}} alterado.",
+      "confirm": {
+        "suspended": "{{name}} será suspenso: seus usuários perdem o acesso e seus dispositivos param de reportar até ser reativado.",
+        "churned": "{{name}} será marcado como perdido: a organização fecha e seus dados entram na janela de retenção.",
+        "offboarding": "{{name}} entrará no desligamento: o coletor de drenagem recolhe seu trabalho restante antes da organização fechar.",
+        "reactivate": "{{name}} será reativado: seus usuários recuperam o acesso e seus dispositivos voltam a reportar.",
+        "move": "{{name}} passará para {{target}}."
+      }
     },
     "errors": {
       "fetchOrganizations": "Falha ao buscar organizações",
       "generic": "Ocorreu um erro",
       "saveOrder": "Falha ao salvar a ordem das organizações",
-      "saveOrganization": "Falha ao salvar a organização"
+      "saveOrganization": "Falha ao salvar a organização",
+      "saveStatus": "Falha ao alterar o status"
     },
     "unchecked": {
       "title_one": "Não foi possível verificar {{count}} organização",

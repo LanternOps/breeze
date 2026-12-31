@@ -730,7 +730,9 @@
       "restore": "Ripristina",
       "restoring": "Ripristino in corso…"
     },
-    "search": { "label": "Cerca organizzazioni, contatti ed e-mail" },
+    "search": {
+      "label": "Cerca organizzazioni, contatti ed e-mail"
+    },
     "filters": {
       "setupIncomplete": "Configurazione incompleta",
       "accountMissing": "Dati anagrafici mancanti",
@@ -740,7 +742,18 @@
       "unlinked": "Non collegati",
       "notHere": "L’elenco delle organizzazioni non può essere filtrato in base a questo"
     },
-    "columns": { "setup": "Configurazione", "account": "Dati anagrafici", "tickets": "Ticket aperti", "integrations": "Integrazioni", "order": "Ordine", "name": "Organizzazione", "status": "Stato", "devices": "Dispositivi", "sites": "Siti", "contact": "Contatto principale" },
+    "columns": {
+      "setup": "Configurazione",
+      "account": "Dati anagrafici",
+      "tickets": "Ticket aperti",
+      "integrations": "Integrazioni",
+      "order": "Ordine",
+      "name": "Organizzazione",
+      "status": "Stato",
+      "devices": "Dispositivi",
+      "sites": "Siti",
+      "contact": "Contatto principale"
+    },
     "band": {
       "label": "Completezza delle organizzazioni",
       "all": "Organizzazioni",
@@ -788,8 +801,17 @@
       "backup": "Apri il backup di {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
-      "state": { "linked": "Collegato", "pending": "In sospeso", "error": "Richiede attenzione", "identity": "Solo identità", "not_linked": "Non collegato" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "Filtro DNS"
+      },
+      "state": {
+        "linked": "Collegato",
+        "pending": "In sospeso",
+        "error": "Richiede attenzione",
+        "identity": "Solo identità",
+        "not_linked": "Non collegato"
+      },
       "reason": {
         "suggested_match": "Corrispondenza suggerita, non ancora confermata",
         "sync_error": "Ultima sincronizzazione non riuscita",
@@ -818,7 +840,11 @@
         "openSettings": "Apri le impostazioni di {{system}}"
       }
     },
-    "tickets": { "open": "{{count}} aperti", "awaiting": "{{count}} in attesa del cliente", "sla": "{{count}} SLA violati" },
+    "tickets": {
+      "open": "{{count}} aperti",
+      "awaiting": "{{count}} in attesa del cliente",
+      "sla": "{{count}} SLA violati"
+    },
     "meta": {
       "workspace": "Spazio di lavoro",
       "devices_one": "{{count}} dispositivo",
@@ -871,17 +897,26 @@
       "submit": "Crea organizzazione",
       "created": "{{name}} aggiunta. La riga mostra cosa configurare adesso."
     },
-    "edit": {
-      "title": "Modifica organizzazione",
-      "description": "Aggiorna i dati dell'organizzazione sottostanti.",
-      "submit": "Salva modifiche",
-      "updated": "{{name}} aggiornata."
+    "changeStatus": {
+      "title": "Cambia stato",
+      "description": "Scegli il nuovo stato per {{name}}. La modifica ha effetto immediato.",
+      "currentTarget": "Stato attuale: {{status}}",
+      "submit": "Cambia stato",
+      "updated": "Stato di {{name}} modificato.",
+      "confirm": {
+        "suspended": "{{name}} sarà sospeso: i suoi utenti perdono l'accesso e i suoi dispositivi smettono di segnalare finché non viene riattivato.",
+        "churned": "{{name}} sarà segnato come perso: l'organizzazione chiude e i suoi dati entrano nella finestra di ritenzione.",
+        "offboarding": "{{name}} entrerà nel disattivamento: il raccolto di drenaggio raccoglie il lavoro restante prima che l'organizzazione chiuda.",
+        "reactivate": "{{name}} sarà riattivato: i suoi utenti riacquistano l'accesso e i suoi dispositivi tornano a segnalare.",
+        "move": "{{name}} passerà a {{target}}."
+      }
     },
     "errors": {
       "fetchOrganizations": "Impossibile recuperare le organizzazioni",
       "generic": "Si è verificato un errore",
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
-      "saveOrganization": "Impossibile salvare l'organizzazione"
+      "saveOrganization": "Impossibile salvare l'organizzazione",
+      "saveStatus": "Cambio stato non riuscito"
     },
     "unchecked": {
       "title_one": "Non è stato possibile verificare {{count}} organizzazione",

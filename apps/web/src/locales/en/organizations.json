@@ -730,7 +730,9 @@
       "restore": "Restore",
       "restoring": "Restoring…"
     },
-    "search": { "label": "Search organizations, contacts and emails" },
+    "search": {
+      "label": "Search organizations, contacts and emails"
+    },
     "filters": {
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
@@ -740,7 +742,18 @@
       "unlinked": "Unlinked",
       "notHere": "The organizations list cannot be filtered by this"
     },
-    "columns": { "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "integrations": "Integrations", "order": "Order", "name": "Organization", "status": "Status", "devices": "Devices", "sites": "Sites", "contact": "Primary contact" },
+    "columns": {
+      "setup": "Setup",
+      "account": "Account data",
+      "tickets": "Open tickets",
+      "integrations": "Integrations",
+      "order": "Order",
+      "name": "Organization",
+      "status": "Status",
+      "devices": "Devices",
+      "sites": "Sites",
+      "contact": "Primary contact"
+    },
     "band": {
       "label": "Organization readiness",
       "all": "Organizations",
@@ -788,7 +801,10 @@
       "backup": "Open backup for {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "DNS filter" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "DNS filter"
+      },
       "state": {
         "linked": "Linked",
         "pending": "Pending",
@@ -824,7 +840,11 @@
         "openSettings": "Open {{system}} settings"
       }
     },
-    "tickets": { "open": "{{count}} open", "awaiting": "{{count}} awaiting customer", "sla": "{{count}} SLA breached" },
+    "tickets": {
+      "open": "{{count}} open",
+      "awaiting": "{{count}} awaiting customer",
+      "sla": "{{count}} SLA breached"
+    },
     "meta": {
       "workspace": "Workspace",
       "devices_one": "{{count}} device",
@@ -877,17 +897,26 @@
       "submit": "Create organization",
       "created": "{{name}} added. Its row shows what to set up next."
     },
-    "edit": {
-      "title": "Edit organization",
-      "description": "Update the organization's details below.",
-      "submit": "Save changes",
-      "updated": "{{name}} updated."
+    "changeStatus": {
+      "title": "Change status",
+      "description": "Pick the new status for {{name}}. The change takes effect immediately.",
+      "currentTarget": "Current status: {{status}}",
+      "submit": "Change status",
+      "updated": "Status of {{name}} changed.",
+      "confirm": {
+        "suspended": "{{name}} will be suspended: its users lose access and its devices stop reporting until it is reactivated.",
+        "churned": "{{name}} will be marked churned: the org is closed for business and its data begins the retention window.",
+        "offboarding": "{{name}} will enter offboarding: the drain reaper collects its remaining work before the org closes.",
+        "reactivate": "{{name}} will be reactivated: its users regain access and its devices resume reporting.",
+        "move": "{{name}} will move to {{target}}."
+      }
     },
     "errors": {
       "fetchOrganizations": "Failed to fetch organizations",
       "generic": "An error occurred",
       "saveOrder": "Failed to save organization order",
-      "saveOrganization": "Failed to save organization"
+      "saveOrganization": "Failed to save organization",
+      "saveStatus": "Failed to change status"
     },
     "unchecked": {
       "title_one": "{{count}} organization could not be checked",

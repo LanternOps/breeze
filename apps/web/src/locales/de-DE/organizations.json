@@ -730,7 +730,9 @@
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
-    "search": { "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen" },
+    "search": {
+      "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen"
+    },
     "filters": {
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
@@ -740,7 +742,18 @@
       "unlinked": "Nicht verknüpft",
       "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
+    "columns": {
+      "setup": "Einrichtung",
+      "account": "Kontodaten",
+      "tickets": "Offene Tickets",
+      "integrations": "Integrationen",
+      "order": "Reihenfolge",
+      "name": "Organisation",
+      "status": "Status",
+      "devices": "Geräte",
+      "sites": "Standorte",
+      "contact": "Hauptansprechpartner"
+    },
     "band": {
       "label": "Bereitschaft der Organisationen",
       "all": "Organisationen",
@@ -788,8 +801,17 @@
       "backup": "Backup für {{orgName}} öffnen"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "DNS-Filter" },
-      "state": { "linked": "Verknüpft", "pending": "Ausstehend", "error": "Erfordert Aufmerksamkeit", "identity": "Nur Identität", "not_linked": "Nicht verknüpft" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "DNS-Filter"
+      },
+      "state": {
+        "linked": "Verknüpft",
+        "pending": "Ausstehend",
+        "error": "Erfordert Aufmerksamkeit",
+        "identity": "Nur Identität",
+        "not_linked": "Nicht verknüpft"
+      },
       "reason": {
         "suggested_match": "Vorgeschlagene Zuordnung, noch nicht bestätigt",
         "sync_error": "Letzte Synchronisierung fehlgeschlagen",
@@ -818,7 +840,11 @@
         "openSettings": "{{system}}-Einstellungen öffnen"
       }
     },
-    "tickets": { "open": "{{count}} offen", "awaiting": "{{count}} warten auf Kunde", "sla": "{{count}} SLA verletzt" },
+    "tickets": {
+      "open": "{{count}} offen",
+      "awaiting": "{{count}} warten auf Kunde",
+      "sla": "{{count}} SLA verletzt"
+    },
     "meta": {
       "workspace": "Arbeitsbereich",
       "devices_one": "{{count}} Gerät",
@@ -871,17 +897,26 @@
       "submit": "Organisation erstellen",
       "created": "{{name}} hinzugefügt. Die Zeile zeigt, was als Nächstes einzurichten ist."
     },
-    "edit": {
-      "title": "Organisation bearbeiten",
-      "description": "Aktualisieren Sie die Organisationsdaten unten.",
-      "submit": "Änderungen speichern",
-      "updated": "{{name}} aktualisiert."
+    "changeStatus": {
+      "title": "Status ändern",
+      "description": "Wähle den neuen Status für {{name}}. Die Änderung wirkt sofort.",
+      "currentTarget": "Aktueller Status: {{status}}",
+      "submit": "Status ändern",
+      "updated": "Status von {{name}} geändert.",
+      "confirm": {
+        "suspended": "{{name}} wird ausgesetzt: seine Benutzer verlieren den Zugriff und seine Geräte melden sich nicht, bis es reaktiviert wird.",
+        "churned": "{{name}} wird als gekündigt markiert: die Organisation ist geschäftlich geschlossen und ihre Daten beginnen das Aufbewahrungsfenster.",
+        "offboarding": "{{name}} geht in das Offboarding: der Drain-Reaper sammelt seine restlichen Arbeiten ein, bevor die Organisation schließt.",
+        "reactivate": "{{name}} wird reaktiviert: seine Benutzer erhalten wieder Zugriff und seine Geräte melden sich wieder.",
+        "move": "{{name}} wird zu {{target}} verschoben."
+      }
     },
     "errors": {
       "fetchOrganizations": "Organisationen konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveOrder": "Organisationsreihenfolge konnte nicht gespeichert werden",
-      "saveOrganization": "Die Organisation konnte nicht gespeichert werden"
+      "saveOrganization": "Die Organisation konnte nicht gespeichert werden",
+      "saveStatus": "Statusänderung fehlgeschlagen"
     },
     "unchecked": {
       "title_one": "{{count}} Organisation konnte nicht geprüft werden",
