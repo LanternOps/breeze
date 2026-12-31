@@ -124,6 +124,7 @@ function discovered(): string[] {
 
 /** What a human sees (listings, reports, read models, billing counts). */
 const VISIBILITY_MODULES: Record<string, string> = {
+  'services/networkAssetList/assetBase.ts': 'GET /network/assets (#15699): the network asset list of the web pages; its one read of devices names the device an asset is linked to, for assets the caller sees; selects no fan-out targets',
   'services/deviceListQuery/candidates.ts': 'POST /devices/query (#13852 W6a3): the matching devices a patch sort value is read over; takes the list\'s compiled agent WHERE from run.ts and classes.ts, which comes from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry), so Quick Support and parked devices are never candidates',
   'services/deviceListQuery/classes.ts': 'POST /devices/query (#13852 W3a1): the class union page and the class counts; the agent branch takes its WHERE from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry) through run.ts, so Quick Support and parked devices are never listed or counted',
   'services/deviceListQuery/projections/softwareRemoval.ts': 'POST /devices/query (#14841): the Removal column, its filter and its CSV cell; its one read of devices finds those in the list whose queued automatic uninstall a maintenance window holds, under the conditions of services/deviceListQuery/scope.ts (a FANOUT_MODULES entry), so Quick Support and parked devices are never read',
@@ -262,6 +263,7 @@ const EXEMPT: Record<string, string> = {
   ...SEED_EXEMPT_MODULES,
   'services/logForwardingCursor.ts': 'forwards the event logs that an organization has stored to its own log store, as the upload route did before; reads the hostname of a device for its events, selects no work targets and sends nothing to a device',
   'services/deviceAttentionCounts.ts': "display read (#14049): open alert and ticket counts for the device ids the devices list or its CSV export already returned (the list applies the parked-device visibility rule); narrows by the caller's tenant scope, selects no work targets and dispatches nothing",
+  'services/deviceFacts/changes.ts': 'device facts (#15690): reads the reported values of the ONE device whose report or state the caller is storing, by id and under the caller\'s RLS context, to name the facts that changed; selects no targets and dispatches nothing',
   'services/aiActionReview/subject.ts': 'AI action review trial (#11990): resolves the names of the devices one past, already decided AI tool call named, pinned to the partner, for a stored report; selects no work targets and sends nothing to a device',
   'services/patchScanEvidence.ts': 'display read: which of the device ids that a patch compliance page, report or AI answer already counts (parked devices left out) ever sent a patch scan; selects no work targets and dispatches nothing',
   'services/alertNotices/maintenance.ts': 'notices of alerts that already exist: reads the one device the alert names, only in the org of that alert, to ask for its maintenance window; selects no targets and dispatches nothing',

@@ -3,6 +3,7 @@
   "description": "Esamina le azioni dell'IA e le altre richieste ad alto impatto in attesa della tua decisione.",
   "loading": "Caricamento delle approvazioni…",
   "loadError": "Impossibile caricare le approvazioni. Riprova.",
+  "refreshFailed": "Impossibile aggiornare l’elenco. Ultima lettura: {{when}}.",
   "retry": "Riprova",
   "empty": {
     "title": "Nessuna approvazione in attesa",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Organizzazione",
     "allOrganizations": "Tutte le organizzazioni ({{count}})",
+    "allOrganizationsLoaded": "Tutte le organizzazioni ({{formatted}} caricate)",
     "orgOption": "{{name}} ({{count}} in attesa)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} caricate)",
+    "everyOrganization": "Sono elencate le richieste di tutte le organizzazioni, non solo quelle di {{name}}.",
+    "onlyOrganization": "Mostra solo {{name}}",
     "searchLabel": "Cerca",
     "searchPlaceholder": "Cerca per azione, dispositivo o agente…",
     "sortLabel": "Ordina per",
     "sortExpiringSoonest": "In scadenza",
     "sortNewest": "Più recenti",
     "showingLoaded": "Mostrando {{shown}} di {{loaded}} caricate",
+    "loadedOnly": "La ricerca riguarda solo le {{loaded}} richieste caricate. Altre sono in attesa.",
     "clearFilters": "Cancella filtri",
     "noMatches": {
       "title": "Nessuna approvazione corrisponde ai filtri",
-      "description": "Prova un'altra organizzazione o un altro termine di ricerca, oppure cancella i filtri."
+      "description": "Prova un'altra organizzazione o un altro termine di ricerca, oppure cancella i filtri.",
+      "descriptionLoaded": "Nessuna delle {{loaded}} richieste caricate corrisponde. Altre sono in attesa: caricane altre per includerle."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Riprova",
     "decisionReasonLabel": "Motivo dell’approvatore",
     "empty": "Nulla si è concluso di recente.",
+    "newestOnly": "Sono elencate solo le {{formatted}} più recenti.",
     "status": {
       "failed": "Non riuscita",
       "rejected": "Negata",
