@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction, type Page } from '../shared/list';
 import { DRPlanName } from './DRPlanName';
-import { DrDate, DrMinutes, drMinutesTaken, DrStatusChip, drStatusLabel, drTypeLabel } from './drLabels';
+import { drMinutesTaken, DrRunTime, DrStatusChip, drStatusLabel, drTypeLabel } from './drLabels';
 import type { ExecutionList } from './drExecutionList';
 import { EXECUTIONS_HASH_PREFIX } from './useDrAddress';
 import { useInitiators } from './useInitiators';
@@ -29,6 +29,8 @@ type DRExecutionsTableProps = {
 };
 
 const SORT_KEYS = ['type', 'plan', 'status', 'duration', 'started'];
+/** Rows are there, and older ones are left: they have no order then. */
+export const isInPart = (list: ExecutionList<DRExecution> | null): boolean => !!list?.hasMore && list.rows.length > 0;
 const byId = (execution: DRExecution) => execution.id;
 const NO_ROWS: DRExecution[] = [];
 type PageQuery = { from: number; size: number };
@@ -88,7 +90,7 @@ export function DRExecutionsTable({
 }: DRExecutionsTableProps) {
   const { t } = useTranslation('backup');
   const rows = list?.rows ?? NO_ROWS;
-  const inPart = !!list?.hasMore && rows.length > 0;
+  const inPart = isInPart(list);
   const planOf = useMemo(() => new Map((plans ?? []).map((plan) => [plan.id, plan])), [plans]);
   const initiator = useInitiators(rows.map((execution) => execution.initiatedBy));
   const { load, revision } = usePartSource(rows, inPart, more, onLoadMore);
@@ -117,14 +119,14 @@ export function DRExecutionsTable({
     {
       id: 'duration', ...sortBy('duration'), label: t('dRDashboard.duration'),
       exportValue: (execution) => drMinutesTaken(execution.startedAt, execution.completedAt),
-      cell: (execution) => <DrMinutes value={drMinutesTaken(execution.startedAt, execution.completedAt)} />,
+      cell: (execution) => <DrRunTime run={execution} of="duration" />,
     },
     // No order: the names are read on their own, and not every viewer may read them.
     { id: 'initiator', label: t('dRDashboard.initiatedBy'), cell: (execution) => initiator(execution.initiatedBy) },
     {
       id: 'started', ...sortBy('started'), label: t('dRDashboard.started'),
       exportValue: (execution) => (execution.startedAt && Date.parse(execution.startedAt)) || null,
-      cell: (execution) => <DrDate value={execution.startedAt} />,
+      cell: (execution) => <DrRunTime run={execution} of="start" />,
     },
   ];
 

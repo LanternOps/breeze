@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { MissingValue } from '../shared/states';
+import { isActiveExecution } from './drExecutionProgress';
 
 export const PLAN_STATUSES = ['draft', 'active', 'archived'] as const;
 export const EXECUTION_STATUSES = ['pending', 'running', 'completed', 'failed', 'aborted'] as const;
@@ -92,4 +93,15 @@ export function drMinutesTaken(startedAt: string | null, completedAt: string | n
   if (!startedAt) return null;
   const minutes = Math.round(((completedAt ? Date.parse(completedAt) : Date.now()) - Date.parse(startedAt)) / 60000);
   return Number.isFinite(minutes) ? Math.max(0, minutes) : null;
+}
+
+type Run = { status: string; startedAt: string | null; completedAt: string | null };
+
+/** A time of a run. One that cannot be there yet is not called missing. A waiting run has no end to speak of. */
+export function DrRunTime({ run, of }: { run: Run; of: 'start' | 'end' | 'duration' }): JSX.Element {
+  const { t } = useTranslation('backup');
+  if (run.status === 'pending' && !run.startedAt) return <span>{t('dRExecutionView.notStartedYet')}</span>;
+  if (of === 'end' && !run.completedAt && isActiveExecution(run.status)) return <span>{t('dRExecutionView.stillRunning')}</span>;
+  if (of === 'duration') return <DrMinutes value={drMinutesTaken(run.startedAt, run.completedAt)} />;
+  return <DrDate value={of === 'start' ? run.startedAt : run.completedAt} />;
 }

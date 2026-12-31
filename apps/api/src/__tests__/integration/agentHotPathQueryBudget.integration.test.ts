@@ -151,6 +151,7 @@ import {
   configPolicyFeatureLinks,
   configurationPolicies,
   deviceCommands,
+  deviceFilesystemSnapshots,
   devices,
   enrollmentKeys,
   m365Connections,
@@ -165,6 +166,7 @@ import {
   buildEventLogConfigUpdate, buildHardwareMonitoringConfigUpdate, buildHelperConfigUpdate,
   buildMonitoringConfigUpdate, buildPamConfigUpdate, buildPatchSourceConfigUpdate,
   buildTimeSyncConfigUpdate, buildWarrantyConfigUpdate, loadOnedriveHelperConfigPlan,
+  maybeQueueThresholdFilesystemAnalysis,
 } from '../../routes/agents/helpers';
 import { encryptSecret } from '../../services/secretCrypto';
 import { clearGroupMembershipCache } from '../../services/onedriveGraph';
@@ -1042,6 +1044,36 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
       // from the set in memory (no savepoint), the probe is a cache hit.
       expect(beat.savepoints).toBe(2);
     }
+  });
+
+  // #15467: a nearly full disk stays nearly full, so almost every beat of such a
+  // device only learns that no automatic scan is due.
+  runDb('a nearly full disk inside its scan interval costs two reads, then none for five minutes', async () => {
+    const org = await seedOrg('full-disk');
+    const [device] = await getTestDb().insert(devices).values({
+      orgId: org.orgId, siteId: org.siteId, agentId: `full-disk-${randomUUID()}`, hostname: 'full-disk',
+      osType: 'linux', osVersion: 'test', architecture: 'amd64', agentVersion: 'test',
+    }).returning({ id: devices.id });
+    await getTestDb().insert(deviceFilesystemSnapshots).values({ deviceId: device!.id, orgId: org.orgId, scanPath: '/' });
+    const beat = () => measure(() => withDbAccessContext(
+      { scope: 'organization', orgId: org.orgId, accessibleOrgIds: [org.orgId] },
+      async () => {
+        const out = await maybeQueueThresholdFilesystemAnalysis({ id: device!.id, osType: 'linux', orgId: org.orgId }, 95);
+        return new Response(null, { status: out.queued ? 201 : 200 });
+      },
+    ));
+    // What is left without begin, the context prologue and commit.
+    const reads = (m: Measurement) => m.statements - 3 * m.transactions;
+
+    const first = await beat();
+    expect(first.status).toBe(200);
+    // The parked check and one read for the decision, as many as before #15467.
+    expect(reads(first)).toBe(2);
+    expect(first.savepoints).toBe(0);
+    advanceClock(4 * 60_000);
+    expect(reads(await beat())).toBe(0);
+    advanceClock(2 * 60_000);
+    expect(reads(await beat())).toBe(2);
   });
 
   // Learned networks (#12369 W01b, P8): an unchanged report only folds its confirmation into the beat's own device

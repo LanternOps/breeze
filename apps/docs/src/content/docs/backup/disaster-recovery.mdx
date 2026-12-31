@@ -80,7 +80,7 @@ The **bare-metal rebuild** step type behaves differently depending on the execut
 
 The **Wait timeout (minutes)** setting applies to all three execution types. It is how long each device's recovery may run before the step marks that device failed and cancels its recovery. For a failover or failback, this includes the time before someone boots the recovery media. The default is **1440** (24 hours), which is also the maximum. A whole-machine rebuild can take several hours: in testing, a Windows rebuild of about 133,000 files (20.6 GB) took over 5 hours. Steps saved on an earlier release stored the old default of **240** (4 hours) and keep it. On such a plan, a large rehearsal is cancelled at 4 hours, so open the step and raise the value.
 
-Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress.
+Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress. A reissued code stays on screen only while its recovery waits for it, and no longer than it is valid.
 
 ##### Rebuild host requirements
 
@@ -205,9 +205,9 @@ Past executions are listed on the **Executions** tab, newest first. When there a
 
 Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The plan named in an execution leads back to that plan. The **Plans** tab has a search by name and description, and a status filter.
 
-Both lists can be sorted by a column header, and you choose the columns under **Columns**. Breeze keeps your order, columns and page size for you. The executions can be sorted once all of them are loaded: while older ones are left, click **Load more** first. The tab, the filters, the order, the page and the open execution are part of the page address, so you can bookmark or share them.
+Both lists can be sorted by a column header, and you choose the columns under **Columns**. Breeze keeps your order, columns and page size for you. The executions can be sorted once all of them are loaded: while older ones are left, click **Load more** first. An order you chose before, or one from a link, waits until then: the page says so, lists the executions newest first, and applies the order once all are loaded. The tab, the filters, the order, the page and the open execution are part of the page address, so you can bookmark or share them. A link opens at its page, also when another filter was shown before. Choosing another filter in the page takes you to the first page.
 
-While an execution runs, the page refreshes by itself. It pauses while the browser tab is hidden. After three failed attempts it stops and says so, and it goes on once a refresh works.
+While an execution runs, the page refreshes by itself. It pauses while the browser tab is hidden. If a refresh fails, also for a single execution that still runs, the page says how old the list is. After three failed attempts it stops and says so, and it goes on once a refresh works.
 
 When an execution ends early, a group that was under way reads **Stopped** and a group that was never sent reads **Not run**. An execution of v0.134.0 or earlier that ended while a group was being sent can read **Unknown, may have started**: a device may have received the work, so check the devices. Work already sent to a device may go on after the execution has stopped.
 
