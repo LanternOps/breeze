@@ -196,10 +196,12 @@ async function finish(fx: Fixture, jobId: string, database: string) {
       },
     },
   });
-  const queued = (await getBackupQueue().getJobs(['waiting', 'delayed', 'prioritized']))
-    .filter((q) => (q.data as { jobId?: string }).jobId === jobId);
-  expect(queued).toHaveLength(1);
-  await withSystemDbAccessContext(() => __testOnly.processResults(queued[0]!.data as never));
+  await vi.waitFor(async () => { // queued after the commit
+    const queued = (await getBackupQueue().getJobs(['waiting', 'delayed', 'prioritized']))
+      .filter((q) => (q.data as { jobId?: string }).jobId === jobId);
+    expect(queued).toHaveLength(1);
+  });
+  await __testOnly.recordStoredResult(jobId);
   return snapshotId;
 }
 

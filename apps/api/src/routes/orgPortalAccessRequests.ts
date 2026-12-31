@@ -260,8 +260,9 @@ async function sendDecisionEmail(c: Context, orgId: string, decided: Decided, { 
  * partner request context. A failed statement there, even one caught further in
  * (issueAndSendInvite catches its own send), is rethrown when the request
  * transaction commits: a 500 that rolls the decision back. In the savepoint it
- * stops there and the decision commits with `emailSent: false`. Nothing the
- * send path writes needs to outlive a failed send, so the rollback costs nothing.
+ * stops there and the decision commits with `emailSent: false`. What the send
+ * path writes and must outlive a failed send is the invitation's record;
+ * issueAndSendInvite keeps its own reads and its send in a savepoint inside this one.
  */
 async function notifyDecision(c: Context, orgId: string, decided: Decided, names: () => Promise<EmailNames>): Promise<boolean> {
   try {

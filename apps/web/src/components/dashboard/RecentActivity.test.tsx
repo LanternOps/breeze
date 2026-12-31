@@ -51,4 +51,15 @@ describe('RecentActivity target column (#9856)', () => {
   it('keeps filter previews out of the widget', () => {
     expect(DEFAULT_DASHBOARD_EXCLUDE_ACTIONS).toContain('filter.preview');
   });
+
+  it.each(['api.post.devices.query', 'api.post.devices.query.counts'])(
+    'keeps the stored device list read %s out of the widget',
+    (action) => {
+      expect(DEFAULT_DASHBOARD_EXCLUDE_ACTIONS).toContain(action);
+    },
+  );
+
+  it('leaves the export of a device list in the widget', () => {
+    expect(DEFAULT_DASHBOARD_EXCLUDE_ACTIONS).not.toContain('api.post.devices.query.export');
+  });
 });

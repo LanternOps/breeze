@@ -59,6 +59,7 @@ export function handleVncAgentMoved(actions: VncAgentMovedActions): boolean {
 // breaks an older viewer.
 const REVOCATION_TEXT: Partial<Record<string, PlainStringKey>> = {
   session_ended: 'endedFromDashboard',
+  signed_out: 'endedSignedOut',
   hard_deadline: 'endedMaxLength',
   permissions_changed: 'endedPermissionsChanged',
   membership_removed: 'endedMembershipRemoved',

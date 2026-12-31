@@ -1,0 +1,34 @@
+{
+  "button": "Planen…",
+  "buttonFor": "{{script}} planen…",
+  "block": {
+    "no_permission": "Zum Planen benötigen Sie die Berechtigung, Automatisierungen zu ändern.",
+    "several_owners": "Ein Zeitplan gehört zu einer einzigen Organisation. Wählen Sie Geräte einer Organisation oder eine partnerweite Gerätegruppe.",
+    "partner_forbidden": "Nur Personen, die partnerweite Elemente verwalten, können für diese Gruppe planen.",
+    "partner_script": "Ein partnerweiter Zeitplan nimmt nur partnerweite und integrierte Skripte auf.",
+    "elevated": "Ein Zeitplan kann kein Skript mit erhöhten Rechten ausführen. Wählen Sie eine andere Identität."
+  },
+  "limitPerOrganization": "Die Grenze von 500 gilt bei der Ausführung für jede Organisation einzeln.",
+  "checking": "Die Organisation der Geräte wird gelesen…",
+  "checkFailed": "Die Organisation der Geräte konnte nicht gelesen werden. Versuchen Sie es erneut.",
+  "storeFailed": "Der Browser hat die Auswahl nicht gespeichert. Daher kann der Editor nicht damit geöffnet werden.",
+  "name": {
+    "item": "{{script}} auf {{name}}",
+    "devices_one": "{{script}} auf {{count}} Gerät",
+    "devices_other": "{{script}} auf {{count}} Geräten",
+    "groups_one": "{{script}} auf {{count}} Gerätegruppe",
+    "groups_other": "{{script}} auf {{count}} Gerätegruppen"
+  },
+  "notice": {
+    "item": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{name}}.",
+    "devices_one": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Gerät.",
+    "devices_other": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Geräten.",
+    "groups_one": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Gerätegruppe.",
+    "groups_other": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Gerätegruppen.",
+    "next": "Wählen Sie den Zeitpunkt der Ausführung und dann „Speichern und aktivieren“. Vorher wird nichts ausgeführt.",
+    "approval": "Geben Sie das Skript im letzten Schritt vorab frei, sonst wartet jede Ausführung auf eine Freigabe.",
+    "moved": "Wenn eines dieser Geräte in eine andere Organisation verschoben wird, wird nichts ausgeführt, bis Sie die Liste ändern. Eine Gerätegruppe folgt Änderungen.",
+    "gone": "Die Auswahl aus dem Ausführungsdialog ist nicht mehr vorhanden."
+  },
+  "back": "Zurück zur vorherigen Seite"
+}
