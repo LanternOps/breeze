@@ -621,11 +621,10 @@ jobs:
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
       # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The old single api program needed ~9.9 GB and OOMed at
-      # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
-      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
-      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      # default heap. The runtime half of the api check needs the most, about
+      # 9 GB. The test half reached this limit on 2026-12-31 and is now checked
+      # in parts of about 6 GB at most (apps/api/tsconfig.tests.json). The
+      # runner has 16 GB, so do not raise this value.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -651,9 +650,10 @@ jobs:
 
       # Build mode checks apps/api src once (tsconfig.src.json, emits .d.ts
       # into apps/api/.tsbuild) and then the test files against those
-      # declarations (tsconfig.tests.json), instead of one program holding
-      # both (#6270). Together the two cover every file the old
-      # `tsc --noEmit -p apps/api/tsconfig.json` did.
+      # declarations, one part after another in this one process
+      # (tsconfig.tests.json lists the parts, #6270). Together they cover every
+      # file that `tsc --noEmit -p apps/api/tsconfig.json` does;
+      # apiTypecheckProjects.test.ts proves that no file is left out.
       - name: Run TypeScript type check
         run: pnpm exec tsc --build apps/api/tsconfig.tests.json
 
