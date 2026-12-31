@@ -34,7 +34,6 @@ describe('RecoveryBootstrapTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockResolvedValue(undefined),
@@ -720,6 +719,12 @@ describe('RecoveryBootstrapTab', () => {
     expect(screen.getAllByRole('button', { name: /^View$/i })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: /Revoke/i }));
+    // Nothing is sent before the answer, and the question names what goes.
+    const question = screen.getByTestId('recovery-token-revoke-dialog');
+    expect(question).toHaveTextContent('Revoke the recovery token for device-1?');
+    expect(question).toHaveTextContent('token-active');
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -992,6 +997,118 @@ describe('RecoveryBootstrapTab token list', () => {
     await screen.findByText('token-2', { selector: 'td p' });
     fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
     expect(rowIds()).toEqual(['token-2']);
+  });
+
+  it.each([
+    ['revoked', 'token-2'],
+    ['bare metal', 'token-2'],
+    ['d:\\restore', 'token-2'],
+    ['rack 4', 'token-2'],
+  ])('finds a token by what its row shows: %s (F35)', async (query, id) => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [
+      token(1),
+      { ...token(2), status: 'revoked', restoreType: 'bare_metal', targetConfig: { targetPaths: { 'C:\\Data': 'D:\\Restore' }, notes: 'Rack 4' } },
+    ] });
+    render(<RecoveryBootstrapTab />);
+    const row = (await screen.findByText('token-2', { selector: 'td p' })).closest('tr')!;
+    expect(row.textContent!.toLowerCase()).toContain(query);
+    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+    expect(rowIds()).toEqual([id]);
+  });
+
+  it('does not find a token by a word that its row does not show (F35)', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [{ ...token(1), restoreType: 'bare_metal' }] });
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-1', { selector: 'td p' });
+    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: 'bare_metal' } });
+    expect(rowIds()).toEqual([]);
+  });
+
+  it('says beside the search that it covers only the loaded tokens (F35)', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1)], pagination: { limit: 100, offset: 0, count: 1, total: 2 } });
+    pages['/backup/bmr/tokens?limit=100&offset=1'] = () => makeJsonResponse({ data: [token(2)], pagination: { limit: 100, offset: 1, count: 1, total: 2 } });
+    render(<RecoveryBootstrapTab />);
+    const search = await screen.findByLabelText('Search tokens');
+    expect(screen.getByTestId('recovery-search-cut')).toHaveTextContent('Search and filters only cover the tokens loaded so far');
+    expect(search).toHaveAccessibleDescription(/only cover the tokens loaded so far/);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+    await screen.findByText('token-2', { selector: 'td p' });
+    expect(screen.queryByTestId('recovery-search-cut')).toBeNull();
+  });
+
+  it('keeps a shown recovery code when the snapshots are read again and there are no tokens (F37)', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [] });
+    pages['/backup/snapshots'] = () => makeJsonResponse({}, false);
+    pages['/backup/snapshots?bareMetalRestorable=true'] = () => makeJsonResponse({ data: [{ id: 's1', deviceId: 'device-1', label: 'Nightly', createdAt: '2026-03-28T10:00:00Z' }] });
+    pages['/backup/bmr/recoveries?'] = () => makeJsonResponse({
+      id: 'recovery-1', deviceId: 'device-1', snapshotId: 's1', identity: 'original', status: 'created',
+      overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', code: 'ABC-DEF-GHJ',
+    }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    const failed = await screen.findByTestId('recovery-snapshots-error');
+    const panel = within(screen.getByTestId('bare-metal-recovery-panel'));
+    await panel.findByRole('option', { name: /Nightly/ });
+    fireEvent.change(panel.getByLabelText('Snapshot'), { target: { value: 's1' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Create recovery code' }));
+    await screen.findByText('ABC-DEF-GHJ');
+
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => (String(input) === '/backup/snapshots'
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : pages[String(input)]?.() ?? makeJsonResponse({ data: [] })));
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(screen.getByText('ABC-DEF-GHJ')).toBeInTheDocument();
+    await act(async () => answer(makeJsonResponse({ data: [] })));
+    expect(screen.getByText('ABC-DEF-GHJ')).toBeInTheDocument();
+  });
+});
+
+describe('RecoveryBootstrapTab: which way to rebuild a machine (F36)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input) === '/backup/bmr/boot-media?limit=100'
+        ? [{ platform: 'linux', arch: 'amd64', version: '1.2.3', filename: 'breeze-recovery-linux-amd64.iso', downloadUrl: '/iso' }] : [],
+    }));
+  });
+
+  it('says at the top which way fits which machine, under the names the two forms carry', async () => {
+    render(<RecoveryBootstrapTab />);
+    const guide = await screen.findByTestId('recovery-ways');
+    const code = within(guide).getByTestId('recovery-way-code');
+    expect(code).toHaveTextContent('Bare-metal recovery');
+    expect(code).toHaveTextContent('Linux');
+    const token = within(guide).getByTestId('recovery-way-token');
+    expect(token).toHaveTextContent('Create recovery token');
+    expect(token).toHaveTextContent(/Windows and macOS/);
+    expect(token).toHaveTextContent(/Install the operating system first/);
+    for (const name of ['Bare-metal recovery', 'Create recovery token']) {
+      expect(guide.compareDocumentPosition(screen.getByRole('heading', { name })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('offers the recovery media to somebody who has made no token', async () => {
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByText('breeze-recovery-linux-amd64.iso')).toBeInTheDocument();
+    expect(screen.getByText(/Create or load a recovery token to inspect/)).toBeInTheDocument();
+  });
+
+  it('says that the server offers no media only once it has answered so', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => (String(input) === '/backup/bmr/boot-media?limit=100'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : makeJsonResponse({ data: [] })));
+    render(<RecoveryBootstrapTab />);
+    const media = await screen.findByTestId('recovery-boot-media');
+    expect(media).not.toHaveTextContent('No bootable recovery media');
+    await act(async () => answer(makeJsonResponse({ data: [] })));
+    expect(media).toHaveTextContent('No bootable recovery media is available on this server.');
+  });
+
+  it('says what the lookup by ID is for', async () => {
+    render(<RecoveryBootstrapTab />);
+    const lookup = await screen.findByTestId('recovery-token-lookup');
+    expect(lookup).toHaveTextContent('not in the list');
+    expect(lookup).toHaveTextContent('does not start a recovery');
   });
 });
 

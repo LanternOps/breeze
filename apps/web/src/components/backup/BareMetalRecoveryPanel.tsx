@@ -147,6 +147,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const [createErrorReasons, setCreateErrorReasons] = useState<string[]>([]);
   const [created, setCreated] = useState<CreatedRecovery | null>(null);
   const [active, setActive] = useState<RecoverySummary | null>(null);
+  const snapshotSelect = useRef<HTMLSelectElement | null>(null);
+  // Set when a code was closed: the form that takes its place gets the focus the closed button had.
+  const focusForm = useRef(false);
 
   const orgQuery = useMemo(() => (orgId ? `orgId=${encodeURIComponent(orgId)}&` : ''), [orgId]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -292,6 +295,21 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     }
   }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
 
+  // The code goes for good: nothing here keeps it. The status of its recovery stays in view.
+  const closeCode = () => {
+    focusForm.current = true;
+    setCreated(null);
+    setSelectedSnapshotId('');
+    setIdentity('original');
+    setCreateError(null);
+    setCreateErrorReasons([]);
+  };
+  useEffect(() => {
+    if (created || !focusForm.current) return;
+    focusForm.current = false;
+    snapshotSelect.current?.focus();
+  }, [created]);
+
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
     // Every other failure was surfaced by submitCreate itself.
@@ -345,6 +363,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </label>
             <select
               id="bare-metal-recovery-snapshot"
+              ref={snapshotSelect}
               className="w-full rounded border px-2 py-1 text-sm"
               value={selectedSnapshotId}
               onChange={(e) => setSelectedSnapshotId(e.target.value)}
@@ -438,6 +457,17 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               time: formatTime(created.codeExpiresAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             })}
           </p>
+          <p className="text-xs text-muted-foreground" data-testid="bare-metal-recovery-code-once">
+            {t('bareMetalRecovery.codeShownOnce')}
+          </p>
+          <button
+            type="button"
+            className="mt-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            data-testid="bare-metal-recovery-next"
+            onClick={closeCode}
+          >
+            {t('bareMetalRecovery.closeAndCreateAnother')}
+          </button>
         </div>
       )}
 
