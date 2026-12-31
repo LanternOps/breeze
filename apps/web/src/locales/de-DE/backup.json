@@ -1119,6 +1119,7 @@
     "figuresFailed": "Die SLA-Werte konnten nicht geladen werden.",
     "configsFailed": "Die SLA-Konfigurationen konnten nicht geladen werden.",
     "eventsFailed": "Die Verletzungsereignisse konnten nicht geladen werden.",
+    "eventsPageFailed": "Diese Seite der Verletzungsereignisse konnte nicht geladen werden.",
     "updateFailed": "Die SLA-Konfiguration konnte nicht geändert werden. Versuchen Sie es erneut.",
     "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
   },

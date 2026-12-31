@@ -1119,6 +1119,7 @@
     "figuresFailed": "No se pudieron cargar las cifras del SLA.",
     "configsFailed": "No se pudieron cargar las configuraciones de SLA.",
     "eventsFailed": "No se pudieron cargar los eventos de incumplimiento.",
+    "eventsPageFailed": "No se pudo cargar esta página de los eventos de incumplimiento.",
     "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo.",
     "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
   },

@@ -11,6 +11,10 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
+const EVENTS = '/backup/sla/events?';
+/** A page of events; without a total, all there are. */
+const eventPage = (data: unknown[] = [], total = data.length) => makeJsonResponse({ data, pagination: { limit: 25, offset: 0, count: data.length, total } });
+
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
     ok,
@@ -28,9 +32,8 @@ describe('SLADashboard', () => {
       if (url === '/backup/sla/dashboard') {
         return makeJsonResponse({ data: {} });
       }
-      if (url === '/backup/sla/configs' || url === '/backup/sla/events') {
-        return makeJsonResponse({ data: [] });
-      }
+      if (url === '/backup/sla/configs') return makeJsonResponse({ data: [] });
+      if (url.startsWith(EVENTS)) return eventPage();
       return makeJsonResponse({});
     });
   });
@@ -55,7 +58,7 @@ describe('SLADashboard', () => {
     ['the server refuses a user limited to sites', [{ resource: 'organizations', action: '*' }], { canWrite: false }],
   ])('offers no change of SLA rules when %s', async (_name, permissions, extra) => {
     useAuthStore.setState({ user: { id: 'u', permissions } as never });
-    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
+    fetchMock.mockImplementation(async (input) => String(input).startsWith(EVENTS) ? eventPage() : makeJsonResponse(String(input) === '/backup/sla/configs'
       ? { data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 45, rtoTargetMinutes: 99, isActive: true, targetDevices: ['a'], targetGroups: [] }], ...extra }
       : { data: String(input).endsWith('dashboard') ? {} : [] }));
     render(<SLADashboard />);
@@ -191,13 +194,13 @@ describe('SLADashboard failed reads (F2)', () => {
   const serve = (failing: string[], reject = false) =>
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (failing.some((part) => url.endsWith(part))) {
+      if (failing.some((part) => url.split('?')[0]!.endsWith(part))) {
         if (reject) throw new Error('Failed to fetch');
         return makeJsonResponse({ error: 'boom' }, false, 500);
       }
       if (url.endsWith('dashboard')) return makeJsonResponse({ data: { activeConfigs: 1, compliancePercent: 99, activeBreaches: 0 } });
       if (url.endsWith('configs')) return makeJsonResponse({ data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetDevices: ['a'] }] });
-      return makeJsonResponse({ data: [] });
+      return url.startsWith(EVENTS) ? eventPage() : makeJsonResponse({ data: [] });
     });
 
   it.each([false, true])('shows no zeros, no green check and no empty lists when every read failed (rejects: %s)', async (reject) => {
@@ -235,8 +238,8 @@ describe('SLADashboard breach event device cell', () => {
   const serve = (event: Record<string, unknown>) =>
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url === '/backup/sla/events') {
-        return makeJsonResponse({ data: [{ id: 'e-1', eventType: 'missed', detectedAt: '2026-04-01T00:00:00Z', resolvedAt: null, ...event }] });
+      if (url.startsWith(EVENTS)) {
+        return eventPage([{ id: 'e-1', eventType: 'missed', detectedAt: '2026-04-01T00:00:00Z', resolvedAt: null, ...event }]);
       }
       return makeJsonResponse({ data: url.endsWith('dashboard') ? {} : [] });
     });
@@ -299,9 +302,9 @@ describe('SLADashboard breach event device cell', () => {
     [{ targetDevices: ['d1'], targetGroups: [] }, ['1 device']],
     [{ targetDevices: null, targetGroups: ['g1', 'g2'] }, ['2 device groups']],
   ])('says every device and group a target covers, also when they cannot be named (F47)', async (targets, texts) => {
-    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
+    fetchMock.mockImplementation(async (input) => String(input).startsWith(EVENTS) ? eventPage() : makeJsonResponse(String(input) === '/backup/sla/configs'
       ? { data: [{ id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, ...targets }] }
-      : String(input) === '/backup/sla/events' ? { data: [] } : { data: {} }));
+      : { data: {} }));
     render(<SLADashboard />);
     const cell = await screen.findByTestId('sla-config-targets');
     expect([...cell.children].map((line) => line.textContent)).toEqual(texts);
@@ -326,7 +329,7 @@ describe('SLADashboard breach event device cell', () => {
           page: { nextCursor: null, returned: 1, total: 6, hasMore: false, observedAt: '' },
         });
       }
-      return makeJsonResponse({ data: url === '/backup/sla/events' ? [] : {} });
+      return url.startsWith(EVENTS) ? eventPage() : makeJsonResponse({ data: {} });
     });
     render(<SLADashboard />);
     const lines = () => screen.getAllByTestId('sla-config-targets').map((cell) => [...cell.children].map((line) => line.textContent));
@@ -334,5 +337,104 @@ describe('SLADashboard breach event device cell', () => {
       ['Devices: Accounts, host-d2, host-d3 and 2 more', 'Device groups: Servers'],
       ['Devices: Accounts and 1 more'],
     ]));
+  });
+});
+
+describe('SLADashboard breach event pages (F34)', () => {
+  const all = Array.from({ length: 130 }, (_, i) => ({
+    id: `e-${i}`, deviceId: `d-${i}`, deviceName: `PC ${i}`, eventType: 'rpo_breach', detectedAt: '2026-04-01T00:00:00Z', resolvedAt: null,
+  }));
+  /** Offsets whose read fails. */
+  let failing: number[];
+  let events: typeof all;
+  const eventReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/backup/sla/events'));
+  const range = () => screen.getByTestId('sla-events-pager-range').textContent;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: '*' }] } as never });
+    failing = [];
+    events = all;
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname === '/backup/sla/configs') {
+        return makeJsonResponse({ data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetDevices: [], targetGroups: [] }] });
+      }
+      if (url.pathname !== '/backup/sla/events') return makeJsonResponse({ data: {} });
+      const offset = Number(url.searchParams.get('offset'));
+      if (failing.includes(offset)) return makeJsonResponse({ error: 'boom' }, false, 500);
+      return eventPage(events.slice(offset, offset + Number(url.searchParams.get('limit'))), events.length);
+    });
+  });
+
+  it('says how many events there are and reads the next ones on demand', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    expect(range()).toBe('1–25 of 130');
+    expect(screen.queryByText('PC 25')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
+    await screen.findByText('PC 25');
+    expect(range()).toBe('26–50 of 130');
+    expect(screen.queryByText('PC 0')).toBeNull();
+    expect(eventReads()).toEqual(['/backup/sla/events?limit=25&offset=0', '/backup/sla/events?limit=25&offset=25']);
+  });
+
+  it('starts at the first page again when the page size changes', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
+    await screen.findByText('PC 25');
+    fireEvent.change(screen.getByTestId('sla-events-pager-size'), { target: { value: '100' } });
+    await screen.findByText('PC 99');
+    expect(range()).toBe('1–100 of 130');
+    expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=100&offset=0');
+  });
+
+  it('says that a further page could not be read, and keeps the way back and Retry', async () => {
+    failing = [25];
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
+    const error = await screen.findByTestId('sla-events-error');
+    expect(error).toHaveTextContent('This page of the breach events could not be loaded.');
+    expect(screen.queryByText('PC 0')).toBeNull();
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+    // The rest of the tab stays.
+    expect(screen.getByText('Gold')).toBeTruthy();
+    expect(range()).toBe('26–50 of 130');
+
+    failing = [];
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await screen.findByText('PC 25');
+    expect(screen.queryByTestId('sla-events-error')).toBeNull();
+  });
+
+  it('goes to the last page when the list became shorter, and never calls it empty', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    events = all.slice(0, 30);
+    fireEvent.click(screen.getByTestId('sla-events-pager-last'));
+    await screen.findByText('PC 29');
+    expect(range()).toBe('26–30 of 30');
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+  });
+
+  it('calls an answer without a total a failed read, not the whole list', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith(EVENTS) ? makeJsonResponse({ data: all.slice(0, 5) }) : answer(input, init)));
+    render(<SLADashboard />);
+    expect(await screen.findByTestId('sla-events-error')).toHaveTextContent('The breach events could not be loaded.');
+  });
+
+  it('reads the page on screen again after an SLA configuration was switched', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
+    await screen.findByText('PC 25');
+    fireEvent.click(screen.getByRole('switch'));
+    await waitFor(() => expect(eventReads()).toHaveLength(3));
+    expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=25&offset=25');
+    expect(await screen.findByText('PC 25')).toBeTruthy();
   });
 });
