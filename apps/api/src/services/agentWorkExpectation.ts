@@ -11,16 +11,15 @@ import { getRedis } from './redis';
  * forged/replayed result can be dropped.
  *
  * Two shapes, both **fail-closed** — if Redis is unavailable or errors, the
- * result is not trusted. The answer says so apart from "no such expectation"
- * (#14835): the caller then asks the agent to send the result again instead of
- * acknowledging it, because the agent deletes its copy on an acknowledgement.
+ * consume returns `{ ok: false }` and the caller drops the result (degrades to
+ * "not-completed", which is the safe direction: we under-report protection
+ * rather than trust the agent):
  *
- *  - {@link recordDispatchedExpectation} / {@link checkDispatchedExpectation} /
- *    {@link consumeDispatchedExpectation}: server-dispatched work (F6 backup
- *    jobs). The dispatcher records the expectation when it sends the command;
- *    the result path checks it, records the result, and consumes it only then,
- *    so a result that could not be recorded can be sent again. Replay,
- *    never-dispatched job UUIDs, and a result for the wrong device all miss.
+ *  - {@link recordDispatchedExpectation} / {@link consumeDispatchedExpectation}:
+ *    server-dispatched work (F6 backup jobs). The dispatcher records the
+ *    expectation when it sends the command; the result path consumes it exactly
+ *    once. Replay, never-dispatched job UUIDs, and a result for the wrong device
+ *    all fail to consume.
  *
  *  - {@link claimConsumeOnce}: derived expectation (F5 vault auto-sync). There is
  *    no server dispatch to bind to, so legitimacy is established separately (a
@@ -94,26 +93,6 @@ export async function recordDispatchedExpectation(
       `[AgentWorkExpectation] Failed to record ${kind} expectation (device=${deviceId}, key=${key}):`,
       err,
     );
-  }
-}
-
-/**
- * Is this unit of dispatched work still outstanding? Does not consume it.
- * `unavailable` (Redis down or failing) must be treated as untrusted too, but it
- * says nothing about the result, so the agent has to be asked for it again.
- */
-export async function checkDispatchedExpectation(
-  kind: AgentWorkExpectationKind,
-  deviceId: string,
-  key: string,
-): Promise<'outstanding' | 'missing' | 'unavailable'> {
-  try {
-    const redis = getRedis();
-    if (!redis) return 'unavailable';
-    return (await redis.exists(dispatchedKey(kind, deviceId, key))) === 1 ? 'outstanding' : 'missing';
-  } catch (err) {
-    console.error(`[AgentWorkExpectation] Failed to check ${kind} expectation (device=${deviceId}, key=${key}):`, err);
-    return 'unavailable';
   }
 }
 
@@ -195,8 +174,8 @@ export async function refreshDispatchedExpectation(
  * Claim a derived (non-dispatched) unit of work consume-once. Returns
  * `{ ok: true }` only on the first claim for this (kind, device, key); replays
  * return `{ ok: false }`. Fail-closed on Redis unavailable/error, marked
- * `unavailable` because that is not a replay. Uses `SET ... NX` so the claim is
- * atomic.
+ * `unavailable` because that is not a replay (#14835). Uses `SET ... NX` so the
+ * claim is atomic.
  */
 export async function claimConsumeOnce(
   kind: AgentWorkExpectationKind,

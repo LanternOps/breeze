@@ -6,7 +6,6 @@ const redisState: {
     set: ReturnType<typeof vi.fn>;
     eval: ReturnType<typeof vi.fn>;
     pexpire: ReturnType<typeof vi.fn>;
-    exists: ReturnType<typeof vi.fn>;
     del: ReturnType<typeof vi.fn>;
   } | null;
 } = { store: new Map(), client: null };
@@ -16,7 +15,6 @@ vi.mock('./redis', () => ({
 }));
 
 import {
-  checkDispatchedExpectation,
   claimConsumeOnce,
   consumeDispatchedExpectation,
   recordDispatchedExpectation,
@@ -49,7 +47,6 @@ function buildRedisClient() {
     pexpire: vi.fn(async (key: string, _ms: number) => {
       return redisState.store.has(key) ? 1 : 0;
     }),
-    exists: vi.fn(async (key: string) => (redisState.store.has(key) ? 1 : 0)),
     del: vi.fn(async (key: string) => (redisState.store.delete(key) ? 1 : 0)),
   };
 }
@@ -174,23 +171,11 @@ describe('refreshDispatchedExpectation (non-terminal TTL refresh — progress pi
   });
 });
 
-describe('an unavailable store is not the same as "not expected" (#14835)', () => {
-  it('checks a dispatch without using it up', async () => {
-    expect(await checkDispatchedExpectation('backup', 'device-1', 'job-1')).toBe('missing');
-    await recordDispatchedExpectation('backup', 'device-1', 'job-1');
-    expect(await checkDispatchedExpectation('backup', 'device-1', 'job-1')).toBe('outstanding');
-    expect(await checkDispatchedExpectation('backup', 'device-2', 'job-1')).toBe('missing');
-    expect(await consumeDispatchedExpectation('backup', 'device-1', 'job-1')).toEqual({ ok: true });
-    expect(await checkDispatchedExpectation('backup', 'device-1', 'job-1')).toBe('missing');
-  });
-
+describe('a claim that could not be made, or was given back (#14835)', () => {
   it('says so when Redis is gone or fails', async () => {
-    redisState.client!.exists.mockRejectedValueOnce(new Error('Command timed out'));
-    expect(await checkDispatchedExpectation('backup', 'device-1', 'job-1')).toBe('unavailable');
     redisState.client!.set.mockRejectedValueOnce(new Error('Command timed out'));
     expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: false, unavailable: true });
     redisState.client = null;
-    expect(await checkDispatchedExpectation('backup', 'device-1', 'job-1')).toBe('unavailable');
     expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: false, unavailable: true });
   });
 

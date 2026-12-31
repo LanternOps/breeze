@@ -33,7 +33,6 @@ import {
   localVaults,
 } from '../../db/schema';
 import { processOrphanedCommandResult } from '../../routes/agentWs';
-import { checkDispatchedExpectation, recordDispatchedExpectation } from '../../services/agentWorkExpectation';
 import { getRedis } from '../../services/redis';
 import { getBackupQueue } from '../../jobs/backupEnqueue';
 
@@ -107,7 +106,8 @@ async function seedDeviceWithBackup(): Promise<Seeded> {
   return { orgId: org.id, deviceId: device!.id, agentId, configId: config!.id };
 }
 
-async function insertBackupJob(s: Seeded, status: 'pending' | 'running' | 'completed' | 'failed') {
+/** `sent`: with the publish deadline that a dispatch stamps before the command goes out. */
+async function insertBackupJob(s: Seeded, status: 'pending' | 'running' | 'completed' | 'failed', sent = false) {
   const db = getTestDb();
   const [job] = await db
     .insert(backupJobs)
@@ -118,6 +118,7 @@ async function insertBackupJob(s: Seeded, status: 'pending' | 'running' | 'compl
       status,
       type: 'manual',
       startedAt: new Date(),
+      publishLeaseExpiresAt: sent ? new Date(Date.now() + 60 * 60_000) : null,
     })
     .returning({ id: backupJobs.id });
   return job!.id;
@@ -323,14 +324,12 @@ describe('F5 — vault auto-sync orphan result integrity', () => {
 describe('F6 — backup completion forgery integrity', () => {
   it('accepts a backup result for a dispatched job exactly once; replay is rejected', async () => {
     const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'running');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+    const jobId = await insertBackupJob(s, 'running', true);
 
     await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
-    expect(await resultJobExists(jobId)).toBe(true);
+    await vi.waitFor(async () => expect(await resultJobExists(jobId)).toBe(true)); // queued after the commit
 
-    // Replay: the dispatch expectation was consumed, so the second result is
-    // dropped. Remove the enqueued job first so its presence can't mask a drop.
+    // Replay: the job has its result, so the second one is dropped. Remove the enqueued job first so its presence can't mask a drop.
     await getBackupQueue().getJob(`backup-result-${jobId}`).then((j) => j?.remove());
     await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
     expect(await resultJobExists(jobId)).toBe(false);
@@ -338,7 +337,7 @@ describe('F6 — backup completion forgery integrity', () => {
 
   it('rejects a backup result for a job UUID that was never dispatched', async () => {
     const s = await seedDeviceWithBackup();
-    // Job row exists + agent owns the device, but no dispatch expectation recorded.
+    // Job row exists + agent owns the device, but nothing says that the job was sent.
     const jobId = await insertBackupJob(s, 'running');
 
     await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
@@ -348,14 +347,14 @@ describe('F6 — backup completion forgery integrity', () => {
 
   it('rejects a re-driven result for an already-terminal (consumed) job', async () => {
     const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'completed');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
+    const jobId = await insertBackupJob(s, 'completed', true);
 
-    // First result consumes the expectation.
+    // The first result is taken.
     await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
+    await vi.waitFor(async () => expect(await resultJobExists(jobId)).toBe(true));
     await getBackupQueue().getJob(`backup-result-${jobId}`).then((j) => j?.remove());
 
-    // Re-drive after terminal: expectation already consumed → dropped.
+    // Re-drive after terminal: the job has its result → dropped.
     await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
     expect(await resultJobExists(jobId)).toBe(false);
   });
@@ -364,8 +363,7 @@ describe('F6 — backup completion forgery integrity', () => {
     // device B owns a dispatched job; agent A (different org) tries to report it.
     const a = await seedDeviceWithBackup();
     const b = await seedDeviceWithBackup();
-    const jobB = await insertBackupJob(b, 'running');
-    await recordDispatchedExpectation('backup', b.deviceId, jobB);
+    const jobB = await insertBackupJob(b, 'running', true);
 
     // Under agent A's own org context the job row isn't even visible (RLS) and
     // the agent-ownership guard rejects it; the result must be dropped.
@@ -378,55 +376,6 @@ describe('F6 — backup completion forgery integrity', () => {
 /** An `ack` makes the agent delete its copy, so a result that was not recorded must be refused and accepted again later. */
 describe('#14835 — a result that could not be recorded can be sent again', () => {
   afterEach(() => vi.restoreAllMocks());
-
-  it('backup: the dispatch cannot be checked, then it can', async () => {
-    const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'running');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
-
-    vi.spyOn(getRedis()!, 'exists').mockRejectedValueOnce(new Error('Command timed out'));
-    expect(await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).toBe('processing_failed');
-    expect(await resultJobExists(jobId)).toBe(false);
-
-    expect(await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).toBeUndefined();
-    expect(await resultJobExists(jobId)).toBe(true);
-    expect(await checkDispatchedExpectation('backup', s.deviceId, jobId)).toBe('missing');
-  });
-
-  it('backup: the queue refuses the result and Redis is gone right after it, then both are back', async () => {
-    const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'running');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
-
-    vi.spyOn(getBackupQueue(), 'add').mockRejectedValueOnce(new Error('Connection is closed.'));
-    const set = vi.spyOn(getRedis()!, 'set').mockRejectedValue(new Error('Connection is closed.'));
-    await expect(runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))).rejects.toThrow('Connection is closed.');
-    set.mockRestore();
-
-    await runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId));
-    expect(await resultJobExists(jobId)).toBe(true);
-  });
-
-  it('backup: the transaction fails after the result was taken, and the dispatch stays open', async () => {
-    const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'running');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
-
-    const context = { scope: 'organization' as const, orgId: s.orgId, accessibleOrgIds: [s.orgId], accessiblePartnerIds: [], currentPartnerId: null };
-    await expect(withDbAccessContext(context, async () => {
-      await processOrphanedCommandResult(s.agentId, s.deviceId, backupResult(jobId));
-      throw new Error('commit failed');
-    })).rejects.toThrow('commit failed');
-    expect(await checkDispatchedExpectation('backup', s.deviceId, jobId)).toBe('outstanding');
-  });
-
-  it('backup: two results at the same time make one queue job', async () => {
-    const s = await seedDeviceWithBackup();
-    const jobId = await insertBackupJob(s, 'running');
-    await recordDispatchedExpectation('backup', s.deviceId, jobId);
-    await Promise.all([1, 2].map(() => runHandler(s.orgId, s.agentId, s.deviceId, backupResult(jobId))));
-    expect(await getBackupQueue().getJobCountByTypes('waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed')).toBe(1);
-  });
 
   it('vault: the claim cannot be made, or the write fails; the same result is applied later', async () => {
     const s = await seedDeviceWithBackup();

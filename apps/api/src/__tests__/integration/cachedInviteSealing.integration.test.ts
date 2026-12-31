@@ -148,7 +148,7 @@ describe.skipIf(!RUN)('one-time invite sealing (real Redis + Postgres)', () => {
     expect(await tokens.peekPortalCapabilityToken('invite', 'portal-token')).toEqual({ format: 'v2', payload: v2 });
     expect(await tokens.consumePortalCapabilityToken('invite', 'legacy-token')).toEqual({ format: 'legacy', portalUserId: legacyPortalUser });
     // …and refuse what was left unsealed, like an unknown token.
-    expect(await staff.readStaffInviteGrant(redis, sha('no-lifetime'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+    expect(await staff.readStaffInviteGrant(redis, sha('no-lifetime'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
     expect(await tokens.consumePortalCapabilityToken('invite', 'junk-portal')).toBeNull();
   });
 
@@ -166,7 +166,7 @@ describe.skipIf(!RUN)('one-time invite sealing (real Redis + Postgres)', () => {
     expect(await sealing.sealCachedInvites({ redis: redisMod.getRedis() })).toEqual({ status: 'already_complete' });
     expect(await redis.get(lateKey)).toBe(lateUser);
     state.__testOnly.reset();
-    expect(await staff.readStaffInviteGrant(redis, sha('late'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+    expect(await staff.readStaffInviteGrant(redis, sha('late'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
   });
 
   it('two replicas at once: every invite is sealed exactly once and nothing fails', async () => {
@@ -226,7 +226,7 @@ describe.skipIf(!RUN)('one-time invite sealing (real Redis + Postgres)', () => {
     // Once recorded, an unsealed invite planted later is refused.
     await redis.set(`invite:${sha('planted')}`, randomUUID(), 'PX', DAY_MS);
     state.__testOnly.reset();
-    expect(await staff.readStaffInviteGrant(redis, sha('planted'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+    expect(await staff.readStaffInviteGrant(redis, sha('planted'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
   });
 
   it('the time limit passes with the step never completing: readers refuse unsealed invites and the step seals nothing', async () => {
@@ -249,7 +249,7 @@ describe.skipIf(!RUN)('one-time invite sealing (real Redis + Postgres)', () => {
       .where(eq(systemOneTimeTasks.taskKey, 'seal-cached-invites:v1'));
     state.__testOnly.reset();
 
-    expect(await staff.readStaffInviteGrant(redis, sha('stale-staff'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+    expect(await staff.readStaffInviteGrant(redis, sha('stale-staff'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
     expect(await tokens.peekPortalCapabilityToken('invite', 'stale-portal')).toBeNull();
 
     expect(await sealing.sealCachedInvites({ redis: redisMod.getRedis() })).toMatchObject({ status: 'expired' });
@@ -292,12 +292,12 @@ describe.skipIf(!RUN)('one-time invite sealing (real Redis + Postgres)', () => {
     // An unsealed invite planted after completion: A refuses it, and so does B
     // once its short cache has lapsed, without anything shared in process.
     await redis.set(`invite:${sha('after')}`, randomUUID(), 'PX', DAY_MS);
-    expect(await staff.readStaffInviteGrant(redis, sha('after'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+    expect(await staff.readStaffInviteGrant(redis, sha('after'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
     const realNow = Date.now;
     const later = realNow() + stateB.UNSEALED_INVITE_ANSWER_CACHE_MS + 1_000;
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => later);
     try {
-      expect(await staffB.readStaffInviteGrant(redis, sha('after'))).toEqual({ status: 'refused', reason: 'unsealed', raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) });
+      expect(await staffB.readStaffInviteGrant(redis, sha('after'))).toEqual({ status: 'refused', reason: 'unsealed', redis: { raw: expect.any(String), key: expect.stringMatching(/^invite:[0-9a-f]{64}$/) } });
     } finally {
       spy.mockRestore();
     }

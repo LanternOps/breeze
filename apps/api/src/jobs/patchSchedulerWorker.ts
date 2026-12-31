@@ -37,6 +37,8 @@ import {
   filterOrphanedJobIds,
   type StaleScheduledJob,
 } from './patchJobExecutor';
+import { recoverPatchRuns } from './patchRunRecovery';
+import { givePatchTurns } from './patchRunTurns';
 import { captureException } from '../services/sentry';
 import { buildPatchesSnapshot } from '../services/patchJobSnapshot';
 import { insertScheduledOccurrenceJob } from '../services/patchScheduleOccurrence';
@@ -54,6 +56,12 @@ import {
   type AssignmentToExpand,
 } from '../services/configPolicyAssignmentDevices';
 import { createExecutionTargetScan, type ExecutionTargetScan } from '../services/executionTargetGating';
+import {
+  closeScheduleScan,
+  isLateSlot,
+  openScheduleScan,
+} from '../services/scheduleLookback';
+import { devicesUnchangedSince, patchPoliciesChangedAt } from '../services/patchRunPolicy';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -95,6 +103,8 @@ interface DueGroup {
   orgId: string;
   timezone: string;
   occurrenceKey: string;
+  /** The occurrence's own minute; earlier than the scan's when it is caught up. */
+  slot: Date;
   deviceIds: string[];
 }
 
@@ -149,6 +159,19 @@ function getDueOccurrenceKey(settings: PatchInlineSettings, timezone: string, no
   const hh = String(targetHour).padStart(2, '0');
   const min = String(targetMinute).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+/** The newest occurrence in the minutes the scan answers for. */
+function findDueOccurrence(
+  settings: PatchInlineSettings,
+  timezone: string,
+  minutes: readonly Date[],
+): { occurrenceKey: string; slot: Date } | null {
+  for (const slot of minutes) {
+    const occurrenceKey = getDueOccurrenceKey(settings, timezone, slot);
+    if (occurrenceKey) return { occurrenceKey, slot };
+  }
+  return null;
 }
 
 const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -360,9 +383,11 @@ interface ClosestWinsCache {
    * ~2 s per due group past the 60 s tick.
    */
   retriesExhausted: boolean;
+  /** Errors that were reported here, so the per-policy catch does not report them again. */
+  reported: WeakSet<object>;
 }
 
-/** Waits between winner-lookup attempts. The due window is a single minute (getDueOccurrenceKey). */
+/** Waits between winner-lookup attempts. A policy that still fails is asked again by the next scans. */
 const CLOSEST_WINS_RETRY_DELAYS_MS = [500, 1500];
 
 async function withClosestWinsRetry<T>(
@@ -377,13 +402,14 @@ async function withClosestWinsRetry<T>(
       const delay = cache.retriesExhausted ? undefined : CLOSEST_WINS_RETRY_DELAYS_MS[attempt];
       if (delay === undefined) {
         cache.retriesExhausted = true;
-        // The caller's per-policy catch only logs to the console, and the
-        // occurrence's minute passes with it: this must reach Sentry.
+        // The caller's per-policy catch only logs to the console, and only the
+        // next scans of the look-back try again: this must reach Sentry.
         const message = `[PatchScheduler] Failed to resolve winning patch policies for config policy ${configPolicyId}`;
         console.error(`${message}:`, err instanceof Error ? err.message : err);
         captureException(err instanceof Error ? err : new Error(message), undefined, {
           patch_scheduler_stage: 'closest_wins_resolve_failed',
         }, { fingerprint: ['patch-scheduler', 'closest-wins-resolve-failed'] });
+        if (err instanceof Error) cache.reported.add(err);
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, delay));
@@ -551,6 +577,12 @@ async function scanAndCreateJobs(): Promise<{
   staleScheduledJobsComplete: boolean;
 }> {
   const now = new Date();
+  // More than the scan's own minute after a restart or a slow scan: an
+  // occurrence that no scan saw is created late, for up to 15 minutes.
+  const minutes = await openScheduleScan(QUEUE_NAME, now);
+  const failedPolicyIds: string[] = [];
+  /** Organization id -> the newest change to a patch policy that reaches it. Read for late occurrences only. */
+  const policiesChangedAt = new Map<string, Date>();
   let created = 0;
   // Job ids to enqueue to Redis AFTER the scan completes. Each DB op below runs
   // in its OWN short system context (#1896) so no single transaction spans the
@@ -561,7 +593,9 @@ async function scanAndCreateJobs(): Promise<{
   const enqueueJobIds: string[] = [];
   // #9632: each device's winning patch policy, resolved once per tick and
   // shared by every policy that reaches the device.
-  const closestWins: ClosestWinsCache = { winners: new Map(), schedulable: new Map(), retriesExhausted: false };
+  const closestWins: ClosestWinsCache = {
+    winners: new Map(), schedulable: new Map(), retriesExhausted: false, reported: new WeakSet(),
+  };
   // Each device group's execution-target verdict, read once per pass. Every
   // read runs under system context and the rows do not depend on the org; the
   // org checks stay with each assignment's expansion.
@@ -655,14 +689,21 @@ async function scanAndCreateJobs(): Promise<{
 
       const dueGroups: DueGroup[] = [];
       for (const group of groupedContexts.values()) {
-        const occurrenceKey = getDueOccurrenceKey(policyLocal.settings, group.timezone, now);
-        if (!occurrenceKey) continue;
-        dueGroups.push({
-          orgId: group.orgId,
-          timezone: group.timezone,
-          occurrenceKey,
-          deviceIds: group.deviceIds,
-        });
+        const due = findDueOccurrence(policyLocal.settings, group.timezone, minutes(row.configPolicyId));
+        if (!due) continue;
+        let { deviceIds } = group;
+        if (isLateSlot(due.slot, now)) {
+          // Any policy of the organization or its partner: a closer one that was
+          // switched off or removed since would have had these devices at that minute.
+          const changedAt = policiesChangedAt.get(group.orgId)
+            ?? await runWithSystemDbAccess(() => patchPoliciesChangedAt(group.orgId));
+          if (!changedAt || changedAt > due.slot) continue;
+          policiesChangedAt.set(group.orgId, changedAt);
+          const unchanged = await runWithSystemDbAccess(() => devicesUnchangedSince(group.deviceIds, due.slot));
+          deviceIds = group.deviceIds.filter((id) => unchanged.has(id));
+          if (deviceIds.length === 0) continue;
+        }
+        dueGroups.push({ orgId: group.orgId, timezone: group.timezone, ...due, deviceIds });
       }
 
       for (const group of dueGroups) {
@@ -698,12 +739,18 @@ async function scanAndCreateJobs(): Promise<{
         // Per-device maintenance check: each lookup is its OWN short context so
         // this loop never holds one pooled connection across the whole device
         // set (#1105/#1896 conn-hold). checkDeviceMaintenanceWindow is DB-backed.
+        // A late occurrence also needs its own minute to have been free: a
+        // window that held patching back then is not made up for afterwards.
+        const late = isLateSlot(group.slot, now);
         const eligibleDeviceIds: string[] = [];
         for (const deviceId of closestDeviceIds) {
           const maintenance = await runWithSystemDbAccess(() => checkDeviceMaintenanceWindow(deviceId));
-          if (!maintenance.active || !maintenance.suppressPatching) {
-            eligibleDeviceIds.push(deviceId);
+          if (maintenance.active && maintenance.suppressPatching) continue;
+          if (late) {
+            const atSlot = await runWithSystemDbAccess(() => checkDeviceMaintenanceWindow(deviceId, group.slot));
+            if (atSlot.active && atSlot.suppressPatching) continue;
           }
+          eligibleDeviceIds.push(deviceId);
         }
 
         if (eligibleDeviceIds.length === 0) {
@@ -736,7 +783,7 @@ async function scanAndCreateJobs(): Promise<{
               scheduleOccurrenceKey: group.occurrenceKey,
               scheduleNextOccurrenceAt: nextOccurrenceAt ? nextOccurrenceAt.toISOString() : null,
             },
-            scheduledAt: now,
+            scheduledAt: late ? group.slot : now,
             deviceCount: eligibleDeviceIds.length,
           })
         );
@@ -778,12 +825,20 @@ async function scanAndCreateJobs(): Promise<{
         }
       }
     } catch (err) {
+      // The next scans ask for this policy's occurrence again, for 15 minutes.
+      failedPolicyIds.push(row.configPolicyId);
       console.error(
         `[PatchScheduler] Error processing config policy ${row.configPolicyId}:`,
         err instanceof Error ? err.message : err
       );
+      if (err instanceof Error && closestWins.reported.has(err)) continue;
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+        ...(row.policyOrgId ? { org_id: row.policyOrgId } : {}),
+        ...(row.policyPartnerId ? { partner_id: row.policyPartnerId } : {}),
+      }, { fingerprint: ['patch-scheduler', 'policy-failed'] });
     }
   }
+  await closeScheduleScan(QUEUE_NAME, now, minutes, failedPolicyIds);
 
   // Orphan-recovery read (#1733): collect `scheduled` patch_jobs rows whose
   // intended run time has passed (plus grace) so the worker can re-enqueue any
@@ -1043,40 +1098,55 @@ async function enqueueScanResults(
   return { enqueued, recovered: recoveredIds.length };
 }
 
+/**
+ * One tick: the scan and what it found, then the runs no queue job will finish,
+ * then the devices that wait for their turn, also when the scan has failed.
+ */
+async function runSchedulerTick(): Promise<{ created: number; scanned: number; recovered: number }> {
+  try {
+    return await scanAndEnqueue();
+  } finally {
+    // Neither throws: they report what they could not do.
+    await recoverPatchRuns();
+    await givePatchTurns();
+  }
+}
+
+async function scanAndEnqueue(): Promise<{ created: number; scanned: number; recovered: number }> {
+  // scanAndCreateJobs manages its OWN short system contexts per DB op so no
+  // single transaction spans the full multi-policy/device scan (#1105/#1896
+  // conn-hold). The relation-not-found guard now wraps the call itself.
+  let result: Awaited<ReturnType<typeof scanAndCreateJobs>>;
+  try {
+    result = await scanAndCreateJobs();
+  } catch (error: unknown) {
+    if (isRelationNotFoundError(error)) {
+      if (!_configPolicyTableWarningLogged) {
+        _configPolicyTableWarningLogged = true;
+        console.warn('[PatchScheduler] Config policy tables not found — run "pnpm db:migrate" to create them. Skipping patch schedule scan.');
+      }
+      // No scan ran, so the orphan set was never enumerated — not "all
+      // clear". Streaks must survive a missing-tables cycle.
+      result = {
+        created: 0,
+        scanned: 0,
+        enqueueJobIds: [],
+        staleScheduledJobs: [],
+        staleScheduledJobsComplete: false,
+      };
+    } else {
+      throw error;
+    }
+  }
+
+  const { recovered } = await enqueueScanResults(result);
+  return { created: result.created, scanned: result.scanned, recovered };
+}
+
 function createSchedulerWorker(): Worker {
   return new Worker(
     QUEUE_NAME,
-    async (_job: Job) => {
-      // scanAndCreateJobs manages its OWN short system contexts per DB op so no
-      // single transaction spans the full multi-policy/device scan (#1105/#1896
-      // conn-hold). The relation-not-found guard now wraps the call itself.
-      let result: Awaited<ReturnType<typeof scanAndCreateJobs>>;
-      try {
-        result = await scanAndCreateJobs();
-      } catch (error: unknown) {
-        if (isRelationNotFoundError(error)) {
-          if (!_configPolicyTableWarningLogged) {
-            _configPolicyTableWarningLogged = true;
-            console.warn('[PatchScheduler] Config policy tables not found — run "pnpm db:migrate" to create them. Skipping patch schedule scan.');
-          }
-          // No scan ran, so the orphan set was never enumerated — not "all
-          // clear". Streaks must survive a missing-tables cycle.
-          result = {
-            created: 0,
-            scanned: 0,
-            enqueueJobIds: [],
-            staleScheduledJobs: [],
-            staleScheduledJobsComplete: false,
-          };
-        } else {
-          throw error;
-        }
-      }
-
-      const { recovered } = await enqueueScanResults(result);
-
-      return { created: result.created, scanned: result.scanned, recovered };
-    },
+    async (_job: Job) => runSchedulerTick(),
     {
       connection: getBullMQConnection(),
       concurrency: 1,
@@ -1162,6 +1232,7 @@ export async function shutdownPatchSchedulerWorker(): Promise<void> {
 // Exported for unit tests of the partner-tz scheduling-context resolution
 // (#1318). Internal helper, not part of the worker's public surface.
 export const __testOnly = {
+  runSchedulerTick,
   loadDeviceSchedulingContexts,
   enqueueScanResults,
   PATCH_RECONCILE_STALL_SWEEPS,
