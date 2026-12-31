@@ -302,8 +302,14 @@
       "derivedNote": "Niveau déduit",
       "derivedTooltip": "L'éditeur n'a publié aucune évaluation pour cette mise à jour. Cette gravité a été déduite de sa classification et de son titre."
     },
+    "needed": {
+      "only": "Seulement les correctifs dont un appareil a besoin",
+      "emptyTitle": "Aucun appareil n'a besoin d'un correctif",
+      "emptyDescription": "Tous les correctifs signalés sont installés ou ne sont plus proposés.",
+      "showAll": "Afficher les correctifs dont aucun appareil n'a besoin"
+    },
     "approval": {
-      "pending": "En attente",
+      "pending": "Non approuvé",
       "approved": "Approuvé",
       "declined": "Refusé",
       "deferred": "Reporté",

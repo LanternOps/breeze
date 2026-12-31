@@ -302,8 +302,14 @@
       "derivedNote": "Calificación derivada",
       "derivedTooltip": "El proveedor no publicó una calificación para esta actualización. Esta gravedad se derivó de su clasificación y título."
     },
+    "needed": {
+      "only": "Solo parches que necesita un dispositivo",
+      "emptyTitle": "Ningún dispositivo necesita un parche",
+      "emptyDescription": "Todos los parches informados están instalados o ya no se ofrecen.",
+      "showAll": "Mostrar parches que ningún dispositivo necesita"
+    },
     "approval": {
-      "pending": "Pendiente",
+      "pending": "Sin aprobar",
       "approved": "Aprobado",
       "declined": "Rechazado",
       "deferred": "Diferido",
