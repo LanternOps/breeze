@@ -14,10 +14,13 @@ import {
   hasArmedRemovalRule,
   matchArmedUninstallViolations,
   removalRuleOfFinding,
+  withLiveDenialStart,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
+import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
+import { dueForRemoval } from '../services/softwareRemovalWait';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { resolveSecurityAgentsLinkForDevice } from '../services/featureConfigResolver';
 import {
@@ -655,9 +658,33 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     // those, so queueing one would only fail and use up the attempt budget.
     // One uninstall per name and version, chosen after the arming: of two
     // vendors of one title, the one whose rule is armed counts.
-    const actionableViolations = uniqueTitles(trigger === 'manual'
+    // #15435: an automatic job removes only the titles whose own wait is over,
+    // judged on the policy, the finding and the times as they are now: any of
+    // them may have changed since the job was queued. An order by a person does
+    // not wait.
+    const armedViolations = trigger === 'manual'
       ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
-      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
+      : withLiveDenialStart(policy, policyRules, matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
+    const outOfForce = trigger === 'auto' && Boolean(compliance.outOfForceAt);
+    const dueViolations = trigger === 'manual' ? armedViolations : outOfForce ? [] : dueForRemoval(armedViolations, {
+      gracePeriodHours: readRemovalGracePeriodHours(policy.remediationOptions),
+      inForceSince: compliance.inForceSince ?? null,
+    }, new Date());
+    if (armedViolations.length > 0 && dueViolations.length === 0) {
+      // Nothing was tried: no attempt, no cooldown. The next pass decides again.
+      await db
+        .update(softwareComplianceStatus)
+        .set({ remediationStatus: 'none', remediationErrors: null })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      recordSoftwareRemediationDecision(outOfForce ? 'out_of_force' : 'grace_period');
+      return {
+        policyId: data.policyId,
+        deviceId: data.deviceId,
+        commandsQueued: 0,
+        errors: 0,
+      };
+    }
+    const actionableViolations = uniqueTitles(dueViolations);
     if (actionableViolations.length === 0) {
       const protectedNames = unauthorizedViolations
         .map((violation) => violation.software?.name?.trim() ?? '')

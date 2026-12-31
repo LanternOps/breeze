@@ -26,7 +26,7 @@ import { aiCallerExecutableRulesRefusal } from './softwarePolicyExecutableRulesA
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
-import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
+import { cleanupSoftwarePolicyElevations, markPolicyOutOfForce, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
 import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
@@ -563,6 +563,8 @@ registerTool({
             policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
           }));
         }
+        // #15435: as the REST PATCH, a policy that is off is in force nowhere.
+        if (existing.isActive && input.isActive === false) await markPolicyOutOfForce(tx, existing.id);
         return rows;
       });
       if (!updated) {

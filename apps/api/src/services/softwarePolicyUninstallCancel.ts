@@ -52,6 +52,8 @@ export async function cancelAutomaticPolicyUninstalls(params: UninstallScope & {
   policyId: string;
   names: readonly string[];
   reason: string;
+  /** The caller goes on to write every compliance row of the policy, so they are locked here, in the one order. */
+  locksPolicyRows?: boolean;
 }): Promise<number> {
   const names = Array.from(new Set(params.names.map((name) => name.trim().toLowerCase()).filter(Boolean)));
   if (names.length === 0) return 0;
@@ -63,7 +65,10 @@ export async function cancelAutomaticPolicyUninstalls(params: UninstallScope & {
   // person's removal locks the same rows (`softwareRemoval/run.ts`), so the two
   // wait for each other and never deadlock.
   await db.select({ id: deviceCommands.id }).from(deviceCommands).where(where).orderBy(deviceCommands.id).for('update');
-  await lockComplianceRows(await complianceRowIdsOfCommands(where));
+  await lockComplianceRows(
+    await complianceRowIdsOfCommands(where),
+    params.locksPolicyRows ? sql`policy_id = ${params.policyId}::uuid` : undefined,
+  );
   const cancelled = await cancelDeviceCommands({
     where,
     result: { status: 'cancelled', error: params.reason },
@@ -165,6 +170,8 @@ export async function cancelDisarmedPolicyUninstalls(params: {
     policyId: params.policy.id,
     names,
     reason: POLICY_SAVE_CANCEL_REASONS[params.reason],
+    // A policy that goes off is marked out of force on each device next (#15435).
+    locksPolicyRows: params.after.isActive === false,
   });
   return { names, cancelled };
 }

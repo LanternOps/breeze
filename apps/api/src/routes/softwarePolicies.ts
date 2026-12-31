@@ -17,6 +17,7 @@ import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorke
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import {
   cleanupSoftwarePolicyElevations,
+  markPolicyOutOfForce,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
@@ -908,6 +909,9 @@ softwarePoliciesRoutes.patch(
             policy, before: policy, after: next, reason: 'policy_update',
           }));
         }
+        // #15435: off, it is in force nowhere. Switched on again, each title waits
+        // from then. After the cancel, which locks its commands first.
+        if (policy.isActive && payload.isActive === false) await markPolicyOutOfForce(tx, policy.id);
         return next;
       });
     } catch (error) {

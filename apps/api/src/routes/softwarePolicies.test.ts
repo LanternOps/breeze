@@ -64,7 +64,7 @@ vi.mock('../services/softwarePolicyService', () => ({
     allowUnknown: r.allowUnknown,
   }),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
-  cleanupSoftwarePolicyElevations: vi.fn(async () => 0),
+  cleanupSoftwarePolicyElevations: vi.fn(async () => 0), markPolicyOutOfForce: vi.fn(async () => undefined),
 }));
 
 vi.mock('../services/auditEvents', () => ({

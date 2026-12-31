@@ -27,6 +27,8 @@ import {
   getSoftwareInventoryByDeviceIds,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
+  markInactivePoliciesOutOfForce,
+  settlePolicyForce,
   upsertSoftwareComplianceStatuses,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
   SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
@@ -64,6 +66,7 @@ import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPre
 import { detectionRulesSchema } from '@breeze/shared';
 import { findLostUninstalls, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
+import { dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
@@ -128,6 +131,9 @@ type ExistingComplianceState = {
   installRemediationAttempts: number;
   // #14640 W1: the uninstall verb's consecutive counter.
   uninstallRemediationAttempts: number;
+  // #15435: when the policy came into force on the device, and went out of it.
+  inForceSince: Date | null;
+  outOfForceAt: Date | null;
 };
 
 /** The row waits for an uninstall that was queued or sent. */
@@ -190,6 +196,8 @@ async function readComplianceStateByDevice(
         lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
         installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
         uninstallRemediationAttempts: softwareComplianceStatus.uninstallRemediationAttempts,
+        inForceSince: softwareComplianceStatus.inForceSince,
+        outOfForceAt: softwareComplianceStatus.outOfForceAt,
       })
       .from(softwareComplianceStatus)
       .where(and(
@@ -208,6 +216,8 @@ async function readComplianceStateByDevice(
         lastInstallRemediationAttempt: row.lastInstallRemediationAttempt,
         installRemediationAttempts: parseAttemptCount(row.installRemediationAttempts),
         uninstallRemediationAttempts: parseAttemptCount(row.uninstallRemediationAttempts),
+        inForceSince: row.inForceSince ?? null,
+        outOfForceAt: row.outOfForceAt ?? null,
       });
     }
   }
@@ -282,6 +292,12 @@ export function shouldQueueAutoRemediation(input: {
   violations: unknown;
   /** Which violation type's clock the grace window is measured against (D10). */
   violationType: SoftwarePolicyViolation['type'];
+  /**
+   * The uninstall verb, where each title waits for itself (#15435): whether the
+   * wait of at least one is over (dueForRemoval). Left out, the grace period
+   * runs from the earliest violation, as the install verb counts it.
+   */
+  anyDue?: boolean;
   previousRemediationStatus: string | null;
   lastRemediationAttempt: Date | null;
   now: Date;
@@ -292,8 +308,9 @@ export function shouldQueueAutoRemediation(input: {
     return { queue: false, reason: 'in_progress' };
   }
 
+  if (input.anyDue === false) return { queue: false, reason: 'grace_period' };
   const earliestDetectedAt = readEarliestViolationDetection(input.violations, input.violationType);
-  if (input.gracePeriodHours > 0 && earliestDetectedAt) {
+  if (input.anyDue === undefined && input.gracePeriodHours > 0 && earliestDetectedAt) {
     const graceMs = input.gracePeriodHours * 60 * 60 * 1000;
     if ((input.now.getTime() - earliestDetectedAt.getTime()) < graceMs) {
       return { queue: false, reason: 'grace_period' };
@@ -550,6 +567,10 @@ export async function processScanPolicies(): Promise<{ queued: number }> {
     console.error('[SoftwareComplianceWorker] Generated software policy repair sweep failed', error);
     captureException(error);
   }
+
+  // #15435: a policy that is off is in force nowhere. The saves mark that
+  // themselves; this covers the repair above and any other writer.
+  await markInactivePoliciesOutOfForce();
 
   const activePolicies = await db
     .select({ id: softwarePolicies.id, approvalGeneration: softwarePolicies.approvalGeneration })
@@ -844,6 +865,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   }
 
   // Resolve devices via config policy hierarchy ("closest wins")
+  const decidedAt = new Date();
   const resolvedDeviceIds = await resolveDeviceIdsForSoftwarePolicy(policy.id);
   let deviceIds = resolvedDeviceIds;
   if (Array.isArray(data.deviceIds) && data.deviceIds.length > 0) {
@@ -881,6 +903,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   const isFullPass = !(Array.isArray(data.deviceIds) && data.deviceIds.length > 0);
 
   if (deviceIds.length === 0) {
+    if (isFullPass) await settlePolicyForce({ policyId: policy.id, decidedDeviceIds: [], decidedAt, markOthers: true });
     // #6960 W03: a generated policy that reaches nobody any more owns no
     // coverage rows either.
     if (policy.managedByLinkId && isFullPass) {
@@ -1234,6 +1257,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // queued and never uses up the attempt budget.
       const armedUnauthorized = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
       const uninstallAxisArmed = armedUnauthorized.length > 0;
+      // #15435: each title waits for itself, and nothing is removed for a policy
+      // that went out of force on the device while this pass ran.
+      const force = forceAfterPass(existing, decidedAt);
+      const due = force.inForce
+        ? dueForRemoval(armedUnauthorized, { gracePeriodHours: remediationOptions.gracePeriodHours, inForceSince: force.since }, now)
+        : [];
       let uninstallRemediationAttempts: number | undefined;
       if (!uninstallAxisArmed) {
         // Nothing armed to remove any more (removed, or the policy disarmed):
@@ -1254,7 +1283,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       } else {
         const lost = lostUninstalls.has(deviceId);
         const lostTooLongAgo = lost && !lostUninstallIsRecent({
-          earliestDetectedAt: readEarliestViolationDetection(armedUnauthorized, 'unauthorized'),
+          earliestDetectedAt: earliestWaitStart(armedUnauthorized, force.since, now),
           lastAttemptAt: existing?.lastRemediationAttempt ?? null,
           policySavedAt: policy.updatedAt,
           now,
@@ -1294,10 +1323,15 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
             });
           }
         } else {
+          // The limit counts attempts in a row at titles that stay. Where only
+          // titles that still wait are left, those it counted are gone: without
+          // this, a device whose titles come due one after another would be
+          // given up although each uninstall worked.
+          if (due.length === 0 && !inFlight && attempts > 0) uninstallRemediationAttempts = 0;
           const remediationDecision = shouldQueueAutoRemediation({
-            // Grace runs from the earliest ARMED violation's detection.
             violations: armedUnauthorized,
             violationType: 'unauthorized',
+            anyDue: due.length > 0,
             previousRemediationStatus: previous,
             lastRemediationAttempt: existing?.lastRemediationAttempt ?? null,
             now,
@@ -1321,6 +1355,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         status,
         violations: violationsWithStableTimestamps,
         checkedAt: now,
+        decidedAt,
         remediationStatus,
         installRemediationStatus,
         installRemediationAttempts,
@@ -1360,6 +1395,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         status: 'unknown',
         violations: [],
         checkedAt: now,
+        decidedAt,
       });
       recordSoftwarePolicyEvaluation(policy.mode, 'unknown', Date.now() - startedAt, 'error');
 
@@ -1379,6 +1415,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   }
 
   if (complianceUpserts.length > 0) {
+    await settlePolicyForce({ policyId: policy.id, decidedDeviceIds: deviceIds, decidedAt, markOthers: isFullPass });
     await upsertSoftwareComplianceStatuses(complianceUpserts);
   }
   for (const chunk of chunkArray(reportedLostUninstalls)) {

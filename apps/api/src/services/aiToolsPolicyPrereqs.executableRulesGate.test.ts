@@ -48,7 +48,7 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
-vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, cleanupSoftwarePolicyElevations: vi.fn(async () => 0) }));
+vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, cleanupSoftwarePolicyElevations: vi.fn(async () => 0), markPolicyOutOfForce: vi.fn(async () => undefined) }));
 vi.mock('./permissions', () => ({
   PERMISSIONS: {
     PAM_MANAGE_POLICY: { resource: 'pam', action: 'manage_policy' },

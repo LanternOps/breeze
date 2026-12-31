@@ -50,6 +50,7 @@ vi.mock('../services/softwarePolicyService', async (orig) => {
     hasArmedRemovalRule: actual.hasArmedRemovalRule,
     matchArmedUninstallViolations: actual.matchArmedUninstallViolations,
     removalRuleOfFinding: actual.removalRuleOfFinding,
+    withLiveDenialStart: actual.withLiveDenialStart,
     normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
     SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
     recordSoftwarePolicyAudit: recordPolicyAuditMock,
@@ -1589,5 +1590,53 @@ describe('processRemediateDevice: a finding names its rule, and only that rule r
     });
     expect(result.commandsQueued).toBe(1);
     expect(payloads()[0]).not.toHaveProperty('rule');
+  });
+});
+
+describe('processRemediateDevice: each title waits for itself (#15435)', () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+  const auto = () => processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+  const policy = (otherSince: Date) => policyRow({
+    enforceMode: true,
+    remediationOptions: { autoUninstall: true, gracePeriod: 24 },
+    rules: { software: [{ name: 'Unwanted App', since: ago(50).toISOString() }, { name: 'Other App', since: otherSince.toISOString() }] },
+  });
+  const old = (name: string) => ({ ...found(name, '1.0', { rule: { since: ago(50).toISOString() } }), detectedAt: ago(40).toISOString() });
+  const row = (over: Record<string, unknown> = {}) => ({ ...COMPLIANCE_ROW, violations: [old('Other App'), old('Unwanted App')], inForceSince: null, outOfForceAt: null, ...over });
+  const lastWrite = () => setSpy.mock.calls.at(-1)![0];
+
+  it('the automatic job uninstalls the due titles only', async () => {
+    // The finding still names the old start of Other App; the live rule was denied again an hour ago.
+    primeDb(policy(ago(1)), { compliance: row() });
+    expect((await auto()).commandsQueued).toBe(1);
+    expect(queueCommandMock.mock.calls.map((call) => call[2].name)).toEqual(['Unwanted App']);
+    expect(lastWrite()).toMatchObject({ remediationStatus: 'pending' });
+  });
+
+  it('the attempt count does not grow for a title that waits', async () => {
+    primeDb(policy(ago(1)), { compliance: row({ violations: [old('Other App')] }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(lastWrite()).toEqual({ remediationStatus: 'none', remediationErrors: null });
+    expect(recordDecisionMock).toHaveBeenCalledWith('grace_period');
+  });
+
+  it('waits from the time the policy came into force on the device', async () => {
+    primeDb(policy(ago(50)), { compliance: row({ inForceSince: ago(23) }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    primeDb(policy(ago(50)), { compliance: row({ inForceSince: ago(25) }) });
+    expect((await auto()).commandsQueued).toBe(2);
+  });
+
+  it('removes nothing while the policy is out of force on the device, also without a waiting time', async () => {
+    primeDb(policyRow({ ...ARMED }), { compliance: row({ outOfForceAt: ago(1) }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    expect(recordDecisionMock).toHaveBeenCalledWith('out_of_force');
+  });
+
+  it('a person\'s order does not wait', async () => {
+    primeDb(policy(ago(1)), { compliance: row({ inForceSince: ago(1), outOfForceAt: ago(1) }), consumeResult: [{ requestedByUserId: 'user-1' }] });
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'manual', manualRequestId: 'req-1' });
+    expect(result.commandsQueued).toBe(2);
   });
 });

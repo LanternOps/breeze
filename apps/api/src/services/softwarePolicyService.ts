@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
 import { matchesRuleName } from './softwareRuleNameMatch';
@@ -70,6 +70,12 @@ export type SoftwareComplianceUpsertInput = {
   violations: SoftwarePolicyViolation[];
   checkedAt?: Date;
   /**
+   * When the caller read which devices the policy decides; `checkedAt` when
+   * left out. The policy is in force on the device since then if the row is new
+   * or was out of force before then (#15435).
+   */
+  decidedAt?: Date;
+  /**
    * OPTIONAL ON PURPOSE, for all three of these. `undefined` means "this pass
    * has nothing to say about that column" and the generated statement must not
    * name it at all — see upsertSoftwareComplianceStatuses. Passing a value when
@@ -126,6 +132,26 @@ function violationFingerprint(violation: SoftwarePolicyViolation): string {
   return `${type}:rule:${ruleName}:${minVersion}:${maxVersion}`;
 }
 
+/** The later of two stored times. A damaged one is none. */
+function laterStart(a: string | undefined, b: string | undefined): string | undefined {
+  const [first, second] = [a, b].map((value) => (typeof value === 'string' ? Date.parse(value) : Number.NaN)) as [number, number];
+  if (Number.isNaN(second)) return Number.isNaN(first) ? undefined : a;
+  return first >= second ? a : b;
+}
+
+/** `waitsSince` where the wait started later than the rule that makes the finding now, else nothing. */
+function withWaitStart<V extends { rule?: { since?: string }; waitsSince?: string }>(violation: V, start: string | undefined): V {
+  const since = violation.rule?.since;
+  const latest = laterStart(violation.waitsSince, start);
+  if (latest === undefined || Date.parse(latest) <= Date.parse(since ?? '')) return violation;
+  return { ...violation, waitsSince: latest };
+}
+
+/**
+ * The findings of a pass with what the stored ones know: when each title was
+ * found, and the start of a newer denial that is gone by now (`waitsSince`), so
+ * that taking a denial away never shortens the wait it started (#15435).
+ */
 export function withStableViolationTimestamps(
   nextViolations: SoftwarePolicyViolation[],
   previousViolations: unknown
@@ -135,11 +161,15 @@ export function withStableViolationTimestamps(
   }
 
   const previousByKey = new Map<string, string>();
+  const waitByKey = new Map<string, string | undefined>();
   for (const raw of previousViolations) {
     if (!raw || typeof raw !== 'object') continue;
     const candidate = raw as SoftwarePolicyViolation;
     const key = violationFingerprint(candidate);
     if (!key) continue;
+    if (candidate.type === 'unauthorized') {
+      waitByKey.set(key, laterStart(waitByKey.get(key), laterStart(candidate.rule?.since, candidate.waitsSince)));
+    }
     const detectedAt = candidate.detectedAt;
     if (typeof detectedAt !== 'string') continue;
     const normalized = new Date(detectedAt);
@@ -153,9 +183,10 @@ export function withStableViolationTimestamps(
   return nextViolations.map((violation) => {
     const key = violationFingerprint(violation);
     const previousDetectedAt = previousByKey.get(key);
-    if (!previousDetectedAt) return violation;
+    const waiting = withWaitStart(violation, waitByKey.get(key));
+    if (!previousDetectedAt) return waiting;
     return {
-      ...violation,
+      ...waiting,
       detectedAt: previousDetectedAt,
     };
   });
@@ -418,6 +449,28 @@ export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
     if (rule !== null) return stillRemoves(rule, violation.software);
     const installed = installedRow(name, violation.software);
     return removesUnnamed && !naming.some((live) => matchesSoftwareRule(installed, live));
+  });
+}
+
+/**
+ * Findings with the start of the denials that cover each title NOW. A stored
+ * finding knows the rules of the pass that wrote it; since then its denial may
+ * have been taken away and given again, or a newer one added. A job judges the
+ * wait (services/softwareRemovalWait.ts) on these.
+ */
+export function withLiveDenialStart<V extends UninstallViolationLike & { waitsSince?: string }>(
+  policy: SoftwareRuleArmingInput,
+  rules: DenialLists,
+  violations: readonly V[],
+): V[] {
+  const armed = armedDenials(policy, rules)?.rules ?? [];
+  return violations.map((violation) => {
+    const installed = installedRow(violation.software?.name?.trim() ?? '', violation.software);
+    const live = decidingDenial(armed.filter((rule) => matchesSoftwareRule(installed, rule)), () => true);
+    if (!live?.since) return violation;
+    // A damaged start stays, and counts as now.
+    if (Number.isNaN(Date.parse(live.since))) return { ...violation, waitsSince: live.since };
+    return withWaitStart(violation, live.since);
   });
 }
 
@@ -874,6 +927,8 @@ export async function upsertSoftwareComplianceStatuses(
   ));
   if (normalized.length === 0) return;
 
+  const backInForce = sql`${softwareComplianceStatus.outOfForceAt} < excluded.in_force_since`;
+
   // Group by WHICH optional columns each input actually carries.
   //
   // A bulk onConflictDoUpdate shares ONE `set` clause across its whole chunk,
@@ -913,6 +968,7 @@ export async function upsertSoftwareComplianceStatuses(
             status: input.status,
             violations: input.violations,
             lastChecked: input.checkedAt ?? new Date(),
+            inForceSince: input.decidedAt ?? input.checkedAt ?? new Date(),
           };
           for (const key of optionalKeys) {
             row[key] = input[key];
@@ -925,6 +981,9 @@ export async function upsertSoftwareComplianceStatuses(
             status: sql`excluded.status`,
             violations: sql`excluded.violations`,
             lastChecked: sql`excluded.last_checked`,
+            // forceAfterPass (softwareRemovalWait.ts), on the row as it is now.
+            inForceSince: sql`CASE WHEN ${backInForce} THEN excluded.in_force_since ELSE ${softwareComplianceStatus.inForceSince} END`,
+            outOfForceAt: sql`CASE WHEN ${backInForce} THEN NULL ELSE ${softwareComplianceStatus.outOfForceAt} END`,
             ...Object.fromEntries(
               optionalKeys.map((key) => [key, COMPLIANCE_UPSERT_OPTIONAL_COLUMNS[key]()])
             ),
@@ -932,6 +991,77 @@ export async function upsertSoftwareComplianceStatuses(
         });
     }
   }
+}
+
+/**
+ * Before a compliance pass writes its rows (#15435): locks them, and marks the
+ * rows of the devices that the policy no longer decides as out of force. A pass
+ * over some of the devices (`markOthers` false) cannot tell, and marks none.
+ *
+ * Every path that locks many rows of a policy takes them in id order in one
+ * statement (services/softwareComplianceRowLock.ts), so a pass, a scan and a
+ * save that switches the policy off wait for each other and never deadlock.
+ */
+export async function settlePolicyForce(input: {
+  policyId: string;
+  decidedDeviceIds: readonly string[];
+  decidedAt: Date;
+  markOthers: boolean;
+}): Promise<void> {
+  const decided = new Set(input.decidedDeviceIds);
+  const rows = await db
+    .select({
+      id: softwareComplianceStatus.id,
+      deviceId: softwareComplianceStatus.deviceId,
+      inForceSince: softwareComplianceStatus.inForceSince,
+      outOfForceAt: softwareComplianceStatus.outOfForceAt,
+    })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.policyId, input.policyId),
+      input.markOthers ? undefined : inArray(softwareComplianceStatus.deviceId, [...decided]),
+    ))
+    .orderBy(asc(softwareComplianceStatus.id))
+    .for('update');
+  if (!input.markOthers) return;
+  // A later pass may have brought a device in that this one did not see yet.
+  const gone = rows
+    .filter((row) => !row.outOfForceAt && !decided.has(row.deviceId) && !(row.inForceSince && row.inForceSince > input.decidedAt))
+    .map((row) => row.id);
+  for (const chunk of chunkArray(gone)) {
+    await db
+      .update(softwareComplianceStatus)
+      .set({ outOfForceAt: input.decidedAt })
+      .where(inArray(softwareComplianceStatus.id, chunk));
+  }
+}
+
+/** Locks the rows that match and are in force, in id order, and marks them. */
+async function markOutOfForce(executor: Pick<SoftwarePolicyTx, 'select' | 'update'>, where: SQL): Promise<void> {
+  const inForce = and(where, isNull(softwareComplianceStatus.outOfForceAt));
+  await executor
+    .select({ id: softwareComplianceStatus.id })
+    .from(softwareComplianceStatus)
+    .where(inForce)
+    .orderBy(asc(softwareComplianceStatus.id))
+    .for('update');
+  await executor.update(softwareComplianceStatus).set({ outOfForceAt: new Date() }).where(inForce);
+}
+
+/**
+ * A save switched the policy off: it is out of force on every device. Call it
+ * in the save's transaction, after the uninstalls are cancelled.
+ */
+export async function markPolicyOutOfForce(tx: Pick<SoftwarePolicyTx, 'select' | 'update'>, policyId: string): Promise<void> {
+  await markOutOfForce(tx, eq(softwareComplianceStatus.policyId, policyId));
+}
+
+/** The same for each policy that is off, whoever switched it off. The scan asks this. */
+export async function markInactivePoliciesOutOfForce(): Promise<void> {
+  await markOutOfForce(db, inArray(
+    softwareComplianceStatus.policyId,
+    db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.isActive, false)),
+  ));
 }
 
 export async function upsertSoftwareComplianceStatus(params: {

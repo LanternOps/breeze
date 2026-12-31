@@ -58,7 +58,7 @@ vi.mock('../services/softwarePolicyService', () => ({
     ...(r.denied?.length > 0 ? { denied: r.denied } : {}),
   }),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
-  cleanupSoftwarePolicyElevations: vi.fn(async () => undefined),
+  cleanupSoftwarePolicyElevations: vi.fn(async () => undefined), markPolicyOutOfForce: vi.fn(async () => undefined),
   // Faithful copy of the real helper (softwarePolicyService.ts) — the
   // authorization service imports it from this module, so the mock has to
   // supply it. Arming is opt-in: only the literal boolean `true` counts.

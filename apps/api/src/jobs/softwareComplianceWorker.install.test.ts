@@ -91,6 +91,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
     evaluateSoftwarePolicyArming: armingMock,
     matchArmedUninstallViolations: uninstallArmingMock,
     upsertSoftwareComplianceStatuses: upsertMock,
+    settlePolicyForce: vi.fn(async () => undefined),
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: auditMock,
   };

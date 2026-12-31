@@ -20,6 +20,7 @@ const {
   upsertMock,
   inventoryMock,
   scheduleUninstallMock,
+  settleForceMock,
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(() => {
     const joined: Record<string, unknown> = {
@@ -34,6 +35,7 @@ const {
   auditMock: vi.fn(async (_input: Record<string, unknown>) => undefined),
   upsertMock: vi.fn(async (_inputs: Array<Record<string, unknown>>) => undefined),
   inventoryMock: vi.fn(async () => new Map<string, unknown[]>()),
+  settleForceMock: vi.fn(async (_input: Record<string, unknown>) => undefined),
   scheduleUninstallMock: vi.fn(async (_policyId: string, deviceIds: string[]) => deviceIds.length),
 }));
 
@@ -68,6 +70,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
   return {
     ...actual,
     upsertSoftwareComplianceStatuses: upsertMock,
+    settlePolicyForce: settleForceMock,
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: auditMock,
   };
@@ -107,6 +110,8 @@ type ExistingRow = {
   lastRemediationAttempt?: Date | null;
   uninstallRemediationAttempts?: number;
   violations?: unknown;
+  inForceSince?: Date | null;
+  outOfForceAt?: Date | null;
 };
 
 /** One pass over one device, with `existing` as its stored compliance row (none when omitted). */
@@ -125,6 +130,8 @@ function primePass(opts: { policy?: Record<string, unknown>; existing?: Existing
           lastInstallRemediationAttempt: null,
           installRemediationAttempts: 0,
           uninstallRemediationAttempts: opts.existing.uninstallRemediationAttempts ?? 0,
+          inForceSince: opts.existing.inForceSince ?? null,
+          outOfForceAt: opts.existing.outOfForceAt ?? null,
         }]
       : [],
   ]);
@@ -393,5 +400,82 @@ describe('processCheckPolicy: per-rule arming with autoRemove (#8959 W4a)', () =
     await runPass();
     expect(upserted().remediationStatus).not.toBe('gave_up');
     expect(upserted().uninstallRemediationAttempts).toBe(0);
+  });
+});
+
+describe('processCheckPolicy: each title waits for itself (#15435)', () => {
+  const HOUR = 3_600_000;
+  const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+  const GAME = { name: 'New Game', version: '1.0', vendor: 'Acme', catalogId: null };
+  const stored = (software: typeof UNWANTED, detectedAt: string, since?: string) => ({
+    type: 'unauthorized', severity: 'critical', detectedAt, software, rule: { name: software.name, list: 'software', since },
+  });
+  const policy = (gameSince: string, gracePeriod = 24) => ({
+    ...ARMED_BLOCKLIST,
+    remediationOptions: { autoUninstall: true, cooldownMinutes: 120, gracePeriod },
+    rules: { software: [{ name: 'Unwanted Game', since: ago(100) }, { name: 'New Game', since: gameSince }] },
+  });
+  const BOTH_FOUND_LONG_AGO = [stored(UNWANTED, ago(90), ago(100)), stored(GAME, ago(90), ago(100))];
+
+  it('a device with one due and one waiting title is queued', async () => {
+    primePass({ policy: policy(ago(1)), inventory: [GAME, UNWANTED], existing: { violations: BOTH_FOUND_LONG_AGO } });
+    expect((await runPass()).remediationQueued).toBe(1);
+  });
+
+  it('with none due it is not', async () => {
+    primePass({ policy: policy(ago(1)), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO } });
+    expect((await runPass()).remediationQueued).toBe(0);
+    primePass({ policy: policy(ago(100)), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO, inForceSince: new Date(ago(2)) } });
+    expect((await runPass()).remediationQueued).toBe(0);
+  });
+
+  it('a policy that was out of force on the device starts now', async () => {
+    primePass({ policy: policy(ago(100)), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO, inForceSince: new Date(ago(200)), outOfForceAt: new Date(ago(1)) } });
+    expect((await runPass()).remediationQueued).toBe(0);
+  });
+
+  it('a policy that went out of force after this pass read its devices removes nothing, also without a waiting time', async () => {
+    primePass({ policy: policy(ago(100), 0), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO, outOfForceAt: new Date(Date.now() + HOUR) } });
+    expect((await runPass()).remediationQueued).toBe(0);
+  });
+
+  it('titles that only wait do not keep the attempts of one that is gone', async () => {
+    primePass({ policy: policy(ago(1)), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'completed', uninstallRemediationAttempts: 4 } });
+    await runPass();
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+  });
+
+  it.each([
+    ['a due one is left', [GAME, UNWANTED], 'failed', 4],
+    ['the last uninstall is on its way', [GAME], 'pending', 4],
+    ['the device was given up', [GAME], 'gave_up', 5],
+  ])('they do keep them while %s', async (_what, inventory, remediationStatus, attempts) => {
+    primePass({ policy: policy(ago(1)), inventory, existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus, uninstallRemediationAttempts: attempts } });
+    await runPass();
+    expect(upserted().uninstallRemediationAttempts).toBeUndefined();
+  });
+
+  it('a full pass settles the force of every row with the devices it decides; a pass over some marks no others', async () => {
+    primePass();
+    await runPass();
+    expect(settleForceMock).toHaveBeenCalledWith({ policyId: POLICY_ID, decidedDeviceIds: ['device-1'], decidedAt: expect.any(Date), markOthers: true });
+    expect(settleForceMock.mock.invocationCallOrder[0]!).toBeLessThan(upsertMock.mock.invocationCallOrder[0]!);
+    expect(upserted().decidedAt).toEqual(settleForceMock.mock.calls[0]![0].decidedAt);
+
+    settleForceMock.mockClear();
+    primePass();
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1, deviceIds: ['device-1'] });
+    expect(settleForceMock).toHaveBeenCalledWith(expect.objectContaining({ markOthers: false }));
+  });
+
+  it('a full pass that decides no device settles too; a pass over some that decides none does not', async () => {
+    resolveDeviceIdsMock.mockResolvedValue([]);
+    primeSelects([[ARMED_BLOCKLIST]]);
+    await runPass();
+    expect(settleForceMock).toHaveBeenCalledWith(expect.objectContaining({ decidedDeviceIds: [], markOthers: true }));
+    settleForceMock.mockClear();
+    primeSelects([[ARMED_BLOCKLIST]]);
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1, deviceIds: ['device-1'] });
+    expect(settleForceMock).not.toHaveBeenCalled();
   });
 });

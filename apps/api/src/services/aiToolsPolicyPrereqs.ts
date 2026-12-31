@@ -813,6 +813,11 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
           });
         }
+        // #15435: as the REST PATCH, a policy that is off is in force nowhere.
+        if (existing.isActive && input.isActive === false) {
+          const { markPolicyOutOfForce } = await import('./softwarePolicyService');
+          await db.transaction((tx) => markPolicyOutOfForce(tx, existing.id));
+        }
 
         const ruleLists = ruleListChanges(existing.rules, givenRules, nextRules);
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {

@@ -89,6 +89,12 @@ export type SoftwarePolicyViolation = {
   };
   severity: 'low' | 'medium' | 'high' | 'critical';
   detectedAt: string;
+  /**
+   * The latest start of a denial that covered this title and no longer makes
+   * its finding. Kept so that taking a newer denial away does not shorten the
+   * wait before an automatic uninstall. Absent when `rule.since` is as late.
+   */
+  waitsSince?: string;
 };
 
 export type SoftwarePolicyRemediationOptions = {
@@ -202,6 +208,12 @@ export const softwareComplianceStatus = pgTable('software_compliance_status', {
   // authority is re-derived from the live policy row at read time and is
   // never stored here. NULL = the policy derives no names for this device.
   serviceWatches: jsonb('service_watches').$type<Array<{ name: string }>>(),
+  // #15435: when the policy last came into force on the device (NULL: since
+  // before this column, not counted), and when it went out of force (NULL: it
+  // is in force). The wait before an automatic uninstall runs from the first
+  // (services/softwareRemovalWait.ts); a row with the second removes nothing.
+  inForceSince: timestamp('in_force_since', { withTimezone: true }),
+  outOfForceAt: timestamp('out_of_force_at', { withTimezone: true }),
 }, (table) => ({
   deviceIdIdx: index('software_compliance_device_id_idx').on(table.deviceId),
   policyIdIdx: index('software_compliance_policy_id_idx').on(table.policyId),
