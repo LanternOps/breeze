@@ -17,6 +17,7 @@ import { flowFilterFields, flowFilterSupports, flowQuickFilters, flowStatusOf, o
 import { useFlowListActions } from './flowListActions';
 import { FlowsUnavailable } from './FlowsUnavailable';
 import { useListFocus } from './useListFocus';
+import { useMayChangeFlow } from './useMayChangeFlow';
 import { TabIntro } from '../shared/TabIntro';
 
 /** `read` is not sent: another number is another read of the same rows. */
@@ -55,9 +56,9 @@ async function readPage(query: FlowQuery, signal: AbortSignal): Promise<FlowPage
 
 /**
  * Flows list (#5218 W3 PR B). A flow is built in the manual editor (New
- * automation, `/flows/new`, Flows completion W01e #12438), drafted in AI chat,
+ * flow, `/flows/new`, Flows completion W01e #12438), drafted in AI chat,
  * or moved from a Job, then reviewed here. The page is still tagged as a
- * preview, and its empty state explains flows (#12310). New automation needs
+ * preview, and its empty state explains flows (#12310). New flow needs
  * `automations.write` (UX only: the API re-checks). The list is the shared
  * `ObjectList` (#14661): Enable, Disable and Delete draft act on a selection
  * through `POST /flows/bulk`, each flow with the version the list showed;
@@ -79,7 +80,7 @@ export default function FlowsPage() {
     keepFocus();
   }, [keepFocus]);
   const rowFor = useCallback((id: string) => seen.current.get(id), []);
-  const { actions, element: dialogs, notice, dismiss, dismissStale } = useFlowListActions({ rowFor, refresh });
+  const { actions, element: dialogs, notice, dismiss, dismissStale } = useFlowListActions({ rowFor, refresh, mayChange: useMayChangeFlow() });
 
   // A question asked about one list is not answered over another. The rows of the
   // status before stay, with their menus, until the new ones are read: `load` closes what was asked meanwhile.

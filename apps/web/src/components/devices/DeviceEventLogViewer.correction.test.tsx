@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceEventLogViewer from './DeviceEventLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
@@ -45,6 +46,51 @@ describe('DeviceEventLogViewer: corrected and correcting audit entries', () => {
     const [row] = await show(corrected(outcome));
     expect(within(row!).getByTestId('audit-correction-mark')).toHaveAttribute('data-outcome', outcome);
     expect(within(row!).queryByTestId('audit-corrects-note')).toBeNull();
+  });
+
+  it('opens the sentence of the mark without opening the row, and stands in no other button', async () => {
+    const [row] = await show(corrected());
+    const mark = within(row!).getByRole('button', {
+      name: 'Request not saved', description: 'The request that recorded this did not save its database changes.',
+    });
+    expect(mark.parentElement!.closest('button, a')).toBeNull();
+    // After each step, since two that reach the row would open and close it.
+    const rowIsClosed = () => expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
+    fireEvent.click(mark);
+    rowIsClosed();
+    fireEvent.click(screen.getByTestId('audit-correction-popover'));
+    rowIsClosed();
+    mark.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByTestId('audit-correction-popover')).toBeNull();
+    rowIsClosed();
+    await userEvent.keyboard(' ');
+    expect(screen.getByTestId('audit-correction-popover')).toBeInTheDocument();
+    rowIsClosed();
+
+    // The row's own button still opens and closes it, also by keyboard, and so does the space beside the mark.
+    fireEvent.click(within(row!).getByText('Updated device'));
+    expect(within(row!).getByTestId('event-log-detail-result')).toBeInTheDocument();
+    within(row!).getByText('Updated device').closest('button')!.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
+    fireEvent.click(mark.parentElement!);
+    expect(within(row!).getByTestId('event-log-detail-result')).toBeInTheDocument();
+  });
+
+  it('draws the focus ring of the row around the whole row, inside the card, and leaves the mark its own', async () => {
+    const [row] = await show(corrected());
+    const button = within(row!).getByText('Updated device').closest('button')!;
+    const mark = within(row!).getByTestId('audit-correction-mark');
+    const head = button.parentElement!;
+    // Only the row's own button is a direct child: `>button` does not match the mark.
+    expect(head).toContainElement(mark);
+    expect(mark.parentElement).not.toBe(head);
+    expect(head).toHaveClass(
+      'has-[>button:focus-visible]:outline-2', 'has-[>button:focus-visible]:-outline-offset-2', 'has-[>button:focus-visible]:outline-ring',
+    );
+    expect(button).toHaveClass('focus-visible:outline-hidden');
+    expect(mark).toHaveClass('focus-visible:ring-2');
   });
 
   it('says what a correcting entry corrects in place of "Failed"', async () => {

@@ -685,9 +685,17 @@ describe('partner-owned report definitions through the real routes (#3198 W01/W0
     })]);
     expect(generateReportSpy).not.toHaveBeenCalled();
 
-    // The admin still holds reports:read, so the refusal is listed and
-    // readable by id — the answer to "why did my AR aging stop arriving?".
-    const deniedList = await call(app, fixture.adminToken, 'GET', `/reports/runs?reportId=${created.id}&limit=100`);
+    // Without invoices:read the refusal is hidden like the definition (ruling
+    // P8b), from the next request on.
+    const runsUrl = `/reports/runs?reportId=${created.id}&limit=100`;
+    const hidden = await call(app, fixture.adminToken, 'GET', runsUrl);
+    expect(hidden.status).toBe(200);
+    expect(await hidden.json()).toMatchObject({ data: [] });
+
+    // Whoever holds it sees the refusal in the list and by id — the answer to
+    // "why did my AR aging stop arriving?".
+    await grantRolePermissions(fixture.partnerRole.id, AR_PERMISSIONS);
+    const deniedList = await call(app, fixture.adminToken, 'GET', runsUrl);
     expect(deniedList.status).toBe(200);
     expect(((await deniedList.json()) as { data: Array<{ id: string }> }).data.map((r) => r.id)).toEqual([denied[0]!.id]);
     const deniedGet = await call(app, fixture.adminToken, 'GET', `/reports/runs/${denied[0]!.id}`);

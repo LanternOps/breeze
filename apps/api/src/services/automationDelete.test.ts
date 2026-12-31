@@ -90,6 +90,15 @@ describe('deleteAutomation', () => {
     expect(h.afterCommit).toEqual([]);
   });
 
+  it('a caller limited to some sites keeps the Job when one of its flows is still on', async () => {
+    h.liveFlows = [{ id: 'flow-a', name: 'A', conversionId: 'c-a' }, { id: 'flow-b', name: 'B', conversionId: 'c-b' }];
+    disableFlowMock.mockResolvedValue({ ok: false, error: 'delegation_scope_restricted' });
+    await expect(deleteAutomation(auth, 'job-1')).resolves.toEqual({ deleted: false, refused: 'delegation_scope_restricted' });
+    expect(disableFlowMock).toHaveBeenCalledTimes(1);
+    expect(h.log.filter((l) => l.startsWith('delete'))).toEqual([]);
+    expect(h.afterCommit).toEqual([]);
+  });
+
   it('a Job that runs as a flow by now, or is gone, changes nothing', async () => {
     h.job = [];
     await expect(deleteAutomation(auth, 'job-1')).resolves.toEqual({ deleted: false });

@@ -141,6 +141,7 @@
       "completed": "Terminé",
       "failed": "Échoué",
       "rejected": "Refusé",
+      "refused": "Arrêté",
       "expired": "Expirée",
       "cancelled": "Annulée"
     },
@@ -182,6 +183,8 @@
     "error": "Erreur",
     "failed": "Échec",
     "noRejectionsOrDenialsFound": "Aucune action refusée, bloquée ou en échec parmi les appels et les demandes que vous pouvez voir.",
+    "noMatch": "Aucune entrée ne correspond à votre recherche.",
+    "titlesIncomplete": "Tous les titres de conversation ne sont pas connus, il peut donc manquer une entrée.",
     "rejected": "Refusé",
     "rejectionsAndDenials": "Refusés et bloqués",
     "stopped": "Arrêté",
@@ -314,23 +317,16 @@
     "notConnectedDescription": "Connectez {{provider}} dans Intégrations pour voir ses détections ici.",
     "huntressIncidents": "Incidents Huntress",
     "sentineloneThreats": "SentinelOne Menaces",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Menaces et incidents dans votre flotte, de SentinelOne et Huntress.",
+    "description": "Menaces et incidents que vos fournisseurs EDR connectés ont trouvés sur vos appareils.",
     "iocScansLink": "Vous cherchez les analyses IOC de Breeze ? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Autre EDR",
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
-    "loading": "Chargement des détections...",
     "loadFailed": "Impossible de charger les détections",
-    "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
     "refresh": "Actualiser",
     "filters": {
-      "severity": "Gravité",
-      "status": "Statut",
-      "provider": "Fournisseur",
-      "allSeverities": "Toutes les gravités",
-      "allProviders": "Tous les fournisseurs",
       "openDefault": "Ouvertes (par défaut)",
       "allStatuses": "Tous les statuts"
     },
@@ -370,7 +366,6 @@
     "never": "Jamais",
     "coverageHeading": "Informations sur la couverture",
     "emptyPartial": "Aucune détection retournée. La couverture est incomplète - voir les notes ci-dessus.",
-    "empty": "Aucune détection ne correspond à vos filtres.",
     "table": {
       "provider": "Fournisseur",
       "detection": "Détection",
@@ -383,11 +378,44 @@
     "unnamedDetection": "Détection",
     "detached": "Dissocié",
     "promoteToIncident": "Promouvoir en incident",
-    "promoted": "Promue",
     "alreadyPromoted": "Déjà promue",
-    "promoteFailed": "Échec de la création de l'incident",
-    "previous": "Précédent",
-    "next": "Suivant"
+    "promoteFailed": "Échec de la création de l'incident"
+  },
+  "edrFindings": {
+    "title": "Titre",
+    "finding": "Constat",
+    "detections": "détections",
+    "classification": "Classification",
+    "process": "Processus",
+    "techniques": "Techniques MITRE",
+    "resolvedAt": "Résolu",
+    "providerId": "ID chez le fournisseur",
+    "description": "Description",
+    "recommendation": "Recommandation",
+    "gone": "Ce constat n’est plus dans la liste. Voici ce qui en a été lu en dernier.",
+    "loadFailed": "Le constat n’a pas pu être chargé",
+    "threatsLoadFailed": "Les menaces n’ont pas pu être chargées",
+    "incidentsLoadFailed": "Les incidents n’ont pas pu être chargés",
+    "notFoundTitle": "Ce constat n’est pas dans la liste",
+    "notFoundDescription": "Le filtre l’exclut, son fournisseur ne le signale plus, ou la liste est trop longue pour être parcourue.",
+    "incidentUnsure": "Un incident mentionne cet identifiant du fournisseur, mais peut concerner une autre détection",
+    "openOnly": "Les détections fermées ne sont pas affichées. Choisissez un statut pour les voir.",
+    "noneOpen": "Aucune détection ouverte.",
+    "detectionCount_one": "{{count}} détection",
+    "detectionCount_other": "{{count}} détections",
+    "showOpen_one": "Afficher {{count}} détection ouverte de {{provider}}",
+    "showOpen_other": "Afficher {{count}} détections ouvertes de {{provider}}",
+    "onlyActive": "Seule une menace active d’une intégration connectée peut être mise en quarantaine",
+    "quarantineMessage": "SentinelOne déplace les fichiers en quarantaine. Personne ne peut les y ouvrir, et les programmes qui en ont besoin cessent de fonctionner.",
+    "withoutDevice_one": "{{count}} menace n’a aucun appareil connu de Breeze.",
+    "withoutDevice_other": "{{count}} menaces n’ont aucun appareil connu de Breeze.",
+    "quarantineRequested_one": "La mise en quarantaine de {{count}} menace a été demandée à SentinelOne",
+    "quarantineRequested_other": "La mise en quarantaine de {{count}} menaces a été demandée à SentinelOne",
+    "quarantineRequestedSome": "La mise en quarantaine a été demandée pour {{done}} menaces sur {{total}}",
+    "refused": {
+      "nested": "Les conditions sur les constats ne peuvent être reliées que par ET, hors d’un groupe",
+      "notHere": "Cette liste ne peut pas être filtrée ainsi"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "Impossible de charger l'état EDR",
@@ -468,32 +496,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Intégration déconnectée",
     "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
-    "actions": "Actions",
-    "all": "tous",
-    "allSeverities": "Tous les niveaux de gravité",
-    "allStatuses": "Tous les statuts",
     "category": "Catégorie",
-    "critical": "Critique",
-    "device": "Dispositif",
-    "dismissed": "Ignoré",
-    "failedToCreateIncident": "Impossible de créer un incident",
-    "high": "Élevée",
     "huntressIncidents": "Incidents Huntress",
-    "inProgress": "En cours",
     "incidentsMatchYourFilters": "{{count}} incidents correspondent à vos filtres",
-    "loadingFleetIncidents": "Incidents de flotte de chargement...",
-    "loadingHuntressIncidents": "Chargement Huntress incidents...",
-    "low": "Faible",
-    "medium": "Moyenne",
     "noHuntressIncidentsFound": "Aucun incident Huntress trouvé.",
-    "open": "Ouvrir",
-    "promoteToIncident": "Promotion à Incident",
-    "refresh": "Actualiser",
     "reported": "Rapporté",
-    "resolved": "Résolu",
     "searchIncidents": "Rechercher des incidents",
-    "severity": "Gravité",
-    "status": "Statut",
     "title": "Titre"
   },
   "securityPasswordPolicyPage": {
@@ -634,37 +642,12 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Intégration déconnectée",
     "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
-    "actions": "Actions",
-    "active": "Actives",
-    "all": "tous",
-    "allSeverities": "Tous les niveaux de gravité",
-    "allStatuses": "Tous les statuts",
-    "critical": "Critique",
-    "detected": "Détecté",
-    "device": "Dispositif",
-    "endDate": "Date de fin",
-    "failedToCreateIncident": "Impossible de créer un incident",
-    "high": "Élevée",
-    "inProgress": "En cours",
-    "loadingFleetThreats": "Chargement des menaces de flotte...",
-    "loadingSentinelOneThreats": "Chargement des menaces SentinelOne...",
-    "low": "Faible",
-    "medium": "Moyenne",
     "noSentinelOneThreatsFound": "Aucune menace SentinelOne trouvée.",
-    "promoteToIncident": "Promotion à Incident",
-    "quarantined": "En quarantaine",
-    "refresh": "Actualiser",
-    "resolved": "Résolu",
     "searchThreats": "Rechercher des menaces",
     "sentineloneThreats": "SentinelOne Menaces",
-    "severity": "Gravité",
-    "startDate": "Date de début",
-    "status": "Statut",
     "threat": "Menace",
     "threatsMatchYourFilters": "{{count}} les menaces correspondent à vos filtres",
-    "unknownThreat": "Menace inconnue",
-    "severityFilterLabel": "Gravité",
-    "statusFilterLabel": "État"
+    "unknownThreat": "Menace inconnue"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -831,6 +814,12 @@
     "activeScans": "Scans actifs",
     "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annuler l'analyse sur {{device}} ?",
+    "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
+    "keepScan": "Conserver l'analyse",
+    "scanAlreadyEnded": "L'analyse est déjà terminée.",
+    "scanOfSweep": "Cette analyse fait partie d'un balayage. Annulez plutôt le balayage.",
+    "partOfSweep": "Fait partie d'un balayage",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
     "device": "Dispositif",
@@ -1148,8 +1137,11 @@
     "device": "Dispositif",
     "loadFailed": "Les menaces n'ont pas pu être chargées",
     "malware": "Logiciel malveillant",
+    "matchingFilters": "Selon les filtres",
     "next": "Suivant",
     "noThreatsFound": "Aucune menace trouvée.",
+    "notCountedForDevice": "Non compté pour un seul appareil",
+    "openThreat": "Ouvrir la menace",
     "pageOfTotal": "Page {{page}} de {{totalPages}} ({{total}} total)",
     "previous": "Précédent",
     "pup": "PUP",
@@ -1168,18 +1160,25 @@
     "vulnerabilities": "Menaces",
     "quarantineSent": "Mise en quarantaine envoyée, pas encore confirmée par l'appareil",
     "removalSent": "Suppression envoyée, pas encore confirmée par l'appareil",
+    "restoreSent": "Restauration envoyée, pas encore confirmée par l'appareil",
     "quarantineSentCount_one": "Mise en quarantaine envoyée pour {{count}} menace. Elle attend l'appareil.",
     "quarantineSentCount_other": "Mise en quarantaine envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "removalSentCount_one": "Suppression envoyée pour {{count}} menace. Elle attend l'appareil.",
     "removalSentCount_other": "Suppression envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "requestFailed": "La demande n'a pas pu être envoyée",
+    "requestFailedFor": "La demande pour « {{name}} » a échoué. Raison : {{reason}}",
     "requestsFailed_one": "{{count}} demande a échoué et sa menace reste sélectionnée. Raison : {{reason}}",
     "requestsFailed_other": "{{count}} demandes ont échoué et leurs menaces restent sélectionnées. Dernière raison : {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refusée : l'enregistrement de décision de l'appareil est indisponible",
+    "endedWithAnother": "Terminée plus tôt : une autre élévation sur cet appareil devait prendre fin.",
+    "notConfirmed": "Non confirmé par l’appareil.",
+    "notDispatchedInTime": "Non envoyée à temps. Elle ne démarrera pas.",
+    "userDecisionPending": "Aucune réponse sur l'appareil",
     "userDeclined": "Refusée sur l'appareil",
-    "userDecisionPending": "Aucune réponse sur l'appareil"
+    "waitingForDevice": "Pas encore confirmé par l'appareil. Breeze continue d'essayer.",
+    "waitingForOther": "En attente de la fin d’une autre élévation sur cet appareil."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utilisateur a retiré cette demande sur l'appareil."
@@ -2031,6 +2030,11 @@
       "title": "Aucune intégration DNS configurée",
       "description": "Connectez un fournisseur pris en charge pour commencer à ingérer les journaux de requêtes DNS."
     },
+    "coverage": {
+      "with": "Organisations disposant d’une intégration DNS active : {{covered}} sur {{total}}",
+      "sites": "Une intégration est configurée pour l’ensemble d’une organisation. Elle ne peut pas être limitée à un site.",
+      "without": "Organisations sans intégration DNS active : {{total}}"
+    },
     "table": {
       "name": "Nom",
       "provider": "Fournisseur",
@@ -2413,6 +2417,13 @@
       "pending": "En attente",
       "approved": "Approuvé",
       "rejected": "Rejeté"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "L’appareil a été déplacé vers une autre organisation avant l’envoi de la modification."
+    },
+    "returned": {
+      "approval_expired": "L’approbation a expiré avant l’envoi de la modification. Approuvez-la à nouveau.",
+      "approver_lacks_execute": "La personne qui l’a approuvée n’en a plus le droit. Approuvez-la à nouveau."
     },
     "actions": {
       "apply": "appliquer",
@@ -2869,6 +2880,17 @@
       "busy_same_sweep": "Un balayage identique est encore actif sur ces appareils.",
       "rule_set_not_eligible": "Le système d'exploitation ou l'organisation de l'appareil est hors de portée de l'ensemble de règles."
     },
+    "cancelDialog": {
+      "title_one": "Annuler ce balayage sur {{count}} appareil ?",
+      "title_other": "Annuler ce balayage sur {{count}} appareils ?",
+      "titleMany_one": "Annuler {{count}} balayage ?",
+      "titleMany_other": "Annuler {{count}} balayages ?",
+      "message": "Les appareils qui n'ont pas encore reçu leur analyse, par exemple ceux qui sont hors ligne, ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "progress": "En attente : {{queued}} · Attribués ou en cours : {{running}}",
+      "confirm": "Annuler le balayage",
+      "confirmMany": "Annuler tous les balayages",
+      "keep": "Laisser continuer"
+    },
     "dialog": {
       "title": "Balayer les appareils à la recherche de correspondances IOC",
       "ruleSets": "Ensembles de règles : {{names}}",
@@ -2935,11 +2957,13 @@
     },
     "panel": {
       "empty": "Aucun balayage IOC pour le moment. Lancez-en un depuis un ensemble de règles de détection.",
+      "loadFailed": "Les balayages n'ont pas pu être chargés",
       "refreshFailed": "La liste n'a pas pu être actualisée. Ce que vous voyez est peut-être obsolète.",
       "allSweeps": "Tous les balayages",
       "openGroup": "Ouvrir le groupe",
       "cancel": "Annuler",
       "cancelAll": "Tout annuler",
+      "groupCancelRefused": "Rien n'a été annulé. Un groupe s'annule uniquement en entier, et vous ne pouvez pas annuler tous ses balayages. Vous pouvez annuler les autres un par un.",
       "resweep": "Balayer à nouveau avec les règles actuelles",
       "rulesChanged": "Règles modifiées depuis le début de ce balayage",
       "queued": "En file d'attente : {{queued}}",
@@ -2996,6 +3020,11 @@
       "builtin": "Breeze (intégré)",
       "allOrgs": "Toutes les organisations",
       "organization": "Organisation"
+    },
+    "filters": {
+      "searchScope": "Rechercher des ensembles de règles par nom ou description",
+      "notHere": "Les ensembles de règles ne peuvent pas être filtrés par ce critère",
+      "ownerNotKnown": "Organisation inconnue"
     },
     "badges": {
       "builtin": "Intégré",
@@ -3076,10 +3105,12 @@
         "import": "Importer des IOC",
         "test": "Tester un fichier"
       },
-      "rename": "Renommer l’ensemble de règles",
+      "editDetails": "Modifier le nom et la description",
       "enabled": "Activé",
       "autoQuarantine": "Quarantaine automatique",
       "autoQuarantineHelp": "Placer en quarantaine les fichiers correspondants sur chaque appareil qui analyse avec cet ensemble.",
+      "autoQuarantineOn": "La quarantaine automatique est activée.",
+      "autoQuarantineOff": "La quarantaine automatique est désactivée.",
       "deleteSet": "Supprimer",
       "deleteSetTitle": "Supprimer cet ensemble de règles ?",
       "deleteSetMessage": "Ses règles sont également supprimées. Les stratégies qui le mentionnent encore le signaleront comme introuvable lors de leur prochaine analyse.",
@@ -3100,6 +3131,9 @@
       "errorLine": "Ligne {{line}} :",
       "publishedVersion": "Version publiée {{version}}",
       "readOnlyBuiltin": "L’ensemble de règles intégré est en lecture seule. Ses règles sont mises à jour avec les versions de Breeze.",
+      "readOnlyPermission": "Vous n’êtes pas autorisé à modifier les ensembles de règles.",
+      "readOnlyPartnerWide": "Cet ensemble de règles concerne toutes les organisations. Vous ne disposez pas de l’accès nécessaire pour le modifier.",
+      "rulesNeedExecute": "La quarantaine automatique est activée pour cet ensemble de règles. La modification de ses règles nécessite l’autorisation devices:execute.",
       "refreshFailed": "La modification a été envoyée, mais l’ensemble de règles n’a pas pu être rechargé. L’affichage n’est peut-être pas à jour."
     },
     "dialog": {
