@@ -3602,7 +3602,8 @@
       "locked": "This filter is part of the list and cannot be removed."
     },
     "preferences": {
-      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser.",
+      "accountUnread": "Your saved list settings could not be read. This change only applies until you leave the page."
     },
     "actionFailed": "The action could not be completed.",
     "bulkResult": {

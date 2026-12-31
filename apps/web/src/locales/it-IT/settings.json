@@ -805,8 +805,8 @@
       "modelDefault": "Predefinito del modello",
       "orgOverrides_one": "{{count}} override dell'organizzazione",
       "orgOverrides_other": "{{count}} override delle organizzazioni",
-      "orgsNotListed_one": "{{count}} organizzazione che non è nel tuo elenco",
-      "orgsNotListed_other": "{{count}} organizzazioni che non sono nel tuo elenco",
+      "orgsMore_one": "e {{count}} altra",
+      "orgsMore_other": "e altre {{count}}",
       "changedElsewhere": "Modificato altrove; il salvataggio lo sovrascrive",
       "unsaved": "Modifiche non salvate",
       "discard": "Annulla modifiche",
@@ -2635,6 +2635,10 @@
     "placeholders": {
       "email": "customer@example.com",
       "message": "Nota personale per l'email di invito"
+    },
+    "disableDialog": {
+      "title": "Disabilita utente del portale",
+      "message": "Disabilitare {{person}}? Con questo account non sarà possibile accedere al portale di questa organizzazione, né con password né con Microsoft o Google, finché qualcuno non lo riattiverà. Se ha una sessione aperta, verrà chiusa."
     },
     "removeDialog": {
       "title": "Rimuovi utente del portale",
@@ -7316,7 +7320,8 @@
     },
     "products": {
       "emptyReason": "Mappa prodotti attivi del catalogo a Pax8 prima di ordinare.",
-      "shown": "Sono elencati solo i primi {{shown}} prodotti per nome."
+      "moreFailed": "Impossibile caricare i prodotti successivi.",
+      "namesFailed": "Impossibile caricare i nomi dei prodotti."
     },
     "enums": {
       "orderStatus": {
@@ -7395,7 +7400,7 @@
       "title": "Ordini",
       "description": "Lavoro preparato aperto e cronologia ordini per questa organizzazione.",
       "empty": "Nessun ordine Pax8 finora.",
-      "shown": "Sono mostrati solo i {{shown}} ordini più recenti.",
+      "pageFailed": "Impossibile caricare gli altri ordini.",
       "quoteOrder": "Ordine di evasione preventivo",
       "directOrder": "Ordine diretto organizzazione"
     },

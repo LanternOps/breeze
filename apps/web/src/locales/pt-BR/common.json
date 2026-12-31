@@ -3602,7 +3602,8 @@
       "locked": "Este filtro faz parte da lista e não pode ser removido."
     },
     "preferences": {
-      "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador."
+      "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador.",
+      "accountUnread": "Não foi possível ler as configurações salvas da sua lista. Esta alteração vale somente até você sair da página."
     },
     "actionFailed": "Não foi possível concluir a ação.",
     "bulkResult": {

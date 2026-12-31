@@ -3602,7 +3602,8 @@
       "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."
     },
     "preferences": {
-      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
+      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur.",
+      "accountUnread": "Les paramètres enregistrés de votre liste n’ont pas pu être lus. Cette modification s’applique seulement jusqu’à ce que vous quittiez la page."
     },
     "actionFailed": "L’action n’a pas pu être effectuée.",
     "bulkResult": {
