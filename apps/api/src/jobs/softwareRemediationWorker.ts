@@ -15,6 +15,7 @@ import {
   getSoftwareInventoryByDeviceIds,
   hasArmedRemovalRule,
   isArmedDenial,
+  matchesSoftwareRule,
   matchArmedUninstallViolations,
   removalRuleOfFinding,
   withLiveDenialStart,
@@ -268,8 +269,8 @@ const MAX_STAYING_TITLES_NAMED = 20;
  * after an Approve they are old until the next pass. A denial that came after
  * the order is taken out of the rules first, because a title that was approved
  * and then denied again is a new decision; an older rule that covers the title
- * as well still counts. Titles that a strict allowlist does not name have no
- * denial, so for them the rules of now decide.
+ * as well still counts. A strict allowlist finds a title without any denial;
+ * one that only a newer denial names stays there too.
  */
 function judgeRemediationOrder(
   policy: Parameters<typeof isArmedDenial>[0] & { mode: typeof softwarePolicies.$inferSelect.mode },
@@ -278,13 +279,19 @@ function judgeRemediationOrder(
   inventory: Parameters<typeof evaluateSoftwareInventoryDetailed>[2],
 ): { removes: SoftwarePolicyViolation[]; stays: Array<{ name: string; why: keyof typeof TITLE_STAYS }> } {
   // A start that cannot be read counts as newer.
-  const known = (list: SoftwarePolicyRulesDefinition['software'] = []) =>
-    list.filter(({ since }) => since === undefined || Date.parse(since) <= order.orderedAt.getTime());
+  const isKnown = ({ since }: { since?: string }) => since === undefined || Date.parse(since) <= order.orderedAt.getTime();
+  const known = (list: SoftwarePolicyRulesDefinition['software'] = []) => list.filter(isKnown);
   const rulesOfThen = policy.mode === 'blocklist' ? { ...rules, software: known(rules.software) }
     : policy.mode === 'allowlist' ? { ...rules, denied: known(rules.denied) } : rules;
 
+  const denied = policy.mode === 'allowlist' ? rules.denied ?? [] : [];
+  const deniedLater = (row: (typeof inventory)[number]) => {
+    const matching = denied.filter((rule) => matchesSoftwareRule(row, rule));
+    return matching.length > 0 && !matching.some(isKnown);
+  };
+
   const ordered = new Set(order.titles.map(remediationTitleKey));
-  const removes = evaluateSoftwareInventoryDetailed(policy.mode, rulesOfThen, inventory, { isArmed: isArmedDenial(policy) })
+  const removes = evaluateSoftwareInventoryDetailed(policy.mode, rulesOfThen, inventory.filter((row) => !deniedLater(row)), { isArmed: isArmedDenial(policy) })
     .violations.filter(({ type, software }) => type === 'unauthorized' && !!software?.name?.trim()
       && !isProtectedSoftwareTitle(software.name) && ordered.has(remediationTitleKey(software)));
 
@@ -300,10 +307,16 @@ function judgeRemediationOrder(
   return { removes, stays };
 }
 
-/** The numbers of an order for its audit entry. */
+/** An order for its audit entry: the numbers, and the first titles that stay (the status row loses its notes with the next result). */
 function orderCounts(order: RemediationOrder, stays: ReturnType<typeof judgeRemediationOrder>['stays']) {
   const count = (why: keyof typeof TITLE_STAYS) => stays.filter((title) => title.why === why).length;
-  return { titlesOrdered: order.titles.length, titlesStaying: { gone: count('gone'), changed: count('changed'), notAFinding: count('not_a_finding') } };
+  return {
+    titlesOrdered: order.titles.length,
+    titlesStaying: {
+      gone: count('gone'), changed: count('changed'), notAFinding: count('not_a_finding'),
+      names: stays.slice(0, MAX_STAYING_TITLES_NAMED).map(({ name }) => name),
+    },
+  };
 }
 
 function stayingTitleNotes(stays: ReturnType<typeof judgeRemediationOrder>['stays']): RemediationError[] {
@@ -753,7 +766,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const unauthorizedViolations = rawViolations.filter((violation) =>
       !!violation && violation.type === 'unauthorized' && !!violation.software?.name?.trim());
 
-    if (unauthorizedViolations.length === 0) {
+    // An order with a list is judged on the inventory of now, below: a pass that
+    // failed or that followed an Approve stores no findings.
+    if (!order && unauthorizedViolations.length === 0) {
       await db
         .update(softwareComplianceStatus)
         .set({
@@ -971,7 +986,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       if (skippedForeign > 0) return 'none';
       return 'completed';
     })();
-    // The page shows the last one, so a failure comes after the titles that stay.
+    // The page shows the last one of a failed row, so a failure comes after the titles that stay.
     const notes = [...stayingNotes, ...remediationErrors, ...(waitingOnOwnCommand ? [] : foreignNotes)];
 
     await db
@@ -1687,6 +1702,8 @@ async function createManualRemediationAuthorizations(
           deviceId,
           requestedByUserId,
           expiresAt,
+          // Compared with the start of a denial, which comes from this clock too.
+          createdAt: new Date(),
           // Never NULL: that is an order for everything. A device without a list gets an empty one.
           titles: titles.get(deviceId) ?? [],
         }));

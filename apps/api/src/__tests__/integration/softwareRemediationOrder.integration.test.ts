@@ -179,6 +179,30 @@ describe('from the preview to the commands', () => {
   });
 });
 
+describe('a job that ends before the route has marked the devices', () => {
+  /** The queue hands each job to a worker at once. */
+  const workAtOnce = () => vi.spyOn(getSoftwareRemediationQueue(), 'add').mockImplementation((async (_name: string, data: any) => {
+    await asSystem(() => processRemediateDevice(data));
+    return { id: 'at-once' };
+  }) as never);
+
+  it('keeps the result of an order that removed nothing, and marks the others', async () => {
+    const policyId = await policyFor(denied('Toolbar'));
+    const second = await device(world.siteA1.id);
+    await install('Toolbar');
+    await install('Toolbar', { deviceId: second });
+    await pass(policyId);
+    await getTestDb().update(softwareInventory).set({ version: '2.0' }).where(eq(softwareInventory.deviceId, deviceId));
+    const add = workAtOnce();
+    try {
+      expect((await remediate(policyId, { deviceIds: [deviceId, second] })).body.queued).toBe(2);
+    } finally { add.mockRestore(); }
+    expect(await rowOf(policyId)).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Toolbar' }] });
+    expect(await rowOf(policyId, second)).toMatchObject({ remediationStatus: 'pending' });
+    expect(await removed(second)).toEqual(['Toolbar']);
+  });
+});
+
 describe('what a list covers', () => {
   it('an empty list and one from before the migration', async () => {
     const policyId = await policyFor(denied('Toolbar', 'Miner'));
@@ -221,7 +245,6 @@ describe('what a list covers', () => {
     await pass(policyId);
     await remediate(policyId, { deviceIds: [deviceId] });
     await setRules(policyId, denied('Miner'));
-    // The denial comes back through the list's own writer, which gives it its start.
     await setRules(policyId, { software: [...denied('Miner').software, { name: 'Toolbar', since: new Date().toISOString() }] });
     await pass(policyId);
     await workAll();
@@ -243,6 +266,7 @@ describe('what a list covers', () => {
     await deny('Toolbar');
     await workAll();
     expect(await removed()).toEqual([]);
+    expect(await rowOf(policy!.id)).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Toolbar', message: expect.stringContaining('denied again') }] });
   });
 });
 

@@ -53,6 +53,7 @@ vi.mock('../services/softwarePolicyService', async (orig) => {
     withLiveDenialStart: actual.withLiveDenialStart,
     evaluateSoftwareInventoryDetailed: actual.evaluateSoftwareInventoryDetailed,
     isArmedDenial: actual.isArmedDenial,
+    matchesSoftwareRule: actual.matchesSoftwareRule,
     getSoftwareInventoryByDeviceIds: inventoryMock,
     normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
     SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
@@ -1704,6 +1705,7 @@ describe('processRemediateDevice: an order covers the titles that the person saw
   it.each([
     ['blocklist', { software: [{ name: 'Alpha', since: after }] }],
     ['allowlist', { allowUnknown: true, software: [], denied: [{ name: 'Alpha', since: after }] }],
+    ['allowlist', { software: [{ name: 'Other' }], denied: [{ name: 'Alpha', since: after }] }],
   ])('a title on the order that was approved and then denied again stays: the denial of now is newer (%s)', async (mode, rules) => {
     given({ mode, order: [title('Alpha')], inventory: [installed('Alpha')], rules });
     expect((await run()).commandsQueued).toBe(0);
@@ -1765,6 +1767,21 @@ describe('processRemediateDevice: an order covers the titles that the person saw
     expect((await run()).commandsQueued).toBe(0);
   });
 
+  it('titles are judged on the inventory of now, also when the last pass stored no findings', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], stored: [] });
+    expect((await run()).commandsQueued).toBe(1);
+    expect(removed()).toEqual(['Alpha']);
+  });
+
+  it('an approved title stays and is not reported as removed, also after the pass that took its finding away', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], stored: [], rules: { software: [{ name: 'Beta' }] } });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result()).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Alpha' }] });
+    expect(recordPolicyAuditMock.mock.calls.at(-1)![0]).toMatchObject({
+      action: 'remediation_order_ended', details: { reason: 'nothing_to_remove', titlesStaying: { notAFinding: 1, names: ['Alpha'] } },
+    });
+  });
+
   it('a title that is gone from the device is said to be gone', async () => {
     given({ order: [title('Alpha')], inventory: [], stored: [installed('Alpha')] });
     expect((await run()).commandsQueued).toBe(0);
@@ -1798,5 +1815,7 @@ describe('processRemediateDevice: an order covers the titles that the person saw
     insertMock.mockImplementation(() => ({ values }));
     await scheduleSoftwareRemediation(POLICY_ID, [DEVICE_ID, 'dev-2'], { trigger: 'manual', requestedByUserId: 'admin-9', titles: new Map([[DEVICE_ID, [title('Alpha')]]]) });
     expect(values.mock.calls[0]![0].map((row: any) => [row.deviceId, row.titles])).toEqual([[DEVICE_ID, [title('Alpha')]], ['dev-2', []]]);
+    // The start of a denial comes from the same clock.
+    expect(values.mock.calls[0]![0][0].createdAt).toBeInstanceOf(Date);
   });
 });

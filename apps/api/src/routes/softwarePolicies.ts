@@ -1403,6 +1403,10 @@ softwarePoliciesRoutes.post(
           .where(and(
             eq(softwareComplianceStatus.policyId, policy.id),
             inArray(softwareComplianceStatus.deviceId, chunk),
+            // A job that is done by now has written its result, and that stands (#15436).
+            sql`EXISTS (SELECT 1 FROM software_remediation_requests AS request
+              WHERE request.policy_id = ${softwareComplianceStatus.policyId} AND request.device_id = ${softwareComplianceStatus.deviceId}
+                AND request.consumed_at IS NULL AND request.expires_at > now())`,
           ));
       }
     }
