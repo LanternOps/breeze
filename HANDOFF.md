@@ -3,6 +3,17 @@
 PR: #16034, https://github.com/LanternOps/breeze/pull/16034 (ready, to `main`, not merged)
 Branch: `feature/15430-software-approve-and-deny/wave-15432`
 
+## Round 2 (after the independent review)
+
+All four changes are made, each with a test that was red first (10 new cases failed, 240 others passed).
+
+1. `softwareRuleIdentity` folds the name with `foldRuleName`, new in `softwareRuleNameMatch.ts`, which is the matcher's own folding. **The vendor keeps `trim().toLowerCase()`**, because `matchesSoftwareRule` compares vendors that way. The evaluator takes a vendor with the letter K and one with the Kelvin sign as equal, so the identity does too. A test holds both against the matcher.
+2. The required-and-denied check runs only when the resulting mode is `allowlist`.
+3. An update through `manage_software_policy` counts the executable rules it keeps. As with the PATCH, this also lets it clear `software` on a policy that has executable rules. The refusals for an empty allowlist are unchanged. A create without a software rule is refused as before.
+4. `manage_software_policies` leaves `ruleLists` out of the audit details when it is empty.
+
+`allowUnknown` left out beside new software rules, and the scope of the readers contract, are unchanged.
+
 ## Contract
 
 No fixed name, type or text was changed. Points for the other waves:
@@ -11,6 +22,12 @@ No fixed name, type or text was changed. Points for the other waves:
 - A request schema for a rule in `approved` or `denied` uses `oppositeListRuleSchema` from `@breeze/shared` (same as `softwarePolicyRuleSchema`, but a blank name is refused).
 
 ## For A3 and A4
+
+New in round 2 (no export was renamed or removed, no signature changed):
+
+- `export function foldRuleName(name: string): string` in `services/softwareRuleNameMatch.ts`. Two names give the same text exactly when `matchesRuleName(a, b, { literal: true })` is true. It does not trim.
+- `softwareRuleIdentity` returns another text than before (names fold to upper case, and by the matcher's rule). Compare identities only with each other, never with a stored or hand-written text. A3: replace `removalRuleKey` with it on both sides of a comparison.
+- `ruleListSaveRefusal` answers `SOFTWARE_TITLE_REQUIRED` only for mode `allowlist`. `requiredAndDenied` itself has no mode: ask it only for an allowlist.
 
 Exports of `apps/api/src/services/softwarePolicyRuleLists.ts` (pure, no database):
 
@@ -95,9 +112,22 @@ export function ruleListChanges(
 
 ## Review
 
-In-session reviewer subagent, no blocking finding. Fixed: a blank name cleared a list; a pair stored under another mode counted as old; the audit entry did not name `rules`; a missing case (blocklist to audit alone). Left: see "Decisions for the owner".
+Round 1: in-session reviewer subagent, no blocking finding. Fixed: a blank name cleared a list; a pair stored under another mode counted as old; the audit entry did not name `rules`; a missing case (blocklist to audit alone). Left: see "Decisions for the owner".
 
-## Checks
+## Checks, round 2 (on the last commit)
+
+| Check | Result |
+|---|---|
+| API: software policy routes, services and jobs, inventory services, both tools, schemas, budget, readers | 84 files, 2318 passed |
+| API, all contract tests | 293 files, 9668 passed, 3 skipped |
+| Integration: `softwarePolic*`, `softwareKeepRemoving*`, `softwareInventory*`, `softwareCompliance*` | 21 files, 197 passed |
+| The 59 repository script contracts of `pre-pr` | passed |
+| eslint on the changed files | passed |
+| API typecheck: source half; the 12 changed test files alone | no errors in either |
+
+`pnpm pre-pr` as one command was not completed in round 2: its parts ran one by one, as listed. The shared and web suites were not run again, because nothing in them changed. No second reviewer subagent ran.
+
+## Checks, round 1
 
 | Check | Result |
 |---|---|
