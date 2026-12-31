@@ -280,7 +280,7 @@ describe('device, then rows, then commands', () => {
         const [other] = await getTestDb().insert(deviceCommands).values({ deviceId, type: 'refresh_inventory', status: 'pending' })
           .returning({ id: deviceCommands.id });
         const commandIds = [...rows.flatMap(({ commandId }) => commandId ?? []), other!.id];
-        const resultId = rows.findLast(({ state }) => state === held)!.resultId;
+        const resultId = [...rows].reverse().find(({ state }) => state === held)!.resultId;
         await expectRowLockedBeforeCommand({ resultId, commandIds }, () => PATHS[path](deviceId));
         await expectEndedBy(path, rows[0] as Install);
         await expectEndedBy(path, rows[1] as Install);
