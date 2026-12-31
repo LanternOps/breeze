@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 import PatchJobsList from './PatchJobsList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -283,6 +284,19 @@ describe('PatchJobsList reads that fail', () => {
     expect(await screen.findByTestId('patch-jobs-table-row-job-2')).toBeInTheDocument();
   });
 
+  it('a page that cannot be read is left with Back in the browser', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('page=1&')
+      ? makeJsonResponse({ data: [JOB_1], pagination: { total: 60 } })
+      : makeJsonResponse({}, false, 500)));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-jobs-table-row-job-1');
+    fireEvent.click(screen.getByTestId('patch-jobs-pager-next'));
+    expect(await screen.findByTestId('patch-jobs-state-error')).toBeInTheDocument();
+    window.history.replaceState({}, '', '/patches#jobs&jobs.size=50');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByTestId('patch-jobs-table-row-job-1')).toBeInTheDocument();
+  });
+
   it('goes to the last page when the list became shorter', async () => {
     let total = 60;
     fetchMock.mockImplementation(async (url) => makeJsonResponse(String(url).includes('page=1&')
@@ -293,5 +307,36 @@ describe('PatchJobsList reads that fail', () => {
     await waitFor(() => expect(window.location.hash).toBe('#jobs&jobs.size=50'));
     expect(await screen.findByTestId('patch-jobs-table-row-job-1')).toBeInTheDocument();
     expect(screen.queryByTestId('patch-jobs-empty')).toBeNull();
+  });
+});
+
+describe('the address of the jobs list', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url) => {
+      const query = new URL(String(url), 'http://x').searchParams;
+      const first = (Number(query.get('page')) - 1) * Number(query.get('limit'));
+      return makeJsonResponse({ data: [{ ...JOB_1, id: `row-${first}` }], pagination: { total: 120 } });
+    });
+  });
+
+  it.each(['hashchange', 'a write of the page'])('without a page size (%s), Next writes one that a reload reads the same way', async (how) => {
+    window.history.replaceState({}, '', '/patches#jobs&job=11111111-1111-4111-8111-111111111111');
+    const view = render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-jobs-table-row-row-0');
+    act(() => {
+      if (how === 'hashchange') {
+        window.history.replaceState({}, '', '/patches#jobs');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      } else replaceUrl('/patches#jobs');
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#jobs&jobs.size=50'));
+    await screen.findByTestId('patch-jobs-table-row-row-0');
+    fireEvent.click(screen.getByTestId('patch-jobs-pager-next'));
+    await screen.findByTestId('patch-jobs-table-row-row-50');
+    expect(window.location.hash).toContain('jobs.page=2');
+    view.unmount();
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    expect(await screen.findByTestId('patch-jobs-table-row-row-50')).toBeInTheDocument();
   });
 });

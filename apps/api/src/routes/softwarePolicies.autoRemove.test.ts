@@ -181,7 +181,7 @@ describe('#8959 autoRemove is a blocklist rule key', () => {
     mockInsertCapturing(captured);
     const res = await post(BLOCKLIST);
     expect(res.status, await res.clone().text()).toBe(201);
-    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example Toolbar', vendor: 'Example', autoRemove: true });
+    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example Toolbar', vendor: 'Example', autoRemove: true, since: expect.any(String) });
   });
 
   it('autoRemove survives update', async () => {
@@ -229,7 +229,7 @@ describe('#8959 autoRemove is a blocklist rule key', () => {
     mockInsertCapturing(captured);
     const res = await post({ ...BLOCKLIST, rules: { software: [{ name: 'Example*', autoRemove: true }] } });
     expect(res.status).toBe(201);
-    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example*', autoRemove: true });
+    expect((captured.values?.rules as any).software[0]).toEqual({ name: 'Example*', autoRemove: true, since: expect.any(String) });
   });
 });
 

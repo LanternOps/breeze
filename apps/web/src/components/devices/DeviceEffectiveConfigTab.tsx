@@ -38,6 +38,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../../lib/i18n";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
 import { useStoredName } from "../configurationPolicies/featureTabs/useStoredName";
+import { useReadEntity } from "../configurationPolicies/featureTabs/entityReads";
 import { FEATURE_META } from "../configurationPolicies/featureTabs/types";
 import { useJwtClaims } from "../../lib/authScope";
 import EffectiveContainmentSummary from "./EffectiveContainmentSummary";
@@ -393,6 +394,68 @@ function LinkedItem({ featureType, id }: { featureType: FeatureType; id: string 
   );
 }
 
+type LinkedPeripheralPolicy = {
+  deviceClass?: string;
+  action?: string;
+  isActive?: boolean;
+  exceptions?: unknown[] | null;
+};
+
+/**
+ * #12522: what the linked peripheral policy enforces. `LinkedItem` names the
+ * policy and says when it cannot be read, so this stays silent until it can.
+ */
+function PeripheralRules({ id }: { id: string }) {
+  const { t } = useTranslation("peripherals");
+  const readEntity = useReadEntity();
+  const [read, setRead] = useState<{ id: string; policy: LinkedPeripheralPolicy } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await readEntity(`/peripherals/policies/${encodeURIComponent(id)}`);
+        const policy = res.ok ? (res.body?.data ?? res.body) : null;
+        if (!cancelled && policy) setRead({ id, policy: policy as LinkedPeripheralPolicy });
+      } catch (err) {
+        console.error("[PeripheralRules] the linked policy could not be read:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, readEntity]);
+
+  const policy = read?.id === id ? read.policy : null;
+  if (!policy?.deviceClass || !policy.action) return null;
+  const rows: SettingsSummaryItem[] = [
+    {
+      label: t("peripheralPolicyForm.deviceClass"),
+      value: t(/* i18n-dynamic */ `peripheralPolicyForm.classes.${policy.deviceClass}`),
+    },
+    {
+      label: t("peripheralPolicyForm.action"),
+      value: t(/* i18n-dynamic */ `peripheralPolicyForm.actions.${policy.action}`),
+    },
+  ];
+  if (policy.exceptions?.length) {
+    rows.push({ label: t("peripheralPolicyForm.exceptions"), value: String(policy.exceptions.length) });
+  }
+  if (policy.isActive === false) {
+    rows.push({ label: settingLabel("enabled"), value: yesNo(false) });
+  }
+  return (
+    <div className="mt-3 rounded-md border bg-muted/30 px-3 py-2" data-testid="effective-config-peripheral-rules">
+      <ul className="space-y-0.5 text-xs text-muted-foreground">
+        {rows.map((row) => (
+          <li key={row.label}>
+            {row.label}: {row.value}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // ── Component ────────────────────────────────────────────────────────
 
 type DeviceEffectiveConfigTabProps = {
@@ -680,6 +743,10 @@ export default function DeviceEffectiveConfigTab({
                     restriction={restrictions.peripheral_control}
                     policy={restrictionPolicy(restrictions.peripheral_control)}
                   />
+                )}
+
+                {ft === "peripheral_control" && feature.featurePolicyId && (
+                  <PeripheralRules id={feature.featurePolicyId} />
                 )}
 
                 {/* Feature policy reference */}

@@ -1,11 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useState, type MouseEvent } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { asList, hasList } from '@/lib/asList';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { URL_CHANGE_EVENT, replaceUrl } from '@/lib/replaceUrl';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '../../hooks/useOrgScope';
@@ -16,7 +16,7 @@ import type { QuickFilter } from '../shared/filter/types';
 import HashLink from '../shared/HashLink';
 import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
 import { EmptyState, MissingValue, readBody } from '../shared/states';
-import { JOBS_LIST_HASH_PREFIX, withJobsPageSize, withOpenJob } from './patchesHash';
+import { JOBS_LIST_HASH_PREFIX, jobsListHasNoSize, withJobsPageSize, withOpenJob } from './patchesHash';
 import { patchJobName } from './patchJobName';
 import { PATCH_CHIP } from './patchChips';
 import { oneValuePerField, valueOfField } from './oneValueFilter';
@@ -182,18 +182,29 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
   const [foreignIn, setForeignIn] = useState<string | null>(null);
   const showOrg = scope.scope === 'all' || (scopeOrgId !== null && foreignIn === scopeOrgId);
 
-  // A link from before the list wrote its page size counts its pages by 25. Written before the list reads the address.
-  const [ready, setReady] = useState(false);
+  // The address of the list always names its page size: a page of the list means other rows with another size.
+  const [reading, readAddress] = useReducer((n: number) => n + 1, 0);
   useLayoutEffect(() => {
     const nameSize = () => {
       const hash = withJobsPageSize(window.location.hash);
       if (hash !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
     };
+    // A link from before the list wrote its size counts its pages by 25. Written before the list reads the address.
     nameSize();
-    setReady(true);
-    // A link pasted into the open page; `capture`, so that it comes before the list reads the address.
-    window.addEventListener('hashchange', nameSize, true);
-    return () => window.removeEventListener('hashchange', nameSize, true);
+    readAddress();
+    const path = window.location.pathname;
+    // The page or a link wrote an address without the list's keys (`#jobs`): the list starts again from it, and names its size.
+    const startAgain = () => {
+      if (window.location.pathname === path && jobsListHasNoSize(window.location.hash)) readAddress();
+    };
+    // `capture`, so that it comes before the list reads the address.
+    const onHashChange = () => { nameSize(); startAgain(); };
+    window.addEventListener('hashchange', onHashChange, true);
+    window.addEventListener(URL_CHANGE_EVENT, startAgain);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange, true);
+      window.removeEventListener(URL_CHANGE_EVENT, startAgain);
+    };
   }, []);
 
   const load = useCallback(async (query: string, signal: AbortSignal) => {
@@ -209,9 +220,10 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
     id: value, label: statusLabels(t)[value], condition: { field: 'status', operator: 'equals', value },
   })), [t]);
 
-  if (!ready) return null;
+  if (reading === 0) return null;
   return (
     <ObjectList<PatchJobRow, string>
+      key={reading}
       listId="patch-jobs"
       hashPrefix={JOBS_LIST_HASH_PREFIX}
       label={t('patchesPage.tabs.jobs')}

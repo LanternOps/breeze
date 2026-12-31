@@ -350,6 +350,25 @@ describe('an open patch job in the address (#14905)', () => {
     await waitFor(() => expect(window.location.hash).not.toContain('job.'));
   });
 
+  it('a patch of the job that is not in the catalog says so and leads back to the job', async () => {
+    const PATCH = '44444444-4444-4444-8444-444444444444';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } });
+      if (url === `/patches/${PATCH}`) return { ...json({}), ok: false, status: 404 } as Response;
+      return json({ data: [] });
+    });
+    window.history.replaceState({ index: 1 }, '', `/patches#jobs&job=${JOB}`);
+    render(<PatchesPage />);
+    fireEvent.click(within(await screen.findByTestId('patch-job-detail-results-table')).getByRole('link', { name: 'Update 1' }));
+    const missing = await screen.findByTestId('patch-details-not-found');
+    expect(missing).toHaveTextContent('This patch is not in your catalog');
+    fireEvent.click(within(missing).getByRole('link', { name: 'Back to the patch job' }));
+    expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
+    expect(window.location.hash).toContain(`job=${JOB}`);
+    expect(window.location.hash).not.toContain('from-job');
+  });
+
   it.each([`#jobs&job=${JOB}`, `#job=${JOB}`])('the link %s opens the job, and Back to the list closes it', async (hash) => {
     window.history.replaceState({ index: 1 }, '', '/patches#jobs');
     window.history.pushState({ index: 2 }, '', `/patches${hash}`);

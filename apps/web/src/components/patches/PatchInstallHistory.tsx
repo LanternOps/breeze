@@ -7,64 +7,29 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
-import { fetchWithAuth } from '../../stores/auth';
 import { Drawer } from '../shared/Drawer';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter/FilterBar';
 import type { QuickFilter } from '../shared/filter/types';
-import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
+import { ObjectList, type ListColumn, type Page } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
-import { EmptyState, MissingValue, loadErrorFromThrown, readBody } from '../shared/states';
+import { EmptyState, LoadingState, MissingValue, loadErrorFromThrown } from '../shared/states';
 import { HISTORY_UPDATES_HASH_PREFIX, PatchHistoryDetail } from './PatchHistoryDetail';
-import { oneValuePerField, valueOfField } from './oneValueFilter';
+import { oneValuePerField } from './oneValueFilter';
 import {
-  HISTORY_FILTER_VALUES, durationText, isInProgress, operationChip, operationName, operationStatusLabels, operationStatusText, patchCount,
+  HISTORY_FILTER_VALUES, durationText, historyFilterStatusLabels, isInProgress, operationChip, operationName, operationStatusText, patchCount,
   patchOperationFilterFields, type PatchHistoryEntry,
 } from './patchHistory';
+import { readHistoryPage, toServerQuery, type HistoryQuery } from './patchHistoryRead';
+import { useOpenOperation } from './useOpenOperation';
+import { useQuietPoll } from './useQuietPoll';
 import '../../lib/i18n';
 
 type T = TFunction<'patches'>;
 
 const POLL_INTERVAL_MS = 30000;
-/** The most rows that the server gives in one answer. */
-const SERVER_LIMIT = 100;
 const HASH_PREFIX = 'history';
 const OPEN_KEY = `${HASH_PREFIX}.open`;
-
-interface HistoryQuery { limit: number; offset: number; filters: string }
-
-function toServerQuery({ page, pageSize, filter }: ListQueryState): HistoryQuery {
-  const filters = new URLSearchParams();
-  for (const key of ['type', 'status'] as const) {
-    const value = valueOfField(filter, key);
-    if (value !== null) filters.set(key, value);
-  }
-  return { limit: pageSize, offset: (page - 1) * pageSize, filters: filters.toString() };
-}
-
-async function readPart(deviceId: string, { limit, offset, filters }: HistoryQuery, signal: AbortSignal): Promise<{ rows: PatchHistoryEntry[]; total: number }> {
-  const query = `limit=${limit}&offset=${offset}${filters && `&${filters}`}`;
-  const body = await readBody<any>(await fetchWithAuth(`/devices/${deviceId}/patches/history?${query}`, { signal }));
-  const data = body?.data ?? body;
-  const rows = data?.history ?? data;
-  if (!Array.isArray(rows)) throw new Error('patch history: the answer has no list');
-  return { rows, total: typeof data?.total === 'number' ? data.total : rows.length };
-}
-
-async function loadHistory(deviceId: string, query: HistoryQuery, signal: AbortSignal): Promise<Page<PatchHistoryEntry>> {
-  const rows: PatchHistoryEntry[] = [];
-  let { offset } = query;
-  const end = query.offset + query.limit;
-  let total = 0;
-  do {
-    const part = await readPart(deviceId, { ...query, offset, limit: Math.min(SERVER_LIMIT, end - offset) }, signal);
-    // An operation that starts between the two parts moves the last row of the first into the second.
-    rows.push(...part.rows.filter((row) => !rows.some((earlier) => earlier.id === row.id)));
-    total = part.total;
-    offset += SERVER_LIMIT;
-  } while (offset < end && offset < total);
-  return { rows, total };
-}
 
 function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void): ListColumn<PatchHistoryEntry>[] {
   const columns: ListColumn<PatchHistoryEntry>[] = [
@@ -82,8 +47,8 @@ function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void): ListColumn
     {
       id: 'status', label: t('patchInstallHistory.table.status'),
       cell: (entry) => (
-        <span className={cn('inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium', operationChip(entry.status))}>
-          {operationStatusText(t, entry.status)}
+        <span className={cn('inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium', operationChip(entry))}>
+          {operationStatusText(t, entry)}
         </span>
       ),
     },
@@ -113,7 +78,7 @@ type PatchInstallHistoryProps = {
 export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryProps) {
   const { t } = useTranslation('patches');
   // The rows on screen, for the open operation and to know what is still going on.
-  const [shown, setShown] = useState<{ deviceId: string; rows: PatchHistoryEntry[] } | null>(null);
+  const [shown, setShown] = useState<{ deviceId: string; rows: PatchHistoryEntry[]; changed: boolean } | null>(null);
   const [stale, setStale] = useState(false);
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
@@ -122,14 +87,14 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
   const [refusals, setRefusals] = useState(0);
   const refreshing = useRef(false);
 
-  const load = useCallback(async (query: HistoryQuery, signal: AbortSignal) => {
+  const load = useCallback(async (query: HistoryQuery, signal: AbortSignal): Promise<Page<PatchHistoryEntry>> => {
     const isRefresh = refreshing.current;
     refreshing.current = false;
     setReading(true);
     try {
-      const page = await loadHistory(deviceId, query, signal);
+      const page = await readHistoryPage(deviceId, query, signal);
       if (!signal.aborted) {
-        setShown({ deviceId, rows: page.rows });
+        setShown({ deviceId, rows: page.rows, changed: page.changed });
         setStale(false);
         setFailed(false);
       }
@@ -159,20 +124,11 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
   }, [refreshToken]);
 
   const rows = shown?.deviceId === deviceId ? shown.rows : null;
-  const hasInProgress = rows?.some(isInProgress) ?? false;
-  useEffect(() => {
-    if (!hasInProgress) return;
-    const interval = setInterval(reload, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [hasInProgress, reload]);
-
   const [openId, setOpenId] = useHashState<string | null>(null, openIn);
-  // A newer operation can push the open one to the next page while it is read.
-  const [lastOpen, setLastOpen] = useState<PatchHistoryEntry | null>(null);
-  const open = rows?.find((entry) => entry.id === openId) ?? (lastOpen?.id === openId ? lastOpen : null);
-  useEffect(() => {
-    if (open) setLastOpen(open);
-  }, [open]);
+  const open = useOpenOperation(deviceId, openId, rows);
+  const { keep, readAgain } = open;
+  const inProgress = (rows?.some(isInProgress) ?? false) || (rows !== null && open.entry !== null && isInProgress(open.entry));
+  useQuietPoll({ active: inProgress, busy: reading || open.reading, everyMs: POLL_INTERVAL_MS, read: reload });
 
   // The step before this one is the list: closing goes back to it instead of leaving a second one.
   const openedHere = useRef(false);
@@ -180,12 +136,12 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
     if (openId === null) openedHere.current = false;
   }, [openId]);
   const onOpen = useCallback((entry: PatchHistoryEntry) => {
-    setLastOpen(entry);
+    keep(entry);
     setOpenId(entry.id);
     openedHere.current = true;
     // Its own step in the history, so that Back closes it.
     window.location.hash = withOpen(window.location.hash, entry.id);
-  }, [setOpenId]);
+  }, [setOpenId, keep]);
   const onClose = useCallback(() => {
     setOpenId(null);
     if (openedHere.current) {
@@ -200,7 +156,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
   const fields = useMemo(() => patchOperationFilterFields(t), [t]);
   const supports = useMemo(() => oneValuePerField(HISTORY_FILTER_VALUES, t('patchInstallHistory.filterNotHere')), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [
-    { id: 'failed', label: operationStatusLabels(t).failed!, condition: { field: 'status', operator: 'equals', value: 'failed' } },
+    { id: 'failed', label: historyFilterStatusLabels(t).failed, condition: { field: 'status', operator: 'equals', value: 'failed' } },
   ], [t]);
 
   return (
@@ -234,6 +190,9 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           retryTestId="patch-history-stale-retry"
         />
       )}
+      {!stale && rows !== null && shown?.changed && (
+        <p role="status" data-testid="patch-history-changed" className="text-sm text-warning-ink">{t('patchInstallHistory.changedWhileRead')}</p>
+      )}
       <ObjectList<PatchHistoryEntry, HistoryQuery>
         listId="patch-history"
         hashPrefix={HASH_PREFIX}
@@ -254,11 +213,22 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
         testId="patch-history"
       />
       {openId !== null && rows !== null && (
-        <Drawer open onClose={onClose} title={open ? operationName(t, open.type) : t('patchInstallHistory.detail.object')} width="max-w-2xl" dataTestId="patch-history-drawer">
+        <Drawer open onClose={onClose} title={open.entry ? operationName(t, open.entry.type) : t('patchInstallHistory.detail.object')} width="max-w-2xl" dataTestId="patch-history-drawer">
           <div className="flex-1 overflow-y-auto px-5 py-4">
-            {open
-              ? <PatchHistoryDetail key={open.id} entry={open} />
-              : <p className="text-sm text-muted-foreground" data-testid="patch-history-not-found">{t('patchInstallHistory.detail.notHere')}</p>}
+            {!open.current && !open.reading && (
+              <div className="mb-4">
+                <ReadFailed
+                  variant="warning"
+                  message={open.entry ? t('patchInstallHistory.detail.lastKnown') : t('patchInstallHistory.detail.notHere')}
+                  onRetry={readAgain}
+                  testId={open.entry ? 'patch-history-last-known' : 'patch-history-not-found'}
+                  retryTestId="patch-history-open-retry"
+                />
+              </div>
+            )}
+            {open.entry
+              ? <PatchHistoryDetail key={open.entry.id} entry={open.entry} />
+              : open.reading && <LoadingState layout="rows" label={t('patchInstallHistory.detail.object')} testId="patch-history-open-loading" />}
           </div>
         </Drawer>
       )}
