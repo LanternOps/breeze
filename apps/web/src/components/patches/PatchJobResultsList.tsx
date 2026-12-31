@@ -218,29 +218,39 @@ export interface PatchJobResultPagesProps {
   onCounts(counts: ResultCounts): void;
   /** Reading the page on screen again failed (its rows stay), or a later read went well. */
   onStale(stale: boolean): void;
-  /** Whether the page that arrived was asked for before the last `refreshToken`, so that it still has to be read again. */
-  onBehind(behind: boolean): void;
 }
 
 /** The results page by page: the server searches, filters, sorts and counts them. */
-export function PatchJobResultPages({ jobId, orgId, counts, refreshToken, onCounts, onStale, onBehind }: PatchJobResultPagesProps) {
+export function PatchJobResultPages({ jobId, orgId, counts, refreshToken, onCounts, onStale }: PatchJobResultPagesProps) {
   const { t } = useTranslation('patches');
   const fields = useMemo(() => patchJobResultFilterFields(t, true), [t]);
   const supports = useMemo(() => pagedFilterSupports(t('patchJobDetail.filterNotHere')), [t]);
   // The query of the rows on screen: only a second read of that one leaves them there when it fails.
   const shown = useRef<string | null>(null);
-  // The list does not read again while it is loading a page.
+  // The list passes over a `refreshToken` that changes while it loads a page, so the load looks after it.
   const asked = useRef(refreshToken);
   asked.current = refreshToken;
   const load = useCallback(async (query: string, signal: AbortSignal) => {
-    const askedFor = asked.current;
+    let askedFor = asked.current;
     try {
-      const page = await loadPage(jobId, query, signal);
+      let page = await loadPage(jobId, query, signal);
+      // Asked for before the job was read again: once more for each such read, and the older counts are not told.
+      while (!signal.aborted && asked.current !== askedFor) {
+        askedFor = asked.current;
+        try {
+          page = await loadPage(jobId, query, signal);
+        } catch (err) {
+          if (signal.aborted) throw err;
+          console.warn('[patch job] reading a late page again failed; its first rows stay', err);
+          shown.current = query;
+          onStale(true);
+          return page;
+        }
+      }
       if (!signal.aborted) {
         shown.current = query;
         onCounts(page.counts);
         onStale(false);
-        onBehind(asked.current !== askedFor);
       }
       return page;
     } catch (err) {
@@ -251,7 +261,7 @@ export function PatchJobResultPages({ jobId, orgId, counts, refreshToken, onCoun
       }
       throw err;
     }
-  }, [jobId, onCounts, onStale, onBehind]);
+  }, [jobId, onCounts, onStale]);
   return (
     <ResultsList
       jobId={jobId}

@@ -694,7 +694,8 @@ describe('PatchJobDetail from a server that sends pages', () => {
       expect(asked()).toEqual([query, query]);
     });
 
-    it('a page that was asked for before the job ended is read again when it comes after that', async () => {
+    /** Page 2 is asked for while the job runs, and its answer comes after the job was read as ended. */
+    async function pageComesLate(end: () => void) {
       server.total = 60;
       show();
       await table();
@@ -708,15 +709,35 @@ describe('PatchJobDetail from a server that sends pages', () => {
       fireEvent.click(screen.getByTestId('patch-job-detail-results-pager-next'));
       await waitFor(() => expect(arrive).toBeDefined());
       server.job = {};
+      server.counts = { total: 119 };
       server.rows = () => [row('a')];
+      end();
       await wait(30_000);
       await act(async () => arrive!());
-      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Installing');
-      await wait(30_000);
-      await waitFor(async () => expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed'));
-      const reads = asked().length;
+      await wait(0);
+    }
+    const ofPage2 = () => asked().filter((query) => query.startsWith('page=2&')).length;
+
+    it('a page that comes after the job ended but was asked for before is read again at once, and only once', async () => {
+      await pageComesLate(() => {});
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed');
+      expect(screen.getByText('Results (119)')).toBeInTheDocument();
+      expect(ofPage2()).toBe(2);
       await wait(120_000);
-      expect(asked()).toHaveLength(reads);
+      expect(ofPage2()).toBe(2);
+    });
+
+    it('when that second read fails, the rows of the first stay under a notice, without their older counts', async () => {
+      await pageComesLate(() => { server.pageStatus = 500; });
+      expect(screen.getByTestId('patch-job-detail-stale')).toHaveTextContent('could not be refreshed');
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Installing');
+      expect(screen.getByText('Results (119)')).toBeInTheDocument();
+      expect(ofPage2()).toBe(2);
+      server.pageStatus = undefined;
+      await wait(30_000);
+      await waitFor(() => expect(screen.queryByTestId('patch-job-detail-stale')).toBeNull());
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed');
+      expect(ofPage2()).toBe(3);
     });
 
     it('says when the page could not be read again after the job ended, and goes on until it is', async () => {
