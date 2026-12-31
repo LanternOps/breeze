@@ -1008,7 +1008,7 @@ export const deviceCommands = pgTable('device_commands', {
     .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
   // All of a device's commands, whatever their type or status: the command list
-  // and patch history pages. See 2027-03-03-103000 (built CONCURRENTLY).
+  // and patch history pages. See 2027-03-05-103000 (built CONCURRENTLY).
   deviceIdx: index('idx_device_commands_device').on(table.deviceId),
 }));
 
