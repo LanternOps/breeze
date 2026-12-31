@@ -728,6 +728,7 @@
       "newTicket": "Neues Ticket",
       "workHere": "In dieser Organisation arbeiten",
       "settings": "Einstellungen",
+      "edit": "Organisation bearbeiten",
       "archive": "Organisation archivieren",
       "merge": "In eine andere Organisation zusammenführen",
       "restore": "Wiederherstellen",
@@ -899,6 +900,12 @@
       "description": "Erstellen Sie eine neue Organisation mit den unten aufgeführten Details.",
       "submit": "Organisation erstellen",
       "created": "{{name}} hinzugefügt. Die Zeile zeigt, was als Nächstes einzurichten ist."
+    },
+    "edit": {
+      "title": "Organisation bearbeiten",
+      "description": "Aktualisieren Sie die Organisationsdaten unten.",
+      "submit": "Änderungen speichern",
+      "updated": "{{name}} aktualisiert."
     },
     "errors": {
       "fetchOrganizations": "Organisationen konnten nicht abgerufen werden",

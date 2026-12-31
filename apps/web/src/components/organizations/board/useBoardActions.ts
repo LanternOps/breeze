@@ -15,10 +15,20 @@ export interface BoardActionsInput {
   mayMerge: boolean;
   restoringOrgId: string | null;
   onWorkHere(org: Organization): void;
+  /** Opens the edit dialog for an organization whose status the form may change. */
+  onEdit(org: Organization): void;
   onArchive(org: Organization): void;
   onMerge(org: Organization): void;
   onRestore(org: Organization): Promise<void>;
 }
+
+/**
+ * The statuses the edit dialog may set: exactly what the API's update schema
+ * accepts and `OrganizationForm` offers. `merging`, `archived` and `purging`
+ * belong to the merge/archive flows and are deliberately not offered here —
+ * an archived row gets no edit item at all.
+ */
+const EDITABLE_ORG_STATUSES = new Set(['active', 'trial', 'suspended', 'churned', 'offboarding']);
 
 /** How the primary contact is reached: its email, else its number. */
 function contactOf(row: BoardRow) {
@@ -43,7 +53,7 @@ function openExternal(href: string): void {
 
 /** The row menu of the organizations list. */
 export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow, never>[] {
-  const { rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onArchive, onMerge, onRestore } = input;
+  const { rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onEdit, onArchive, onMerge, onRestore } = input;
   const { t } = useTranslation('organizations');
 
   return useMemo(() => {
@@ -78,6 +88,7 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
       action('newTicket', (row) => live(row) && mayCreateTickets, ({ org }) => navigateTo(`/tickets/new#orgId=${org.id}`)),
       action('workHere', live, ({ org }) => onWorkHere(org)),
       action('settings', live, ({ org }) => navigateTo(`/settings/organizations/${org.id}`)),
+      action('edit', (row) => live(row) && mayWrite && EDITABLE_ORG_STATUSES.has(row.org.status), ({ org }) => onEdit(org)),
       action('archive', (row) => live(row) && mayWrite, ({ org }) => onArchive(org)),
       action('merge', (row) => live(row) && mayMerge, ({ org }) => onMerge(org), { confirm: 'destructive' }),
       action('restore', (row) => !live(row) && mayWrite, ({ org }) => onRestore(org), {
@@ -85,5 +96,5 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
         ...(restoringOrgId === null ? {} : { blockedReason: t('orgBoard.actions.restoring') }),
       }),
     ];
-  }, [t, rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onArchive, onMerge, onRestore]);
+  }, [t, rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onEdit, onArchive, onMerge, onRestore]);
 }
