@@ -4406,6 +4406,8 @@
     "addTitle": "Add manual asset",
     "editTitle": "Edit manual asset",
     "cancel": "Cancel",
+    "viewTitle": "Manual asset",
+    "close": "Close",
     "create": "Create",
     "save": "Save",
     "unlink": "Unlink",
