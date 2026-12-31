@@ -89,7 +89,7 @@ import { PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedT
 import { db } from '../db';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { cancelDisarmedPolicyUninstalls } from '../services/softwarePolicyUninstallCancel';
-import { recordSoftwarePolicyAudit } from '../services/softwarePolicyService';
+import { markPolicyOutOfForce, recordSoftwarePolicyAudit } from '../services/softwarePolicyService';
 import { writeRouteAudit } from '../services/auditEvents';
 
 // A policy lookup result that can be awaited directly or through the PATCH
@@ -393,6 +393,62 @@ describe('the list-wide automatic uninstall option needs devices.execute and MFA
     mockUpdateTransaction();
     const res = await patch(body);
     expect(res.status, await res.clone().text()).toBe(200);
+  });
+});
+
+describe('each title waits for itself (#15435)', () => {
+  const HOUR = 3_600_000;
+  const OLD = { name: 'Example*', since: new Date(Date.now() - 400 * HOUR).toISOString() };
+  const NEW = { name: 'Example Toolbar', since: new Date(Date.now() - HOUR).toISOString() };
+  const STORED = { mode: 'blocklist', enforceMode: true, remediationOptions: { autoUninstall: true, gracePeriod: 24 }, rules: { software: [OLD, NEW] } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = orgAuth() as unknown as Record<string, unknown>;
+    mfaRef.current = true;
+    executeRef.current = true;
+    mockUpdateTransaction();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['makes the waiting time shorter', { remediationOptions: { autoUninstall: true, gracePeriod: 12 } }],
+    ['takes a denial that still waits away beside an older one of the title', { rules: { software: [{ name: OLD.name }] } }],
+  ])('an update that %s needs devices.execute and MFA', async (_label, body) => {
+    mockStoredPolicy(STORED);
+    executeRef.current = false;
+    const refused = await patch(body);
+    expect(refused.status, await refused.clone().text()).toBe(403);
+    expect((await refused.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    executeRef.current = true;
+    mfaRef.current = false;
+    expect((await (await patch(body)).json()).code).toBe('MFA_REQUIRED');
+    expect(db.transaction).not.toHaveBeenCalled();
+    mfaRef.current = true;
+    expect((await patch(body)).status).toBe(200);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['makes the waiting time longer', { remediationOptions: { autoUninstall: true, gracePeriod: 48 } }],
+    ['takes the older denial away', { rules: { software: [{ name: NEW.name }] } }],
+  ])('an update that %s needs neither', async (_label, body) => {
+    mockStoredPolicy(STORED);
+    executeRef.current = false;
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it('switching the policy off marks it out of force after the cancel, and no other save does', async () => {
+    mockStoredPolicy(STORED);
+    expect((await patch({ isActive: false })).status).toBe(200);
+    expect(markPolicyOutOfForce).toHaveBeenCalledExactlyOnceWith(expect.anything(), POLICY_ID);
+    const [cancelled] = vi.mocked(cancelDisarmedPolicyUninstalls).mock.invocationCallOrder;
+    expect(cancelled).toBeLessThan(vi.mocked(markPolicyOutOfForce).mock.invocationCallOrder[0]!);
+
+    vi.mocked(markPolicyOutOfForce).mockClear();
+    expect((await patch({ enforceMode: false })).status).toBe(200);
+    mockStoredPolicy({ ...STORED, isActive: false });
+    expect((await patch({ isActive: false })).status).toBe(200);
+    expect(markPolicyOutOfForce).not.toHaveBeenCalled();
   });
 });
 
