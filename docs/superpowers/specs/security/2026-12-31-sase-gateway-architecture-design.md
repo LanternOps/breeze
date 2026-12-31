@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved  # design approved 2026-12-31; no work starts until the gates in section 9 pass
 issue: LanternOps/breeze#3869
 supersedes_for_ztna: docs/superpowers/specs/remote-desktop/2026-06-20-unified-mesh-fabric-feasibility.md
 related: [4618, 5905, 12369]
