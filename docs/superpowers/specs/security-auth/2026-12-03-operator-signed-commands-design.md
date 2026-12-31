@@ -282,8 +282,8 @@ shows it. A field set at delivery is excluded from the hash and compared with th
 | `oem_update_run` | The whole payload | The agent's own list of vendor publishers and hosts, and the download's SHA-256 | Which updates the vendor's tool then selects |
 
 - **Backup payloads need a new field.** The queued `backup_run`, `mssql_backup` and `hyperv_backup`
-  payloads have no `storageIdentity` today. The server must add it when it queues the command, and
-  under `enforce` the agent refuses a backup payload without it (under `audit`, it reports it).
+  payloads have no `storageIdentity` today. The server must add it when it queues or sends the
+  command, and under `enforce` the agent refuses a backup payload without it (under `audit`, it reports it).
 - **A snapshot without recorded digests** can still be restored: the payload says so in the hashed
   field, and the app shows "content not verified" before the operator signs. The server cannot turn
   an approval with digests into one without them.
@@ -610,8 +610,8 @@ keeps running (Goals 3 and 4).
      reported (refused, with the old policy left in place, from wave 8); an unchanged block is not.
      The camelCase spelling of the same block gives the same result.
    - Each row of the binding table has a case where the delivered value differs from the approved one:
-     a backup payload without `storageIdentity`, a backup session for another bucket, a session with the right identity whose object URL is on
-     another bucket, a restore whose manifest has another digest, a Homebrew name with a tap, and a
+     a backup payload without `storageIdentity`, a backup session for another bucket, a session with
+     the right identity whose object URL is on another bucket, a restore whose manifest has another digest, a Homebrew name with a tap, and a
      short Homebrew name that resolves to a third-party tap.
 5. Standing rules + the five producers and the Tier A heartbeat settings.
 6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
