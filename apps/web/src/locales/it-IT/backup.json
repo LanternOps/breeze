@@ -1751,6 +1751,7 @@
     "loadMore": "Carica altri",
     "notAllLoaded": "Non è ancora stato caricato tutto (righe finora: {{shown}}). Le righe si possono ordinare quando sono tutte caricate.",
     "sortNeedsAll": "Carica tutte le righe per ordinarle.",
+    "orderApplied": "Tutte le righe sono caricate e ora seguono l’ultimo ordine scelto: {{column}}.",
     "error": "Impossibile caricare lo stato dei backup",
     "external": {
       "title": "Backup esterno",

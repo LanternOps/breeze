@@ -1751,6 +1751,7 @@
     "loadMore": "Mehr laden",
     "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Sortieren lassen sich die Zeilen, sobald alle geladen sind.",
     "sortNeedsAll": "Laden Sie alle Zeilen, um sie zu sortieren.",
+    "orderApplied": "Alle Zeilen sind geladen und stehen jetzt in der zuletzt gewählten Reihenfolge: {{column}}.",
     "error": "Backup-Zustand konnte nicht geladen werden",
     "external": {
       "title": "Externe Sicherung",

@@ -1751,6 +1751,7 @@
     "loadMore": "Carregar mais",
     "notAllLoaded": "Nem tudo foi carregado ainda (linhas até agora: {{shown}}). As linhas podem ser ordenadas quando todas estiverem carregadas.",
     "sortNeedsAll": "Carregue todas as linhas para ordená-las.",
+    "orderApplied": "Todas as linhas foram carregadas e agora seguem a última ordem escolhida: {{column}}.",
     "error": "Não foi possível carregar a integridade dos backups",
     "external": {
       "title": "Backup externo",

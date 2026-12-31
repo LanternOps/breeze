@@ -1751,6 +1751,7 @@
     "loadMore": "Cargar más",
     "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). Las filas se pueden ordenar cuando estén todas cargadas.",
     "sortNeedsAll": "Cargue todas las filas para ordenarlas.",
+    "orderApplied": "Todas las filas están cargadas y ahora siguen el último orden que eligió: {{column}}.",
     "error": "No se pudo cargar el estado de las copias de seguridad",
     "external": {
       "title": "Copia de seguridad externa",

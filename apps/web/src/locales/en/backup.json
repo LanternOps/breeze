@@ -1751,6 +1751,7 @@
     "loadMore": "Load more",
     "notAllLoaded": "Not everything is loaded yet (rows so far: {{shown}}). The rows can be sorted once all are loaded.",
     "sortNeedsAll": "Load all rows to sort them.",
+    "orderApplied": "All rows are loaded and now in the order you last chose: {{column}}.",
     "error": "Could not load backup health",
     "external": {
       "title": "External backup",

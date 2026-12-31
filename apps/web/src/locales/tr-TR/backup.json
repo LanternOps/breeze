@@ -1751,6 +1751,7 @@
     "loadMore": "Daha fazla yükle",
     "notAllLoaded": "Henüz her şey yüklenmedi (şu ana kadarki satır sayısı: {{shown}}). Satırlar, tümü yüklendiğinde sıralanabilir.",
     "sortNeedsAll": "Sıralamak için tüm satırları yükleyin.",
+    "orderApplied": "Tüm satırlar yüklendi ve şimdi en son seçtiğiniz sırada: {{column}}.",
     "error": "Yedekleme durumu yüklenemedi",
     "external": {
       "title": "Dış yedekleme",
