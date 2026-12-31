@@ -251,6 +251,15 @@ describe('the row of an install', () => {
     })));
   });
 
+  runDb('a lock that waited has the row as it was left', async () => {
+    const [install] = await installs('queued');
+    const [path] = await getTestDb().transaction(async (tx) => {
+      await tx.update(deploymentResults).set({ status: 'cancelled', retryCount: 3 }).where(eq(deploymentResults.id, install!.resultId));
+      return startUntilItWaits(() => withSystemDbAccessContext(() => lockInstallRowOfCommand(db, install!.commandId)));
+    });
+    expect(await path).toMatchObject({ kind: 'locked', row: { id: install!.resultId, status: 'cancelled', retryCount: 3 } });
+  });
+
   runDb('with skip, a busy row is told apart from a free one and from none', async () => {
     const [busy, free, without] = await installs('queued', 3);
     await getTestDb().delete(deploymentResults).where(eq(deploymentResults.id, without!.resultId));
@@ -349,6 +358,18 @@ describe('the reaper', () => {
     expect((await result(install.resultId)).status).toBe('pending');
     await reaperRun();
     expect((await command(install.commandId)).status).toBe('failed');
+  });
+
+  runDb('gives the row back when the command is busy, while the run goes on', async () => {
+    const install = await silentInstall();
+    const reaper = await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`${commandOf(install.commandId)} FOR UPDATE`);
+      return holdOpen(() => reapStaleSoftwareInstallCommands());
+    });
+    expect(reaper.value).toBe(0);
+    // The run's transaction is still open. It may wait for other things, so it must not hold this row.
+    expect(await isHeld(rowOf(install.resultId))).toBe(false);
+    await reaper.release();
   });
 
   runDb('one busy install does not keep the others of the run', async () => {
@@ -482,6 +503,8 @@ describe('the reaper beside the cancel of all commands of a tenant', () => {
       // The run's first domain waits behind the cancel for the script's command.
       const reaper = reaperRun();
       started.push(reaper);
+      await expect.poll(async () => (await getTestDb().execute(sql`
+        SELECT pid FROM pg_catalog.pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`)).length, { timeout: 5000 }).toBe(2);
       return [...cancel, reaper];
     });
     await Promise.all(paths);

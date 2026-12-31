@@ -122,7 +122,7 @@ const DEPLOYMENT_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
 export const SOFTWARE_INSTALL_TIMEOUT_MS = SOFTWARE_INSTALL_SERVER_TIMEOUT_MS;
 // #5128: the old Tier 2 constant (a flat 7-day expiry for an install queued
 // against an offline device) is gone. `device_commands.deliver_by` is the one
-// delivery deadline now, and `reapStaleDeviceCommands` is its only owner.
+// delivery deadline now, and `reapStaleSoftwareInstallCommands` is its only owner.
 const REMOTE_SESSION_PENDING_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const REMOTE_SESSION_ACTIVE_TIMEOUT_MS = REMOTE_SESSION_ACTIVE_MAX_AGE_MS; // 24 hours (zombie safety net)
 
@@ -553,18 +553,31 @@ export async function reapStaleSoftwareInstallCommands(): Promise<number> {
   return reapStaleCommands('installs');
 }
 
+/** Thrown to undo a savepoint, never seen outside {@link lockInstallForReap}. */
+const INSTALL_LEFT = new Error('install left for the next run');
+
 /**
  * Row, then command, without waiting. False: one of them is held by another
- * transaction, or the command is no longer as it was read.
+ * transaction, or the command is no longer as it was read. The savepoint is then
+ * undone, which gives the row back: the run goes on and can wait for an
+ * automation run, and must not hold the row of an install it leaves.
  */
 async function lockInstallForReap(commandId: string, asObserved: SQL | undefined): Promise<boolean> {
-  if ((await lockInstallRowOfCommand(db, commandId, { skipLocked: true })).kind === 'busy') return false;
-  const locked = await db
-    .select({ id: deviceCommands.id })
-    .from(deviceCommands)
-    .where(asObserved)
-    .for('update', { skipLocked: true });
-  return locked.length > 0;
+  try {
+    await withDbTransaction(async () => {
+      if ((await lockInstallRowOfCommand(db, commandId, { skipLocked: true })).kind === 'busy') throw INSTALL_LEFT;
+      const locked = await db
+        .select({ id: deviceCommands.id })
+        .from(deviceCommands)
+        .where(asObserved)
+        .for('update', { skipLocked: true });
+      if (locked.length === 0) throw INSTALL_LEFT;
+    });
+    return true;
+  } catch (err) {
+    if (err === INSTALL_LEFT) return false;
+    throw err;
+  }
 }
 
 async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> {
@@ -1492,7 +1505,7 @@ export async function reapStaleDeploymentDevices(): Promise<number> {
  *     because the device had been offline in between.
  *  2. The old Tier 2 ("queued, never delivered", expiring at a flat 7 days from
  *     dispatch) is GONE. Undelivered work belongs to exactly one clock owner —
- *     `reapStaleDeviceCommands`, which expires the row at its own `deliver_by`
+ *     `reapStaleSoftwareInstallCommands`, which expires the row at its own `deliver_by`
  *     and propagates the outcome through `propagateTimedOutDeviceCommand`.
  *     Two independent reapers racing on the same undelivered row is what made
  *     "queued — device offline" unreliable in the first place.
@@ -1552,7 +1565,7 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
     if (!delivered && !orphaned) {
       // #5128 — NOT this reaper's clock. The row is either still waiting for
       // the device (`pending`) or already terminal by another path; either way
-      // `reapStaleDeviceCommands` owns the delivery deadline and propagates.
+      // `reapStaleSoftwareInstallCommands` owns the delivery deadline and propagates.
       continue;
     }
 
