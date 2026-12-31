@@ -420,6 +420,45 @@ describe('SLADashboard breach event pages (F34)', () => {
     expect(screen.queryByText('No breach events recorded.')).toBeNull();
   });
 
+  it('says that there are none, and starts at the first page again, when the list became empty', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    events = [];
+    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
+    expect(await screen.findByText('No breach events recorded.')).toBeTruthy();
+    await waitFor(() => expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=25&offset=0'));
+  });
+
+  it('never says that there are none while it goes back to the only page left', async () => {
+    render(<SLADashboard />);
+    await screen.findByText('PC 0');
+    events = all.slice(0, 20);
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('offset=0')) await held;
+      return answer(input, init);
+    });
+    fireEvent.click(screen.getByTestId('sla-events-pager-last'));
+    await waitFor(() => expect(eventReads()).toHaveLength(3));
+    expect(range()).toBe('1–20 of 20');
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+    release();
+    expect(await screen.findByText('PC 19')).toBeTruthy();
+  });
+
+  it('does not say that there are none while Retry reads again after a first failure', async () => {
+    failing = [0];
+    render(<SLADashboard />);
+    const error = await screen.findByTestId('sla-events-error');
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('sla-events-loading')).toBeTruthy();
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+    expect(screen.getByText('Gold')).toBeTruthy();
+  });
+
   it('calls an answer without a total a failed read, not the whole list', async () => {
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => (String(input).startsWith(EVENTS) ? makeJsonResponse({ data: all.slice(0, 5) }) : answer(input, init)));

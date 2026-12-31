@@ -9,9 +9,9 @@ import { targetPathsShapeIssue } from './schemas';
  */
 export interface TokenMadeFor {
   restoreKind?: 'full' | 'selective' | 'bare_metal';
-  /** How many files or folders go to another place than their own. */
+  /** How many files or folders go to another place than their own. Absent also when the stored mapping cannot be read. */
   mappedPathCount?: number;
-  /** A bare-metal recovery made the token for itself; nobody filled in the form. */
+  /** The token names the bare-metal recovery that it belongs to. A label for a person, not a proof. */
   fromRecovery?: true;
 }
 
@@ -39,6 +39,6 @@ export function tokenMadeFor(restoreType: string, targetConfig: unknown): TokenM
   return {
     ...(restoreKind ? { restoreKind } : {}),
     ...(mapped > 0 ? { mappedPathCount: mapped } : {}),
-    ...(typeof recovery === 'string' && UUID.test(recovery) ? { fromRecovery: true as const } : {}),
+    ...(restoreKind === 'bare_metal' && typeof recovery === 'string' && UUID.test(recovery) ? { fromRecovery: true as const } : {}),
   };
 }

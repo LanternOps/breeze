@@ -30,6 +30,8 @@ describe('tokenMadeFor', () => {
     ['an old text', { targetPaths: '/home' }],
     ['a list of paths beside a readable part', { targetPaths: ['/home'], providerConfig: { targetPaths: { '/c': '/d' } } }],
     ['a mapping to something that is no path', { targetPaths: { '/home': 5 } }],
+    ['a readable part beside a list of paths', { targetPaths: { '/a': '/b' }, providerConfig: { targetPaths: ['/home'] } }],
+    ['a recovery on another kind of token', { bareMetalRecoveryId: '11111111-1111-4111-8111-111111111111' }],
     ['a recovery that is no id', { bareMetalRecoveryId: 'token=abc' }],
     ['unknown fields and notes', { notes: 'key AKIA123', vmName: 'x', provider: 's3', accessKey: 'k' }],
     ['a list', ['a']],

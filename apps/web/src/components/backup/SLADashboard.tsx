@@ -106,6 +106,14 @@ export default function SLADashboard() {
   const events = eventRead.answer?.data ?? [];
   // The pager stays while a page is read and after that failed.
   const eventTotal = useKnownTotal('sla-events', eventRead.answer?.pagination.total ?? null);
+  // The page lost its rows since it was counted: that is no empty list, also while the page before it is read.
+  const eventsGone = eventRead.answer !== null && events.length === 0
+    && eventRead.answer.pagination.total > 0 && (eventView.page > 1 || eventRead.loading);
+  const noneLeft = !eventRead.loading && eventRead.answer?.pagination.total === 0;
+  useEffect(() => {
+    // The pager, which goes to the last page by itself, is not there for an empty list.
+    if (noneLeft) setEventView((view) => (view.page === 1 ? view : { ...view, page: 1 }));
+  }, [noneLeft]);
   // The tab opens once every part has its first answer; later reads of the events change their part only.
   const eventsSettled = useRef(false);
   if (!eventRead.loading) eventsSettled.current = true;
@@ -402,8 +410,7 @@ export default function SLADashboard() {
               onRetry={reloadEvents}
             />
           </div>
-        ) : events.length === 0 && (eventRead.answer === null || eventView.page > 1) ? (
-          // Read again after a failure, or a page past the end: the pager goes to the last one.
+        ) : eventRead.answer === null || eventsGone ? (
           <LoadingState layout="rows" testId="sla-events-loading" />
         ) : events.length === 0 ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
