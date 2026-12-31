@@ -249,7 +249,7 @@
     "invalidUuid": "{{name}} geçerli bir kimlik olmalıdır.",
     "inputsInvalid": "Bazı girdiler geçerli değil:",
     "notEnabled": "Bu akış etkin olmadığı için çalıştırılamaz.",
-    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramazsınız.",
+    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramaz, durduramaz veya devre dışı bırakamazsınız.",
     "interactiveUserRequired": "Elle çalıştırmayı yalnızca oturum açmış bir kişi başlatabilir. Web uygulamasında oturum açıp yeniden deneyin.",
     "orgForbidden": "Bu kuruluşa erişiminiz yok.",
     "notManual": "Bu akış elle çalıştırılmaz. Tetikleyicisiyle başlar."

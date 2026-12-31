@@ -6,24 +6,26 @@ import ExecutionHistory, { EXECUTION_STATUS_FILTERS, type ExecutionStatusFilter,
 import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
 import { FINISHED_STATUSES, isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal from './ScriptExecutionModal';
+import { ScriptScope } from './ScriptScope';
 import { useRunSites } from './useRunSites';
 import { followRun } from './followRun';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, getAmbientOrgId } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { asList } from '@/lib/asList';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
 import { replaceUrl } from '@/lib/replaceUrl';
-import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
+import { LIST_PAGE_SIZES, type ExecutionStatus, type ListPageSize } from '@breeze/shared';
 import ReadFailed from '../shared/ReadFailed';
 import { PageHeader } from '../shared/PageHeader';
 import { RecordState } from '../shared/record';
+import { showToast } from '../shared/Toast';
 import { LoadErrorState, loadErrorFromThrown, LoadingState, readBody, StateRegion, type LoadError } from '../shared/states';
 import { handleActionError } from '@/lib/runAction';
-import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
+import { requestScriptExecutionCancel, requestScriptExecutionCancels } from '@/lib/cancelScriptExecution';
 import { usePermissions } from '@/lib/permissions';
 import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -326,6 +328,46 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     }
   }, [t, fetchExecutions]);
 
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => { onPage.current = false; };
+  }, []);
+  const handleCancelMany = useCallback(async (
+    toStop: ScriptExecution[], graceSeconds: number, statusNow: (id: string) => ExecutionStatus | undefined,
+  ) => {
+    // The page can be left before the last request: they all go out for the organization that the question was asked in.
+    const orgId = getAmbientOrgId();
+    const result = await requestScriptExecutionCancels(toStop.map((run) => run.id), {
+      graceSeconds,
+      orgId,
+      statusNow,
+      errorFallback: t('executionHistory.errors.cancelFailed'),
+      deviceFailedMessage: t('executionHistory.status.cancelFailed'),
+      noLongerCancellableMessage: t('executionHistory.errors.noLongerCancellable'),
+      onUnauthorized: () => void navigateTo('/login', { replace: true }),
+    });
+    if (result.unauthorized) return;
+    const parts = [
+      result.asked > 0 && t('executionHistory.stopMany.asked', { count: result.asked }),
+      result.stopped > 0 && t('executionHistory.stopMany.stopped', { count: result.stopped }),
+      result.alreadyStopping > 0 && t('executionHistory.stopMany.alreadyStopping', { count: result.alreadyStopping }),
+      result.ended > 0 && t('executionHistory.stopMany.ended', { count: result.ended }),
+      result.unconfirmed > 0 && t('executionHistory.stopMany.unconfirmed', { count: result.unconfirmed }),
+      result.failed > 0 && t('executionHistory.stopMany.failed', { count: result.failed, reason: result.reasons.join('; ') }),
+      result.noAnswer > 0 && t('executionHistory.stopMany.noAnswer', { count: result.noAnswer }),
+    ].filter(Boolean).join(' ');
+    // It can be read on another page by now, so it says which script it is about.
+    const message = t('executionHistory.stopMany.result', {
+      script: toStop[0]?.scriptName ?? t('scriptExecutionsPage.breadcrumb.script'),
+      result: parts,
+    });
+    const onTheWay = result.asked + result.stopped + result.alreadyStopping;
+    const notStopped = result.unconfirmed + result.failed + result.noAnswer;
+    showToast({ type: result.ended + notStopped === 0 ? 'success' : onTheWay + result.ended === 0 ? 'error' : 'warning', message });
+    if (onPage.current) await fetchExecutions();
+  }, [t, fetchExecutions]);
+
   // The list omits stdout/stderr to keep its payload small, so the details
   // window reads the full record itself. A background read leaves what the
   // window shows alone until it has an answer.
@@ -512,6 +554,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       ]} />
       <PageHeader
         title={t('scriptExecutionsPage.title')}
+        badge={script && <ScriptScope orgId={script.orgId ?? null} partnerId={script.partnerId ?? null} isSystem={script.isSystem ?? false} />}
         description={script?.name || (scriptRead === 'loading' ? t('common:states.loading') : undefined)}
         actions={script && canRun && (
           <button
@@ -585,6 +628,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         executions={executions}
         onViewDetails={handleViewDetails}
         onCancel={handleCancel}
+        onCancelMany={handleCancelMany}
         onRunAgain={canRun && script ? handleRunAgain : undefined}
         permissions={permissions}
         showScriptName={false}

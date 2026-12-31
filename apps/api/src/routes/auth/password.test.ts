@@ -9,7 +9,9 @@ const {
   getEligibilityForUserMock,
   runPostCommitCleanupMock,
   recordFailedLoginMock,
-  enqueuePasswordResetRequestMock,
+  requestMailLinkMock,
+  enqueueMailLinkMock,
+  takeMailLinkMock,
   terminateUserRemoteSessionsMock,
 } = vi.hoisted(() => ({
   sendPasswordResetMock: vi.fn(async () => undefined),
@@ -26,7 +28,9 @@ const {
       | undefined,
   })),
   recordFailedLoginMock: vi.fn(),
-  enqueuePasswordResetRequestMock: vi.fn(async () => undefined),
+  requestMailLinkMock: vi.fn(async (_input: { purpose: string; address: string; mail: Record<string, unknown> }) => 'row-1'),
+  enqueueMailLinkMock: vi.fn(async (_id: string, _purpose: string) => true),
+  takeMailLinkMock: vi.fn(async (_purpose: string, _tokenHash: string): Promise<unknown> => ({ status: 'missing' })),
   terminateUserRemoteSessionsMock: vi.fn(async () => 0),
 }));
 
@@ -83,12 +87,16 @@ vi.mock('../../services/anomalyMetrics', () => ({
   recordFailedLogin: recordFailedLoginMock,
 }));
 
-// SR2-22: /forgot-password now enqueues an opaque job instead of doing any
-// existence-dependent work in-request. The queue producer is mocked so the
-// route tests can assert the enqueue happens without a live BullMQ/Redis.
-vi.mock('../../services/authEmailQueue', () => ({
-  enqueuePasswordResetRequest: enqueuePasswordResetRequestMock,
+// /forgot-password stores a request and enqueues its id instead of doing
+// any existence-dependent work in-request.
+vi.mock('../../services/mailLinks', () => ({
+  requestMailLink: requestMailLinkMock,
+  enqueueMailLink: enqueueMailLinkMock,
+  mailLinkError: (what: string) => new Error(what),
 }));
+// No link of this version by default, so a token is looked up in Redis, as a
+// link the previous version mailed.
+vi.mock('../../services/mailLinks/store', () => ({ takeMailLink: takeMailLinkMock }));
 
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -147,7 +155,6 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { invalidateAllUserSessions, rateLimiter, verifyPassword } from '../../services';
 import { writeAuthAudit } from './helpers';
 import { getPasswordResetEligibility } from '../../services/passwordResetEligibility';
-import { enqueuePasswordResetRequest } from '../../services/authEmailQueue';
 import { sealServerSealedGrant } from '../../services/serverSealedGrant';
 import { hashPasswordResetToken, passwordResetGrantKey } from '../../services/passwordResetGrant';
 
@@ -225,8 +232,12 @@ describe('password reset eligibility (#719)', () => {
       oauthResult: { grantsRevoked: 0, refreshTokensRevoked: 0, jtisRevoked: 0 },
     });
     recordFailedLoginMock.mockReset();
-    enqueuePasswordResetRequestMock.mockReset();
-    enqueuePasswordResetRequestMock.mockResolvedValue(undefined);
+    requestMailLinkMock.mockReset();
+    requestMailLinkMock.mockResolvedValue('row-1');
+    enqueueMailLinkMock.mockReset();
+    enqueueMailLinkMock.mockResolvedValue(true);
+    takeMailLinkMock.mockReset();
+    takeMailLinkMock.mockResolvedValue({ status: 'missing' });
     terminateUserRemoteSessionsMock.mockReset();
     terminateUserRemoteSessionsMock.mockResolvedValue(0);
     vi.mocked(db.transaction).mockReset();
@@ -246,10 +257,10 @@ describe('password reset eligibility (#719)', () => {
   });
 
   // SR2-22: /forgot-password does ZERO existence-dependent work in the request
-  // path. It enqueues one opaque job and returns a fixed generic body. All the
-  // conditional work (eligibility lookup, epoch advance, envelope write, mail
-  // send, audit, anomaly metric) moved to jobs/authEmailWorker.ts — see
-  // authEmailWorker.test.ts for the coverage that used to live in this block.
+  // path. It stores one request, enqueues its id and returns a fixed generic
+  // body. All the conditional work (eligibility lookup, epoch advance, link,
+  // mail send, audit, anomaly metric) is in services/mailLinks/
+  // passwordResetMail.ts — see its test.
   describe('POST /forgot-password — SR2-22: the request does no conditional work', () => {
     async function postForgot(body: unknown) {
       return postJson('/forgot-password', body);
@@ -269,7 +280,7 @@ describe('password reset eligibility (#719)', () => {
       });
     });
 
-    it('does NOT touch the database, does NOT advance an epoch, and does NOT send mail', async () => {
+    it('does NOT read the database, does NOT advance an epoch, and does NOT send mail', async () => {
       await postForgot({ email: 'admin@msp.com' });
       // The oracle was the latency of these. They must not run in-request.
       // NB: advanceUserEpochs (kept REAL for the SR2-08 tests) can only run
@@ -284,13 +295,13 @@ describe('password reset eligibility (#719)', () => {
       expect(recordFailedLoginMock).not.toHaveBeenCalled();
     });
 
-    it('enqueues exactly one opaque job with the normalized address', async () => {
+    it('stores exactly one request with the normalized address, and enqueues only its id', async () => {
       await postForgot({ email: '  ADMIN@MSP.com ' });
-      expect(vi.mocked(enqueuePasswordResetRequest)).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(enqueuePasswordResetRequest)).toHaveBeenCalledWith('admin@msp.com');
+      expect(requestMailLinkMock.mock.calls).toEqual([[{ purpose: 'password_reset', address: 'admin@msp.com', mail: { email: 'admin@msp.com' } }]]);
+      expect(enqueueMailLinkMock.mock.calls).toEqual([['row-1', 'password_reset']]);
     });
 
-    it('enqueues for a known and an unknown address indistinguishably (structural + duration)', async () => {
+    it('stores a request for a known and an unknown address indistinguishably (structural + duration)', async () => {
       const ITER = 40;
       const KNOWN = 'admin@msp.com';
       const UNKNOWN = 'nobody@nowhere.test';
@@ -301,7 +312,8 @@ describe('password reset eligibility (#719)', () => {
       // #5302), which is an oracle for warm-up, not for address existence.
       await postForgot({ email: KNOWN });
       await postForgot({ email: UNKNOWN });
-      vi.mocked(enqueuePasswordResetRequest).mockClear();
+      requestMailLinkMock.mockClear();
+      enqueueMailLinkMock.mockClear();
 
       // Interleave the two addresses so any drift during the run (GC, runner
       // load) lands on both equally instead of on whichever batch went first.
@@ -318,9 +330,10 @@ describe('password reset eligibility (#719)', () => {
         unknownMs += performance.now() - start;
       }
 
-      // Structural indistinguishability: identical enqueue count, and NONE of
-      // the existence-dependent calls fired for either address.
-      expect(vi.mocked(enqueuePasswordResetRequest)).toHaveBeenCalledTimes(ITER * 2);
+      // Structural indistinguishability: identical counts, and NONE of the
+      // existence-dependent calls fired for either address.
+      expect(requestMailLinkMock).toHaveBeenCalledTimes(ITER * 2);
+      expect(enqueueMailLinkMock).toHaveBeenCalledTimes(ITER * 2);
       expect(vi.mocked(getPasswordResetEligibility)).not.toHaveBeenCalled();
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
       expect(sendPasswordResetMock).not.toHaveBeenCalled();
@@ -344,8 +357,9 @@ describe('password reset eligibility (#719)', () => {
         success: true,
         message: 'If this email exists, a reset link will be sent.',
       });
-      // Rate-limited requests must NOT enqueue (that would be a work oracle).
-      expect(vi.mocked(enqueuePasswordResetRequest)).not.toHaveBeenCalled();
+      // Rate-limited requests must NOT be stored (that would be a work oracle).
+      expect(requestMailLinkMock).not.toHaveBeenCalled();
+      expect(enqueueMailLinkMock).not.toHaveBeenCalled();
     });
 
     it('returns 503 (service state, not account state) when Redis is down', async () => {
@@ -354,18 +368,25 @@ describe('password reset eligibility (#719)', () => {
 
       const res = await postForgot({ email: 'admin@msp.com' });
       expect(res.status).toBe(503);
-      expect(vi.mocked(enqueuePasswordResetRequest)).not.toHaveBeenCalled();
+      expect(requestMailLinkMock).not.toHaveBeenCalled();
     });
 
-    it('still returns the generic 200 even if the enqueue itself throws (no availability oracle)', async () => {
-      enqueuePasswordResetRequestMock.mockRejectedValueOnce(new Error('redis blip'));
-
+    it('still returns the generic 200 when the job could not be queued: the request is stored', async () => {
+      enqueueMailLinkMock.mockResolvedValueOnce(false);
       const res = await postForgot({ email: 'admin@msp.com' });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
         success: true,
         message: 'If this email exists, a reset link will be sent.',
       });
+    });
+
+    it('answers 503, for every address alike, when the request could not be stored', async () => {
+      requestMailLinkMock.mockRejectedValue(new Error('insert failed for admin@msp.com'));
+      const [known, unknown] = [await postForgot({ email: 'admin@msp.com' }), await postForgot({ email: 'nobody@nowhere.test' })];
+      expect([known.status, unknown.status]).toEqual([503, 503]);
+      expect(await known.json()).toEqual(await unknown.json());
+      expect(enqueueMailLinkMock).not.toHaveBeenCalled();
     });
   });
 

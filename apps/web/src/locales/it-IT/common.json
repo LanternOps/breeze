@@ -2639,6 +2639,7 @@
           "decommissioned": "Il dispositivo è rimosso",
           "timeout": "Scaduto dopo 30 minuti",
           "dispatchEnqueueFailed": "Mai inviato: accodamento non riuscito",
+          "notSentInTime": "Non inviato in tempo: riavvialo se serve ancora",
           "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione"
         },
         "viewProgress": "Vedi avanzamento",
@@ -2718,6 +2719,16 @@
         "backToIncidents": "Torna agli incidenti",
         "severity": "Gravità",
         "assignedTo": "Assegnato a",
+        "sourceFinding": {
+          "heading": "Originato da",
+          "s1_threat": "Minaccia SentinelOne",
+          "huntress_incident": "Incidente Huntress",
+          "edr_detection": "Rilevamento EDR",
+          "elsewhere": "Appartiene a un’organizzazione diversa da quella scelta. Scegli quell’organizzazione in cima alla pagina per aprirlo.",
+          "unsure": "Non è certo di quale rilevamento si tratti: nessuno, o più di uno, corrisponde a quanto registrato dall’incidente.",
+          "showList": "Mostra i rilevamenti con questo nome",
+          "failed": "Impossibile cercare il rilevamento"
+        },
         "dates": {
           "detected": "Rilevato",
           "contained": "Contenuto",
@@ -3640,7 +3651,8 @@
       "fixes": "correzioni",
       "applications": "applicazioni",
       "alerts": "avvisi",
-      "deviceGroups": "gruppi di dispositivi"
+      "deviceGroups": "gruppi di dispositivi",
+      "virtualMachines": "macchine virtuali"
     }
   },
   "filterBar": {
