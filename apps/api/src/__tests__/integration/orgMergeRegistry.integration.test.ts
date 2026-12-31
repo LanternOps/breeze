@@ -419,6 +419,8 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   'devices.breeze_network_isolation_device_moved': 'no-op while OLD.org_id is merging (the merge repoints the episodes with the device); outside a merge deletes resolved isolation history and refuses an unresolved episode; writes nothing on devices, never reverts org_id',
   // Learned networks W01a (#12370, 2027-01-29-100000): returns at once while the source org is 'merging'; only a
   // plain device org move deletes the device's learned_network_devices rows and clears NEW's attachment columns.
+  // Log forwarding (2027-03-03-101700): the log store of the survivor gets nothing that was stored for the loser's.
+  'device_event_logs.breeze_device_event_logs_org_changed': 'clears to_forward on an org_id change and returns NEW with its org_id intact',
   'devices.breeze_helper_principal_tokens_device_moved': 'deletes credentials on a device move and leaves them for the registry to repoint during a merge; returns NEW with its org_id intact',
   // Third-party patch outcomes (#14129, 2027-02-22-100300): returns at once while the source org is 'merging';
   // only a plain device org move deletes the device's device_broken_installs rows.

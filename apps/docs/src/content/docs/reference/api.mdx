@@ -1170,7 +1170,7 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 |---|---|---|---|
 | `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields |
 | `POST` | `/pax8/integration` | Yes | Create or update the integration; queues an initial sync when active |
-| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? | error? }` |
+| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? \| error? }` |
 | `POST` | `/pax8/sync` | Yes | Queue a company, subscription, and product sync; returns `{ queued, jobId, integrationId }` |
 | `GET` | `/pax8/companies` | No | List company mappings and non-PII ordering-readiness flags |
 | `POST` | `/pax8/companies/map` | Yes | Map, unmap, or ignore a Pax8 company |

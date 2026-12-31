@@ -232,6 +232,7 @@
       "offline": "Queued offline — expires after 1 hour",
       "delivered": "Delivered — awaiting execution",
       "noExpected": "Skipped — no expected timezone",
+      "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
       "checking": "Checking current expected timezone"
     },
@@ -896,6 +897,8 @@
     "refresh": "Refresh",
     "howThisDeviceFaresAcrossEvery": "How this device fares across every Configuration Policy compliance rule assigned to it.",
     "check": "Check",
+    "policy": "Policy",
+    "policyNotNamed": "The policy of this check could not be named here.",
     "status": "Status",
     "remediation": "Remediation",
     "lastChecked": "Last Checked",
@@ -4019,6 +4022,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "A network check can raise an alert when the asset stops answering.",
       "emptyTitle": "No SNMP threshold alerts are armed",
       "emptyDescription": "Nothing on this asset will raise an alert from a polled value yet."
     },

@@ -56,6 +56,7 @@ vi.mock('../services/securityAgents/managedPolicyGenerator', () => ({
   repairManagedSoftwarePolicies: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: vi.fn(async () => []),
 }));

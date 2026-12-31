@@ -96,6 +96,8 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/fleetDesign/preview.ts': { use: 'shows', why: 'shows how a fleet design apply changes the members of its own static group' },
   'services/fleetDesign/applyTargets.ts': { use: 'shows', why: 'fingerprints the members a fleet design apply was previewed with, to refuse a stale apply' },
   'services/fleetDesign/drift.ts': { use: 'shows', why: 'counts assigned devices for a drift report; runs nothing' },
+  // Leaving devices out.
+  'services/patchRunPolicy.ts': { use: 'protects', why: 'leaves out of a made-up patch run the devices that joined a group since the missed time; it only removes devices the scheduler already resolved' },
   // Showing and counting.
   'routes/devices/core.ts': { use: 'shows', why: 'filters the device list by group and lists a device\'s groups' },
   'services/deviceListQuery/groups.ts': { use: 'shows', why: 'filters device list queries by group' },
