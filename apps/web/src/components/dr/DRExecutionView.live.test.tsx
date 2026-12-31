@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   org.id = 'org-1';
   run = () => json({ data: execution() });
-  cancel = () => json({});
+  cancel = () => json({ id: 'rec-1', status: 'failed' });
   reissue = () => json({ code: 'CODE-1' });
   options = () => json({
     data: [{ id: 'd-1', hostname: 'srv-01', displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null }],
@@ -61,6 +61,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/dr/executions/e-1') return run();
+    if (url === '/dr/executions/e-2') return json({ data: execution({ id: 'e-2', results: {} }) });
     if (url.endsWith('/cancel')) return cancel();
     if (url.endsWith('/reissue-code')) return reissue();
     if (url.startsWith('/devices/options')) return options();
@@ -237,7 +238,7 @@ describe('a recovery action that got no answer', () => {
   });
 
   it.each([
-    ['done', () => json({})],
+    ['done', () => json({ id: 'rec-1', status: 'failed' })],
     ['refused', () => json({ error: 'Not now' }, 409)],
   ])('shows no message once another organization is chosen: %s', async (_case, response) => {
     let answer!: (response: Response) => void;
@@ -280,5 +281,119 @@ describe('an abort', () => {
     await act(async () => answer(json({})));
     expect(showToast).not.toHaveBeenCalled();
     expect(reads()).toBe(1);
+  });
+});
+
+describe('a cancellation whose answer does not hold the cancelled recovery', () => {
+  it.each([
+    ['cut off', () => ({ ok: true, status: 200, statusText: '', json: () => Promise.reject(new SyntaxError('Unexpected end of JSON input')) }) as unknown as Response],
+    ['empty', () => json({})],
+    ['of another recovery', () => json({ id: 'rec-2', status: 'failed' })],
+    ['still open', () => json({ id: 'rec-1', status: 'created' })],
+  ])('is not known: %s', async (_case, response) => {
+    cancel = response;
+    await openView();
+    fireEvent.click(await screen.findByTestId('dr-device-cancel-recovery'));
+    fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
+    expect(await screen.findByText(/not known whether the recovery was cancelled/)).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(reads()).toBe(2);
+  });
+});
+
+describe('a recovery code on screen', () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  const recovery = (recoveryStatus: string) => execution({ results: { groupResults: [{ groupId: 'g-1', status: 'running', devices: [
+    { deviceId: 'd-1', status: 'running', recoveryId: 'rec-1', recoveryStatus },
+  ] }] } });
+  const askForCode = async () => fireEvent.click(await screen.findByTestId('dr-device-reissue-code'));
+  const showCode = async () => {
+    await openView();
+    await askForCode();
+    expect(await screen.findByText('CODE-1')).toBeInTheDocument();
+  };
+
+  it('goes away with a cancellation that is not known', async () => {
+    cancel = lost;
+    await showCode();
+    await waitFor(() => expect(screen.getByTestId('dr-device-cancel-recovery')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+    fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
+    await screen.findByText(/not known whether the recovery was cancelled/);
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
+  it.each(['failed', 'restoring'])('goes away for good once the recovery no longer waits for it: %s', async (status) => {
+    await showCode();
+    run = () => json({ data: recovery(status) });
+    await pass(5100);
+    expect(screen.queryByText('CODE-1')).toBeNull();
+    run = () => json({ data: recovery('created') });
+    await pass(5100);
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
+  // The times of the answer, so that a clock that is wrong here neither hides nor keeps it.
+  it('goes away at the end of its validity', async () => {
+    reissue = () => json({ code: 'CODE-1', updatedAt: '2020-01-01T00:00:00.000Z', codeExpiresAt: '2020-01-01T00:15:00.000Z' });
+    await showCode();
+    await pass(14 * 60_000);
+    expect(screen.getByText('CODE-1')).toBeInTheDocument();
+    await pass(61_000);
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
+  it.each(['closed', 'on another execution'])('is dropped when it comes after the view was %s', async (what) => {
+    let answer!: (response: Response) => void;
+    reissue = () => new Promise<Response>((resolve) => { answer = resolve; });
+    await openView();
+    await askForCode();
+    await waitFor(() => expect(answer).toBeDefined());
+    view.rerender(what === 'closed'
+      ? <DRExecutionView open={false} executionId={null} onClose={() => {}} />
+      : <DRExecutionView open executionId="e-2" onClose={() => {}} />);
+    if (what === 'closed') view.rerender(<DRExecutionView open executionId="e-1" onClose={() => {}} />);
+    await act(async () => answer(json({ code: 'CODE-1' })));
+    view.rerender(<DRExecutionView open executionId="e-1" onClose={() => {}} />);
+    await screen.findByTestId('dr-device-reissue-code');
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
+  it('does not come back with the execution after another one was shown', async () => {
+    await showCode();
+    view.rerender(<DRExecutionView open executionId="e-2" onClose={() => {}} />);
+    view.rerender(<DRExecutionView open executionId="e-1" onClose={() => {}} />);
+    await screen.findByTestId('dr-device-reissue-code');
+    expect(screen.queryByText('CODE-1')).toBeNull();
+  });
+
+  it('is written to no storage, no address and no log', async () => {
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const stored = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      await showCode();
+      await pass(5100);
+      const written = [...logs, stored].flatMap((spy) => spy.mock.calls as unknown[][]);
+      expect(JSON.stringify([written, window.location.href, document.cookie])).not.toContain('CODE-1');
+    } finally {
+      for (const spy of [...logs, stored]) spy.mockRestore();
+    }
+  });
+});
+
+describe('the times of an execution', () => {
+  it('says that a running one still runs, not that its end is unreported', async () => {
+    await openView();
+    const line = screen.getByText(/^Completed:/);
+    expect(line).toHaveTextContent('Completed: Still running');
+    expect(line).not.toHaveTextContent('Not reported');
+  });
+
+  it('says that a waiting one has not begun', async () => {
+    run = () => json({ data: execution({ status: 'pending', startedAt: null }) });
+    await openView();
+    expect(screen.getByText(/^Started:/)).toHaveTextContent('Started: Not started yet');
+    expect(screen.getByText(/^Completed:/)).toHaveTextContent('Completed: Not started yet');
+    expect(screen.getAllByText('Not started yet')).toHaveLength(3);
   });
 });

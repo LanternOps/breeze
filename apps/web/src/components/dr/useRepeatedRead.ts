@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { withinReadLimit } from './readLimit';
 
 const INTERVAL_MS = 5000;
 const MAX_FAILURES = 3;
-/** A read without an answer for this long counts as failed: it would hold up the next one for good. */
-const READ_LIMIT_MS = 30_000;
-
-function withinLimit(read: Promise<boolean>): Promise<boolean> {
-  let timer: number | undefined;
-  const limit = new Promise<boolean>((resolve) => { timer = window.setTimeout(() => resolve(false), READ_LIMIT_MS); });
-  return Promise.race([read, limit]).finally(() => window.clearTimeout(timer));
-}
 
 /**
  * Reads something again while it is under way. One read at a time: the next is
@@ -40,7 +33,8 @@ export function useRepeatedRead(active: boolean, read: () => Promise<boolean>, r
       if (inFlight.current !== read) {
         inFlight.current = read;
         try {
-          failures = (await withinLimit(read())) ? 0 : failures + 1;
+          // One without an end counts as failed: it would hold up the next one for good.
+          failures = (await withinReadLimit(read).catch(() => false)) ? 0 : failures + 1;
         } finally {
           if (inFlight.current === read) inFlight.current = null;
         }

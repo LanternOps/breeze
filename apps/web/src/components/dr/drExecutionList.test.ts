@@ -21,6 +21,12 @@ describe('the loaded execution list', () => {
     expect(mergeRefreshed(list(rows(5, 1), null), list(rows(20, 16), 'after-16'), 5)).toEqual(list(rows(20, 16), 'after-16'));
   });
 
+  // An older run can come into a filtered list behind its last row, and no row on screen tells.
+  it('goes on from the fresh cursor when a list read to its end has nothing behind the refresh, which knows of more', () => {
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(5, 1), 'after-1'), 5)).toEqual(list(rows(5, 1), 'after-1'));
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(5, 1), 'stopped'), 100)).toEqual(list(rows(5, 1), 'stopped'));
+  });
+
   // The server words the same place differently in each answer; a page asked for from the old words still fits.
   it('keeps where to go on when the refresh ends at the same row', () => {
     const held = list(rows(5, 1), 'after-1');

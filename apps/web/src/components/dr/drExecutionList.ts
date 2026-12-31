@@ -19,7 +19,8 @@ export const refreshLimit = (loaded: number): number =>
  * Puts a fresh read of the newest executions in front of the older ones that
  * were loaded before. Where a full page does not meet them, the fresh read
  * stands alone: a list with a hole in it would look complete. Where they do
- * meet, a list that was read to its end stays so.
+ * meet, a list that was read to its end stays so, unless the fresh read ends
+ * where the list does and knows of more: a row that came in behind it.
  *
  * A page shorter than its `limit` with more to come ended at the bound of the
  * server's search, not at a row. It says nothing about the rows behind its
@@ -43,6 +44,7 @@ export function mergeRefreshed<T extends Row>(
     // each time, and a page under way was asked for with the held words.
     older = held.rows.slice(meetsAt + 1);
   }
+  if (older.length === 0 && !held.nextCursor) return fresh;
   return { rows: [...fresh.rows, ...older], hasMore: held.hasMore, nextCursor: held.nextCursor };
 }
 

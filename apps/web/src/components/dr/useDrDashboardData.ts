@@ -7,6 +7,7 @@ import {
   appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, settleRows, type ExecutionList,
 } from './drExecutionList';
 import { isActiveExecution } from './drExecutionProgress';
+import { withinReadLimit } from './readLimit';
 import { useRepeatedRead } from './useRepeatedRead';
 
 export type DRPlan = {
@@ -45,14 +46,14 @@ export type DRExecutionFilter = { planId: string; status: string };
 type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
 const UNREAD = { data: null, error: null, readAt: null };
 
-async function readJson(url: string): Promise<any> {
-  const response = await fetchWithAuth(url);
+async function readJson(url: string, signal?: AbortSignal): Promise<any> {
+  const response = await (signal ? fetchWithAuth(url, { signal }) : fetchWithAuth(url));
   if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
   return response.json();
 }
 
 async function readPlanSize(planId: string): Promise<DRPlanSize> {
-  const payload = await readJson(`/dr/plans/${planId}`);
+  const payload = await withinReadLimit((signal) => readJson(`/dr/plans/${planId}`, signal));
   const groups = (payload?.data ?? payload)?.groups;
   if (!Array.isArray(groups)) throw new Error('plan without groups');
   const rows = groups as Array<{ name: string; devices?: unknown; restoreConfig?: { commandType?: unknown } | null }>;
@@ -69,15 +70,15 @@ function readExecutionList(payload: any): ExecutionList<DRExecution> {
   return { rows: asList(payload) as DRExecution[], hasMore: nextCursor !== null, nextCursor };
 }
 
-/** One execution as the list shows it now: null when it may no longer be seen, undefined when it could not be read. */
-async function readExecutionRow(id: string): Promise<DRExecution | null | undefined> {
+/** One execution as the list shows it now: null when it may no longer be seen. Or why it could not be read. */
+async function readExecutionRow(id: string): Promise<{ row: DRExecution | null } | { error: LoadError | null }> {
   try {
-    const payload = await readJson(`/dr/executions/${id}`);
+    const payload = await withinReadLimit((signal) => readJson(`/dr/executions/${id}`, signal));
     const { planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt } = (payload?.data ?? payload) as DRExecution;
-    return { id, planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt };
+    return { row: { id, planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt } };
   } catch (err) {
-    const kind = loadErrorFromThrown(err)?.kind;
-    return kind === 'forbidden' || kind === 'notFound' ? null : undefined;
+    const error = loadErrorFromThrown(err);
+    return error?.kind === 'forbidden' || error?.kind === 'notFound' ? { row: null } : { error };
   }
 }
 
@@ -128,14 +129,13 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     planReads.current.listed = read;
     setPlans({ data: rows, error: null, readAt: new Date().toISOString() });
 
-    // Not awaited: the plans are shown while their groups are counted.
-    void Promise.allSettled(rows.map((plan) => readPlanSize(plan.id))).then((sizes) => {
-      // Of the list on screen, also when a later read of it failed.
-      if (planReads.current.listed !== read) return;
-      setPlanSizes(Object.fromEntries(
-        sizes.map((size, index) => [rows[index]!.id, size.status === 'fulfilled' ? size.value : null])
-      ));
-    });
+    // Not awaited: the plans are shown while their groups are counted, each as soon as it is there.
+    for (const { id } of rows) {
+      void readPlanSize(id).catch(() => null).then((size) => {
+        // Of the list on screen, also when a later read of it failed.
+        if (planReads.current.listed === read) setPlanSizes((held) => ({ ...held, [id]: size }));
+      });
+    }
   }, []);
 
   /** False when it failed. */
@@ -148,21 +148,31 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
       const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
       if (!supersedes()) return true;
       executionReads.current.applied = read;
-      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
+      const readAt = new Date().toISOString();
+      const merge = (held: ReadState<ExecutionList<DRExecution>>) => mergeRefreshed(held.data, fresh, limit);
 
       // The refresh does not reach every row shown. One that was under way would
       // stay so for ever, so it is read on its own.
       const answered = new Set(fresh.rows.map((row) => row.id));
       const unanswered = heldRows.current.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
-      if (unanswered.length === 0 || !fresh.hasMore) return true;
+      if (unanswered.length === 0 || !fresh.hasMore) {
+        setExecutions((held) => ({ data: merge(held), error: null, readAt }));
+        return true;
+      }
+      // What came is shown; that the list was read again is said once those rows were too.
+      setExecutions((held) => ({ ...held, data: merge(held) }));
       const rows = await Promise.all(unanswered.map(async ({ id }) => [id, await readExecutionRow(id)] as const));
       if (wantedQuery.current !== query || executionReads.current.applied !== read) return true;
-      const settled = new Map(rows.flatMap(([id, row]) => {
-        if (row === undefined) return [];
-        return [[id, row && wantedStatus && row.status !== wantedStatus ? null : row] as const];
+      const settled = new Map(rows.flatMap(([id, answer]) => {
+        if (!('row' in answer)) return [];
+        return [[id, answer.row && wantedStatus && answer.row.status !== wantedStatus ? null : answer.row] as const];
       }));
-      setExecutions((held) => (held.data ? { ...held, data: settleRows(held.data, settled, fresh.nextCursor) } : held));
-      return true;
+      const unread = rows.map(([, answer]) => answer).find((answer) => 'error' in answer);
+      setExecutions((held) => ({
+        data: held.data && settleRows(held.data, settled, fresh.nextCursor),
+        ...(unread ? { error: unread.error, readAt: held.readAt } : { error: null, readAt }),
+      }));
+      return !unread;
     } catch (err) {
       if (!supersedes()) return true;
       executionReads.current.applied = read;
@@ -199,9 +209,9 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     partInFlight.current = part;
     setMore('loading');
     try {
-      const older = readExecutionList(await readJson(
-        `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`
-      ));
+      const older = readExecutionList(await withinReadLimit((signal) => readJson(
+        `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`, signal
+      )));
       if (wantedQuery.current !== query) return;
       const known = new Set(heldRows.current.map((row) => row.id));
       setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));

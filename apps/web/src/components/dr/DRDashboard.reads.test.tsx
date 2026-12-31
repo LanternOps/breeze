@@ -111,6 +111,51 @@ describe('the group count (#14917 F8)', () => {
   });
 });
 
+describe('a read whose answer never ends', () => {
+  const halfWay = () => ({ ...json({}), json: () => new Promise(() => {}) }) as unknown as Response;
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('shows the other group counts at once, and calls that one unread after a while', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers['/dr/plans'] = () => json({ data: [plan('p-1'), plan('p-2')] });
+    answers['/dr/plans/p-2'] = halfWay;
+    render(<DRDashboard />);
+    const count = (name: string) => within(screen.getByText(name).closest('tr')!).getByTestId('dr-plan-group-count');
+    await screen.findByText('Plan p-1');
+    await waitFor(() => expect(count('Plan p-1')).toHaveTextContent('2'));
+    expect(count('Plan p-2')).toHaveTextContent('Loading…');
+    await pass(31_000);
+    expect(count('Plan p-2')).toHaveTextContent('—');
+    expect(screen.getByTestId('dr-plan-groups-failed')).toBeInTheDocument();
+  });
+
+  it('gives the button for older executions back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-2')], page: page(true, 'c-1') });
+    answers['/dr/executions?limit=100&cursor=c-1'] = halfWay;
+    render(<DRDashboard />);
+    await openExecutions();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await pass(31_000);
+    const failed = screen.getByTestId('dr-executions-more-failed');
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+    answers['/dr/executions?limit=100&cursor=c-1'] = () => json({ data: [execution('e-1')], page: page(false) });
+    await act(async () => fireEvent.click(within(failed).getByRole('button', { name: 'Retry' })));
+    expect(screen.getAllByText('Rehearsal')).toHaveLength(2);
+  });
+});
+
+describe('an execution that has not begun or not ended', () => {
+  it('does not call its times unreported in the list', async () => {
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-1', 'pending')], page: page(false) });
+    render(<DRDashboard />);
+    await openExecutions();
+    const row = within(executionsTable().getByTestId('dr-executions-table-row-e-1'));
+    expect(row.getAllByText('Not started yet')).toHaveLength(2);
+    expect(row.queryByText('Not reported')).toBeNull();
+  });
+});
+
 describe('the automatic refresh (#14917 F13)', () => {
   it('says when it fails, keeps the last data, and goes on trying', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -240,7 +285,7 @@ describe('more executions than one page (#14917 F12)', () => {
 
   describe('a running execution that a refresh no longer returns', () => {
     const withOlderRunning = async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      if (!vi.isFakeTimers()) vi.useFakeTimers({ shouldAdvanceTime: true });
       answers['/dr/executions?limit=100'] = () => json({ data: [], page: page(true, 'c-1') });
       answers['/dr/executions?limit=100&cursor=c-1'] = () => json({ data: [execution('e-1', 'running')], page: page(true, 'c-2') });
       render(<DRDashboard />);
@@ -259,6 +304,27 @@ describe('more executions than one page (#14917 F12)', () => {
       const asked = calls('/dr/executions?limit=100');
       await poll();
       expect(calls('/dr/executions?limit=100')).toBe(asked);
+    });
+
+    it('makes the refresh a failed one while it cannot be read: the time stays, and it gives up after three', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 5, 1, 9, 15) });
+      await withOlderRunning();
+      vi.setSystemTime(new Date(2026, 5, 1, 13, 45));
+      answers['/dr/executions/e-1'] = () => json({}, 500);
+      await poll();
+      const stale = screen.getByTestId('dr-executions-stale');
+      expect(stale).toHaveTextContent(/0?9:1\d AM/);
+      expect(stale).not.toHaveTextContent(/Automatic refresh has stopped/);
+      expect(executionsTable().getByText('Running')).toBeInTheDocument();
+      await poll();
+      await poll();
+      expect(stale).toHaveTextContent(/Automatic refresh has stopped/);
+      const asked = calls('/dr/executions/e-1');
+      await poll();
+      expect(calls('/dr/executions/e-1')).toBe(asked);
+      answers['/dr/executions/e-1'] = () => json({ data: execution('e-1', 'running') });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      expect(screen.queryByTestId('dr-executions-stale')).toBeNull();
     });
 
     it('goes away when it may no longer be seen, and stays when it only could not be read', async () => {

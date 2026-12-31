@@ -38,8 +38,10 @@ const plan = (id: string, extra: Record<string, unknown> = {}) => ({
   createdAt: '2026-03-29T00:00:00.000Z', updatedAt: '2026-03-29T00:00:00.000Z', ...extra,
 });
 const execution = (n: number, extra: Record<string, unknown> = {}) => ({
-  id: `e-${n}`, planId: 'p-a', executionType: 'rehearsal', status: 'completed', initiatedBy: null,
-  startedAt: new Date(Date.UTC(2026, 2, 29) + n * 60_000).toISOString(), completedAt: null,
+  id: `e-${n}`, planId: 'p-a', executionType: 'rehearsal', status: ['completed', 'failed', 'aborted'][n % 3], initiatedBy: null,
+  startedAt: new Date(Date.UTC(2026, 2, 29) + n * 60_000).toISOString(),
+  // Another duration for each, in an order of their own.
+  completedAt: new Date(Date.UTC(2026, 2, 29) + (n + 1 + ((n * 50) % 131)) * 60_000).toISOString(),
   createdAt: new Date(Date.UTC(2026, 2, 29) + n * 60_000).toISOString(), ...extra,
 });
 const groups = (count: number) => () => json({ data: { groups: Array.from({ length: count }, (_, i) => ({ id: `g-${i}`, name: `G${i}`, devices: [] })) } });
@@ -53,6 +55,12 @@ const open = async (hash: string) => {
   render(<DRDashboard />);
   await screen.findByRole('table');
 };
+
+/** An address as a link that is pasted into the open page. */
+const go = (hash: string) => act(async () => {
+  window.location.hash = hash;
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -169,7 +177,7 @@ const inParts = (newest: number, size: number) => {
 describe('the order of the executions', () => {
   it('sorts what was read completely, and keeps the order in the address behind an open execution', async () => {
     answers['/dr/executions?limit=100'] = () => json({
-      data: [execution(3, { status: 'failed' }), execution(2, { status: 'aborted' }), execution(1)], page: { hasMore: false, nextCursor: null },
+      data: [execution(3, { status: 'failed' }), execution(2, { status: 'aborted' }), execution(1, { status: 'completed' })], page: { hasMore: false, nextCursor: null },
     });
     await open('#executions');
     expect(rowTexts('Executions')).toEqual(['e-3', 'e-2', 'e-1']);
@@ -192,9 +200,86 @@ describe('the order of the executions', () => {
     expect(screen.getByTestId('dr-executions-sort-hint')).toHaveTextContent('Load all rows to sort them.');
     expect(screen.getByTestId('dr-executions-pager-range')).not.toHaveTextContent('of');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
-    expect(rowTexts('Executions')).toEqual(['e-4', 'e-3', 'e-2', 'e-1']);
+    // By status: aborted, completed, failed.
+    expect(rowTexts('Executions')).toEqual(['e-2', 'e-3', 'e-4', 'e-1']);
     expect(screen.getByTestId('dr-executions-table-sort-status')).toBeInTheDocument();
     expect(screen.queryByTestId('dr-executions-sort-hint')).toBeNull();
+  });
+});
+
+describe('an order that has to wait for the older executions', () => {
+  /** The execution that took longest: 50 n modulo 131 is largest for it. */
+  const longest = (count: number) => Array.from({ length: count }, (_, i) => i + 1).sort((a, b) => ((b * 50) % 131) - ((a * 50) % 131))[0];
+  const loadMore = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+
+  it('is not in the address meanwhile, is announced, and comes back once everything is read', async () => {
+    inParts(130, 100);
+    await open('#executions&runs.sort=duration.desc');
+    expect(rowTexts('Executions')[0]).toBe('e-130');
+    expect(window.location.hash).not.toContain('runs.sort');
+    expect(screen.getByTestId('dr-executions-sort-hint')).toHaveTextContent('The chosen order comes back once all are loaded.');
+    await loadMore();
+    expect(rowTexts('Executions')[0]).toBe(`e-${longest(130)}`);
+    expect(window.location.hash).toContain('runs.sort=duration.desc');
+  });
+
+  it('survives an execution that is opened meanwhile, and wins over the order the person has saved', async () => {
+    await open('#executions');
+    fireEvent.click(screen.getByTestId('dr-executions-table-sort-status'));
+    cleanup();
+    inParts(130, 100);
+    await open('#executions&runs.sort=duration.desc');
+    fireEvent.click(screen.getByTestId('dr-executions-inline-view-e-130'));
+    await go(window.location.hash);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close view' }));
+    await go(window.location.hash);
+    await loadMore();
+    expect(rowTexts('Executions')[0]).toBe(`e-${longest(130)}`);
+  });
+
+  it('comes back when a refresh finds more behind a list that was read to its end', async () => {
+    inParts(100, 100);
+    await open('#executions');
+    fireEvent.click(screen.getByTestId('dr-executions-table-sort-duration'));
+    inParts(101, 100);
+    // An older one came into the list: the newest hundred stay as they were.
+    const shown = Array.from({ length: 100 }, (_, i) => execution(100 - i));
+    answers['/dr/executions?limit=100'] = () => json({ data: shown, page: { hasMore: true, nextCursor: 'c-100' } });
+    answers['/dr/executions?limit=100&cursor=c-100'] = () => json({ data: [execution(0)], page: { hasMore: false, nextCursor: null } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+    expect(screen.getByText('Showing the newest 100 executions.')).toBeInTheDocument();
+    expect(screen.queryByTestId('dr-executions-table-sort-duration')).toBeNull();
+    await loadMore();
+    expect(window.location.hash).toContain('runs.sort=duration.asc');
+    expect(rowTexts('Executions')[0]).toBe('e-0');
+  });
+
+  it('is forgotten with a link that names another filter and no order', async () => {
+    inParts(130, 100);
+    answers['/dr/executions?limit=100&status=failed'] = () => json({ data: [execution(4), execution(7)], page: { hasMore: false, nextCursor: null } });
+    await open('#executions&runs.sort=duration.desc');
+    await go('#executions&status=failed');
+    await waitFor(() => expect(rowTexts('Executions')).toEqual(['e-4', 'e-7']));
+    expect(window.location.hash).not.toContain('runs.sort');
+  });
+});
+
+describe('a link with a filter and a page, pasted while another filter is shown', () => {
+  it('opens that page of the executions', async () => {
+    const failed = Array.from({ length: 60 }, (_, i) => execution(1000 - i, { status: 'failed' }));
+    answers['/dr/executions?limit=100&status=failed'] = () => json({ data: failed, page: { hasMore: false, nextCursor: null } });
+    await open('#executions');
+    await go('#executions&status=failed&runs.page=2');
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-950'));
+    expect(window.location.hash).toContain('runs.page=2');
+  });
+
+  it('opens that page of the plans', async () => {
+    answers['/dr/plans'] = () => json({ data: Array.from({ length: 60 }, (_, i) => plan(`p-${i}`, { status: 'draft' })) });
+    await open('');
+    await go('#status=draft&plans.page=2');
+    expect(rowTexts('Plans')).toHaveLength(10);
+    expect(window.location.hash).toContain('plans.page=2');
   });
 });
 

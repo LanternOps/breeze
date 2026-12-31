@@ -30,7 +30,7 @@ import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { executionProgress, isActiveExecution, type ExecutionGroup, type ProgressStatus } from './drExecutionProgress';
 import { isAnswerLost, sameOrganization, suppressLostAnswerToast } from './drAnswer';
-import { DrDate, DrMinutes, drMinutesTaken, DrStatusChip, drTypeLabel, formatDrDate, formatDrMinutes } from './drLabels';
+import { DrRunTime, DrStatusChip, drTypeLabel, formatDrDate, formatDrMinutes } from './drLabels';
 import { DRPlanName } from './DRPlanName';
 import { useRepeatedRead } from './useRepeatedRead';
 import { useInitiators } from './useInitiators';
@@ -109,6 +109,14 @@ function readDeviceRecovery(record: Record<string, unknown> | undefined): Device
   };
 }
 
+/** How long the code of an answer is valid, by the clock of the server where it tells its time; null when it names no end. */
+function codeValidity({ codeExpiresAt, updatedAt }: { codeExpiresAt?: unknown; updatedAt?: unknown }): number | null {
+  const end = Date.parse(String(codeExpiresAt));
+  if (!Number.isFinite(end)) return null;
+  const issued = Date.parse(String(updatedAt));
+  return end - (Number.isFinite(issued) ? issued : Date.now());
+}
+
 function recoveryStatusClass(status: RecoveryStatus | null): string {
   if (status === 'checked_in' || status === 'completed') return 'text-success bg-success/10';
   if (status === 'failed' || status === 'refused') return 'text-destructive bg-destructive/10';
@@ -163,8 +171,9 @@ export default function DRExecutionView({
     [executionId]
   );
   // Codes are never persisted server-side (W05b): a reissued code lives only
-  // in this component until the dialog closes or the row is reissued again.
-  const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
+  // in this component, for as long as it is of use (`forgetCode`), and is
+  // written nowhere. `until`: the end of its validity, when the answer named one.
+  const [revealedCodes, setRevealedCodes] = useState<Record<string, { code: string; until: number | null }>>({});
   const [copiedRecoveryId, setCopiedRecoveryId] = useState<string | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState<Record<string, 'reissue' | 'cancel'>>({});
   const executionDeviceIds = useMemo(
@@ -301,11 +310,36 @@ export default function DRExecutionView({
     return t('dRDashboard.runFacts', { ...facts, count });
   };
 
+  // Codes belong to one showing of one execution: they go with it, and one that
+  // is answered after it is not taken into the next.
+  const showing = useRef(0);
   useEffect(() => {
-    if (open) return;
+    showing.current += 1;
     setRevealedCodes({});
     setCopiedRecoveryId(null);
-  }, [open]);
+  }, [open, executionId]);
+
+  // A code is of use only while its recovery waits for one.
+  const waitingRecoveries = useMemo(
+    () => new Set(groupProgress.flatMap((group) => group.devices).flatMap((device) => {
+      const recovery = readDeviceRecovery(device.result);
+      return recovery?.recoveryStatus && RECOVERY_REISSUABLE.has(recovery.recoveryStatus) ? [recovery.recoveryId] : [];
+    })),
+    [groupProgress]
+  );
+  useEffect(() => {
+    const codes = Object.entries(revealedCodes);
+    const keep = (left: typeof codes) => { if (left.length < codes.length) setRevealedCodes(Object.fromEntries(left)); };
+    if (execution) keep(codes.filter(([recoveryId]) => waitingRecoveries.has(recoveryId)));
+    const ends = codes.flatMap(([, { until }]) => (until === null ? [] : [until]));
+    if (ends.length === 0) return undefined;
+    const timer = window.setTimeout(
+      () => keep(codes.filter(([, { until }]) => until === null || until > Date.now())),
+      // A timer can come a moment early.
+      Math.max(0, Math.min(...ends) - Date.now()) + 50,
+    );
+    return () => window.clearTimeout(timer);
+  }, [execution, revealedCodes, waitingRecoveries]);
 
   const onUnauthorized = useCallback(() => navigateTo('/login'), []);
 
@@ -328,11 +362,12 @@ export default function DRExecutionView({
   const handleReissueCode = useCallback(
     async (recoveryId: string) => {
       const seen = access.current;
+      const shown = showing.current;
       const stillShown = sameOrganization();
       setActionError(undefined);
       setRecoveryBusy((current) => ({ ...current, [recoveryId]: 'reissue' }));
       try {
-        const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<string>({
+        const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<{ code: string; validity: number | null }>({
           request: () => fetchWithAuth(
             `/backup/bmr/recoveries/${recoveryId}/reissue-code`,
             secondFactorGrant ? { method: 'POST', body: JSON.stringify({ secondFactorGrant }) } : { method: 'POST' },
@@ -344,13 +379,14 @@ export default function DRExecutionView({
             const body = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
             const value = body?.code ?? (body?.data as Record<string, unknown> | undefined)?.code;
             if (typeof value !== 'string' || !value) throw new Error('malformed reissue response');
-            return value;
+            return { code: value, validity: codeValidity({ ...(body?.data as object | undefined), ...body }) };
           },
           onUnauthorized,
         }));
-        if (!outcome.confirmed || access.current !== seen) return;
-        const code = outcome.value;
-        setRevealedCodes((current) => ({ ...current, [recoveryId]: code }));
+        if (!outcome.confirmed || access.current !== seen || showing.current !== shown || !stillShown()) return;
+        const { code, validity } = outcome.value;
+        const until = validity === null ? null : Date.now() + validity;
+        setRevealedCodes((current) => ({ ...current, [recoveryId]: { code, until } }));
         setCopiedRecoveryId(null);
       } catch (err) {
         if (access.current !== seen || !stillShown()) return;
@@ -381,6 +417,13 @@ export default function DRExecutionView({
         await runAction({
           request: () => fetchWithAuth(`/backup/bmr/recoveries/${recoveryId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
           errorFallback: t('dRExecutionView.cancelRecoveryFailed'),
+          // The recovery as it is now. Any other answer says nothing about it.
+          parseSuccess: (data) => {
+            const body = (data ?? {}) as { id?: unknown; status?: unknown };
+            if (body.id !== recoveryId || !isRecoveryStatus(body.status) || !RECOVERY_TERMINAL.has(body.status)) {
+              throw new Error('no cancelled recovery in the answer');
+            }
+          },
           suppressErrorToast: (...failure) => !stillShown() || suppressLostAnswerToast(...failure),
           onUnauthorized,
         });
@@ -393,6 +436,8 @@ export default function DRExecutionView({
         if (access.current !== seen || !stillShown()) return;
         if (err instanceof ActionError && err.status === 401) return;
         if (isAnswerLost(err)) {
+          // The code of a cancelled recovery works no more.
+          forgetCode(recoveryId);
           tellUnknown(t('dRExecutionView.cancelRecoveryNotKnown'));
           await fetchExecution();
         } else setError((err as ActionError).message);
@@ -536,15 +581,15 @@ export default function DRExecutionView({
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.duration')}</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">
-                    <DrMinutes value={drMinutesTaken(execution.startedAt, execution.completedAt)} />
+                    <DrRunTime run={execution} of="duration" />
                   </p>
                 </div>
               </section>
 
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                 <div className="space-y-1 text-sm">
-                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground"><DrDate value={execution.startedAt} /></span></p>
-                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground"><DrDate value={execution.completedAt} /></span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground"><DrRunTime run={execution} of="start" /></span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground"><DrRunTime run={execution} of="end" /></span></p>
                   <p className="text-muted-foreground">
                     {t('dRExecutionView.initiatedBy')}{' '}
                     <span className="text-foreground">
@@ -657,7 +702,7 @@ export default function DRExecutionView({
                             const recoveryStatus = recovery?.recoveryStatus ?? null;
                             const canReissue = mayReissueCode && !!recovery && !!recoveryStatus && RECOVERY_REISSUABLE.has(recoveryStatus);
                             const canCancel = mayCancelRecovery && !!recovery && (!recoveryStatus || !RECOVERY_TERMINAL.has(recoveryStatus));
-                            const revealedCode = recovery ? revealedCodes[recovery.recoveryId] : undefined;
+                            const revealedCode = canReissue ? revealedCodes[recovery.recoveryId]?.code : undefined;
                             const busy = recovery ? recoveryBusy[recovery.recoveryId] : undefined;
                             return (
                               <div key={device.id} className="space-y-2 rounded-md border bg-muted/20 px-3 py-2">

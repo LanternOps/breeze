@@ -16,12 +16,13 @@ import { ErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/s
 import { DRArchivePlanDialog } from './DRArchivePlanDialog';
 import { DRExecuteDialog } from './DRExecuteDialog';
 import DRExecutionView from './DRExecutionView';
-import { DRExecutionsTable } from './DRExecutionsTable';
+import { DRExecutionsTable, isInPart } from './DRExecutionsTable';
 import DRPlanEditor from './DRPlanEditor';
 import { DRPlansTable } from './DRPlansTable';
 import { drStatusLabel, EXECUTION_STATUSES, formatDrDate, PLAN_STATUSES } from './drLabels';
 import { forgetOrganizationInAddress, useDrAddress, type DrTab } from './useDrAddress';
 import { useDrDashboardData, type DRPlan } from './useDrDashboardData';
+import { useWaitingOrder } from './useWaitingOrder';
 import '../../lib/i18n';
 
 const TAB_PREFIX = 'dr-tab-';
@@ -41,6 +42,7 @@ function DRDashboardInner() {
   } = useDrDashboardData(address && (activeTab === 'executions' ? { planId, status } : { planId: '', status: '' }));
   const plans = planRead.data;
   const executions = executionRead.data;
+  const waitingOrder = useWaitingOrder(address, isInPart(executions));
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [executionPlan, setExecutionPlan] = useState<DRPlan | null>(null);
@@ -154,6 +156,7 @@ function DRDashboardInner() {
             )}
             {!!plans?.length && (
               <DRPlansTable
+                key={address?.arrival}
                 plans={shownPlans}
                 sizes={planSizes}
                 toolbar={(
@@ -192,6 +195,8 @@ function DRDashboardInner() {
               />
             )}
             <DRExecutionsTable
+              // A list goes to its first page when its filter changes; one that a link brought opens at the page of the link.
+              key={address?.arrival}
               list={executions}
               failed={!!executionRead.error}
               more={more}
@@ -222,7 +227,10 @@ function DRDashboardInner() {
                     {executions.rows.length > 0 && (
                       <>
                         {t('dRDashboard.newestExecutions', { count: executions.rows.length })}{' '}
-                        <span data-testid="dr-executions-sort-hint">{t('backupHealth.sortNeedsAll')}</span>
+                        <span data-testid="dr-executions-sort-hint">
+                          {t('backupHealth.sortNeedsAll')}
+                          {waitingOrder && ` ${t('dRDashboard.orderWaits')}`}
+                        </span>
                       </>
                     )}
                   </p>
