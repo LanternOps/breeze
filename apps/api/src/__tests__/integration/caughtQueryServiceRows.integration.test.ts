@@ -420,10 +420,10 @@ describe('sentinelOne actions: a failed s1_actions insert after dispatch answers
       ? executeS1IsolationForOrg({ orgId: t.orgId, ...f, deviceIds: [t.deviceId.toUpperCase()], isolate: true })
       : executeS1ThreatActionForOrg({ orgId: t.orgId, ...f, action: 'quarantine', threatIds: ['threat-1'] })));
     expectLogged(logged, 'Failed to persist action records');
-    expect(out).toMatchObject({ ok: true, status: 502, data: { actions: [] } });
-    const { warning } = (out as { data: { warning?: string } }).data;
-    expect(warning).toContain('SentinelOne action dispatch failed: the provider refused');
-    expect(warning).toContain('Failed to persist action records');
+    expect(out).toMatchObject({ ok: false, status: 502 });
+    const { error } = out as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed: the provider refused');
+    expect(error).toContain('Failed to persist action records');
     expect(await recorded(t)).toHaveLength(0);
   });
 

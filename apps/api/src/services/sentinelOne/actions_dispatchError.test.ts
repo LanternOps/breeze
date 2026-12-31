@@ -194,12 +194,12 @@ describe('SentinelOne refuses and the record cannot be saved (#16023)', () => {
       orgId: 'org-1', integrationId: 'int-1', requestedBy: 'user-1', deviceIds: ['dev-1'], isolate: true,
     });
 
-    expect(result).toMatchObject({ ok: true, status: 502, data: { actions: [], providerActionId: null, mappedAgents: 1 } });
-    const { warning } = (result as { data: { warning?: string } }).data;
-    expect(warning).toContain('SentinelOne action dispatch failed');
-    expect(warning).toContain('failed (503)');
-    expect(warning).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
-    expect(warning).not.toContain(UPSTREAM_BODY_MARKER);
+    expect(result).toMatchObject({ ok: false, status: 502 });
+    const { error } = result as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed');
+    expect(error).toContain('failed (503)');
+    expect(error).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
+    expect(error).not.toContain(UPSTREAM_BODY_MARKER);
   });
 
   it('threat action: 502 with both messages, not 500', async () => {
@@ -211,12 +211,12 @@ describe('SentinelOne refuses and the record cannot be saved (#16023)', () => {
       orgId: 'org-2', integrationId: 'int-2', requestedBy: 'user-2', action: 'kill', threatIds: ['s1-threat-1'],
     });
 
-    expect(result).toMatchObject({ ok: true, status: 502, data: { actions: [], providerActionId: null, matchedThreatIds: ['s1-threat-1'] } });
-    const { warning } = (result as { data: { warning?: string } }).data;
-    expect(warning).toContain('SentinelOne action dispatch failed');
-    expect(warning).toContain('failed (503)');
-    expect(warning).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
-    expect(warning).not.toContain(UPSTREAM_BODY_MARKER);
+    expect(result).toMatchObject({ ok: false, status: 502 });
+    const { error } = result as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed');
+    expect(error).toContain('failed (503)');
+    expect(error).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
+    expect(error).not.toContain(UPSTREAM_BODY_MARKER);
   });
 
   it('accepted, and only the record fails: still 200', async () => {

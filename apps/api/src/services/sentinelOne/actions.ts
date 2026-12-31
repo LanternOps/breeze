@@ -25,7 +25,7 @@ export interface S1ActiveIntegration {
 
 export interface S1ActionErrorResult {
   ok: false;
-  status: 400 | 403 | 404;
+  status: 400 | 403 | 404 | 502;
   error: string;
   details?: Record<string, unknown>;
 }
@@ -302,6 +302,14 @@ export async function executeS1IsolationForOrg(params: {
       : `Failed to persist action records: ${truncateError(dbError)}`;
 
     // A refused dispatch stays a 502, with both messages (#16023).
+    if (httpStatus === 502) {
+      return {
+        ok: false,
+        status: 502,
+        error: warning ? `${warning}; ${dbWarning}` : dbWarning
+      };
+    }
+
     return {
       ok: true,
       status: httpStatus,
@@ -537,6 +545,14 @@ export async function executeS1ThreatActionForOrg(params: {
       : `Failed to persist action records: ${truncateError(dbError)}`;
 
     // A refused dispatch stays a 502, with both messages (#16023).
+    if (httpStatus === 502) {
+      return {
+        ok: false,
+        status: 502,
+        error: warning ? `${warning}; ${dbWarning}` : dbWarning
+      };
+    }
+
     return {
       ok: true,
       status: httpStatus,
