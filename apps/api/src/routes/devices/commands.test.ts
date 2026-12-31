@@ -3285,6 +3285,7 @@ describe('device commands routes', () => {
           commandId: COMMAND_ID,
           payload: { patchJobId: 'pj-1' },
           kind: 'timeout',
+          endKind: 'no_answer',
           commandType: 'install_patches',
           deviceId: DEVICE_ID,
         }),

@@ -11,6 +11,7 @@ import {
   deliverByFor,
   deliveryTtlMs,
   resolveOfflinePolicy,
+  type OfflinePolicy,
 } from './commandOfflinePolicy';
 import { POWER_STATE_BARRIER_TYPES, REVALIDATION_REQUIRED_TYPES } from './commandClaimEligibility';
 import { RESTART_COMMAND_TYPES } from '@breeze/shared';
@@ -376,5 +377,22 @@ describe('the deadline of each command type', () => {
   ])('a caller that asks for a length of %s gets it from the time of the call', (_name, deliverWithinMs, expected) => {
     const policy = resolveOfflinePolicy(CommandTypes.SOFTWARE_INSTALL, { kind: 'queue', deliverWithinMs });
     expect(deliverByFor(policy, now)?.toISOString()).toBe(expected);
+  });
+});
+
+describe('a policy that holds a time', () => {
+  it.each(['2027-11-07T05:55:00.123Z', '2020-01-01T00:00:00.001Z'])('gives back exactly %s, whatever the time of the call', (at) => {
+    const policy = resolveOfflinePolicy(CommandTypes.SOFTWARE_INSTALL, { kind: 'queue', deliverBy: new Date(at) });
+    expect(deliverByFor(policy)?.toISOString()).toBe(at);
+    expect(deliverByFor(policy, new Date('2030-01-01T00:00:00Z'))?.toISOString()).toBe(at);
+  });
+
+  // Checked by the type checker; at run time there is nothing to see.
+  it('has a length or a time, never both and never neither', () => {
+    // @ts-expect-error both
+    const both: OfflinePolicy = { kind: 'queue', deliverWithinMs: 1, deliverBy: new Date() };
+    // @ts-expect-error neither
+    const neither: OfflinePolicy = { kind: 'queue' };
+    expect([both.kind, neither.kind]).toEqual(['queue', 'queue']);
   });
 });

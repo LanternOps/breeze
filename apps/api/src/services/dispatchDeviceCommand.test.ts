@@ -492,6 +492,14 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(claimMock).not.toHaveBeenCalled();
   });
 
+  it('a policy with a time stores exactly that time, however late the command is queued', async () => {
+    selectReturning(deviceRow('offline'));
+    const deliverBy = new Date('2027-11-07T05:55:00.123Z');
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'software_install', offlinePolicy: { kind: 'queue', deliverBy } });
+    expect(res.ok && res.deliverBy).toEqual(deliverBy);
+    expect((queueCommandMock.mock.calls[0]![4] as { deliverBy: Date }).deliverBy).toEqual(deliverBy);
+  });
+
   it('offline device + reject policy → device_offline error, no row written', async () => {
     selectReturning(deviceRow('offline'));
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'list_processes' });
@@ -635,6 +643,34 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
     expect(res.ok && res.delivery).toBe('queued_live');
     expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt, 'later');
+  });
+
+  describe('the note that a send of an install was tried', () => {
+    const executedAt = new Date('2026-11-08T12:00:00Z');
+    beforeEach(() => {
+      selectReturning(deviceRow('online'));
+      claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' });
+    });
+
+    // `expired`: the relay to a process that has ended was withdrawn.
+    it.each(['offline', 'expired', 'owner_mismatch', 'infrastructure_error'])('is written when the send answers %s', async (status) => {
+      dispatchMock.mockResolvedValue({ status });
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'software_install' });
+      expect(releaseMock.mock.calls).toEqual([['cmd-1', executedAt, 'later', { sentOnce: true }]]);
+    });
+
+    it('is not written when the payload could not be decrypted: nothing was sent', async () => {
+      decryptMock.mockReturnValue(null);
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'software_install' });
+      expect(dispatchMock).not.toHaveBeenCalled();
+      expect(releaseMock.mock.calls).toEqual([['cmd-1', executedAt, 'later']]);
+    });
+
+    it('is not written for another type, whose open command reads as before', async () => {
+      dispatchMock.mockResolvedValue({ status: 'offline' });
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'script' });
+      expect(releaseMock.mock.calls).toEqual([['cmd-1', executedAt, 'later']]);
+    });
   });
 
   describe('facade outcomes (#4142 W1.T2)', () => {

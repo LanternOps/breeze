@@ -91,7 +91,7 @@ async function reap(run: Run, clock: 'timeout' | 'delivery'): Promise<void> {
   await sys(() => db.update(deviceCommands).set({ status: 'failed', completedAt, result }).where(eq(deviceCommands.id, run.commandId)));
   await sys(() => propagateTimedOutDeviceCommand({
     commandId: run.commandId, payload: { executionId: run.executionId }, errorMsg: result.error, completedAt,
-    kind: clock === 'delivery' ? 'expired' : 'timeout', commandType: 'script', deviceId: run.deviceId,
+    kind: clock === 'delivery' ? 'expired' : 'timeout', endKind: clock === 'delivery' ? 'never_handed_over' : 'no_answer', commandType: 'script', deviceId: run.deviceId,
   }));
 }
 

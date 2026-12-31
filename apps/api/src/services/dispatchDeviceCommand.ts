@@ -521,10 +521,14 @@ async function deliverPreparedDeviceCommand(
   // committed.
   // Inside a held transaction the claim joined it, so that transaction still holds the command.
   const releaseContext = claimReleaseContext();
+  // Only an install needs to know later that a send was tried: `result` of an open command is also what the API returns.
+  const sendWasTried = prepared !== null && input.type === CommandTypes.SOFTWARE_INSTALL;
   try {
     // A savepoint when a context is held: the caller's transaction also holds
     // the queued command, so a failed release must not fail its commit (#11225).
-    await withSystemDbAccessContextIsolated(() => releaseClaimedCommandDelivery(command.id, claimed.executedAt, releaseContext));
+    await withSystemDbAccessContextIsolated(() => releaseClaimedCommandDelivery(
+      command.id, claimed.executedAt, releaseContext, ...(sendWasTried ? [{ sentOnce: true } as const] : []),
+    ));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(

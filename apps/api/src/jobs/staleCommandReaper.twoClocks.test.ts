@@ -77,7 +77,7 @@ vi.mock('../services/automationActionResults', () => ({
 
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { fixOutcomes, scriptExecutions } from '../db/schema';
-import { propagateTimedOutDeviceCommand, reapStaleDeviceCommands } from './staleCommandReaper';
+import { endKindOf, propagateTimedOutDeviceCommand, reapStaleDeviceCommands } from './staleCommandReaper';
 
 /**
  * The mocked `deviceCommands` columns are plain strings, not Drizzle Column
@@ -535,7 +535,7 @@ describe('propagateTimedOutDeviceCommand — fix outcomes learn which clock expi
   it('a delivery-clock expiry (kind=expired) records the attempt as inconclusive script_never_delivered', async () => {
     const outcomeSets = routeForFixOutcome();
     await propagateTimedOutDeviceCommand({
-      commandId: 'c1', payload: { executionId: 'exec-1' }, errorMsg: 'never delivered', completedAt: new Date(), kind: 'expired',
+      commandId: 'c1', payload: { executionId: 'exec-1' }, errorMsg: 'never delivered', completedAt: new Date(), kind: 'expired', endKind: 'never_handed_over',
     });
     expect(outcomeSets).toHaveLength(1);
     expect(outcomeSets[0]).toMatchObject({ state: 'inconclusive', stateReason: 'script_never_delivered' });
@@ -544,9 +544,28 @@ describe('propagateTimedOutDeviceCommand — fix outcomes learn which clock expi
   it('an execution-clock timeout (delivered, never answered) still counts as a failed attempt', async () => {
     const outcomeSets = routeForFixOutcome();
     await propagateTimedOutDeviceCommand({
-      commandId: 'c1', payload: { executionId: 'exec-1' }, errorMsg: 'no response', completedAt: new Date(), kind: 'timeout',
+      commandId: 'c1', payload: { executionId: 'exec-1' }, errorMsg: 'no response', completedAt: new Date(), kind: 'timeout', endKind: 'no_answer',
     });
     expect(outcomeSets).toHaveLength(1);
     expect(outcomeSets[0]).toMatchObject({ state: 'failed', stateReason: 'script_failed' });
+  });
+});
+
+describe('the kind of the end of a command', () => {
+  // Each text says something else than the kind: no rule may read it.
+  it.each([
+    ['refused', 'pending', { deliveryRefusal: 'not yet ready, try again' }],
+    ['refused', 'pending', { deliveryRefusal: 'no answer', deliveryDeferred: 'first deferred', sentOnce: true }],
+    ['deferred', 'pending', { deliveryDeferred: 'refused' }],
+    ['deferred', 'pending', { deliveryDeferred: 'Command was never delivered', sentOnce: true }],
+    ['never_handed_over', 'pending', null],
+    ['never_handed_over', 'pending', { sentOnce: true }],
+    ['never_handed_over', 'pending', { error: 'Command was not delivered: refused' }],
+    ['no_answer', 'sent', null],
+    // Notes of an earlier try stay on a command that was handed over after it.
+    ['no_answer', 'sent', { deliveryDeferred: 'never delivered', sentOnce: true }],
+    ['no_answer', 'sent', { deliveryRefusal: 'refused' }],
+  ])('is %s for a %s command with %j', (kind, status, result) => {
+    expect(endKindOf({ status, result })).toBe(kind);
   });
 });

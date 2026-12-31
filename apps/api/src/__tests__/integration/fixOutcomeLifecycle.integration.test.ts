@@ -864,7 +864,7 @@ describe('fix outcome lifecycle (real Postgres)', () => {
     const executionId = (await outcomeRow(a.outcomeId)).scriptExecutionId!;
     await sys(() => db.update(scriptExecutions).set({ status: 'pending', completedAt: null, exitCode: null }).where(eq(scriptExecutions.id, executionId)));
     await sys(() => propagateTimedOutDeviceCommand({
-      commandId: randomUUID(), payload: { executionId }, errorMsg: 'never delivered', completedAt: new Date(), kind: 'expired',
+      commandId: randomUUID(), payload: { executionId }, errorMsg: 'never delivered', completedAt: new Date(), kind: 'expired', endKind: 'never_handed_over',
     }));
     expect(await outcomeRow(a.outcomeId)).toMatchObject({ state: 'inconclusive', stateReason: 'script_never_delivered' });
 

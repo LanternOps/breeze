@@ -251,7 +251,7 @@ describe('a command that must not run late', () => {
     const { id, socket, request } = await asking('reboot');
     await socket.answer(request, 'never_accepted');
     expect(actions).toHaveBeenCalledWith(expect.objectContaining({ commandId: id, terminalStatus: 'failed' }));
-    expect(others).toHaveBeenCalledWith(expect.objectContaining({ commandId: id, kind: 'expired' }));
+    expect(others).toHaveBeenCalledWith(expect.objectContaining({ commandId: id, kind: 'expired', endKind: 'no_answer' }));
     expect(errors.mock.calls.some(([message]) => String(message).includes(id) && String(message).includes('automation action'))).toBe(true);
     expect(await rowOf(id)).toMatchObject({ status: 'failed' });
   });

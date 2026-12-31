@@ -7,7 +7,6 @@ import {
   waitForCommandResult,
   executeCommand,
   getPendingCommands,
-  markCommandsSent,
   submitCommandResult,
   DEVICE_UNREACHABLE_ERROR,
   SEND_RETRY_ATTEMPTS,
@@ -1479,20 +1478,6 @@ describe('command queue service', () => {
     const result = await getPendingCommands('dev-3', 2);
 
     expect(result).toEqual(commands);
-  });
-
-  it('should mark commands as sent', async () => {
-    const whereMock = vi.fn().mockResolvedValue(undefined);
-    const updateSet = vi.fn().mockReturnValue({ where: whereMock });
-
-    vi.mocked(db.update).mockReturnValue({
-      set: updateSet
-    } as any);
-
-    await markCommandsSent(['cmd-7', 'cmd-8']);
-
-    expect(updateSet).toHaveBeenCalledTimes(2);
-    expect(whereMock).toHaveBeenCalledTimes(2);
   });
 
   it('should submit command result with completed status', async () => {

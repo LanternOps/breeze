@@ -56,7 +56,7 @@ vi.mock('../db/schema', () => ({
   },
 }));
 
-// Spy on inArray/notInArray/gt/isNull (pass-through to the real implementation)
+// Spy on inArray/notInArray/isNull (pass-through to the real implementation)
 // so both the #2774 drain-mode type filter and the #5128 deliver-by predicate
 // are assertable without mocking all of drizzle.
 vi.mock('drizzle-orm', async (importOriginal) => {
@@ -65,10 +65,9 @@ vi.mock('drizzle-orm', async (importOriginal) => {
     ...actual,
     inArray: vi.fn((...args: Parameters<typeof actual.inArray>) => actual.inArray(...args)),
     notInArray: vi.fn((...args: Parameters<typeof actual.notInArray>) => actual.notInArray(...args)),
-    gt: vi.fn((...args: Parameters<typeof actual.gt>) => actual.gt(...args)),
     isNull: vi.fn((...args: Parameters<typeof actual.isNull>) => actual.isNull(...args)),
     // #5128: spied so the deliver_by predicate's DISJUNCTION is assertable —
-    // `and(...)` in its place would call isNull/gt identically but withhold
+    // `and(...)` in its place would call isNull identically but withhold
     // every row that has a deadline.
     or: vi.fn((...args: Parameters<typeof actual.or>) => actual.or(...args)),
   };
@@ -101,7 +100,7 @@ const lockInstallRowMock = vi.hoisted(() => vi.fn());
 vi.mock('./softwareInstallRowLock', () => ({ lockInstallRowOfCommand: lockInstallRowMock }));
 vi.mock('./softwareRemoval/outcomes', () => ({ syncOpenRemovalTargets: syncOpenRemovalTargetsMock }));
 
-import { gt, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { inArray, isNull, notInArray, or } from 'drizzle-orm';
 
 import { db } from '../db';
 import { TYPES_DELIVERED_IN_ORDER } from './commandReconcilePolicy';
@@ -180,6 +179,13 @@ function stubSingleClaimCandidate(
   vi.mocked(db.select).mockReturnValue({ from: vi.fn(() => joined) } as any);
   vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
 }
+
+/** The note that a release adds to `result`. The merge itself runs in softwareInstallDeadline.integration.test.ts. */
+const addedNote = (result: unknown): unknown => {
+  const { sql: text, params } = new PgDialect().sqlToQuery(result as never);
+  expect(text).toMatch(/\|\| \$\d+::jsonb$/);
+  return JSON.parse(params.at(-1) as string);
+};
 
 describe('command dispatch helpers', () => {
   beforeEach(() => {
@@ -505,24 +511,22 @@ describe('command dispatch helpers', () => {
     const set = vi.fn().mockReturnValue({ where });
     vi.mocked(db.update).mockReturnValue({ set } as any);
     const claimedAt = new Date('2026-03-31T00:00:00Z');
-    const before = Date.now();
 
     await expireRefusedClaimedCommandDelivery('cmd-1', claimedAt, 'later', 'destination no longer resolves');
 
     const setArg = set.mock.calls[0]![0] as {
       status: string;
       executedAt: null;
-      deliverBy: Date;
-      result: Record<string, unknown>;
+      deliverBy: unknown;
+      result: unknown;
     };
     expect(setArg.status).toBe('pending');
     expect(setArg.executedAt).toBeNull();
     // A deadline at "now" is excluded by every claim query (deliver_by > now)
     // and picked up by the reaper's delivery clock, which owns propagation to
     // restore jobs and DR executions.
-    expect(setArg.deliverBy.getTime()).toBeGreaterThanOrEqual(before);
-    expect(setArg.deliverBy.getTime()).toBeLessThanOrEqual(Date.now());
-    expect(setArg.result).toEqual({ deliveryRefusal: 'destination no longer resolves' });
+    expect(new PgDialect().sqlToQuery(setArg.deliverBy as never)).toMatchObject({ sql: 'clock_timestamp()' });
+    expect(addedNote(setArg.result)).toEqual({ deliveryRefusal: 'destination no longer resolves' });
     // CAS on the observed claim, exactly like a release.
     const { params } = new PgDialect().sqlToQuery(where.mock.calls[0]![0] as never);
     expect(params).toEqual(expect.arrayContaining([
@@ -585,11 +589,8 @@ describe('command dispatch helpers', () => {
     vi.mocked(db.update).mockReturnValue({ set } as any);
 
     await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later', 'index still being prepared');
-    expect(set).toHaveBeenLastCalledWith({
-      status: 'pending',
-      executedAt: null,
-      result: { deliveryDeferred: 'index still being prepared' },
-    });
+    expect(set).toHaveBeenLastCalledWith({ status: 'pending', executedAt: null, result: expect.anything() });
+    expect(addedNote(set.mock.lastCall![0].result)).toEqual({ deliveryDeferred: 'index still being prepared' });
 
     await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'later');
     expect(set).toHaveBeenLastCalledWith({ status: 'pending', executedAt: null });
@@ -608,18 +609,18 @@ describe('command dispatch helpers', () => {
       peripheralPolicyProtocolVersion: 2,
     });
 
-    expect(vi.mocked(gt)).toHaveBeenCalledWith('deviceCommands.deliverBy', expect.any(Date));
     expect(vi.mocked(isNull)).toHaveBeenCalledWith('deviceCommands.deliverBy');
 
-    // Asserting the two helpers were CALLED is not enough: swapping the `or(...)`
-    // that joins them for an `and(...)` calls both identically while excluding
+    // Asserting that the helper was CALLED is not enough: swapping the `or(...)`
+    // that joins the two halves for an `and(...)` calls it all the same while excluding
     // every row that HAS a deliver_by from delivery. Compile the actual joined
     // predicate and require the DISJUNCTION.
     expect(vi.mocked(or)).toHaveBeenCalled();
     const deadlineArm = vi.mocked(or).mock.results[0]!.value;
     const { sql: sqlText } = new PgDialect().sqlToQuery(deadlineArm as never);
     expect(sqlText).toMatch(/is null or /i);
-    expect(sqlText).toMatch(/> \$/);
+    // The clock of the database at the statement, never a time that this process read.
+    expect(sqlText).toMatch(/> clock_timestamp\(\)/);
   });
 
   // #5128 §G: claim-time eligibility can veto rows the pending scan returned
@@ -724,8 +725,9 @@ describe('command dispatch helpers', () => {
     await claimPendingCommandForDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
 
     expect(where).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(gt)).toHaveBeenCalledWith('deviceCommands.deliverBy', expect.any(Date));
     expect(vi.mocked(isNull)).toHaveBeenCalledWith('deviceCommands.deliverBy');
+    const { sql: sqlText } = new PgDialect().sqlToQuery(where.mock.calls[0]![0] as never);
+    expect(sqlText).toMatch(/is null or \$\d+ > clock_timestamp\(\)/i);
   });
   it('the batch claim hands the device org type to claim-time eligibility', async () => {
     const pendingRows = [

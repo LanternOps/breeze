@@ -216,6 +216,16 @@ function getQueue(): Queue<ReaperJobData> {
 }
 
 /**
+ * How a command ended without an answer, for the record that owns it. A field,
+ * so that nobody has to read it out of the message.
+ * - `refused`: Breeze refused to hand it over, and would refuse again.
+ * - `deferred`: it could not be prepared for a passing reason, and was never handed over.
+ * - `never_handed_over`: nobody took it in time. It can have been sent once and given back (`result.sentOnce`).
+ * - `no_answer`: it was handed over.
+ */
+export type CommandEndKind = 'refused' | 'deferred' | 'never_handed_over' | 'no_answer';
+
+/**
  * Terminalise the higher-level records that own a device command the reaper
  * just failed.
  *
@@ -232,6 +242,8 @@ export async function propagateTimedOutDeviceCommand(params: {
   errorMsg: string;
   completedAt: Date;
   kind?: 'expired' | 'timeout';
+  /** Required, so that no caller forgets it. */
+  endKind: CommandEndKind;
   /**
    * The device never claimed the command. Not the same as `kind`: a row with no
    * `deliver_by` that was never claimed ages out on the execution clock and is
@@ -580,6 +592,14 @@ async function lockInstallForReap(commandId: string, asObserved: SQL | undefined
   }
 }
 
+/** The kind of the end of a command that is closed in this state. A refusal is permanent, so it counts before an earlier deferral. */
+export function endKindOf(command: { status: string; result: unknown }): CommandEndKind {
+  if (command.status !== 'pending') return 'no_answer';
+  const notes = command.result as Record<string, unknown> | null | undefined;
+  if (typeof notes?.deliveryRefusal === 'string') return 'refused';
+  return typeof notes?.deliveryDeferred === 'string' ? 'deferred' : 'never_handed_over';
+}
+
 async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> {
   const now = Date.now();
   const conservativeCutoff = new Date(now - SHORTEST_TIMEOUT_MS);
@@ -888,6 +908,7 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
         errorMsg,
         completedAt,
         kind,
+        endKind: endKindOf(cmd),
         neverDelivered: cmd.status === 'pending',
         commandType: cmd.type,
         deviceId: cmd.deviceId,

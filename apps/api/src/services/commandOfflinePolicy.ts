@@ -6,7 +6,11 @@ import { CommandTypes } from './commandTypes';
  * `device_offline` error; `queue` = persist the row with a delivery deadline
  * and let the agent's next heartbeat claim it.
  */
-export type OfflinePolicy = { kind: 'reject' } | { kind: 'queue'; deliverWithinMs: number };
+export type OfflinePolicy =
+  | { kind: 'reject' }
+  | { kind: 'queue'; deliverWithinMs: number; deliverBy?: never }
+  /** A point in time, stored unchanged. Never together with a length. */
+  | { kind: 'queue'; deliverBy: Date; deliverWithinMs?: never };
 
 /** TTL class = how long a queued row may wait for the device (OD-1). */
 export type DeliveryTtlClass =
@@ -441,5 +445,6 @@ export function resolveOfflinePolicy(
  */
 export function deliverByFor(policy: OfflinePolicy, now: Date = new Date()): Date | null {
   if (policy.kind !== 'queue') return null;
+  if (policy.deliverBy !== undefined) return policy.deliverBy;
   return new Date(now.getTime() + policy.deliverWithinMs);
 }

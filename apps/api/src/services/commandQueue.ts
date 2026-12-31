@@ -2601,26 +2601,6 @@ export async function cancelUnwrittenCommand(
 }
 
 /**
- * Mark commands as sent (called after returning to agent)
- */
-export async function markCommandsSent(commandIds: string[]): Promise<void> {
-  if (commandIds.length === 0) return;
-
-  for (const id of commandIds) {
-    await db
-      .update(deviceCommands)
-      .set({
-        status: 'sent',
-        executedAt: new Date()
-      })
-      .where(and(
-        eq(deviceCommands.id, id),
-        eq(deviceCommands.status, 'pending'),
-      ));
-  }
-}
-
-/**
  * Submit command result (called by agent)
  */
 export async function submitCommandResult(

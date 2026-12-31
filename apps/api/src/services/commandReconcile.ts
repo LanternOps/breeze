@@ -20,6 +20,7 @@ import { createAuditLogAsync } from './auditService';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { partitionClaimable } from './commandClaimEligibility';
 import { preparePayloadForRedelivery } from './commandDelivery';
+import { withinDeliveryDeadline } from './commandDispatch';
 import { recordedUnderClaim, sessionEndedBefore, type DeliveryEvidence } from './commandDeliveryRecord';
 import { commandIncarnationAcceptedForCallerCondition } from './commandIncarnation';
 import {
@@ -236,11 +237,19 @@ async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection
   const superseding = typesSupersedingRedelivery(row.type);
   // #13913: never automatically prepared. The types are bound, and only a custom
   // plan can prove the partial index of `notSuperseded` usable for them.
-  const taken = await runOutsideDbContext(() => withSystemDbAccessContext(() => neverAutoPrepare(db
-    .update(deviceCommands)
-    .set({ redeliveredAt: sql`now()` })
-    .where(and(sameDelivery(row, connection), superseding.length > 0 ? notSuperseded(superseding) : undefined))
-    .returning({ id: deviceCommands.id })), 'commandReconcile.takeRedelivery'));
+  const taken = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    // Locked first: an update that waits for the row does not read the clock again.
+    await db.select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.id, row.id)).for('update');
+    return neverAutoPrepare(db
+      .update(deviceCommands)
+      .set({ redeliveredAt: sql`now()` })
+      .where(and(
+        sameDelivery(row, connection),
+        withinDeliveryDeadline(),
+        superseding.length > 0 ? notSuperseded(superseding) : undefined,
+      ))
+      .returning({ id: deviceCommands.id }));
+  }, 'commandReconcile.takeRedelivery'));
   return taken.length === 1;
 }
 
@@ -391,6 +400,7 @@ export async function failNotReceived(
       errorMsg: NOT_RECEIVED_MESSAGE,
       completedAt,
       kind: 'expired',
+      endKind: 'no_answer',
       commandType: row.type,
       deviceId: connection.deviceId,
     }), 'commandReconcile.propagateNotReceived'));

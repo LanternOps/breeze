@@ -213,7 +213,7 @@ export async function dispatchSoftwareInstallToDevice(
   payload: AgentCommand['payload'],
   createdBy?: string | null,
   retryCount = 0,
-  options: { deferDelivery?: boolean } = {},
+  options: { deferDelivery?: boolean; deliverBy?: Date } = {},
 ): Promise<SoftwareInstallDispatchOutcome> {
   void retryCount; // carried in `payload.retryCount` by the caller; kept for the signature's contract
 
@@ -222,7 +222,9 @@ export async function dispatchSoftwareInstallToDevice(
     type: 'software_install',
     payload: (payload ?? {}) as Record<string, unknown>,
     ...(createdBy ? { userId: createdBy } : {}),
-    offlinePolicy: { kind: 'queue', deliverWithinMs: deliveryTtlMs('standard') },
+    offlinePolicy: options.deliverBy
+      ? { kind: 'queue', deliverBy: options.deliverBy }
+      : { kind: 'queue', deliverWithinMs: deliveryTtlMs('standard') },
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
   });
 
@@ -286,7 +288,7 @@ async function dispatchSoftwareInstallWithRestorePoint(
   payload: AgentCommand['payload'] & { softwareName?: unknown },
   createdBy: string | null | undefined,
   retryCount: number,
-  options: { deferDelivery?: boolean },
+  options: { deferDelivery?: boolean; deliverBy?: Date },
 ): Promise<SoftwareInstallDispatchOutcome> {
   const restorePoint = await buildRestorePointRequest({
     deviceId: device.id,
@@ -407,6 +409,12 @@ export interface BuildAndDispatchSoftwareInstallsInput {
    * default to 0.
    */
   deviceRetryCounts?: Record<string, number>;
+  /**
+   * The time until which each device's install may be handed over, keyed by
+   * device id and stored unchanged. Without it every install waits the standard
+   * length. With it a device that it leaves out fails (`deadlineOf`).
+   */
+  deliverByForDevice?: Record<string, Date>;
   /** Exact rows created/claimed for this fan-out, keyed by device id. */
   deploymentResultIdsByDevice?: ReadonlyMap<string, string>;
   /** #7187 — see `CreateSoftwareDeploymentInput.deferDelivery`. */
@@ -426,6 +434,14 @@ export interface SoftwareInstallFanoutResult {
    * rejects: a command that fails to push stays queued for the heartbeat.
    */
   deliver?: () => Promise<SoftwareInstallDeliveryReport>;
+}
+
+/** Never the standard length for a device that `deliverByForDevice` leaves out: that install could start days after its window. */
+function deadlineOf(input: BuildAndDispatchSoftwareInstallsInput, deviceId: string): { deliverBy?: Date } {
+  if (!input.deliverByForDevice) return {};
+  const deliverBy = input.deliverByForDevice[deviceId];
+  if (!deliverBy) throw new Error('No delivery deadline was given for this device');
+  return { deliverBy };
 }
 
 type PendingInstallDelivery = { deviceId: string; deliver: () => Promise<SoftwareInstallDispatchTransport> };
@@ -656,6 +672,7 @@ async function dispatchManagerInstalls(
     try {
       dispatch = await dispatchSoftwareInstallWithRestorePoint(deploymentId, orgId, device, payload, createdBy, retryCount, {
         deferDelivery: input.deferDelivery,
+        ...deadlineOf(input, device.id),
       });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';
@@ -1265,6 +1282,7 @@ export async function buildAndDispatchSoftwareInstalls(
     try {
       dispatch = await dispatchSoftwareInstallWithRestorePoint(deploymentId, orgId, device, payload, createdBy, retryCount, {
         deferDelivery: input.deferDelivery,
+        ...deadlineOf(input, device.id),
       });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';

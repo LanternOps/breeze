@@ -278,6 +278,7 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
       errorMsg: 'Server-side timeout',
       completedAt: timedOutAt,
       kind: 'timeout',
+      endKind: 'no_answer',
       commandType: 'software_uninstall',
       deviceId: f.deviceId,
     }));

@@ -334,7 +334,7 @@ describe('cancel, expiry, running (Task 2)', () => {
 
     await asSystem(() => propagateTimedOutDeviceCommand({
       commandId: command!.id, payload: command!.payload as Record<string, unknown>, errorMsg: 'Device did not reconnect',
-      completedAt: at, kind: 'expired', commandType: 'software_uninstall', deviceId: f.one,
+      completedAt: at, kind: 'expired', endKind: 'never_handed_over', commandType: 'software_uninstall', deviceId: f.one,
     }));
 
     expect(await target(runId, f.one)).toMatchObject({ status: 'expired', resultSummary: 'Device did not reconnect' });
@@ -351,7 +351,7 @@ describe('cancel, expiry, running (Task 2)', () => {
     }).where(eq(deviceCommands.id, command!.id));
     await asSystem(() => propagateTimedOutDeviceCommand({
       commandId: command!.id, payload: command!.payload as Record<string, unknown>, errorMsg: 'Server-side timeout',
-      completedAt: at, kind: 'timeout', commandType: 'software_uninstall', deviceId: f.one,
+      completedAt: at, kind: 'timeout', endKind: 'no_answer', commandType: 'software_uninstall', deviceId: f.one,
     }));
     expect(await run(runId)).toMatchObject({ devicesFailed: 1, devicesRemoved: 0 });
 

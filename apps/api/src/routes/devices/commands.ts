@@ -1498,6 +1498,7 @@ commandsRoutes.post(
       errorMsg: outcome.errorMsg,
       completedAt: outcome.completedAt,
       kind: 'timeout',
+      endKind: 'no_answer',
       commandType: outcome.type,
       deviceId,
     });

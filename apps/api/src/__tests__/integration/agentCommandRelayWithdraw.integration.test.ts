@@ -336,6 +336,18 @@ describe('the row of a relay that was withdrawn (#15336)', () => {
     expect((await rowOf(id)).status).toBe('sent');
   }, 30_000);
 
+  it('an install notes that it was sent once, keeps the note when it is handed over, and no other type has one', async () => {
+    const device = await onDeadOwner();
+    const install = await push(device, 'software_install');
+    expect(await permitStates()).toEqual(['withdrawn']);
+    expect(await rowOf(install)).toMatchObject({ status: 'pending', executedAt: null, result: { sentOnce: true } });
+    expect((await heartbeat(device, null)).map((row) => row.id)).toEqual([install]);
+    expect(await rowOf(install)).toMatchObject({ status: 'sent', result: { sentOnce: true } });
+
+    const inventory = await push(device, 'refresh_inventory');
+    expect(await rowOf(inventory)).toMatchObject({ status: 'pending', result: null });
+  }, 30_000);
+
   it('a command whose caller waits for the answer: once it was told that there is none, nothing runs later', async () => {
     const device = await onDeadOwner();
     const result = await withSystemDbAccessContext(() => executeCommand(device.deviceId, 'file_delete', { path: '/tmp/x' }, { timeoutMs: 1_000 }));

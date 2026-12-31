@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
 import {
@@ -182,7 +182,7 @@ async function claimInSavepoint(
         and(
           eq(deviceCommands.id, commandId),
           eq(deviceCommands.status, 'pending'),
-          or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, now)),
+          withinDeliveryDeadline(),
         ),
       )
       .limit(1)
@@ -251,7 +251,7 @@ async function claimInSavepoint(
           // #5128: never deliver a row the reaper is about to expire. A row
           // whose deadline has passed stays `pending` for the reaper to
           // terminalise with `reason: not_delivered_before_deadline`.
-          or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, executedAt)),
+          withinDeliveryDeadline(),
           // #8318: the incarnation, re-read in the flip itself, so a reattach
           // that committed after the eligibility read above still wins. The
           // server push has no caller incarnation of its own: it compares the
@@ -307,6 +307,18 @@ export async function countInFlightCommandsForDevice(
 }
 
 /**
+ * Still inside its delivery deadline, by the clock of the database at this
+ * statement. A time read before could be over by now, and the clock of this
+ * process can be wrong. Each handover asks this in the update that makes it.
+ */
+export const withinDeliveryDeadline = (): SQL =>
+  or(isNull(deviceCommands.deliverBy), sql`${deviceCommands.deliverBy} > clock_timestamp()`)!;
+
+/** Adds `note` to what the command's `result` holds. The answer of the device replaces all of it. */
+const withReleaseNote = (note: { sentOnce: true } | { deliveryDeferred: string } | { deliveryRefusal: string }): SQL =>
+  sql`(CASE WHEN jsonb_typeof(${deviceCommands.result}) = 'object' THEN ${deviceCommands.result} ELSE '{}'::jsonb END) || ${JSON.stringify(note)}::jsonb`;
+
+/**
  * Where a claimed command is given back.
  * - `same_transaction`: the claim is not committed yet, so its transaction holds
  *   the command and no other one can close it. The result row of an install must
@@ -335,17 +347,25 @@ export async function releaseClaimedCommandDelivery(
   commandId: string,
   executedAt: Date,
   context: ClaimReleaseContext,
-  /** Why delivery was deferred, kept on the row for the stale reaper to report. */
-  deferral?: string,
+  /**
+   * Added to the command's `result`. A text: why delivery was deferred, for the
+   * stale reaper to report. `sentOnce`: a send was tried. In rare cases the agent
+   * has such a command all the same.
+   */
+  note?: string | { sentOnce: true },
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
     if (context === 'later') await lockInstallRowOfCommand(db, commandId);
     const released = await db
       .update(deviceCommands)
       .set(
-        deferral === undefined
+        note === undefined
           ? { status: 'pending', executedAt: null }
-          : { status: 'pending', executedAt: null, result: { deliveryDeferred: deferral } },
+          : {
+              status: 'pending',
+              executedAt: null,
+              result: withReleaseNote(typeof note === 'string' ? { deliveryDeferred: note } : note),
+            },
       )
       .where(
         and(
@@ -390,8 +410,9 @@ export async function expireRefusedClaimedCommandDelivery(
       .set({
         status: 'pending',
         executedAt: null,
-        deliverBy: new Date(),
-        result: { deliveryRefusal: reason },
+        // The clock that the claim compares with, or a claim could still find it.
+        deliverBy: sql`clock_timestamp()`,
+        result: withReleaseNote({ deliveryRefusal: reason }),
       })
       .where(
         and(
@@ -597,7 +618,7 @@ export async function claimPendingCommandsForDevice(
           eq(deviceCommands.status, 'pending'),
           eq(deviceCommands.targetRole, targetRole),
           // #5128: a row past its delivery deadline is the reaper's, not ours.
-          or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, now)),
+          withinDeliveryDeadline(),
           ...(typeAllowlist ? [inArray(deviceCommands.type, [...typeAllowlist])] : []),
           ...(unsupportedProtocolTypes.length > 0
             ? [notInArray(deviceCommands.type, unsupportedProtocolTypes)]
@@ -683,6 +704,7 @@ export async function claimPendingCommandsForDevice(
             eq(deviceCommands.deviceId, deviceId),
             eq(deviceCommands.status, 'pending'),
             eq(deviceCommands.targetRole, targetRole),
+            withinDeliveryDeadline(),
             // #8318: both halves re-read in the flip itself (see
             // claimInSavepoint): the stamp equals the device's CURRENT
             // incarnation AND the caller's authenticated one.

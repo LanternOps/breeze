@@ -43,22 +43,11 @@ vi.mock('./sentry', () => ({
 }));
 
 import { db } from '../db';
-import { markCommandsSent, submitCommandResult, waitForCommandResult } from './commandQueue';
+import { submitCommandResult, waitForCommandResult } from './commandQueue';
 
 describe('command queue state transitions', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-  });
-
-  it('marks commands sent only from pending state', async () => {
-    const where = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(db.update).mockReturnValue({
-      set: vi.fn().mockReturnValue({ where }),
-    } as any);
-
-    await markCommandsSent(['cmd-1']);
-
-    expect(where).toHaveBeenCalledTimes(1);
   });
 
   it('submits command results only for sent commands', async () => {

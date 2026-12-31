@@ -321,7 +321,7 @@ describe('a CIS fix whose command ends without an answer (#15470)', () => {
       { scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [], currentPartnerId: f.partnerId },
       () => propagateTimedOutDeviceCommand({
         commandId, payload: {}, errorMsg: 'Marked failed by an operator', completedAt: new Date(),
-        kind: 'timeout', commandType: 'apply_cis_remediation', deviceId: f.deviceId,
+        kind: 'timeout', endKind: 'no_answer', commandType: 'apply_cis_remediation', deviceId: f.deviceId,
       }),
     );
 

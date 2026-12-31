@@ -135,6 +135,12 @@ describe('command reconcile policy registry', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  // The deadline and the note `sentOnce` of an install rely on it: a second start is a decision of the deployment.
+  it('software_install is never sent again by the reconcile step', () => {
+    expect(COMMAND_RECONCILE_POLICY_REGISTRY.software_install).toBe('leave');
+    expect(reconcilePolicyFor('software_install')).toBe('leave');
+  });
+
   it('relay-send-once types, PAM v2 actuation and network_diagnostic are leave', () => {
     // restart_service is the one type delivered through relay-send-once
     // (services/wisp/unattendedDelivery.ts).
