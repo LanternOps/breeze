@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { HardDrive, Loader2, Usb, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -30,19 +32,15 @@ type VaultConfigDialogProps = {
   onClose: (saved?: boolean) => void;
 };
 
-const typeOptions: { value: SupportedVaultType; label: string; icon: typeof HardDrive; description: string }[] = [
-  { value: 'local', label: 'Local', icon: HardDrive, description: 'Local disk path' },
-  { value: 'usb', label: 'USB', icon: Usb, description: 'USB attached storage' },
-];
-
-const SMB_VAULT_UNSUPPORTED =
-  'SMB share vaults are not supported. Move this vault to a dedicated directory on a disk attached to the device; '
-  + 'until then the device does not use it.';
+const PLACEHOLDER: Record<SupportedVaultType, string> = {
+  local: 'D:\\Backups\\Vault  /var/backups/breeze-vault',
+  usb: 'E:\\BreezeVault',
+};
 
 // ── Component ─────────────────────────────────────────────────────
 
 export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogProps) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
   const isEdit = !!vault;
 
   const [deviceId, setDeviceId] = useState(vault?.deviceId ?? '');
@@ -51,10 +49,17 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
   const [vaultType, setVaultType] = useState<SupportedVaultType>(
     vault?.type === 'usb' ? 'usb' : 'local',
   );
-  const [retentionCount, setRetentionCount] = useState(vault?.retentionCount ?? 3);
+  // As typed: an emptied field stays empty until a number is in it.
+  const [retention, setRetention] = useState(String(vault?.retentionCount ?? 3));
   const [deviceSearch, setDeviceSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const titleId = useId();
+  const dirty = deviceId !== (vault?.deviceId ?? '')
+    || vaultPath !== (vault?.vaultPath ?? '')
+    || vaultType !== (vault?.type === 'usb' ? 'usb' : 'local')
+    || retention !== String(vault?.retentionCount ?? 3);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: () => onClose() });
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     includeIds: deviceId ? [deviceId] : [],
@@ -68,19 +73,20 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
     setError(undefined);
 
     if (!deviceId.trim()) {
-      setError('Please select a device');
+      setError(t('vaultConfigDialog.chooseDevice'));
       return;
     }
     if (!deviceOptions.canSubmit) {
-      setError('Device choice is not ready. Retry before saving.');
+      setError(t('vaultConfigDialog.deviceNotReady'));
       return;
     }
     if (!vaultPath.trim()) {
-      setError('Please enter a vault path');
+      setError(t('vaultConfigDialog.enterPath'));
       return;
     }
-    if (retentionCount < 1 || retentionCount > 100) {
-      setError('Retention count must be between 1 and 100');
+    const retentionCount = Number(retention);
+    if (!Number.isInteger(retentionCount) || retentionCount < 1 || retentionCount > 100) {
+      setError(t('vaultConfigDialog.retentionRange'));
       return;
     }
 
@@ -102,6 +108,10 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
       const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(body) }),
         errorFallback: t('vaultConfigDialog.failedToSave'),
+        // Not a plain success when the device did not get it: the warning below says so.
+        successMessage: (answer) => (answer?.deviceConfig?.status === 'failed'
+          ? ''
+          : isEdit ? t('vaultConfigDialog.saved') : t('vaultConfigDialog.added')),
       });
 
       // The row is saved either way; tell the operator when the device did not
@@ -116,48 +126,51 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
       onClose(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('vaultConfigDialog.failedToSave') });
-      }
+      // Also in the window: the toast goes, and what was typed is still to be corrected.
+      setError(err instanceof ActionError ? err.message : t('vaultConfigDialog.failedToSave'));
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('vaultConfigDialog.failedToSave') });
     } finally {
       setSaving(false);
     }
-  }, [deviceId, deviceOptions.canSubmit, isEdit, onClose, retentionCount, t, vault?.id, vaultPath, vaultType]);
+  }, [deviceId, deviceOptions.canSubmit, isEdit, onClose, retention, t, vault?.id, vaultPath, vaultType]);
 
-  const placeholderExamples: Record<SupportedVaultType, string> = {
-    local: '/var/backups/breeze-vault or D:\\Backups\\Vault',
-    usb: 'E:\\BreezeVault',
-  };
+  const typeOptions = [
+    { value: 'local' as const, icon: HardDrive, label: t('deviceVaultStatus.types.local'), description: t('vaultConfigDialog.localDescription') },
+    { value: 'usb' as const, icon: Usb, label: t('deviceVaultStatus.types.usb'), description: t('vaultConfigDialog.usbDescription') },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xl">
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={isEdit ? t('vaultConfigDialog.editTitle') : t('vaultDashboard.addVault')}
+        labelledBy={titleId}
+        maxWidth="lg"
+        className="flex max-h-[90vh] flex-col overflow-y-auto p-6"
+      >
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-foreground">
-            {isEdit ? 'Edit Vault' : 'Add Vault'}
+          <h3 id={titleId} className="text-lg font-semibold text-foreground">
+            {isEdit ? t('vaultConfigDialog.editTitle') : t('vaultDashboard.addVault')}
           </h3>
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className="rounded-md p-1 hover:bg-muted"
-          >
-            <X className="h-4 w-4 text-muted-foreground" />
+          <button type="button" onClick={requestClose} aria-label={t('common:actions.close')} className="rounded-md p-1 hover:bg-muted">
+            <X className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </button>
         </div>
 
         {error && (
-          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+          <div role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
 
         {savedOnShare && (
           <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
-            {SMB_VAULT_UNSUPPORTED}
+            {t('vaultConfigDialog.smbUnsupported')}
           </div>
         )}
 
-        <div className="mt-4 space-y-4">
+        <fieldset disabled={saving} className="mt-4 min-w-0 space-y-4">
           {/* Device Picker */}
           <div>
             <label htmlFor="vault-device" className="text-xs font-medium text-muted-foreground">
@@ -167,7 +180,7 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
                 {deviceOptions.state === 'loading'
                   ? t('vaultConfigDialog.loadingDevices')
                   : deviceOptions.state === 'error' || !deviceOptions.canSubmit
-                    ? (deviceOptions.error?.message ?? 'Selected device could not be resolved')
+                    ? (deviceOptions.error?.message ?? t('vaultConfigDialog.deviceNotFound'))
                     : (selectedDevice?.displayName?.trim() || selectedDevice?.hostname || deviceId)}
               </div>
             ) : (
@@ -191,22 +204,22 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
               id="vault-path"
               value={vaultPath}
               onChange={(e) => setVaultPath(e.target.value)}
-              placeholder={placeholderExamples[vaultType]}
+              placeholder={PLACEHOLDER[vaultType]}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm"
             />
           </div>
 
           {/* Vault Type */}
           <div>
-            <label className="text-xs font-medium text-muted-foreground">{t('vaultConfigDialog.vaultType')}</label>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <span id={`${titleId}-type`} className="text-xs font-medium text-muted-foreground">{t('vaultConfigDialog.vaultType')}</span>
+            <div role="radiogroup" aria-labelledby={`${titleId}-type`} className="mt-2 grid gap-2 sm:grid-cols-2">
               {typeOptions.map((opt) => {
                 const Icon = opt.icon;
                 return (
                   <label
                     key={opt.value}
                     className={cn(
-                      'flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm transition',
+                      'flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm transition focus-within:ring-2 focus-within:ring-ring',
                       vaultType === opt.value
                         ? 'border-primary/40 bg-primary/10'
                         : 'border-muted hover:border-muted-foreground/30'
@@ -218,7 +231,7 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
                       value={opt.value}
                       checked={vaultType === opt.value}
                       onChange={() => setVaultType(opt.value)}
-                      className="hidden"
+                      className="sr-only"
                     />
                     <Icon className={cn('h-4 w-4', vaultType === opt.value ? 'text-primary' : 'text-muted-foreground')} />
                     <div>
@@ -240,34 +253,35 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
               type="number"
               min={1}
               max={100}
-              value={retentionCount}
-              onChange={(e) => setRetentionCount(Number(e.target.value) || 3)}
+              value={retention}
+              onChange={(e) => setRetention(e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
             <p className="mt-1 chart-legend-xs text-muted-foreground">
               {t('vaultConfigDialog.numberOfSnapshotsToKeepInTheVault')} </p>
           </div>
-        </div>
+        </fieldset>
 
         {/* Footer */}
         <div className="mt-6 flex items-center justify-end gap-2 border-t pt-4">
           <button
             type="button"
-            onClick={() => onClose()}
+            onClick={requestClose}
             className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
           >
             {t('vaultConfigDialog.cancel')} </button>
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || !deviceOptions.canSubmit}
+            disabled={saving}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isEdit ? 'Update Vault' : 'Create Vault'}
+            {isEdit ? t('vaultConfigDialog.update') : t('vaultConfigDialog.create')}
           </button>
         </div>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

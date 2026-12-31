@@ -496,7 +496,7 @@ function BackupDashboardInner() {
         />
       )}
 
-      {activeTab === 'verification' && <BackupVerificationOverview />}
+      {activeTab === 'verification' && <BackupVerificationOverview key={orgId ?? 'none'} />}
 
       {activeTab === 'snapshots' && (
         <Suspense fallback={<TabFallback />}>
@@ -540,7 +540,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'vault' && (
         <Suspense fallback={<TabFallback />}>
-          <VaultDashboard />
+          <VaultDashboard key={orgId ?? 'none'} />
         </Suspense>
       )}
 
@@ -550,7 +550,7 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === ENCRYPTION_TAB && <EncryptionTab />}
+      {activeTab === ENCRYPTION_TAB && <EncryptionTab key={orgId ?? 'none'} />}
 
       {activeTab === 'recovery-bootstrap' && (
         <Suspense fallback={<TabFallback />}>
