@@ -82,20 +82,16 @@
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",
     "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvrir",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
+    "newestMatching": "Les {{shown}} tickets les plus récents sur {{count}} correspondants sont affichés.",
+    "olderFailed": "Les tickets plus anciens n’ont pas pu être chargés.",
+    "showMore": "Afficher plus",
+    "searchLabel": "Rechercher dans les tickets de cet appareil",
+    "statusFilter": {
+      "any": "Tous les statuts",
+      "allOpen": "Tous les tickets ouverts",
+      "allClosed": "Tous les tickets fermés"
     },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
-    }
+    "ticketColumn": "Ticket"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} réponse non lue",

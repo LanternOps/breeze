@@ -82,20 +82,16 @@
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
     "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
-    "status": {
-      "new": "Novo",
-      "open": "Aberto",
-      "pending": "Pendente",
-      "on_hold": "Em espera",
-      "resolved": "Resolvido",
-      "closed": "Fechado"
+    "newestMatching": "São exibidos os {{shown}} chamados mais recentes dos {{count}} correspondentes.",
+    "olderFailed": "Não foi possível carregar os chamados mais antigos.",
+    "showMore": "Mostrar mais",
+    "searchLabel": "Pesquisar nos chamados deste dispositivo",
+    "statusFilter": {
+      "any": "Todos os status",
+      "allOpen": "Todos os abertos",
+      "allClosed": "Todos os fechados"
     },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normal",
-      "low": "Baixa"
-    }
+    "ticketColumn": "Chamado"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} resposta não lida",

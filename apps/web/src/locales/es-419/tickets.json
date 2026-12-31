@@ -82,20 +82,16 @@
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
     "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
-    "status": {
-      "new": "Nuevo",
-      "open": "Abierto",
-      "pending": "Pendiente",
-      "on_hold": "En espera",
-      "resolved": "Resuelto",
-      "closed": "Cerrado"
+    "newestMatching": "Se muestran los {{shown}} tickets más recientes de los {{count}} que coinciden.",
+    "olderFailed": "No se pudieron cargar los tickets más antiguos.",
+    "showMore": "Mostrar más",
+    "searchLabel": "Buscar en los tickets de este dispositivo",
+    "statusFilter": {
+      "any": "Todos los estados",
+      "allOpen": "Todos los abiertos",
+      "allClosed": "Todos los cerrados"
     },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alto",
-      "normal": "Normal",
-      "low": "Bajo"
-    }
+    "ticketColumn": "Ticket"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} respuesta sin leer",

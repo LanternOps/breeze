@@ -50,6 +50,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
+import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
 import { showBulkOutcomeToast, type BulkResult } from './ticketBulkOutcome';
 import { useFillAvailableHeight } from './useFillAvailableHeight';
 import { useTicketImportAccess } from '../ticketImport/importAccess';
@@ -789,33 +790,17 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   const assignMe = useCallback(async (target: TicketSummary | null) => {
     if (!target) return;
-    const me = useAuthStore.getState().user;
-    const userId = me?.id;
-    if (!userId) {
-      showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
-      return;
-    }
-    const assigned = t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) });
     // Pressed over the open ticket: a refusal that comes when another is open names it.
-    const named = (message: string) => (inFocus && openTicketId.current !== target.id
-      ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
-      : message);
-    try {
-      await runAction({
-        toastText: (message) => (message === assigned ? message : named(message)),
-        request: () => fetchWithAuth(`/tickets/${target.id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId: userId }) }),
-        errorFallback: t('ticketsPage.assignFailed'),
-        successMessage: assigned, // names the ticket itself
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-      });
-      patchTicketRow(target.id, { assignedTo: userId, assigneeName: me?.name ?? me?.email ?? null });
-      scheduleReconcile();
-      // The focus view reads its own detail; a page-level assign must reach it.
-      if (inFocus) setPaneRefresh((n) => n + 1);
-    } catch (err) {
-      // ActionError is already toasted by runAction; surface anything else too.
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
-    }
+    const owner = await assignTicketToMe(target, t, {
+      nameRefusal: (message) => (inFocus && openTicketId.current !== target.id
+        ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
+        : message),
+    });
+    if (!owner) return;
+    patchTicketRow(target.id, owner);
+    scheduleReconcile();
+    // The focus view reads its own detail; a page-level assign must reach it.
+    if (inFocus) setPaneRefresh((n) => n + 1);
   }, [patchTicketRow, scheduleReconcile, inFocus, t]);
 
   const toggleBulkSelect = useCallback((id: string) => {
@@ -927,27 +912,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Delete one ticket from its row (tickets:manage). The next row takes its place and the keyboard focus.
   const deleteRow = async (target: TicketSummary) => {
     setDeletingIds((prev) => new Set(prev).add(target.id));
-    const outcome = watchOutcome();
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/tickets/${target.id}`, { method: 'DELETE' }),
-        errorFallback: t('ticketWorkbench.delete.failed'),
-        parseSuccess: requireApiAnswer,
-        suppressErrorToast: outcome.suppressErrorToast,
-        successMessage: t('ticketWorkbench.delete.deleted'),
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-      });
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!outcome.saidNotKnown(t('ticketWorkbench.delete.notKnown')) && !(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
-      }
+    const result = await deleteTicket(target, t);
+    setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
+    if (result === 'signedOut') return;
+    if (result === 'notConfirmed') {
       // It may be gone all the same: deleted by somebody else, or the answer was lost.
       setPaneRefresh((n) => n + 1);
       refreshNow();
       return;
-    } finally {
-      setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
     }
     // It may have been opened meanwhile.
     onWorkbenchDeleted(target.id);

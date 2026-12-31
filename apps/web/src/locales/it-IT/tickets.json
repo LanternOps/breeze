@@ -82,20 +82,16 @@
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
     "newestShown": "Sono mostrati i {{shown}} ticket più recenti di {{count}}.",
-    "status": {
-      "new": "Nuovo",
-      "open": "Aperto",
-      "pending": "In attesa",
-      "on_hold": "In sospeso",
-      "resolved": "Risolto",
-      "closed": "Chiuso"
+    "newestMatching": "Sono mostrati i {{shown}} ticket più recenti dei {{count}} corrispondenti.",
+    "olderFailed": "Impossibile caricare i ticket meno recenti.",
+    "showMore": "Mostra altri",
+    "searchLabel": "Cerca nei ticket di questo dispositivo",
+    "statusFilter": {
+      "any": "Tutti gli stati",
+      "allOpen": "Tutti gli aperti",
+      "allClosed": "Tutti i chiusi"
     },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normale",
-      "low": "Bassa"
-    }
+    "ticketColumn": "Ticket"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} risposta non letta",

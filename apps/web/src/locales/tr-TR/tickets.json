@@ -82,20 +82,16 @@
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
     "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
-    "status": {
-      "new": "Yeni",
-      "open": "Aç",
-      "pending": "Beklemede",
-      "on_hold": "Beklemede",
-      "resolved": "Çözüldü",
-      "closed": "Kapalı"
+    "newestMatching": "Eşleşen {{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
+    "olderFailed": "Daha eski biletler yüklenemedi.",
+    "showMore": "Daha fazla göster",
+    "searchLabel": "Bu cihazın biletlerinde ara",
+    "statusFilter": {
+      "any": "Tüm durumlar",
+      "allOpen": "Tüm açık olanlar",
+      "allClosed": "Tüm kapalı olanlar"
     },
-    "priority": {
-      "urgent": "Acil",
-      "high": "Yüksek",
-      "normal": "Normal",
-      "low": "Düşük"
-    }
+    "ticketColumn": "Bilet"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} okunmamış yanıt",

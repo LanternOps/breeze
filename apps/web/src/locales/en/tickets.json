@@ -82,20 +82,16 @@
     "loadFailed": "Tickets failed to load.",
     "empty": "No tickets for this device.",
     "newestShown": "The newest {{shown}} of {{count}} tickets are shown.",
-    "status": {
-      "new": "New",
-      "open": "Open",
-      "pending": "Pending",
-      "on_hold": "On hold",
-      "resolved": "Resolved",
-      "closed": "Closed"
+    "newestMatching": "The newest {{shown}} of {{count}} matching tickets are shown.",
+    "olderFailed": "The older tickets could not be loaded.",
+    "showMore": "Show more",
+    "searchLabel": "Search this device's tickets",
+    "statusFilter": {
+      "any": "Every status",
+      "allOpen": "All open",
+      "allClosed": "All closed"
     },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "High",
-      "normal": "Normal",
-      "low": "Low"
-    }
+    "ticketColumn": "Ticket"
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} unread reply",
