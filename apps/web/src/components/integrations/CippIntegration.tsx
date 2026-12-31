@@ -396,7 +396,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
             <span
               className={
                 connection.is_active
-                  ? 'rounded-full border border-green-500/30 bg-green-500/10 px-2.5 py-0.5 text-xs font-medium text-green-600'
+                  ? 'rounded-full border border-success/40 bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success-ink'
                   : 'rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-white/60'
               }
             >
@@ -422,7 +422,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           <label className="text-sm">
             CIPP-API app client ID
             {connection?.hasClientId && (
-              <CheckCircle2 className="ml-1 inline h-4 w-4 text-green-600" aria-label="Client ID configured" />
+              <CheckCircle2 className="ml-1 inline h-4 w-4 text-success-ink" aria-label="Client ID configured" />
             )}
             <input
               type="text"
@@ -434,7 +434,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           <label className="text-sm">
             CIPP-API app client secret
             {connection?.hasClientSecret && (
-              <CheckCircle2 className="ml-1 inline h-4 w-4 text-green-600" aria-label="Client secret configured" />
+              <CheckCircle2 className="ml-1 inline h-4 w-4 text-success-ink" aria-label="Client secret configured" />
             )}
             <input
               type="password"
@@ -548,7 +548,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium disabled:opacity-50">
             Save connection
           </button>
           <button type="button" disabled={busy} onClick={() => void test()} className="rounded-lg border border-white/20 px-4 py-2 text-sm">
@@ -680,7 +680,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
                         type="button"
                         onClick={() => void openImportPreview(mapping)}
                         title="See the M365 users this filter will import as contacts"
-                        className="rounded-md border border-white/10 px-2.5 py-1 text-sm font-medium text-blue-400 hover:bg-white/5"
+                        className="rounded-md border border-white/10 px-2.5 py-1 text-sm font-medium text-primary-ink hover:bg-white/5"
                       >
                         {tenantCounts[mapping.cippTenantId]?.importCount ?? '—'}
                       </button>
@@ -699,7 +699,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
                             type="button"
                             disabled={busyMapping === mapping.cippTenantId}
                             onClick={() => void mapTenant(mapping, suggestion.orgId)}
-                            className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium disabled:opacity-50"
+                            className="rounded-md bg-primary px-3 py-1 text-xs font-medium disabled:opacity-50"
                           >
                             Accept
                           </button>
@@ -740,7 +740,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
       {importPreview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setImportPreview(null)}>
           <div
-            className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl border border-white/10 bg-neutral-900 p-4"
+            className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl border border-white/10 bg-card p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between gap-2">
@@ -763,13 +763,13 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
                     </span>
                     <span className="flex gap-1">
                       {u.accountEnabled && (
-                        <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-xs text-green-600">Enabled</span>
+                        <span className="rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-xs text-success-ink">Enabled</span>
                       )}
                       {u.licensed && (
-                        <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-xs text-green-600">Licensed</span>
+                        <span className="rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-xs text-success-ink">Licensed</span>
                       )}
                       {u.privileged && (
-                        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-500">Privileged</span>
+                        <span className="rounded-full border border-warning/40 bg-warning/15 px-2 py-0.5 text-xs text-warning-ink">Privileged</span>
                       )}
                       {u.userType === 'Guest' && (
                         <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-white/60">Guest</span>
@@ -807,7 +807,7 @@ export function CippIntegration({ initialView }: { initialView?: string } = {}) 
             <button
               type="button"
               onClick={() => setEntraSecurityOpen(false)}
-              className="w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white"
+              className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-white"
             >
               Close
             </button>
