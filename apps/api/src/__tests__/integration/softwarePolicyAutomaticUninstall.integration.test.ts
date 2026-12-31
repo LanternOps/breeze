@@ -122,6 +122,39 @@ describe('putting such a software policy into force through a configuration poli
     expect(plainAssign.status, await plainAssign.clone().text()).toBe(201);
   });
 
+  it('an allowlist that allows unknown software and has denied titles needs it to link and to assign it, one without them does not', async () => {
+    const OPEN = { software: [{ name: 'Zoom' }], allowUnknown: true };
+    const denies = (autoRemove?: boolean) => ({ ...OPEN, denied: [{ name: 'Example Toolbar', ...(autoRemove ? { autoRemove } : {}) }] });
+    for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
+      const env = await person(permissions);
+      const orgId = env.organization.id;
+      const removes: PolicyValues[] = [
+        { rules: denies() },
+        { rules: denies(true), remediationOptions: null },
+      ];
+      const reports: PolicyValues[] = [
+        { rules: OPEN },
+        { rules: denies(), remediationOptions: null },
+        { rules: denies(true), enforceMode: false },
+      ];
+      for (const [index, values] of [...removes, ...reports].entries()) {
+        const allowed = ok || index >= removes.length;
+        const list = await softwarePolicy({ orgId }, { mode: 'allowlist', name: `List ${index}`, ...values });
+        const links = await configPolicy({ orgId }, { name: `Links ${index}` });
+        const linked = await call(env, 'POST', `/configuration-policies/${links}/features`, { featureType: 'software_policy', featurePolicyId: list.id });
+        const carries = await configPolicy({ orgId }, { name: `Carries ${index}` });
+        await link(carries, list.id);
+        const assigned = await call(env, 'POST', `/configuration-policies/${carries}/assignments`, { level: 'organization', targetId: orgId });
+        for (const res of [linked, assigned]) {
+          if (allowed) expect(res.status, `${index} ${await res.clone().text()}`).toBe(201);
+          else await expectRefused(res);
+        }
+        expect(await linksOf(links)).toHaveLength(allowed ? 1 : 0);
+        expect(await assignmentsOf(carries)).toHaveLength(allowed ? 1 : 0);
+      }
+    }
+  });
+
   it('one that installs software by itself needs the same right to link and to assign it', async () => {
     const INSTALLS: PolicyValues = { mode: 'allowlist', remediationOptions: { autoInstall: true } };
     for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
@@ -176,6 +209,20 @@ describe('inventory actions on default lists that uninstall by themselves', () =
       expect(configs).toHaveLength(ok ? 1 : 0);
       expect((await policyRow(list.id)).rules).toEqual(RULES);
     }
+  });
+
+  it('Clear on a list with a denied title needs the right where the list is strict, and keeps the denial', async () => {
+    const env = await person(WRITE);
+    const orgId = env.organization.id;
+    const rules = { ...RULES, denied: [{ name: 'Example Toolbar', since: '2026-01-01T00:00:00.000Z' }] };
+    const list = await softwarePolicy({ orgId }, { name: 'Default Allowlist', mode: 'allowlist', rules });
+    await expectRefused(await call(env, 'POST', '/software-inventory/clear', { softwareName: 'Zoom' }));
+    expect((await policyRow(list.id)).rules).toEqual(rules);
+    // Where unknown software is allowed, a title without its rule stays.
+    await getTestDb().update(softwarePolicies).set({ rules: { ...rules, allowUnknown: true } }).where(eq(softwarePolicies.id, list.id));
+    const cleared = await call(env, 'POST', '/software-inventory/clear', { softwareName: 'Zoom' });
+    expect(cleared.status, await cleared.clone().text()).toBe(200);
+    expect((await policyRow(list.id)).rules).toEqual({ ...rules, software: [RULES.software[1]], allowUnknown: true });
   });
 
   it('Clear off the Default Allowlist needs the right; Approve does not', async () => {

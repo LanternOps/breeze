@@ -455,7 +455,7 @@ softwarePoliciesRoutes.post(
     if (emptyRefusal) return c.json(emptyRefusal, 400);
 
     // #8959: a policy that uninstalls software by itself (autoRemove on a
-    // blocklist rule, or autoUninstall on either list) needs devices.execute + MFA.
+    // denying rule, or autoUninstall on either list) needs devices.execute + MFA.
     const armRemoveDenied = await assertMayArmRemoval(c, null, removalState);
     if (armRemoveDenied) return armRemoveDenied;
 
