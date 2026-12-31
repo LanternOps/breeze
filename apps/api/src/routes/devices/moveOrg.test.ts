@@ -42,6 +42,11 @@ vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
   auditEndedAdmissions: vi.fn(),
 }));
 
+// The rows of software deployments are locked and ended against real Postgres
+// in softwareDeploymentDeviceExit.integration.test.ts; only its place is pinned here.
+const { endWaitingRowsMock } = vi.hoisted(() => ({ endWaitingRowsMock: vi.fn(async () => 0) }));
+vi.mock('../../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: endWaitingRowsMock }));
+
 vi.mock('../../services/businessCalendars/reresolve', () => ({
   reresolveMovedTicketCalendars: vi.fn(async () => 0),
   calendarPatchForOrgMove: vi.fn(async () => ({})),
@@ -1829,6 +1834,22 @@ describe('POST /devices/:id/move-org', () => {
         sourceOrgId: SOURCE_ORG,
         transferEnabled: false,
       });
+    });
+
+    it('ends the waiting software deployment rows after the device lock and before the devices UPDATE', async () => {
+      rigMove();
+      const { statements } = rigTransactionSuccess();
+      endWaitingRowsMock.mockImplementationOnce(async () => { statements.push('end waiting rows'); return 0; });
+
+      expect((await postMove()).status).toBe(200);
+
+      const [, input] = endWaitingRowsMock.mock.lastCall as unknown as [unknown, unknown];
+      expect(input).toEqual({ deviceId: DEVICE_ID, reason: 'moved_org' });
+      const at = statements.indexOf('end waiting rows');
+      const lock = statements.findIndex((s) => /^SELECT devices FOR update/i.test(s));
+      expect(lock).toBeGreaterThan(-1);
+      expect(at).toBeGreaterThan(lock);
+      expect(statements.indexOf('UPDATE devices')).toBeGreaterThan(at);
     });
 
     it('#6263 W05: move detaches sweep scans: queued → cancelled, sweep_id NULL, running keeps status with sweep_id NULL; runs before the devices UPDATE', async () => {

@@ -5,6 +5,9 @@ import type { SQL } from 'drizzle-orm';
 
 vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
 vi.mock('../commandCancelPropagation', () => ({ propagateCancelledDeviceCommands: vi.fn() }));
+vi.mock('../softwareDeploymentDeviceExit', () => ({
+  endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []),
+}));
 vi.mock('../deviceUninstallDrain', () => ({ queueDeviceUninstall: vi.fn() }));
 vi.mock('../sentry', () => ({ captureMessage: vi.fn() }));
 vi.mock('../fixMemory/store', () => ({ deleteDeviceFixOutcomes: vi.fn(async () => ({ deleted: 0, identitiesMarked: 0 })) }));

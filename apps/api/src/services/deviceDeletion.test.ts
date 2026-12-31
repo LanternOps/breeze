@@ -23,6 +23,11 @@ const fixMemoryStore = vi.hoisted(() => ({
 }));
 vi.mock('./fixMemory/store', () => fixMemoryStore);
 
+// The row locks are proven on real Postgres, in
+// softwareDeploymentDeviceExit.integration.test.ts.
+const deviceExit = vi.hoisted(() => ({ lockRowsOfDevice: vi.fn(async (..._args: unknown[]) => []) }));
+vi.mock('./softwareDeploymentDeviceExit', () => deviceExit);
+
 /**
  * Captures the SQL this cascade issues, in order, so the lock-ordering
  * regression is testable without a database. Follows the `ops` pattern from
@@ -57,6 +62,7 @@ function pgResult(rowCount: number): unknown {
 function captureTx(lockedRowCount = 1) {
   const statements: string[] = [];
   const tx: DeviceDeletionTx = {
+    select: vi.fn(),
     execute: vi.fn().mockImplementation((query: unknown) => {
       const text = JSON.stringify(query);
       statements.push(text);
@@ -110,6 +116,17 @@ describe('deleteDeviceCascade lock ordering', () => {
     expect(statement).toContain('"device-1"');
     expect(statements.findIndex((s) => s.includes('FOR UPDATE'))).toBeLessThan(statements.indexOf(statement));
     expect(statements.indexOf(statement)).toBeLessThan(statements.indexOf('__DELETE_DEVICES_ROW__'));
+  });
+
+  it('locks the software deployment rows after the device and before the commands go', async () => {
+    const { tx, statements } = captureTx();
+    deviceExit.lockRowsOfDevice.mockImplementationOnce(async () => { statements.push('__LOCK_ROWS__'); return []; });
+    await deleteDeviceCascade(tx, 'device-1');
+    expect(deviceExit.lockRowsOfDevice).toHaveBeenLastCalledWith(tx, 'device-1');
+    const at = statements.indexOf('__LOCK_ROWS__');
+    expect(at).toBeGreaterThan(statements.findIndex((s) => s.includes('FOR UPDATE')));
+    expect(at).toBeLessThan(statements.findIndex((s) => s.includes('DELETE FROM')));
+    expect(at).toBeLessThan(statements.findIndex((s) => s.includes('device_commands')));
   });
 
   it('locks the devices row BEFORE touching any child table (40P01, cf. #3739)', async () => {
@@ -211,6 +228,7 @@ describe('deleteDeviceCascade lock ordering', () => {
     // only the restore — and skipping that leaves the STRICTER value in force.
     const statements: string[] = [];
     const tx: DeviceDeletionTx = {
+      select: vi.fn(),
       execute: vi.fn().mockImplementation((query: unknown) => {
         const text = JSON.stringify(query);
         statements.push(text);
@@ -263,6 +281,7 @@ describe('deleteDeviceCascade lock ordering', () => {
     // because SET LOCAL is transaction-scoped, not statement-scoped.
     const statements: string[] = [];
     const tx: DeviceDeletionTx = {
+      select: vi.fn(),
       execute: vi.fn().mockImplementation((query: unknown) => {
         const text = JSON.stringify(query);
         statements.push(text);
