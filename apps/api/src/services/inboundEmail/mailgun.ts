@@ -124,9 +124,26 @@ export function normalizeMailgunForm(b: Record<string, string>): NormalizedInbou
       : { spf: 'unknown', dkim: 'unknown', dmarc: 'unknown', verified: false },
     ...(consulted === null ? {} : { senderAuthConsulted: consulted }),
     senderAuthDiagnostic: senderAuthGap(b['message-headers'], stamp),
-    attachments: [],
+    attachments: filesLeftOut(b),
     raw: b
   };
+}
+
+/**
+ * The files of the message, which are not imported from Mailgun yet: the ticket
+ * names them instead of losing them silently. A picture inside the text (Mailgun
+ * lists those in content-id-map, most often a signature's logo) is not named.
+ * Empty for a stored form, where a file is no longer one.
+ */
+function filesLeftOut(b: Record<string, unknown>): NormalizedInboundEmail['attachments'] {
+  let inText: unknown[] = [];
+  try {
+    inText = Object.values(JSON.parse(String(b['content-id-map'] ?? '{}')) as Record<string, unknown>);
+  } catch { /* unreadable: name every file */ }
+  return Object.entries(b).flatMap(([field, value]) =>
+    value instanceof File && !inText.includes(field)
+      ? [{ filename: value.name || '(unnamed)', contentType: value.type, size: value.size, skipReason: 'provider_unsupported' as const }]
+      : []);
 }
 
 // Mailgun stamps its receiving MX host as the authserv-id (the leading token before the

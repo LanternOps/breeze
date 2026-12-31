@@ -1225,10 +1225,13 @@ Setting the variables is only half of it — mail has to reach Breeze:
 3. Copy the domain's **HTTP webhook signing key** into `MAILGUN_INBOUND_SIGNING_KEY`.
 4. Set `TICKETS_INBOUND_DOMAIN`, restart the API, then set the local part and enable email-to-ticket under **Settings → Ticketing → Inbound email**.
 
-Two failure modes are silent from the sender's side, so check these first if mail vanishes:
+Three failure modes are silent from the sender's side, so check these first if mail vanishes:
 
 - **Every delivery returns `401`** — `MAILGUN_INBOUND_SIGNING_KEY` is unset or wrong. Mailgun treats this as permanent and will not retry.
 - **Deliveries return `429`** — the webhook's per-IP rate limiter fails closed, so this is also what you get when Redis is unreachable. Confirm `TRUSTED_PROXY_CIDRS` matches your reverse proxy, or the limiter keys every request to the proxy's own IP.
+- **Large mail returns `413`** — Breeze takes up to 32 MB for each message, which is more than Mailgun accepts from a sender (25 MB). A `413` therefore comes from your own reverse proxy, if it has a lower limit. A `503` for a large message means that the API is already reading four others, or two from the same address, and a `408` that the message took more than a minute to arrive. Mailgun sends it again in both cases. Behind a proxy that `TRUSTED_PROXY_CIDRS` does not name, every message counts as one address.
+
+Attachments of mail to this address are not imported yet. The ticket names the files that were left out.
 
 Breeze trusts the `Authentication-Results` header only when Mailgun itself stamped it, and requires **DMARC pass** to mark a sender verified — SPF and DKIM alone are not sufficient.
 
