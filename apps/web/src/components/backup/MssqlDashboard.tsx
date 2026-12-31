@@ -7,18 +7,18 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import MssqlInstanceDrawer, { DATABASE_HASH_PREFIX } from './MssqlInstanceDrawer';
+import MssqlInstanceDrawer from './MssqlInstanceDrawer';
 import MssqlInstanceList from './MssqlInstanceList';
 import { backupKeyOf, isBackupOf, nameOfDevice, type MssqlInstance, type MssqlNotice } from './mssqlInstances';
+import { watchBackupJob } from './mssqlBackupWatch';
+import { saidOnlyWhile, startedInOrg } from './orgOfAction';
+import { useInstanceAddress } from './useInstanceAddress';
 import MssqlBackupChains, { readMssqlChains, type MssqlChainsRead } from './MssqlBackupChains';
 import HashLink from '../shared/HashLink';
-import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list';
 import { usePermissions } from '@/lib/permissions';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
-import { replaceUrl } from '@/lib/replaceUrl';
-import { useHashParam } from '@/lib/useHashParam';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -86,10 +86,23 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
   const [discoveryNotice, setDiscoveryNotice] = useState<MssqlNotice>();
   /** How the last Backup Now of each database ended. A read of the lists or a discovery does not take it away. */
   const [backupNotices, setBackupNotices] = useState<Record<string, MssqlNotice>>({});
-  const [openInstanceId, setOpenInstanceId] = useHashParam('instance');
+  const { openId: openInstanceId, open: openDatabasesOf, close: closeInstance } = useInstanceAddress();
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState<ReadonlySet<string>>(new Set());
   const backupsInFlight = useRef(new Set<string>());
+  /** The stop of each backup job that is read until it has ended. */
+  const watches = useRef(new Map<string, () => void>());
+  /** The page was left: a backup that is answered now is not watched any more. */
+  const left = useRef(false);
+  useEffect(() => {
+    const running = watches.current;
+    left.current = false;
+    return () => {
+      left.current = true;
+      running.forEach((stop) => stop());
+      running.clear();
+    };
+  }, []);
   const [discoveryDeviceId, setDiscoveryDeviceId] = useState('');
   const discoveryInFlight = useRef(false);
   const latestRead = useRef<{ id: number; done: Promise<boolean> }>({ id: 0, done: Promise.resolve(true) });
@@ -173,6 +186,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
     // Read at the press: a second press comes before the next render.
     if (discoveryInFlight.current) return;
     discoveryInFlight.current = true;
+    const stays = startedInOrg();
     // The device as it was at the press; the choice can change while it answers.
     const target = discoveryTargets.find((device) => device.id === deviceId);
     const notify = (tone: MssqlNotice['tone'], text: string) =>
@@ -181,7 +195,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setDiscoveryNotice(undefined);
-      const { data, discovery } = await runAction<DiscoveryResponse>({
+      const { data, discovery } = await runAction<DiscoveryResponse>(saidOnlyWhile(stays, {
         request: () => fetchWithAuth(`/backup/mssql/discover/${deviceId}`, {
           method: 'POST',
           orgIdOverride: orgId,
@@ -191,7 +205,8 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         friendly: (code) => (code === 'command_timeout' ? t('mssqlDashboard.discoveryNoAnswer') : undefined),
         suppressErrorToast: isDiscoveryUnknown,
         parseSuccess: (body) => (body ?? {}) as DiscoveryResponse,
-      });
+      }));
+      if (!stays()) return;
       const outcome = discovery?.outcome ?? (Array.isArray(data) ? 'stored' : 'unreadable');
       const found = discovery?.found ?? (Array.isArray(data) ? data.length : 0);
       if (outcome === 'stored') await fetchData();
@@ -200,6 +215,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       else if (found === 0) notify('info', t('mssqlDashboard.discoveryNothingFound'));
       else notify('success', t('mssqlDashboard.discoveryFound', { count: found }));
     } catch (err) {
+      if (!stays()) return;
       if (err instanceof ActionError && isDiscoveryUnknown(err.status, err.code, err.body)) {
         const readAgain = await fetchData();
         notify('warning', readAgain ? t('mssqlDashboard.discoveryUnknown') : t('mssqlDashboard.discoveryUnknownUnread'));
@@ -246,54 +262,100 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
     setBackupNotices((prev) => Object.fromEntries(Object.entries(prev).filter(([other, notice]) => other !== key && notice.tone !== 'success')));
     const notify = (tone: MssqlNotice['tone'], text: string, jobs?: MssqlNotice['jobs']) =>
       setBackupNotices((prev) => ({ ...prev, [key]: { tone, text, jobs } }));
+    const release = () => {
+      watches.current.delete(key);
+      backupsInFlight.current.delete(key);
+      setBackingUp(new Set(backupsInFlight.current));
+    };
+    /** Keeps the mark until the job has ended. `started`: the device said so; without that, only the job may know. */
+    const watch = (jobId: string, started: boolean) => {
+      watches.current.set(key, watchBackupJob(jobId, orgId, (result) => {
+        if (result.kind === 'notReadable') {
+          // The start is known and the end cannot be: it counts as running while the page is open.
+          if (started) notify('info', t('mssqlDashboard.backupRunsUnread', { name }), { id: jobId });
+          else release();
+          return;
+        }
+        release();
+        if (result.kind === 'unknown') {
+          notify('warning', t('mssqlDashboard.backupStateUnknown', { name }), { id: jobId });
+          return;
+        }
+        if (result.status === 'completed') notify('success', t('mssqlDashboard.backupFinished', { name }));
+        else {
+          const status = t(/* i18n-dynamic */ `recordStatus.${result.status}`, { defaultValue: t('recordStatus.unknown') });
+          notify(result.status === 'failed' ? 'error' : 'warning', t('mssqlDashboard.backupEnded', { name, status }), { id: jobId });
+        }
+        void fetchData();
+      }));
+    };
+    const jobIdOf = (body: unknown): string | null => {
+      const id = (body as { backupJobId?: unknown } | null | undefined)?.backupJobId;
+      return typeof id === 'string' && id !== '' ? id : null;
+    };
+    let accepted = false;
     try {
-      await runAction({
-        request: () => fetchWithAuth('/backup/mssql/backup', {
-          method: 'POST',
-          orgIdOverride: orgId,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            deviceId: instance.deviceId,
-            instance: instance.instanceName,
-            database,
-            backupType: 'full',
-          }),
-        }),
+      const answer = await runAction<{ data?: { queued?: unknown } }>({
+        request: async () => {
+          const response = await fetchWithAuth('/backup/mssql/backup', {
+            method: 'POST',
+            orgIdOverride: orgId,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              deviceId: instance.deviceId,
+              instance: instance.instanceName,
+              database,
+              backupType: 'full',
+            }),
+          });
+          // 202: the device took it on, and it still runs. 200: it has ended.
+          accepted = response.status === 202;
+          return response;
+        },
         errorFallback: t('mssqlDashboard.backupFailed'),
         friendly: (code) => (code === 'command_not_sent' ? t('mssqlDashboard.backupNotSent') : undefined),
         // Said in the page, where it stays.
         suppressErrorToast: () => true,
-        parseSuccess: requireApiAnswer,
+        parseSuccess: (body) => requireApiAnswer(body) as { data?: { queued?: unknown } },
       });
-      await fetchData();
-      notify('success', t('mssqlDashboard.backupStarted', { name }));
+      if (left.current) return;
+      if (!accepted) {
+        release();
+        await fetchData();
+        notify('success', t('mssqlDashboard.backupFinished', { name }));
+        return;
+      }
+      const job = jobIdOf(answer.data);
+      if (job === null) {
+        release();
+        notify('warning', t('mssqlDashboard.backupStateUnknown', { name }), { id: null });
+        return;
+      }
+      notify('info', answer.data?.queued === true ? t('mssqlDashboard.backupQueued', { name }) : t('mssqlDashboard.backupStarted', { name }), { id: job });
+      watch(job, true);
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      if (left.current) return;
       if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        const job = jobIdOf(err.body);
+        if (job === null) release();
+        else watch(job, false);
         const readAgain = await fetchData();
-        const job = (err.body as { backupJobId?: unknown } | null | undefined)?.backupJobId;
+        // The job may have ended while the list was read: that says more.
+        if (job !== null && !watches.current.has(key)) return;
         notify(
           'warning',
           readAgain ? t('mssqlDashboard.backupUnknown', { name }) : t('mssqlDashboard.backupUnknownUnread', { name }),
-          { id: typeof job === 'string' && job !== '' ? job : null },
+          { id: job },
         );
-      } else {
-        const reason = err instanceof ActionError ? err.message : t('mssqlDashboard.backupFailed');
-        notify('error', t('mssqlDashboard.backupRefused', { name, reason }));
+        return;
       }
-    } finally {
-      backupsInFlight.current.delete(key);
-      setBackingUp(new Set(backupsInFlight.current));
+      release();
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      const reason = err instanceof ActionError ? err.message : t('mssqlDashboard.backupFailed');
+      notify('error', t('mssqlDashboard.backupRefused', { name, reason }));
     }
   };
 
-  const closeInstance = useCallback(() => {
-    const { pathname, search, hash } = window.location;
-    // What the list of its databases kept in the address goes with it.
-    const withoutList = writeListHash(hash, EMPTY_LIST_HASH_STATE, { hashPrefix: DATABASE_HASH_PREFIX });
-    replaceUrl(`${pathname}${search}${withoutList}`);
-    setOpenInstanceId('');
-  }, [setOpenInstanceId]);
   const openInstance = instances.find((instance) => instance.id === openInstanceId);
   const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
     id: openInstanceId,
@@ -499,7 +561,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         instances={instances}
         backingUp={backingUp}
         discovering={discoveringDeviceId !== null}
-        onOpen={setOpenInstanceId}
+        onOpen={openDatabasesOf}
         onDiscover={(deviceId) => void handleDiscover(deviceId)}
       />
 

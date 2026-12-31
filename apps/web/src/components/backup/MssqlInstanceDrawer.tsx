@@ -8,10 +8,8 @@ import { EntityLink } from '../shared/EntityLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { MissingValue } from '../shared/states/MissingValue';
 import { backupKeyOf, nameOfDevice, type MssqlDatabase, type MssqlInstance } from './mssqlInstances';
+import { DATABASE_HASH_PREFIX } from './useInstanceAddress';
 import '../../lib/i18n';
-
-/** The keys of the database list in the address; the instances have none of their own. */
-export const DATABASE_HASH_PREFIX = 'db';
 
 const COLUMN_IDS = ['database', 'recoveryModel', 'size', 'tde'];
 

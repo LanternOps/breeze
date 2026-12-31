@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MSSQL_BACKUP_CHAINS_ANSWER } from '@breeze/shared/testing/mssqlBackupChains';
 
 import MssqlDashboard from './MssqlDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
@@ -94,6 +95,48 @@ describe('MssqlDashboard', () => {
     fireEvent.change(search, { target: { value: 'nothing' } });
     await waitFor(() => expect(params().get('q')).toBe('nothing'));
     await waitFor(() => expect(screen.queryByText('MSSQLSERVER')).toBeNull());
+  });
+
+  describe('Back and the window of the databases', () => {
+    const waitForHash = (part: string) => waitFor(() => expect(window.location.hash).toContain(part));
+    it('closes the window and keeps the list with its search', async () => {
+      window.location.hash = '#mssql&q=2022';
+      render(<MssqlDashboard />);
+      await table();
+      const before = window.history.length;
+      await openDatabases();
+      expect(params().get('instance')).toBe('instance-1');
+      expect(window.history.length).toBe(before + 1);
+      act(() => window.history.back());
+      await waitFor(() => expect(screen.queryByTestId('mssql-instance-details')).toBeNull());
+      expect(params().get('q')).toBe('2022');
+      expect(params().get('instance')).toBeNull();
+    });
+
+    it('has nothing left of the window after its Close, so that the next Back leaves the list', async () => {
+      window.location.hash = '#overview';
+      window.location.hash = '#mssql&q=2022';
+      render(<MssqlDashboard />);
+      const close = (await openDatabases()).getByRole('button', { name: 'Close' });
+      fireEvent.click(close);
+      fireEvent.click(close);
+      await waitFor(() => expect(screen.queryByTestId('mssql-instance-details')).toBeNull());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(params().get('q')).toBe('2022');
+      act(() => window.history.back());
+      await waitForHash('#overview');
+    });
+
+    it('stays on the page when a window opened by a link is closed', async () => {
+      window.location.hash = '#overview';
+      window.location.hash = '#mssql&q=2022&instance=instance-1';
+      const before = window.history.length;
+      render(<MssqlDashboard />);
+      fireEvent.click((await drawer()).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByTestId('mssql-instance-details')).toBeNull());
+      expect(window.location.hash).toContain('#mssql&q=2022');
+      expect(window.history.length).toBe(before);
+    });
   });
 
   it('sorts the instances, narrows them to a status, and finds one again after a reload', async () => {
@@ -270,7 +313,7 @@ describe('MssqlDashboard', () => {
         }),
       })
     ));
-    expect(await screen.findByText('Backup started for AppDb (MSSQLSERVER, Server 01).')).toBeTruthy();
+    expect(await screen.findByText('Backup finished for AppDb (MSSQLSERVER, Server 01).')).toBeTruthy();
   });
 
   describe('Discover in the header (F31)', () => {
@@ -679,9 +722,154 @@ describe('MssqlDashboard', () => {
       expect(rows[0]).not.toHaveTextContent('Backup running');
       await openDatabases(1);
       expect((await databases()).getByRole('button', { name: /Backup Now/ })).toHaveAttribute('aria-disabled', 'true');
-      await act(async () => end(makeJsonResponse({ data: { backupJobId: 'job-1' } }, true, 202)));
+      await act(async () => end(makeJsonResponse({ data: { backupJobId: 'job-1', status: 'running', queued: false } }, true, 202)));
       expect((await drawer()).getByTestId('mssql-backup-result')).toHaveTextContent('Backup started for AppDb');
-      expect((await table()).queryByText(/Backup running/)).toBeNull();
+      // The device took it on; it has not ended.
+      expect((await table()).getByText('Backup running: AppDb')).toBeTruthy();
+      expect((await databases()).getByRole('button', { name: /Backup Now/ })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('says nothing of a refused discovery over another organization', async () => {
+      let end!: (r: Response) => void;
+      discover = () => new Promise((resolve) => { end = resolve; });
+      useOrgStore.setState({ currentOrgId: 'org-1' });
+      try {
+        const { unmount } = render(<MssqlDashboard orgId="org-1" />);
+        await screen.findAllByText('MSSQLSERVER');
+        fireEvent.click(screen.getByRole('button', { name: 'Discover instances' }));
+        await waitFor(() => expect(end).toBeTypeOf('function'));
+        act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+        unmount();
+        await act(async () => end(makeJsonResponse({ error: 'No' }, false, 400)));
+        expect(showToast).not.toHaveBeenCalled();
+      } finally {
+        useOrgStore.setState({ currentOrgId: null });
+      }
+    });
+
+    describe('until its job has ended', () => {
+      let job: () => Promise<Response>;
+      const status = (value: string) => async () => makeJsonResponse({ id: 'job-1', status: value });
+      const jobReads = () => calls('/backup/jobs/').length;
+      const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      const result = () => screen.getByTestId('mssql-backup-result');
+      const isMarked = async () => (await databases()).getByRole('button', { name: /Backup Now/ }).getAttribute('aria-disabled') === 'true';
+      const hide = (hidden: boolean) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        job = status('running');
+        const served = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/backup/jobs/') ? job() : served(input, init)));
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+        Reflect.deleteProperty(document, 'hidden');
+      });
+      const start = async () => {
+        const view = render(<MssqlDashboard orgId="org-1" />);
+        await press();
+        await screen.findByTestId('mssql-backup-result');
+        return view;
+      };
+
+      it.each([
+        ['queued', true, 'Backup queued for AppDb (MSSQLSERVER, Server 01).'],
+        ['started', false, 'Backup started for AppDb (MSSQLSERVER, Server 01). It is still running.'],
+      ])('says that it was %s, links to the job, and offers no second start', async (_name, queued, text) => {
+        backup = async () => makeJsonResponse({ data: { backupJobId: 'job-1', status: 'running', queued } }, true, 202);
+        await start();
+        expect(result()).toHaveTextContent(text);
+        expect(within(result()).getByRole('link', { name: 'View backup jobs' })).toHaveAttribute('href', '#overview&job=job-1');
+        expect(await isMarked()).toBe(true);
+        await pass(10_000);
+        expect(calls('/backup/jobs/').at(-1)).toEqual(['/backup/jobs/job-1', expect.objectContaining({ orgIdOverride: 'org-1' })]);
+        expect(await isMarked()).toBe(true);
+        job = status('completed');
+        await pass(10_000);
+        expect(result()).toHaveTextContent('Backup finished for AppDb (MSSQLSERVER, Server 01).');
+        expect(await isMarked()).toBe(false);
+        const reads = jobReads();
+        await pass(600_000);
+        expect(jobReads()).toBe(reads);
+      });
+
+      it('says that a backup answered with its result has finished, and offers the next one', async () => {
+        backup = async () => makeJsonResponse({ data: { backupJobId: 'job-1', snapshotId: 's-1' } });
+        await start();
+        expect(result()).toHaveTextContent('Backup finished for AppDb (MSSQLSERVER, Server 01).');
+        expect(await isMarked()).toBe(false);
+        await pass(60_000);
+        expect(jobReads()).toBe(0);
+      });
+
+      it.each([
+        ['failed', 'Failed', 'error'],
+        ['cancelled', 'Cancelled', 'warning'],
+        ['completed_with_errors', 'Completed with errors', 'warning'],
+      ])('says how a backup that is %s ended', async (value, label, tone) => {
+        job = status(value);
+        await start();
+        await pass(10_000);
+        expect(result()).toHaveTextContent(`has ended. Status: ${label}.`);
+        expect(result()).toHaveAttribute('data-tone', tone);
+        expect(await isMarked()).toBe(false);
+      });
+
+      it('goes on after a read that failed, and reads nothing while the tab is hidden', async () => {
+        job = async () => makeJsonResponse(null, false, 502);
+        await start();
+        await pass(10_000);
+        expect(jobReads()).toBe(1);
+        hide(true);
+        await pass(3_600_000);
+        expect(jobReads()).toBe(1);
+        job = status('completed');
+        hide(false);
+        await pass(0);
+        expect(result()).toHaveTextContent('Backup finished for AppDb');
+      });
+
+      it('says after a while that the state is not known any more, with a way to the job', async () => {
+        await start();
+        await pass(3 * 3_600_000);
+        expect(result()).toHaveTextContent('Whether the backup of AppDb (MSSQLSERVER, Server 01) still runs is not known here any more.');
+        expect(within(result()).getByRole('link', { name: 'View backup jobs' })).toHaveAttribute('href', '#overview&job=job-1');
+        expect(await isMarked()).toBe(false);
+        const reads = jobReads();
+        await pass(3_600_000);
+        expect(jobReads()).toBe(reads);
+      });
+
+      it('stops at "started, still running" for a person who may not read the job', async () => {
+        job = async () => makeJsonResponse({ error: 'Permission denied' }, false, 403);
+        await start();
+        await pass(10_000);
+        expect(result()).toHaveTextContent('Backup started for AppDb (MSSQLSERVER, Server 01) and still running. You do not have permission to read its job');
+        expect(await isMarked()).toBe(true);
+        await pass(600_000);
+        expect(jobReads()).toBe(1);
+      });
+
+      it('keeps the mark also when no answer came but the job is named, until that has ended', async () => {
+        backup = async () => makeJsonResponse({ error: 'x', code: 'command_timeout', backupJobId: 'job-1' }, false, 503);
+        await start();
+        expect(result()).toHaveTextContent('whether the backup started is not known');
+        expect(await isMarked()).toBe(true);
+        job = status('completed');
+        await pass(10_000);
+        expect(result()).toHaveTextContent('Backup finished for AppDb');
+        expect(await isMarked()).toBe(false);
+      });
+
+      it('stops when the page is left', async () => {
+        const { unmount } = await start();
+        unmount();
+        await pass(600_000);
+        expect(jobReads()).toBe(0);
+      });
     });
 
     it('says how a backup ended in the window of its instance, and on the page once that is closed', async () => {
