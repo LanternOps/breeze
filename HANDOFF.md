@@ -94,7 +94,7 @@ Review run: in-session reviewer subagent. No high or medium finding.
 | `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck. It named one type error in `routes/vulnerabilities.ts`, which is fixed. Web and docs typechecks pass |
 | API typecheck, in parts | source project passes; the ten changed or closely related test files pass; **the whole test project was stopped for lack of memory and is left to CI** |
 
-These ran before two last steps: a small type fix in `routes/vulnerabilities.ts` and a merge of `main` that touches none of the changed files. On the final tree these ran again and pass: 3 integration suites (the new one, `/users/me`, email intake; 65 tests), 6 API unit suites of the changed code (578) and the Sidebar, auth store, org store and AuthOverlay suites (548, 33 files).
+These ran before two last steps: a small type fix in `routes/vulnerabilities.ts` and a merge of `main` that touches none of the changed files. After that these ran again and pass: 3 integration suites (the new one, `/users/me`, email intake; 65 tests), 6 API unit suites of the changed code (578) and the Sidebar, auth store, org store and AuthOverlay suites (548, 33 files). `main` was then merged once more (no file in common with this branch); on that final tree the unit suites of the changed API code and the same web suites ran again and pass. The integration suites, the contract tests and the typechecks did not run again after that merge.
 
 ## Seen red first (round 2)
 
