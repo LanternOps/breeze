@@ -501,6 +501,17 @@ describe('the approved and denied lists through manage_software_policy', () => {
     expect(await accepted(allowlist(), { software: [], allowUnknown: true })).toEqual({ ...ALLOW, software: [], allowUnknown: true });
   });
 
+  it('the last approved entry can be taken out beside executable rules, and not without them', async () => {
+    const executable = [{ name: 'setup.exe' }];
+    const only = { software: [], approved: [{ name: 'Example Notes' }], allowUnknown: false };
+    expect(await accepted(blocklist({ ...only, executable }), { approved: [] })).toEqual({ software: [], allowUnknown: false, executable });
+
+    const { out, rules } = await save(blocklist(only), { approved: [] });
+    expect(out.error).toBe('At least one software rule is required');
+    expect(rules).toBeUndefined();
+    expect((await create('blocklist', { approved: [] })).error).toBe('At least one software rule is required');
+  });
+
   it("never stores a client's since", async () => {
     const rules = await accepted(blocklist(), { software: [{ name: 'Bad Tool', since: '2020-01-01T00:00:00Z' }, { name: 'New', since: '2020-01-01T00:00:00Z' }] });
     const software = (rules as { software: Array<{ since: string }> }).software;

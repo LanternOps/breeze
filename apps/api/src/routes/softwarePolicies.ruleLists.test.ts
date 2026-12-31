@@ -695,6 +695,12 @@ describe('the approved and denied lists of a software policy', () => {
     await accepted(row, { name: 'Renamed', rules: { allowUnknown: true } });
   });
 
+  it('a blocklist with a leftover denied list takes a software rule that the list names', async () => {
+    const leftover = { software: [{ name: 'Bad Tool' }], denied: [TOOLBAR], allowUnknown: false };
+    const set = await accepted(block(leftover), { rules: { software: [{ name: 'Bad Tool' }, { name: 'Example Toolbar' }] } });
+    expect(set.rules).toMatchObject({ software: [{ name: 'Bad Tool' }, { name: 'Example Toolbar' }], denied: [{ name: 'Example Toolbar' }] });
+  });
+
   it('a policy may hold only approved, or only denied', async () => {
     expect((await accepted(block(), { rules: { software: [] } })).rules).toEqual({ ...BLOCK, software: [] });
     expect((await accepted(policyRow({ rules: ALLOW }), { rules: { software: [], executable: [], allowUnknown: true } })).rules)
