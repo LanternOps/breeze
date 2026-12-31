@@ -7,7 +7,6 @@ components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DevicePatchStatusTab.tsx
-components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx

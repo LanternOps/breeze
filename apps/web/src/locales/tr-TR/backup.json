@@ -438,6 +438,10 @@
     "latestBackupJob": "En son yedekleme işi",
     "oneOrMoreVssWritersAreNotStable": "Bir veya daha fazla VSS yazıcısı kararlı değil. Bir sonraki çalıştırmadan önce en son yazıcı durumlarını gözden geçirin.",
     "vssUnprotectedVolumes": "VSS gölge kopyasından değil, canlı ciltten okuyun: {{volumes}}. Bu birimlerdeki kullanımdaki dosyalar atlanmış veya tutarsız bir durumda yakalanmış olabilir.",
+    "shadowSpace": "Gölge kopyalar için alan",
+    "shadowSpaceDrive": "{{drive}} ({{storage}} üzerinde tutuluyor)",
+    "shadowSpaceLine": "{{drive}} sınır {{limit}}, son kullanım {{used}}, en yüksek {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} sınır yok, son kullanım {{used}}, en yüksek {{highest}}",
     "lastBackupFailed": "Son yedekleme başarısız oldu",
     "lastBackupFailedWithCategory": "Son yedekleme başarısız oldu: {{category}}",
     "lastBackupCompletedWithWarnings": "Son yedekleme uyarılarla tamamlandı",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "Breeze, çalıştırma sırasında cihazdan haber alamaz oldu."
+    },
+    "shadow_copy_lost": {
+      "label": "Gölge kopya kayboldu",
+      "hint": "Windows, yedekleme tüm dosyaları okumadan önce gölge kopyayı kaldırdı, bu yüzden çalıştırma durdu. İletinin tamamı nedenini ve sonraki yedeklemeden önce ne yapılacağını söyler."
     },
     "destination": {
       "title": "{{name}}: son yedekleme {{total}} cihazın {{failing}} tanesinde başarısız oldu",

@@ -438,6 +438,10 @@
     "latestBackupJob": "Letzter Sicherungsauftrag",
     "oneOrMoreVssWritersAreNotStable": "Einer oder mehrere VSS-Writer sind nicht stabil. Überprüfen Sie vor der nächsten Ausführung die neuesten Writer-Zustände.",
     "vssUnprotectedVolumes": "Vom Live-Volume gelesen, nicht von einer VSS-Schattenkopie: {{volumes}}. Auf diesen Volumes verwendete Dateien wurden möglicherweise übersprungen oder in einem inkonsistenten Zustand erfasst.",
+    "shadowSpace": "Speicherplatz für Schattenkopien",
+    "shadowSpaceDrive": "{{drive}} (gespeichert auf {{storage}})",
+    "shadowSpaceLine": "{{drive}} Grenze {{limit}}, zuletzt belegt {{used}}, höchster Wert {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} keine Grenze, zuletzt belegt {{used}}, höchster Wert {{highest}}",
     "lastBackupFailed": "Letzte Sicherung fehlgeschlagen",
     "lastBackupFailedWithCategory": "Letzte Sicherung fehlgeschlagen: {{category}}",
     "lastBackupCompletedWithWarnings": "Letzte Sicherung mit Warnungen abgeschlossen",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "Breeze hat während des Laufs nichts mehr vom Gerät gehört."
+    },
+    "shadow_copy_lost": {
+      "label": "Schattenkopie verloren",
+      "hint": "Windows hat die Schattenkopie entfernt, bevor die Sicherung alle Dateien gelesen hatte, deshalb wurde der Lauf beendet. Die vollständige Meldung nennt den Grund und was vor der nächsten Sicherung zu tun ist."
     },
     "destination": {
       "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",

@@ -8693,6 +8693,7 @@
     "unknownSite": "Sitio no disponible",
     "objectPlural": "contactos",
     "empty": "Todavía no hay contactos. Agregue uno o importe un CSV de su herramienta anterior.",
+    "searchTooMany": "{{total}} contactos son demasiados para buscar aquí: el límite es {{max}}. Acote la lista por sitio y rol.",
     "loading": "Cargando contactos…",
     "deleteTitle": "¿Eliminar el contacto?",
     "confirmDelete": "¿Eliminar a {{name}}? Esta acción no se puede deshacer.",
@@ -8708,6 +8709,7 @@
       "retry": "Reintentar"
     },
     "filters": {
+      "search": "Buscar por nombre, correo o teléfono",
       "site": "Filtrar por sitio",
       "role": "Filtrar por rol",
       "allSites": "Todos los sitios",

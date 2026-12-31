@@ -4881,12 +4881,13 @@ apply_reverse_proxy_env() {
     caddy)
       set_env_value "FORCE_HTTPS" "true"
       # The bundled Caddy is the API's only trusted proxy peer and is pinned at BREEZE_CADDY_IP
-      # (172.31.0.10) so the API can derive REAL client IPs from Caddy's forwarded
+      # (172.31.0.250 in .env.example) so the API can derive REAL client IPs from Caddy's forwarded
       # headers out of the box. This MUST stay true: false makes the API attribute
       # every request to Caddy's container IP, collapsing per-IP rate limiting,
       # partner/admin IP allowlists, and audit IP attribution (SR2-16; locked by
       # apps/api/src/config/proxyTrustCompose.test.ts). Leaving TRUSTED_PROXY_CIDRS
-      # empty lets compose re-default it to ${BREEZE_CADDY_IP:-172.31.0.10}/32.
+      # empty lets compose re-default it to ${BREEZE_CADDY_IP:-172.31.0.10}/32, also
+      # when an older .env has just got BREEZE_CADDY_IP from the template.
       set_env_value "TRUST_PROXY_HEADERS" "true"
       set_env_value "TRUSTED_PROXY_CIDRS" ""
       set_env_value "CADDY_TRUSTED_PROXIES" "127.0.0.1/32 ::1/128"

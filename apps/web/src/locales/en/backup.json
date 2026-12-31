@@ -438,6 +438,10 @@
     "latestBackupJob": "Latest backup job",
     "oneOrMoreVssWritersAreNotStable": "One or more VSS writers are not stable. Review the latest writer states before the next run.",
     "vssUnprotectedVolumes": "Read from the live volume, not a VSS shadow copy: {{volumes}}. In-use files on these volumes may have been skipped or captured in an inconsistent state.",
+    "shadowSpace": "Space for shadow copies",
+    "shadowSpaceDrive": "{{drive}} (kept on {{storage}})",
+    "shadowSpaceLine": "{{drive}} limit {{limit}}, last used {{used}}, highest {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} no limit, last used {{used}}, highest {{highest}}",
     "lastBackupFailed": "Last backup failed",
     "lastBackupFailedWithCategory": "Last backup failed: {{category}}",
     "lastBackupCompletedWithWarnings": "Last backup completed with warnings",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "Breeze stopped hearing from the device during the run."
+    },
+    "shadow_copy_lost": {
+      "label": "Shadow copy lost",
+      "hint": "Windows removed the shadow copy before the backup had read every file, so the run stopped. The full message says why and what to do before the next backup."
     },
     "destination": {
       "title": "{{name}}: the latest backup failed on {{failing}} of {{total}} devices",

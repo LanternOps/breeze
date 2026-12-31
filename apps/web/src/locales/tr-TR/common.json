@@ -901,12 +901,16 @@
       "searching": "Aranıyor…",
       "startTyping": "Cihazlar, biletler, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
       "noResults": "Sonuç bulunamadı. Farklı bir sorgu deneyin.",
+      "searchingIdentifiers": "Seri numaraları ve adresler aranıyor…",
+      "identifiersFailed": "Seri numaraları ve adresler aranamadı.",
+      "flowsFailed": "Akışlar aranamadı.",
       "navigationHint": "Gezinmek için okları kullanın, açmak için Enter'ı kullanın",
       "closeHint": "Esc kapatılacak",
       "sections": {
         "quick-actions": "Hızlı işlemler",
         "recent": "En son",
         "devices": "Cihazlar",
+        "devices-by-identifier": "Adrese veya seri numarasına göre cihazlar",
         "scripts": "Komut Dosyaları",
         "alerts": "Uyarılar",
         "pages": "Sayfalar",
@@ -914,6 +918,11 @@
         "settings": "Ayarlar",
         "recent-devices": "Son açılan cihazlar",
         "recent-pages": "Son ziyaret edilenler"
+      },
+      "match": {
+        "serialNumber": "Seri numarası: {{value}}",
+        "macAddress": "MAC adresi: {{value}}",
+        "ipAddress": "IP adresi: {{value}}"
       },
       "actions": {
         "newDevice": "Yeni cihaz",
@@ -2145,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
+          "approvalCheckFailed": "Seçilen girişler yeniden okunamadı, bu yüzden hiçbir şey onaylanmadı. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
           "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
           "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
@@ -2154,6 +2164,9 @@
           "bulkSkipped": "{{updated}} güncellendi, {{skipped}} atlandı ({{reasons}})",
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
+          "leftOut_one": "{{count}} giriş dışarıda bırakıldı, çünkü bu arada değiştirildi, onaylandı veya silindi: {{entries}}",
+          "leftOut_other": "{{count}} giriş dışarıda bırakıldı, çünkü bu arada değiştirildi, onaylandı veya silindi: {{entries}}",
+          "andMore": "{{entries}} ve {{count}} tane daha",
           "entryUpdated": "Giriş güncellendi",
           "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
@@ -2170,6 +2183,24 @@
           "other_other": "{{count}} giriş değiştirilemedi"
         },
         "title": "Zaman Çizelgesi",
+        "views": {
+          "label": "Zaman çizelgesi görünümleri",
+          "week": "Hafta",
+          "unapproved": "Onaylanmamış"
+        },
+        "unapproved": {
+          "intro": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış girişler.",
+          "introOwn": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış kendi girişleriniz.",
+          "allTechnicians": "Tüm teknisyenler",
+          "oneTechnician": "Bir teknisyen",
+          "count_one": "{{shown}} onaylanmamış giriş",
+          "count_other": "{{shown}} onaylanmamış giriş",
+          "selectPage": "Bu sayfadaki tüm girişleri seç",
+          "open": "Haftada aç",
+          "openEntry": "Haftada aç: {{entry}}",
+          "empty": "Onay bekleyen giriş yok",
+          "loadFailed": "Girişler yüklenemedi."
+        },
         "selectTechnician": "Teknisyeni seçin",
         "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",
@@ -2593,6 +2624,7 @@
         },
         "errors": {
           "loadFailed": "Bulgu yüklenemedi",
+          "runsFailed": "En son düzeltme çalıştırmaları okunamadı.",
           "lifecycleFailed": "Bulgu güncellenemedi"
         },
         "resolutionReasons": {
@@ -2603,6 +2635,20 @@
           "log_correlation": "Günlük korelasyonu",
           "device_reliability": "Cihaz güvenilirliği"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Cihazlar",
+        "metric": "Metrik",
+        "pattern": "Örüntü",
+        "highestScore": "En yüksek puan",
+        "occurrences": "Görülme sayısı",
+        "belowScore": "Şu puanın altındakiler listelenir",
+        "sampleOccurrences_one": "{{formatted}} kez görüldü",
+        "sampleOccurrences_other": "{{formatted}} kez görüldü",
+        "sampleScore": "puan {{score}}",
+        "sampleObserved": "{{observed}} (olağan {{usual}})",
+        "examples": "Örnek olarak {{total}} cihazdan {{shown}} tanesi",
+        "showRaw": "Ham kanıtı göster"
       },
       "FixPicker": {
         "title": "Bulmayı düzeltin",
@@ -2659,6 +2705,7 @@
         "counts": "{{succeeded}} başarılı oldu, {{failed}} başarısız oldu, {{skipped}} atlandı, {{targets}} hedeflendi",
         "polling": "Çalıştırma aktifken yenileniyor…",
         "targetsEmpty": "Bu çalıştırmada hiçbir cihazı göremiyorsunuz.",
+        "wholeResult": "Sonucun tamamını göster",
         "targetStatuses": {
           "pending": "Beklemede",
           "queued": "Sıraya alındı",
@@ -2726,6 +2773,16 @@
         "backToIncidents": "Olaylara geri dön",
         "severity": "Önem derecesi",
         "assignedTo": "Atanan kişi",
+        "sourceFinding": {
+          "heading": "Başlatan",
+          "s1_threat": "SentinelOne tehdidi",
+          "huntress_incident": "Huntress olayı",
+          "edr_detection": "EDR tespiti",
+          "elsewhere": "Seçili olandan başka bir kuruluşa ait. Açmak için sayfanın üst kısmından o kuruluşu seçin.",
+          "unsure": "Hangi bulgu olduğu kesin değil: olayın kaydettiğine uyan bulgu yok veya birden fazla.",
+          "showList": "Bu ada sahip bulguları göster",
+          "failed": "Bulgu aranamadı"
+        },
         "dates": {
           "detected": "Algılandı",
           "contained": "Kontrol altına alındı",

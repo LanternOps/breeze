@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useId, useRef, useCallback, type ComponentType } from 'react';
+import { useMemo, useState, useEffect, useLayoutEffect, useId, useRef, useCallback, type ComponentType } from 'react';
 import { useForm, useFieldArray, Controller, type FieldErrors, type FieldPath, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -312,6 +312,7 @@ export default function ScriptForm({
     setValue,
     setFocus,
     reset,
+    resetField,
     formState: { errors, isSubmitting, isDirty }
   } = useForm<ScriptFormValues>({
     // Sanitized on the way in: a row switched to `tenantSecret` still carries
@@ -341,6 +342,18 @@ export default function ScriptForm({
       ...defaultValues
     }
   });
+
+  // The server knows no user, so a form it drew started from the partner-wide
+  // default. Corrected as the default, so it does not count as a change.
+  const usesDefaultScope = defaultValues?.availability === undefined;
+  useLayoutEffect(() => {
+    if (usesDefaultScope && !canManagePartnerWide && getValues('availability') === 'partner') {
+      // Only a registered field can be reset, and the picker comes later (the
+      // token and the organizations are still being read) or not at all.
+      register('availability');
+      resetField('availability', { defaultValue: 'org' });
+    }
+  }, [usesDefaultScope, canManagePartnerWide, getValues, register, resetField]);
 
   const { fields, append, remove } = useFieldArray({
     control,

@@ -901,12 +901,16 @@
       "searching": "Cherche...",
       "startTyping": "Commencez à taper pour rechercher entre appareils, tickets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
+      "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
+      "identifiersFailed": "La recherche dans les numéros de série et les adresses a échoué.",
+      "flowsFailed": "La recherche dans les flux a échoué.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
         "devices": "Dispositifs",
+        "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
         "scripts": "Scénarios",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
@@ -914,6 +918,11 @@
         "settings": "Paramètres",
         "recent-devices": "Dispositifs récents",
         "recent-pages": "Consultés récemment"
+      },
+      "match": {
+        "serialNumber": "Numéro de série : {{value}}",
+        "macAddress": "Adresse MAC : {{value}}",
+        "ipAddress": "Adresse IP : {{value}}"
       },
       "actions": {
         "newDevice": "Nouveau dispositif",
@@ -2145,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
+          "approvalCheckFailed": "Les entrées choisies n’ont pas pu être relues ; rien n’a donc été approuvé. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
           "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
           "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
@@ -2154,6 +2164,9 @@
           "bulkSkipped": "{{updated}} mis à jour, {{skipped}} sauté ({{reasons}})",
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
+          "leftOut_one": "{{count}} entrée a été laissée de côté, car elle a été modifiée, approuvée ou supprimée entre-temps : {{entries}}",
+          "leftOut_other": "{{count}} entrées ont été laissées de côté, car elles ont été modifiées, approuvées ou supprimées entre-temps : {{entries}}",
+          "andMore": "{{entries}} et {{count}} de plus",
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
@@ -2170,6 +2183,24 @@
           "other_other": "{{count}} n’ont pas pu être modifiées"
         },
         "title": "Feuille de temps",
+        "views": {
+          "label": "Vues de la feuille de temps",
+          "week": "Semaine",
+          "unapproved": "Non approuvées"
+        },
+        "unapproved": {
+          "intro": "Entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "introOwn": "Vos propres entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "allTechnicians": "Tous les techniciens",
+          "oneTechnician": "Un technicien",
+          "count_one": "{{shown}} entrée non approuvée",
+          "count_other": "{{shown}} entrées non approuvées",
+          "selectPage": "Sélectionner toutes les entrées de cette page",
+          "open": "Ouvrir dans la semaine",
+          "openEntry": "Ouvrir dans la semaine : {{entry}}",
+          "empty": "Aucune entrée en attente d’approbation",
+          "loadFailed": "Les entrées n’ont pas pu être chargées."
+        },
         "selectTechnician": "Technicien sélectionné",
         "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
@@ -2593,6 +2624,7 @@
         },
         "errors": {
           "loadFailed": "Échec du chargement du constat",
+          "runsFailed": "Les dernières exécutions de correction n’ont pas pu être lues.",
           "lifecycleFailed": "Échec de la mise à jour du constat"
         },
         "resolutionReasons": {
@@ -2603,6 +2635,20 @@
           "log_correlation": "Corrélation de journaux",
           "device_reliability": "Fiabilité de l'appareil"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Appareils",
+        "metric": "Métrique",
+        "pattern": "Motif",
+        "highestScore": "Score le plus élevé",
+        "occurrences": "Nombre d’apparitions",
+        "belowScore": "Listés en dessous d’un score de",
+        "sampleOccurrences_one": "{{formatted}} apparition",
+        "sampleOccurrences_other": "{{formatted}} apparitions",
+        "sampleScore": "score de {{score}}",
+        "sampleObserved": "{{observed}} (habituellement {{usual}})",
+        "examples": "{{shown}} appareils sur {{total}} en exemple",
+        "showRaw": "Afficher les éléments bruts"
       },
       "FixPicker": {
         "title": "Remédier au constat",
@@ -2659,6 +2705,7 @@
         "counts": "{{succeeded}} réussies, {{failed}} en échec, {{skipped}} ignorées sur {{targets}} ciblées",
         "polling": "Actualisation tant que l'exécution est active…",
         "targetsEmpty": "Aucun appareil de cette exécution ne vous est visible.",
+        "wholeResult": "Afficher le résultat en entier",
         "targetStatuses": {
           "pending": "En attente",
           "queued": "En file d'attente",
@@ -2726,6 +2773,16 @@
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
         "assignedTo": "Assigné à",
+        "sourceFinding": {
+          "heading": "Déclenché par",
+          "s1_threat": "Menace SentinelOne",
+          "huntress_incident": "Incident Huntress",
+          "edr_detection": "Détection EDR",
+          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir.",
+          "unsure": "La détection d’origine n’est pas certaine : aucune, ou plusieurs, correspondent à ce que l’incident a enregistré.",
+          "showList": "Afficher les détections portant ce nom",
+          "failed": "La détection n’a pas pu être recherchée"
+        },
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",

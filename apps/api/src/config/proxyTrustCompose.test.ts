@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 // apps/api/src/config -> repo root is 4 levels up.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const COMPOSE_PATH = path.join(REPO_ROOT, 'docker-compose.yml');
+const ENV_EXAMPLE_PATH = path.join(REPO_ROOT, '.env.example');
 const PROD_COMPOSE_PATH = path.join(REPO_ROOT, 'deploy', 'docker-compose.prod.yml');
 const CADDYFILE_PROD_PATH = path.join(REPO_ROOT, 'docker', 'Caddyfile.prod');
 
@@ -146,6 +147,23 @@ describe('bundled Caddy peer pinning + proxy-trust static contract (SR2-16)', ()
     const caddyIp = getPinnedIpv4(caddy);
 
     expect(() => assertProxyTrustGuard(trustDefault, cidrsDefault, caddyIp)).not.toThrow();
+  });
+
+  // #15346: Docker hands out the lowest free address, so a low one can go to another
+  // container while Caddy is being replaced, and Caddy then does not start.
+  it('.env.example gives new installs a high Caddy address, and trusts exactly that one', () => {
+    const active = (key: string) => {
+      const lines = readFileSync(ENV_EXAMPLE_PATH, 'utf8').split('\n').filter((line) => line.startsWith(`${key}=`));
+      expect(lines, `${key} must be set once in .env.example`).toHaveLength(1);
+      return lines[0]!.slice(key.length + 1).trim();
+    };
+    const ip = active('BREEZE_CADDY_IP');
+    const subnet = resolveDefault(network?.ipam?.config?.[0]?.subnet)!;
+    expect(subnet).toMatch(/\.0\/24$/);
+    expect(ip.slice(0, ip.lastIndexOf('.') + 1)).toBe(subnet.replace(/0\/24$/, ''));
+    expect(Number(ip.split('.')[3])).toBeGreaterThanOrEqual(200);
+    expect(Number(ip.split('.')[3])).toBeLessThan(255);
+    expect(active('TRUSTED_PROXY_CIDRS')).toBe(`${ip}/32`);
   });
 
   it('guard-bite sanity check: the guard itself fails on a trust-on-but-unpinned config (proves it is not a vacuous no-op)', () => {

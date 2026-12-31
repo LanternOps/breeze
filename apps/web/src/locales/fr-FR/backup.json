@@ -438,6 +438,10 @@
     "latestBackupJob": "Dernière tâche de sauvegarde",
     "oneOrMoreVssWritersAreNotStable": "Un ou plusieurs rédacteurs VSS ne sont pas stables. Consultez les derniers écrits des auteurs avant la prochaine édition.",
     "vssUnprotectedVolumes": "Lu à partir du volume actif, et non d’une copie fantôme VSS : {{volumes}}. Les fichiers en cours d’utilisation sur ces volumes peuvent avoir été ignorés ou capturés dans un état incohérent.",
+    "shadowSpace": "Espace pour les copies fantômes",
+    "shadowSpaceDrive": "{{drive}} (conservées sur {{storage}})",
+    "shadowSpaceLine": "{{drive}} limite {{limit}}, dernière utilisation {{used}}, maximum {{highest}}",
+    "shadowSpaceLineNoLimit": "{{drive}} aucune limite, dernière utilisation {{used}}, maximum {{highest}}",
     "lastBackupFailed": "Échec de la dernière sauvegarde",
     "lastBackupFailedWithCategory": "Échec de la dernière sauvegarde : {{category}}",
     "lastBackupCompletedWithWarnings": "Dernière sauvegarde terminée avec des avertissements",
@@ -1881,6 +1885,10 @@
     },
     "no_agent_signal": {
       "hint": "Breeze n’a plus eu de nouvelles de l’appareil pendant l’exécution."
+    },
+    "shadow_copy_lost": {
+      "label": "Copie fantôme perdue",
+      "hint": "Windows a supprimé la copie fantôme avant que la sauvegarde ait lu tous les fichiers, donc l’exécution s’est arrêtée. Le message complet indique la cause et ce qu’il faut faire avant la prochaine sauvegarde."
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",

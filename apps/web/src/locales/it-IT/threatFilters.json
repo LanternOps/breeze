@@ -1,0 +1,8 @@
+{
+  "states": {
+    "open": "Aperta",
+    "in_progress": "In corso",
+    "contained": "Contenuta",
+    "closed": "Chiusa"
+  }
+}

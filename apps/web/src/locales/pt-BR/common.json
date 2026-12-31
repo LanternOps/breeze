@@ -901,12 +901,16 @@
       "searching": "Pesquisando…",
       "startTyping": "Comece a digitar para pesquisar dispositivos, chamados, scripts, alertas e configurações.",
       "noResults": "Nenhum resultado encontrado. Tente outra busca.",
+      "searchingIdentifiers": "Pesquisando números de série e endereços…",
+      "identifiersFailed": "Não foi possível pesquisar os números de série e os endereços.",
+      "flowsFailed": "Não foi possível pesquisar os fluxos.",
       "navigationHint": "Use as setas para navegar e Enter para abrir",
       "closeHint": "Esc para fechar",
       "sections": {
         "quick-actions": "Ações rápidas",
         "recent": "Recentes",
         "devices": "Dispositivos",
+        "devices-by-identifier": "Dispositivos por endereço ou número de série",
         "scripts": "Scripts",
         "alerts": "Alertas",
         "pages": "Páginas",
@@ -914,6 +918,11 @@
         "settings": "Configurações",
         "recent-devices": "Dispositivos recentes",
         "recent-pages": "Visitados recentemente"
+      },
+      "match": {
+        "serialNumber": "Número de série: {{value}}",
+        "macAddress": "Endereço MAC: {{value}}",
+        "ipAddress": "Endereço IP: {{value}}"
       },
       "actions": {
         "newDevice": "Novo dispositivo",
@@ -2145,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",
+          "approvalCheckFailed": "Não foi possível ler de novo os lançamentos escolhidos, por isso nada foi aprovado. Tente novamente.",
           "saveEntryFailed": "Falha ao salvar entrada. Tente novamente.",
           "loadTimesheetFailed": "Não foi possível carregar a folha de ponto.",
           "refreshTimesheetFailed": "Não foi possível atualizar a folha de ponto. As entradas abaixo podem estar desatualizadas.",
@@ -2154,6 +2164,9 @@
           "bulkSkipped": "{{updated}} atualizadas, {{skipped}} ignoradas ({{reasons}})",
           "bulkApproved": "{{count}} aprovadas",
           "bulkUnapproved": "{{count}} desaprovadas",
+          "leftOut_one": "{{count}} lançamento ficou de fora porque foi alterado, aprovado ou excluído nesse meio-tempo: {{entries}}",
+          "leftOut_other": "{{count}} lançamentos ficaram de fora porque foram alterados, aprovados ou excluídos nesse meio-tempo: {{entries}}",
+          "andMore": "{{entries}} e mais {{count}}",
           "entryUpdated": "Entrada atualizada",
           "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
           "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",
@@ -2170,6 +2183,24 @@
           "other_other": "{{count}} não puderam ser alteradas"
         },
         "title": "Folha de Ponto",
+        "views": {
+          "label": "Visualizações da folha de horas",
+          "week": "Semana",
+          "unapproved": "Não aprovados"
+        },
+        "unapproved": {
+          "intro": "Lançamentos concluídos de todas as semanas que ainda não foram aprovados.",
+          "introOwn": "Seus próprios lançamentos concluídos de todas as semanas que ainda não foram aprovados.",
+          "allTechnicians": "Todos os técnicos",
+          "oneTechnician": "Um técnico",
+          "count_one": "{{shown}} lançamento não aprovado",
+          "count_other": "{{shown}} lançamentos não aprovados",
+          "selectPage": "Selecionar todos os lançamentos desta página",
+          "open": "Abrir na semana",
+          "openEntry": "Abrir na semana: {{entry}}",
+          "empty": "Nenhum lançamento aguardando aprovação",
+          "loadFailed": "Não foi possível carregar os lançamentos."
+        },
         "selectTechnician": "Selecionar técnico",
         "techniciansFailed": "Não foi possível carregar os técnicos.",
         "myTimesheet": "Minha folha de ponto",
@@ -2593,6 +2624,7 @@
         },
         "errors": {
           "loadFailed": "Falha ao carregar a descoberta",
+          "runsFailed": "Não foi possível ler as execuções de correção mais recentes.",
           "lifecycleFailed": "Falha ao atualizar a descoberta"
         },
         "resolutionReasons": {
@@ -2603,6 +2635,20 @@
           "log_correlation": "Correlação de logs",
           "device_reliability": "Confiabilidade do dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivos",
+        "metric": "Métrica",
+        "pattern": "Padrão",
+        "highestScore": "Maior pontuação",
+        "occurrences": "Ocorrências",
+        "belowScore": "Listados abaixo da pontuação",
+        "sampleOccurrences_one": "{{formatted}} ocorrência",
+        "sampleOccurrences_other": "{{formatted}} ocorrências",
+        "sampleScore": "pontuação {{score}}",
+        "sampleObserved": "{{observed}} (normal: {{usual}})",
+        "examples": "{{shown}} de {{total}} dispositivos como exemplo",
+        "showRaw": "Mostrar as evidências brutas"
       },
       "FixPicker": {
         "title": "Remediar constatação",
@@ -2659,6 +2705,7 @@
         "counts": "{{succeeded}} com sucesso, {{failed}} com falha, {{skipped}} ignorados de {{targets}} alvos",
         "polling": "Atualizando enquanto a execução está ativa…",
         "targetsEmpty": "Nenhum dispositivo desta execução está visível para você.",
+        "wholeResult": "Mostrar o resultado completo",
         "targetStatuses": {
           "pending": "Pendente",
           "queued": "Na fila",
@@ -2726,6 +2773,16 @@
         "backToIncidents": "Voltar para incidentes",
         "severity": "Gravidade",
         "assignedTo": "Atribuído a",
+        "sourceFinding": {
+          "heading": "Originado por",
+          "s1_threat": "Ameaça do SentinelOne",
+          "huntress_incident": "Incidente do Huntress",
+          "edr_detection": "Detecção de EDR",
+          "elsewhere": "Pertence a uma organização diferente da escolhida. Escolha essa organização no topo da página para abri-lo.",
+          "unsure": "Não há certeza de qual detecção é: nenhuma, ou mais de uma, corresponde ao que o incidente registrou.",
+          "showList": "Mostrar as detecções com este nome",
+          "failed": "Não foi possível procurar a detecção"
+        },
         "dates": {
           "detected": "Detectado",
           "contained": "Contido",
