@@ -2025,6 +2025,11 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                         siteRestricted: {
                           type: 'boolean',
                           description: 'Whether this person is limited to a set of sites'
+                        },
+                        serviceManagementMode: {
+                          type: 'string',
+                          enum: ['native', 'external', 'off'],
+                          description: "The Service Management mode of this person's partner. Absent for a session without a partner"
                         }
                       }
                     }
