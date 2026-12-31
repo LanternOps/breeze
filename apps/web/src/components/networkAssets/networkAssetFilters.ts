@@ -153,6 +153,17 @@ export function withHeldChoices(
   });
 }
 
+/** The fields of the filter bar: what the page can choose from, and what the filter names besides. */
+export function networkAssetFilterFields(
+  t: TFunction,
+  choices: NetworkAssetFilterChoices,
+  filter: FilterConditionGroup | null,
+  names?: ProfileNamesState,
+): FilterFieldDefinition[] {
+  const all = { ...choices, organizations: choices.organizations ?? [], profiles: choices.profiles ?? [] };
+  return withHeldChoices(t, networkAssetFields(t, all), filter, names);
+}
+
 /** Why the rules refuse one condition, translated; null when they take it. */
 function refusalOf(condition: FilterCondition, side: 'api' | 'printers'): string | null {
   if (!conditionIsComplete(condition)) return i18n.t('common:filterBar.noValue');

@@ -11,6 +11,7 @@ import { FilterBar } from '../shared/filter/FilterBar';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
 import {
   networkAssetFields,
+  networkAssetFilterFields,
   networkAssetQuickFilters,
   withHeldChoices,
   type NetworkAssetFilterChoices,
@@ -86,10 +87,7 @@ function NetworkEditor({ field, condition, supports, onChange }: {
 export default function NetworkAssetFilterBar({ state, supports, choices, namesState }: NetworkAssetFilterBarProps) {
   const { t } = useTranslation(['networkAssets', 'common', 'discovery', 'monitoring']);
   const { filter } = state;
-  const fields = useMemo(
-    () => withHeldChoices(t, networkAssetFields(t, { ...choices, organizations: choices.organizations ?? [], profiles: choices.profiles ?? [] }), filter, namesState),
-    [t, choices, filter, namesState],
-  );
+  const fields = useMemo(() => networkAssetFilterFields(t, choices, filter, namesState), [t, choices, filter, namesState]);
   // A field the organizations rule out is not offered, nor one with nothing to choose; a link that names it still reads as what it is.
   const hiddenFields = useMemo(
     () => fields
