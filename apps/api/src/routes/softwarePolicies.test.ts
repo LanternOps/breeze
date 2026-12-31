@@ -293,6 +293,15 @@ describe('POST /:id/remediate — site scope', () => {
     } as any);
   }
 
+  // Mocks the lock on the policy row, the last select before the jobs are queued.
+  function mockPolicyLock() {
+    const lock = vi.fn().mockResolvedValue([{ id: POLICY_ID }]);
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: lock }) }) }),
+    } as any);
+    return lock;
+  }
+
   // Mocks the site-resolution select (org devices) that a restricted caller
   // runs after the policy lookup: db.select({id, siteId}).from(devices).where(...)
   function mockSiteResolution(rows: Array<{ id: string; siteId: string | null }>) {
@@ -353,6 +362,7 @@ describe('POST /:id/remediate — site scope', () => {
     mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }, { id: DEVICE_DENIED }]);
     remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
       (restrictTo ?? []).filter((id) => id === DEVICE_ALLOWED));
+    mockPolicyLock();
 
     const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
       method: 'POST',
@@ -396,6 +406,7 @@ describe('POST /:id/remediate — site scope', () => {
     // Implicit violations query — the route must have narrowed it to in-scope
     // devices, so only DEVICE_ALLOWED comes back.
     mockViolationsSelect([{ deviceId: DEVICE_ALLOWED }]);
+    mockPolicyLock();
 
     const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
       method: 'POST',
@@ -415,6 +426,7 @@ describe('POST /:id/remediate — site scope', () => {
     mockPolicyLookup();
     mockSiteResolution([{ id: DEVICE_ALLOWED, siteId: SITE_ALLOWED }]);
     mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }]);
+    mockPolicyLock();
 
     const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
       method: 'POST',
@@ -433,6 +445,7 @@ describe('POST /:id/remediate — site scope', () => {
     setAuth();
     mockPolicyLookup();
     mockViolationsSelect([{ deviceId: DEVICE_ALLOWED }, { deviceId: DEVICE_DENIED }]);
+    mockPolicyLock();
 
     const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
       method: 'POST',
@@ -454,6 +467,7 @@ describe('POST /:id/remediate — site scope', () => {
     setAuth();
     mockPolicyLookup();
     mockViolationsSelect([{ deviceId: DEVICE_ALLOWED }]);
+    mockPolicyLock();
 
     const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
       method: 'POST',

@@ -270,7 +270,7 @@ function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
   return orgCond;
 }
 
-async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean }) {
+async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean; forReference?: boolean }) {
   const conditions: SQL[] = [eq(softwarePolicies.id, policyId)];
   const accessCondition = softwarePolicyAccessCondition(auth);
   if (accessCondition) conditions.push(accessCondition);
@@ -282,7 +282,9 @@ async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?
     .limit(1);
   // Saves wait for each other. A worker's audit, which refers to the policy, does
   // not wait for them: it may hold the status row that the save needs next (#15435).
-  const [policy] = options?.forUpdate ? await query.for('no key update') : await query;
+  // `forReference`: for a caller that locks status rows and refers to the policy later (settlePolicyForce).
+  const [policy] = options?.forUpdate ? await query.for('no key update')
+    : options?.forReference ? await query.for('key share') : await query;
 
   return policy ?? null;
 }
@@ -1298,6 +1300,12 @@ softwarePoliciesRoutes.post(
 
     if (targetDeviceIds.length === 0) {
       return c.json({ message: 'No matching violating devices found for remediation', queued: 0, notCovered });
+    }
+
+    // The policy before its rows (settlePolicyForce), and before the jobs are
+    // queued: a wait for it does not come between the queue and the stamp below.
+    if (!(await getPolicyWithAccess(id, auth, { forReference: true }))) {
+      return c.json({ error: 'Policy not found' }, 404);
     }
 
     let queued: number;

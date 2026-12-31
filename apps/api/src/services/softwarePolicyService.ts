@@ -1004,12 +1004,18 @@ export async function upsertSoftwareComplianceStatuses(
  * markOutOfForce, services/softwareComplianceRowLock.ts), so they wait for each
  * other. So does a cancel of a policy's or a removal's commands. Any other
  * cancel and the reaper of stale commands settle one row for each command, in
- * the order of the commands. A pass that holds rows still writes
- * audits and rows that refer to the policy. The writers that wait for rows
- * while they hold the policy (the saves, a delete, the generator, Approve and
- * Clear in the inventory, "stop removing") lock it FOR NO KEY UPDATE, which
- * lets those through. "Keep removing" locks it FOR UPDATE and waits for no row
- * (restartGivenUpDevices). The job holds the policy FOR SHARE before its row.
+ * the order of the commands.
+ *
+ * The policy comes before its rows. A pass and "remediate now" write audits or
+ * rows that refer to the policy after they locked rows, so they take the policy
+ * FOR KEY SHARE first. "Keep removing" holds the policy FOR UPDATE and then does
+ * wait for rows, when it goes on to a removal (settleAutomaticAttempts,
+ * services/softwareRemoval/run.ts). With this order it waits for those two at
+ * the policy, before it holds anything they need. The job holds the policy FOR
+ * SHARE before its row. The other writers that wait for rows while they hold
+ * the policy (the saves, a delete, the generator, Approve and Clear in the
+ * inventory, "stop removing") lock it FOR NO KEY UPDATE, which does not stop a
+ * reference.
  */
 export async function settlePolicyForce(input: {
   policyId: string;
@@ -1017,6 +1023,8 @@ export async function settlePolicyForce(input: {
   decidedAt: Date;
   markOthers: boolean;
 }): Promise<void> {
+  // A pass goes on without a policy that is gone, as its writes then decide.
+  await db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.id, input.policyId)).for('key share');
   const decided = new Set(input.decidedDeviceIds);
   const rows = await db
     .select({

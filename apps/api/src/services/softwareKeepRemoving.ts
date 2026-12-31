@@ -219,11 +219,12 @@ const RESTART_WAIT_MS = 100;
  * decommissioned device keeps its row, and is reset but not counted.
  *
  * Lock order. The caller holds the policy row FOR UPDATE. The compliance pass
- * writes its audits (a key-share lock on the policy) before its rows, so it and
- * this function are apart from each other from the policy row on, and so is the
- * remediation worker, which holds the policy FOR SHARE. Other writers hold a row
- * first and refer to the policy later, so this never WAITS for a row: a held one
- * is skipped, and looked at again for a moment, since most writers (a result
+ * and "remediate now" take the policy FOR KEY SHARE before its rows
+ * (settlePolicyForce), so they and this function are apart from each other from
+ * the policy row on, and so is the remediation worker's uninstall, which holds
+ * the policy FOR SHARE. FOR NO KEY UPDATE would not wait for a pass, which then
+ * writes `gave_up` over the restart. A result holds a row first and refers to
+ * the policy later, so this never WAITS for a row: a held one is skipped, and looked at again for a moment, since most writers (a result
  * that settles) are done at once. A row still held then belongs to a worker
  * that is on an attempt, which must not be overwritten anyway.
  */
@@ -297,7 +298,9 @@ function writeAudits(
 /**
  * The organization's Default Blocklist, as the default-list writer finds it
  * (oldest first), locked FOR UPDATE until the request transaction ends: a
- * policy edit cannot change what the refusal judged before the write lands.
+ * policy edit cannot change what the refusal judged before the write lands, and
+ * a pass or "remediate now" that is running is waited for here, before the
+ * removal that may follow waits for its rows (settlePolicyForce).
  */
 async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   const [row] = await tx
@@ -387,6 +390,7 @@ async function denyAndArm(
       })
       .from(softwarePolicies)
       .where(eq(softwarePolicies.id, target.id))
+      // As lockDefaultBlocklist, for a list that the Deny has just created too.
       .for('update');
     if (!row) throw new Error('The Default Blocklist disappeared during the write');
     const plan = planRuleFlags(row.rules, titles, true);
