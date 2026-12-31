@@ -4,6 +4,7 @@ vi.mock('../db', () => ({ db: {} }));
 import {
   confirmedRemediationTitles,
   implicitRemediationConditions,
+  leaveOutManagedTitles,
   MAX_REMEDIATION_TARGETS_BYTES,
   MAX_REMEDIATION_TITLES,
   MAX_REMEDIATION_TITLES_PER_DEVICE,
@@ -204,5 +205,29 @@ describe('confirmedRemediationTitles (#15436)', () => {
   it('an empty vendor and none are the same; another vendor is not', () => {
     expect(confirmedRemediationTitles([title('Zoom')], [title('Zoom', '1', '')])).toHaveLength(1);
     expect(confirmedRemediationTitles([title('Zoom')], [title('Zoom', '1', 'Acme')])).toEqual([]);
+  });
+});
+
+describe('leaveOutManagedTitles (#15438)', () => {
+  const finding = (name: string) => ({ type: 'unauthorized', software: { name, version: '1.0', vendor: 'V' } });
+  const rows = [
+    { deviceId: dev(1), hostname: 'a', violations: [finding('Guard Agent'), finding('Toolbar'), { type: 'missing', rule: { name: 'Guard Agent' } }] },
+    { deviceId: dev(2), hostname: 'b', violations: [finding('Guard Agent')] },
+    { deviceId: dev(3), hostname: 'c', violations: null },
+  ];
+  const guard = (title: { name?: string | null } | null | undefined) => title?.name === 'Guard Agent';
+
+  it('names the managed titles of the devices that have one, and keeps them out of targets and counts', () => {
+    const result = leaveOutManagedTitles(rows, new Map([[dev(1), guard]]));
+    expect(result.managedByBreeze).toEqual([{ deviceId: dev(1), titles: [{ name: 'Guard Agent', version: '1.0', vendor: 'V' }] }]);
+    expect(remediationTargets(result.rows).targets.map(({ deviceId, titles }) => [deviceId, titles.map((t) => t.name)]))
+      .toEqual([[dev(1), ['Toolbar']], [dev(2), ['Guard Agent']]]);
+    expect(summarizeRemediationTargets(result.rows)).toMatchObject({ deviceCount: 2, uninstallCount: 2 });
+    // The rows that were read are as they were: the finding stays.
+    expect(rows[0]!.violations).toHaveLength(3);
+  });
+
+  it('changes nothing without a managed title', () => {
+    expect(leaveOutManagedTitles(rows, new Map())).toEqual({ rows, managedByBreeze: [] });
   });
 });

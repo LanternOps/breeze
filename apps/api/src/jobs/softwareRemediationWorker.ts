@@ -27,6 +27,7 @@ import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalAr
 import { dueForRemoval } from '../services/softwareRemovalWait';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { resolveSecurityAgentsLinkForDevice, resolveSoftwarePolicyForDevice } from '../services/featureConfigResolver';
+import { managedSoftwareOnDevices, nothingManaged, type ManagedCheck } from '../services/softwareManagedTitles';
 import { remediationTitleKey } from '../services/softwarePolicyRemediationPreview';
 import {
   loadManagedRuleApplicability,
@@ -258,6 +259,7 @@ const TITLE_STAYS = {
   gone: 'Not removed: it is no longer on the device.',
   changed: 'Not removed: another version or publisher of it is on the device now than the one that was confirmed. Start the removal again to include it.',
   not_a_finding: 'Not removed: the policy does not remove it now, or it was denied again after the removal was confirmed.',
+  managed: 'Not removed: Breeze manages it. A Security agents setting installs it on this device.',
 } as const;
 /** The status row names this many titles that stay; the audit entry has the numbers. */
 const MAX_STAYING_TITLES_NAMED = 20;
@@ -271,12 +273,16 @@ const MAX_STAYING_TITLES_NAMED = 20;
  * and then denied again is a new decision; an older rule that covers the title
  * as well still counts. A strict allowlist finds a title without any denial;
  * one that only a newer denial names stays there too.
+ *
+ * A title that `isManaged` stays as well: a Security agents setting installs it
+ * on the device. Its finding is not touched.
  */
 function judgeRemediationOrder(
   policy: Parameters<typeof isArmedDenial>[0] & { mode: typeof softwarePolicies.$inferSelect.mode },
   rules: SoftwarePolicyRulesDefinition,
   order: RemediationOrder,
   inventory: Parameters<typeof evaluateSoftwareInventoryDetailed>[2],
+  isManaged: ManagedCheck,
 ): { removes: SoftwarePolicyViolation[]; stays: Array<{ name: string; why: keyof typeof TITLE_STAYS }> } {
   // A start that cannot be read counts as newer.
   const isKnown = ({ since }: { since?: string }) => since === undefined || Date.parse(since) <= order.orderedAt.getTime();
@@ -291,17 +297,20 @@ function judgeRemediationOrder(
   };
 
   const ordered = new Set(order.titles.map(remediationTitleKey));
-  const removes = evaluateSoftwareInventoryDetailed(policy.mode, rulesOfThen, inventory.filter((row) => !deniedLater(row)), { isArmed: isArmedDenial(policy) })
+  const found = evaluateSoftwareInventoryDetailed(policy.mode, rulesOfThen, inventory.filter((row) => !deniedLater(row)), { isArmed: isArmedDenial(policy) })
     .violations.filter(({ type, software }) => type === 'unauthorized' && !!software?.name?.trim()
       && !isProtectedSoftwareTitle(software.name) && ordered.has(remediationTitleKey(software)));
+  const removes = found.filter(({ software }) => !isManaged(software));
 
+  const managed = new Set(found.filter(({ software }) => isManaged(software)).map(({ software }) => remediationTitleKey(software!)));
   const removed = new Set(removes.map(({ software }) => remediationTitleKey(software!)));
   const nameKey = (name: string) => remediationTitleKey({ name });
   const installed = new Set(inventory.map(remediationTitleKey));
   const installedNames = new Set(inventory.map(({ name }) => nameKey(name)));
   const stays = order.titles.filter((title) => !removed.has(remediationTitleKey(title))).map((title) => ({
     name: title.name,
-    why: installed.has(remediationTitleKey(title)) ? 'not_a_finding' as const
+    why: managed.has(remediationTitleKey(title)) ? 'managed' as const
+      : installed.has(remediationTitleKey(title)) ? 'not_a_finding' as const
       : installedNames.has(nameKey(title.name)) ? 'changed' as const : 'gone' as const,
   }));
   return { removes, stays };
@@ -313,7 +322,7 @@ function orderCounts(order: RemediationOrder, stays: ReturnType<typeof judgeReme
   return {
     titlesOrdered: order.titles.length,
     titlesStaying: {
-      gone: count('gone'), changed: count('changed'), notAFinding: count('not_a_finding'),
+      gone: count('gone'), changed: count('changed'), notAFinding: count('not_a_finding'), managed: count('managed'),
       names: stays.slice(0, MAX_STAYING_TITLES_NAMED).map(({ name }) => name),
     },
   };
@@ -787,10 +796,12 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
 
     // #15436: a person's order removes the titles that they saw and that are
     // still findings now. Null: an automatic job, or an order without a list.
-    const judged = order && judgeRemediationOrder(
-      policy, policyRules, order, (await getSoftwareInventoryByDeviceIds([data.deviceId])).get(data.deviceId) ?? [],
-    );
-    const stayingNotes = judged ? stayingTitleNotes(judged.stays) : [];
+    // Either way, what a Security agents setting installs on the device stays.
+    const inventory = order ? (await getSoftwareInventoryByDeviceIds([data.deviceId])).get(data.deviceId) ?? [] : [];
+    const isManaged = (await managedSoftwareOnDevices([{
+      deviceId: data.deviceId, rows: order ? inventory : unauthorizedViolations.map((violation) => violation.software!),
+    }])).get(data.deviceId) ?? nothingManaged;
+    const judged = order && judgeRemediationOrder(policy, policyRules, order, inventory, isManaged);
 
     // #8959 W4a: what this job may uninstall. An automatic job acts on the
     // findings whose own rule is still live and armed; a verified manual job
@@ -803,9 +814,12 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     // judged on the policy, the finding and the times as they are now: any of
     // them may have changed since the job was queued. An order by a person does
     // not wait.
-    const armedViolations = judged ? judged.removes : trigger === 'manual'
+    const removable = judged ? judged.removes : trigger === 'manual'
       ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
       : withLiveDenialStart(policy, policyRules, matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
+    const armedViolations = removable.filter((violation) => !isManaged(violation.software));
+    const stayingNotes = stayingTitleNotes(judged ? judged.stays : uniqueTitles(removable.filter((violation) => isManaged(violation.software)))
+      .map((violation) => ({ name: violation.software!.name, why: 'managed' as const })));
     const outOfForce = trigger === 'auto' && Boolean(compliance.outOfForceAt);
     const dueViolations = trigger === 'manual' ? armedViolations : outOfForce ? [] : dueForRemoval(armedViolations, {
       gracePeriodHours: readRemovalGracePeriodHours(policy.remediationOptions),
@@ -815,7 +829,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       // Nothing was tried: no attempt, no cooldown. The next pass decides again.
       await db
         .update(softwareComplianceStatus)
-        .set({ remediationStatus: 'none', remediationErrors: null })
+        .set({ remediationStatus: 'none', remediationErrors: stayingNotes.length > 0 ? stayingNotes : null })
         .where(eq(softwareComplianceStatus.id, compliance.id));
       recordSoftwareRemediationDecision(outOfForce ? 'out_of_force' : 'grace_period');
       return {
@@ -848,17 +862,17 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         .map((violation) => violation.software?.name?.trim() ?? '')
         .filter((name) => name && isProtectedSoftwareTitle(name));
       // Not completed (the titles are still there) and not failed (nothing was
-      // tried): `none`, with the reason when a protected title is why.
+      // tried): `none`, with the reason when a managed or a protected title is why.
       await db
         .update(softwareComplianceStatus)
         .set({
           remediationStatus: 'none',
-          remediationErrors: protectedNames.length > 0
-            ? protectedNames.map((softwareName) => ({ softwareName, message: PROTECTED_SOFTWARE_TITLE_MESSAGE }))
+          remediationErrors: protectedNames.length + stayingNotes.length > 0
+            ? [...stayingNotes, ...protectedNames.map((softwareName) => ({ softwareName, message: PROTECTED_SOFTWARE_TITLE_MESSAGE }))]
             : null,
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
-      recordSoftwareRemediationDecision(protectedNames.length > 0 ? 'protected_title' : 'no_armed_violations');
+      recordSoftwareRemediationDecision(stayingNotes.length > 0 ? 'managed_title' : protectedNames.length > 0 ? 'protected_title' : 'no_armed_violations');
       return {
         policyId: data.policyId,
         deviceId: data.deviceId,

@@ -64,6 +64,7 @@ const READERS: Record<string, Reader> = {
   'apps/api/src/services/securityAgents/managedRuleApplicability.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageRead.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageReconcileRun.ts': one('a managed policy holds only required rules'),
+  'apps/api/src/services/softwareManagedTitles.ts': one('a managed policy holds only required rules'),
 
   // The policy page. A save without the lists keeps them.
   'apps/web/src/components/software/ComplianceDashboard.tsx': one('the form edits software and does not send the lists it does not show', 'W1'),

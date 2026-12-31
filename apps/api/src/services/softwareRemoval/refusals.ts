@@ -4,7 +4,8 @@
  * queries, never one query per device, and runs in the request's DB context.
  *
  *  - managed: a policy generated from a Security Agents link installs the
- *    title on that device (#6960); removing it would fight the config policy.
+ *    title on that device (#6960); removing it would fight the config policy
+ *    (findManagedDevices, softwareManagedTitles.ts).
  *  - approved / installed_by_policy: the device's governing software policy
  *    allows the title (installed_by_policy when that policy also installs it),
  *    or an active default list of the organization does. Install and uninstall
@@ -14,16 +15,13 @@
  *    or sent to the device, from any source, unless it is an automatic one a
  *    maintenance window holds: a person's removal replaces that (#14841).
  */
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { deviceCommands, devices, organizations, softwarePolicies } from '../../db/schema';
 import type { SoftwarePolicyRuleDefinition } from '../../db/schema';
 import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
 import { CommandTypes } from '../commandQueue';
-import {
-  resolveSecurityAgentsLinksForDevices,
-  resolveSoftwarePolicyWinnersForDevices,
-} from '../featureConfigResolver';
+import { resolveSoftwarePolicyWinnersForDevices } from '../featureConfigResolver';
 import { SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import {
   matchesSoftwareRule,
@@ -32,6 +30,8 @@ import {
 } from '../softwarePolicyService';
 import { heldAutomaticUninstalls } from '../softwareUninstallClaimHold';
 import type { RemovalCandidate } from './scope';
+
+export { findManagedDevices } from '../softwareManagedTitles';
 
 const CHUNK = 500;
 
@@ -46,7 +46,6 @@ type PolicyRow = {
   orgId: string | null;
   partnerId: string | null;
   name: string;
-  managedByLinkId: string | null;
   mode: string;
   remediationOptions: unknown;
   rules: Record<SoftwareRuleList, SoftwarePolicyRuleDefinition[]>;
@@ -58,14 +57,11 @@ function matchingRules(policy: PolicyRow, candidate: RemovalCandidate, list: Sof
 }
 
 /**
- * Active policies that can reach the candidates' organizations (owned by one
+ * Active allowlists and blocklists that can reach the candidates' organizations (owned by one
  * of them, or partner-wide for their partner) and have at least one rule that
  * matches one candidate. Read under RLS, as the caller sees them.
  */
-async function loadMatchingPolicies(
-  candidates: readonly RemovalCandidate[],
-  filter: 'lists' | 'managed',
-): Promise<PolicyRow[]> {
+async function loadMatchingPolicies(candidates: readonly RemovalCandidate[]): Promise<PolicyRow[]> {
   const orgIds = Array.from(new Set(candidates.map((c) => c.orgId)));
   const orgRows = await db
     .select({ id: organizations.id, partnerId: organizations.partnerId })
@@ -84,17 +80,14 @@ async function loadMatchingPolicies(
       partnerId: softwarePolicies.partnerId,
       name: softwarePolicies.name,
       mode: softwarePolicies.mode,
-      managedByLinkId: softwarePolicies.managedByLinkId,
       remediationOptions: softwarePolicies.remediationOptions,
       rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.isActive, true),
-      filter === 'managed' ? isNotNull(softwarePolicies.managedByLinkId) : and(
-        isNull(softwarePolicies.managedByLinkId),
-        inArray(softwarePolicies.mode, ['allowlist', 'blocklist']),
-      ),
+      isNull(softwarePolicies.managedByLinkId),
+      inArray(softwarePolicies.mode, ['allowlist', 'blocklist']),
       ownership,
     ));
 
@@ -104,30 +97,6 @@ async function loadMatchingPolicies(
   });
   return policies.filter((policy) => candidates.some((c) =>
     SOFTWARE_RULE_LISTS.some((list) => matchingRules(policy, c, list).length > 0)));
-}
-
-/** Devices where a Security Agents generated policy installs the title. */
-export async function findManagedDevices(candidates: readonly RemovalCandidate[]): Promise<Set<string>> {
-  const managed = new Set<string>();
-  if (candidates.length === 0) return managed;
-  const policies = await loadMatchingPolicies(candidates, 'managed');
-  if (policies.length === 0) return managed;
-
-  const byLink = new Map<string, PolicyRow[]>();
-  for (const policy of policies) {
-    const list = byLink.get(policy.managedByLinkId!) ?? [];
-    list.push(policy);
-    byLink.set(policy.managedByLinkId!, list);
-  }
-  const winners = await resolveSecurityAgentsLinksForDevices(candidates.map((c) => c.deviceId));
-  for (const candidate of candidates) {
-    const linkId = winners.get(candidate.deviceId);
-    if (!linkId) continue;
-    if ((byLink.get(linkId) ?? []).some((policy) => matchingRules(policy, candidate).length > 0)) {
-      managed.add(candidate.deviceId);
-    }
-  }
-  return managed;
 }
 
 export type PolicySkipReason = 'approved' | 'installed_by_policy';
@@ -158,7 +127,7 @@ const isDefaultList = (policy: PolicyRow) => policy.orgId !== null && (
 export async function findPolicySkips(candidates: readonly RemovalCandidate[]): Promise<Map<string, PolicySkipReason>> {
   const skips = new Map<string, PolicySkipReason>();
   if (candidates.length === 0) return skips;
-  const policies = await loadMatchingPolicies(candidates, 'lists');
+  const policies = await loadMatchingPolicies(candidates);
   if (policies.length === 0) return skips;
 
   const defaultsByOrg = new Map<string, PolicyRow[]>();

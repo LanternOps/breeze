@@ -29,12 +29,17 @@
  * (`confirmedRemediationTitles`). Two titles are the same when name, vendor and
  * version are (`remediationTitleKey`), so a title that updated itself is not
  * the one that the person saw.
+ *
+ * Managed software (#15438). A title that a Security agents setting installs on
+ * the device is not removed from it, so it is no target and is in no count.
+ * `managedByBreeze` names it instead; its finding stays.
  */
 
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devices, softwareComplianceStatus, type SoftwareRemediationTitle } from '../db/schema';
 import { resolveSoftwarePolicyCoverage } from './featureConfigResolver';
+import { managedSoftwareOnDevices, type ManagedCheck } from './softwareManagedTitles';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_NAMES } from './softwareProtectedTitles';
 import { foldRuleName } from './softwareRuleNameMatch';
 
@@ -155,6 +160,26 @@ export type RemediationTargets = {
   /** The titles of all devices, also when capped. */
   titleCount: number;
 };
+
+/**
+ * Takes the managed titles out of the findings: `rows` is what Remediate can
+ * remove, `managedByBreeze` what it leaves alone, per device.
+ */
+export function leaveOutManagedTitles(
+  rows: RemediationPreviewRow[],
+  managed: ReadonlyMap<string, ManagedCheck>,
+): { rows: RemediationPreviewRow[]; managedByBreeze: RemediationTargets['targets'] } {
+  const managedByBreeze: RemediationTargets['targets'] = [];
+  const removable = rows.map((row) => {
+    const isManaged = managed.get(row.deviceId);
+    if (!isManaged || !Array.isArray(row.violations)) return row;
+    const ofManaged = (violation: { software?: Parameters<ManagedCheck>[0] } | null) => isManaged(violation?.software);
+    const titles = readRemediationTitles(row.violations.filter(ofManaged));
+    if (titles.length > 0) managedByBreeze.push({ deviceId: row.deviceId, titles });
+    return { ...row, violations: row.violations.filter((violation) => !ofManaged(violation)) };
+  });
+  return { rows: removable, managedByBreeze };
+}
 
 export function remediationTargets(rows: RemediationPreviewRow[]): RemediationTargets {
   const targets = rows
@@ -286,6 +311,12 @@ function hasUninstallWork(): SQL {
 }
 
 export type RemediationPreviewResult = RemediationPreviewSummary & RemediationTargets & {
+  /**
+   * The titles that stay because a Security agents setting installs them on that
+   * device: no target, and in no count. Of the devices that were read
+   * (at most `maxDevices`).
+   */
+  managedByBreeze: RemediationTargets['targets'];
   /** Uncapped count of devices that qualify; >= deviceCount. */
   totalTargetDevices: number;
   capped: boolean;
@@ -337,13 +368,18 @@ export async function queryRemediationPreview(input: {
     total = Number(countRow?.count ?? 0);
   }
 
-  const summary = summarizeRemediationTargets(rows);
+  const managed = await managedSoftwareOnDevices(rows.map((row) => ({ deviceId: row.deviceId, rows: readRemediationTitles(row.violations) })));
+  const { rows: removable, managedByBreeze } = leaveOutManagedTitles(rows, managed);
+  const summary = summarizeRemediationTargets(removable);
   // The count can only be >= the capped selection; never report a total
-  // smaller than what is actually listed.
-  const totalTargetDevices = Math.max(total, summary.deviceCount);
+  // smaller than what is actually listed. A device whose titles are all managed
+  // was read and counted, and is no target.
+  const readDevices = new Set(rows.map((row) => row.deviceId)).size;
+  const totalTargetDevices = summary.deviceCount + Math.max(0, total - readDevices);
   return {
     ...summary,
-    ...remediationTargets(rows),
+    ...remediationTargets(removable),
+    managedByBreeze,
     totalTargetDevices,
     capped: totalTargetDevices > summary.deviceCount,
     maxDevices: MAX_REMEDIATION_DEVICES,

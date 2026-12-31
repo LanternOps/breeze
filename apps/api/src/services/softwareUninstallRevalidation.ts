@@ -39,6 +39,9 @@
  * (`policyRemovalsOnDevice`): a maintenance window holds them after this check,
  * so it runs on every heartbeat of the window.
  *
+ * Last, a title that a Security agents setting installs on the device by now is
+ * left alone (#15438): one policy must not remove what another installs.
+ *
  * Both claim legs can read the rows: the heartbeat claim runs in the agent's
  * organization context with the device organization's partner as current
  * partner, which admits partner-wide policies; the push leg is system scope.
@@ -52,6 +55,7 @@ import type {
   CommandRevalidationCancel, CommandRevalidationReader, CommandRevalidationResult, CommandRevalidationRow, PolicyRemovals,
 } from './commandClaimEligibility';
 import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
+import { managedSoftwareOnDevices, nothingManaged } from './softwareManagedTitles';
 import {
   armedRemovalCheck, evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules,
   readRemovalRule, titleHasVersionRule, withLiveDenialStart, withStableViolationTimestamps, type RemovalRule,
@@ -76,12 +80,20 @@ const WAITS_AGAIN = {
   error: 'Uninstall cancelled: when the device was ready to receive it, the waiting time of this application under its software policy was not over, so nothing was sent. It is uninstalled later if the policy still removes it then.',
 } as const satisfies CommandRevalidationCancel;
 
+const MANAGED_BY_BREEZE = {
+  ...NO_LONGER_APPLIES,
+  error: 'Uninstall cancelled: Breeze manages this application. A Security agents setting installs it on the device, so nothing was sent.',
+} as const satisfies CommandRevalidationCancel;
+
+/** With what a Security agents setting installs on the device. */
+type RemovalsOnDevice = PolicyRemovals & { isManaged: PolicyRemovals['stillRemoves'] };
+
 /** What the policy removes from the device now; null when it does not decide on the device, is inactive or is gone. */
 async function readPolicyRemovals(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
   policyId: string,
-): Promise<PolicyRemovals | null> {
+): Promise<RemovalsOnDevice | null> {
   const context = getCurrentDbAccessContext();
   if (context?.scope !== 'system') {
     const [owner] = await reader
@@ -105,6 +117,9 @@ async function readPolicyRemovals(
     const found = violations.filter((violation) => violation.type === 'unauthorized');
     const armed = matchArmedUninstallViolations(policy, rules, found);
     const ruleRemoves = armedRemovalCheck(policy, rules);
+
+    const managed = (await managedSoftwareOnDevices([{ deviceId: row.deviceId, rows: found.flatMap(({ software }) => software ?? []) }]))
+      .get(row.deviceId) ?? nothingManaged;
 
     const [status] = await db
       .select({
@@ -131,6 +146,7 @@ async function readPolicyRemovals(
       return { isTitle, isCopy };
     };
     return {
+      isManaged: (uninstall) => found.some((violation) => matcherOf(uninstall).isCopy(violation) && managed(violation.software)),
       mustWait: (uninstall) => {
         if (status?.outOfForceAt) return true;
         const copies = findings.filter(matcherOf(uninstall).isCopy);
@@ -169,7 +185,8 @@ export async function automaticUninstallRefusal(
   if (!policyId || !name || rule === 'unreadable') return NO_LONGER_APPLIES;
 
   const shared = row.policyRemovalsOnDevice;
-  let reading = shared?.get(policyId);
+  // This is the only writer of the shared map.
+  let reading = shared?.get(policyId) as Promise<RemovalsOnDevice | null> | undefined;
   if (!reading) {
     reading = readPolicyRemovals(reader, row, policyId);
     shared?.set(policyId, reading);
@@ -178,5 +195,6 @@ export async function automaticUninstallRefusal(
   if (!removals) return NO_LONGER_APPLIES;
   const uninstall = { name, version: text(payload.version), vendor: text(payload.vendor), catalogId: text(payload.catalogId), rule };
   if (!removals.stillRemoves(uninstall)) return NO_LONGER_APPLIES;
+  if (removals.isManaged(uninstall)) return MANAGED_BY_BREEZE;
   return removals.mustWait(uninstall) ? WAITS_AGAIN : null;
 }
