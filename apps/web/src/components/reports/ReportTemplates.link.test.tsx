@@ -6,6 +6,7 @@ import { i18n, loadLocale } from '../../lib/i18n';
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({
   orgId: 'org-1' as string | null,
+  allOrgs: undefined as boolean | undefined,
   state: {} as { user?: unknown; tokens?: unknown },
 }));
 vi.mock('../../stores/auth', () => ({
@@ -16,6 +17,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: () => ({
     currentOrgId: session.orgId,
+    allOrgs: session.allOrgs,
     organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer', status: 'active' }, { id: 'org-2', partnerId: 'p-1', name: 'Other', status: 'active' }],
   }),
 }));
@@ -26,8 +28,11 @@ import ReportTemplates from './ReportTemplates';
 import { navigateTo } from '@/lib/navigation';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
-const signIn = (scope: string, permissions: unknown = [{ resource: '*', action: '*' }]) => {
-  session.state = { user: { permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` } };
+const ALL = [{ resource: '*', action: '*' }];
+const READ_ONLY = [{ resource: 'reports', action: 'read' }];
+/** `null`: the permissions are not known yet. */
+const signIn = (scope: string, permissions: unknown[] | null = ALL) => {
+  session.state = { user: { permissions: permissions ?? undefined }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` } };
 };
 const saved = (id: string, over: Record<string, unknown> = {}) => ({
   id, name: `Saved ${id}`, type: 'hardware_lifecycle', schedule: 'weekly', format: 'pdf', orgId: 'org-1', portalSelfService: false, seriesId: null, config: {}, ...over,
@@ -59,6 +64,8 @@ const reloadAsks = () => !window.dispatchEvent(new Event('beforeunload', { cance
 beforeEach(() => {
   vi.clearAllMocks();
   session.orgId = 'org-1';
+  session.allOrgs = undefined;
+  vi.mocked(navigateTo).mockReset();
   signIn('partner');
   serve();
   at('');
@@ -130,12 +137,13 @@ describe('the address of the opened template', () => {
   });
 
   it('waits for what the reader may do before it says anything', async () => {
-    signIn('partner', undefined);
+    signIn('partner', null);
     at('#template=ar_aging');
     const { rerender } = render(<ReportTemplates />);
     await screen.findByTestId('report-template-group-general');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     signIn('partner');
     rerender(<ReportTemplates />);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -149,6 +157,179 @@ describe('the address of the opened template', () => {
     expect(await screen.findByText('Choose an organization above before using a template.')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('report-templates-org-picker-select'), { target: { value: 'org-2' } });
     expect(await screen.findByTestId('posture-backup-required')).toBeInTheDocument();
+  });
+});
+
+describe('a link to a saved report behind the first page', () => {
+  const listed = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/reports/templates'));
+  const three = () => [[saved('s1')], [saved('s2')], [saved('s3')]];
+  const failOn = (page: number) => {
+    const read = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.includes(`page=${page}`) ? { ok: false, status: 500, json: async () => ({}) } : read(url, init)));
+  };
+
+  it('opens it, and does not read the pages after it', async () => {
+    serve(three());
+    failOn(3);
+    at('#template=s2');
+    render(<ReportTemplates />);
+    await age();
+    expect(listed().some((url) => url.includes('page=3'))).toBe(false);
+    expect(screen.queryByText('Failed to fetch report templates')).toBeNull();
+  });
+
+  it('keeps the pages that were read when a later one fails', async () => {
+    serve(three());
+    failOn(3);
+    at('#template=s3');
+    render(<ReportTemplates />);
+    expect(await screen.findByText('Failed to fetch report templates')).toBeInTheDocument();
+    expect(screen.getByTestId('report-template-card-s2')).toBeInTheDocument();
+    expect(screen.getByTestId('report-templates-cut')).toHaveTextContent('Showing 2 of 3');
+    expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+  });
+
+  it('goes on from the last page that is loaded', async () => {
+    serve(three());
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-templates-cut-more'));
+    await screen.findByTestId('report-template-card-s2');
+    fetchWithAuth.mockClear();
+    act(() => { window.location.hash = '#template=s3'; });
+    await age();
+    expect(listed()).toEqual(['/reports/templates?page=2', '/reports/templates?page=3']);
+  });
+
+  it('finds one that a deletion moved over the border', async () => {
+    serve([[saved('s1')], [saved('s2')], [saved('s3')], [saved('s4')]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-templates-cut-more'));
+    await screen.findByTestId('report-template-card-s2');
+    serve([[saved('s2')], [saved('s3')], [saved('s4')]]);
+    act(() => { window.location.hash = '#template=s3'; });
+    await age();
+    expect(screen.getAllByTestId('report-template-card-s2')).toHaveLength(1);
+  });
+});
+
+describe('the organization of the list', () => {
+  const lists = { all: [saved('s1', { orgId: 'org-2', config: { replaceAgeYears: 3 } })], 'org-1': [saved('s9')] };
+
+  it('does not open a report from the list of all organizations while the switcher is about to choose one', async () => {
+    session.orgId = null;
+    session.allOrgs = false;
+    serve([lists.all]);
+    at('#template=s1');
+    const { rerender } = render(<ReportTemplates />);
+    await screen.findByTestId('report-template-card-s1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+    serve([lists['org-1']]);
+    session.orgId = 'org-1';
+    rerender(<ReportTemplates />);
+    expect(await screen.findByTestId('report-templates-link-gone')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not open one from the list before in the moment of the change', async () => {
+    session.orgId = 'org-2';
+    signIn('partner', null);
+    serve([lists.all]);
+    at('#template=s1');
+    const { rerender } = render(<ReportTemplates />);
+    await screen.findByTestId('report-template-card-s1');
+    serve([lists['org-1']]);
+    signIn('partner');
+    session.orgId = 'org-1';
+    rerender(<ReportTemplates />);
+    await screen.findByTestId('report-template-card-s9');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens it where all organizations were asked for', async () => {
+    session.orgId = null;
+    session.allOrgs = true;
+    serve([lists.all]);
+    at('#template=s1');
+    render(<ReportTemplates />);
+    fireEvent.change(await screen.findByTestId('report-templates-org-picker-select'), { target: { value: 'org-2' } });
+    expect(await age()).toHaveValue(3);
+  });
+});
+
+describe('a reader without reports:write', () => {
+  it('reads the cards, and is told why nothing can be made from them', async () => {
+    signIn('partner', READ_ONLY);
+    serve([[saved('s1')]]);
+    render(<ReportTemplates />);
+    const use = await screen.findByTestId('report-template-use-s1');
+    for (const button of [use, screen.getByTestId('report-templates-new')]) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', "Your role doesn't have the permission for this.");
+    }
+  });
+
+  it('does not get a dialog from a link either, but the reason', async () => {
+    signIn('partner', READ_ONLY);
+    at('#template=hardware_lifecycle');
+    render(<ReportTemplates />);
+    expect(await screen.findByTestId('report-templates-link-gone')).toHaveTextContent("Your role doesn't have the permission for this.");
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is neither offered nor refused anything while the permissions are not known', async () => {
+    signIn('partner', null);
+    at('#template=hardware_lifecycle');
+    render(<ReportTemplates />);
+    const use = await screen.findByTestId('report-template-use-hardware_lifecycle');
+    expect(use).toBeDisabled();
+    expect(use).not.toHaveAttribute('title');
+    expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('after the report was made', () => {
+  /** The address in the moment in which the page leaves: the one that Back opens. */
+  const leftFrom = () => {
+    const seen: string[] = [];
+    vi.mocked(navigateTo).mockImplementation(async () => {
+      seen.push(window.location.pathname + window.location.hash);
+      return 'soft' as never;
+    });
+    return seen;
+  };
+
+  it.each([
+    ['a dialog', 'hardware_lifecycle', 'lifecycle-create-report'],
+    ['the form', 's1', 'report-builder-submit'],
+  ])('the address behind the page no longer names the template (%s)', async (_kind, id, submit) => {
+    serve([[saved('s1', { type: 'software_inventory' })]]);
+    const seen = leftFrom();
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId(`report-template-use-${id}`));
+    fireEvent.click(await screen.findByTestId(submit));
+    await waitFor(() => expect(seen).toEqual(['/reports/templates']));
+  });
+
+  it('nor when the form leaves by itself; a link that is clicked keeps it', async () => {
+    serve([[saved('s1', { type: 'software_inventory' })]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-template-use-s1'));
+    const submit = await screen.findByTestId('report-builder-submit');
+    const leave = (over: Record<string, unknown> = {}) =>
+      document.dispatchEvent(Object.assign(new Event('astro:before-preparation'), { navigationType: 'push', ...over }));
+    leave();
+    expect(window.location.hash).toBe('#template=s1');
+    fetchWithAuth.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toBeDisabled());
+    leave({ sourceElement: document.createElement('a') });
+    leave({ navigationType: 'replace' });
+    expect(window.location.hash).toBe('#template=s1');
+    leave();
+    expect(window.location.hash).toBe('');
   });
 });
 
@@ -238,6 +419,18 @@ describe('leaving an opened template', () => {
     expect(reloadAsks()).toBe(false);
     fireEvent.change(field, { target: { value: '8' } });
     expect(reloadAsks()).toBe(true);
+  });
+
+  it('asks when an address was typed and not added, and not once it is taken back', async () => {
+    await open();
+    const field = screen.getByTestId('template-delivery-email-input');
+    fireEvent.change(field, { target: { value: 'a@example.test' } });
+    expect(reloadAsks()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /discard/i })).getByRole('button', { name: /keep|cancel/i }));
+    expect(field).toHaveValue('a@example.test');
+    fireEvent.change(field, { target: { value: '' } });
+    expect(reloadAsks()).toBe(false);
   });
 
   it('does not ask on the way to the report that was made', async () => {

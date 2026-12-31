@@ -5,7 +5,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => selector({}), { getState: () => ({}) }),
+  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({}) }),
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
 vi.mock('./ReportDeviceScopeField', async (importOriginal) => ({
@@ -47,7 +48,10 @@ const created = async () => {
   return (JSON.parse(String((call()![1] as RequestInit).body)) as { config: Record<string, unknown> }).config;
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
 describe('reports made from a template', () => {
   it("the Alert Summary template stores its severity where the report reads it", async () => {
