@@ -125,8 +125,8 @@ export async function propagateCancelledDeviceCommands(
  * get hooks (a row that lost a race to a concurrent claim is not ours).
  *
  * A `software_install` that is queued while this runs, and whose result row
- * another transaction holds, is left as it is and not returned: the next sweep
- * takes it.
+ * another transaction holds, is left as it is, logged and not returned. A caller
+ * that sweeps again takes it then.
  *
  * Failure semantics (`isolateFailures`):
  *  - `false` (default inside a caller transaction): a hook failure propagates
@@ -180,10 +180,14 @@ export async function cancelDeviceCommands(params: {
     .where(params.where)
     .for('update');
   // An install queued since the first read: its command is held now, so its row
-  // is taken without waiting. A busy one keeps its command, for the next sweep.
+  // is taken without waiting. A busy one keeps its command.
   const unlocked = before.filter((row) => deploymentIdOfInstall(row) !== null && rowLocks.get(row.id)?.kind !== 'locked');
   const lateLocks = await lockInstallRowsOfCommands(executor, unlocked.map(({ id }) => id), { skipLocked: true });
-  const beforeById = new Map(before.filter(({ id }) => lateLocks.get(id)?.kind !== 'busy').map((row) => [row.id, row]));
+  const busyIds = [...lateLocks].filter(([, lock]) => lock.kind === 'busy').map(([id]) => id);
+  if (busyIds.length > 0) {
+    console.warn('[commandCancelPropagation] cancelDeviceCommands: installs left open, their result rows are busy', { commandIds: busyIds });
+  }
+  const beforeById = new Map(before.filter(({ id }) => !busyIds.includes(id)).map((row) => [row.id, row]));
   if (beforeById.size === 0) return [];
 
   const flipped = await executor

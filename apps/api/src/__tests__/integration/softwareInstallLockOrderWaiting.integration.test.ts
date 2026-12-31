@@ -397,6 +397,21 @@ describe('a deadlock', () => {
       expect(locks).toBe(2);
       await expectStored(install, 'kept');
     });
+
+    runDb(`an answer that loses every time is parked after three tries (${transport})`, async () => {
+      const install = await handedOver();
+      let tries = 0;
+      stops.beforeRowIsWritten = async () => {
+        tries += 1;
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+      };
+      const answer = await ANSWERS[transport](install);
+      if (transport === 'rest') await expect(answer()).rejects.toThrow('500');
+      else await answer();
+      expect(tries).toBe(3);
+      expect(await command(install.commandId)).toMatchObject({ status: 'failed', result: { status: 'result_processing_failed' } });
+      expect((await result(install.resultId)).status).toBe('pending');
+    });
   }
 });
 
