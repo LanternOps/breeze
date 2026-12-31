@@ -1975,6 +1975,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
           <EmailAddressField
             account={user}
             passkeyCount={passkeys.length > 0 ? passkeys.length : isLoadingPasskeys || passkeyError ? null : 0}
+            smsAllowed={smsAllowed}
             onChange={(part) => setUser((prev) => prev && { ...prev, ...part })}
           />
         )}

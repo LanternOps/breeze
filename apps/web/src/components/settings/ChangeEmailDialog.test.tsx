@@ -5,19 +5,20 @@ import { fileURLToPath } from 'node:url';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { fetchWithAuth, startAuthentication, showToast, navigateTo, session } = vi.hoisted(() => ({
+const { fetchWithAuth, startAuthentication, showToast, navigateTo, session, methods } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   startAuthentication: vi.fn(),
   showToast: vi.fn(),
   navigateTo: vi.fn(),
-  session: { updateUser: vi.fn(), sessionGeneration: 0 },
+  session: { updateUser: vi.fn(), sessionGeneration: 0, user: { id: 'u1' } as { id: string } | null },
+  methods: vi.fn(),
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth,
   createPasskeyCredential: vi.fn(),
   getPasskeyCredential: vi.fn(),
-  apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: false })),
+  apiGetMfaEnrollmentOptions: methods,
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((selector: (s: typeof session) => unknown) => selector(session), { getState: () => session }),
 }));
@@ -37,8 +38,9 @@ const OLD = 'casey@example.com';
 const NEW = 'casey.new@example.com';
 const PASSWORD = 'Current-pass-1';
 const REQUESTED_AT = '2026-12-01T10:00:00.000Z';
-const SENT = `A link was sent to ${NEW}. Until it is opened, ${OLD} stays the address to sign in with.`;
-const OPEN = `The change to ${NEW} is not finished: its link has not been opened yet. Until it is opened, ${OLD} stays the address to sign in with. If no mail arrived, send a new link.`;
+const TAKES_EFFECT = `The change takes effect when the link is opened and confirmed there. That signs you out everywhere. Until then, sign in with ${OLD}.`;
+const SENT = `A link was sent to ${NEW}. ${TAKES_EFFECT}`;
+const OPEN = `The change to ${NEW} is not finished. ${TAKES_EFFECT} If no mail arrived, send a new link.`;
 const AGAIN = 'The confirmation of your second factor was refused or has expired. Confirm again.';
 const CASEY = { id: 'u1', name: 'Casey', email: OLD, hasPassword: true, mfaEnabled: false };
 const TOTP = { ...CASEY, mfaEnabled: true, mfaMethod: 'totp' as const, totpEnrolled: true };
@@ -64,6 +66,8 @@ const mints = () => callsTo('/auth/mfa/step-up', 'POST').map(([, init]) => JSON.
 beforeEach(() => {
   vi.clearAllMocks();
   session.sessionGeneration = 0;
+  session.user = { id: 'u1' };
+  methods.mockResolvedValue({ success: false });
   patchAnswers = [];
   stepUpAnswers = [];
   passkeys = [];
@@ -147,7 +151,7 @@ describe('the way of a change', () => {
     await sendChange();
     send();
     expect(await screen.findByText(
-      `The mail with the link to ${NEW} could not be sent. Check the address. If it is right, an administrator has to set up mail. ${OLD} stays the address to sign in with.`,
+      `The mail with the link to ${NEW} could not be sent. Check the address. If it is right, an administrator has to set up mail. ${TAKES_EFFECT}`,
     )).toBeTruthy();
     expect(screen.queryByText(SENT)).toBeNull();
     expect(screen.queryByText(OPEN)).toBeNull();
@@ -170,6 +174,156 @@ it('says that there is nothing to change when the account has that address by no
   send();
   expect(await within(dialog()).findByText('This is already your email address. There is nothing to change.')).toBeTruthy();
   expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe(NEW);
+});
+
+describe('where the focus is', () => {
+  const change = () => screen.getByRole('button', { name: 'Change email address' });
+  const newLink = () => screen.getByRole('button', { name: 'Send a new link' });
+  const leave = {
+    Escape: () => fireEvent.keyDown(field('New email address'), { key: 'Escape' }),
+    Cancel: () => fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' })),
+  };
+
+  /** As a browser does: a pressed button has the focus. */
+  async function press(button: () => HTMLElement) {
+    button().focus();
+    fireEvent.click(button());
+    await waitFor(() => expect(document.activeElement).toBe(field('New email address')));
+  }
+
+  it.each([
+    ['Change', 'Escape', change], ['Change', 'Cancel', change],
+    ['Send a new link', 'Escape', newLink], ['Send a new link', 'Cancel', newLink],
+  ] as const)('"%s" gives it to the new address, and has it back after %s', async (_name, way, button) => {
+    render(<ProfilePage initialUser={{ ...CASEY, pendingEmail: NEW, pendingEmailRequestedAt: REQUESTED_AT }} />);
+    await press(button);
+    leave[way]();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it.each([['Change', change], ['Send a new link', newLink]] as const)('"%s" has it back after a sent change', async (_name, button) => {
+    render(<ProfilePage initialUser={{ ...CASEY, pendingEmail: NEW, pendingEmailRequestedAt: REQUESTED_AT }} />);
+    await press(button);
+    type('New email address', NEW);
+    type('Current password', PASSWORD);
+    send();
+    await screen.findByText(SENT);
+    expect(document.activeElement).toBe(button());
+  });
+
+  it('"Change" has it back after typed text was discarded', async () => {
+    render(<ProfilePage initialUser={CASEY} />);
+    await press(change);
+    type('New email address', NEW);
+    leave.Escape();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(document.activeElement).toBe(change()));
+  });
+});
+
+describe('somebody else signs in while the form is open', () => {
+  const someoneElse = () => { session.user = { id: 'u2' }; session.sessionGeneration += 1; };
+  const formIsGone = async () => {
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(new RegExp(NEW))).toBeNull();
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe(OLD);
+    expect(navigateTo).not.toHaveBeenCalled();
+  };
+
+  it('during the confirmation of the factor: the change is not sent, and the form closes', async () => {
+    stepUpAnswers = [() => { someoneElse(); return json({ stepUpGrantId: 'grant-x' }); }];
+    await sendChange(TOTP);
+    type('Authenticator code', '123456');
+    send();
+    await formIsGone();
+    expect(patches()).toEqual([]);
+  });
+
+  it('before anything was sent: neither a code nor a change goes out', async () => {
+    await sendChange(TOTP);
+    type('Authenticator code', '123456');
+    someoneElse();
+    send();
+    await formIsGone();
+    expect(mints()).toEqual([]);
+    expect(patches()).toEqual([]);
+  });
+
+  it('before a text message was asked for: none goes out', async () => {
+    await sendChange(SMS);
+    someoneElse();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Send code' }));
+    await formIsGone();
+    expect(callsTo('/auth/mfa/step-up/sms/send', 'POST')).toEqual([]);
+  });
+
+  it.each([
+    ['an accepted change', () => accepted()],
+    ['a refused one', () => json({ error: 'Invalid credentials', code: 'invalid_credentials' }, 401)],
+  ])('while the change is on its way: the answer of %s is not taken in', async (_name, answer) => {
+    patchAnswers = [() => { someoneElse(); return answer(); }];
+    await sendChange();
+    send();
+    await formIsGone();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it('while the access token is renewed: the change is not sent a second time', async () => {
+    patchAnswers = [() => json({ error: 'Invalid or expired token' }, 401)];
+    me = () => { someoneElse(); return json(CASEY); };
+    await sendChange();
+    send();
+    await formIsGone();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it('while the account is read again: what it proves itself with is not taken in', async () => {
+    patchAnswers = [() => json({ error: 'existing_factor_step_up_required' }, 403)];
+    me = () => { someoneElse(); return json({ ...TOTP, id: 'u2' }); };
+    await sendChange();
+    send();
+    await formIsGone();
+    fireEvent.click(screen.getByRole('button', { name: 'Change email address' }));
+    await screen.findByRole('dialog');
+    expect(within(dialog()).queryByLabelText('Authenticator code')).toBeNull();
+  });
+});
+
+describe('text messages that the organization does not allow', () => {
+  const NOT_ALLOWED = 'Your organization no longer allows SMS codes, so none can be sent to confirm the change. Ask an administrator to reset your two-factor sign-in. Then set up another second factor here.';
+  const allowed = (sms: boolean) => methods.mockResolvedValue({
+    success: true, options: { allowedMethods: { totp: true, sms, passkey: true }, phoneConfigured: true },
+  });
+
+  it('as the only factor: says what to do, and neither a code nor the change can be sent', async () => {
+    allowed(false);
+    await sendChange(SMS);
+    expect(await within(dialog()).findByText(NOT_ALLOWED)).toBeTruthy();
+    expect(within(dialog()).queryByRole('button', { name: 'Send code' })).toBeNull();
+    expect(within(dialog()).queryByLabelText('Verification code')).toBeNull();
+    expect(within(dialog()).queryByLabelText('Authenticator code')).toBeNull();
+    expect((within(dialog()).getByRole('button', { name: 'Send link' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(field('New email address').form!);
+    expect(patches()).toEqual([]);
+    expect(field('New email address').value).toBe(NEW);
+  });
+
+  it('beside a passkey: only the passkey is offered', async () => {
+    allowed(false);
+    passkeys = [{ id: 'pk', name: 'Key' }];
+    await openForm(SMS);
+    await waitFor(() => expect(within(dialog()).queryByRole('button', { name: 'Use a text message instead' })).toBeNull());
+    expect(within(dialog()).getByText('You will confirm with your passkey when you send the link.')).toBeTruthy();
+    expect(within(dialog()).queryByText(NOT_ALLOWED)).toBeNull();
+  });
+
+  it('allowed, or not known: the text message is offered', async () => {
+    allowed(true);
+    passkeys = [{ id: 'pk', name: 'Key' }];
+    await openForm(SMS);
+    expect(await within(dialog()).findByRole('button', { name: 'Use a text message instead' })).toBeTruthy();
+  });
 });
 
 describe('what the form answers itself', () => {
@@ -345,16 +499,13 @@ describe('the second factor', () => {
     expect(patches()[1]).toEqual({ email: NEW, currentPassword: PASSWORD, stepUpGrantId: 'grant-1' });
   });
 
-  it.each([
-    ['is older than the server keeps it', () => { vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60 * 1000); }],
-    ['belongs to an earlier sign-in', () => { session.sessionGeneration = 1; }],
-  ])('does not send a confirmation that %s, and asks for the factor again', async (_name, pass) => {
+  it('does not send a confirmation that is older than the server keeps it, and asks for the factor again', async () => {
     patchAnswers = [() => json({ error: 'Invalid credentials', code: 'invalid_credentials' }, 401)];
     await sendChange(TOTP);
     type('Authenticator code', '123456');
     send();
     await within(dialog()).findByText('Your second factor is confirmed.');
-    pass();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60 * 1000);
     type('Current password', PASSWORD);
     send();
     expect(await within(dialog()).findByText(AGAIN)).toBeTruthy();
@@ -419,9 +570,28 @@ describe('every refusal has its own words, and keeps the address', () => {
     expect(patches()).toHaveLength(2);
   });
 
-  it('a session that is over goes to sign-in', async () => {
+  it.each([
+    ['is no JSON', () => new Response('<html>Unauthorized</html>', { status: 401 })],
+    ['breaks off', () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network')) }), { status: 401 })],
+    ['is empty', () => new Response(null, { status: 401 })],
+  ])('a 401 whose body %s is not sent a second time, and does not end the session', async (_name, answer) => {
+    patchAnswers = [answer];
+    await sendChange();
+    send();
+    expect(await within(dialog()).findByText('That did not work. As far as we know, nothing has changed. Try again.')).toBeTruthy();
+    expect(patches()).toHaveLength(1);
+    expect(callsTo('/users/me')).toHaveLength(0);
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(field('New email address').value).toBe(NEW);
+    expect(field('Current password').value).toBe('');
+  });
+
+  it.each([
+    ['', () => {}],
+    [', also when the renewal has signed the person out already', () => { session.user = null; session.sessionGeneration += 1; }],
+  ])('a session that is over goes to sign-in%s', async (_name, signOut) => {
     patchAnswers = [() => json({ error: 'Invalid or expired token' }, 401)];
-    me = () => json({ error: 'Invalid or expired token' }, 401);
+    me = () => { signOut(); return json({ error: 'Invalid or expired token' }, 401); };
     await sendChange();
     send();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));

@@ -8,12 +8,14 @@ type Props = {
   account: EmailAccount;
   /** null = not known (yet, or the list could not be read). */
   passkeyCount: number | null;
+  /** `false`: the organization allows no text messages. Absent = not known. */
+  smsAllowed?: boolean;
   /** What an answer of the server says anew about the account. */
   onChange: (part: Partial<EmailAccount>) => void;
 };
 
 /** The address on the profile page, the way to change it, and the change that waits for its link. */
-export default function EmailAddressField({ account, passkeyCount, onChange }: Props) {
+export default function EmailAddressField({ account, passkeyCount, smsAllowed, onChange }: Props) {
   const { t } = useTranslation('settings');
   // The address that the open form starts with; null = closed.
   const [formAddress, setFormAddress] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export default function EmailAddressField({ account, passkeyCount, onChange }: P
         <ChangeEmailDialog
           account={account}
           passkeyCount={passkeyCount ?? 0}
+          smsAllowed={smsAllowed}
           initialAddress={formAddress}
           onClose={() => setFormAddress(null)}
           onAnswer={handleAnswer}
