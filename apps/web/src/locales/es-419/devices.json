@@ -232,6 +232,7 @@
       "offline": "En cola sin conexión — vence después de 1 hora",
       "delivered": "Entregado — pendiente de ejecución",
       "noExpected": "Omitido — no hay zona horaria esperada",
+      "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
       "checking": "Verificando la zona horaria esperada actual"
     },
@@ -896,6 +897,8 @@
     "refresh": "Actualizar",
     "howThisDeviceFaresAcrossEvery": "Cómo le va a este dispositivo en cada regla de cumplimiento de la Política de configuración que se le asigna.",
     "check": "Comprobar",
+    "policy": "Política",
+    "policyNotNamed": "No se pudo indicar aquí la política de esta comprobación.",
     "status": "Estado",
     "remediation": "Remediación",
     "lastChecked": "Última comprobación",
@@ -4019,6 +4022,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Una comprobación de red puede generar una alerta cuando el activo deja de responder.",
       "emptyTitle": "No hay alertas de umbral SNMP configuradas",
       "emptyDescription": "Los valores consultados de este activo todavía no generarán ninguna alerta."
     },

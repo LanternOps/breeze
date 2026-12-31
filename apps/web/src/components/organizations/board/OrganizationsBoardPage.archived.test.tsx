@@ -214,6 +214,34 @@ describe('OrganizationsBoardPage — restore', () => {
     expect(store.fetchOrganizations).not.toHaveBeenCalled();
   });
 
+  it('says that a confirmed permanent deletion was withdrawn by the restore', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG], onRestore: () => ({ body: { status: 'active', recreateRequired: [], erasureWithdrawn: true } }) });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    await restore(ARCHIVED_ORG.id);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('permanent deletion of this organization was confirmed') }));
+  });
+
+  it.each([
+    ['ERASURE_BEGUN', 'has begun'],
+    ['PARTLY_ERASED', 'was interrupted'],
+  ])('on 409 %s, names the organization and not its id', async (code, part) => {
+    mockBoardApi(fetchMock, {
+      archivedOrgs: [ARCHIVED_ORG],
+      onRestore: () => ({ body: { error: `Organization ${ARCHIVED_ORG.id} cannot be restored`, code }, status: 409 }),
+    });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    await restore(ARCHIVED_ORG.id);
+    const { message } = toastMock.mock.calls.at(-1)![0] as { message: string };
+    expect(message).toContain(ARCHIVED_ORG.name);
+    expect(message).toContain(part);
+    expect(message).not.toContain(ARCHIVED_ORG.id);
+    expect(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
+  });
+
   it('on 409, surfaces the raw backend message verbatim and leaves the org archived', async () => {
     mockBoardApi(fetchMock, {
       archivedOrgs: [ARCHIVED_ORG],

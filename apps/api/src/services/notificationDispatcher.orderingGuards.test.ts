@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Wave 3.5c (#4085) notification-ordering hardening: `cancelAlertEscalations`
@@ -13,7 +13,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * `notificationDispatcher.test.ts` (same mock harness already lives there).
  */
 
-const { channelEligibilityMock, selectQueue, queueAddBulkMock, queueAddMock } = vi.hoisted(() => ({
+const { channelEligibilityMock, selectQueue, queueAddBulkMock, queueAddMock, updateSetMock } = vi.hoisted(() => ({
+  updateSetMock: vi.fn(),
   channelEligibilityMock: vi.fn(),
   selectQueue: [] as unknown[][],
   queueAddBulkMock: vi.fn(),
@@ -36,7 +37,9 @@ vi.mock('../db', () => {
     return chain;
   };
   return {
-    db: { select: vi.fn((fields?: Record<string, unknown>) => {
+    db: { insert: () => ({ values: (rows: Array<{ channelId: string }>) => ({ onConflictDoNothing: () => ({
+      returning: async () => rows.map(({ channelId }) => ({ channelId })),
+    }) }) }), update: () => ({ set: (values: unknown) => { updateSetMock(values); return { where: async () => undefined }; } }), select: vi.fn((fields?: Record<string, unknown>) => {
       if (fields && 'enabled' in fields && 'orgId' in fields && 'partnerId' in fields) {
         return { from: () => ({ where: () => channelEligibilityMock() }) };
       }
@@ -134,8 +137,15 @@ function makeJobStub(id: string, state: string = 'waiting') {
   return { id, getState: vi.fn().mockResolvedValue(state), retry: vi.fn().mockResolvedValue(undefined) };
 }
 
+const NOW = new Date('2026-09-11T00:00:00.000Z');
+afterEach(() => { vi.useRealTimers(); });
+
 beforeEach(() => {
+  // Escalation delays count from now; a frozen clock keeps them exact.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   selectQueue.length = 0;
+  updateSetMock.mockClear();
   channelEligibilityMock.mockReset().mockResolvedValue(
     ['aaaaaaaa-0000-4000-8000-000000000011', 'aaaaaaaa-0000-4000-8000-000000000012', 'aaaaaaaa-0000-4000-8000-000000000013', 'aaaaaaaa-0000-4000-8000-000000000014']
       .map(id => ({ id, orgId: 'org-1', partnerId: null, enabled: true })),
@@ -188,6 +198,7 @@ describe('processAlertNotifications status guard (a)', () => {
     expect(result).toEqual({ queued: 0, inAppSent: false, durationMs: expect.any(Number) });
     expect(queueAddBulkMock).not.toHaveBeenCalled();
     expect(queueAddMock).not.toHaveBeenCalled();
+    expect(updateSetMock).toHaveBeenCalledExactlyOnceWith({ noticesDueAt: null });
     // A resolved alert must not even attempt the baseline in-app notification.
     expect(sendInAppNotificationMock).not.toHaveBeenCalled();
   });
@@ -233,6 +244,9 @@ describe('processAlertNotifications status guard (#4123, table-driven)', () => {
       expect(result).toEqual({ queued: 0, inAppSent: false, durationMs: expect.any(Number) });
       expect(sendInAppNotificationMock).not.toHaveBeenCalled();
       expect(queueAddBulkMock).not.toHaveBeenCalled();
+      // The pass keeps the mark of a snoozed alert.
+      if (status === 'suppressed') expect(updateSetMock).not.toHaveBeenCalled();
+      else expect(updateSetMock).toHaveBeenCalledExactlyOnceWith({ noticesDueAt: null });
     } else {
       expect(result.queued).toBe(1);
       expect(sendInAppNotificationMock).toHaveBeenCalledTimes(1);
@@ -299,7 +313,8 @@ describe('scheduleEscalation job options (carried Task 8 review handoff)', () =>
     expect(queueAddMock).toHaveBeenCalledTimes(2);
     expect(queueAddMock.mock.calls[1]).toEqual([
       'escalation-event',
-      { type: 'escalation-event', alertId: 'alert-1', escalationStep: 1, escalationPolicyId: 'policy-1' },
+      { type: 'escalation-event', alertId: 'alert-1', escalationStep: 1, escalationPolicyId: 'policy-1', dueAt: expect.any(String), nextDueAt: null,
+        channelIds: ['aaaaaaaa-0000-4000-8000-000000000013'], userIds: [] },
       {
         delay: 5 * 60 * 1000,
         jobId: 'escalation-alert-1-step1-event',
@@ -314,7 +329,7 @@ describe('scheduleEscalation job options (carried Task 8 review handoff)', () =>
     expect(webhookTotalAttemptsMock).toHaveBeenNthCalledWith(2, webhookConfig);
     const [name, data, opts] = queueAddMock.mock.calls[0]!;
     expect(name).toBe('send');
-    expect(data).toEqual({ type: 'send', alertId: 'alert-1', channelId: 'aaaaaaaa-0000-4000-8000-000000000013', escalationStep: 1 });
+    expect(data).toEqual({ type: 'send', alertId: 'alert-1', channelId: 'aaaaaaaa-0000-4000-8000-000000000013', escalationStep: 1, dueAt: expect.any(String) });
     expect(opts).toEqual({
       delay: 5 * 60 * 1000,
       jobId: 'escalation-alert-1-step1-aaaaaaaa-0000-4000-8000-000000000013',

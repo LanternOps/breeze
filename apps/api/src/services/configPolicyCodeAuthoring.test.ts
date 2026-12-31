@@ -8,20 +8,20 @@ const { getUserPermissionsMock, executableRulesInForceMock } = vi.hoisted(() => 
 vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('./configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -616,8 +616,11 @@ describe('assertCodeHandoffAllowed: the other features direct assignment gates',
       .resolves.toBeUndefined();
   });
 
-  it('a successor whose software policy uninstalls by itself needs devices:execute and MFA', async () => {
-    uninstalls.inForce.mockImplementation(async (id: string) => id === H_SOFTWARE_POLICY);
+  it.each([
+    ['uninstall', 'ARM_REMOVE_EXECUTE_DENIED'],
+    ['install', 'DEVICES_EXECUTE_REQUIRED'],
+  ] as const)('a successor whose software policy does an %s by itself needs devices:execute and MFA', async (change, code) => {
+    changes.inForce.mockImplementation(async (id: string) => (id === H_SOFTWARE_POLICY ? change : null));
     const world: HandoffWorld = {
       carried: [{ id: 'own-link', featureType: 'software_policy', featurePolicyId: null }],
       successors: [orgSuccessor],
@@ -626,12 +629,12 @@ describe('assertCodeHandoffAllowed: the other features direct assignment gates',
     const handoff = (authority: any) => assertCodeHandoffAllowed(handoffExecutor(world), H_SOURCE, { scopes: siteScope }, authority);
     try {
       await expect(handoff({ ...fullAuthority, devicesExecute: false }))
-        .rejects.toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED', status: 403 });
+        .rejects.toMatchObject({ code, status: 403 });
       await expect(handoff({ ...fullAuthority, mfaSatisfied: false })).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
-      await expect(handoff(null)).rejects.toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED' });
+      await expect(handoff(null)).rejects.toMatchObject({ code });
       await expect(handoff({ ...fullAuthority, pamManagePolicy: false })).resolves.toBeUndefined();
     } finally {
-      uninstalls.inForce.mockReset().mockResolvedValue(false);
+      changes.inForce.mockReset().mockResolvedValue(null);
     }
   });
 

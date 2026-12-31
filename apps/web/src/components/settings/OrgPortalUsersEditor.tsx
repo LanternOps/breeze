@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { InviteMailChip, type InviteMail } from './InviteMailChip';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { isValidEmail } from '@/lib/email';
@@ -21,6 +22,8 @@ import type { PortalAccountDisabledBy, PortalUserIdentityState } from './portalA
 type PortalUser = {
   id: string; email: string; name: string | null; status: string;
   effectiveStatus: 'active' | 'disabled' | 'pending_setup';
+  /** An open invitation only: whether its mail went out. */
+  inviteMail?: InviteMail;
   receiveNotifications?: boolean;
   lastLoginAt: string | null; invitedAt: string | null;
   browserAccess?: 'granted' | 'none';
@@ -297,6 +300,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                   >
                     {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus])}
                   </span>
+                  <InviteMailChip state={u.inviteMail} testId={`portal-user-invite-mail-${u.id}`} className="ml-1" />
                   {u.effectiveStatus === 'disabled' && u.disabledBy && (
                     <AccountDisabledBy userId={u.id} disabledBy={u.disabledBy} />
                   )}

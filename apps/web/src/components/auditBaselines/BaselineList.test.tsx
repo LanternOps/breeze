@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import { screen } from './desktopTestUtils';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -275,9 +276,9 @@ describe('BaselineList search, filters and order', () => {
 
   it('sorts by a column, and the other way round on a second press', async () => {
     render(<BaselineList />);
-    await userEvent.click(await screen.findByTestId('baseline-sort-updated'));
+    await userEvent.click(await screen.findByTestId('audit-baselines-table-sort-updated'));
     expect(names()).toEqual(['Windows CIS L1', 'All servers', 'Mac laptops']);
-    await userEvent.click(screen.getByTestId('baseline-sort-updated'));
+    await userEvent.click(screen.getByTestId('audit-baselines-table-sort-updated'));
     expect(names()).toEqual(['Mac laptops', 'All servers', 'Windows CIS L1']);
     expect(window.location.hash).toBe('#baselines&sort=updated.desc');
   });

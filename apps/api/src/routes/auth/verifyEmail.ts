@@ -704,9 +704,9 @@ async function applyGuardedRegistrationStatusChange(
 }
 
 /**
- * Email-first signup finalization. The immutable Redis snapshot is read before
- * admission, but account authority is created only inside the browser-guarded
- * PostgreSQL transaction. Redis is consumed only after that commit.
+ * Email-first signup finalization. The stored sign-up is read before admission,
+ * but account authority is created only inside the browser-guarded PostgreSQL
+ * transaction. The sign-up is used up only after that commit.
  */
 async function finalizePendingRegistration(
   c: Context,
@@ -934,7 +934,7 @@ async function finalizePendingRegistration(
     const response = registrationIssuanceError(c, err);
     if (response) return response;
     // Account/session authority is already committed. Hook and response-shaping
-    // failures are observable, but never re-park the Redis authority.
+    // failures are observable, but never bring the used sign-up back.
     console.error('[verify-email] pending-registration finalize failed after createPartner', {
       partnerId: facts.created.partnerId,
       error: err instanceof Error ? err.message : String(err),

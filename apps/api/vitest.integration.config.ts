@@ -121,6 +121,7 @@ export default defineConfig({
       'src/jobs/discoveryWorker.dispatchAfterCommit.integration.test.ts',
       // Scan auto-link matches on NIC MAC only and repairs IP-only links on re-scan.
       'src/jobs/discoveryWorker.autoLinkMac.integration.test.ts',
+      'src/jobs/discoveryWorker.keepsIdentity.integration.test.ts',
       'src/services/topology/bmc.integration.test.ts',
       // #5861 Customer Portal Network Visibility: real-Postgres proof of
       // org isolation and partner-wide monitor result scoping.

@@ -79,13 +79,13 @@ function withPage(from: Rows, sent: any[], total: number | null): Rows {
 /**
  * The rows of one list route, page after page. The first request is `url` as
  * given; the next pages are read by `readMore`, or all of them, up to
- * `PICKER_ROW_LIMIT`, while `all` is set, or as many as `atLeast` rows take. A
- * null url reads nothing. An answer for an earlier url is dropped, and a page
- * that fails keeps the rows before it.
+ * `PICKER_ROW_LIMIT`, while `all` is set. A null url reads nothing. While
+ * `paused`, no further page is read by itself. An answer for an earlier url is
+ * dropped, and a page that fails keeps the rows before it.
  */
 export function usePickerRows(
   url: string | null,
-  { all, atLeast = 0, pageBy }: { all: boolean; atLeast?: number; pageBy: "page" | "offset" },
+  { all, paused = false, pageBy }: { all: boolean; paused?: boolean; pageBy: "page" | "offset" },
 ) {
   const readEntity = useReadEntity();
   const [state, setState] = useState<Rows>(() => unread(url));
@@ -143,8 +143,8 @@ export function usePickerRows(
   const list = state.url === url ? state : unread(url);
   const more = hasMore(list);
   const restarted = list.round === 2 && list.pages === 0;
-  const wanted = all || list.received < atLeast || (list.round === 2 && list.pages < list.pagesAgain);
-  const readsOn = !list.error && (restarted || (more && wanted && list.received < PICKER_ROW_LIMIT));
+  const wanted = all || (list.round === 2 && list.pages < list.pagesAgain);
+  const readsOn = !paused && !list.error && (restarted || (more && wanted && list.received < PICKER_ROW_LIMIT));
 
   useEffect(() => {
     if (readsOn && !list.reading) void read(list);
