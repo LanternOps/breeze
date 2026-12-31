@@ -1,20 +1,17 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, sql, inArray, desc } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, sql, type SQL } from 'drizzle-orm';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { db } from '../../db';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { queuePatchRollbacks } from '../../services/patchRollback';
+import { readPatchJobResults } from '../../services/patchJobResultsRead';
+import { escapeLike } from '../../utils/sql';
+import { patchJobs, devices, users } from '../../db/schema';
 import {
-  deviceCommands,
-  patches,
-  patchJobs,
-  patchJobResults,
-  devices,
-  users
-} from '../../db/schema';
-import { scanSchema, listJobsSchema, jobIdParamSchema, patchIdParamSchema, rollbackSchema } from './schemas';
+  scanSchema, listJobsSchema, jobIdParamSchema, jobResultsQuerySchema, patchIdParamSchema, rollbackSchema, type PATCH_JOB_SORT_KEYS
+} from './schemas';
 import { getPagination, writePatchAuditForOrgIds } from './helpers';
 
 export const operationsRoutes = new Hono();
@@ -172,6 +169,19 @@ operationsRoutes.post(
   }
 );
 
+/** The first term of the jobs' order; the id is the second. Jobs without the time asked for stand last in both directions. */
+function jobSortTerm(sort: (typeof PATCH_JOB_SORT_KEYS)[number], order: 'asc' | 'desc'): SQL {
+  const directed = order === 'asc' ? asc : desc;
+  switch (sort) {
+    case 'name': return directed(sql`lower(${patchJobs.name})`);
+    // The order of the enum: a job's way from scheduled to its end.
+    case 'status': return directed(patchJobs.status);
+    case 'scheduledAt':
+    case 'completedAt': return sql`${directed(patchJobs[sort])} NULLS LAST`;
+    case 'createdAt': return directed(patchJobs.createdAt);
+  }
+}
+
 // GET /patches/jobs - List patch deployment jobs
 operationsRoutes.get(
   '/jobs',
@@ -189,14 +199,21 @@ operationsRoutes.get(
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const allowedSiteIds = permissions?.allowedSiteIds;
 
+    const order = query.order ?? 'desc';
+    // Says back what was applied, so that a page can tell a server that knows these from one that ignored them.
+    const applied = query.search !== undefined || query.sort !== undefined || query.order !== undefined
+      ? { applied: { search: query.search ?? '', sort: query.sort ?? 'createdAt', order } }
+      : {};
+
     if (allowedSiteIds && allowedSiteIds.length === 0) {
-      return c.json({ data: [], pagination: { page, limit, total: 0 } });
+      return c.json({ data: [], pagination: { page, limit, total: 0 }, ...applied });
     }
 
     const conditions = [];
     const orgCond = auth.orgCondition(patchJobs.orgId);
     if (orgCond) conditions.push(orgCond);
     if (query.status) conditions.push(eq(patchJobs.status, query.status));
+    if (query.search) conditions.push(ilike(patchJobs.name, `%${escapeLike(query.search)}%`));
     if (allowedSiteIds) {
       // Site-restricted callers only see jobs that target at least one device
       // in their sites. `jsonb_exists` (the `?` operator) is false rather than
@@ -237,7 +254,7 @@ operationsRoutes.get(
       .from(patchJobs)
       .leftJoin(users, eq(users.id, patchJobs.createdBy))
       .where(whereClause)
-      .orderBy(desc(patchJobs.createdAt), desc(patchJobs.id))
+      .orderBy(jobSortTerm(query.sort ?? 'createdAt', order), order === 'asc' ? asc(patchJobs.id) : desc(patchJobs.id))
       .limit(limit)
       .offset(offset);
 
@@ -248,29 +265,11 @@ operationsRoutes.get(
 
     return c.json({
       data: await narrowJobTargetsToSites(jobs, permissions),
-      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) }
+      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) },
+      ...applied
     });
   }
 );
-
-/**
- * Since when the devices have had their install of this job, for those still at
- * work on it. Their rows say `queued` until the device answers, like the rows of
- * a device that is offline and still has to receive it.
- */
-async function installsAtWork(jobId: string, deviceIds: string[]): Promise<Map<string, Date>> {
-  if (deviceIds.length === 0) return new Map();
-  const commands = await db
-    .select({ deviceId: deviceCommands.deviceId, executedAt: deviceCommands.executedAt })
-    .from(deviceCommands)
-    .where(and(
-      inArray(deviceCommands.deviceId, [...new Set(deviceIds)]),
-      eq(deviceCommands.type, 'install_patches'),
-      eq(deviceCommands.status, 'sent'),
-      sql`${deviceCommands.payload}->>'patchJobId' = ${jobId}`,
-    ));
-  return new Map(commands.flatMap(({ deviceId, executedAt }) => (executedAt ? [[deviceId, executedAt] as const] : [])));
-}
 
 // GET /patches/jobs/:id - Patch job detail with per-device results
 operationsRoutes.get(
@@ -278,6 +277,7 @@ operationsRoutes.get(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action),
   zValidator('param', jobIdParamSchema),
+  zValidator('query', jobResultsQuerySchema),
   async (c) => {
     const { id } = c.req.valid('param');
 
@@ -317,59 +317,26 @@ operationsRoutes.get(
       return c.json({ error: 'Patch job not found' }, 404);
     }
 
-    // patch_job_results has no org_id column and no RLS policy of its own
-    // (device-join RLS shape — see schema comment); scope it explicitly by
-    // joining devices for the job's own org rather than trusting job_id alone,
-    // since job_id is a plain (unscoped) equality filter under RLS.
-    const results = await db
-      .select({
-        id: patchJobResults.id,
-        deviceId: patchJobResults.deviceId,
-        deviceHostname: devices.hostname,
-        deviceSiteId: devices.siteId,
-        patchId: patchJobResults.patchId,
-        patchTitle: patches.title,
-        status: patchJobResults.status,
-        startedAt: patchJobResults.startedAt,
-        completedAt: patchJobResults.completedAt,
-        exitCode: patchJobResults.exitCode,
-        output: patchJobResults.output,
-        errorMessage: patchJobResults.errorMessage,
-        rebootRequired: patchJobResults.rebootRequired,
-        rebootedAt: patchJobResults.rebootedAt,
-        // #13202: why the job's restart of the device was held (BitLocker), on
-        // the device's summary row (patchId null); null otherwise.
-        restartHoldReason: patchJobResults.restartHoldReason,
-        createdAt: patchJobResults.createdAt
-      })
-      .from(patchJobResults)
-      .innerJoin(devices, and(eq(devices.id, patchJobResults.deviceId), eq(devices.orgId, job.orgId)))
-      .leftJoin(patches, eq(patches.id, patchJobResults.patchId))
-      .where(eq(patchJobResults.jobId, job.id))
-      .orderBy(desc(patchJobResults.createdAt));
-
     // Site-restricted callers only see per-device results and target devices
     // in their allowed sites (the job row itself is org-scoped; results are not).
     const permissions = c.get('permissions') as UserPermissions | undefined;
-    const atWorkSince = await installsAtWork(job.id, results.filter((r) => r.status === 'queued').map((r) => r.deviceId));
-    const visibleResults = results
-      .filter((r) => canAccessDeviceSite({ siteId: r.deviceSiteId }, permissions))
-      .map(({ deviceSiteId: _deviceSiteId, ...rest }) => {
-        const since = rest.status === 'queued' ? atWorkSince.get(rest.deviceId) : undefined;
-        return since ? { ...rest, status: 'running' as const, startedAt: since } : rest;
-      });
+    const { visibleCount, ...results } = await readPatchJobResults(
+      job,
+      (siteId) => canAccessDeviceSite({ siteId }, permissions),
+      c.req.valid('query'),
+    );
     const [visibleJob] = await narrowJobTargetsToSites([job], permissions);
     // Same visibility rule as the jobs list: a site-restricted caller does not
     // see a job that touches none of their devices.
     if (
       permissions?.allowedSiteIds &&
-      visibleResults.length === 0 &&
+      visibleCount === 0 &&
       targetDeviceIds(visibleJob?.targets).length === 0
     ) {
       return c.json({ error: 'Patch job not found' }, 404);
     }
 
-    return c.json({ data: { ...visibleJob, results: visibleResults } });
+    return c.json({ data: { ...visibleJob, ...results } });
   }
 );
 

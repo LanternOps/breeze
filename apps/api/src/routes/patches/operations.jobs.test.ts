@@ -59,6 +59,13 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.siteId',
     hostname: 'devices.hostname',
   },
+  sites: { id: 'sites.id', name: 'sites.name' },
+  deviceBootMetrics: {
+    deviceId: 'deviceBootMetrics.deviceId',
+    orgId: 'deviceBootMetrics.orgId',
+    bootTimestamp: 'deviceBootMetrics.bootTimestamp',
+  },
+  deviceCommands: { deviceId: 'deviceCommands.deviceId' },
   users: {
     id: 'users.id',
     name: 'users.name',
@@ -188,6 +195,14 @@ describe('GET /patches/jobs', () => {
       data: [jobRow],
       pagination: { page: 1, limit: 50, total: 1 },
     });
+  });
+
+  it('says back the search and the order it applied, so that a page can tell a server that knows them', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(chain([])).mockReturnValueOnce(chain([{ count: 0 }]));
+
+    const res = await mountApp(orgScopedAuth(ORG_ID)).request('/patches/jobs?search=ring&sort=name&order=asc');
+
+    expect((await res.json()).applied).toEqual({ search: 'ring', sort: 'name', order: 'asc' });
   });
 
   it('never returns another organization\'s jobs (tenant isolation)', async () => {
@@ -352,7 +367,7 @@ describe('GET /patches/jobs/:id', () => {
     const res = await mountApp(orgScopedAuth(ORG_ID)).request(`/patches/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: { ...jobRow, results: [resultRow] } });
+    expect(await res.json()).toEqual({ data: { ...jobRow, results: [{ ...resultRow, restartedAt: null }] } });
   });
 
   it('hides per-device results outside a site-restricted caller\'s allowed sites', async () => {
@@ -368,7 +383,7 @@ describe('GET /patches/jobs/:id', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data.results).toEqual([{ id: 'r-in', deviceId: DEVICE_ID, status: 'completed' }]);
+    expect(body.data.results).toEqual([{ id: 'r-in', deviceId: DEVICE_ID, siteId: 'site-a', status: 'completed', restartedAt: null }]);
     vi.mocked(canAccessSite).mockImplementation(() => true);
   });
 
@@ -391,7 +406,7 @@ describe('GET /patches/jobs/:id', () => {
     const res = await mountApp(orgScopedAuth(ORG_ID)).request(`/patches/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
-    expect((await res.json()).data.results).toEqual([summaryRow]);
+    expect((await res.json()).data.results).toEqual([{ ...summaryRow, restartedAt: null }]);
     const projection = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown> | undefined;
     expect(projection).toMatchObject({ restartHoldReason: 'patchJobResults.restartHoldReason' });
   });

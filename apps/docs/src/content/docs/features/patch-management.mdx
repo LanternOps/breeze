@@ -390,7 +390,7 @@ The API equivalent is `POST /patches/install` with `{ "deviceIds": [...] }` (1�
 
 ### Monitoring Jobs
 
-In the dashboard, open **Fleet → Patches → Jobs**. With all organizations selected, each job names its organization. Click a job to see its result on each device; the address then names the job, so you can send the link to a colleague.
+In the dashboard, open **Fleet → Patches → Jobs**. With all organizations selected, each job names its organization. Search the jobs by name, filter them by status, and click a column heading to sort them; without a sort the newest jobs come first. Click a job to see its result on each device, with the device's state and site; the address then names the job, so you can send the link to a colleague. A device that needed a restart reads **Completed, waits for a restart** until it reports a start after its result, and then **Restarted on** with the time. A start within 5 minutes of the result is not counted, because the clock of the device can differ.
 
 ```bash
 GET /patches/jobs?status=running
@@ -742,8 +742,8 @@ The response includes the IDs of all created jobs, total device counts, and skip
 | **POST** | `/patches/:id/decline` | Reject patch |
 | **POST** | `/patches/:id/defer` | Defer patch to date |
 | **POST** | `/patches/bulk-approve` | Approve multiple patches |
-| **GET** | `/patches/jobs` | List patch deployment jobs (`?status=`) |
-| **GET** | `/patches/jobs/:id` | Get a patch job with its per-device results |
+| **GET** | `/patches/jobs` | List patch deployment jobs (`?status=`, `search`, `sort`, `order`) |
+| **GET** | `/patches/jobs/:id` | Get a patch job with its per-device results (all of them, or a part with `page`, `limit`, `status`, `search`, `sort`, `order`) |
 | **POST** | `/patches/:id/rollback` | Roll back installed patch |
 | **GET** | `/patches/compliance` | Real-time compliance summary |
 | **GET** | `/patches/compliance/report` | Request compliance report (async) |

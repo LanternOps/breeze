@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withFilterBounds } from '@breeze/shared/validators';
 import { COMPLIANCE_DEVICE_STATUSES, COMPLIANCE_DEVICES_MAX_LIMIT } from './complianceDevices';
+import { PATCH_JOB_RESULT_SORT_KEYS, PATCH_JOB_RESULT_STATES } from '../../services/patchJobResultRows';
 
 // Whitelisted sortable columns for the patches list. Never feed raw user input
 // into orderBy — list.ts maps these keys to real expressions (issue #1316).
@@ -211,10 +212,36 @@ export const complianceReportSchema = z.object({
   format: z.enum(['csv', 'pdf']).optional()
 });
 
+/** What the list of patch jobs can be ordered by; operations.ts maps these to columns. */
+export const PATCH_JOB_SORT_KEYS = ['createdAt', 'name', 'status', 'scheduledAt', 'completedAt'] as const;
+// PostgreSQL holds no NUL in a text, and answers a search for one with an error.
+const jobSearch = z.string().trim().max(PATCH_SEARCH_MAX_LENGTH).refine((text) => !text.includes('\0')).optional();
+const jobOrder = z.enum(['asc', 'desc']).optional();
+
 export const listJobsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['scheduled', 'running', 'completed', 'failed', 'cancelled']).optional()
+  status: z.enum(['scheduled', 'running', 'completed', 'failed', 'cancelled']).optional(),
+  /** A part of the job's name. */
+  search: jobSearch,
+  /** Newest first (`createdAt`, `desc`) without it. */
+  sort: z.enum(PATCH_JOB_SORT_KEYS).optional(),
+  order: jobOrder
+});
+
+/** Most results one page of a patch job holds. */
+export const PATCH_JOB_RESULTS_MAX_LIMIT = 200;
+
+/** How GET /patches/jobs/:id is asked for a part of its results. Without any of these it sends them all. */
+export const jobResultsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(PATCH_JOB_RESULTS_MAX_LIMIT).optional(),
+  /** One state or several, separated by commas: a result in any of them. */
+  status: z.string().transform((text) => text.split(',')).pipe(z.array(z.enum(PATCH_JOB_RESULT_STATES))).optional(),
+  /** A part of the device's display name or hostname, or of the patch's title. */
+  search: jobSearch,
+  sort: z.enum(PATCH_JOB_RESULT_SORT_KEYS).optional(),
+  order: jobOrder
 });
 
 export const jobIdParamSchema = z.object({
