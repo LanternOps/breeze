@@ -238,7 +238,9 @@ func (h *Heartbeat) showIndicator(sessionID string, prompt *ipc.DesktopPrompt, t
 		// The person must still see that someone is connected.
 		log.Info("session indicator not shown through the prompt host; sending today's banner", "promptId", p.ID, "error", err.Error())
 		legacy()
+		return
 	}
+	h.banners.trackIndicator(sessionID)
 }
 
 // indicatorClosedWait bounds how long a re-show waits for the end_confirm
@@ -279,6 +281,7 @@ var indicatorReshowChecked = func() {}
 // closes withdrawn (nothing was decided), which leaves no tombstone: a
 // viewer reconnect re-offers on the same session id and gets the pill again.
 func (h *Heartbeat) closeSessionIndicator(sessionID string) {
+	h.banners.forgetIndicator(sessionID)
 	if h.promptHost == nil {
 		return
 	}

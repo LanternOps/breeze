@@ -25,7 +25,9 @@ import (
 //     is still connected, the in-process WebRTC manager, the WebSocket stream
 //     manager). A banner whose session is in none of them on
 //     bannerSweepMissesToHide sweeps in a row is hidden: its end was never
-//     seen, or never reached a helper.
+//     seen, or never reached a helper. Indicators drawn through the prompt
+//     host are checked the same way and closed, because the host replays an
+//     open one into every helper that connects (#15618).
 //
 // Neither may hide a live session's banner. The assist helper draws one banner
 // window for every session and closes it on any banner_hide, whatever session
@@ -64,6 +66,9 @@ type bannerTracker struct {
 	shown map[string]*shownBanner
 	// pending: desktop session id -> hide still being re-sent.
 	pending map[string]*pendingBannerHide
+	// indicators: desktop session id -> indicator shown through the prompt
+	// host and not yet closed.
+	indicators map[string]*shownBanner
 }
 
 type shownBanner struct {
@@ -266,6 +271,65 @@ func (h *Heartbeat) desktopSessionLive(sessionID string) bool {
 	return false
 }
 
+// trackIndicator records a prompt-host indicator for the liveness sweep. A
+// show of the same session again starts its miss count over.
+func (b *bannerTracker) trackIndicator(sessionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.indicators == nil {
+		b.indicators = make(map[string]*shownBanner)
+	}
+	b.indicators[sessionID] = &shownBanner{}
+}
+
+func (b *bannerTracker) forgetIndicator(sessionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.indicators, sessionID)
+}
+
+// sweepSessionIndicators closes every prompt-host indicator whose desktop
+// session has been gone for bannerSweepMissesToHide sweeps in a row.
+func (h *Heartbeat) sweepSessionIndicators() {
+	b := &h.banners
+	b.mu.Lock()
+	recs := make(map[string]*shownBanner, len(b.indicators))
+	for id, rec := range b.indicators {
+		recs[id] = rec
+	}
+	b.mu.Unlock()
+
+	for id, rec := range recs {
+		live := h.desktopSessionLive(id)
+		b.mu.Lock()
+		if b.indicators[id] != rec {
+			b.mu.Unlock()
+			continue // closed or shown again meanwhile
+		}
+		if live {
+			rec.misses = 0
+		} else {
+			rec.misses++
+		}
+		gone := rec.misses >= bannerSweepMissesToHide
+		b.mu.Unlock()
+		if !gone {
+			continue
+		}
+		// Under the session-end lock, so a re-show cannot land between the
+		// check and the close.
+		indicatorLifecycleMu.Lock()
+		b.mu.Lock()
+		current := b.indicators[id] == rec
+		b.mu.Unlock()
+		if current {
+			log.Warn("session indicator outlived its desktop session; closing it", "sessionId", id)
+			h.closeSessionIndicator(id)
+		}
+		indicatorLifecycleMu.Unlock()
+	}
+}
+
 // sweepSessionBanners hides every recorded banner whose desktop session has
 // been gone for bannerSweepMissesToHide sweeps in a row. Liveness is read
 // without h.banners.mu held: the session managers' stop paths end in
@@ -319,6 +383,7 @@ func (h *Heartbeat) startSessionBannerSweep() {
 		for {
 			select {
 			case <-ticker.C:
+				h.sweepSessionIndicators()
 				h.sweepSessionBanners()
 			case <-h.stopChan:
 				return
