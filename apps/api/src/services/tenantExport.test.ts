@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Writable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZipArchive } from 'archiver';
 import JSZip from 'jszip';
 import type { TenantExportPolicyRegistry } from './tenantExportPolicy';
 
@@ -526,7 +528,7 @@ describe('buildOrgExportZip', () => {
     it('stops reading once the client has left', async () => {
       const client = new AbortController();
       mockState.rowsByTable.set('alerts', Array.from({ length: 20_001 }, (_, i) => ({ id: `a${i}` })));
-        const execute = vi.mocked(dbModule.db.execute);
+      const execute = vi.mocked(dbModule.db.execute);
       const original = execute.getMockImplementation()!;
       execute.mockImplementation(((q: unknown) => {
         if (/array_agg/i.test(sqlToText(q))) client.abort(new Error('client left'));
@@ -539,6 +541,35 @@ describe('buildOrgExportZip', () => {
       }
       expect(mockState.queryLog.some((query) => /FROM\s+"devices"/i.test(query))).toBe(false);
       expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(['client left', 'disk full'])('rejects instead of hanging when the ZIP is being finished: %s', async (reason) => {
+      const client = new AbortController();
+      const handle = await open(join(dataDir, 'probe'), 'w');
+      const createWriteStream = vi.spyOn(Object.getPrototypeOf(handle), 'createWriteStream');
+      await handle.close();
+      const finalize = vi.spyOn(ZipArchive.prototype, 'finalize').mockImplementationOnce(() => {
+        if (reason === 'client left') client.abort(new Error(reason));
+        else (createWriteStream.mock.results[0]!.value as Writable).destroy(new Error(reason));
+        return new Promise(() => undefined);
+      });
+      try {
+        await expect(spoolOrgExportZip(ORG, ACTOR, undefined, client.signal)).rejects.toThrow(reason);
+      } finally {
+        finalize.mockRestore();
+        createWriteStream.mockRestore();
+      }
+      expect(await spooledFiles()).toEqual([]);
+      expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it('closes the download when the client leaves before reading it', async () => {
+      const client = new AbortController();
+      const { stream } = await spoolOrgExportZip(ORG, ACTOR, undefined, client.signal);
+      const closed = new Promise((resolve) => stream.once('error', () => undefined).once('close', resolve));
+      client.abort();
+      await closed;
+      expect(stream.destroyed).toBe(true);
     });
   });
 });

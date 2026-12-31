@@ -29,6 +29,9 @@ import { requireMfa } from '../../middleware/auth';
 export const tenantExportRoutes = new Hono();
 
 tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
+  // Hono answers HEAD with this handler, which would build a whole export for nothing.
+  if (c.req.method === 'HEAD') return c.body(null, 405, { Allow: 'GET' });
+
   const orgId = c.req.param('orgId');
   // Cheap UUID guard before going to the DB.
   if (!orgId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
@@ -74,7 +77,7 @@ tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
     c.header('Cache-Control', 'no-store');
     return c.body(Readable.toWeb(stream) as ReadableStream);
   } catch (err) {
-    captureException(err, c);
+    if (!c.req.raw.signal.aborted) captureException(err, c);
     // Raw err.message suppressed in production — even admin-gated endpoints
     // can leak DB constraint names or internal paths via err.message. Sentry
     // + audit trail keep the full diagnostic context.

@@ -24,7 +24,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { open, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PassThrough, Writable, type Readable } from 'node:stream';
+import { addAbortSignal, PassThrough, Writable, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { ZipArchive } from 'archiver';
@@ -96,10 +96,12 @@ export async function spoolOrgExportZip(
       output.createWriteStream(), orgId, performedBy, performedByEmail, undefined, signal,
     );
     const { size } = await input.stat();
-    return { manifest, size, stream: input.createReadStream() };
+    // A client that left by now never reads the stream, so nothing would close it.
+    signal?.throwIfAborted();
+    const stream = input.createReadStream();
+    return { manifest, size, stream: signal ? addAbortSignal(signal, stream) : stream };
   } catch (err) {
-    await output.close();
-    await input?.close();
+    await Promise.allSettled([output.close(), input?.close(), unlink(path)]);
     throw err;
   }
 }
@@ -193,9 +195,10 @@ async function writeOrgExportZip(
       breezeApiVersion: process.env.BREEZE_VERSION,
       files,
     };
+    stop.throwIfAborted();
     archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' });
-    await archive.finalize();
-    await written;
+    // Together: finalize() never settles once the output has failed.
+    await Promise.all([archive.finalize(), written]);
     await auditExport(manifest);
     return manifest;
   } catch (err) {
@@ -277,7 +280,7 @@ function withFreshSystemDbAccessContext<T>(fn: () => Promise<T>): Promise<T> {
 /** One snapshot for all statements of a table that takes more than one. */
 function withTableSnapshot<T>(fn: () => Promise<T>): Promise<T> {
   return dbModule.runOutsideDbContext(() => dbModule.withDbAccessContext(
-    dbModule.SYSTEM_DB_ACCESS_CONTEXT, fn, { isolationLevel: 'repeatable read' },
+    dbModule.SYSTEM_DB_ACCESS_CONTEXT, fn, { isolationLevel: 'repeatable read', label: 'admin.tenantExport.tableSnapshot' },
   ));
 }
 

@@ -59,6 +59,7 @@ vi.mock('../../db/schema', async (importOriginal) => ({
 }));
 
 import { Hono } from 'hono';
+import { captureException } from '../../services/sentry';
 import { adminRoutes } from './index';
 
 type FakeAuth = {
@@ -143,5 +144,23 @@ describe('GET /admin/tenant-export/:orgId', () => {
     const app = buildApp(platformAdminAuth);
     const res = await app.request(`/admin/tenant-export/${ORG_ID}`);
     expect(res.status).toBe(500);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report an export the client dropped', async () => {
+    const client = new AbortController();
+    spoolOrgExportZipMock.mockImplementationOnce(async () => {
+      client.abort();
+      throw new Error('client left');
+    });
+    await buildApp(platformAdminAuth).request(`/admin/tenant-export/${ORG_ID}`, { signal: client.signal });
+    expect(spoolOrgExportZipMock).toHaveBeenCalledTimes(1);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('answers HEAD without building an export', async () => {
+    const res = await buildApp(platformAdminAuth).request(`/admin/tenant-export/${ORG_ID}`, { method: 'HEAD' });
+    expect(res.status).toBe(405);
+    expect(spoolOrgExportZipMock).not.toHaveBeenCalled();
   });
 });
