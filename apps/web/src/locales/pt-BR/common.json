@@ -2617,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Falha ao carregar a descoberta",
+          "runsFailed": "Não foi possível ler as execuções de correção mais recentes.",
           "lifecycleFailed": "Falha ao atualizar a descoberta"
         },
         "resolutionReasons": {
@@ -2627,6 +2628,20 @@
           "log_correlation": "Correlação de logs",
           "device_reliability": "Confiabilidade do dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivos",
+        "metric": "Métrica",
+        "pattern": "Padrão",
+        "highestScore": "Maior pontuação",
+        "occurrences": "Ocorrências",
+        "belowScore": "Listados abaixo da pontuação",
+        "sampleOccurrences_one": "{{formatted}} ocorrência",
+        "sampleOccurrences_other": "{{formatted}} ocorrências",
+        "sampleScore": "pontuação {{score}}",
+        "sampleObserved": "{{observed}} (normal: {{usual}})",
+        "examples": "{{shown}} de {{total}} dispositivos como exemplo",
+        "showRaw": "Mostrar as evidências brutas"
       },
       "FixPicker": {
         "title": "Remediar constatação",
@@ -2683,6 +2698,7 @@
         "counts": "{{succeeded}} com sucesso, {{failed}} com falha, {{skipped}} ignorados de {{targets}} alvos",
         "polling": "Atualizando enquanto a execução está ativa…",
         "targetsEmpty": "Nenhum dispositivo desta execução está visível para você.",
+        "wholeResult": "Mostrar o resultado completo",
         "targetStatuses": {
           "pending": "Pendente",
           "queued": "Na fila",

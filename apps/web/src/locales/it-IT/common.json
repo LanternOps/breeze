@@ -2617,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Impossibile caricare la rilevazione",
+          "runsFailed": "Impossibile leggere le esecuzioni di correzione più recenti.",
           "lifecycleFailed": "Impossibile aggiornare la rilevazione"
         },
         "resolutionReasons": {
@@ -2627,6 +2628,20 @@
           "log_correlation": "Correlazione dei log",
           "device_reliability": "Affidabilità del dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivi",
+        "metric": "Metrica",
+        "pattern": "Schema",
+        "highestScore": "Punteggio più alto",
+        "occurrences": "Occorrenze",
+        "belowScore": "Elencati sotto un punteggio di",
+        "sampleOccurrences_one": "{{formatted}} occorrenza",
+        "sampleOccurrences_other": "{{formatted}} occorrenze",
+        "sampleScore": "punteggio {{score}}",
+        "sampleObserved": "{{observed}} (di solito {{usual}})",
+        "examples": "{{shown}} dispositivi su {{total}} come esempio",
+        "showRaw": "Mostra le prove non elaborate"
       },
       "FixPicker": {
         "title": "Correggi il rilievo",
@@ -2683,6 +2698,7 @@
         "counts": "{{succeeded}} riuscite, {{failed}} fallite, {{skipped}} saltate su {{targets}} destinazioni",
         "polling": "Aggiornamento in corso mentre l'esecuzione è attiva…",
         "targetsEmpty": "Nessun dispositivo di questa esecuzione è visibile per te.",
+        "wholeResult": "Mostra il risultato completo",
         "targetStatuses": {
           "pending": "In attesa",
           "queued": "In coda",
