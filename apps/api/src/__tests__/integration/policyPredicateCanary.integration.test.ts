@@ -40,6 +40,10 @@ const LISTED_ROOTS = [
   'public.script_executions',
   'public.device_reliability',
   'public.user_notifications',
+  'public.partner_export_device_material_state',
+  'public.partner_export_site_material_state',
+  'public.partner_export_configuration_org_state',
+  'public.network_topology',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';
