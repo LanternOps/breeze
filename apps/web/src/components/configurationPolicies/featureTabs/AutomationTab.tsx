@@ -786,7 +786,7 @@ export default function AutomationTab({
                                   // What a policy may run: the scripts of its own organization, those for all
                                   // organizations and the built-in ones. No address leaves out every
                                   // organization, as a policy of the MSP needs it: `usable` does.
-                                  endpoint={`/scripts?limit=200&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
+                                  endpoint={`/scripts?limit=200&includeContent=false&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
                                   usable={orgId === null ? (script) => script.isSystem || script.orgId == null : undefined}
                                   itemEndpoint="/scripts"
                                   recordKind="script"
@@ -800,7 +800,7 @@ export default function AutomationTab({
                                   )}
                                   compact
                                   transform={(items) =>
-                                    items.map((s: any) => ({
+                                    items.map((s: { id: string; name?: string; language?: string; category?: string; description?: string | null }) => ({
                                       id: s.id,
                                       name:
                                         s.name ||

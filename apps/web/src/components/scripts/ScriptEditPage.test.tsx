@@ -75,7 +75,7 @@ describe('ScriptEditPage save', () => {
     render(<ScriptEditPage scriptId="script-1" />);
     await screen.findByText('script form');
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts/script-1/versions'));
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts?limit=100&page=1'));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts?limit=100&page=1&includeContent=false'));
     const form = () => scriptFormPropsSpy.mock.lastCall![0] as { onSubmit: (values: unknown) => Promise<void>; onSaved: () => void };
 
     await act(() => form().onSubmit({ name: 'Edited' }));
