@@ -179,6 +179,53 @@ describe('from the preview to the commands', () => {
   });
 });
 
+describe('a job that is delivered twice', () => {
+  const ARMED = { enforceMode: true, remediationOptions: { autoUninstall: true, gracePeriod: 0, cooldownMinutes: 1 } };
+  /** Toolbar and Miner are denied and found; the order names Toolbar. */
+  async function ordered(over: Parameters<typeof policyFor>[2] = {}) {
+    const policyId = await policyFor(denied('Toolbar', 'Miner'), undefined, over);
+    await install('Toolbar');
+    await install('Miner');
+    await pass(policyId);
+    expect((await remediate(policyId, { targets: [{ deviceId, titles: [title('Toolbar')] }] })).body.queued).toBe(1);
+    return { policyId, order: (await orders())[0]! };
+  }
+  const cooldownIsOver = (policyId: string) => getTestDb().update(softwareComplianceStatus)
+    .set({ lastRemediationAttempt: new Date(Date.now() - 3_600_000) }).where(eq(softwareComplianceStatus.policyId, policyId));
+
+  it.each([['without automatic uninstall', {}], ['armed, its cooldown over', ARMED]])('one after the other (policy %s): the second changes nothing', async (_case, over) => {
+    const { policyId, order } = await ordered(over);
+    expect((await work(order)).commandsQueued).toBe(1);
+    await cooldownIsOver(policyId);
+    const first = await rowOf(policyId);
+    expect(first).toMatchObject({ remediationStatus: 'pending', remediationErrors: null });
+    expect(await work(order)).toMatchObject({ commandsQueued: 0, errors: 0 });
+    expect(await rowOf(policyId)).toEqual(first);
+    expect(await removed()).toEqual(['Toolbar']);
+  });
+
+  it.each([['without automatic uninstall', {}], ['armed, its cooldown over', ARMED]])('at the same time (policy %s): the row keeps the result of the one that used it', async (_case, over) => {
+    const { policyId, order } = await ordered(over);
+    await cooldownIsOver(policyId);
+    const results = await Promise.all([work(order), work(order)]);
+    expect(results.map((result) => result.commandsQueued).sort()).toEqual([0, 1]);
+    expect(await rowOf(policyId)).toMatchObject({ remediationStatus: 'pending', remediationErrors: null });
+    expect(await removed()).toEqual(['Toolbar']);
+  });
+
+  it('a retry after an error uses the order: the failed attempt gave it back', async () => {
+    const { policyId, order } = await ordered();
+    const { violations } = await rowOf(policyId);
+    const store = (value: unknown) => getTestDb().update(softwareComplianceStatus).set({ violations: value as never }).where(eq(softwareComplianceStatus.policyId, policyId));
+    await store([{ type: 'unauthorized', software: { name: 5 } }]);
+    await expect(work(order)).rejects.toThrow(/trim/);
+    expect((await orders())[0]!.consumedAt).toBeNull();
+    await store(violations);
+    expect((await work(order)).commandsQueued).toBe(1);
+    expect(await removed()).toEqual(['Toolbar']);
+  });
+});
+
 describe('a job that ends before the route has marked the devices', () => {
   /** The queue hands each job to a worker at once. */
   const workAtOnce = () => vi.spyOn(getSoftwareRemediationQueue(), 'add').mockImplementation((async (_name: string, data: any) => {
