@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Portalbenutzer deaktivieren",
-      "message": "{{person}} deaktivieren? Diese Person kann sich nicht mehr im Portal dieser Organisation anmelden, auch nicht mit Microsoft oder Google, bis jemand sie reaktiviert, und sie kann das Office-Add-in nicht verwenden. Ist sie gerade angemeldet, wird sie abgemeldet."
+      "message": "{{person}} deaktivieren? Mit diesem Konto ist keine Anmeldung im Portal dieser Organisation mehr möglich, weder mit Passwort noch mit Microsoft oder Google, bis jemand es reaktiviert. Ist es gerade angemeldet, wird es abgemeldet."
     },
     "removeDialog": {
       "title": "Portalbenutzer entfernen",

@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Disabilita utente del portale",
-      "message": "Disabilitare {{person}}? Non potrà accedere al portale di questa organizzazione, nemmeno con Microsoft o Google, né usare il componente aggiuntivo di Office finché qualcuno non riattiverà l'account. Se ha una sessione aperta, verrà chiusa."
+      "message": "Disabilitare {{person}}? Con questo account non sarà possibile accedere al portale di questa organizzazione, né con password né con Microsoft o Google, finché qualcuno non lo riattiverà. Se ha una sessione aperta, verrà chiusa."
     },
     "removeDialog": {
       "title": "Rimuovi utente del portale",

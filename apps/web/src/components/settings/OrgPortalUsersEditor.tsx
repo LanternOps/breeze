@@ -140,6 +140,9 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
     }
   };
 
+  /** Unlocks only its own row: another row's request can still be running. */
+  const release = (userId: string) => setBusyId((current) => (current === userId ? null : current));
+
   const mutate = async (userId: string, path: string, method: string, body?: unknown, successMessage?: string) => {
     setBusyId(userId);
     try {
@@ -157,7 +160,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
-      setBusyId(null);
+      release(userId);
     }
   };
 
@@ -183,7 +186,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
       if (!(err instanceof ActionError)) throw err;
       if (err.status !== 401) setDisableError(err.message);
     } finally {
-      setBusyId(null);
+      release(target.id);
     }
   };
 
@@ -203,7 +206,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
-      setBusyId(null);
+      release(userId);
     }
   };
 
@@ -497,7 +500,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
 
       <ConfirmDialog
         open={pendingDisable !== null}
-        onClose={() => { if (busyId === null) setPendingDisable(null); }}
+        onClose={() => { if (busyId !== pendingDisable?.id) setPendingDisable(null); }}
         onConfirm={() => { if (pendingDisable) void disable(pendingDisable); }}
         title={t('orgPortalUsersEditor.disableDialog.title')}
         message={pendingDisable

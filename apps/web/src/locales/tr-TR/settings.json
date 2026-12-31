@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Portal kullanıcısını devre dışı bırak",
-      "message": "{{person}} devre dışı bırakılsın mı? Bu kişi, biri hesabını yeniden etkinleştirene kadar Microsoft veya Google ile de olsa bu kuruluşun portalında oturum açamaz ve Office eklentisini kullanamaz. Şu anda oturumu açıksa oturumu kapatılır."
+      "message": "{{person}} devre dışı bırakılsın mı? Biri yeniden etkinleştirene kadar bu hesapla parola, Microsoft veya Google kullanılarak bu kuruluşun portalında oturum açılamaz. Hesabın şu anda açık bir oturumu varsa kapatılır."
     },
     "removeDialog": {
       "title": "Portal kullanıcısını kaldır",

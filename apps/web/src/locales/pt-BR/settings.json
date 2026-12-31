@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Desativar usuário do portal",
-      "message": "Desativar {{person}}? Essa pessoa não poderá entrar no portal desta organização, nem com Microsoft ou Google, nem usar o suplemento do Office até que alguém a reative. Se estiver com uma sessão aberta agora, ela será encerrada."
+      "message": "Desativar {{person}}? Não será possível entrar no portal desta organização com esta conta, seja com senha, Microsoft ou Google, até que alguém a reative. Se ela estiver com uma sessão aberta agora, a sessão será encerrada."
     },
     "removeDialog": {
       "title": "Remover usuário do portal",

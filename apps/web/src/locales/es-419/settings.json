@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Desactivar usuario del portal",
-      "message": "¿Desactivar a {{person}}? No podrá iniciar sesión en el portal de esta organización, tampoco con Microsoft o Google, ni usar el complemento de Office hasta que alguien reactive su cuenta. Si tiene una sesión abierta ahora, se cerrará."
+      "message": "¿Desactivar a {{person}}? Con esta cuenta no se podrá iniciar sesión en el portal de esta organización, ni con contraseña ni con Microsoft o Google, hasta que alguien la reactive. Si tiene una sesión abierta ahora, se cerrará."
     },
     "removeDialog": {
       "title": "Eliminar usuario del portal",

@@ -2638,7 +2638,7 @@
     },
     "disableDialog": {
       "title": "Disable portal user",
-      "message": "Disable {{person}}? They can't sign in to this organization's portal until someone reactivates them. That includes Microsoft and Google sign-in, and the Office add-in stops working for them too. If they are signed in now, they are signed out."
+      "message": "Disable {{person}}? This account can't be used to sign in to this organization's portal, with a password, Microsoft or Google, until someone reactivates it. If it is signed in now, it is signed out."
     },
     "removeDialog": {
       "title": "Remove portal user",

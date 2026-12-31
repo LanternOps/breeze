@@ -152,9 +152,9 @@ describe('OrgPortalUsersEditor', () => {
     it('names the person and says what happens, and sends nothing until it is confirmed', async () => {
       const dialog = await openDialog();
       expect(dialog).toHaveTextContent('Pat Doe (pat@acme.example)');
-      expect(dialog).toHaveTextContent(/can't sign in to this organization's portal until someone reactivates/);
-      expect(dialog).toHaveTextContent(/Microsoft and Google/);
-      expect(dialog).toHaveTextContent(/signed in now, they are signed out/);
+      expect(dialog).toHaveTextContent(
+        "This account can't be used to sign in to this organization's portal, with a password, Microsoft or Google, until someone reactivates it. If it is signed in now, it is signed out.",
+      );
       expect(patches()).toHaveLength(0);
 
       fetchWithAuth.mockResolvedValueOnce(ok({ data: { id: 'pu-1', status: 'disabled' } }));
@@ -211,6 +211,25 @@ describe('OrgPortalUsersEditor', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       fireEvent.click(await screen.findByTestId('portal-user-disable-pu-1'));
       expect(within(await screen.findByTestId('portal-user-disable-dialog')).queryByRole('alert')).toBeNull();
+    });
+
+    it('another row that finishes meanwhile does not unlock the running request, and Cancel works before it starts', async () => {
+      const off = { ...pat, id: 'pu-2', email: 'off@acme.example', name: null, status: 'disabled', effectiveStatus: 'disabled' };
+      fetchWithAuth.mockResolvedValueOnce(ok({ data: [pat, off] }));
+      render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+      let failOther: (response: unknown) => void = () => {};
+      fetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { failOther = resolve; }));
+      fireEvent.click(await screen.findByTestId('portal-user-enable-pu-2'));
+      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('portal-user-disable-dialog')).toBeNull());
+
+      fireEvent.click(screen.getByTestId('portal-user-disable-pu-1'));
+      fetchWithAuth.mockReturnValueOnce(new Promise(() => {}));
+      fireEvent.click(await screen.findByTestId('portal-user-disable-confirm'));
+      failOther({ ok: false, status: 409, json: async () => ({ error: 'no' }) });
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'no' })));
+      expect(screen.getByTestId('portal-user-disable-confirm')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('enabling needs no question', async () => {
