@@ -78,7 +78,6 @@
       "readOnly": "Los chats anteriores son de solo lectura. Usa «Iniciar chat» para comenzar una conversación.",
       "ended": "Finalizado"
     },
-    "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
     "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
@@ -545,6 +544,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} omitido{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "El ticket ya tiene este valor. No se cambió nada.",
+      "allUnchanged_other": "Los {{count}} tickets ya tienen este valor. No se cambió nada.",
+      "allMerged": "No se eliminó nada: un ticket fusionado no se puede restaurar, así que se omite.",
       "failedSuffix": ", {{failed}} falló",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -554,21 +556,34 @@
         "assigneeWrongPartner": "el cesionario pertenece a otro socio",
         "concurrentModification": "modificado por alguien más",
         "ticketPartnerUnresolvable": "socio de ticket irresoluble",
+        "ticketMerged": "fusionado en otro ticket",
+        "unchanged": "ya con este valor",
+        "assigneeNotEligible": "la persona no puede trabajar en el ticket",
         "other": "otros errores"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "¿Cerrar {{count}} ticket?",
-      "title_other": "¿Cerrar {{count}} tickets?",
-      "message_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
-      "message_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
-      "confirm": "Cerrar de todos modos"
+    "bulkQuestion": {
+      "close_one": "¿Cerrar {{count}} ticket?",
+      "close_other": "¿Cerrar {{count}} tickets?",
+      "status_one": "¿Cambiar el estado de {{count}} ticket a {{status}}?",
+      "status_other": "¿Cambiar el estado de {{count}} tickets a {{status}}?",
+      "assign_one": "¿Asignar {{count}} ticket a {{name}}?",
+      "assign_other": "¿Asignar {{count}} tickets a {{name}}?",
+      "unassign_one": "¿Quitar la asignación de {{count}} ticket?",
+      "unassign_other": "¿Quitar la asignación de {{count}} tickets?",
+      "openSteps_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
+      "openSteps_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
+      "unchanged_one": "{{count}} ticket más ya tiene este valor y queda como está.",
+      "unchanged_other": "{{count}} tickets más ya tienen este valor y quedan como están.",
+      "closeAnyway": "Cerrar de todos modos"
     },
     "bulkDeleteDialog": {
       "title": "¿Eliminar ticket {{count}}?",
       "title_one": "¿Eliminar ticket {{count}}?",
       "title_other": "¿Eliminar entradas {{count}}?",
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
+      "merged_one": "Se omite {{count}} ticket fusionado, porque un ticket fusionado no se puede restaurar.",
+      "merged_other": "Se omiten {{count}} tickets fusionados, porque un ticket fusionado no se puede restaurar.",
       "confirm": "Eliminar entradas"
     },
     "rowDeleteDialog": {
