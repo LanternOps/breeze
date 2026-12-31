@@ -4,7 +4,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),

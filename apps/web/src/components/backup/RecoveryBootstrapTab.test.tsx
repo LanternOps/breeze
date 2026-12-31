@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -22,6 +22,8 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
     blob: vi.fn().mockResolvedValue(new Blob()),
   }) as unknown as Response;
+
+const restoreType = () => document.getElementById('recovery-bootstrap-restore-type') as HTMLSelectElement;
 
 /** No snapshot is chosen in advance: pick the complete one, then create. */
 async function createToken() {
@@ -55,6 +57,7 @@ describe('RecoveryBootstrapTab', () => {
               label: 'Nightly Snapshot',
               timestamp: '2026-03-28T10:00:00Z',
               size: 2147483648,
+              bareMetalRestorable: true,
             },
           ],
         });
@@ -130,7 +133,7 @@ describe('RecoveryBootstrapTab', () => {
           status: 'active',
           sessionStatus: 'pending',
           createdAt: '2026-03-31T10:00:00Z',
-          expiresAt: '2026-04-01T10:00:00Z',
+          expiresAt: '2099-04-01T10:00:00Z',
           bootstrap: {
             version: 1,
             minHelperVersion: '0.5.0',
@@ -193,7 +196,7 @@ describe('RecoveryBootstrapTab', () => {
           status: 'active',
           sessionStatus: 'pending',
           createdAt: '2026-03-31T10:00:00Z',
-          expiresAt: '2026-04-01T10:00:00Z',
+          expiresAt: '2099-04-01T10:00:00Z',
           bootstrap: {
             version: 1,
             minHelperVersion: '0.5.0',
@@ -214,7 +217,7 @@ describe('RecoveryBootstrapTab', () => {
           status: 'active',
           sessionStatus: 'pending',
           createdAt: '2026-03-31T08:00:00Z',
-          expiresAt: '2026-04-01T08:00:00Z',
+          expiresAt: '2099-04-01T08:00:00Z',
           bootstrap: {
             version: 1,
             minHelperVersion: '0.5.0',
@@ -526,7 +529,7 @@ describe('RecoveryBootstrapTab', () => {
           status: 'active',
           sessionStatus: 'pending',
           createdAt: '2026-03-31T10:00:00Z',
-          expiresAt: '2026-04-01T10:00:00Z',
+          expiresAt: '2099-04-01T10:00:00Z',
           restoreJobId: 'restore-9',
           linkedRestoreJob: {
             id: 'restore-9',
@@ -579,7 +582,7 @@ describe('RecoveryBootstrapTab', () => {
           status: 'used',
           sessionStatus: 'completed',
           createdAt: '2026-03-31T10:00:00Z',
-          expiresAt: '2026-04-01T10:00:00Z',
+          expiresAt: '2099-04-01T10:00:00Z',
           restoreJobId: 'restore-9',
           linkedRestoreJob: {
             id: 'restore-9',
@@ -685,6 +688,7 @@ describe('RecoveryBootstrapTab', () => {
     render(<RecoveryBootstrapTab />);
     await screen.findByText(/^Nightly Snapshot/);
 
+    fireEvent.change(restoreType(), { target: { value: 'bare_metal' } });
     await createToken();
 
     await waitFor(() => {
@@ -703,7 +707,7 @@ describe('RecoveryBootstrapTab', () => {
       String(input) === '/backup/bmr/tokens?limit=100'
         ? makeJsonResponse({
             data: [
-              { id: 'token-active', deviceId: 'device-1', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T08:00:00Z', expiresAt: '2026-04-01T08:00:00Z' },
+              { id: 'token-active', deviceId: 'device-1', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T08:00:00Z', expiresAt: '2099-04-01T08:00:00Z' },
               { id: 'token-expired', deviceId: 'device-2', snapshotId: 'snapshot-1', restoreType: 'selective', status: 'expired', createdAt: '2026-03-30T08:00:00Z', expiresAt: '2026-03-30T09:00:00Z' },
             ],
           })
@@ -803,7 +807,7 @@ describe('RecoveryBootstrapTab', () => {
             sessionStatus: 'authenticated',
             authenticatedAt: '2026-03-31T10:01:00Z',
             createdAt: '2026-03-31T10:00:00Z',
-            expiresAt: '2026-04-01T10:00:00Z',
+            expiresAt: '2099-04-01T10:00:00Z',
           });
         }
         return base(input, init);
@@ -878,7 +882,7 @@ describe('RecoveryBootstrapTab token list', () => {
   const STORAGE_KEY = 'breeze-backup-recovery-bootstrap-catalog';
   const token = (n: number, device?: Record<string, string>) => ({
     id: `token-${n}`, deviceId: `device-${n}`, device, snapshotId: 's1', restoreType: 'full', status: 'active',
-    createdAt: new Date(Date.UTC(2026, 2, 31) - n * 60_000).toISOString(), expiresAt: '2026-04-01T10:00:00Z',
+    createdAt: new Date(Date.UTC(2026, 2, 31) - n * 60_000).toISOString(), expiresAt: '2099-04-01T10:00:00Z',
   });
   let pages: Record<string, () => Response>;
 
@@ -923,18 +927,60 @@ describe('RecoveryBootstrapTab token list', () => {
     expect(texts[1]).toMatch(/SRV01 — Nightly — .*:45/);
   });
 
-  it('says that the list is cut and loads the next page (F34)', async () => {
-    const first = Array.from({ length: 100 }, (_, i) => token(i + 1));
-    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: first, pagination: { limit: 100, offset: 0, count: 100, total: 101 } });
+  const many = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => token(from + i));
+  const page = (rows: unknown[], offset: number, total: number) => () => makeJsonResponse({ data: rows, pagination: { limit: 100, offset, count: rows.length, total } });
+  const more = () => fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+
+  it('says that the list is cut until every token of the server is loaded (F34)', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = page(many(1, 100), 0, 101);
     // A token made meanwhile moves the pages by one: token-100 comes again.
-    pages['/backup/bmr/tokens?limit=100&offset=100'] = () => makeJsonResponse({ data: [token(100), token(101)], pagination: { limit: 100, offset: 100, count: 2, total: 102 } });
+    pages['/backup/bmr/tokens?limit=100&offset=100'] = page([token(100), token(101)], 100, 102);
     render(<RecoveryBootstrapTab />);
     expect(await screen.findByTestId('recovery-tokens-cut')).toHaveTextContent('not complete');
     expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('100 of 101 tokens loaded');
-    fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+    more();
     await screen.findByText('token-101', { selector: 'td p' });
     expect(rowIds()).toHaveLength(101);
+    // The new token is still missing: the list says so, and the button reads from the start.
+    expect(screen.getByTestId('recovery-tokens-cut')).toBeInTheDocument();
+    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 102 tokens loaded');
+    pages['/backup/bmr/tokens?limit=100'] = page([token(0), ...many(1, 99)], 0, 102);
+    more();
+    await screen.findByText('token-0', { selector: 'td p' });
     expect(screen.queryByTestId('recovery-tokens-cut')).toBeNull();
+    expect(screen.queryByTestId('recovery-search-cut')).toBeNull();
+    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('102 tokens loaded');
+  });
+
+  it('names the total beside the filters while tokens are missing', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = page(many(1, 100), 0, 101);
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByTestId('recovery-filter-count')).toHaveTextContent('100 of 101');
+    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: 'token-100' } });
+    expect(screen.getByTestId('recovery-filter-count')).toHaveTextContent('1 of 101');
+  });
+
+  it('reads on when a page brings nothing new, until it finds the missing token', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = page(many(1, 100), 0, 201);
+    pages['/backup/bmr/tokens?limit=100&offset=100'] = page(many(1, 100), 100, 201);
+    pages['/backup/bmr/tokens?limit=100&offset=200'] = page([token(101)], 200, 201);
+    render(<RecoveryBootstrapTab />);
+    await screen.findByTestId('recovery-tokens-cut');
+    more();
+    await screen.findByText('token-101', { selector: 'td p' });
+    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('101 of 201');
+  });
+
+  it('ends a search for missing tokens after one round, and can be asked again', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = page([token(1)], 0, 2);
+    render(<RecoveryBootstrapTab />);
+    await screen.findByTestId('recovery-tokens-cut');
+    pages['/backup/bmr/tokens?limit=100&offset=1'] = page([], 1, 2);
+    fetchMock.mockClear();
+    more();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more tokens' })).toBeEnabled());
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('keeps the loaded rows and offers the page again when it cannot be read', async () => {
@@ -1049,6 +1095,246 @@ describe('RecoveryBootstrapTab token list', () => {
     expect(screen.queryByTestId('recovery-token-revoke-dialog')).toBeNull();
   });
 
+  /** Requests that wait for their answer, by method and address. */
+  function hold() {
+    const waiting = new Map<string, (r: Response) => void>();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const key = `${init?.method ?? 'GET'} ${String(input)}`;
+      return key.startsWith('GET /backup/bmr/tokens/') || key.startsWith('DELETE ') || key.includes('/recover/authenticate')
+        ? new Promise<Response>((resolve) => waiting.set(key, resolve)) : base(input, init);
+    });
+    return { waiting, answer: (key: string, body: unknown, ok = true) => act(async () => waiting.get(key)!(makeJsonResponse(body, ok))) };
+  }
+  const rowOf = (id: string) => screen.getByText(id, { selector: 'td p' }).closest('tr')!;
+  const press = (id: string, name: string) => fireEvent.click(within(rowOf(id)).getByRole('button', { name }));
+  const two = () => { pages['/backup/bmr/tokens?limit=100'] = page([token(1), token(2)], 0, 2); };
+
+  it('does not show a revoked token as active when an older refresh answers last', async () => {
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-1', { selector: 'td p' });
+    const { answer } = hold();
+    press('token-1', 'Refresh');
+    press('token-1', 'Revoke');
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await answer('DELETE /backup/bmr/tokens/token-1', { id: 'token-1', status: 'revoked' });
+    expect(rowOf('token-1')).toHaveTextContent('Revoked');
+    await answer('GET /backup/bmr/tokens/token-1', token(1));
+    expect(rowOf('token-1')).toHaveTextContent('Revoked');
+    expect(rowOf('token-1')).not.toHaveTextContent('Active');
+    // A refresh asked for after that is taken.
+    press('token-1', 'Refresh');
+    await answer('GET /backup/bmr/tokens/token-1', { ...token(1), status: 'expired' });
+    expect(rowOf('token-1')).toHaveTextContent('Expired');
+  });
+
+  it('counts a token made while the list was read', async () => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T09:10:00Z' }] });
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ ...token(7), token: 'brz_rec_x' }, true, 201);
+    pages['/backup/bmr/tokens?limit=100'] = page([token(1)], 0, 3);
+    render(<RecoveryBootstrapTab />);
+    await screen.findByTestId('recovery-tokens-cut');
+    let late!: (r: Response) => void;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/bmr/tokens?limit=100&offset=1'
+      ? new Promise<Response>((resolve) => { late = resolve; }) : base(input, init)));
+    more();
+    await createToken();
+    await screen.findByText('token-7', { selector: 'td p' });
+    pages['/backup/bmr/tokens?limit=100'] = page([token(7), token(1)], 0, 4);
+    // This answer is from before: it does not know token-7, and token-3 is missing in it.
+    await act(async () => late(page([token(2)], 1, 3)()));
+    await waitFor(() => expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('3 of 4 tokens loaded'));
+  });
+
+  it('does not take an older answer of the lookup by ID over a revoke', async () => {
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-1', { selector: 'td p' });
+    const { answer } = hold();
+    fireEvent.change(screen.getByLabelText('Token ID'), { target: { value: 'token-1' } });
+    fireEvent.click(within(screen.getByTestId('recovery-token-lookup')).getByRole('button', { name: 'Load' }));
+    press('token-1', 'Revoke');
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await answer('DELETE /backup/bmr/tokens/token-1', {});
+    await answer('GET /backup/bmr/tokens/token-1', token(1));
+    expect(rowOf('token-1')).toHaveTextContent('Revoked');
+  });
+
+  it('holds the buttons of a token by its own requests only', async () => {
+    two();
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-2', { selector: 'td p' });
+    const { answer } = hold();
+    const refresh = (id: string) => within(rowOf(id)).getByRole('button', { name: 'Refresh' });
+    press('token-1', 'Refresh');
+    expect(refresh('token-2')).toBeEnabled();
+    press('token-2', 'Refresh');
+    await answer('GET /backup/bmr/tokens/token-2', token(2));
+    expect(refresh('token-2')).toBeEnabled();
+    expect(refresh('token-1')).toBeDisabled();
+    await answer('GET /backup/bmr/tokens/token-1', token(1));
+    expect(refresh('token-1')).toBeEnabled();
+  });
+
+  it('does not sign in with a token that was revoked while Preview checked it', async () => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T09:10:00Z' }] });
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ ...token(7), token: 'brz_rec_x' }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    await createToken();
+    await screen.findByText('token-7', { selector: 'td p' });
+    const { answer, waiting } = hold();
+    press('token-7', 'Preview');
+    press('token-7', 'Revoke');
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await answer('DELETE /backup/bmr/tokens/token-7', {});
+    await answer('GET /backup/bmr/tokens/token-7', token(7));
+    expect([...waiting.keys()].some((key) => key.includes('authenticate'))).toBe(false);
+    expect(rowOf('token-7')).toHaveTextContent('Revoked');
+  });
+
+  it('keeps the bundles of a revoked token expired when an older read answers last', async () => {
+    const bundle = { id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'ready_signed', downloadPath: '/d' };
+    pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({ data: [bundle] });
+    pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({}, false);
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByText('Ready Signed')).toBeInTheDocument();
+    let late!: (r: Response) => void;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/backup/bmr/media')
+      ? new Promise<Response>((resolve) => { late = resolve; }) : base(input, init)));
+    fireEvent.click(within(screen.getByTestId('recovery-boot-media-error')).getByRole('button', { name: 'Retry' }));
+    press('token-1', 'Revoke');
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    await waitFor(() => expect(screen.queryByText('Ready Signed')).toBeNull());
+    await act(async () => late(makeJsonResponse({ data: [bundle] })));
+    expect(screen.queryByText('Ready Signed')).toBeNull();
+  });
+
+  it.each([
+    ['revoked', { status: 'revoked' }, 'This token was revoked.'],
+    ['expired', { status: 'expired' }, 'This token has expired.'],
+    ['past its time', { expiresAt: '2026-01-01T00:00:00Z' }, 'This token has expired.'],
+    ['used', { status: 'used', sessionStatus: 'completed' }, 'This token was used.'],
+  ])('holds Preview and Create bundle of a token that is %s, and says why', async (_name, state, reason) => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T09:10:00Z' }] });
+    // Made in this visit, so that its secret is known and Preview is there at all.
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ ...token(7), token: 'brz_rec_x', ...state }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    await createToken();
+    await screen.findByText('token-7', { selector: 'td p' });
+    const preview = within(rowOf('token-7')).getByRole('button', { name: 'Preview' });
+    expect(preview).toBeDisabled();
+    expect(preview.title).toContain(reason);
+    expect(screen.getByRole('button', { name: 'Preview bootstrap bundle' })).toBeDisabled();
+    expect(screen.getByTestId('preview-unavailable-reason')).toHaveTextContent(reason);
+    const bundle = screen.getByRole('button', { name: 'Create bundle' });
+    expect(bundle).toBeDisabled();
+    expect(bundle).toHaveAccessibleDescription(new RegExp(reason));
+    expect(screen.getByTestId('recovery-bundle-blocked')).toHaveTextContent(reason);
+  });
+
+  it('holds Create bundle when the snapshot of the token is gone', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = page([{ ...token(1), snapshotId: null }], 0, 1);
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByTestId('recovery-bundle-blocked')).toHaveTextContent('The snapshot of this token no longer exists.');
+    expect(screen.getByRole('button', { name: 'Create bundle' })).toBeDisabled();
+  });
+
+  describe('for a role', () => {
+    const role = (...grants: [string, string][]) =>
+      useAuthStore.setState({ user: { id: 'u1', permissions: grants.map(([resource, action]) => ({ resource, action })) } as never });
+    beforeEach(() => {
+      pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T09:10:00Z' }] });
+    });
+    afterEach(() => useAuthStore.setState({ user: null }));
+    const open = async () => {
+      render(<RecoveryBootstrapTab />);
+      await screen.findByText('token-1', { selector: 'td p' });
+      await screen.findByRole('option', { name: /Nightly Snapshot/ });
+      fireEvent.change(document.getElementById('recovery-bootstrap-snapshot')!, { target: { value: 'snapshot-1' } });
+    };
+
+    it('that may only read, holds what changes something and says why', async () => {
+      role(['backup', 'read']);
+      await open();
+      const create = screen.getByRole('button', { name: 'Create token' });
+      expect(create).toBeDisabled();
+      expect(create).toHaveAccessibleDescription('Your role does not allow you to create recovery tokens.');
+      const revoke = within(rowOf('token-1')).getByRole('button', { name: 'Revoke' });
+      expect(revoke).toBeDisabled();
+      expect(revoke).toHaveAccessibleDescription('Your role does not allow you to revoke recovery tokens.');
+      expect(screen.getByRole('button', { name: 'Create bundle' })).toBeDisabled();
+      expect(screen.getByTestId('recovery-bundle-blocked')).toHaveTextContent('Your role does not allow you to create recovery bundles.');
+      expect(within(rowOf('token-1')).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+      const code = screen.getByRole('button', { name: 'Create recovery code' });
+      expect(code).toBeDisabled();
+      expect(code).toHaveAccessibleDescription('Your role does not allow you to create recovery codes.');
+    });
+
+    it('that may write backups but not run anything on devices, holds only the new token and the new code', async () => {
+      role(['backup', 'read'], ['backup', 'write']);
+      await open();
+      expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Create recovery code' })).toBeDisabled();
+      expect(within(rowOf('token-1')).getByRole('button', { name: 'Revoke' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Create bundle' })).toBeEnabled();
+    });
+
+    it('that may do both, holds nothing', async () => {
+      role(['backup', '*'], ['devices', 'execute']);
+      await open();
+      for (const name of ['Create token', 'Create recovery code', 'Create bundle', 'Revoke']) expect(screen.getByRole('button', { name })).toBeEnabled();
+      expect(screen.queryByText(/Your role does not allow/)).toBeNull();
+    });
+  });
+
+  describe('the restore type of a new token', () => {
+    beforeEach(() => {
+      pages['/backup/snapshots'] = () => makeJsonResponse({ data: [
+        { id: 'whole', label: 'Whole machine', createdAt: '2026-03-28T09:10:00Z', bareMetalRestorable: true },
+        { id: 'files', label: 'Files only', createdAt: '2026-03-28T09:10:00Z', bareMetalRestorable: false },
+        { id: 'unknown', label: 'Not assessed', createdAt: '2026-03-28T09:10:00Z', bareMetalRestorable: null },
+      ] });
+    });
+    const choose = async (id: string) => {
+      await screen.findByRole('option', { name: /Files only/ });
+      fireEvent.change(document.getElementById('recovery-bootstrap-snapshot')!, { target: { value: id } });
+    };
+    const create = () => screen.getByRole('button', { name: 'Create token' });
+
+    it('starts as one that the chosen snapshot allows', async () => {
+      render(<RecoveryBootstrapTab />);
+      await choose('files');
+      expect(restoreType()).toHaveValue('full');
+      await choose('whole');
+      expect(restoreType()).toHaveValue('bare_metal');
+      await choose('unknown');
+      expect(restoreType()).toHaveValue('full');
+      fireEvent.click(create());
+      await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => String(init?.body).includes('"restoreType":"full"'))).toBe(true));
+    });
+
+    it('stays the one the person chose, and says when the snapshot does not allow it', async () => {
+      render(<RecoveryBootstrapTab />);
+      await screen.findByRole('option', { name: /Files only/ });
+      fireEvent.change(restoreType(), { target: { value: 'selective' } });
+      await choose('whole');
+      expect(restoreType()).toHaveValue('selective');
+      expect(create()).toBeEnabled();
+      fireEvent.change(restoreType(), { target: { value: 'bare_metal' } });
+      expect(create()).toBeEnabled();
+      await choose('files');
+      expect(restoreType()).toHaveValue('bare_metal');
+      expect(create()).toBeDisabled();
+      expect(create()).toHaveAccessibleDescription(/not marked Bare-metal restorable. Choose Full or Selective/);
+    });
+
+    it('is named by the guidance at the top', async () => {
+      render(<RecoveryBootstrapTab />);
+      expect(await screen.findByTestId('recovery-way-token')).toHaveTextContent('Choose the restore type Full, or Selective for a part. Bare metal needs a snapshot marked Bare-metal restorable.');
+    });
+  });
+
   it('does not find a token by a word that its row does not show (F35)', async () => {
     pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [{ ...token(1), restoreType: 'bare_metal' }] });
     render(<RecoveryBootstrapTab />);
@@ -1156,7 +1442,7 @@ describe('RecoveryBootstrapTab token table device cell', () => {
       const url = String(input);
       if (url === '/backup/bmr/tokens?limit=100') {
         return makeJsonResponse({
-          data: [{ id: 'token-row', deviceId, ...(device === undefined ? {} : { device }), snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T10:00:00Z', expiresAt: '2026-04-01T10:00:00Z' }],
+          data: [{ id: 'token-row', deviceId, ...(device === undefined ? {} : { device }), snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T10:00:00Z', expiresAt: '2099-04-01T10:00:00Z' }],
         });
       }
       return makeJsonResponse({ data: [] });
