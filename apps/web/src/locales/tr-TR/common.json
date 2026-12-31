@@ -2617,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Bulgu yüklenemedi",
+          "runsFailed": "En son düzeltme çalıştırmaları okunamadı.",
           "lifecycleFailed": "Bulgu güncellenemedi"
         },
         "resolutionReasons": {
@@ -2627,6 +2628,20 @@
           "log_correlation": "Günlük korelasyonu",
           "device_reliability": "Cihaz güvenilirliği"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Cihazlar",
+        "metric": "Metrik",
+        "pattern": "Örüntü",
+        "highestScore": "En yüksek puan",
+        "occurrences": "Görülme sayısı",
+        "belowScore": "Şu puanın altındakiler listelenir",
+        "sampleOccurrences_one": "{{formatted}} kez görüldü",
+        "sampleOccurrences_other": "{{formatted}} kez görüldü",
+        "sampleScore": "puan {{score}}",
+        "sampleObserved": "{{observed}} (olağan {{usual}})",
+        "examples": "Örnek olarak {{total}} cihazdan {{shown}} tanesi",
+        "showRaw": "Ham kanıtı göster"
       },
       "FixPicker": {
         "title": "Bulmayı düzeltin",
@@ -2683,6 +2698,7 @@
         "counts": "{{succeeded}} başarılı oldu, {{failed}} başarısız oldu, {{skipped}} atlandı, {{targets}} hedeflendi",
         "polling": "Çalıştırma aktifken yenileniyor…",
         "targetsEmpty": "Bu çalıştırmada hiçbir cihazı göremiyorsunuz.",
+        "wholeResult": "Sonucun tamamını göster",
         "targetStatuses": {
           "pending": "Beklemede",
           "queued": "Sıraya alındı",

@@ -2617,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "No se pudo cargar el hallazgo",
+          "runsFailed": "No se pudieron leer las ejecuciones de remediación más recientes.",
           "lifecycleFailed": "No se pudo actualizar el hallazgo"
         },
         "resolutionReasons": {
@@ -2627,6 +2628,20 @@
           "log_correlation": "Correlación de registros",
           "device_reliability": "Confiabilidad del dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivos",
+        "metric": "Métrica",
+        "pattern": "Patrón",
+        "highestScore": "Puntuación más alta",
+        "occurrences": "Apariciones",
+        "belowScore": "Se incluyen con puntuación menor que",
+        "sampleOccurrences_one": "{{formatted}} aparición",
+        "sampleOccurrences_other": "{{formatted}} apariciones",
+        "sampleScore": "puntuación {{score}}",
+        "sampleObserved": "{{observed}} (habitual {{usual}})",
+        "examples": "{{shown}} de {{total}} dispositivos como ejemplo",
+        "showRaw": "Mostrar la evidencia sin procesar"
       },
       "FixPicker": {
         "title": "Remediar hallazgo",
@@ -2683,6 +2698,7 @@
         "counts": "{{succeeded}} con éxito, {{failed}} con error, {{skipped}} omitidos de {{targets}} objetivos",
         "polling": "Actualizando mientras la ejecución está activa…",
         "targetsEmpty": "Ningún dispositivo de esta ejecución es visible para ti.",
+        "wholeResult": "Mostrar el resultado completo",
         "targetStatuses": {
           "pending": "Pendiente",
           "queued": "En cola",
