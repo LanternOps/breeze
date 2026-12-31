@@ -8,7 +8,8 @@
  * `SWEEP_SCOPE_CHANGED`, the running group after `SWEEP_ALREADY_RUNNING`).
  */
 import { fetchWithAuth } from '@/stores/auth';
-import { runAction } from '@/lib/runAction';
+import { ActionError, runAction } from '@/lib/runAction';
+import { isTrustDenial } from '@/lib/trustProbation';
 import { throwIfNotOk } from '@/lib/httpError';
 import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
@@ -232,10 +233,16 @@ export async function cancelSweep(id: string): Promise<SweepCancelResult> {
   return body.data;
 }
 
+/** The server cancels every sweep of a group or none: it answers this when one of them is not the caller's to cancel. */
+export const isGroupRefusal = (err: unknown): boolean =>
+  err instanceof ActionError && err.status === 403 && err.code === undefined && !isTrustDenial(err.body);
+
 export async function cancelSweepGroup(groupId: string): Promise<SweepCancelResult> {
   const body = await runAction<{ data: SweepCancelResult }>({
     request: () => fetchWithAuth(`${BASE}/groups/${encodeURIComponent(groupId)}/cancel`, { method: 'POST' }),
     errorFallback: fallback(),
+    // The panel says what became of the group, see `isGroupRefusal`.
+    suppressErrorToast: (status, code, body) => status === 403 && code === undefined && !isTrustDenial(body),
     friendly: sweepsFriendly,
     successMessage: cancelMessage,
     onUnauthorized,

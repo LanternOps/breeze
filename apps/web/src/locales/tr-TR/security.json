@@ -141,6 +141,7 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "rejected": "Reddedildi",
+      "refused": "Durduruldu",
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     },
@@ -182,6 +183,8 @@
     "error": "Hata",
     "failed": "Başarısız",
     "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
+    "noMatch": "Aramanızla eşleşen giriş yok.",
+    "titlesIncomplete": "Tüm konuşma başlıkları bilinmiyor, bu yüzden burada bir giriş eksik olabilir.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",
@@ -314,23 +317,16 @@
     "notConnectedDescription": "Algılamalarını burada görmek için Entegrasyonlar altında {{provider}} bağlantısını kurun.",
     "huntressIncidents": "Huntress Olaylar",
     "sentineloneThreats": "SentinelOne Tehditleri",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Filonuz genelinde SentinelOne ve Huntress kaynaklı tehditler ve olaylar.",
+    "description": "Bağladığınız EDR sağlayıcılarının cihazlarınızda bulduğu tehditler ve olaylar.",
     "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Diğer EDR",
     "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
     "title": "Diğer EDR algılamaları",
-    "loading": "Algılamalar yükleniyor...",
     "loadFailed": "Algılamalar yüklenemedi",
-    "showing": "{{total}} kayıttan {{from}}-{{to}} gösteriliyor",
     "refresh": "Yenile",
     "filters": {
-      "severity": "Önem derecesi",
-      "status": "Durum",
-      "provider": "Sağlayıcı",
-      "allSeverities": "Tüm önem dereceleri",
-      "allProviders": "Tüm sağlayıcılar",
       "openDefault": "Açık (varsayılan)",
       "allStatuses": "Tüm durumlar"
     },
@@ -370,7 +366,6 @@
     "never": "Hiçbir zaman",
     "coverageHeading": "Kapsam bilgisi",
     "emptyPartial": "Hiç algılama döndürülmedi. Kapsam eksik - yukarıdaki notlara bakın.",
-    "empty": "Filtrelerinizle eşleşen algılama yok.",
     "table": {
       "provider": "Sağlayıcı",
       "detection": "Algılama",
@@ -383,11 +378,44 @@
     "unnamedDetection": "Algılama",
     "detached": "Ayrılmış",
     "promoteToIncident": "Olaya yükselt",
-    "promoted": "Yükseltildi",
     "alreadyPromoted": "Zaten yükseltildi",
-    "promoteFailed": "Olay oluşturulamadı",
-    "previous": "Önceki",
-    "next": "Sonraki"
+    "promoteFailed": "Olay oluşturulamadı"
+  },
+  "edrFindings": {
+    "title": "Başlık",
+    "finding": "Bulgu",
+    "detections": "tespitler",
+    "classification": "Sınıflandırma",
+    "process": "İşlem",
+    "techniques": "MITRE teknikleri",
+    "resolvedAt": "Çözüldü",
+    "providerId": "Sağlayıcıdaki kimlik",
+    "description": "Açıklama",
+    "recommendation": "Öneri",
+    "gone": "Bu bulgu artık listede değil. Aşağıda ona dair son okunan bilgiler yer alıyor.",
+    "loadFailed": "Bulgu yüklenemedi",
+    "threatsLoadFailed": "Tehditler yüklenemedi",
+    "incidentsLoadFailed": "Olaylar yüklenemedi",
+    "notFoundTitle": "Bu bulgu listede değil",
+    "notFoundDescription": "Filtre onu dışarıda bırakıyor, sağlayıcısı artık bildirmiyor veya liste taranamayacak kadar uzun.",
+    "incidentUnsure": "Bir olay bu sağlayıcı kimliğini içeriyor, ancak başka bir bulguyla ilgili olabilir",
+    "openOnly": "Kapatılan tespitler gösterilmiyor. Görmek için bir durum seçin.",
+    "noneOpen": "Açık tespit yok.",
+    "detectionCount_one": "{{count}} tespit",
+    "detectionCount_other": "{{count}} tespit",
+    "showOpen_one": "{{provider}} için {{count}} açık tespiti göster",
+    "showOpen_other": "{{provider}} için {{count}} açık tespiti göster",
+    "onlyActive": "Yalnızca bağlı bir entegrasyonun etkin tehdidi karantinaya alınabilir",
+    "quarantineMessage": "SentinelOne dosyaları karantinaya taşır. Orada kimse açamaz ve onlara ihtiyaç duyan programlar çalışmaz olur.",
+    "withoutDevice_one": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
+    "withoutDevice_other": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
+    "quarantineRequested_one": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
+    "quarantineRequested_other": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
+    "quarantineRequestedSome": "{{total}} tehditten {{done}} tanesi için karantina istendi",
+    "refused": {
+      "nested": "Bulgu koşulları yalnızca grup dışında VE ile birleştirilebilir",
+      "notHere": "Bu liste buna göre filtrelenemez"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "EDR durumu yüklenemedi",
@@ -465,32 +493,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
     "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "actions": "Eylemler",
-    "all": "hepsi",
-    "allSeverities": "Tüm önem dereceleri",
-    "allStatuses": "Tüm durumlar",
     "category": "Kategori",
-    "critical": "Kritik",
-    "device": "Cihaz",
-    "dismissed": "Görevden alındı",
-    "failedToCreateIncident": "Olay oluşturulamadı",
-    "high": "Yüksek",
     "huntressIncidents": "Huntress Olaylar",
-    "inProgress": "Devam ediyor",
     "incidentsMatchYourFilters": "{{count}} olay filtrelerinizle eşleşiyor",
-    "loadingFleetIncidents": "Filo olayları yükleniyor...",
-    "loadingHuntressIncidents": "Huntress olay yükleniyor...",
-    "low": "Düşük",
-    "medium": "Orta",
     "noHuntressIncidentsFound": "Huntress olay bulunamadı.",
-    "open": "Aç",
-    "promoteToIncident": "Olayı Tanıtın",
-    "refresh": "Yenile",
     "reported": "Rapor edildi",
-    "resolved": "Çözüldü",
     "searchIncidents": "Arama olayları",
-    "severity": "Önem",
-    "status": "Durum",
     "title": "Başlık"
   },
   "securityPasswordPolicyPage": {
@@ -630,37 +638,12 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
     "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "actions": "Eylemler",
-    "active": "Aktif",
-    "all": "hepsi",
-    "allSeverities": "Tüm önem dereceleri",
-    "allStatuses": "Tüm durumlar",
-    "critical": "Kritik",
-    "detected": "Algılandı",
-    "device": "Cihaz",
-    "endDate": "Bitiş tarihi",
-    "failedToCreateIncident": "Olay oluşturulamadı",
-    "high": "Yüksek",
-    "inProgress": "Devam ediyor",
-    "loadingFleetThreats": "Filo tehditleri yükleniyor...",
-    "loadingSentinelOneThreats": "SentinelOne tehditleri yükleniyor...",
-    "low": "Düşük",
-    "medium": "Orta",
     "noSentinelOneThreatsFound": "Hiçbir SentinelOne tehdidi bulunamadı.",
-    "promoteToIncident": "Olayı Tanıtın",
-    "quarantined": "Karantinaya alındı",
-    "refresh": "Yenile",
-    "resolved": "Çözüldü",
     "searchThreats": "Arama tehditleri",
     "sentineloneThreats": "SentinelOne Tehditleri",
-    "severity": "Önem",
-    "startDate": "Başlangıç tarihi",
-    "status": "Durum",
     "threat": "Tehdit",
     "threatsMatchYourFilters": "{{count}} tehditler filtrelerinizle eşleşiyor",
-    "unknownThreat": "Bilinmeyen tehdit",
-    "severityFilterLabel": "Önem derecesi",
-    "statusFilterLabel": "Durum"
+    "unknownThreat": "Bilinmeyen tehdit"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -827,6 +810,12 @@
     "activeScans": "Aktif taramalar",
     "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
+    "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
+    "keepScan": "Taramayı sürdür",
+    "scanAlreadyEnded": "Tarama zaten sona erdi.",
+    "scanOfSweep": "Bu tarama bir toplu taramanın parçası. Bunun yerine toplu taramayı iptal edin.",
+    "partOfSweep": "Toplu taramanın parçası",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
     "device": "Cihaz",
@@ -1144,8 +1133,11 @@
     "device": "Cihaz",
     "loadFailed": "Tehditler yüklenemedi",
     "malware": "Kötü amaçlı yazılım",
+    "matchingFilters": "Filtrelerle eşleşen",
     "next": "Sonraki",
     "noThreatsFound": "Tehdit bulunamadı.",
+    "notCountedForDevice": "Tek bir cihaz için sayılmaz",
+    "openThreat": "Tehdidi aç",
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
     "pup": "PUP",
@@ -1164,18 +1156,25 @@
     "vulnerabilities": "Tehditler",
     "quarantineSent": "Karantina isteği gönderildi, cihaz henüz onaylamadı",
     "removalSent": "Kaldırma isteği gönderildi, cihaz henüz onaylamadı",
+    "restoreSent": "Geri yükleme isteği gönderildi, cihaz henüz onaylamadı",
     "quarantineSentCount_one": "{{count}} tehdit için karantina isteği gönderildi. Cihaz bekleniyor.",
     "quarantineSentCount_other": "{{count}} tehdit için karantina isteği gönderildi. Her biri kendi cihazını bekliyor.",
     "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
     "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
     "requestFailed": "İstek gönderilemedi",
+    "requestFailedFor": "“{{name}}” için istek başarısız oldu. Neden: {{reason}}",
     "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
     "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
+    "endedWithAnother": "Erken sona erdi: Bu cihazdaki başka bir yükseltmenin bitmesi gerekiyordu.",
+    "notConfirmed": "Cihaz tarafından onaylanmadı.",
+    "notDispatchedInTime": "Zamanında gönderilmedi. Başlatılmayacak.",
+    "userDecisionPending": "Cihazda yanıt verilmedi",
     "userDeclined": "Cihazda reddedildi",
-    "userDecisionPending": "Cihazda yanıt verilmedi"
+    "waitingForDevice": "Cihaz henüz onaylamadı. Breeze denemeye devam ediyor.",
+    "waitingForOther": "Bu cihazdaki başka bir yükseltmenin bitmesi bekleniyor."
   },
   "pamRespond": {
     "withdrawnConflict": "Kullanıcı bu isteği cihazda geri çekti."
@@ -2027,6 +2026,11 @@
       "title": "DNS entegrasyonu yapılandırılmadı",
       "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
+    "coverage": {
+      "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
+      "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
+    },
     "table": {
       "name": "İsim",
       "provider": "Sağlayıcı",
@@ -2410,6 +2414,13 @@
       "approved": "Onaylandı",
       "rejected": "Reddedildi"
     },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Değişiklik gönderilmeden önce cihaz başka bir kuruluşa taşındı."
+    },
+    "returned": {
+      "approval_expired": "Değişiklik gönderilmeden önce onayın süresi doldu. Yeniden onaylayın.",
+      "approver_lacks_execute": "Onaylayan kişinin artık buna yetkisi yok. Yeniden onaylayın."
+    },
     "actions": {
       "apply": "başvur",
       "rollback": "geri alma"
@@ -2548,8 +2559,7 @@
       "os": "İşletim Sistemi",
       "profile": "Profili",
       "active": "Aktif",
-      "updated": "Güncellendi",
-      "actions": "Eylemler"
+      "updated": "Güncellendi"
     },
     "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
@@ -2736,7 +2746,6 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler",
       "requestedBy": "İsteyen"
     },
     "approvalFilters": {
@@ -2758,6 +2767,7 @@
       "you": "Siz",
       "requesterLoading": "Ad yükleniyor...",
       "requesterUnnamed": "Başka bir kullanıcı (ad yok)",
+      "ownRequest": "Talebinizi başka birinin onaylaması gerekir.",
       "namesLoading": "Cihaz adları yükleniyor...",
       "unnamedDevices_one": "Adı gösterilemeyen {{count}} cihaz daha",
       "unnamedDevices_other": "Adı gösterilemeyen {{count}} cihaz daha"
@@ -2865,6 +2875,17 @@
       "busy_same_sweep": "Bu cihazlarda aynı toplu tarama hâlâ etkin.",
       "rule_set_not_eligible": "Cihazın işletim sistemi veya kuruluşu kural kümesinin kapsamı dışında."
     },
+    "cancelDialog": {
+      "title_one": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "title_other": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "titleMany_one": "{{count}} toplu tarama iptal edilsin mi?",
+      "titleMany_other": "{{count}} toplu tarama iptal edilsin mi?",
+      "message": "Taramasını henüz almamış cihazlar, örneğin çevrimdışı olanlar, taranmaz. Taramasını zaten almış olan bir cihaz taramayı tamamlar ve bulduklarını yine bildirir. İptal edilen bir toplu tarama sürdürülemez.",
+      "progress": "Bekleyen: {{queued}} · Dağıtılan veya çalışan: {{running}}",
+      "confirm": "Toplu taramayı iptal et",
+      "confirmMany": "Tüm toplu taramaları iptal et",
+      "keep": "Çalışmaya devam etsin"
+    },
     "dialog": {
       "title": "Cihazlarda IOC eşleşmesi tara",
       "ruleSets": "Kural kümeleri: {{names}}",
@@ -2931,11 +2952,13 @@
     },
     "panel": {
       "empty": "Henüz IOC toplu taraması yok. Bir tespit kuralı kümesinden başlatın.",
+      "loadFailed": "Toplu taramalar yüklenemedi",
       "refreshFailed": "Liste yenilenemedi. Gördükleriniz güncel olmayabilir.",
       "allSweeps": "Tüm toplu taramalar",
       "openGroup": "Grubu aç",
       "cancel": "İptal",
       "cancelAll": "Tümünü iptal et",
+      "groupCancelRefused": "Hiçbir şey iptal edilmedi. Bir grup yalnızca bütün olarak iptal edilir ve içindeki her toplu taramayı iptal etme yetkiniz yok. Diğerlerini tek tek iptal edebilirsiniz.",
       "resweep": "Güncel kurallarla yeniden tara",
       "rulesChanged": "Bu toplu tarama başladığından beri kurallar değişti",
       "queued": "Sırada: {{queued}}",
@@ -2992,6 +3015,11 @@
       "builtin": "Breeze (yerleşik)",
       "allOrgs": "Tüm kuruluşlar",
       "organization": "Kuruluş"
+    },
+    "filters": {
+      "searchScope": "Kural kümelerini ada veya açıklamaya göre arayın",
+      "notHere": "Kural kümeleri buna göre filtrelenemez",
+      "ownerNotKnown": "Kuruluş bilinmiyor"
     },
     "badges": {
       "builtin": "Yerleşik",
@@ -3072,10 +3100,12 @@
         "import": "IOC içe aktar",
         "test": "Dosya test et"
       },
-      "rename": "Kural kümesini yeniden adlandır",
+      "editDetails": "Adı ve açıklamayı düzenle",
       "enabled": "Etkin",
       "autoQuarantine": "Otomatik karantina",
       "autoQuarantineHelp": "Bu kümeyle tarama yapan her cihazda eşleşen dosyaları karantinaya taşı.",
+      "autoQuarantineOn": "Otomatik karantina açık.",
+      "autoQuarantineOff": "Otomatik karantina kapalı.",
       "deleteSet": "Sil",
       "deleteSetTitle": "Bu kural kümesi silinsin mi?",
       "deleteSetMessage": "Kuralları da silinir. Onu hâlâ listeleyen ilkeler bir sonraki taramada onu bulunamadı olarak kaydeder.",
@@ -3096,6 +3126,9 @@
       "errorLine": "Satır {{line}}:",
       "publishedVersion": "Yayımlanan sürüm {{version}}",
       "readOnlyBuiltin": "Yerleşik kural kümesi salt okunurdur. Kuralları Breeze sürümleriyle güncellenir.",
+      "readOnlyPermission": "Kural kümelerini değiştirme izniniz yok.",
+      "readOnlyPartnerWide": "Bu kural kümesi tüm kuruluşlar içindir. Onu değiştirme erişiminiz yok.",
+      "rulesNeedExecute": "Bu kural kümesinde otomatik karantina açık. Kurallarını değiştirmek devices:execute iznini gerektirir.",
       "refreshFailed": "Değişiklik gönderildi, ancak kural kümesi yeniden yüklenemedi. Gördükleriniz güncel olmayabilir."
     },
     "dialog": {

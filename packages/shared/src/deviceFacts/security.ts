@@ -41,11 +41,7 @@ export const SECURITY_FACTS: DeviceFactFamilyDefinition = {
       key: 'securityStatus.encryptionStatus', label: 'Encryption', type: 'enum', operators: FACT_ENUM,
       values: ['encrypted', 'partial', 'unencrypted', 'unknown'], sortKey: 'securityStatus.encryptionStatus',
     },
-    {
-      key: 'securityStatus.encryptionMethod', label: 'Encryption method', type: 'enum', operators: FACT_ENUM,
-      // An agent reports the first four; the server adds `none` (unencrypted) and `unknown`. Compared exactly.
-      values: ['bitlocker', 'filevault', 'luks', 'zfs', 'none', 'unknown'], sortKey: 'securityStatus.encryptionMethod',
-    },
+    { key: 'securityStatus.encryptionMethod', label: 'Encryption method', type: 'string', operators: FACT_ENUM, sortKey: 'securityStatus.encryptionMethod' },
     // Read from the escrowed keys, not from the report.
     {
       key: 'securityStatus.recoveryKeyEscrowed', label: 'Recovery key', type: 'boolean', operators: FACT_IS,

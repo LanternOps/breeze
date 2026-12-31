@@ -15,9 +15,12 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
+import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
+import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
+import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
@@ -61,11 +64,14 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
+  hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
   securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
+  ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
+  edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },

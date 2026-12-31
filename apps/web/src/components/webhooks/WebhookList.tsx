@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
+import { webhookEventLabel } from './webhookEventLabel';
 
 // The API's status vocabulary (routes/webhooks.ts). PATCH takes the same
 // values, so the toggle and the edit form's switch write `status`, never an
@@ -247,9 +248,10 @@ export default function WebhookList({
                           {eventsToShow.map(event => (
                             <span
                               key={event}
+                              title={event}
                               className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium"
                             >
-                              {event}
+                              {webhookEventLabel(event, t)}
                             </span>
                           ))}
                           {remainingEvents > 0 && (

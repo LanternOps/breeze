@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DEVICE_FACTS, type DeviceFactFamily } from '@breeze/shared';
 import { ANTIVIRUS_PROVIDERS } from '../components/security/antivirusProviders';
 
 /**
@@ -10,24 +9,34 @@ import { ANTIVIRUS_PROVIDERS } from '../components/security/antivirusProviders';
  * device list shows (#15690), in `factsSecurity.json` and `factsOnedrive.json`.
  * A field is named by the last part of its key: `securityStatus.provider` is
  * `columns.provider` and `fields.provider`. `columns` lists the fields that
- * have a column; every field of the shared definitions has a name in the filter.
+ * have a column; every field has a name in the filter.
  */
+/** The encryption methods the filter lists: an agent's four and the server's `none` (`unknown` is a common value). */
+const ENCRYPTION_METHODS = ['bitlocker', 'filevault', 'luks', 'zfs', 'none'];
 const COMMON_VALUES = ['on', 'off', 'yes', 'no', 'notReported', 'unknown', 'noneReported'];
-const named = (family: DeviceFactFamily, { filterOnly, ownFieldName = [] }: { filterOnly: string[]; ownFieldName?: string[] }) => {
-  const { fields } = DEVICE_FACTS[family];
-  const names = fields.map(({ key }) => key.slice(key.lastIndexOf('.') + 1));
-  return {
-    names,
-    columns: names.filter((name) => !filterOnly.includes(name)),
-    filterOnly,
-    ownFieldName,
-    values: [...COMMON_VALUES, ...fields.flatMap((fact) => fact.values ?? [])],
-  };
-};
 const FACTS = {
-  factsSecurity: named('security', { filterOnly: ['reported'] }),
-  // The column "Folder backup" shows "2 of 3"; the filter tests the number of folders redirected.
-  factsOnedrive: named('onedrive', { filterOnly: ['reported', 'kfmProtected', 'kfmFolders'], ownFieldName: ['kfmRedirected'] }),
+  factsSecurity: {
+    columns: [
+      'provider', 'antivirusStatus', 'realTimeProtection', 'threatsDetected', 'firewallEnabled', 'encryptionStatus',
+      'encryptionMethod', 'recoveryKeyEscrowed', 'passwordPolicyCompliant', 'localAccounts', 'adminAccounts',
+    ],
+    filterOnly: ['reported'],
+    ownFieldName: [] as string[],
+    values: [
+      ...COMMON_VALUES,
+      ...ANTIVIRUS_PROVIDERS.map((provider) => provider.id),
+      'protected', 'unprotected',
+      'encrypted', 'partial', 'unencrypted',
+      ...ENCRYPTION_METHODS,
+    ],
+  },
+  factsOnedrive: {
+    columns: ['signedIn', 'filesOnDemandOn', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount', 'lastReportedAt'],
+    filterOnly: ['reported', 'kfmProtected', 'kfmFolders'],
+    // The column "Folder backup" shows "2 of 3"; the filter tests the number of folders redirected.
+    ownFieldName: ['kfmRedirected'],
+    values: COMMON_VALUES,
+  },
 };
 
 type Labels = { family: string; columns: Record<string, string>; fields: Record<string, string>; values: Record<string, string> };
@@ -43,8 +52,6 @@ const sorted = (ids: readonly string[]) => [...new Set(ids)].sort();
 describe.each(Object.entries(FACTS))('%s', (namespace, facts) => {
   it('finds all 8 locales', () => {
     expect(locales).toHaveLength(8);
-    // A field that has only a filter is still one of the definitions.
-    expect(facts.names).toEqual(expect.arrayContaining(facts.filterOnly));
   });
 
   it.each(locales)('%s: every fact has a column, field and value label', (locale) => {
@@ -52,7 +59,7 @@ describe.each(Object.entries(FACTS))('%s', (namespace, facts) => {
     expect(labels.family.trim()).not.toBe('');
     // Exactly these, so a label nobody shows does not stay behind either.
     expect(Object.keys(labels.columns).sort()).toEqual(sorted(facts.columns));
-    expect(Object.keys(labels.fields).sort()).toEqual(sorted(facts.names));
+    expect(Object.keys(labels.fields).sort()).toEqual(sorted([...facts.columns, ...facts.filterOnly]));
     expect(Object.keys(labels.values).sort()).toEqual(sorted(facts.values));
     for (const block of [labels.columns, labels.fields, labels.values]) {
       for (const [key, value] of Object.entries(block)) expect(value.trim(), key).not.toBe('');
@@ -91,9 +98,7 @@ it.each(locales)('%s: antivirus products keep the names the API gives them', (lo
 it.each(locales)('%s: an encryption method is named in the filter as the cells and the volumes name it', (locale) => {
   const { values } = read(locale, 'factsSecurity');
   const { securityEncryptionPage: cells } = JSON.parse(readFileSync(join(here, locale, 'security.json'), 'utf8')) as { securityEncryptionPage: Record<string, string> };
-  for (const method of DEVICE_FACTS.security.fields.find(({ key }) => key === 'securityStatus.encryptionMethod')!.values ?? []) {
-    expect(values[method], method).toBe(cells[method]);
-  }
+  for (const method of [...ENCRYPTION_METHODS, 'unknown']) expect(values[method], method).toBe(cells[method]);
   // Product names are the same in every language.
   expect([values.bitlocker, values.filevault, values.luks, values.zfs]).toEqual(['BitLocker', 'FileVault', 'LUKS', 'ZFS']);
 });

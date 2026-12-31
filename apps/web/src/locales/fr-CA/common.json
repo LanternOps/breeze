@@ -896,12 +896,16 @@
       "searching": "Cherche...",
       "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, billets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
+      "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
+      "identifiersFailed": "La recherche dans les numéros de série et les adresses a échoué.",
+      "flowsFailed": "La recherche dans les flux a échoué.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
         "devices": "Dispositifs",
+        "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
         "scripts": "Scénarios",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
@@ -909,6 +913,11 @@
         "settings": "Paramètres",
         "recent-devices": "Dispositifs récents",
         "recent-pages": "Consultés récemment"
+      },
+      "match": {
+        "serialNumber": "Numéro de série : {{value}}",
+        "macAddress": "Adresse MAC : {{value}}",
+        "ipAddress": "Adresse IP : {{value}}"
       },
       "actions": {
         "newDevice": "Nouveau dispositif",
@@ -1353,10 +1362,10 @@
           "username": "Nom d’utilisateur ou adresse courriel"
         },
         "help": {
-          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze.",
+          "defaultQueue": "Optionnel, à titre de référence seulement. Breeze l’enregistre, mais ne l’utilise pas pour créer des billets.",
           "providerFixed": "Le fournisseur d’une connexion enregistrée ne peut pas être modifié. Ajoutez une nouvelle connexion pour un autre fournisseur."
         },
-        "keepExisting": "(laisser vide pour continuer à exister)",
+        "keepExisting": "(laisser vide pour conserver la valeur actuelle)",
         "placeholders": {
           "apiKey": "api-key",
           "apiToken": "api-token",
@@ -1491,6 +1500,7 @@
       "PsaTicketList": {
         "empty": {
           "noMatches": "Aucun ticket ne correspond à votre recherche ou à vos filtres.",
+          "noMatchesOnPage": "Aucun billet de cette page ne correspond à votre recherche. Les billets des autres pages ne sont pas inclus dans la recherche.",
           "noTickets": "Aucun billet d’alerte pour le moment. Activez les billets d’alerte sur la connexion ConnectWise Manage associée.",
           "title": "Aucun ticket PSA"
         },
@@ -1504,7 +1514,11 @@
           "updated": "Mise à jour"
         },
         "searchPlaceholder": "Rechercher des tickets",
+        "searchPagePlaceholder": "Rechercher dans cette page",
         "ticketCount": "{{filtered}} de {{total}} tickets",
+        "ticketCountOnPage": "{{filtered}} de {{shown}} billets sur cette page",
+        "ticketTotal_one": "{{count}} billet",
+        "ticketTotal_other": "{{count}} billets",
         "title": "Billets d’alerte",
         "unlinked": "Non lié",
         "notCreated": "Non créé",
@@ -1801,7 +1815,6 @@
           "deleteWebhook": "Impossible de supprimer le webhook",
           "disableWebhook": "Impossible de désactiver le webhook",
           "enableWebhook": "Impossible d’activer le webhook",
-          "fetchDeliveries": "Impossible de récupérer l’historique des livraisons",
           "fetchWebhooks": "Impossible de récupérer des webhooks",
           "generic": "Une erreur s’est produite",
           "invalidPayloadTemplate": "Le modèle de charge utile n’est pas valide JSON.",
@@ -1835,6 +1848,7 @@
           "active": "Actif",
           "completed": "Achevé",
           "failed": "Échec",
+          "cancelled": "Annulé",
           "error": "Erreur",
           "revoked": "Annulé",
           "running": "En cours",
@@ -1852,6 +1866,12 @@
           "connections": "Connexions",
           "configs": "Configurations",
           "jobs": "Tâches",
+          "items": "éléments"
+        },
+        "objects": {
+          "connections": "connexions",
+          "configs": "configurations",
+          "jobs": "tâches",
           "items": "éléments"
         },
         "providers": {
@@ -1897,11 +1917,13 @@
           "restoreNotImplemented": "La restauration n’est pas encore offerte; rien n’a été restauré."
         },
         "syncNotImplemented": "Les tâches de synchronisation ne sont pas encore disponibles",
+        "inOrganization": "Dans {{organization}} : {{message}}",
+        "inAnotherOrganization": "Une autre organisation : {{message}}",
         "connectionActions": {
           "sync": "Synchroniser",
-          "syncName": "Synchroniser {{name}}",
           "test": "Tester",
           "testName": "Tester {{name}}",
+          "testRunning": "Le test est en cours.",
           "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
           "testUnknown": "Aucune réponse n’est arrivée pour le test de « {{name}} ». Le résultat est inconnu.",
           "testNoMessage": "Le serveur n’a transmis aucun message.",
@@ -1909,7 +1931,6 @@
           "triedToken": "Breeze a vérifié s’il détient un jeton d’accès valide de Microsoft ou s’il peut en obtenir un nouveau. Aucune boîte aux lettres ni aucun fichier n’a été lu.",
           "triedStatus": "Breeze a seulement regardé l’état enregistré. Il n’a pas communiqué avec le fournisseur ni essayé les identifiants.",
           "checkedAt": "Vérifié : {{time}}",
-          "removeName": "Retirer {{name}}",
           "removeTitle": "Retirer la connexion « {{name}} » ?",
           "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès chez le fournisseur. Ce retrait est irréversible : pour l’utiliser de nouveau, vous devez ajouter la connexion une nouvelle fois.",
           "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} » :",
@@ -1924,12 +1945,13 @@
         "targetUsersUnreadable": "Impossible à afficher",
         "configActions": {
           "new": "Nouvelle configuration",
+          "editName": "Modifier {{name}}",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en exige une qui n’est pas révoquée.",
           "connectionsUnread": "Les connexions n’ont pas pu être lues; aucune configuration ne peut être créée pour l’instant.",
+          "linkMissing": "La configuration indiquée par ce lien n’est pas dans cette liste.",
+          "linkReadOnly": "Vous n’avez pas l’autorisation de modifier la configuration « {{name}} ».",
           "connectionRemoved": "Sa connexion « {{name}} » a été retirée.",
           "switchOffRemoved": "Désactivez la configuration ou supprimez-la.",
-          "editName": "Modifier {{name}}",
-          "deleteName": "Supprimer {{name}}",
           "deleteTitle": "Supprimer la configuration « {{name}} » ?",
           "deleteMessage": "La configuration est supprimée et ne peut pas être récupérée. Si elle a déjà des tâches ou des éléments sauvegardés, le serveur refuse et rien n’est supprimé.",
           "deleted": "La configuration « {{name}} » a été supprimée",
@@ -1938,14 +1960,15 @@
         },
         "searchItemsPlaceholder": "Rechercher des éléments...",
         "filters": {
-          "allTypes": "Tous types"
+          "allTypes": "Tous types",
+          "unknownType": "{{type}} (type inconnu)"
         },
         "itemTypes": {
           "email": "Courriel",
           "file": "Fichier",
-          "calendar": "Calendrier",
+          "calendar_event": "Calendrier",
           "contact": "Contact",
-          "chat": "Conversation"
+          "chat_message": "Conversation"
         },
         "filterByUserEmail": "Adresse courriel complète de l’utilisateur",
         "browseItems": "Parcourir les éléments",
@@ -2034,6 +2057,7 @@
         },
         "title": "Ajouter une connexion infonuagique",
         "selectProvider": "Sélectionnez le fournisseur infonuagique à sauvegarder.",
+        "changeProvider": "Ce que vous avez saisi concerne {{provider}}. Choisir un autre fournisseur l’efface.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",
@@ -2047,7 +2071,7 @@
         "manualDisplayNamePlaceholder": "Ma connexion M365",
         "selectBackupScope": "Sélectionnez ce que vous souhaitez sauvegarder",
         "scopes": {
-          "mailbox": "Boîte aux lettres d’échange",
+          "mailbox": "Boîte aux lettres Exchange",
           "onedrive": "OneDrive",
           "sharepoint": "SharePoint",
           "teams": "Teams",
@@ -2078,7 +2102,8 @@
         "redirectingToMicrosoft": "Redirection vers Microsoft...",
         "grantAccessWithMicrosoft": "Accorder l’accès avec Microsoft",
         "validationUnavailable": "La validation de la connexion n’est pas encore disponible. enregistrez la connexion pour finir la configuration.",
-        "saveConnection": "Enregistrer la connexion"
+        "saveConnection": "Enregistrer la connexion",
+        "saved": "La connexion « {{name}} » a été enregistrée"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2088,25 +2113,10 @@
         "description": "La restauration n’est pas encore offerte. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
-        "allTypes": "Tous types",
-        "itemTypes": {
-          "email": "Courriel",
-          "file": "Fichier",
-          "calendar_event": "Calendrier",
-          "contact": "Contact",
-          "chat_message": "Conversation"
-        },
         "reset": "Réinitialiser",
         "selectItems": "Éléments sélectionnés",
         "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
         "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir d’autres.",
-        "table": {
-          "item": "élément",
-          "path": "Chemin",
-          "size": "Taille",
-          "date": "Date"
-        },
-        "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
         "selectedItems": "Éléments sélectionnés",
         "noUser": "Aucun utilisateur"
@@ -2139,6 +2149,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
+          "approvalCheckFailed": "Les entrées choisies n’ont pas pu être relues; rien n’a donc été approuvé. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
           "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
           "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
@@ -2148,6 +2159,9 @@
           "bulkSkipped": "{{updated}} mis à jour, {{skipped}} sauté ({{reasons}})",
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
+          "leftOut_one": "{{count}} entrée a été laissée de côté, car elle a été modifiée, approuvée ou supprimée entre-temps : {{entries}}",
+          "leftOut_other": "{{count}} entrées ont été laissées de côté, car elles ont été modifiées, approuvées ou supprimées entre-temps : {{entries}}",
+          "andMore": "{{entries}} et {{count}} de plus",
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
@@ -2164,6 +2178,24 @@
           "other_other": "{{count}} n’ont pas pu être modifiées"
         },
         "title": "Feuille de temps",
+        "views": {
+          "label": "Vues de la feuille de temps",
+          "week": "Semaine",
+          "unapproved": "Non approuvées"
+        },
+        "unapproved": {
+          "intro": "Entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "introOwn": "Vos propres entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "allTechnicians": "Tous les techniciens",
+          "oneTechnician": "Un technicien",
+          "count_one": "{{shown}} entrée non approuvée",
+          "count_other": "{{shown}} entrées non approuvées",
+          "selectPage": "Sélectionner toutes les entrées de cette page",
+          "open": "Ouvrir dans la semaine",
+          "openEntry": "Ouvrir dans la semaine : {{entry}}",
+          "empty": "Aucune entrée en attente d’approbation",
+          "loadFailed": "Les entrées n’ont pas pu être chargées."
+        },
         "selectTechnician": "Technicien sélectionné",
         "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
@@ -2640,6 +2672,7 @@
           "decommissioned": "L’appareil est retiré",
           "timeout": "Expiré après 30 minutes",
           "dispatchEnqueueFailed": "Jamais envoyé — la mise en file d'attente a échoué",
+          "notSentInTime": "Non envoyé à temps — relancez au besoin",
           "maintenanceWindow": "Appareil dans une fenêtre de maintenance"
         },
         "viewProgress": "Voir l'avancement",
@@ -2719,6 +2752,16 @@
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
         "assignedTo": "Assigné à",
+        "sourceFinding": {
+          "heading": "Déclenché par",
+          "s1_threat": "Menace SentinelOne",
+          "huntress_incident": "Incident Huntress",
+          "edr_detection": "Détection EDR",
+          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir.",
+          "unsure": "La détection d’origine n’est pas certaine : aucune, ou plusieurs, correspondent à ce que l’incident a enregistré.",
+          "showList": "Afficher les détections portant ce nom",
+          "failed": "La détection n’a pas pu être recherchée"
+        },
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",
@@ -3621,6 +3664,7 @@
       "deployments": "déploiements",
       "packages": "paquets",
       "threats": "menaces",
+      "ruleSets": "ensembles de règles",
       "incidents": "incidents",
       "devices": "appareils",
       "networkAssets": "actifs réseau",
@@ -3640,7 +3684,8 @@
       "fixes": "correctifs",
       "applications": "logiciels",
       "alerts": "alertes",
-      "deviceGroups": "groupes d’appareils"
+      "deviceGroups": "groupes d’appareils",
+      "virtualMachines": "machines virtuelles"
     }
   },
   "filterBar": {

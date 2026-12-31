@@ -197,6 +197,31 @@ describe('CreateTicketPage', () => {
     expect(screen.getByTestId('create-ticket-org-input')).not.toBeDisabled();
   });
 
+  it('the whole request: organization, device, contact, category and what was typed; the source is left to the server', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    await pickOrg('org-a');
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    await screen.findByRole('option', { name: 'Hardware' });
+    await waitFor(() => expect(readDevices()).toBe(true));
+    await pickDevice('PC-1');
+    const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+    fill('create-ticket-requester-input', 'contact:contact-1');
+    fill('create-ticket-category-input', 'cat-1');
+    fill('create-ticket-priority-input', 'high');
+    fill('create-ticket-subject-input', '  Printer down ');
+    fill('create-ticket-description-input', ' No toner. ');
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [url, JSON.parse(String(init!.body))]);
+    expect(posts).toEqual([['/tickets', {
+      orgId: 'org-a', subject: 'Printer down', description: 'No toner.', categoryId: 'cat-1', priority: 'high',
+      deviceId: 'dev-1', ticketType: 'incident', requesterContactId: 'contact-1',
+    }]]);
+  });
+
   describe('device prefill from #deviceId=', () => {
     const DEVICE = '00000000-0000-4000-8000-00000000000d';
 

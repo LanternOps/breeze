@@ -430,6 +430,8 @@
     "countsLine": "{{tickets}} bilet, {{comments}} yorum, {{attachments}} dosya",
     "showOrgs": "Kuruluşa göre",
     "hideOrgs": "Gizle",
+    "importedTicketsOf": "İçe aktarılan biletler: {{org}}",
+    "importedTicketsNote": "Bağlantılar bir kuruluşun içe aktarılan tüm biletlerini açar: tüm pencerelerden ve birleştirilmiş olanlar dahil. Silinen biletler listelenmez.",
     "org": "Kuruluş",
     "tickets": "Biletler",
     "comments": "Yorumlar",

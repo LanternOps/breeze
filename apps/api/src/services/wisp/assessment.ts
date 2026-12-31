@@ -185,7 +185,7 @@ async function currentCeiling(grantId: string): Promise<GrantCeiling | null> {
 
 /**
  * What the budget-exhausted path records for an `event` reason. The bus event
- * id alone does not name the subject (events live in Redis streams, not a
+ * id alone does not name the subject (events are not kept in a
  * table), so the wake handler (Task 9), which holds the event payload, passes
  * it here: `alertId` → `{ kind: 'alert' }`, `integration.health_opened`'s
  * incident id → `{ kind: 'integration' }`, `ticketId` → `{ kind: 'ticket' }`,
