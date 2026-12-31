@@ -21,6 +21,8 @@ import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import { useRunContextLabel } from "../common/RunContext";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
+import { ownerOf } from "../scripts/schedule/scheduleRules";
+import { useScheduleScript, type ScheduleTarget } from "../scripts/schedule/useScheduleScript";
 import ScriptPickerModal, { type OSType, type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
 import { GroupScriptRunTargets } from "./GroupScriptRunTargets";
 import "../../lib/i18n";
@@ -34,8 +36,11 @@ const isOSType = (os: string): os is OSType => (OS_TYPES as readonly string[]).i
 /** Refusals of the groups themselves: said in the dialog, or in one message where no dialog is open. */
 const GROUP_REFUSALS = new Set(["GROUP_NOT_FOUND", "PARTNER_GROUP_TARGET_UNSUPPORTED", "NO_TARGETS", "TOO_MANY_TARGETS"]);
 
-/** A chosen group as the question names it, fixed when Run script is pressed. */
-export type ScriptRunGroup = { id: string; name: string; owner?: string; partnerWide?: boolean };
+/**
+ * A chosen group as the question names it, fixed when Run script is pressed.
+ * `orgId` is the group's own and never the header's: a schedule belongs to it.
+ */
+export type ScriptRunGroup = { id: string; name: string; owner?: string; partnerWide?: boolean; orgId?: string | null };
 
 type Choice = { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown> };
 
@@ -45,6 +50,15 @@ type Run = { groups: ScriptRunGroup[]; scopeKey: string; preview: ScriptRunGroup
   | { stage: "pick" }
   | { stage: "confirm"; choice: Choice; changed: boolean }
 );
+
+/** What a schedule is made for: the groups, so that devices that join later are in it. */
+const scheduleTarget = (groups: ScriptRunGroup[]): ScheduleTarget => ({
+  type: "groups",
+  groups: groups.map(({ id, name, orgId, partnerWide }) => ({ id, name, orgId, partnerWide: partnerWide === true })),
+});
+
+/** Stands for any script where none is chosen yet: only the reasons that lie in the person or the groups are left. */
+const ANY_SCRIPT = { id: "", name: "" };
 
 /**
  * Runs one script on the chosen device groups (#3429).
@@ -58,6 +72,10 @@ type Run = { groups: ScriptRunGroup[]; scopeKey: string; preview: ScriptRunGroup
  * When the groups stand for other devices by then, the server runs nothing and
  * answers the present number (409 GROUP_TARGET_CHANGED); the question comes
  * back with it and waits for a new press.
+ *
+ * **Schedule…** in the script dialog hands the groups to the flow editor
+ * instead (#15673) and sends nothing. It also takes groups with more devices
+ * than one run does: the script dialog then opens with running switched off.
  */
 export function useGroupScriptRun({
   selectedGroupIds,
@@ -92,6 +110,10 @@ export function useGroupScriptRun({
   // Counts up whenever a run starts or is dropped, so an answer that arrives
   // for an earlier one changes nothing.
   const token = useRef(0);
+  const scheduling = useScheduleScript();
+  // For the time after a read, and for a press in a dialog that may be gone by then.
+  const latest = useRef({ run, scheduling, can });
+  latest.current = { run, scheduling, can };
 
   const close = useCallback(() => {
     token.current += 1;
@@ -159,7 +181,13 @@ export function useGroupScriptRun({
       if (token.current !== mine) return;
       setError(undefined);
       setRefused(false);
-      if (canRunPreview(preview)) {
+      const { available, blockFor } = latest.current.scheduling;
+      // No picker in which nothing can be done: it reads the scripts, and
+      // `blockFor` leaves an owner that is not known to the press.
+      const target = scheduleTarget(groups);
+      const onlySchedule = preview.count > preview.maxTargets
+        && available && latest.current.can("scripts", "read") && ownerOf(target) !== "unknown" && blockFor(ANY_SCRIPT, target) === null;
+      if (canRunPreview(preview) || onlySchedule) {
         setRun({ stage: "pick", groups, scopeKey, preview });
         return;
       }
@@ -311,6 +339,19 @@ export function useGroupScriptRun({
   const unnamedDevices = (run?.preview.count ?? 0) - namedOrgs.reduce((sum, org) => sum + org.count, 0);
   const runnable = run !== null && canRunPreview(run.preview);
 
+  /** Leaves for the flow editor with the groups of `asked`. The dialog stays open when the page does. */
+  const schedule = async (asked: Run, script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+    const isCurrent = () => latest.current.run === asked;
+    const left = await scheduling.schedule({ script, runAs, parameters, target: scheduleTarget(asked.groups) }, { isCurrent });
+    if (left && isCurrent()) close();
+  };
+
+  // Said in the script dialog as well: Schedule… leaves before the question.
+  const note = run && [
+    ...(runnable ? [] : [t("scriptSchedule:limitPerOrganization")]),
+    ...(run.preview.outsideSites > 0 ? [t("deviceGroupsPage.scriptRun.outsideSites", { count: run.preview.outsideSites })] : []),
+  ].join(" ");
+
   const dialogs = run && (
     <>
       <ScriptPickerModal
@@ -318,11 +359,24 @@ export function useGroupScriptRun({
         // The picker closes itself right after it hands over the script; by
         // then the question is up, and only Cancel in the picker ends the run.
         onClose={() => setRun((current) => (current?.stage === "pick" ? null : current))}
-        onSelect={(script, runAs, parameters) =>
-          setRun((current) => current && { ...current, stage: "confirm", choice: { script, runAs, parameters }, changed: false })
-        }
+        onSelect={(script, runAs, parameters) => {
+          if (!runnable) return false;
+          setRun((current) => current && { ...current, stage: "confirm", choice: { script, runAs, parameters }, changed: false });
+        }}
         deviceHostname={`${t("deviceGroupsPage.deviceCount", { count: run.preview.count })} · ${t("deviceGroupsPage.groupsSelected", { count: run.groups.length })}`}
         deviceOs={osTypes}
+        runBlocked={runnable ? undefined : cannotRun(run.preview)}
+        schedule={
+          scheduling.available
+            ? {
+                blockFor: (script) => scheduling.blockFor(script, scheduleTarget(run.groups)),
+                onSchedule: (script, runAs, parameters) => void schedule(run, script, runAs, parameters),
+                busy: scheduling.busy,
+                message: scheduling.message,
+                note: note || undefined,
+              }
+            : undefined
+        }
       />
       {run.stage === "none" && (
         <Dialog open onClose={close} title={t("deviceGroupsPage.runScript")} maxWidth="md" className="p-6">
